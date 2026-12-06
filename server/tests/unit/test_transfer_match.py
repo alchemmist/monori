@@ -271,8 +271,9 @@ def test_two_silent_legs_still_merge_by_amount_and_day() -> None:
 
 
 def test_day_number_handles_year_zero_after_the_march_shift() -> None:
-    assert day_number("0000-12-31") == -719163
-    assert day_number("0001-01-01") == -719162
+    year_one = (date(1, 1, 1) - date(1970, 1, 1)).days
+    assert day_number("0001-01-01") == year_one
+    assert day_number("0000-12-31") == year_one - 1
     assert day_number("0001-01-01") - day_number("0000-12-31") == 1
 
 
