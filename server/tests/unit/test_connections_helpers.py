@@ -43,16 +43,9 @@ from monori.server.app.routers.connections import (
 )
 
 KEYRING = ("tbank", "playwright")
-INS_T = chr(73) + chr(78) + chr(83) + chr(69) + chr(82) + chr(84)
-KEYWORD = chr(73) + chr(78) + chr(84) + chr(79)
 INSERT_SQL = (
-    INS_T
-    + chr(32)
-    + KEYWORD
-    + chr(32)
-    + "import_batches (account_id, connection_id, source, created_at)"
-    + chr(32)
-    + "VALUES (2, 1, 'sync', 't')"
+    "INSERT INTO import_batches (account_id, connection_id, source, created_at)"
+    " VALUES (2, 1, 'sync', 't')"
 )
 
 
@@ -117,17 +110,17 @@ def _sync_row(card: str) -> SyncRow:
     )
 
 
-def _bind_tails(c: sqlite3.Connection, account_id: int, tails: str) -> None:
+def _bind_tails(c: dbmod.DatabaseConnection, account_id: int, tails: str) -> None:
     c.execute("UPDATE accounts SET card_tails=? WHERE id=?", (tails, account_id))
     c.commit()
 
 
-def test_route_rows_reports_a_stray_tail_in_a_genuinely_mixed_feed(tmp_path: Path) -> None:
+def test_route_rows_reports_every_unbound_tail_in_an_all_stray_feed(tmp_path: Path) -> None:
     """
-    Report unbound tails once the feed mixes two distinct cards.
+    Report each unbound tail when no row matches a bound card.
 
-    With two unbound tails the feed is genuinely mixed, so the tails are
-    handed back to the user rather than being silently merged.
+    Two distinct, unbound tails make the feed genuinely ambiguous, so both
+    are handed back to the user rather than being silently merged.
     """
     c = _db(tmp_path)
     _bind_tails(c, 2, "4321")
@@ -138,8 +131,19 @@ def test_route_rows_reports_a_stray_tail_in_a_genuinely_mixed_feed(tmp_path: Pat
 
 
 def test_route_rows_stays_quiet_when_no_row_carries_a_card(tmp_path: Path) -> None:
+    """
+    Keep quiet when rows carry no digits, and when every row shares one tail.
+
+    The no-digit rows produce no tail at all, and the two-digit/longer pair
+    collapses to a single distinct tail; neither case is a mixed feed, so
+    nothing is reported back.
+    """
     c = _db(tmp_path)
     routed, unmapped = _route_rows(c, 1, 2, [_sync_row(""), _sync_row("   ")])
+    assert set(routed) == {2}
+    assert unmapped == {}
+    _bind_tails(c, 2, "1234")
+    routed, unmapped = _route_rows(c, 1, 2, [_sync_row("1234"), _sync_row("01234")])
     assert set(routed) == {2}
     assert unmapped == {}
     c.close()
@@ -213,7 +217,7 @@ def test_require_crypto_passes_through_when_available(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(conns.crypto, "available", lambda: True)
-    assert _require_crypto() is None
+    _require_crypto()
 
 
 def test_creds_rejects_connection_without_credentials() -> None:
@@ -252,21 +256,21 @@ def test_validate_credentials_rejects_blank_required_param() -> None:
 
 
 def test_validate_credentials_accepts_complete_credentials() -> None:
-    assert _validate_credentials(*KEYRING, {"phone": "+7", "password": "pw"}) is None
+    _validate_credentials(*KEYRING, {"phone": "+7", "password": "pw"})
 
 
 def test_validate_credentials_treats_a_paramless_connector_as_satisfied(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _stub_paramless_connector(monkeypatch)
-    assert _validate_credentials("bare", "bare", {}) is None
+    _validate_credentials("bare", "bare", {})
 
 
 def test_validate_credentials_ignores_optional_params(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _stub_connector(monkeypatch, [ConnectorParam(name="note", required=False)], [])
-    assert _validate_credentials("stub", "stub", {}) is None
+    _validate_credentials("stub", "stub", {})
 
 
 def test_serialize_connection_mirrors_the_persisted_row() -> None:
@@ -299,6 +303,8 @@ def test_match_tail_prefers_the_longest_matching_binding() -> None:
     assert _match_tail(bound, "1111234") == "1111234"
     assert _match_tail(bound, "90001234") == "1234"
     assert _match_tail(bound, "1234") == "1111234"
+    assert _match_tail(bound, "99991234") == "1234"
+    assert _match_tail({"4321": {5}}, "card 4321") == "4321"
 
 
 def test_match_tail_returns_none_without_a_binding() -> None:
@@ -335,21 +341,26 @@ def test_require_account_refs_allows_missing_bank_ref_when_not_required(
 ) -> None:
     _stub_connector(monkeypatch, [], [])
     accounts = [LinkedAccount(id=1, name="A", bank_ref=None)]
-    assert _require_account_refs(_row(), accounts) is None
+    _require_account_refs(_row(), accounts)
 
 
 def test_require_account_refs_rejects_missing_bank_ref_when_required(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _stub_connector(monkeypatch, [], [ConnectorParam(name="account", required=True)])
-    accounts = [LinkedAccount(id=1, name="A", bank_ref="  ")]
+    accounts = [
+        LinkedAccount(id=1, name="Alpha", bank_ref="  "),
+        LinkedAccount(id=2, name="Beta", bank_ref=None),
+    ]
     with pytest.raises(HTTPException) as excinfo:
         _require_account_refs(_row(), accounts)
     assert excinfo.value.status_code == 400
-    assert "account" in excinfo.value.detail
+    assert excinfo.value.detail == (
+        "these accounts need a bank account id before syncing: ['Alpha', 'Beta']"
+    )
 
 
-def _db(tmp_path: Path) -> sqlite3.Connection:
+def _db(tmp_path: Path) -> dbmod.DatabaseConnection:
     c = dbmod.connect(str(tmp_path / "connections.db"))
     c.execute(
         "INSERT INTO users (email, email_canonical, password_hash, created_at)"
