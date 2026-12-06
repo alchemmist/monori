@@ -8,6 +8,7 @@ from monori.server.app import transfer_match
 from monori.server.app.transfer_match import (
     TransferCandidate,
     TransferMatchRow,
+    _transfer_buckets,
     day_number,
     find_pairs,
     has_hint,
@@ -267,3 +268,35 @@ def test_two_silent_legs_still_merge_by_amount_and_day() -> None:
     auto, suggested = split_confident(find_pairs(rows))
     assert len(auto) == 1
     assert suggested == []
+
+
+def test_day_number_handles_year_zero_after_the_march_shift() -> None:
+    assert day_number("0000-12-31") == -719163
+    assert day_number("0001-01-01") == -719162
+    assert day_number("0001-01-01") - day_number("0000-12-31") == 1
+
+
+def test_bucket_keeps_the_nonzero_amount_and_drops_the_zero_amount() -> None:
+    outs, ins = _transfer_buckets([row(1, 10, 1, 1)])
+    assert outs == {}
+    assert {amount: [r.id for r in rows] for amount, rows in ins.items()} == {1: [1]}
+
+    outs, ins = _transfer_buckets([row(1, 10, 0, 1)])
+    assert (outs, ins) == ({}, {})
+
+
+def test_a_zero_amount_row_does_not_stop_later_rows_from_pairing() -> None:
+    rows = [row(1, 10, -5000, 1), row(2, 10, 0, 3), row(3, 11, 5000, 2)]
+    pairs = find_pairs(rows)
+    assert [(p.out_tx_id, p.in_tx_id) for p in pairs] == [(1, 3)]
+
+
+def test_mismatch_only_reads_the_leg_without_a_transfer_hint() -> None:
+    rows = [
+        row(1, 10, -100000, 1, description="Transfer between own accounts"),
+        row(2, 10, 100000, 2, description="   "),
+    ]
+    pairs = find_pairs(rows)
+    assert len(pairs) == 1
+    assert pairs[0].hint is True
+    assert pairs[0].mismatch is False
