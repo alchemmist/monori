@@ -15,7 +15,9 @@ interface Props {
     total: number;
 }
 
-const exactAmount = (value: number) => (value / 100).toFixed(2);
+function exactAmount(value: number): string {
+    return (value / 100).toFixed(2);
+}
 
 function parseBound(value: string): number | null {
     const normalized = value.replace(/\s/g, "").replace(",", ".");
