@@ -162,7 +162,7 @@ describe("AdminPage", () => {
         const active = kpi("Active users");
         expect(within(active).getByText("1")).toBeInTheDocument();
         expect(within(active).getByText("last 7 days")).toBeInTheDocument();
-        expect(within(active).getByText("1")).toHaveStyle({ color: "var(--m-income)" });
+        expect(within(active).getByText("1").style.color).toBe("var(--m-income)");
 
         expect(within(kpi("New users")).getByText("last 7 days")).toBeInTheDocument();
 
@@ -221,9 +221,9 @@ describe("AdminPage", () => {
         const badge = row.querySelector<HTMLElement>(".admin-sync")!;
         expect(badge).toHaveTextContent("connected");
         // connected -> income tone dot; lastSync appended via fmtDate
-        expect(badge.querySelector<HTMLElement>(".admin-sync__dot")!).toHaveStyle({
-            background: "var(--m-income)",
-        });
+        expect(badge.querySelector<HTMLElement>(".admin-sync__dot")!.style.background).toBe(
+            "var(--m-income)",
+        );
         expect(badge).toHaveTextContent("· 2026-02-04");
         // no lastError -> no title attribute value
         expect(badge).not.toHaveAttribute("title");
@@ -257,9 +257,9 @@ describe("AdminPage", () => {
         const badge = (await findUserRow()).querySelector<HTMLElement>(".admin-sync")!;
         expect(badge).toHaveTextContent("pending");
         expect(badge).not.toHaveTextContent("·");
-        expect(badge.querySelector<HTMLElement>(".admin-sync__dot")!).toHaveStyle({
-            background: "var(--m-warning)",
-        });
+        expect(badge.querySelector<HTMLElement>(".admin-sync__dot")!.style.background).toBe(
+            "var(--m-warning)",
+        );
     });
 
     it("uses the expense tone for an errored sync", async () => {
@@ -271,9 +271,9 @@ describe("AdminPage", () => {
         ]);
         renderUI(<AdminPage />);
         const badge = (await findUserRow()).querySelector<HTMLElement>(".admin-sync")!;
-        expect(badge.querySelector<HTMLElement>(".admin-sync__dot")!).toHaveStyle({
-            background: "var(--m-expense)",
-        });
+        expect(badge.querySelector<HTMLElement>(".admin-sync__dot")!.style.background).toBe(
+            "var(--m-expense)",
+        );
     });
 
     it("opens the admin-sql tab with the right key and kind", async () => {
@@ -399,12 +399,12 @@ describe("AdminPage", () => {
         expect(within(detailEl).getByText("—")).toBeInTheDocument();
         // positive amount gets the income colour, negative does not
         const pos = within(detailEl).getByText("5 ₽");
-        expect(pos).toHaveStyle({ color: "var(--m-income)" });
+        expect(pos.style.color).toBe("var(--m-income)");
         // sub-ruble negative amounts are rendered and coloured as zero
         const subRuble = within(detailEl).getAllByText("0 ₽");
         expect(subRuble).toHaveLength(2);
-        expect(subRuble[0]).toHaveStyle({ color: "var(--m-income)" });
-        expect(subRuble[1]).toHaveStyle({ color: "var(--m-income)" });
+        expect(subRuble[0].style.color).toBe("var(--m-income)");
+        expect(subRuble[1].style.color).toBe("var(--m-income)");
 
         await events.click(within(detailEl).getByRole("button", { name: "Manage" }));
         expect(useStore.getState().tabs).toEqual([
