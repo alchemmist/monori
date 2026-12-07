@@ -71,7 +71,7 @@ export default function TransactionsPage() {
     const linkedId = String(new URLSearchParams(window.location.search).get("transactionId"));
     const [query, setQuery] = useState(/^\d+$/.test(linkedId) ? `#${linkedId}` : "");
     const [catFilter, setCatFilter] = useState("all");
-    const [dateRange, setDateRange] = useState<DateRange>([null, null]);
+    const [dateRange, setDateRange] = useState<DateRange>(null);
     const [acctFilter, setAcctFilter] = useState("all");
     const [showHidden, setShowHidden] = useState(query.startsWith("#"));
     const [amountRange, setAmountRange] = useState<AmountRange>([null, null]);
@@ -206,19 +206,22 @@ export default function TransactionsPage() {
 
     const latestDate = useMemo(
         () =>
-            combined.reduce<string | undefined>(
-                (latest, transaction) =>
-                    latest === undefined || transaction.date > latest ? transaction.date : latest,
-                undefined,
-            ),
+            combined
+                .map((transaction) => transaction.date)
+                .sort()
+                .at(-1),
         [combined],
     );
 
     const amountSourceRows = useMemo(() => {
         const q = query.trim().toLowerCase();
         let rows = combined;
-        if (dateRange[0] !== null) rows = rows.filter((t) => t.date >= dateRange[0]!);
-        if (dateRange[1] !== null) rows = rows.filter((t) => t.date <= dateRange[1]!);
+        if (dateRange !== null) {
+            rows = rows.filter((t) => {
+                const date = t.date.slice(0, 10);
+                return date >= dateRange[0] && date <= dateRange[1];
+            });
+        }
         if (acctFilter !== "all") rows = rows.filter((t) => t.accountId === +acctFilter);
         if (catFilter === "none")
             rows = rows.filter(

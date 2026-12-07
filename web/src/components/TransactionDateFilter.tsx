@@ -1,10 +1,11 @@
 import { useState } from "react";
 import { Button, Popover, TextInput } from "@mantine/core";
 import { DatePicker } from "@mantine/dates";
+import dayjs from "dayjs";
 import { Calendar } from "@gravity-ui/icons";
 import { fmtDate } from "../format.js";
 
-export type DateRange = [string | null, string | null];
+export type DateRange = [string, string] | null;
 
 interface Props {
     value: DateRange;
@@ -14,10 +15,9 @@ interface Props {
 
 export default function TransactionDateFilter({ value, onChange, latestDate }: Props) {
     const [opened, setOpened] = useState(false);
-    const [draft, setDraft] = useState<DateRange>(value);
-    const [month, setMonth] = useState<string | undefined>(latestDate);
-    const reversed = draft[0] !== null && draft[1] !== null && draft[0] > draft[1];
-    const active = value[0] !== null && value[1] !== null;
+    const [draft, setDraft] = useState<[string, string]>(value ?? ["", ""]);
+    const [month, setMonth] = useState(() => latestDate ?? dayjs().format("YYYY-MM-DD"));
+    const reversed = draft[1] !== "" && draft[0] > draft[1];
     return (
         <Popover
             position="bottom-start"
@@ -29,15 +29,15 @@ export default function TransactionDateFilter({ value, onChange, latestDate }: P
         >
             <Popover.Target>
                 <Button
-                    variant={active ? "light" : "default"}
+                    variant={value !== null ? "light" : "default"}
                     leftSection={<Calendar width={14} height={14} />}
                     onClick={() => {
-                        setDraft(value);
-                        setMonth(value[0] ?? latestDate);
+                        setDraft(value ?? ["", ""]);
+                        setMonth(value?.[0] ?? latestDate ?? dayjs().format("YYYY-MM-DD"));
                         setOpened(!opened);
                     }}
                 >
-                    {active ? `${fmtDate(value[0]!)} – ${fmtDate(value[1]!)}` : "Date range"}
+                    {value !== null ? `${fmtDate(value[0])} – ${fmtDate(value[1])}` : "Date range"}
                 </Button>
             </Popover.Target>
             <Popover.Dropdown className="tx-date-filter">
@@ -45,28 +45,26 @@ export default function TransactionDateFilter({ value, onChange, latestDate }: P
                     <TextInput
                         type="date"
                         label="From date"
-                        value={draft[0] ?? ""}
+                        value={draft[0]}
                         onChange={(event) => {
-                            const date = event.currentTarget.value || null;
+                            const date = event.currentTarget.value;
                             setDraft([date, draft[1]]);
-                            if (date !== null) setMonth(date);
+                            if (date !== "") setMonth(date);
                         }}
                     />
                     <TextInput
                         type="date"
                         label="To date"
-                        value={draft[1] ?? ""}
-                        onChange={(event) =>
-                            setDraft([draft[0], event.currentTarget.value || null])
-                        }
+                        value={draft[1]}
+                        onChange={(event) => setDraft([draft[0], event.currentTarget.value])}
                     />
                 </div>
                 <DatePicker
                     type="range"
                     allowSingleDateInRange
-                    value={draft}
-                    onChange={setDraft}
-                    {...(month !== undefined ? { date: month } : {})}
+                    value={[draft[0] || null, draft[1] || null]}
+                    onChange={([start, end]) => setDraft([start ?? "", end ?? ""])}
+                    date={month}
                     onDateChange={setMonth}
                     ariaLabels={{
                         previousMonth: "Previous month",
@@ -85,7 +83,7 @@ export default function TransactionDateFilter({ value, onChange, latestDate }: P
                         variant="subtle"
                         size="s"
                         onClick={() => {
-                            onChange([null, null]);
+                            onChange(null);
                             setOpened(false);
                         }}
                     >
@@ -93,7 +91,7 @@ export default function TransactionDateFilter({ value, onChange, latestDate }: P
                     </Button>
                     <Button
                         size="s"
-                        disabled={draft[0] === null || draft[1] === null || reversed}
+                        disabled={draft[0] === "" || draft[1] === "" || reversed}
                         onClick={() => {
                             onChange(draft);
                             setOpened(false);

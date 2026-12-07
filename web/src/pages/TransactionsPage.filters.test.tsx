@@ -263,7 +263,13 @@ it.each([
 });
 
 it("keeps the calendar aligned with a typed start date and does not treat an incomplete period as reversed", async () => {
-    seed({ transactions: [tx(1, { date: "2026-01-02" }), tx(2, { date: "2025-01-01" })] });
+    seed({
+        transactions: [
+            tx(1, { date: "2026-01-02" }),
+            tx(2, { date: "2024-02-01" }),
+            tx(3, { date: "2025-01-01" }),
+        ],
+    });
     const { user } = renderUI(<TransactionsPage />);
     await user.click(screen.getByRole("button", { name: "Date range" }));
     expect(screen.getByRole("button", { name: "Choose month" })).toHaveTextContent("January 2026");
@@ -277,4 +283,24 @@ it("keeps the calendar aligned with a typed start date and does not treat an inc
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Reset dates" }));
     expect(screen.queryByLabelText("To date")).not.toBeInTheDocument();
+});
+
+it("includes the full first and last calendar days for timestamped transactions", async () => {
+    seed({
+        transactions: [
+            tx(1, { description: "Before period", date: "2025-12-30T23:59:59" }),
+            tx(2, { description: "First day", date: "2025-12-31T00:00:00" }),
+            tx(3, { description: "Last day", date: "2026-01-01T23:59:59+03:00" }),
+            tx(4, { description: "After period", date: "2026-01-02T00:00:00" }),
+        ],
+    });
+    const { user } = renderUI(<TransactionsPage />);
+    await user.click(screen.getByRole("button", { name: "Date range" }));
+    fireEvent.change(screen.getByLabelText("From date"), { target: { value: "2025-12-31" } });
+    fireEvent.change(screen.getByLabelText("To date"), { target: { value: "2026-01-01" } });
+    await user.click(screen.getByRole("button", { name: "Apply dates" }));
+    expect(screen.getByText("First day")).toBeInTheDocument();
+    expect(screen.getByText("Last day")).toBeInTheDocument();
+    expect(screen.queryByText("Before period")).not.toBeInTheDocument();
+    expect(screen.queryByText("After period")).not.toBeInTheDocument();
 });

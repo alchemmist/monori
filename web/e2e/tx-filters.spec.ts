@@ -3,7 +3,7 @@ import type { Page } from "@playwright/test";
 import type { TestUser } from "./fixtures/fixtures.js";
 
 // One seeded ledger, exercised by every filter on the transactions toolbar:
-// search, category, year, account, hidden, amount — alone and stacked. The
+// search, category, dates, account, hidden, amount — alone and stacked. The
 // rows are chosen so each filter has something only it can isolate.
 const seed = async (user: TestUser) => {
     const snap = await user.api.snapshot();
@@ -43,7 +43,7 @@ const pickFilter = async (page: Page, current: string, option: string) => {
     await page.locator(".gsel__drop").getByRole("option", { name: option, exact: true }).click();
 };
 
-test("search, category, year and account each narrow the ledger on their own", async ({
+test("search, category, date range and account each narrow the ledger on their own", async ({
     page,
     user,
 }) => {
@@ -75,11 +75,14 @@ test("search, category, year and account each narrow the ledger on their own", a
     await expect(row(page, "RENT JUNE")).toHaveCount(0);
     await pickFilter(page, "Uncategorized", "All categories");
 
-    // a year the ledger only has one row in
-    await pickFilter(page, "All years", String(YEAR - 1));
+    await page.getByRole("button", { name: "Date range", exact: true }).click();
+    await page.getByLabel("From date").fill(`${YEAR - 1}-11-20`);
+    await page.getByLabel("To date").fill(`${YEAR - 1}-11-20`);
+    await page.getByRole("button", { name: "Apply dates" }).click();
     await expect(rowCount(page)).toHaveCount(1);
     await expect(row(page, "OLD PURCHASE")).toBeVisible();
-    await pickFilter(page, String(YEAR - 1), "All years");
+    await page.getByRole("button", { name: `20.11.${YEAR - 1} – 20.11.${YEAR - 1}` }).click();
+    await page.getByRole("button", { name: "Reset dates" }).click();
 
     // the second account, which owns exactly one row
     await pickFilter(page, "All accounts", "Travel Card");
@@ -101,8 +104,8 @@ test("the amount range covers both signs and rescales as other filters narrow", 
     await page.locator(".tx-amount-filter__button").click();
     const panel = page.locator(".tx-amount-filter");
     const scale = panel.locator(".tx-amount-filter__scale");
-    await expect(scale).toContainText("-90 000");
-    await expect(scale).toContainText("150 000");
+    await expect(scale).toContainText("-90000.00 ₽");
+    await expect(scale).toContainText("150000.00 ₽");
 
     // pulling the lower handle up drops the two biggest expenses
     const lower = panel.getByRole("slider").first();
@@ -115,23 +118,27 @@ test("the amount range covers both signs and rescales as other filters narrow", 
     await expect(row(page, "AIRLINE TICKET")).toHaveCount(0);
     await expect(row(page, "SALARY")).toBeVisible();
     // the button carries the active range and the panel counts what survived
-    await expect(page.locator(".tx-amount-filter__button")).not.toContainText("Amount");
+    await expect(page.locator(".tx-amount-filter__button")).toContainText("Amount · from");
     await expect(panel.locator(".tx-amount-filter__foot")).toContainText("of 5 shown");
 
-    await panel.getByRole("button", { name: "Reset" }).click();
+    await panel.getByRole("button", { name: "Reset amount", exact: true }).click();
     await expect(rowCount(page)).toHaveCount(5);
 
     // narrowing another filter rescales the slider to what is left
     await page.keyboard.press("Escape");
     await pickFilter(page, "All categories", "Uncategorized");
     await page.locator(".tx-amount-filter__button").click();
-    await expect(scale).toContainText("-45 000");
-    await expect(scale).not.toContainText("-90 000");
+    await expect(scale).toContainText("-45000.00 ₽");
+    await expect(scale).not.toContainText("-90000.00 ₽");
 
-    // and with a single row left there is no range to pick: the control goes
     await page.keyboard.press("Escape");
     await pickFilter(page, "All accounts", "Travel Card");
-    await expect(page.locator(".tx-amount-filter__button")).toHaveCount(0);
+    await page.locator(".tx-amount-filter__button").click();
+    await expect(panel.getByRole("slider")).toHaveCount(0);
+    await panel.getByLabel("Minimum amount", { exact: true }).fill("0");
+    await expect(rowCount(page)).toHaveCount(0);
+    await panel.getByRole("button", { name: "Reset amount", exact: true }).click();
+    await expect(row(page, "AIRLINE TICKET")).toBeVisible();
 });
 
 test("filters stack, and hidden rows join the ledger only when asked", async ({ page, user }) => {
@@ -153,7 +160,7 @@ test("filters stack, and hidden rows join the ledger only when asked", async ({ 
     await page.getByRole("button", { name: "Hidden" }).click();
     await expect(page.locator(".tx-grid .tx-hidden-row", { hasText: "SALARY" })).toBeVisible();
     await page.locator(".tx-amount-filter__button").click();
-    await expect(page.locator(".tx-amount-filter__scale")).toContainText("150 000");
+    await expect(page.locator(".tx-amount-filter__scale")).toContainText("150000.00 ₽");
     await page.keyboard.press("Escape");
 
     // search + category + account stack instead of replacing each other
@@ -167,4 +174,34 @@ test("filters stack, and hidden rows join the ledger only when asked", async ({ 
     // coffee is on the other account and has a category: nothing can match
     await expect(rowCount(page)).toHaveCount(0);
     await expect(page.locator(".tx-grid")).toContainText("Nothing found");
+});
+
+test("calendar endpoints, exact keyboard amounts and signs compose", async ({ page, user }) => {
+    await seed(user);
+    await openApp(page, user);
+    await gotoSection(page, "Transactions");
+    await page.getByRole("button", { name: "Date range", exact: true }).click();
+    await page.getByRole("button", { name: `1 June ${YEAR}`, exact: true }).click();
+    await page.getByRole("button", { name: `10 June ${YEAR}`, exact: true }).click();
+    await page.getByRole("button", { name: "Apply dates" }).click();
+    await expect(rowCount(page)).toHaveCount(4);
+    await expect(row(page, "RENT JUNE")).toBeVisible();
+    await expect(row(page, "COFFEE POINT")).toBeVisible();
+    await expect(row(page, "OLD PURCHASE")).toHaveCount(0);
+
+    await page.locator(".tx-amount-filter__button").click();
+    const panel = page.locator(".tx-amount-filter");
+    await panel.getByLabel("Minimum amount", { exact: true }).fill("-350,00");
+    await panel.getByLabel("Maximum amount", { exact: true }).fill("-350.00");
+    await expect(rowCount(page)).toHaveCount(1);
+    await expect(row(page, "COFFEE POINT")).toBeVisible();
+    await panel.getByRole("button", { name: "Reset amount", exact: true }).click();
+    await panel.getByText("Positive", { exact: true }).click();
+    await expect(rowCount(page)).toHaveCount(1);
+    await expect(row(page, "SALARY")).toBeVisible();
+    await panel.getByText("Negative", { exact: true }).click();
+    await expect(rowCount(page)).toHaveCount(3);
+    await expect(row(page, "SALARY")).toHaveCount(0);
+    await panel.getByRole("button", { name: "Reset amount", exact: true }).click();
+    await expect(rowCount(page)).toHaveCount(4);
 });
