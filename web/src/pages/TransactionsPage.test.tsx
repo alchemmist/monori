@@ -342,6 +342,24 @@ describe("TransactionsPage", () => {
         expect(refunded()[0]?.textContent).toBe(`refunded · ${money(5000000)}`);
     });
 
+    it.each([undefined, {}])(
+        "keeps a finite refunded total when an unloaded refund has no amount metadata: %s",
+        (refundAmounts) => {
+            seed({
+                transactions: [
+                    tx(1, {
+                        amount: -10000,
+                        refundIds: [2, 3],
+                        ...(refundAmounts === undefined ? {} : { refundAmounts }),
+                    }),
+                    tx(2, { amount: 2400, refundOfId: 1 }),
+                ],
+            });
+            renderUI(<TransactionsPage />);
+            expect(screen.getByRole("button", { name: "refunded · 24 ₽" })).toBeInTheDocument();
+        },
+    );
+
     it("updates partial totals after edits, relinking, hiding, unlinking and deletion", async () => {
         window.history.replaceState({}, "", "/demo/transactions");
         seed({
