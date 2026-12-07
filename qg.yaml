@@ -167,6 +167,9 @@ operations:
         env:
             BASE: ${{ github.event.pull_request.base.sha || 'origin/main' }}
         timeout-minutes: 360
+        policy:
+            approvals:
+                node: true
     bundle-size:
         title: Frontend bundle size
         run: scripts/bundle-size-quality-graph.sh

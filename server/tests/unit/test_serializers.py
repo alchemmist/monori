@@ -152,6 +152,7 @@ def test_serialize_tx() -> None:
         "splits": [],
         "refund_of_id": None,
         "refund_ids": [],
+        "refund_amounts": {},
     }
 
 
