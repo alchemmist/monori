@@ -525,7 +525,7 @@ export default function TransactionsPage() {
                             {money(t.amount)}
                         </span>
                     )}
-                    {!leg && Array.isArray(t.refundIds) && t.refundIds.length > 0 && (
+                    {!leg && t.refundIds != null && t.refundIds.length > 0 && (
                         <Button
                             variant="subtle"
                             size="compact-xs"
