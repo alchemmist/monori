@@ -31,7 +31,7 @@ _TX_VALUES: tuple[RowValue, ...] = (
     "manual",
     0,
 )
-_LINK_SHAPE = "CREATE TABLE r (refund_tx_id INTEGER, original_tx_id INTEGER)"
+_LINK_SHAPE = "CREATE TABLE r (refund_tx_id INTEGER, original_tx_id INTEGER, amount INTEGER)"
 _LINK_INSERT = "INSERT INTO r VALUES (?, ?)"
 _LINK_BAD_SHAPE = "CREATE TABLE r (refund_tx_id INTEGER, WRONG_ORIG INTEGER)"
 _ORIG_ONLY_SHAPE = "CREATE TABLE r (orig_only INTEGER)"
@@ -70,10 +70,10 @@ def _link_row_bad(refund_tx_id: int, wrong_orig: int) -> sqlite3.Row:
 
 
 def _link_row_ok(refund_tx_id: int, original_tx_id: int) -> sqlite3.Row:
-    """Return a refund_links row that carries both required columns."""
+    """Return a joined refund row with the linked transaction amount."""
     connection = _new_conn()
     connection.execute(_LINK_SHAPE)
-    connection.execute(_LINK_INSERT, (refund_tx_id, original_tx_id))
+    connection.execute("INSERT INTO r VALUES (?, ?, ?)", (refund_tx_id, original_tx_id, 750))
     return connection.execute("SELECT * FROM r").fetchone()
 
 
@@ -186,6 +186,7 @@ def test_serialize_transactions_refund_link_round_trips() -> None:
     by_id = {tx.id: tx for tx in result}
     assert by_id[2].refund_of_id == 1
     assert by_id[1].refund_ids == [2]
+    assert by_id[1].refund_amounts == {2: 750}
 
 
 def test_snapshot_validates_count_under_the_count_label() -> None:
