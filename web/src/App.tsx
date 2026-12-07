@@ -28,7 +28,7 @@ import BudgetPage from "./pages/BudgetPage.jsx";
 const DashboardPage = lazy(() => import("./pages/DashboardPage.jsx"));
 const AnalyticsPage = lazy(() => import("./pages/AnalyticsPage.jsx"));
 const AdminPage = lazy(() => import("./pages/AdminPage.jsx"));
-import TransactionsPage from "./pages/TransactionsPage.jsx";
+const TransactionsPage = lazy(() => import("./pages/TransactionsPage.jsx"));
 import AccountsPage from "./pages/AccountsPage.jsx";
 import CategoriesPage from "./pages/CategoriesPage.jsx";
 import SettingsPage from "./pages/SettingsPage.jsx";
@@ -337,9 +337,17 @@ export default function App({
                     </Suspense>
                 )}
                 {page === "transactions" && (
-                    <TransactionsPage
-                        key={new URLSearchParams(location.search).get("transactionId")}
-                    />
+                    <Suspense
+                        fallback={
+                            <div style={{ display: "grid", placeItems: "center", height: "60vh" }}>
+                                <Loader size="lg" type="bars" />
+                            </div>
+                        }
+                    >
+                        <TransactionsPage
+                            key={new URLSearchParams(location.search).get("transactionId")}
+                        />
+                    </Suspense>
                 )}
                 {page === "accounts" && <AccountsPage />}
                 {page === "categories" && <CategoriesPage />}

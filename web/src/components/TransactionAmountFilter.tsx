@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Button, Popover, RangeSlider, SegmentedControl, TextInput } from "@mantine/core";
 import { Sliders } from "@gravity-ui/icons";
 
@@ -34,6 +34,7 @@ export default function TransactionAmountFilter({
     total,
 }: Props) {
     const [draft, setDraft] = useState<[string, string]>(["", ""]);
+    const errorId = useId();
     const parsed: AmountRange = [parseBound(draft[0]), parseBound(draft[1])];
     const invalid = draft.some((value, index) => value.trim() !== "" && parsed[index] === null);
     const reversed = parsed[0] !== null && parsed[1] !== null && parsed[0] > parsed[1];
@@ -108,6 +109,7 @@ export default function TransactionAmountFilter({
                         value={draft[0]}
                         onChange={(event) => updateDraft([event.currentTarget.value, draft[1]])}
                         error={Boolean(error)}
+                        aria-errormessage={error ? errorId : undefined}
                     />
                     <TextInput
                         label="To, ₽"
@@ -117,10 +119,11 @@ export default function TransactionAmountFilter({
                         value={draft[1]}
                         onChange={(event) => updateDraft([draft[0], event.currentTarget.value])}
                         error={Boolean(error)}
+                        aria-errormessage={error ? errorId : undefined}
                     />
                 </div>
                 {error && (
-                    <p className="tx-filter__error" role="alert">
+                    <p id={errorId} className="tx-filter__error" role="alert">
                         {error} The last valid filter is still applied.
                     </p>
                 )}

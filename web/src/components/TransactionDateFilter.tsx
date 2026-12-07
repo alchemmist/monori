@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Button, Popover, TextInput } from "@mantine/core";
 import { DatePicker } from "@mantine/dates";
+import "@mantine/dates/styles.css";
 import dayjs from "dayjs";
 import { Calendar } from "@gravity-ui/icons";
 import { fmtDate } from "../format.js";

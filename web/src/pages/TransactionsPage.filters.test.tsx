@@ -71,15 +71,26 @@ it("rejects malformed, unsafe and reversed amounts without silently clearing the
     for (const invalid of ["oops", "1.234", "9007199254740992"]) {
         fireEvent.change(minimum, { target: { value: invalid } });
         expect(screen.getByRole("alert")).toHaveTextContent("Enter an amount");
+        expect(screen.getByLabelText("Minimum amount")).toHaveAccessibleErrorMessage(
+            /Enter an amount/,
+        );
+        expect(screen.getByLabelText("Maximum amount")).toHaveAccessibleErrorMessage(
+            /Enter an amount/,
+        );
         expect(screen.queryByText("Outgoing")).not.toBeInTheDocument();
         expect(screen.getByText("Zero")).toBeInTheDocument();
     }
     fireEvent.change(minimum, { target: { value: "0" } });
     fireEvent.change(maximum, { target: { value: "-1" } });
     expect(screen.getByRole("alert")).toHaveTextContent("Minimum must not exceed maximum");
+    expect(screen.getByLabelText("Maximum amount")).toHaveAccessibleErrorMessage(
+        /Minimum must not exceed maximum/,
+    );
     expect(screen.getByText("Incoming")).toBeInTheDocument();
     fireEvent.change(maximum, { target: { value: "0" } });
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(minimum).not.toHaveAttribute("aria-errormessage");
+    expect(maximum).not.toHaveAttribute("aria-errormessage");
     expect(screen.getByText("Zero")).toBeInTheDocument();
     expect(screen.queryByText("Incoming")).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Reset amount" }));
@@ -233,6 +244,8 @@ it("shows the applied amount summary and accepts grouped numbers and an empty bo
     expect(screen.getByRole("button", { name: "Amount · to -100.00" })).toBeInTheDocument();
     fireEvent.change(maximum, { target: { value: "invalid" } });
     expect(screen.getByRole("alert")).toHaveTextContent("Enter an amount");
+    expect(screen.getByLabelText("Minimum amount")).toHaveAccessibleErrorMessage(/Enter an amount/);
+    expect(screen.getByLabelText("Maximum amount")).toHaveAccessibleErrorMessage(/Enter an amount/);
     expect(screen.queryByText("Incoming")).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Reset amount" }));
     await user.click(screen.getByRole("radio", { name: "Positive" }));
@@ -339,6 +352,9 @@ it("restores the applied amount bounds when reopening after an invalid edit", as
     fireEvent.change(screen.getByLabelText("Maximum amount"), { target: { value: "-100" } });
     fireEvent.change(screen.getByLabelText("Maximum amount"), { target: { value: "-300" } });
     expect(screen.getByRole("alert")).toHaveTextContent("Minimum must not exceed maximum");
+    expect(screen.getByLabelText("Maximum amount")).toHaveAccessibleErrorMessage(
+        /Minimum must not exceed maximum/,
+    );
     await user.keyboard("{Escape}");
     await user.click(screen.getByRole("button", { name: "Amount · from -200.00 · to -100.00" }));
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
