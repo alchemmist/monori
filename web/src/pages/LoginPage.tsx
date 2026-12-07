@@ -154,7 +154,7 @@ export default function LoginPage() {
                 )}
                 {policy === null && <p role="status">Loading sign-in…</p>}
                 {(policy === "error" || (policy?.ssoOnly === true && !policy.enabled)) && (
-                    <p role="alert">Sign-in is unavailable. Please reload to try again.</p>
+                    <p role="alert">Sign-in is unavailable. Retrying automatically.</p>
                 )}
                 {classic && (
                     <div className="login__switch">
