@@ -403,8 +403,8 @@ describe("AdminPage", () => {
         // sub-ruble negative amounts are rendered and coloured as zero
         const subRuble = within(detailEl).getAllByText("0 ₽");
         expect(subRuble).toHaveLength(2);
-        expect(subRuble[0].style.color).toBe("var(--m-income)");
-        expect(subRuble[1].style.color).toBe("var(--m-income)");
+        expect(subRuble[0]!.style.color).toBe("var(--m-income)");
+        expect(subRuble[1]!.style.color).toBe("var(--m-income)");
 
         await events.click(within(detailEl).getByRole("button", { name: "Manage" }));
         expect(useStore.getState().tabs).toEqual([
