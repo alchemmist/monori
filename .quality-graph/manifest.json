@@ -386,7 +386,7 @@
       "trigger": "pull-request"
     }
   },
-  "graphDigest": "63d42f561cdddff3c23dccd4dde233d901c6ec8583752c84f43a037e3b71a98d",
+  "graphDigest": "e3e90772d4edaa00a67fa2377287b17fa5b21658c5e3e0f615c727efac496446",
   "graphVersion": 0,
   "labels": {
     "enabled": true,
@@ -858,7 +858,7 @@
       },
       "steps": [
         {
-          "uses": "actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c",
+          "uses": "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
           "with": {
             "name": "release-manifest-${{ github.sha }}",
             "path": "${{ runner.temp }}/release-manifest"
@@ -908,7 +908,7 @@
           }
         },
         {
-          "uses": "actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c",
+          "uses": "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
           "with": {
             "name": "images-${{ github.sha }}",
             "path": "${{ runner.temp }}/images"
