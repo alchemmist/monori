@@ -4,7 +4,7 @@
 
 **Frontend** (`web/`)
 
-- React 19 + Vite 8, built on [Gravity UI](https://gravity-ui.com/) (UIKit +
+- React 19 + Vite 8, built on [Gravity UI](https://github.com/gravity-ui/uikit) (UIKit +
   charts).
 - [Zustand](https://github.com/pmndrs/zustand) for state, with optimistic updates.
 - The budgeting and analytics math lives in `web/src/engine/` as pure functions,
