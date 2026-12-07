@@ -199,6 +199,15 @@ def test_missing_baseline_keeps_total_delta_neutral(tmp_path: Path) -> None:
     assert load_baseline(tmp_path / "missing.json") is None
 
 
+def test_loads_baseline_at_inclusive_validation_boundaries(tmp_path: Path) -> None:
+    baseline = tmp_path / "baseline.json"
+    baseline.write_text(
+        json.dumps({"schema_version": 1, "stacks": {"backend": 0, "frontend": 100}})
+    )
+
+    assert load_baseline(baseline) == {"backend": 0.0, "frontend": 100.0}
+
+
 def test_normalizes_frontend_lcov_paths(tmp_path: Path) -> None:
     source = tmp_path / "lcov.info"
     output = tmp_path / "normalized.info"
@@ -359,6 +368,36 @@ def test_failure_summary_reports_each_independent_failure() -> None:
 
     workflow_failure = report()
     assert "coverage job" in render_summary(workflow_failure, workflow_passed=False)
+
+
+UNCOVERED_REASON = "new or changed executable lines are not covered"
+
+
+def test_failure_summary_treats_full_patch_coverage_as_not_uncovered() -> None:
+    threshold = report(passed=False)
+    threshold.stacks[0].patch = 100.0
+    threshold.stacks[0].findings = []
+    assert UNCOVERED_REASON not in render_summary(threshold, workflow_passed=True)
+
+    below = report(passed=False)
+    below.stacks[0].patch = 99.99
+    below.stacks[0].findings = []
+    assert UNCOVERED_REASON in render_summary(below, workflow_passed=True)
+
+
+def test_failure_summary_shows_baseline_unavailable_for_missing_delta() -> None:
+    missing = report(passed=False)
+    missing.stacks[0].baseline = None
+    missing.stacks[0].findings = []
+
+    rows = {
+        line.split("|")[1].strip(): line
+        for line in render_summary(missing, workflow_passed=True).splitlines()
+        if line.startswith("| ")
+    }
+    delta_cells = [cell.strip() for cell in rows["backend"].split("|")]
+
+    assert "baseline unavailable" in delta_cells
 
 
 def test_failure_summary_escapes_untrusted_artifact_text() -> None:
