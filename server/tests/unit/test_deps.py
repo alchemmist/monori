@@ -56,6 +56,8 @@ def test_serialize_transactions_chunks_split_lookup() -> None:
     assert [chunk.count(",") + 1 for chunk in ids] == [500, 500, 1]
     assert result[0].splits[0].category_id == 7
     assert result[0].refund_ids == [1001]
+    assert result[0].refund_amounts == {1001: -1}
+    assert result[-1].refund_amounts == {}
     assert result[-1].splits[0].comment == "part"
     assert result[-1].refund_of_id == 1
     refund_queries = [statement for statement in statements if "matching AS" in statement]

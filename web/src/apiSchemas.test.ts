@@ -51,6 +51,7 @@ const snapshot = {
             splits: [],
             refundOfId: null,
             refundIds: [],
+            refundAmounts: {},
         },
     ],
     transactionsTotal: 1,

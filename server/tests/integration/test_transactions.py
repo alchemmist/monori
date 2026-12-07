@@ -337,6 +337,7 @@ def test_refund_suggestions_validation_and_unlink(api: Api, client: TestClient) 
         "splits": [],
         "refundOfId": None,
         "refundIds": [],
+        "refundAmounts": {},
     }
     assert small not in [row["id"] for row in suggestions]
     assert unrelated not in [row["id"] for row in suggestions]
@@ -753,3 +754,27 @@ def test_manual_refund_selection_remains_scoped_to_the_owner(
         ).status_code
         == 404
     )
+
+
+def test_refund_amounts_include_hidden_and_unloaded_rows(api: Api, client: TestClient) -> None:
+    purchase = api.tx("2026-01-01", -50000_00, TransactionOptions(description="Purchase"))
+    refunds = [api.tx("2026-01-02", 10000_00) for _ in range(5)]
+    for refund in refunds:
+        response = client.put(f"/api/transactions/{refund}/refund", json={"originalId": purchase})
+        assert response.status_code == 200
+    assert client.patch(f"/api/transactions/{refunds[0]}", json={"hidden": True}).status_code == 200
+
+    response = client.get("/api/transactions", params={"q": "Purchase", "limit": 1})
+    assert response.status_code == 200
+    rows = response.json()["rows"]
+    assert len(rows) == 1
+    assert rows[0]["id"] == purchase
+    assert rows[0]["refundAmounts"] == {str(refund): 10000_00 for refund in refunds}
+
+    assert client.delete(f"/api/transactions/{refunds[1]}/refund").status_code == 200
+    assert client.delete(f"/api/transactions/{refunds[2]}").status_code == 200
+    assert api.tx_by(purchase).refund_amounts == {
+        refunds[0]: 10000_00,
+        refunds[3]: 10000_00,
+        refunds[4]: 10000_00,
+    }
