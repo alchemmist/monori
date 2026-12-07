@@ -9,7 +9,9 @@ Adapted from [Homelab's ready-to-merge skill](https://github.com/alchemmist/home
 Follow the [contribution conventions](/docs/development.md#conventions)
 and the language rules in [AGENTS.md](/AGENTS.md).
 
-1. **Open a draft.** Create the PR with `gh pr create --draft` or the API equivalent.
+1. **Open a draft.** Use the available GitHub integration (MCP, API or CLI) to
+   create the PR in draft state. GitHub MCP and the REST API support `draft: true`.
+   Verify that the created PR is a draft before continuing.
    GitHub automatically requests code-owner review for non-draft PRs, so requesting
    a reviewer or marking a PR ready is the final handoff, after steps 2–4 pass.
    Keep an existing PR in draft while fixing CI failures or actionable feedback.
