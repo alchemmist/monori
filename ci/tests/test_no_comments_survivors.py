@@ -13,11 +13,13 @@ import pytest
 
 from monori.ci.lib.no_comments import main, python_files, violations
 
+_SAVED_ROOT: list[tuple[list[logging.Handler], int]] = []
+
 
 def _capture_root_logs() -> io.StringIO:
+    _SAVED_ROOT.append((list(logging.root.handlers), logging.root.level))
     for handler in list(logging.root.handlers):
         logging.root.removeHandler(handler)
-        handler.close()
     stream = io.StringIO()
     handler = logging.StreamHandler(stream)
     handler.setLevel(logging.INFO)
@@ -25,6 +27,17 @@ def _capture_root_logs() -> io.StringIO:
     logging.root.addHandler(handler)
     logging.root.setLevel(logging.INFO)
     return stream
+
+
+def _restore_root_logs() -> None:
+    for handler in list(logging.root.handlers):
+        logging.root.removeHandler(handler)
+        if handler not in _SAVED_ROOT[-1][0]:
+            handler.close()
+    handlers, level = _SAVED_ROOT.pop()
+    for handler in handlers:
+        logging.root.addHandler(handler)
+    logging.root.setLevel(level)
 
 
 def test_python_files_excludes_venv_pycache_and_mutants(tmp_path: Path) -> None:
@@ -63,7 +76,7 @@ def test_main_reports_violation_message_with_path_line_column_text(
     try:
         assert main([str(tmp_path)]) == 1
     finally:
-        _capture_root_logs()
+        _restore_root_logs()
     output = stream.getvalue()
     assert output.strip() == f"{Path(bad)}:1:12: code comment is not allowed: # prose"
 
