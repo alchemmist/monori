@@ -41,7 +41,7 @@ def test_python_files_excludes_venv_pycache_and_mutants(tmp_path: Path) -> None:
 
 def test_violations_column_is_one_based_and_scans_past_allowed(tmp_path: Path) -> None:
     path = tmp_path / "sample.py"
-    path.write_text("value = 1  # noqa: F401\nother = 2  # prose\n", encoding="utf-8")
+    path.write_text("# Copyright (c) 2026\nother = 2  # prose\n", encoding="utf-8")
     found = violations(path)
     assert [item[0] for item in found] == [2]
     assert found[0][1] == 12
