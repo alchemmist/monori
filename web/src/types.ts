@@ -96,6 +96,7 @@ export interface Transaction {
     splits?: TransactionSplit[];
     refundOfId?: Id | null;
     refundIds?: Id[];
+    refundAmounts?: Record<string, number>;
 }
 
 export interface BudgetCell {

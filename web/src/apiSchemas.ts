@@ -100,6 +100,7 @@ export const transactionSchema = z.strictObject({
     splits: z.array(transactionSplitSchema),
     refundOfId: nullableId,
     refundIds: z.array(id),
+    refundAmounts: z.record(z.string(), z.number().int()),
 });
 
 export const budgetCellSchema = z.strictObject({

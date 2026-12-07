@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
+    act,
     fireEvent,
     renderUI,
     resetStore,
@@ -10,6 +11,7 @@ import {
     within,
 } from "../test/render.jsx";
 import { useStore } from "../store.js";
+import { money } from "../format.js";
 import TransactionsPage from "./TransactionsPage.jsx";
 
 vi.mock("../api.js");
@@ -303,8 +305,8 @@ describe("TransactionsPage", () => {
                 ? ({ scrollIntoView } as unknown as Element)
                 : null,
         );
-        expect(screen.getByText("refunded · 1")).toBeInTheDocument();
-        await rendered.user.click(screen.getByRole("button", { name: "refunded · 1" }));
+        expect(screen.getByText("refunded · 24 ₽")).toBeInTheDocument();
+        await rendered.user.click(screen.getByRole("button", { name: "refunded · 24 ₽" }));
         expect(scrollIntoView).toHaveBeenCalled();
         row = screen.getByText("tx 2").closest<HTMLElement>("tr")!;
         await rendered.user.click(within(row).getByRole("button", { name: "refund" }));
@@ -312,6 +314,60 @@ describe("TransactionsPage", () => {
         await rendered.user.click(within(row).getByRole("button", { name: "Transaction actions" }));
         fireEvent.click(screen.getByText("Unlink refund"));
         expect(unlink).toHaveBeenCalledWith(2);
+    });
+
+    it("totals five refunds across filtered, hidden and unloaded transactions", async () => {
+        seed({
+            transactions: [
+                tx(1, {
+                    amount: -5000000,
+                    description: "Purchase",
+                    refundIds: [2, 3, 4, 5, 6],
+                    refundAmounts: { 2: 1000000, 3: 1000000, 4: 1000000, 5: 1000000, 6: 1000000 },
+                }),
+                tx(2, { amount: 1000000, refundOfId: 1 }),
+                tx(3, { amount: 1000000, refundOfId: 1 }),
+                tx(7, { amount: -5000000, description: "Unrelated purchase" }),
+                tx(8, { amount: 1230000 }),
+            ],
+        });
+        useStore.setState({ hiddenTx: [tx(4, { amount: 1000000, refundOfId: 1, hidden: true })] });
+        const { user } = renderUI(<TransactionsPage />);
+        const refunded = () => screen.getAllByRole("button", { name: /refunded/ });
+        expect(refunded()).toHaveLength(1);
+        expect(refunded()[0]?.textContent).toBe(`refunded · ${money(5000000)}`);
+        await user.type(screen.getByPlaceholderText("Search description or comment"), "Purchase");
+        expect(screen.queryByText("tx 2")).not.toBeInTheDocument();
+        expect(refunded()).toHaveLength(1);
+        expect(refunded()[0]?.textContent).toBe(`refunded · ${money(5000000)}`);
+    });
+
+    it("updates partial totals after edits, relinking, hiding, unlinking and deletion", async () => {
+        window.history.replaceState({}, "", "/demo/transactions");
+        seed({
+            transactions: [
+                tx(1, { amount: -10000, refundIds: [3, 4], refundAmounts: { 3: 2400, 4: 1000 } }),
+                tx(2, { amount: -10000 }),
+                tx(3, { amount: 2400, refundOfId: 1 }),
+                tx(4, { amount: 1000, refundOfId: 1 }),
+            ],
+        });
+        renderUI(<TransactionsPage />);
+        const purchase = (id: number) =>
+            within(screen.getByText(`tx ${id}`).closest<HTMLElement>("tr")!);
+        expect(purchase(1).getByRole("button", { name: "refunded · 34 ₽" })).toBeInTheDocument();
+        await act(() => useStore.getState().updateTransaction(3, { amount: 3000 }));
+        expect(purchase(1).getByRole("button", { name: "refunded · 40 ₽" })).toBeInTheDocument();
+        await act(() => useStore.getState().linkRefund(3, 2));
+        expect(purchase(1).getByRole("button", { name: "refunded · 10 ₽" })).toBeInTheDocument();
+        expect(purchase(2).getByRole("button", { name: "refunded · 30 ₽" })).toBeInTheDocument();
+        act(() => useStore.getState().hideTx(3));
+        expect(purchase(2).getByRole("button", { name: "refunded · 30 ₽" })).toBeInTheDocument();
+        act(() => useStore.getState().unhideTx(3));
+        await act(() => useStore.getState().unlinkRefund(3));
+        expect(purchase(2).queryByRole("button", { name: /refunded/ })).not.toBeInTheDocument();
+        await act(() => useStore.getState().deleteTransaction(4));
+        expect(screen.queryByRole("button", { name: /refunded/ })).not.toBeInTheDocument();
     });
 
     it("reveals an off-screen purchase when its refund badge is clicked", async () => {
