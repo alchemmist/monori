@@ -211,7 +211,7 @@ lint-docs:
 	python3 scripts/gen_schema_diagram.py --check
 
 docs-links:
-	@git ls-files '*.md' | lychee --config .lychee.toml --files-from -
+	@git ls-files '*.md' | lychee --config .lychee.toml --root-dir "$(CURDIR)" --files-from -
 
 lint-actions:
 	actionlint -shellcheck=

@@ -29,6 +29,39 @@ afterEach(() => {
 });
 
 describe("store demo mutations", () => {
+    it.each([
+        { path: "/demo", amount: -100 },
+        { path: "/demo", amount: 0 },
+        { path: "/transactions", amount: -100 },
+        { path: "/transactions", amount: 0 },
+    ])(
+        "rejects a linked refund amount of $amount on $path before changing totals",
+        async ({ path, amount }) => {
+            window.history.replaceState({}, "", path);
+            useStore.setState({
+                snapshot: buildSnapshot({
+                    transactions: [
+                        { id: 1, amount: -10000, refundIds: [2] },
+                        { id: 2, amount: 2400, refundOfId: 1 },
+                    ],
+                }),
+                toast: null,
+            });
+            const before = useStore.getState().snapshot;
+            const patch = vi.spyOn(api, "patchTx").mockResolvedValue({});
+
+            await useStore.getState().updateTransaction(2, { amount });
+
+            expect(useStore.getState().snapshot).toBe(before);
+            expect(patch).not.toHaveBeenCalled();
+            expect(useStore.getState().toast).toMatchObject({
+                title: "Failed to update transaction",
+                theme: "danger",
+                content: "A linked refund must remain positive",
+            });
+        },
+    );
+
     it("suggests, links and unlinks partial refunds locally", async () => {
         useStore.setState({
             snapshot: buildSnapshot({

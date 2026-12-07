@@ -9,7 +9,7 @@
         "puppeteer-core": "^25.18.1"
     },
     "overrides": {
-        "lighthouse": "13.6.0",
+        "lighthouse": "13.7.0",
         "tmp": "^0.2.6",
         "uuid": "^11.1.1"
     }
