@@ -20,7 +20,19 @@ signed amount, the account, the assigned category, and your own comment.
 - **Category** — a specific category, or *uncategorized* to find rows that still
   need a home.
 - **Account** — narrow to one account (shown once you have more than one).
-- **Year** — narrow to a single year.
+- **Date range** — open the calendar and select the first and last day, or type
+  both dates, then choose **Apply dates**. Both endpoints are included; selecting
+  the same day twice filters to that day. Use the calendar heading to jump to a
+  month or year. **Reset dates** restores all dates.
+- **Amount** — type signed minimum and maximum amounts in rubles, including
+  kopecks with a comma or decimal point, or adjust the slider. Leave either field
+  empty for no limit on that side. Both endpoints are included. **Positive** and
+  **Negative** select strictly positive or negative amounts (zero belongs to
+  neither). These choices combine with the numeric bounds and other filters.
+  Invalid or reversed bounds show an error and keep the last valid filter.
+  **Reset amount** clears both bounds and the sign filter. Explicit limits stay
+  applied when other filters change or more transactions load, even if no rows
+  match.
 
 Filtering happens live over the loaded snapshot; changing a filter resets you to
 the first page.

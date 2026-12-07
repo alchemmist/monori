@@ -168,7 +168,7 @@ describe("TransactionsPage", () => {
         expect(screen.getByText("Nothing found")).toBeInTheDocument();
     });
 
-    it("filters by year, account, category and uncategorized state", async () => {
+    it("combines a date period with account, category and uncategorized filters", async () => {
         seed({
             accounts,
             groups,
@@ -192,11 +192,15 @@ describe("TransactionsPage", () => {
             await user.click(screen.getByRole("option", { name: option, hidden: true }));
         };
 
-        await pick("All years", "2025");
+        await user.click(screen.getByRole("button", { name: "Date range" }));
+        fireEvent.change(screen.getByLabelText("From date"), { target: { value: "2025-01-01" } });
+        fireEvent.change(screen.getByLabelText("To date"), { target: { value: "2025-12-31" } });
+        await user.click(screen.getByRole("button", { name: "Apply dates" }));
         expect(screen.getByText("Old food")).toBeInTheDocument();
         expect(screen.queryByText("New food")).not.toBeInTheDocument();
 
-        await pick("2025", "All years");
+        await user.click(screen.getByRole("button", { name: "01.01.2025 – 31.12.2025" }));
+        await user.click(screen.getByRole("button", { name: "Reset dates" }));
         await pick("All accounts", "Savings");
         expect(screen.getByText("New uncategorized")).toBeInTheDocument();
         expect(screen.queryByText("New food")).not.toBeInTheDocument();

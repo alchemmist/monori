@@ -1,0 +1,201 @@
+import { beforeEach, expect, it } from "vitest";
+import { fireEvent, renderUI, resetStore, screen, seed, tx } from "../test/render.jsx";
+import TransactionsPage from "./TransactionsPage.jsx";
+
+beforeEach(() => {
+    resetStore();
+    seed({
+        transactions: [
+            tx(1, { description: "Outgoing", amount: -12345, date: "2025-12-31" }),
+            tx(2, { description: "Zero", amount: 0, date: "2026-01-01" }),
+            tx(3, { description: "Incoming", amount: 12345, date: "2026-01-02" }),
+        ],
+    });
+});
+
+it("filters by exact signed amounts entered with the keyboard", async () => {
+    const { user } = renderUI(<TransactionsPage />);
+    await user.click(screen.getByTitle("Filter by amount"));
+    await user.type(screen.getByLabelText("Minimum amount"), "-123,45");
+    await user.type(screen.getByLabelText("Maximum amount"), "-123.45");
+    expect(screen.getByText("Outgoing")).toBeInTheDocument();
+    expect(screen.queryByText("Zero")).not.toBeInTheDocument();
+    expect(screen.queryByText("Incoming")).not.toBeInTheDocument();
+});
+
+it("selects strictly positive or negative transactions", async () => {
+    const { user } = renderUI(<TransactionsPage />);
+    await user.click(screen.getByTitle("Filter by amount"));
+    await user.click(screen.getByRole("radio", { name: "Positive" }));
+    expect(screen.getByText("Incoming")).toBeInTheDocument();
+    expect(screen.queryByText("Zero")).not.toBeInTheDocument();
+    expect(screen.queryByText("Outgoing")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("radio", { name: "Negative" }));
+    expect(screen.getByText("Outgoing")).toBeInTheDocument();
+    expect(screen.queryByText("Zero")).not.toBeInTheDocument();
+    expect(screen.queryByText("Incoming")).not.toBeInTheDocument();
+});
+
+it("filters an inclusive period across years", async () => {
+    const { user } = renderUI(<TransactionsPage />);
+    await user.click(screen.getByRole("button", { name: "Date range" }));
+    fireEvent.change(screen.getByLabelText("From date"), { target: { value: "2025-12-31" } });
+    fireEvent.change(screen.getByLabelText("To date"), { target: { value: "2026-01-01" } });
+    await user.click(screen.getByRole("button", { name: "Apply dates" }));
+    expect(screen.getByText("Outgoing")).toBeInTheDocument();
+    expect(screen.getByText("Zero")).toBeInTheDocument();
+    expect(screen.queryByText("Incoming")).not.toBeInTheDocument();
+});
+
+it("keeps exact limits when other filters no longer overlap and can reset an empty result", async () => {
+    const { user } = renderUI(<TransactionsPage />);
+    await user.click(screen.getByTitle("Filter by amount"));
+    fireEvent.change(screen.getByLabelText("Minimum amount"), { target: { value: "200" } });
+    expect(screen.getByText("Nothing found")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Search description or comment"), {
+        target: { value: "Outgoing" },
+    });
+    expect(screen.getByText("Nothing found")).toBeInTheDocument();
+    expect(screen.getByLabelText("Minimum amount")).toHaveValue("200");
+    await user.click(screen.getByRole("button", { name: "Reset amount" }));
+    expect(screen.getByText("Outgoing")).toBeInTheDocument();
+    expect(screen.getByLabelText("Minimum amount")).toHaveValue("");
+});
+
+it("rejects malformed, unsafe and reversed amounts without silently clearing the last valid filter", async () => {
+    const { user } = renderUI(<TransactionsPage />);
+    await user.click(screen.getByTitle("Filter by amount"));
+    const minimum = screen.getByLabelText("Minimum amount");
+    const maximum = screen.getByLabelText("Maximum amount");
+    fireEvent.change(minimum, { target: { value: "0" } });
+    for (const invalid of ["oops", "1.234", "9007199254740992"]) {
+        fireEvent.change(minimum, { target: { value: invalid } });
+        expect(screen.getByRole("alert")).toHaveTextContent("Enter an amount");
+        expect(screen.queryByText("Outgoing")).not.toBeInTheDocument();
+        expect(screen.getByText("Zero")).toBeInTheDocument();
+    }
+    fireEvent.change(minimum, { target: { value: "0" } });
+    fireEvent.change(maximum, { target: { value: "-1" } });
+    expect(screen.getByRole("alert")).toHaveTextContent("Minimum must not exceed maximum");
+    expect(screen.getByText("Incoming")).toBeInTheDocument();
+    fireEvent.change(maximum, { target: { value: "0" } });
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByText("Zero")).toBeInTheDocument();
+    expect(screen.queryByText("Incoming")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Reset amount" }));
+    expect(screen.getByText("Outgoing")).toBeInTheDocument();
+});
+
+it("synchronizes keyboard slider movement with exact input values", async () => {
+    const { user } = renderUI(<TransactionsPage />);
+    await user.click(screen.getByTitle("Filter by amount"));
+    const lower = screen.getByRole("slider", { name: "Minimum amount slider" });
+    lower.focus();
+    await user.keyboard("{ArrowRight}");
+    expect(screen.getByLabelText("Minimum amount")).toHaveValue("-123.44");
+    expect(screen.getByLabelText("Maximum amount")).toHaveValue("123.45");
+    expect(screen.queryByText("Outgoing")).not.toBeInTheDocument();
+});
+
+it.each([{ transactions: [] }, { transactions: [tx(1, { description: "Only row", amount: 0 })] }])(
+    "keeps filters accessible with empty or single-value data",
+    async ({ transactions }) => {
+        seed({ transactions });
+        const { user } = renderUI(<TransactionsPage />);
+        await user.click(screen.getByTitle("Filter by amount"));
+        expect(screen.getByLabelText("Minimum amount")).toBeEnabled();
+        expect(screen.queryByRole("slider")).not.toBeInTheDocument();
+        await user.click(screen.getByRole("radio", { name: "Negative" }));
+        expect(screen.getByText("Nothing found")).toBeInTheDocument();
+        await user.click(screen.getByRole("button", { name: "Reset amount" }));
+        expect(screen.getByRole("radio", { name: "All" })).toBeChecked();
+    },
+);
+
+it("selects and resets a single day in the actual calendar", async () => {
+    const { user } = renderUI(<TransactionsPage />);
+    await user.click(screen.getByRole("button", { name: "Date range" }));
+    expect(screen.getByRole("button", { name: "Apply dates" })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "1 January 2026" }));
+    expect(screen.getByRole("button", { name: "Apply dates" })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "1 January 2026" }));
+    await user.click(screen.getByRole("button", { name: "Apply dates" }));
+    expect(screen.getByText("Zero")).toBeInTheDocument();
+    expect(screen.queryByText("Incoming")).not.toBeInTheDocument();
+    expect(screen.queryByText("Outgoing")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "01.01.2026 – 01.01.2026" }));
+    await user.click(screen.getByRole("button", { name: "Reset dates" }));
+    expect(screen.getByText("Incoming")).toBeInTheDocument();
+    expect(screen.getByText("Outgoing")).toBeInTheDocument();
+});
+
+it("disables reversed dates and discards an unfinished period when dismissed", async () => {
+    const { user } = renderUI(<TransactionsPage />);
+    await user.click(screen.getByRole("button", { name: "Date range" }));
+    fireEvent.change(screen.getByLabelText("From date"), { target: { value: "2026-02-01" } });
+    fireEvent.change(screen.getByLabelText("To date"), { target: { value: "2026-01-01" } });
+    expect(screen.getByRole("alert")).toHaveTextContent("Start date must not be after end date");
+    expect(screen.getByRole("button", { name: "Apply dates" })).toBeDisabled();
+    await user.keyboard("{Escape}");
+    expect(screen.getByText("3 transactions")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Date range" }));
+    expect(screen.getByLabelText("From date")).toHaveValue("");
+    expect(screen.getByLabelText("To date")).toHaveValue("");
+});
+
+it("combines the sign with one-sided limits and preserves kopecks around zero", async () => {
+    seed({
+        transactions: [
+            tx(1, { amount: -1 }),
+            tx(2, { amount: 0 }),
+            tx(3, { amount: 1 }),
+            tx(4, { amount: 2 }),
+        ],
+    });
+    const { user } = renderUI(<TransactionsPage />);
+    await user.click(screen.getByTitle("Filter by amount"));
+    fireEvent.change(screen.getByLabelText("Maximum amount"), { target: { value: ".01" } });
+    await user.click(screen.getByRole("radio", { name: "Positive" }));
+    expect(screen.getByText("tx 3")).toBeInTheDocument();
+    expect(screen.queryByText("tx 1")).not.toBeInTheDocument();
+    expect(screen.queryByText("tx 2")).not.toBeInTheDocument();
+    expect(screen.queryByText("tx 4")).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Maximum amount"), { target: { value: " " } });
+    expect(screen.getByText("tx 4")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Minimum amount"), { target: { value: "0,02" } });
+    expect(screen.queryByText("tx 3")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("radio", { name: "Negative" }));
+    expect(screen.getByText("Nothing found")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Reset amount" }));
+    expect(screen.getByText("4 transactions")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Reset amount" })).toBeDisabled();
+});
+
+it("navigates months and selects calendar endpoints inclusively", async () => {
+    const { user } = renderUI(<TransactionsPage />);
+    await user.click(screen.getByRole("button", { name: "Date range" }));
+    await user.click(screen.getByRole("button", { name: "Previous month" }));
+    await user.click(screen.getByRole("button", { name: "31 December 2025" }));
+    await user.click(screen.getByRole("button", { name: "Next month" }));
+    await user.click(screen.getByRole("button", { name: "1 January 2026" }));
+    expect(screen.getByLabelText("From date")).toHaveValue("2025-12-31");
+    expect(screen.getByLabelText("To date")).toHaveValue("2026-01-01");
+    await user.click(screen.getByRole("button", { name: "Apply dates" }));
+    expect(screen.getByText("Outgoing")).toBeInTheDocument();
+    expect(screen.getByText("Zero")).toBeInTheDocument();
+    expect(screen.queryByText("Incoming")).not.toBeInTheDocument();
+});
+
+it("allows clearing either date and reopening an empty ledger calendar", async () => {
+    seed({ transactions: [] });
+    const { user } = renderUI(<TransactionsPage />);
+    await user.click(screen.getByRole("button", { name: "Date range" }));
+    fireEvent.change(screen.getByLabelText("From date"), { target: { value: "2026-01-01" } });
+    fireEvent.change(screen.getByLabelText("To date"), { target: { value: "2026-01-02" } });
+    fireEvent.change(screen.getByLabelText("From date"), { target: { value: "" } });
+    expect(screen.getByRole("button", { name: "Apply dates" })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("To date"), { target: { value: "" } });
+    expect(screen.getByLabelText("To date")).toHaveValue("");
+    await user.click(screen.getByRole("button", { name: "Date range" }));
+    expect(screen.queryByLabelText("From date")).not.toBeInTheDocument();
+});
