@@ -25,7 +25,7 @@ jobs:
       - name: Collect Release Accept (accept) result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@f5cef503eaf0734b9c9a0c6f88ee8206b2a6235d
+        uses: alchemmist/quality-graph@57ec45621a28a75aa45ba63111061bfc2c93f2d5
         with:
           operation: collect
           node-id: accept
@@ -82,7 +82,7 @@ jobs:
       - name: Collect Release Build (build) result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@f5cef503eaf0734b9c9a0c6f88ee8206b2a6235d
+        uses: alchemmist/quality-graph@57ec45621a28a75aa45ba63111061bfc2c93f2d5
         with:
           operation: collect
           node-id: build
@@ -156,7 +156,7 @@ jobs:
       - name: Collect Release Publish (publish) result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@f5cef503eaf0734b9c9a0c6f88ee8206b2a6235d
+        uses: alchemmist/quality-graph@57ec45621a28a75aa45ba63111061bfc2c93f2d5
         with:
           operation: collect
           node-id: publish
@@ -217,7 +217,7 @@ jobs:
       - name: Collect Release Promote (promote) result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@f5cef503eaf0734b9c9a0c6f88ee8206b2a6235d
+        uses: alchemmist/quality-graph@57ec45621a28a75aa45ba63111061bfc2c93f2d5
         with:
           operation: collect
           node-id: promote
