@@ -21,8 +21,9 @@ and the language rules in [AGENTS.md](/AGENTS.md).
    item at a time and keep a local mapping from each actionable thread to its fix
    commit.
     - **Fully or partly actionable:** implement the applicable change, verify it
-      and make a new local commit for that thread. Do not push, claim it is fixed
-      or resolve it yet.
+      and commit the change locally. Threads requesting the same correction may
+      share one fix commit; map each thread to it without creating duplicate or
+      empty commits. Do not push, claim it is fixed or resolve it yet.
     - **Not applicable:** reply in the original thread with a concrete reason
       supported by the code, contract or test. Then resolve it. If applicability
       is unclear, ask for clarification there and leave the thread open.
