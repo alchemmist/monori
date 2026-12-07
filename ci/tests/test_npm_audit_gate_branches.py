@@ -111,3 +111,53 @@ def test_blocking_line_reports_severity_name_title_and_url(
     assert "npm-audit-gate [FAIL]: blocking advisories:" in caplog.messages
     assert "  critical: left-pad — Prototype pollution" in caplog.text
     assert "GHSA-abc123" in caplog.text
+
+
+def test_blocking_advisories_are_rendered_in_sorted_order(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """
+    Emit distinct blocking advisories sorted, not in first-seen append order.
+
+    The gate collects blocking lines while walking packages and their ``via``
+    entries, then reports ``sorted(set(blocking))``. Appending the heavier
+    package second would, without the sort, list it second; pinning the
+    lexicographic order kills a mutant that drops the sort.
+    """
+    caplog.set_level("INFO")
+    payload = (
+        '{"vulnerabilities": {'
+        '"zpkg": {"via": [{"severity": "high", "url": '
+        '"https://github.com/advisories/GHSA-zzz", "title": "zebra"}]}, '
+        '"apkg": {"via": [{"severity": "high", "url": '
+        '"https://github.com/advisories/GHSA-aaa", "title": "alpha"}]}}}'
+    )
+    assert _run(payload) == 1
+    lines = [m for m in caplog.messages if m.startswith("  ")]
+    assert lines == [
+        "  high: apkg — alpha (https://github.com/advisories/GHSA-aaa)",
+        "  high: zpkg — zebra (https://github.com/advisories/GHSA-zzz)",
+    ]
+
+
+def test_duplicate_blocking_advisory_is_deduplicated(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """
+    Collapse identical blocking advisories into one reported line.
+
+    Two ``via`` entries that render the exact same blocking line must surface a
+    single report line; this pins the ``set`` de-duplication so a mutant that
+    reports the raw list cannot pass.
+    """
+    caplog.set_level("INFO")
+    payload = (
+        '{"vulnerabilities": {"pkg": {"via": ['
+        '{"severity": "high", "url": "https://github.com/advisories/'
+        'GHSA-dup", "title": "same"}, '
+        '{"severity": "high", "url": "https://github.com/advisories/'
+        'GHSA-dup", "title": "same"}]}}}'
+    )
+    assert _run(payload) == 1
+    lines = [m for m in caplog.messages if m.startswith("  ")]
+    assert lines == ["  high: pkg — same (https://github.com/advisories/GHSA-dup)"]
