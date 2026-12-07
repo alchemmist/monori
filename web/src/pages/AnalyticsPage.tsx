@@ -361,11 +361,8 @@ export default function AnalyticsPage({
                                         withLegend
                                         {...cartesian}
                                         tooltipProps={{
-                                            content: (props) => (
-                                                <MoneyChartTooltip
-                                                    {...props}
-                                                    series={byCategory.series}
-                                                />
+                                            content: (
+                                                <MoneyChartTooltip series={byCategory.series} />
                                             ),
                                         }}
                                     />
@@ -380,11 +377,8 @@ export default function AnalyticsPage({
                                         withLegend
                                         {...cartesian}
                                         tooltipProps={{
-                                            content: (props) => (
-                                                <MoneyChartTooltip
-                                                    {...props}
-                                                    series={byCategory.series}
-                                                />
+                                            content: (
+                                                <MoneyChartTooltip series={byCategory.series} />
                                             ),
                                         }}
                                     />
@@ -427,9 +421,8 @@ export default function AnalyticsPage({
                                         withLegend
                                         {...cartesian}
                                         tooltipProps={{
-                                            content: (props) => (
+                                            content: (
                                                 <MoneyChartTooltip
-                                                    {...props}
                                                     series={incomeByCategory.series}
                                                 />
                                             ),
@@ -446,9 +439,8 @@ export default function AnalyticsPage({
                                         withLegend
                                         {...cartesian}
                                         tooltipProps={{
-                                            content: (props) => (
+                                            content: (
                                                 <MoneyChartTooltip
-                                                    {...props}
                                                     series={incomeByCategory.series}
                                                 />
                                             ),

@@ -35,6 +35,8 @@ import { renderUI, resetStore, screen, seed, waitFor, within } from "../test/ren
 beforeEach(() => {
     resetStore();
     vi.setSystemTime(new Date("2026-07-15T12:00:00Z"));
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1200);
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(900);
 });
 afterEach(() => vi.useRealTimers());
 
@@ -62,7 +64,7 @@ it("shows group names and formatted amounts in the dashboard tooltip", async () 
             { id: 2, categoryId: 537, amount: -2345600, date: "2026-01-10" },
         ],
     });
-    renderUI(<DashboardPage firstYear={2026} lastYear={2026} />);
+    const { rerender } = renderUI(<DashboardPage firstYear={2026} lastYear={2026} />);
 
     const tooltip = await tooltipFor(chartCard("Expense structure by group"));
     expect(tooltip).toHaveTextContent("Household");
@@ -70,6 +72,8 @@ it("shows group names and formatted amounts in the dashboard tooltip", async () 
     expect(tooltip).toHaveTextContent("12 345 ₽");
     expect(tooltip).toHaveTextContent("23 456 ₽");
     expect(tooltip).not.toHaveTextContent(/g88|g89/);
+    rerender(<DashboardPage firstYear={2026} lastYear={2026} />);
+    expect(await tooltipFor(chartCard("Expense structure by group"))).toBe(tooltip);
 });
 
 it.each(["expense", "income"] as const)(
