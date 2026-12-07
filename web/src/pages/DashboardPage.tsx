@@ -610,7 +610,9 @@ export default function DashboardPage({
                                 series={groupStack.series}
                                 withLegend
                                 {...cartesian}
-                                tooltipProps={{ content: MoneyChartTooltip }}
+                                tooltipProps={{
+                                    content: <MoneyChartTooltip series={groupStack.series} />,
+                                }}
                             />
                         </ChartBoundary>
                     </div>

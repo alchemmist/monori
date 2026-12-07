@@ -1,4 +1,4 @@
-import { ChartTooltip } from "@mantine/charts";
+import { ChartTooltip, type ChartSeries } from "@mantine/charts";
 import type { ReactNode } from "react";
 import type { TooltipPayloadEntry, TooltipValueType } from "recharts";
 import { chartMoneyUnit, fmtNum, trendUnit } from "../pages/chartTheme.js";
@@ -27,11 +27,16 @@ function withUnit(
         }));
 }
 
-export function MoneyChartTooltip({ label, payload }: RechartsTooltipProps) {
+export function MoneyChartTooltip({
+    label,
+    payload,
+    series = [],
+}: RechartsTooltipProps & { series?: ChartSeries[] }) {
     return (
         <ChartTooltip
             label={label}
             payload={withUnit(payload, () => chartMoneyUnit)}
+            series={series}
             valueFormatter={fmtNum}
         />
     );
