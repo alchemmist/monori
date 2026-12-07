@@ -25,7 +25,7 @@ for (const theme of ["light", "dark"]) {
             await card.locator(".recharts-bar-rectangle path:visible").last().hover();
             const tooltip = card.locator(".mantine-ChartTooltip-tooltip");
             await expect(tooltip).toBeVisible();
-            await expect(tooltip).toContainText(label);
+            await expect(tooltip.getByText(label, { exact: true })).toBeVisible();
             await expect(tooltip).toContainText(amount);
             await expect(tooltip).not.toContainText(/cat-\d+|\bg\d+\b/);
         }

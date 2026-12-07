@@ -10,13 +10,12 @@ vi.mock("@mantine/charts", async (importOriginal) => {
         CompositeChart: empty,
         DonutChart: empty,
         // Keep the real chart-to-tooltip path, activating January without pointer geometry.
-        BarChart: (props: BarChartProps) =>
-            props.series.some((series) => series.label !== undefined) ? (
-                <actual.BarChart
-                    {...props}
-                    tooltipProps={{ ...props.tooltipProps, active: true, defaultIndex: 0 }}
-                />
-            ) : null,
+        BarChart: (props: BarChartProps) => (
+            <actual.BarChart
+                {...props}
+                tooltipProps={{ ...props.tooltipProps, active: true, defaultIndex: 0 }}
+            />
+        ),
         LineChart: (props: LineChartProps) => (
             <actual.LineChart
                 {...props}
