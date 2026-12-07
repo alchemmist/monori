@@ -1,5 +1,5 @@
 import { beforeEach, expect, it } from "vitest";
-import { fireEvent, renderUI, resetStore, screen, seed, tx } from "../test/render.jsx";
+import { fireEvent, renderUI, resetStore, screen, seed, tx, within } from "../test/render.jsx";
 import TransactionsPage from "./TransactionsPage.jsx";
 
 beforeEach(() => {
@@ -92,6 +92,7 @@ it("synchronizes keyboard slider movement with exact input values", async () => 
     const lower = screen.getByRole("slider", { name: "Minimum amount slider" });
     lower.focus();
     await user.keyboard("{ArrowRight}");
+    expect(within(lower).getByText("-123.44 ₽")).toBeInTheDocument();
     expect(screen.getByLabelText("Minimum amount")).toHaveValue("-123.44");
     expect(screen.getByLabelText("Maximum amount")).toHaveValue("123.45");
     expect(screen.queryByText("Outgoing")).not.toBeInTheDocument();
@@ -239,6 +240,7 @@ it.each([
     const { user } = renderUI(<TransactionsPage />);
     await user.click(screen.getByTitle("Filter by amount"));
     fireEvent.change(screen.getByLabelText(field), { target: { value } });
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     for (const slider of screen.getAllByRole("slider")) {
         expect(slider).toHaveAttribute("aria-valuemin", min);
         expect(slider).toHaveAttribute("aria-valuemax", max);

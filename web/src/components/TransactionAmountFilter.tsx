@@ -18,7 +18,7 @@ interface Props {
 const exactAmount = (value: number) => (value / 100).toFixed(2);
 
 function parseBound(value: string): number | null {
-    const normalized = value.trim().replace(/\s/g, "").replace(",", ".");
+    const normalized = value.replace(/\s/g, "").replace(",", ".");
     if (!/^-?(?:\d+(?:\.\d{0,2})?|\.\d{1,2})$/.test(normalized)) return null;
     const result = Math.round(Number(normalized) * 100);
     return Number.isSafeInteger(result) ? result : null;
