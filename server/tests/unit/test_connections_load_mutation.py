@@ -17,6 +17,7 @@ of change that a ``sqlite3.Row`` would silently absorb -- surface as a
 """
 
 from collections.abc import Iterator
+from typing import cast
 
 import pytest
 from fastapi import HTTPException
@@ -99,7 +100,7 @@ class _FakeConnection:
 
 
 def _as_db(conn: _FakeConnection) -> DatabaseConnection:
-    return conn  # type: ignore[arg-type]
+    return cast("DatabaseConnection", conn)
 
 
 def test_load_maps_every_column_onto_the_record() -> None:
