@@ -1,0 +1,10 @@
+---
+# Hadolint configuration for the monori deploy/ Dockerfiles.
+ignored:
+  # DL3059: "Multiple consecutive RUN instructions. Consider consolidation."
+  # Dockerfile.sync intentionally installs the Chromium headless-shell and the
+  # full browser as two separate RUN layers so they push as distinct image
+  # layers (smaller registry uploads). Merging them would undo that layer
+  # isolation introduced in 466efd2a, so the warning is suppressed here rather
+  # than by consolidating the instructions.
+  - DL3059
