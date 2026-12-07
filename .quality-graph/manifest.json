@@ -386,7 +386,7 @@
       "trigger": "pull-request"
     }
   },
-  "graphDigest": "fd84567c90f332ee7236b23edfa880300026b0c65241fa4021cb6c374e6c0754",
+  "graphDigest": "63d42f561cdddff3c23dccd4dde233d901c6ec8583752c84f43a037e3b71a98d",
   "graphVersion": 0,
   "labels": {
     "enabled": true,
@@ -709,7 +709,7 @@
         "approvals": {
           "files": false,
           "findings": true,
-          "node": false
+          "node": true
         },
         "blocking": true,
         "blockingSeverities": [

@@ -634,6 +634,16 @@ export const useStore = create<StoreState>((set, get) => ({
         const snapshot = requireSnapshot(get().snapshot);
         const before = snapshot.transactions.find((t) => t.id === txId);
         if (!before) return;
+        if (before.refundOfId != null && patch.amount !== undefined && patch.amount <= 0) {
+            set({
+                toast: {
+                    title: "Failed to update transaction",
+                    theme: "danger",
+                    content: "A linked refund must remain positive",
+                },
+            });
+            return;
+        }
         const revision = (nextTxFieldRevision += 1);
         const revisions = txFieldRevisions.get(txId) ?? new Map<keyof TransactionPatch, number>();
         const patchKeys = TRANSACTION_PATCH_KEYS.filter((key) => patch[key] !== undefined);
