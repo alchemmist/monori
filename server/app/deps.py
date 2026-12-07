@@ -137,6 +137,9 @@ class TransactionResponse:
     refund_ids: list[int] = Field(
         ..., serialization_alias="refundIds", validation_alias="refundIds"
     )
+    refund_amounts: dict[int, int] = Field(
+        ..., serialization_alias="refundAmounts", validation_alias="refundAmounts"
+    )
 
 
 @pydantic_dataclass(config=_DTO_CONFIG)
@@ -257,6 +260,7 @@ def serialize_tx(
     splits: Iterable[SplitRecord] = (),
     refund_of_id: int | None = None,
     refund_ids: Iterable[int] = (),
+    refund_amounts: dict[int, int] | None = None,
 ) -> TransactionResponse:
     """Handle serialize tx."""
     return TransactionResponse(
@@ -274,6 +278,7 @@ def serialize_tx(
         hidden=transaction.hidden,
         refund_of_id=refund_of_id,
         refund_ids=list(refund_ids),
+        refund_amounts=refund_amounts if refund_amounts is not None else {},
         splits=[
             SplitResponse(
                 id=split.id,
@@ -297,7 +302,7 @@ def serialize_transactions(
     ids = [transaction.id for transaction in transactions]
     by_tx: dict[int, list[SplitRecord]] = {}
     refund_of: dict[int, int] = {}
-    refunds: dict[int, set[int]] = {}
+    refunds: dict[int, dict[int, int]] = {}
     for chunk in batched(ids, SPLIT_FETCH_BATCH_SIZE):
         for split in cur.execute(
             "SELECT id, transaction_id, category_id, amount, comment"
@@ -315,7 +320,7 @@ def serialize_transactions(
         " UNION"
         " SELECT r.refund_tx_id, r.original_tx_id FROM refund_links r"
         " JOIN requested q ON q.id=r.original_tx_id)"
-        " SELECT m.refund_tx_id, m.original_tx_id FROM matching m"
+        " SELECT m.refund_tx_id, m.original_tx_id, refund.amount FROM matching m"
         " JOIN transactions refund ON refund.id=m.refund_tx_id"
         " JOIN accounts refund_account ON refund_account.id=refund.account_id"
         " JOIN transactions original ON original.id=m.original_tx_id"
@@ -326,9 +331,15 @@ def serialize_transactions(
         refund_id = row_int(link, "refund_tx_id")
         original_id = row_int(link, "original_tx_id")
         refund_of[refund_id] = original_id
-        refunds.setdefault(original_id, set()).add(refund_id)
+        refunds.setdefault(original_id, {})[refund_id] = row_int(link, "amount")
     return [
-        serialize_tx(tx, by_tx.get(tx.id, ()), refund_of.get(tx.id), sorted(refunds.get(tx.id, ())))
+        serialize_tx(
+            tx,
+            by_tx.get(tx.id, ()),
+            refund_of.get(tx.id),
+            sorted(refunds.get(tx.id, {})),
+            refunds.get(tx.id),
+        )
         for tx in transactions
     ]
 

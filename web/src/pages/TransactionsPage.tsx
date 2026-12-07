@@ -194,6 +194,11 @@ export default function TransactionsPage() {
         return [...snapshot.transactions, ...hiddenTx].sort(compareTx);
     }, [snapshot.transactions, hiddenTx, showHidden]);
 
+    const transactionAmounts = useMemo(
+        () => new Map([...snapshot.transactions, ...(hiddenTx ?? [])].map((t) => [t.id, t.amount])),
+        [snapshot.transactions, hiddenTx],
+    );
+
     const years = useMemo(() => {
         const s = new Set(combined.map((t) => t.date.slice(0, 4)));
         return [...s].sort().reverse();
@@ -460,16 +465,6 @@ export default function TransactionsPage() {
                             refund
                         </Button>
                     )}
-                    {!leg && Array.isArray(t.refundIds) && t.refundIds.length > 0 && (
-                        <Button
-                            variant="subtle"
-                            size="compact-xs"
-                            style={{ marginLeft: 8 }}
-                            onClick={() => jumpToTransaction(t.refundIds![0]!)}
-                        >
-                            refunded · {t.refundIds.length}
-                        </Button>
-                    )}
                     {splits.length > 0 && !leg && (
                         <Button
                             variant="subtle"
@@ -529,6 +524,24 @@ export default function TransactionsPage() {
                         <span className={`money num ${t.amount > 0 ? "money_pos" : ""}`}>
                             {money(t.amount)}
                         </span>
+                    )}
+                    {!leg && t.refundIds != null && t.refundIds.length > 0 && (
+                        <Button
+                            variant="subtle"
+                            size="compact-xs"
+                            className="tx-refund-amount"
+                            onClick={() => jumpToTransaction(t.refundIds![0]!)}
+                        >
+                            refunded ·{" "}
+                            {money(
+                                t.refundIds.reduce(
+                                    (total, id) =>
+                                        total +
+                                        (transactionAmounts.get(id) ?? t.refundAmounts?.[id] ?? 0),
+                                    0,
+                                ),
+                            )}
+                        </Button>
                     )}
                 </td>
                 <td style={{ textAlign: "left" }}>
@@ -891,7 +904,7 @@ export default function TransactionsPage() {
                             <th style={{ textAlign: "left", width: 90 }}>Date</th>
                             <th style={{ textAlign: "left" }}>Description</th>
                             <th style={{ textAlign: "left", width: 140 }}>Bank category</th>
-                            <th style={{ width: 120 }}>Amount</th>
+                            <th style={{ width: 180 }}>Amount</th>
                             <th style={{ textAlign: "left", width: 150 }}>Account</th>
                             <th style={{ textAlign: "left", width: 190 }}>Category</th>
                             <th style={{ textAlign: "left", width: 170 }}>Comment</th>
