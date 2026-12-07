@@ -103,7 +103,11 @@ class _CountingConn:
         self.closed = 0
         self._conn = sqlite3.connect(path)
 
-    def execute(self, sql: str, params: tuple[object, ...] = ()) -> sqlite3.Cursor:
+    def execute(
+        self,
+        sql: str,
+        params: tuple[int | str, ...] = (),
+    ) -> sqlite3.Cursor:
         return self._conn.execute(sql, params)
 
     def commit(self) -> None:
@@ -200,7 +204,7 @@ def test_record_api_usage_stamps_day_in_utc(
     monkeypatch.setenv("MONORI_AUTH_SECRET", "unit-test-secret-0123456789abcdef")
     db = _UsageDb(tmp_path / "usage.db")
     monkeypatch.setattr("monori.server.app.admin.conn", db.connect)
-    captured: list[object] = []
+    captured: list[timezone | None] = []
     frozen = datetime(2026, 3, 4, 23, 30, tzinfo=UTC)
 
     class _Clock:
