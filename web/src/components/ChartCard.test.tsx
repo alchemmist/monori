@@ -122,10 +122,9 @@ describe("ChartBoundary", () => {
             </ChartBoundary>,
         );
 
-        expect(screen.getByText("No data for this chart")).toHaveStyle({
-            display: "grid",
-            color: "var(--m-text-faint)",
-        });
+        const fallback = screen.getByText("No data for this chart");
+        expect(fallback).toHaveStyle({ display: "grid" });
+        expect(fallback.style.color).toBe("var(--m-text-faint)");
     });
 
     it("resets error state on props change", () => {
