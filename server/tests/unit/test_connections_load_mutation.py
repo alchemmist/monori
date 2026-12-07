@@ -26,6 +26,7 @@ from monori.server.app.db_records import RowTypeError, RowValueError
 from monori.server.app.db_types import DatabaseConnection
 from monori.server.app.domain_types import ConnectionStatus
 from monori.server.app.pg_runtime import Record
+from monori.server.app.routers import connections
 from monori.server.app.routers.connections import (
     ConnectionRow,
     LinkedAccount,
@@ -179,7 +180,10 @@ def test_optional_blob_rejects_a_non_blob_column() -> None:
     assert "str" in message
 
 
-def test_mark_error_writes_status_message_and_commits() -> None:
+def test_mark_error_writes_status_message_and_commits(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(connections, "_now", lambda: "2026-01-02T03:04:05")
     conn = _FakeConnection()
     _mark_error(_as_db(conn), 11, "bank said no")
     sql, params = conn.cursor.calls[0]
@@ -189,12 +193,14 @@ def test_mark_error_writes_status_message_and_commits() -> None:
     assert "last_error=?" in sql
     assert "pending_account_id=NULL" in sql
     assert "updated_at=?" in sql
-    assert params[0] == "bank said no"
-    assert params[2] == 11
+    assert params == ("bank said no", "2026-01-02T03:04:05", 11)
     assert conn.commits == 1
 
 
-def test_mark_connected_writes_status_timestamps_and_commits() -> None:
+def test_mark_connected_writes_status_timestamps_and_commits(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(connections, "_now", lambda: "2026-01-02T03:04:05")
     conn = _FakeConnection()
     _mark_connected(_as_db(conn), 5)
     sql, params = conn.cursor.calls[0]
@@ -205,8 +211,7 @@ def test_mark_connected_writes_status_timestamps_and_commits() -> None:
     assert "last_error=NULL" in sql
     assert "pending_account_id=NULL" in sql
     assert "updated_at=?" in sql
-    assert params[-1] == 5
-    assert params[0] == params[1]
+    assert params == ("2026-01-02T03:04:05", "2026-01-02T03:04:05", 5)
     assert conn.commits == 1
 
 
