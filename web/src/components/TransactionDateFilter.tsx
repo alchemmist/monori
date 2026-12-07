@@ -16,7 +16,7 @@ interface Props {
 export default function TransactionDateFilter({ value, onChange, latestDate }: Props) {
     const [opened, setOpened] = useState(false);
     const [draft, setDraft] = useState<[string, string]>(value ?? ["", ""]);
-    const [month, setMonth] = useState(() => latestDate ?? dayjs().format("YYYY-MM-DD"));
+    const [month, setMonth] = useState("");
     const reversed = draft[1] !== "" && draft[0] > draft[1];
     return (
         <Popover

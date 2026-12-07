@@ -115,6 +115,10 @@ it.each([{ transactions: [] }, { transactions: [tx(1, { description: "Only row",
 
 it("selects and resets a single day in the actual calendar", async () => {
     const { user } = renderUI(<TransactionsPage />);
+    expect(screen.getByRole("button", { name: "Date range" })).toHaveAttribute(
+        "data-variant",
+        "default",
+    );
     await user.click(screen.getByRole("button", { name: "Date range" }));
     expect(screen.getByRole("button", { name: "Apply dates" })).toBeDisabled();
     await user.click(screen.getByRole("button", { name: "1 January 2026" }));
@@ -124,8 +128,16 @@ it("selects and resets a single day in the actual calendar", async () => {
     expect(screen.getByText("Zero")).toBeInTheDocument();
     expect(screen.queryByText("Incoming")).not.toBeInTheDocument();
     expect(screen.queryByText("Outgoing")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "01.01.2026 – 01.01.2026" })).toHaveAttribute(
+        "data-variant",
+        "light",
+    );
     await user.click(screen.getByRole("button", { name: "01.01.2026 – 01.01.2026" }));
     await user.click(screen.getByRole("button", { name: "Reset dates" }));
+    expect(screen.getByRole("button", { name: "Date range" })).toHaveAttribute(
+        "data-variant",
+        "default",
+    );
     expect(screen.getByText("Incoming")).toBeInTheDocument();
     expect(screen.getByText("Outgoing")).toBeInTheDocument();
 });
@@ -181,6 +193,9 @@ it("navigates months and selects calendar endpoints inclusively", async () => {
     await user.click(screen.getByRole("button", { name: "1 January 2026" }));
     expect(screen.getByLabelText("From date")).toHaveValue("2025-12-31");
     expect(screen.getByLabelText("To date")).toHaveValue("2026-01-01");
+    expect(screen.getByRole("button", { name: "1 January 2026" })).toHaveAttribute(
+        "data-last-in-range",
+    );
     await user.click(screen.getByRole("button", { name: "Apply dates" }));
     expect(screen.getByText("Outgoing")).toBeInTheDocument();
     expect(screen.getByText("Zero")).toBeInTheDocument();
