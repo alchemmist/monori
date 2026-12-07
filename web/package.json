@@ -63,6 +63,6 @@
     "overrides": {
         "qs": "^6.15.2",
         "js-yaml": "^5.2.2",
-        "@asamuzakjp/css-color": "6.0.7"
+        "@asamuzakjp/css-color": "7.2.0"
     }
 }
