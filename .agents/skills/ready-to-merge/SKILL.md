@@ -24,9 +24,11 @@ and the language rules in [AGENTS.md](/AGENTS.md).
       and commit the change locally. Threads requesting the same correction may
       share one fix commit; map each thread to it without creating duplicate or
       empty commits. Do not push, claim it is fixed or resolve it yet.
-    - **Not applicable:** reply in the original thread with a concrete reason
-      supported by the code, contract or test. Then resolve it. If applicability
-      is unclear, ask for clarification there and leave the thread open.
+    - **Not applicable:** reply where the feedback was posted with a concrete
+      reason supported by the code, contract or test. Resolve it only if it has a
+      resolvable review thread; a PR discussion comment needs only the reasoned
+      reply. If applicability is unclear, ask for clarification there and keep
+      the item outstanding.
     - For actionable discussion comments without a resolvable thread, apply the
       same fix-and-reply process and track any outstanding work explicitly.
 3. **Publish the batch.** After processing the round, push the accumulated commits
