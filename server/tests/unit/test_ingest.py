@@ -1,11 +1,15 @@
 # Copyright (c) 2026
 import pathlib
+import re
 import sqlite3
 import sys
 from pathlib import Path
 
+import pytest
+
 import monori.server.app.db as dbmod
 from monori.server.app.connectors.base import SyncRow
+from monori.server.app.db_records import RowTypeError
 from monori.server.app.deps import snapshot
 from monori.server.app.domain_types import TransactionSource
 from monori.server.app.importer import CategoryRule, tx_hash
@@ -431,3 +435,110 @@ def test_commit_rows_dedupes_against_hashes_written_by_other_write_paths(tmp_pat
     c.commit()
     row = _row("2026-03-05T00:00:00", -100, "A")
     assert commit_rows(c, acct, [row], TransactionSource.IMPORT) == (0, 1)
+
+
+def _error_label(error: Exception) -> str:
+    """Recover the ``SQL column '<label>'`` name from a coercion failure."""
+    match = re.search(r"SQL column '([^']*)'", str(error))
+    assert match is not None
+    return match.group(1)
+
+
+def _seed_ledger(c: sqlite3.Connection, account_id: int) -> None:
+    """Add one import-sourced transaction, bypassing connector validation."""
+    c.execute(
+        "INSERT INTO transactions"
+        " (date, amount, description, account_id, hash, source)"
+        " VALUES ('2026-01-01T00:00:00', -100, 'Shop', ?, 'h1', 'import')",
+        (account_id,),
+    )
+    c.commit()
+
+
+def test_load_rules_names_the_group_kind_column_when_it_is_not_text(tmp_path: Path) -> None:
+    """
+    ``load_rules`` must name whichever group-kind column it refuses.
+
+    The income/expense split rests on ``type`` surviving the coercion helper as
+    text. Writing a blob there proves the guard fires and names the exact column
+    that broke, rather than failing anonymously or mislabelled.
+    """
+    c = _db(tmp_path)
+    _seed_categories(c)
+    c.execute("UPDATE category_group_types SET type = x'696e636f6d65' WHERE type = 'income'")
+    c.commit()
+
+    with pytest.raises(RowTypeError) as excinfo:
+        load_rules(c)
+
+    assert _error_label(excinfo.value) == "kind"
+
+
+def test_load_rules_names_each_text_category_column_separately(tmp_path: Path) -> None:
+    """
+    ``load_rules`` must keep distinct labels for ``name`` and ``keywords``.
+
+    Each column flows through its own coercion helper. If the two shared a
+    label, or either dropped it, two genuinely different corrupt columns would
+    collapse into one indistinguishable error and a mislabelled guard would go
+    unnoticed.
+    """
+    cases = {
+        "name": "UPDATE categories SET name = x'414243' WHERE sort = 1",
+        "keywords": "UPDATE categories SET keywords = x'414243' WHERE sort = 1",
+    }
+    for expected_label, corrupt in cases.items():
+        c = _db(tmp_path / expected_label)
+        _seed_categories(c)
+        c.execute(corrupt)
+        c.commit()
+
+        with pytest.raises(RowTypeError) as excinfo:
+            load_rules(c)
+
+        assert _error_label(excinfo.value) == expected_label
+
+
+def test_existing_hash_counts_names_a_corrupt_hash_column(tmp_path: Path) -> None:
+    """
+    A blob hash must be reported as the ``hash`` column it broke.
+
+    ``existing_hash_counts`` builds the per-account dedup set by coercing
+    ``hash``. That label is the only thing identifying the offending column, so
+    dropping or relabelling it must be a visible failure, not an anonymous one.
+    """
+    c = _db(tmp_path)
+    acct = _required_int(c.execute("SELECT MIN(id) FROM accounts").fetchone())
+    _seed_ledger(c, acct)
+    c.execute("UPDATE transactions SET hash = x'414243'")
+    c.commit()
+
+    with pytest.raises(RowTypeError) as excinfo:
+        existing_hash_counts(c, acct)
+
+    assert _error_label(excinfo.value) == "hash"
+
+
+def test_historical_day_counts_names_a_corrupt_text_column(tmp_path: Path) -> None:
+    """
+    ``historical_day_counts`` must name whichever column it refuses.
+
+    It coerces ``day``, ``description`` and ``amount`` from every historical
+    row, each under its own label. Corrupting one column at a time proves the
+    labels stay distinct and wired to the right source column.
+    """
+    cases = {
+        "day": "UPDATE transactions SET date = x'323032362d30312d3031'",
+        "description": "UPDATE transactions SET description = x'414243'",
+    }
+    for expected_label, corrupt in cases.items():
+        c = _db(tmp_path / expected_label)
+        acct = _required_int(c.execute("SELECT id FROM accounts").fetchone())
+        _seed_ledger(c, acct)
+        c.execute(corrupt)
+        c.commit()
+
+        with pytest.raises(RowTypeError) as excinfo:
+            historical_day_counts(c, _uid(c))
+
+        assert _error_label(excinfo.value) == expected_label

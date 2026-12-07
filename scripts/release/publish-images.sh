@@ -12,11 +12,20 @@ if [[ ${2:-} == --rehearse-local ]]; then
   src_flags=(--src-tls-verify=false)
   repos=(localhost:58129/mirror/monori localhost:58129/harbor/monori)
 fi
+# Retry interrupted registry transfers; every copy uses an immutable source.
+copy_image() {
+  local delay
+  for delay in 5 15; do
+    if skopeo copy "$@"; then return 0; fi
+    sleep "$delay"
+  done
+  skopeo copy "$@"
+}
 manifest='{}'
 for component in front back sync; do
   digest=''
   for repo in "${repos[@]}"; do
-    skopeo copy "${dest_flags[@]}" --all --preserve-digests --digestfile "$out/$component.digest" \
+    copy_image "${dest_flags[@]}" --all --preserve-digests --digestfile "$out/$component.digest" \
       "oci-archive:$out/$component.tar" "docker://$repo:$component-$GITHUB_SHA"
     published=$(cat "$out/$component.digest")
     [[ $published =~ ^sha256:[0-9a-f]{64}$ ]]
@@ -34,6 +43,6 @@ printf '%s\n' "$manifest" >"$out/images.json"
 for component in front back sync; do
   for repo in "${repos[@]}"; do
     digest=$(jq -er --arg key "$component" '.[$key]' "$out/images.json")
-    skopeo copy "${src_flags[@]}" "${dest_flags[@]}" --all --preserve-digests "docker://$repo@$digest" "docker://$repo:$component"
+    copy_image "${src_flags[@]}" "${dest_flags[@]}" --all --preserve-digests "docker://$repo@$digest" "docker://$repo:$component"
   done
 done
