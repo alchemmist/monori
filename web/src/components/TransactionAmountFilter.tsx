@@ -64,7 +64,19 @@ export default function TransactionAmountFilter({
         onRangeChange([min, max]);
     };
     return (
-        <Popover position="bottom-start" shadow="md" width={320} withinPortal trapFocus>
+        <Popover
+            position="bottom-start"
+            shadow="md"
+            width={320}
+            withinPortal
+            trapFocus
+            onOpen={() =>
+                setDraft([
+                    range[0] === null ? "" : exactAmount(range[0]),
+                    range[1] === null ? "" : exactAmount(range[1]),
+                ])
+            }
+        >
             <Popover.Target>
                 <Button
                     variant={active ? "light" : "default"}

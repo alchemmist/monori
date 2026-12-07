@@ -30,6 +30,7 @@ signed amount, the account, the assigned category, and your own comment.
   **Negative** select strictly positive or negative amounts (zero belongs to
   neither). These choices combine with the numeric bounds and other filters.
   Invalid or reversed bounds show an error and keep the last valid filter.
+  Closing and reopening the amount panel restores those applied bounds.
   **Reset amount** clears both bounds and the sign filter. Explicit limits stay
   applied when other filters change or more transactions load, even if no rows
   match.

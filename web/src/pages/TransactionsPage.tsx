@@ -207,7 +207,7 @@ export default function TransactionsPage() {
     const latestDate = useMemo(
         () =>
             combined
-                .map((transaction) => transaction.date)
+                .map((transaction) => transaction.date.slice(0, 10))
                 .sort()
                 .at(-1),
         [combined],

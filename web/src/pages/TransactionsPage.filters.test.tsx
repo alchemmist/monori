@@ -319,3 +319,31 @@ it("includes the full first and last calendar days for timestamped transactions"
     expect(screen.queryByText("Before period")).not.toBeInTheDocument();
     expect(screen.queryByText("After period")).not.toBeInTheDocument();
 });
+
+it.each(["2026-03-01T00:30:00+14:00", "2026-03-31T23:30:00-12:00"])(
+    "opens the calendar in the recorded month for %s",
+    async (date) => {
+        seed({ transactions: [tx(1, { date })] });
+        const { user } = renderUI(<TransactionsPage />);
+        await user.click(screen.getByRole("button", { name: "Date range" }));
+        expect(screen.getByRole("button", { name: "Choose month" })).toHaveTextContent(
+            "March 2026",
+        );
+    },
+);
+
+it("restores the applied amount bounds when reopening after an invalid edit", async () => {
+    const { user } = renderUI(<TransactionsPage />);
+    await user.click(screen.getByTitle("Filter by amount"));
+    fireEvent.change(screen.getByLabelText("Minimum amount"), { target: { value: "-200" } });
+    fireEvent.change(screen.getByLabelText("Maximum amount"), { target: { value: "-100" } });
+    fireEvent.change(screen.getByLabelText("Maximum amount"), { target: { value: "-300" } });
+    expect(screen.getByRole("alert")).toHaveTextContent("Minimum must not exceed maximum");
+    await user.keyboard("{Escape}");
+    await user.click(screen.getByRole("button", { name: "Amount · from -200.00 · to -100.00" }));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Minimum amount")).toHaveValue("-200.00");
+    expect(screen.getByLabelText("Maximum amount")).toHaveValue("-100.00");
+    expect(screen.getByText("Outgoing")).toBeInTheDocument();
+    expect(screen.queryByText("Incoming")).not.toBeInTheDocument();
+});

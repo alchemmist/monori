@@ -124,6 +124,17 @@ test("the amount range covers both signs and rescales as other filters narrow", 
     await panel.getByRole("button", { name: "Reset amount", exact: true }).click();
     await expect(rowCount(page)).toHaveCount(5);
 
+    await panel.getByLabel("Minimum amount", { exact: true }).fill("200000");
+    await expect(rowCount(page)).toHaveCount(0);
+    const track = await panel.locator(".mantine-RangeSlider-track").boundingBox();
+    await page.mouse.move(track!.x + track!.width / 4, track!.y + track!.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(track!.x + track!.width / 3, track!.y + track!.height / 2, { steps: 10 });
+    await page.mouse.up();
+    await expect(row(page, "SALARY")).toBeVisible();
+    await panel.getByRole("button", { name: "Reset amount", exact: true }).click();
+    await expect(rowCount(page)).toHaveCount(5);
+
     // narrowing another filter rescales the slider to what is left
     await page.keyboard.press("Escape");
     await pickFilter(page, "All categories", "Uncategorized");
@@ -194,6 +205,13 @@ test("calendar endpoints, exact keyboard amounts and signs compose", async ({ pa
     await panel.getByLabel("Minimum amount", { exact: true }).fill("-350,00");
     await panel.getByLabel("Maximum amount", { exact: true }).fill("-350.00");
     await expect(rowCount(page)).toHaveCount(1);
+    await expect(row(page, "COFFEE POINT")).toBeVisible();
+    await panel.getByLabel("Maximum amount", { exact: true }).fill("-400");
+    await expect(panel.getByRole("alert")).toContainText("Minimum must not exceed maximum");
+    await page.keyboard.press("Escape");
+    await page.locator(".tx-amount-filter__button").click();
+    await expect(panel.getByRole("alert")).toHaveCount(0);
+    await expect(panel.getByLabel("Maximum amount", { exact: true })).toHaveValue("-350.00");
     await expect(row(page, "COFFEE POINT")).toBeVisible();
     await panel.getByRole("button", { name: "Reset amount", exact: true }).click();
     await panel.getByText("Positive", { exact: true }).click();
