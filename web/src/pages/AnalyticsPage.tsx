@@ -360,7 +360,14 @@ export default function AnalyticsPage({
                                         type="stacked"
                                         withLegend
                                         {...cartesian}
-                                        tooltipProps={{ content: MoneyChartTooltip }}
+                                        tooltipProps={{
+                                            content: (props) => (
+                                                <MoneyChartTooltip
+                                                    {...props}
+                                                    series={byCategory.series}
+                                                />
+                                            ),
+                                        }}
                                     />
                                 ) : (
                                     <LineChart
@@ -372,7 +379,14 @@ export default function AnalyticsPage({
                                         connectNulls={false}
                                         withLegend
                                         {...cartesian}
-                                        tooltipProps={{ content: MoneyChartTooltip }}
+                                        tooltipProps={{
+                                            content: (props) => (
+                                                <MoneyChartTooltip
+                                                    {...props}
+                                                    series={byCategory.series}
+                                                />
+                                            ),
+                                        }}
                                     />
                                 )}
                             </ChartBoundary>
@@ -412,7 +426,14 @@ export default function AnalyticsPage({
                                         type="stacked"
                                         withLegend
                                         {...cartesian}
-                                        tooltipProps={{ content: MoneyChartTooltip }}
+                                        tooltipProps={{
+                                            content: (props) => (
+                                                <MoneyChartTooltip
+                                                    {...props}
+                                                    series={incomeByCategory.series}
+                                                />
+                                            ),
+                                        }}
                                     />
                                 ) : (
                                     <LineChart
@@ -424,7 +445,14 @@ export default function AnalyticsPage({
                                         connectNulls={false}
                                         withLegend
                                         {...cartesian}
-                                        tooltipProps={{ content: MoneyChartTooltip }}
+                                        tooltipProps={{
+                                            content: (props) => (
+                                                <MoneyChartTooltip
+                                                    {...props}
+                                                    series={incomeByCategory.series}
+                                                />
+                                            ),
+                                        }}
                                     />
                                 )}
                             </ChartBoundary>
