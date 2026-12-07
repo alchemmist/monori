@@ -59,10 +59,10 @@ describe("AccountBadge", () => {
         expect(badge).toHaveStyle({ color: "#2f6feb" });
         // jsdom normalises the hex inside the color-mix() to rgb()
         expect(badge.style.background).toBe(
-            "color-mix(in srgb, rgb(47, 111, 235) 14%, transparent)",
+            "color-mix(in srgb, rgb(47, 111, 235) 14%, transparent 86%)",
         );
         expect(badge.style.borderColor).toBe(
-            "color-mix(in srgb, rgb(47, 111, 235) 42%, transparent)",
+            "color-mix(in srgb, rgb(47, 111, 235) 42%, transparent 58%)",
         );
     });
 
@@ -71,7 +71,7 @@ describe("AccountBadge", () => {
         const badge = container.querySelector<HTMLElement>(".acct-badge")!;
         expect(badge).toHaveStyle({ color: "#5b6472" });
         expect(badge.style.background).toBe(
-            "color-mix(in srgb, rgb(91, 100, 114) 14%, transparent)",
+            "color-mix(in srgb, rgb(91, 100, 114) 14%, transparent 86%)",
         );
     });
 
