@@ -20,13 +20,17 @@ signed amount, the account, the assigned category, and your own comment.
 - **Category** — a specific category, or *uncategorized* to find rows that still
   need a home.
 - **Account** — narrow to one account (shown once you have more than one).
-- **Date range** — open the calendar and select the first and last day, or type
+- **Date range** — replaces the year selector. Open the calendar and select the
+  first and last day, or type
   both dates, then choose **Apply dates**. Both endpoints are included; selecting
   the same day twice filters to that day. Use the calendar heading to jump to a
-  month or year. **Reset dates** restores all dates.
+  month or year. For a full year, choose January 1 through December 31. With no
+  applied period, the calendar opens at the latest transaction month, or the
+  current month if the ledger is empty. **Reset dates** restores all dates.
 - **Amount** — type signed minimum and maximum amounts in rubles, including
   kopecks with a comma or decimal point, or adjust the slider. Leave either field
-  empty for no limit on that side. Both endpoints are included. **Positive** and
+  empty for no limit on that side. Clearing both removes the numeric limits; a
+  selected sign still applies. Both endpoints are included. **Positive** and
   **Negative** select strictly positive or negative amounts (zero belongs to
   neither). These choices combine with the numeric bounds and other filters.
   Invalid or reversed bounds show an error and keep the last valid filter.
