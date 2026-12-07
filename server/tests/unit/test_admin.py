@@ -1,7 +1,7 @@
 # Copyright (c) 2026
 import re
 import sqlite3
-from datetime import UTC, datetime, timezone
+from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -156,14 +156,17 @@ class _UsageDb:
             connection.close()
 
 
+_LOCAL_TZ = timezone(timedelta(hours=3))
+
+
 def _freeze_clock(monkeypatch: pytest.MonkeyPatch, instant: datetime) -> None:
-    """Patch ``admin.datetime`` so ``now(tz)`` yields ``instant`` shifted into ``tz``."""
+    """Patch ``admin.datetime`` so naive ``now()`` uses ``_LOCAL_TZ`` and ``now(UTC)`` uses UTC."""
 
     class _Clock:
         @staticmethod
         def now(tz: timezone | None = None) -> datetime:
             if tz is None:
-                return instant
+                return instant.astimezone(_LOCAL_TZ)
             return instant.astimezone(tz)
 
     monkeypatch.setattr("monori.server.app.admin.datetime", _Clock)
@@ -204,7 +207,9 @@ def test_record_api_usage_stamps_day_in_utc(
         @staticmethod
         def now(tz: timezone | None = None) -> datetime:
             captured.append(tz)
-            return frozen if tz is None else frozen.astimezone(tz)
+            if tz is None:
+                return frozen.astimezone(_LOCAL_TZ)
+            return frozen.astimezone(tz)
 
     monkeypatch.setattr("monori.server.app.admin.datetime", _Clock)
     token = create_access_token(7)
