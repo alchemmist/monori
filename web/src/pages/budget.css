@@ -281,6 +281,14 @@
     text-overflow: ellipsis;
 }
 
+.tx-refund-amount {
+    display: block;
+    height: 16px;
+    margin-left: auto;
+    padding: 0;
+    font-size: 11px;
+}
+
 /* hidden rows only appear behind the "Hidden" toggle; wash them out and tint
    the row so they never read as part of the real ledger */
 .tx-hidden-row td {
