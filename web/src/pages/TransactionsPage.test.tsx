@@ -398,6 +398,57 @@ describe("TransactionsPage", () => {
         expect(await screen.findByText("tx 1")).toBeInTheDocument();
     });
 
+    it("reveals an off-screen refund when the refunded amount is clicked", async () => {
+        vi.stubGlobal("scrollY", 0);
+        vi.stubGlobal("innerHeight", 800);
+        vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (
+            this: HTMLElement,
+        ) {
+            if (this.tagName === "TBODY")
+                return DOMRect.fromRect({ y: 100 - window.scrollY, height: 4040 });
+            if (this.matches("tr.cat-row")) return DOMRect.fromRect({ height: 40 });
+            return DOMRect.fromRect({ width: 1200, height: 900 });
+        });
+        seed({
+            transactions: [
+                tx(1, { amount: 2400, refundOfId: 101 }),
+                ...Array.from({ length: 99 }, (_, index) => tx(index + 2)),
+                tx(101, { amount: -10000, refundIds: [1] }),
+            ],
+        });
+        const scrollTo = vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
+        const { user } = renderUI(<TransactionsPage />);
+        expect(screen.queryByText("tx 1")).not.toBeInTheDocument();
+        await user.click(screen.getByRole("button", { name: "refunded · 24 ₽" }));
+        expect(scrollTo).toHaveBeenCalledWith({ top: 3700, behavior: "smooth" });
+        vi.stubGlobal("scrollY", 3700);
+        fireEvent.scroll(window);
+        expect(await screen.findByText("tx 1")).toBeInTheDocument();
+    });
+
+    it("keeps hidden refunds excluded until the user shows hidden transactions", async () => {
+        window.history.replaceState({}, "", "/demo/transactions");
+        seed({
+            transactions: [tx(1, { amount: -10000, refundIds: [2], refundAmounts: { 2: 2400 } })],
+        });
+        useStore.setState({ hiddenTx: [tx(2, { amount: 2400, refundOfId: 1, hidden: true })] });
+        const scrollTo = vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
+        const scrollIntoView = vi.spyOn(HTMLElement.prototype, "scrollIntoView");
+        const { user } = renderUI(<TransactionsPage />);
+        await user.click(screen.getByRole("button", { name: "refunded · 24 ₽" }));
+        expect(useStore.getState().toast?.title).toBe(
+            "Linked transaction is hidden by the current filters",
+        );
+        expect(screen.queryByText("tx 2")).not.toBeInTheDocument();
+        expect(scrollTo).not.toHaveBeenCalled();
+        expect(scrollIntoView).not.toHaveBeenCalled();
+        await user.click(screen.getByRole("button", { name: "Hidden" }));
+        const refundRow = screen.getByText("tx 2").closest<HTMLElement>("tr")!;
+        await user.click(screen.getByRole("button", { name: "refunded · 24 ₽" }));
+        expect(scrollIntoView).toHaveBeenCalledWith({ behavior: "smooth", block: "center" });
+        expect(scrollIntoView.mock.contexts.at(-1)).toBe(refundRow);
+    });
+
     it("explains when a linked purchase is outside the visible ledger", async () => {
         seed({ transactions: [tx(2, { amount: 2400, refundOfId: 1 })] });
         const scrollTo = vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
