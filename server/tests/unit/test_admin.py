@@ -1,4 +1,5 @@
 # Copyright (c) 2026
+import re
 import sqlite3
 from datetime import UTC, datetime, timezone
 from pathlib import Path
@@ -94,6 +95,25 @@ def test_user_id_from_auth_header_rejects_bad_headers(
 _IGNORED_REQUEST_ERROR = "conn() must not be opened for ignored requests"
 
 
+class _CountingConn:
+    """SQLite connection wrapper that counts open and close calls."""
+
+    def __init__(self, path: str) -> None:
+        self.opened = 1
+        self.closed = 0
+        self._conn = sqlite3.connect(path)
+
+    def execute(self, sql: str, params: tuple[object, ...] = ()) -> sqlite3.Cursor:
+        return self._conn.execute(sql, params)
+
+    def commit(self) -> None:
+        self._conn.commit()
+
+    def close(self) -> None:
+        self.closed += 1
+        self._conn.close()
+
+
 class _UsageDb:
     """File-backed feature_usage fixture mirroring the per-request conn()/close() cycle."""
 
@@ -122,6 +142,9 @@ class _UsageDb:
     def connect(self) -> sqlite3.Connection:
         return sqlite3.connect(self._path)
 
+    def counting_connect(self) -> _CountingConn:
+        return _CountingConn(self._path)
+
     def rows(self) -> list[tuple[int, str, str, int]]:
         connection = self.connect()
         try:
@@ -133,16 +156,27 @@ class _UsageDb:
             connection.close()
 
 
+def _freeze_clock(monkeypatch: pytest.MonkeyPatch, instant: datetime) -> None:
+    """Patch ``admin.datetime`` so ``now(tz)`` yields ``instant`` shifted into ``tz``."""
+
+    class _Clock:
+        @staticmethod
+        def now(tz: timezone | None = None) -> datetime:
+            if tz is None:
+                return instant
+            return instant.astimezone(tz)
+
+    monkeypatch.setattr("monori.server.app.admin.datetime", _Clock)
+
+
 def test_record_api_usage_counts_first_hit(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
     monkeypatch.setenv("MONORI_AUTH_SECRET", "unit-test-secret-0123456789abcdef")
     db = _UsageDb(tmp_path / "usage.db")
-    monkeypatch.setattr(
-        "monori.server.app.admin.conn",
-        db.connect,
-    )
+    monkeypatch.setattr("monori.server.app.admin.conn", db.connect)
+    _freeze_clock(monkeypatch, datetime(2026, 3, 4, 12, 0, tzinfo=UTC))
     token = create_access_token(7)
 
     record_api_usage("/api/transactions/5", f"Bearer {token}")
@@ -152,7 +186,7 @@ def test_record_api_usage_counts_first_hit(
     user_id, feature, day, count = rows[0]
     assert user_id == 7
     assert feature == "transactions"
-    assert len(day) == len("2026-01-01")
+    assert re.fullmatch(r"\d{4}-\d{2}-\d{2}", day)
     assert count == 1
 
 
@@ -170,7 +204,7 @@ def test_record_api_usage_stamps_day_in_utc(
         @staticmethod
         def now(tz: timezone | None = None) -> datetime:
             captured.append(tz)
-            return frozen
+            return frozen if tz is None else frozen.astimezone(tz)
 
     monkeypatch.setattr("monori.server.app.admin.datetime", _Clock)
     token = create_access_token(7)
@@ -188,6 +222,7 @@ def test_record_api_usage_increments_same_day_bucket(
     monkeypatch.setenv("MONORI_AUTH_SECRET", "unit-test-secret-0123456789abcdef")
     db = _UsageDb(tmp_path / "usage.db")
     monkeypatch.setattr("monori.server.app.admin.conn", db.connect)
+    _freeze_clock(monkeypatch, datetime(2026, 3, 4, 12, 0, tzinfo=UTC))
     token = create_access_token(7)
 
     record_api_usage("/api/transactions", f"Bearer {token}")
@@ -206,6 +241,7 @@ def test_record_api_usage_separates_features_and_users(
     db = _UsageDb(tmp_path / "usage.db")
     db.add_user(8)
     monkeypatch.setattr("monori.server.app.admin.conn", db.connect)
+    _freeze_clock(monkeypatch, datetime(2026, 3, 4, 12, 0, tzinfo=UTC))
     token7 = create_access_token(7)
     token8 = create_access_token(8)
 
@@ -247,3 +283,28 @@ def test_record_api_usage_ignores_untracked_and_anonymous(
     record_api_usage(path, header)
 
     assert calls == []
+
+
+def test_record_api_usage_closes_connection_after_counting(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    monkeypatch.setenv("MONORI_AUTH_SECRET", "unit-test-secret-0123456789abcdef")
+    db = _UsageDb(tmp_path / "usage.db")
+    created: list[_CountingConn] = []
+
+    def _factory() -> _CountingConn:
+        connection = db.counting_connect()
+        created.append(connection)
+        return connection
+
+    monkeypatch.setattr("monori.server.app.admin.conn", _factory)
+    _freeze_clock(monkeypatch, datetime(2026, 3, 4, 12, 0, tzinfo=UTC))
+    token = create_access_token(7)
+
+    record_api_usage("/api/transactions", f"Bearer {token}")
+    record_api_usage("/api/transactions/9", f"Bearer {token}")
+
+    assert [c.opened for c in created] == [1, 1]
+    assert [c.closed for c in created] == [1, 1]
+    assert db.rows() == [(7, "transactions", "2026-03-04", 2)]
