@@ -7,16 +7,29 @@ export function useLoginPolicy() {
     const [value, setValue] = useState<z.infer<typeof policy> | "error" | null>(null);
     useEffect(() => {
         const controller = new AbortController();
-        void fetch("/api/auth/oidc/status", { signal: controller.signal, cache: "no-store" })
-            .then(async (response) => {
+        let timer: ReturnType<typeof setTimeout>;
+        let delay = 1000;
+        const refresh = async () => {
+            try {
+                const response = await fetch("/api/auth/oidc/status", {
+                    signal: controller.signal,
+                    cache: "no-store",
+                });
                 if (!response.ok) throw new Error("Unavailable");
                 const result = policy.parse(await response.json());
                 if (!controller.signal.aborted) setValue(result);
-            })
-            .catch(() => {
-                if (!controller.signal.aborted) setValue("error");
-            });
-        return () => controller.abort();
+            } catch {
+                if (controller.signal.aborted) return;
+                setValue("error");
+                timer = setTimeout(() => void refresh(), delay + Math.random() * 500);
+                delay = Math.min(delay * 2, 15000);
+            }
+        };
+        void refresh();
+        return () => {
+            controller.abort();
+            clearTimeout(timer);
+        };
     }, []);
     return value;
 }

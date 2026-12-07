@@ -150,7 +150,7 @@ describe("AdminSqlTab", () => {
         await user.click(runButton);
         expect(await screen.findByText(/needs confirmation/)).toBeInTheDocument();
         const apply = screen.getByRole("button", { name: "Apply write" });
-        expect(apply).toHaveStyle("--button-color: var(--m-accent-contrast)");
+        expect(apply.style.getPropertyValue("--button-color")).toBe("var(--m-accent-contrast)");
         await user.click(apply);
         await waitFor(() => expect(run).toHaveBeenLastCalledWith("delete from tx", true, false));
         expect(useStore.getState().adminTick).toBe(1);
