@@ -35,7 +35,7 @@ and the language rules in [AGENTS.md](/AGENTS.md).
    after replying and only when no requested work or clarification remains.
 4. **Verify the current head.** Read the remote PR head SHA and check the full
    required CI, including the `Quality Graph` aggregate described in the
-   [CI documentation](../../../docs/quality-graph-migration.md). Local tests or
+   [CI documentation](/docs/quality-graph-migration.md). Local tests or
    individual successful jobs do not replace the aggregate. Pending, missing,
    skipped, cancelled or failed required checks do not prove success. Inspect
    failures, fix them within the task's scope, push and repeat on the new head.
