@@ -48,6 +48,7 @@ def test_transaction_wire_response_preserves_nullable_ids_and_split_fields(
         "transferId": transfer_id,
         "refundOfId": None,
         "refundIds": [],
+        "refundAmounts": {},
         "comment": "Parent note",
         "source": "sync",
         "hidden": True,
