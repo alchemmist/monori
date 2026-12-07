@@ -105,6 +105,9 @@ describe("App", () => {
         expect(transactions).toHaveClass("sidebar__item_active");
         expect(budget).not.toHaveClass("sidebar__item_active");
         expect(screen.queryByRole("heading", { name: "Budget" })).not.toBeInTheDocument();
+        await user.click(screen.getByTitle("Filter by amount"));
+        await user.type(screen.getByLabelText("Minimum amount"), "123.45");
+        expect(screen.getByRole("button", { name: "Amount · from 123.45" })).toBeInTheDocument();
     });
 
     it("marks Settings as active after navigating there", async () => {
