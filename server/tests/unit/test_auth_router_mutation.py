@@ -69,13 +69,17 @@ def test_email_length_boundary_is_inclusive() -> None:
     assert _valid_email("x" * 250 + "@y.co") is False
 
 
-def test_commit_false_leaves_the_new_user_uncommitted(tmp_path: Path) -> None:
+def test_commit_false_leaves_the_new_user_uncommitted(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """
     Stage a user without committing so a caller can wrap it in a transaction.
 
     A separate connection sees nothing until the owner commits, proving the
     commit is conditional rather than always performed.
     """
+    monkeypatch.delenv("MONORI_SSO_ONLY_USER_IDS", raising=False)
     database = tmp_path / "auth.db"
     writer = connect(database)
     reader = connect(database)
@@ -90,13 +94,17 @@ def test_commit_false_leaves_the_new_user_uncommitted(tmp_path: Path) -> None:
         writer.close()
 
 
-def test_record_login_stamps_a_precise_utc_login(tmp_path: Path) -> None:
+def test_record_login_stamps_a_precise_utc_login(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """
     Audit a login and refresh the timestamp to whole-second UTC form.
 
     A non-admin signer stays a non-admin, so a broken format string, a null
     clock, or a flipped admin test would each change an observable value.
     """
+    monkeypatch.delenv("MONORI_ADMIN_EMAILS", raising=False)
     connection = connect(tmp_path / "login.db")
     try:
         inserted = connection.execute(
