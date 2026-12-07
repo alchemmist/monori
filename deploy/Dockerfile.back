@@ -7,7 +7,7 @@ COPY common ./common
 COPY ci/pyproject.toml ./ci/pyproject.toml
 COPY server ./server
 RUN pip install --no-cache-dir "uv==0.11.26" && \
-    uv sync --group runtime --no-dev
+    uv sync --no-cache --group runtime --no-dev
 ENV MONORI_DB=/app/data/monori.db
 EXPOSE 8000
 # on SIGTERM uvicorn stops accepting connections and finishes what is already

@@ -7,10 +7,13 @@ COPY common ./common
 COPY ci/pyproject.toml ./ci/pyproject.toml
 COPY server ./server
 RUN pip install --no-cache-dir "uv==0.11.26" && \
-    uv sync --group sync-runtime --no-dev && \
-    apt-get update && \
+    uv sync --no-cache --group sync-runtime --no-dev
+RUN apt-get update && \
     apt-get install -y --no-install-recommends "libatomic1=$(dpkg-query -W -f='${Version}' libgcc-s1)" && \
-    .venv/bin/playwright install --with-deps chromium && \
+    .venv/bin/playwright install-deps chromium && \
     rm -rf /var/lib/apt/lists/*
+# Push browser binaries as separate layers rather than one upload with OS and Python deps.
+RUN .venv/bin/playwright install --no-shell chromium
+RUN .venv/bin/playwright install --only-shell chromium
 EXPOSE 8010
 CMD [".venv/bin/uvicorn", "monori.server.app.sync_service:app", "--host", "0.0.0.0", "--port", "8010"]
