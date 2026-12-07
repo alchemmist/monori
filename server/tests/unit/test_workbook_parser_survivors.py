@@ -58,7 +58,8 @@ def _category_signature(catalog: _CategoryCatalog) -> list[tuple[str, str | None
 
 
 def _sheet_with_side_table(pairs: list[tuple[str, str]]) -> Worksheet:
-    ws = Workbook().active
+    wb = Workbook()
+    ws = wb.active
     assert ws is not None
     ws.append(TX_HEADER)
     for name, keywords in pairs:
@@ -67,7 +68,8 @@ def _sheet_with_side_table(pairs: list[tuple[str, str]]) -> Worksheet:
 
 
 def _sections_for(labels: list[str]) -> list[tuple[str, str, list[tuple[int, str]]]]:
-    ws = Workbook().active
+    wb = Workbook()
+    ws = wb.active
     assert ws is not None
     for row, label in enumerate(labels, start=2):
         ws.cell(row, 1, label)
@@ -123,7 +125,9 @@ def test_named_category_negative_amount_uses_expense_group() -> None:
 
 
 def test_gap_blank_closes_group_and_reopens_on_next_label() -> None:
-    """Glyph-less layout: a blank row is a gap that closes the open group."""
+    """
+    Glyph-less layout: a blank row is a gap that closes the open group.
+    """
     assert SKIP_CAPTION in SKIP_LABELS
     assert _sections_for(["Groceries", "", "Cafes"]) == [
         ("Groceries", "expense", []),
@@ -132,7 +136,9 @@ def test_gap_blank_closes_group_and_reopens_on_next_label() -> None:
 
 
 def test_gap_skip_caption_closes_group_and_reopens_on_next_label() -> None:
-    """A skipped Total caption still counts as a gap and reopens the next label."""
+    """
+    A skipped Total caption still counts as a gap and reopens the next label.
+    """
     assert _sections_for(["Groceries", SKIP_CAPTION, "Cafes"]) == [
         ("Groceries", "expense", []),
         ("Cafes", "expense", []),
@@ -140,18 +146,21 @@ def test_gap_skip_caption_closes_group_and_reopens_on_next_label() -> None:
 
 
 def test_adjacent_labels_stay_in_one_expense_group() -> None:
-    """Without an intervening gap the second label joins the first group."""
+    """
+    Without an intervening gap the second label joins the first group.
+    """
     assert _sections_for(["Groceries", "Cafes"]) == [
         ("Groceries", "expense", [(3, "Cafes")]),
     ]
 
 
 def test_amount_reads_negated_formatted_strings_and_blanks() -> None:
-    ws = Workbook().active
+    wb = Workbook()
+    ws = wb.active
     assert ws is not None
     ws.append(["-1 234,50"])
     ws.append(["-100"])
-    ws.append([""])
+    ws.append([None])
     assert _amount(ws.cell(1, 1)) == -123450
     assert _amount(ws.cell(2, 1)) == -10000
     assert _amount(ws.cell(3, 1)) is None
