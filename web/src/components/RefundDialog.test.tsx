@@ -13,6 +13,23 @@ describe("RefundDialog", () => {
         seed({ transactions: [purchase, refund] });
     });
 
+    it.each([null, 1])(
+        "identifies the refund before choosing a purchase (link %s)",
+        async (refundOfId) => {
+            vi.spyOn(useStore.getState(), "refundSuggestions").mockResolvedValue([purchase]);
+            renderUI(<RefundDialog transaction={{ ...refund, refundOfId }} onClose={vi.fn()} />);
+            expect(screen.getByText("05.03.2026 · Shop refund · 24 ₽")).toBeInTheDocument();
+            await waitFor(() => expect(useStore.getState().refundSuggestions).toHaveBeenCalled());
+        },
+    );
+
+    it("identifies a refund without a description", async () => {
+        vi.spyOn(useStore.getState(), "refundSuggestions").mockResolvedValue([]);
+        renderUI(<RefundDialog transaction={{ ...refund, description: "" }} onClose={vi.fn()} />);
+        expect(screen.getByText("05.03.2026 · no description · 24 ₽")).toBeInTheDocument();
+        await waitFor(() => expect(useStore.getState().refundSuggestions).toHaveBeenCalled());
+    });
+
     it("loads a suggestion, links it and closes", async () => {
         vi.spyOn(useStore.getState(), "refundSuggestions").mockResolvedValue([purchase]);
         const link = vi.spyOn(useStore.getState(), "linkRefund").mockResolvedValue();

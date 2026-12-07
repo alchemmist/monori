@@ -2,6 +2,7 @@ import { Button, Stack } from "@mantine/core";
 import { useEffect, useState } from "react";
 import { FSelect } from "../ui/fields.jsx";
 import AppDialog from "../ui/AppDialog.jsx";
+import Txt from "../ui/Txt.jsx";
 import { useStore } from "../store.js";
 import { fmtDate, money } from "../format.js";
 import type { Id, Transaction } from "../types.js";
@@ -70,6 +71,10 @@ export default function RefundDialog({
             applyDisabled={originalId === ""}
         >
             <Stack gap="xs">
+                <Txt block>
+                    {fmtDate(transaction.date)} · {transaction.description || "no description"} ·{" "}
+                    {money(transaction.amount)}
+                </Txt>
                 <FSelect
                     label="Original purchase"
                     value={originalId === "" ? null : originalId}
