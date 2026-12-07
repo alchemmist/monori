@@ -6,8 +6,8 @@ description: Use when opening a Monori pull request, preparing it for review, or
 # Ready to merge
 
 Adapted from [Homelab's ready-to-merge skill](https://github.com/alchemmist/homelab/blob/1f162063ba8f631fa0f6ae3afcb419d3430334f4/.agents/skills/ready-to-merge/SKILL.md).
-Follow the [contribution conventions](../../../docs/development.md#conventions)
-and the language rules in [AGENTS.md](../../../AGENTS.md).
+Follow the [contribution conventions](/docs/development.md#conventions)
+and the language rules in [AGENTS.md](/AGENTS.md).
 
 1. **Open a draft.** Create the PR with `gh pr create --draft` or the API equivalent.
    GitHub automatically requests code-owner review for non-draft PRs, so requesting
