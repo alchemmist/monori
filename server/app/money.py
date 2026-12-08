@@ -101,11 +101,16 @@ def validate_account_valuations(
             effective_date,
         )
         for row in c.execute(
-            "SELECT DISTINCT date, currency FROM transactions WHERE account_id=? AND amount != 0",
+            "SELECT date, currency, MAX(ABS(amount)) AS magnitude FROM transactions"
+            " WHERE account_id=? AND amount != 0 GROUP BY date, currency",
             (account_id,),
         ):
             to_base(
-                c, 1, row_str(row, "currency"), row_str(account, "currency"), row_str(row, "date")
+                c,
+                row_int(row, "magnitude"),
+                row_str(row, "currency"),
+                row_str(account, "currency"),
+                row_str(row, "date"),
             )
 
 

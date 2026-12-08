@@ -15,7 +15,8 @@ from monori.server.app.money import (
     to_base,
     validate_account_valuations,
 )
-from monori.server.app.rates import RateUnavailableError, store_rates
+from monori.server.app.rates import ConversionRangeError, RateUnavailableError, store_rates
+from monori.server.app.value_types import MAX_MONEY
 from monori.server.tests.db_rows import postgres_row
 
 
@@ -225,5 +226,21 @@ def test_valuation_checks_both_sides_of_a_foreign_account_transaction(
             validate_account_valuations(c, [lari])
         store_rates(c, "2020-01-01", {"USD": 80, "GEL": 20})
         validate_account_valuations(c, [lari])
+    finally:
+        c.close()
+
+
+@pytest.mark.parametrize("sign", [1, -1])
+def test_valuation_checks_the_largest_native_amount_not_only_rate_availability(
+    tmp_path: Path, sign: int
+) -> None:
+    c, _ = _db(tmp_path)
+    try:
+        lari = _account(c, "Lari")
+        store_rates(c, "2026-07-01", {"GEL": 0.5})
+        _add_tx(c, lari, 1, "RUB")
+        _add_tx(c, lari, sign * MAX_MONEY, "RUB")
+        with pytest.raises(ConversionRangeError, match="supported money range"):
+            validate_account_valuations(c, [lari])
     finally:
         c.close()

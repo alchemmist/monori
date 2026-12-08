@@ -91,6 +91,9 @@ it("converts openings, plans and savings targets from a foreign reporting curren
     expect(snapshot.budgets[0]!.amount).toBe(200);
     expect(snapshot.categories[0]!.goalTarget).toBe(400);
     await store.setBaseCurrency("RUB");
+    expect(useStore.getState().snapshot!.accounts.map((row) => row.openingBaseAmount)).toEqual([
+        0, 24000, 8000, 48000,
+    ]);
     expect(useStore.getState().snapshot!.budgets[0]!.amount).toBe(24000);
     expect(useStore.getState().snapshot!.categories[0]!.goalTarget).toBe(48000);
 });

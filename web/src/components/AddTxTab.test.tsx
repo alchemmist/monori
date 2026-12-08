@@ -1,3 +1,4 @@
+import { useLayoutEffect } from "react";
 import { act } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import AddTxTab from "./AddTxTab.jsx";
@@ -242,5 +243,32 @@ describe("AddTxTab", () => {
         expect(screen.getByRole("button", { name: /Transaction currency/ })).toHaveTextContent(
             "USD",
         );
+    });
+    it("shows the account currency on the first paint", () => {
+        seed({ accounts: [{ id: 1, name: "Dollars", currency: "USD" }] });
+        let firstCurrency: string | null = null;
+        function FirstPaint() {
+            useLayoutEffect(() => {
+                firstCurrency = screen.getByRole("button", {
+                    name: /Transaction currency/,
+                }).textContent;
+            }, []);
+            return <AddTxTab onClose={vi.fn()} />;
+        }
+        renderUI(<FirstPaint />);
+        expect(firstCurrency).toContain("USD");
+    });
+
+    it("retains the entered denomination while no account is available", async () => {
+        const { user } = renderUI(<AddTxTab onClose={vi.fn()} />);
+        await user.click(screen.getByRole("button", { name: /Transaction currency/ }));
+        await user.click(await screen.findByRole("option", { name: "EUR · Euro", hidden: true }));
+        await act(async () => {
+            seed({ accounts: [] });
+        });
+        expect(screen.getByRole("button", { name: /Transaction currency/ })).toHaveTextContent(
+            "EUR",
+        );
+        expect(screen.getByText(/Create an account first/)).toBeInTheDocument();
     });
 });

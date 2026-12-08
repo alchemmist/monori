@@ -1242,8 +1242,8 @@ export const useStore = create<StoreState>((set, get) => ({
                     accounts: snapshot.accounts.map((account) => ({
                         ...account,
                         openingBaseAmount: convertAmount(
-                            account.openingBaseAmount ?? account.openingBalance ?? 0,
-                            snapshot.baseCurrency ?? DEFAULT_CURRENCY,
+                            account.openingBalance ?? 0,
+                            account.currency,
                             code,
                             snapshot.rates ?? [],
                         ),

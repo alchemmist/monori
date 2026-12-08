@@ -5,6 +5,8 @@ import sqlite3
 import pytest
 from fastapi.testclient import TestClient
 
+from monori.server.app.routers import rates as rates_router
+from monori.server.app.value_types import MAX_MONEY
 from monori.server.tests.conftest import login_as
 
 pytestmark = pytest.mark.integration
@@ -126,3 +128,119 @@ def test_raw_nonfinite_json_returns_a_serializable_client_error(
     assert response.json() == {"detail": "rubPerUnit must be finite"}
     with sqlite3.connect(os.environ["MONORI_DB"]) as connection:
         assert connection.execute("SELECT COUNT(*) FROM exchange_rates").fetchone()[0] == 0
+
+
+@pytest.mark.parametrize("sign", [1, -1])
+def test_transaction_conversion_overflow_is_rejected_before_persistence(
+    admin: TestClient, sign: int
+) -> None:
+    rate = admin.put("/api/rates/USD", json={"day": "2026-01-01", "rubPerUnit": 3})
+    assert rate.status_code == 200, rate.text
+    account_id = admin.get("/api/accounts").json()[0]["id"]
+    before = admin.get("/api/snapshot").json()
+    response = admin.post(
+        "/api/transactions",
+        json={
+            "accountId": account_id,
+            "date": "2026-01-02",
+            "amount": sign * MAX_MONEY,
+            "currency": "USD",
+        },
+    )
+    assert response.status_code == 400, response.text
+    assert "supported money range" in response.json()["detail"]
+    assert admin.get("/api/snapshot").json() == before
+
+
+def test_rate_override_conversion_overflow_rolls_back_quote_and_ledger(admin: TestClient) -> None:
+    rate = admin.put("/api/rates/USD", json={"day": "2026-01-01", "rubPerUnit": 1})
+    assert rate.status_code == 200, rate.text
+    account_id = admin.get("/api/accounts").json()[0]["id"]
+    created = admin.post(
+        "/api/transactions",
+        json={
+            "accountId": account_id,
+            "date": "2026-01-02",
+            "amount": MAX_MONEY,
+            "currency": "USD",
+        },
+    )
+    assert created.status_code == 200, created.text
+    before = admin.get("/api/snapshot").json()
+    response = admin.put("/api/rates/USD", json={"day": "2026-01-01", "rubPerUnit": 3})
+    assert response.status_code == 400, response.text
+    assert admin.get("/api/snapshot").json() == before
+
+
+def test_transaction_native_conversion_overflow_is_rejected(admin: TestClient) -> None:
+    rate = admin.put("/api/rates/USD", json={"day": "2026-01-01", "rubPerUnit": 0.5})
+    assert rate.status_code == 200, rate.text
+    account = admin.post("/api/accounts", json={"name": "USD", "currency": "USD"})
+    assert account.status_code == 200, account.text
+    before = admin.get("/api/snapshot").json()
+    response = admin.post(
+        "/api/transactions",
+        json={
+            "accountId": account.json()["id"],
+            "date": "2026-01-02",
+            "amount": MAX_MONEY,
+            "currency": "RUB",
+        },
+    )
+    assert response.status_code == 400, response.text
+    assert "supported money range" in response.json()["detail"]
+    assert admin.get("/api/snapshot").json() == before
+
+
+@pytest.mark.parametrize("endpoint", ["single", "batch", "refresh"])
+@pytest.mark.parametrize("valuation", ["native", "opening"])
+def test_rate_writes_roll_back_when_derived_account_value_overflows(
+    admin: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    endpoint: str,
+    valuation: str,
+) -> None:
+    with sqlite3.connect(os.environ["MONORI_DB"]) as connection:
+        connection.execute(
+            "INSERT INTO exchange_rates (day, code, rub_per_unit, source)"
+            " VALUES ('2026-01-01', 'USD', 1, 'cbr')"
+        )
+    account = admin.post(
+        "/api/accounts",
+        json={
+            "name": "USD",
+            "currency": "USD",
+            "openingBalance": MAX_MONEY if valuation == "opening" else 0,
+            "openingDate": "2026-01-01",
+        },
+    )
+    assert account.status_code == 200, account.text
+    if valuation == "native":
+        transaction = admin.post(
+            "/api/transactions",
+            json={
+                "accountId": account.json()["id"],
+                "date": "2026-01-02",
+                "amount": MAX_MONEY,
+                "currency": "RUB",
+            },
+        )
+        assert transaction.status_code == 200, transaction.text
+    before = admin.get("/api/snapshot").json()
+    new_rate = 3.0 if valuation == "opening" else 0.5
+    body = {"day": "2026-01-01", "rubPerUnit": new_rate}
+    if endpoint == "single":
+        response = admin.put("/api/rates/USD", json=body)
+    elif endpoint == "batch":
+        response = admin.put("/api/rates", json={"rates": [{"code": "USD", **body}]})
+    else:
+
+        def replace_feed(c: sqlite3.Connection) -> int:
+            c.execute("UPDATE exchange_rates SET rub_per_unit=? WHERE code='USD'", (new_rate,))
+            return 1
+
+        monkeypatch.setattr(rates_router, "refresh", replace_feed)
+        response = admin.post("/api/rates/refresh")
+    assert response.status_code == 400, response.text
+    assert "supported money range" in response.json()["detail"]
+    assert admin.get("/api/snapshot").json() == before

@@ -1,5 +1,6 @@
 # Copyright (c) 2026
 import sqlite3
+from datetime import UTC, datetime, timedelta, timezone, tzinfo
 from pathlib import Path
 from types import TracebackType
 from typing import Never
@@ -8,6 +9,7 @@ import httpx
 import pytest
 
 import monori.server.app.db as dbmod
+import monori.server.app.rates as rates_module
 from monori.server.app.db_records import RowTypeError
 from monori.server.app.rates import (
     BUNDLED_DAY,
@@ -17,6 +19,7 @@ from monori.server.app.rates import (
     SOURCE_BUNDLED,
     SOURCE_CBR,
     SOURCE_MANUAL,
+    ConversionRangeError,
     RateUnavailableError,
     backfill,
     convert,
@@ -28,6 +31,8 @@ from monori.server.app.rates import (
     refresh,
     store_rates,
 )
+from monori.server.app.value_types import MAX_MONEY
+from monori.server.tests.db_rows import postgres_row
 
 FEED = """
 <?xml version="1.0" encoding="windows-1251"?>
@@ -276,8 +281,10 @@ def test_missing_days_looks_a_month_back_by_default(tmp_path: Path) -> None:
         c.close()
 
 
-def test_missing_days_lists_only_the_gaps(tmp_path: Path) -> None:
+@pytest.mark.parametrize("row_mode", ["sqlite", "postgres"])
+def test_missing_days_lists_only_the_gaps(tmp_path: Path, row_mode: str) -> None:
     c = _db(tmp_path)
+    c.row_factory = postgres_row if row_mode == "postgres" else sqlite3.Row
     try:
         store_rates(c, "2026-07-24", {"USD": 80.0})
         gaps = missing_days(c, days_back=2, today="2026-07-25")
@@ -439,7 +446,7 @@ def test_stored_rate_rejects_non_numeric_database_values(tmp_path: Path) -> None
             "INSERT INTO exchange_rates (day, code, rub_per_unit, source)"
             " VALUES ('2026-07-01', 'USD', 'corrupt', 'manual')"
         )
-        with pytest.raises(RowTypeError, match="exchange rate must be numeric"):
+        with pytest.raises(RowTypeError, match=r"^exchange rate must be numeric$"):
             rate_on(c, "USD", "2026-07-01")
     finally:
         c.close()
@@ -453,3 +460,41 @@ def test_rate_batch_skips_invalid_entries_without_losing_later_quotes(tmp_path: 
         assert missing_days(c, days_back=1, today="2026-07-02T12:00:00") == ["2026-07-02"]
     finally:
         c.close()
+
+
+@pytest.mark.parametrize("sign", [1, -1])
+def test_convert_rejects_results_outside_safe_money_range(tmp_path: Path, sign: int) -> None:
+    c = _db(tmp_path)
+    try:
+        store_rates(c, "2026-01-01", {"USD": 3.0})
+        with pytest.raises(
+            ConversionRangeError, match=r"^converted amount exceeds the supported money range$"
+        ):
+            convert(c, sign * MAX_MONEY, "USD", "RUB", "2026-01-01")
+        store_rates(c, "2026-01-01", {"USD": 1.0})
+        assert convert(c, sign * MAX_MONEY, "USD", "RUB", "2026-01-01") == sign * MAX_MONEY
+        assert convert(c, sign * MAX_MONEY, "USD", "USD", "2026-01-01") == sign * MAX_MONEY
+    finally:
+        c.close()
+
+
+def test_bundled_quote_is_available_on_its_publication_day(tmp_path: Path) -> None:
+    c = _db(tmp_path)
+    try:
+        assert rate_on(c, "USD", BUNDLED_DAY) == (BUNDLED_RATES["USD"], BUNDLED_DAY, SOURCE_BUNDLED)
+        assert rate_on(c, "RUB", "2026-07-01T10:00:00") == (1.0, "2026-07-01", "pivot")
+    finally:
+        c.close()
+
+
+def test_rate_calendar_uses_utc_near_local_midnight(monkeypatch: pytest.MonkeyPatch) -> None:
+    class Clock:
+        @staticmethod
+        def now(tz: tzinfo | None = None) -> datetime:
+            instant = datetime(2026, 1, 1, 23, 30, tzinfo=UTC)
+            if tz is None:
+                return instant.astimezone(timezone(timedelta(hours=3))).replace(tzinfo=None)
+            return instant.astimezone(tz)
+
+    monkeypatch.setattr(rates_module, "datetime", Clock)
+    assert rates_module.today_iso() == "2026-01-01"

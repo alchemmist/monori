@@ -26,6 +26,7 @@ import httpx
 from .currencies import CURRENCIES, PIVOT_CURRENCY, normalize
 from .db_records import RowTypeError, row_str
 from .db_types import DatabaseConnection, DatabaseRow
+from .value_types import MAX_MONEY
 
 CBR_URL = "https://www.cbr.ru/scripts/XML_daily.asp"
 CBR_TIMEOUT = 10.0
@@ -60,6 +61,10 @@ VALUE_RE = re.compile(r"<Value>\s*([\d]{1,15}[.,][\d]{1,6})\s*</Value>")
 
 class RateUnavailableError(Exception):
     """Raised when no rate is known for a currency on the requested day."""
+
+
+class ConversionRangeError(ValueError):
+    """Raised when a converted amount cannot be represented safely by the client."""
 
 
 class RateTableEntry(TypedDict):
@@ -236,7 +241,11 @@ def convert(c: DatabaseConnection, amount: int, src: str, dst: str, day: str) ->
         return amount
     src_rate, _, _ = rate_on(c, src, day)
     dst_rate, _, _ = rate_on(c, dst, day)
-    return round(amount * Fraction(str(src_rate)) / Fraction(str(dst_rate)))
+    converted = round(amount * Fraction(str(src_rate)) / Fraction(str(dst_rate)))
+    if abs(converted) > MAX_MONEY:
+        message = "converted amount exceeds the supported money range"
+        raise ConversionRangeError(message)
+    return converted
 
 
 def rate_table(

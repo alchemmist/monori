@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 
 from monori.server.app import transfer_service as service
+from monori.server.app.db_records import RowTypeError
 from monori.server.app.transfer_match import TransferCandidate
 from monori.server.tests.db_rows import postgres_row
 
@@ -394,3 +395,31 @@ def test_detect_skips_unlinkable_pair_and_continues(ledger: sqlite3.Connection) 
     assert suggested == []
     assert tx_state(ledger)[:2] == [(101, -5000, None, None), (102, 5000, None, None)]
     assert [row.id for row in service.list_transfers(ledger, 1)] == [merged[0].id]
+
+
+def test_candidates_keep_original_currencies_when_pairing(ledger: sqlite3.Connection) -> None:
+    add_pair(ledger)
+    ledger.execute("UPDATE transactions SET currency='USD' WHERE id=102")
+    assert service.candidates(ledger, 1) == []
+    ledger.execute("UPDATE transactions SET currency='USD' WHERE id=101")
+    assert service.candidates(ledger, 1) == [
+        TransferCandidate(101, 102, 5000, "USD", 0, hint=False)
+    ]
+
+
+@pytest.mark.parametrize(
+    ("column", "statement"),
+    [
+        ("date", "UPDATE transactions SET date=x'323032362d30332d3130' WHERE id=101"),
+        ("amount", "UPDATE transactions SET amount=x'35303030' WHERE id=101"),
+        ("description", "UPDATE transactions SET description=x'53686f70' WHERE id=101"),
+        ("currency", "UPDATE transactions SET currency=x'555344' WHERE id=101"),
+    ],
+)
+def test_candidates_report_corrupt_money_columns(
+    ledger: sqlite3.Connection, column: str, statement: str
+) -> None:
+    add_pair(ledger)
+    ledger.execute(statement)
+    with pytest.raises(RowTypeError, match=rf"^SQL column '{column}' must be "):
+        service.candidates(ledger, 1)

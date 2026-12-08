@@ -17,7 +17,7 @@ from starlette.responses import Response
 from monori.server.app.admin import record_api_usage
 from monori.server.app.auth import AuthenticatedUser, current_user
 from monori.server.app.deps import LIGHT_SNAPSHOT_TX_LIMIT, SnapshotResponse, conn, snapshot
-from monori.server.app.rates import RateUnavailableError
+from monori.server.app.rates import ConversionRangeError, RateUnavailableError
 from monori.server.app.routers import (
     accounts,
     admin,
@@ -38,8 +38,11 @@ from monori.server.app.routers import (
 app = FastAPI(title="monori", docs_url="/api-docs", redoc_url="/api-redoc")
 
 
+@app.exception_handler(ConversionRangeError)
 @app.exception_handler(RateUnavailableError)
-def unavailable_rate(_request: Request, error: RateUnavailableError) -> JSONResponse:
+def unavailable_rate(
+    _request: Request, error: RateUnavailableError | ConversionRangeError
+) -> JSONResponse:
     """Return an actionable client error when dated conversion cannot be performed."""
     return JSONResponse(status_code=400, content={"detail": str(error)})
 

@@ -26,8 +26,10 @@ from monori.server.app.admin import admin_user
 from monori.server.app.auth import AuthenticatedUser, current_user
 from monori.server.app.currencies import catalog
 from monori.server.app.currencies import validate as validate_currency
+from monori.server.app.db_records import row_int
+from monori.server.app.db_types import DatabaseConnection
 from monori.server.app.deps import conn
-from monori.server.app.money import base_currency, reprice_all
+from monori.server.app.money import base_currency, reprice_all, validate_account_valuations
 from monori.server.app.rates import (
     SOURCE_MANUAL,
     backfill,
@@ -166,6 +168,15 @@ def get_rates(
         c.close()
 
 
+def _reprice_and_validate(c: DatabaseConnection) -> int:
+    """Validate stored totals and derived balances before committing shared rates."""
+    repriced = reprice_all(c)
+    validate_account_valuations(
+        c, (row_int(row, "id") for row in c.execute("SELECT id FROM accounts"))
+    )
+    return repriced
+
+
 @router.post("/refresh")
 def refresh_rates(
     _admin: Annotated[AuthenticatedUser, Depends(admin_user)],
@@ -183,7 +194,7 @@ def refresh_rates(
             days_fetched = 1 + (backfill(c, days) if days else 0)
         except httpx.HTTPError as e:
             raise HTTPException(502, f"could not reach the rate feed: {e}") from e
-        repriced = reprice_all(c)
+        repriced = _reprice_and_validate(c)
         c.commit()
         return {"stored": stored, "days": days_fetched, "repriced": repriced}
     finally:
@@ -206,7 +217,7 @@ def override_rates(
         stored = sum(
             store_rates(c, day, {code: value}, source=SOURCE_MANUAL) for code, day, value in entries
         )
-        repriced = reprice_all(c)
+        repriced = _reprice_and_validate(c)
         c.commit()
         return {"stored": stored, "repriced": repriced}
     finally:
@@ -230,7 +241,7 @@ def override_rate(
     try:
         if not store_rates(c, day, {currency: body.rub_per_unit}, source=SOURCE_MANUAL):
             raise HTTPException(400, f"{currency} is quoted against itself and cannot be set")
-        repriced = reprice_all(c)
+        repriced = _reprice_and_validate(c)
         c.commit()
         return {"code": currency, "day": day, "repriced": repriced}
     finally:
