@@ -154,12 +154,12 @@ function trackTxMutation<T>(id: Id, next: Promise<T>): Promise<T> {
     });
     return next;
 }
-function chainedPatchTx(id: Id, patch: TransactionPatch) {
+function chainedPatchTx(id: Id, patch: TransactionPatch | (() => TransactionPatch)) {
     const stamp = sessionStamp();
     const prev = txPatchChain.get(id);
     const send = () => {
         assertCurrentSession(stamp);
-        return api.patchTx(id, patch);
+        return api.patchTx(id, typeof patch === "function" ? patch() : patch);
     };
     return trackTxMutation(id, prev ? prev.catch(() => {}).then(send) : send());
 }
@@ -1080,25 +1080,27 @@ export const useStore = create<StoreState>((set, get) => ({
         void (async () => {
             try {
                 await chainedPatchTx(txId, { hidden: true });
-                if (stamp.epoch !== sessionEpoch || hiddenRevisions.get(txId) !== revision) return;
-                if (replacementEpoch !== snapshotReplacementEpoch) {
-                    const current = requireSnapshot(get().snapshot);
-                    const currentRow = current.transactions.find((row) => row.id === txId);
-                    if (currentRow) {
-                        hiddenEpoch = {};
-                        set({
-                            snapshot: {
-                                ...current,
-                                transactions: current.transactions.filter((row) => row.id !== txId),
-                                transactionsTotal:
-                                    (current.transactionsTotal ?? current.transactions.length) - 1,
-                            },
-                            hiddenTx: [
-                                ...(get().hiddenTx ?? []).filter((row) => row.id !== txId),
-                                { ...currentRow, hidden: true },
-                            ].sort(compareTx),
-                        });
-                    }
+                if (
+                    stamp.token !== localStorage.getItem("monori_token") ||
+                    hiddenRevisions.get(txId) !== revision
+                )
+                    return;
+                const current = requireSnapshot(get().snapshot);
+                const currentRow = current.transactions.find((row) => row.id === txId);
+                if (currentRow) {
+                    hiddenEpoch = {};
+                    set({
+                        snapshot: {
+                            ...current,
+                            transactions: current.transactions.filter((row) => row.id !== txId),
+                            transactionsTotal:
+                                (current.transactionsTotal ?? current.transactions.length) - 1,
+                        },
+                        hiddenTx: [
+                            ...(get().hiddenTx ?? []).filter((row) => row.id !== txId),
+                            { ...currentRow, hidden: true },
+                        ].sort(compareTx),
+                    });
                 }
                 if (get().txProgress) void get().fillTransactions((fillGeneration = {}));
             } catch (e) {
@@ -1128,7 +1130,7 @@ export const useStore = create<StoreState>((set, get) => ({
 
     unhideTx(txId) {
         const stamp = sessionStamp();
-        const replacementEpoch = snapshotReplacementEpoch;
+        let replacementEpoch = snapshotReplacementEpoch;
         const { hiddenTx } = get();
         const snapshot = requireSnapshot(get().snapshot);
         const t = (hiddenTx ?? []).find((x) => x.id === txId);
@@ -1145,9 +1147,17 @@ export const useStore = create<StoreState>((set, get) => ({
         });
         if (isDemo()) return;
         hiddenEpoch = {};
+        let rollbackRow = t;
         void (async () => {
             try {
-                await chainedPatchTx(txId, { hidden: false });
+                await chainedPatchTx(txId, () => {
+                    replacementEpoch = snapshotReplacementEpoch;
+                    rollbackRow =
+                        requireSnapshot(get().snapshot).transactions.find(
+                            (row) => row.id === txId,
+                        ) ?? t;
+                    return { hidden: false };
+                });
                 if (get().txProgress) void get().fillTransactions((fillGeneration = {}));
             } catch (e) {
                 if (
@@ -1162,7 +1172,10 @@ export const useStore = create<StoreState>((set, get) => ({
                             transactions: current.transactions.filter((row) => row.id !== txId),
                             transactionsTotal: Math.max(0, (current.transactionsTotal ?? 1) - 1),
                         },
-                        hiddenTx: [...(get().hiddenTx ?? []), t].sort(compareTx),
+                        hiddenTx: [
+                            ...(get().hiddenTx ?? []),
+                            { ...rollbackRow, hidden: true },
+                        ].sort(compareTx),
                         toast: {
                             title: "Failed to unhide transaction",
                             theme: "danger",

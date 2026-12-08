@@ -734,3 +734,60 @@ it("does not remove another row when the refreshed snapshot already excludes the
     expect(useStore.getState().snapshot).toEqual(server);
     expect(useStore.getState().hiddenTx).toEqual([]);
 });
+
+it("does not apply an old hide after the token changes outside the store", async () => {
+    setPath("/transactions");
+    localStorage.setItem("monori_token", "previous-session");
+    seed({ transactions: [tx(1)] });
+    let finish!: () => void;
+    vi.spyOn(api, "patchTx").mockReturnValue(
+        new Promise((resolve) => {
+            finish = () => resolve({});
+        }),
+    );
+    useStore.getState().hideTx(1);
+    localStorage.setItem("monori_token", "new-session");
+    const current = buildSnapshot({
+        transactions: [tx(1, { description: "New user's transaction" })],
+        transactionsTotal: 1,
+    });
+    vi.spyOn(api, "snapshot").mockResolvedValue(current);
+    vi.spyOn(api, "hiddenTx").mockResolvedValue({ rows: [], total: 0 });
+    await useStore.getState().load();
+    finish();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(useStore.getState().snapshot).toEqual(current);
+    expect(useStore.getState().hiddenTx).toEqual([]);
+});
+
+it("restores a committed hide when a later queued unhide is rejected after conversion", async () => {
+    setPath("/transactions");
+    const original = tx(1);
+    seed({ transactions: [original] });
+    let finish!: () => void;
+    const convert = vi.spyOn(api, "convertToTransfer").mockReturnValue(
+        new Promise((resolve) => {
+            finish = () => resolve({ transferId: "created" });
+        }),
+    );
+    const linked = { ...original, transferId: "created", categoryId: null };
+    vi.spyOn(api, "snapshot").mockResolvedValue(
+        buildSnapshot({ transactions: [linked], transactionsTotal: 1 }),
+    );
+    vi.spyOn(api, "hiddenTx").mockResolvedValue({ rows: [], total: 0 });
+    vi.spyOn(api, "patchTx")
+        .mockResolvedValueOnce({})
+        .mockRejectedValueOnce(new Error("unhide rejected"));
+    const conversion = useStore.getState().convertToTransfer(1, 2);
+    await vi.waitFor(() => expect(convert).toHaveBeenCalledOnce());
+    useStore.getState().hideTx(1);
+    useStore.getState().unhideTx(1);
+    finish();
+    await conversion;
+    await vi.waitFor(() =>
+        expect(useStore.getState().toast?.content).toBe("Error: unhide rejected"),
+    );
+    expect(useStore.getState().snapshot!.transactions).toEqual([]);
+    expect(useStore.getState().snapshot!.transactionsTotal).toBe(0);
+    expect(useStore.getState().hiddenTx).toEqual([{ ...linked, hidden: true }]);
+});
