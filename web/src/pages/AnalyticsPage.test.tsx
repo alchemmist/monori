@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // Real charts render an SVG whose numbers are unreadable from a test; each one
 // is swapped for a node carrying the exact rows the page computed, so the
@@ -39,6 +39,7 @@ vi.mock("@mantine/charts", () => {
 import AnalyticsPage, { perRowColor } from "./AnalyticsPage.jsx";
 import { renderUI, resetStore, screen, seed, within } from "../test/render.jsx";
 import { computeRange } from "../engine/budget.js";
+import * as analytics from "../engine/analytics.js";
 import { PALETTE, SERIES } from "./chartTheme.js";
 import type { Snapshot, Transaction } from "../types.js";
 import type { SnapshotPatch } from "../test/render.js";
@@ -1110,8 +1111,11 @@ describe("perRowColor", () => {
 
 describe("category analysis", () => {
     beforeEach(() => resetStore());
+    afterEach(() => vi.restoreAllMocks());
 
     it("switches category charts independently and preserves all-time history when the year changes", async () => {
+        const historySpy = vi.spyOn(analytics, "categoryMonthlySeries");
+        const merchantsSpy = vi.spyOn(analytics, "topMerchants");
         const { user } = render(
             seed({
                 transactions: [
@@ -1138,6 +1142,9 @@ describe("category analysis", () => {
         expect(
             within(merchants).getByText("Pick a category to see its top merchants"),
         ).toBeVisible();
+        expect(historySpy).not.toHaveBeenCalled();
+        expect(merchantsSpy).toHaveBeenCalledTimes(1);
+        expect(merchantsSpy.mock.calls[0]).toHaveLength(3);
         await user.click(within(history).getByRole("button", { name: "Category" }));
         expect(screen.queryByRole("option", { name: "Salary · Income" })).not.toBeInTheDocument();
         await user.click(screen.getByRole("option", { name: "Groceries · Living" }));

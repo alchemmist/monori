@@ -983,6 +983,25 @@ describe("category history and merchant filtering", () => {
         expect(categoryMonthlySeries(buildSnapshot(), 2)).toEqual([]);
     });
 
+    it("keeps the complete monthly history across a twelve-year gap", () => {
+        const history = categoryMonthlySeries(
+            buildSnapshot({
+                transactions: [
+                    { id: 1, date: "2026-12-01", categoryId: 2, amount: -123456789 },
+                    { id: 2, date: "2015-01-01", categoryId: 2, amount: -101 },
+                ],
+            }),
+            2,
+        );
+        expect(history).toHaveLength(144);
+        expect(history[0]).toEqual({ month: "2015-01", total: 101 });
+        expect(history[143]).toEqual({ month: "2026-12", total: 123456789 });
+        expect(history.slice(1, -1).every((row) => row.total === 0)).toBe(true);
+        expect(new Set(history.map((row) => row.month)).size).toBe(144);
+        expect(history[11]!.month).toBe("2015-12");
+        expect(history[12]!.month).toBe("2016-01");
+    });
+
     it("filters split parts and refunds by category before ranking and limiting merchants", () => {
         expect(topMerchants(data, "2024", 10, 2)).toEqual([
             { name: "SHOP", fullName: "Shop", total: 17655, count: 1 },

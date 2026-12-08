@@ -164,7 +164,7 @@ export default function AnalyticsPage({
         (option) => option.value === historyCategory,
     );
     const categoryMerchants = useMemo(
-        () => topMerchants(snapshot, year, 10, +merchantCategory),
+        () => (merchantCategory ? topMerchants(snapshot, year, 10, +merchantCategory) : []),
         [snapshot, year, merchantCategory],
     );
     const categoryMerchantTitles = new Map(
@@ -172,10 +172,12 @@ export default function AnalyticsPage({
     );
     const categoryHistory = useMemo(
         () =>
-            categoryMonthlySeries(snapshot, +historyCategory).map((row) => ({
-                month: row.month,
-                Spent: row.total / 100,
-            })),
+            historyCategory
+                ? categoryMonthlySeries(snapshot, +historyCategory).map((row) => ({
+                      month: row.month,
+                      Spent: row.total / 100,
+                  }))
+                : [],
         [snapshot, historyCategory],
     );
 

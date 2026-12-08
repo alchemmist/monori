@@ -96,8 +96,10 @@ export function categoryMonthlySeries(snapshot: Snapshot, categoryId: Id) {
     const end = +last.slice(0, 4) * 12 + +last.slice(5, 7) - 1;
     const totals = new Map(monthly);
     return Array.from({ length: end - start + 1 }, (_, index) => {
-        const month = start + index;
-        const key = `${Math.floor(month / 12)}-${String((month % 12) + 1).padStart(2, "0")}`;
+        const monthIndex = start + index;
+        const year = Math.floor(monthIndex / 12);
+        const monthNumber = (monthIndex % 12) + 1;
+        const key = `${year}-${String(monthNumber).padStart(2, "0")}`;
         return { month: key, total: totals.get(key)?.expense ?? 0 };
     });
 }
