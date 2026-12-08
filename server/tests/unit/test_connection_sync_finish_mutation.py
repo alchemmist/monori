@@ -325,7 +325,8 @@ def test_finish_account_adds_the_dropped_rows_to_the_batch_it_counted_them(
     Rows the feed de-duplicated away are not attributed to a slice, so they are
     added to the per-slice skip count of each account that skipped something on
     its own.  Overwriting instead of adding makes both batches report the same
-    number and hides one account's own duplicates.
+    number and hides one account's own duplicates. Account currencies are resolved
+    before deduplication, so both raw rows with an unmapped tail are reported.
     """
     c = _db(tmp_path)
     _bind_tails(c, 2, "4321")
@@ -350,7 +351,6 @@ def test_finish_account_adds_the_dropped_rows_to_the_batch_it_counted_them(
         ]
     )
     summaries, unmapped = _finish_account(c, _connection_row(), 2, result, 1)
-    # Resolve account currencies before deduplication, so both raw tail rows are reported.
     assert unmapped == {"5150": 1, "4444": 2}
     assert [summary.account_id for summary in summaries] == [2]
     assert [summary.inserted for summary in summaries] == [2]
