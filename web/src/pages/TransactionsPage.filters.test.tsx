@@ -126,10 +126,26 @@ it("synchronizes keyboard slider movement with exact input values", async () => 
     const lower = screen.getByRole("slider", { name: "Minimum amount slider" });
     lower.focus();
     await user.keyboard("{ArrowRight}");
-    expect(within(lower).getByText("-123.44 ₽")).toBeInTheDocument();
-    expect(screen.getByLabelText("Minimum amount")).toHaveValue("-123.44");
+    expect(within(lower).getByText("-122.45 ₽")).toBeInTheDocument();
+    expect(screen.getByLabelText("Minimum amount")).toHaveValue("-122.45");
     expect(screen.getByLabelText("Maximum amount")).toHaveValue("123.45");
     expect(screen.queryByText("Outgoing")).not.toBeInTheDocument();
+});
+
+it.each([
+    [99, "0.01"],
+    [100, "1.00"],
+    [1_000_000, "10.00"],
+    [10_000_000, "100.00"],
+])("uses a practical keyboard step across a %i kopeck range", async (amount, expected) => {
+    seed({ transactions: [tx(1, { amount: 0 }), tx(2, { amount })] });
+    const { user } = renderUI(<TransactionsPage />);
+    await user.click(screen.getByTitle("Filter by amount"));
+    screen.getByRole("slider", { name: "Minimum amount slider" }).focus();
+    await user.keyboard("{ArrowRight}");
+    expect(screen.getByLabelText("Minimum amount")).toHaveValue(expected);
+    await user.keyboard("{ArrowLeft}");
+    expect(screen.getByLabelText("Minimum amount")).toHaveValue("0.00");
 });
 
 it.each([{ transactions: [] }, { transactions: [tx(1, { description: "Only row", amount: 0 })] }])(

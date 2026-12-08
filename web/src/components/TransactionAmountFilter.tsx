@@ -59,6 +59,15 @@ export default function TransactionAmountFilter({
         Math.min(bounds[0], range[0] ?? bounds[0], range[1] ?? bounds[0]),
         Math.max(bounds[1], range[1] ?? bounds[1], range[0] ?? bounds[1]),
     ];
+    const sliderSpan = sliderBounds ? sliderBounds[1] - sliderBounds[0] : 0;
+    const sliderStep =
+        sliderSpan >= 10_000_000
+            ? 10_000
+            : sliderSpan >= 1_000_000
+              ? 1_000
+              : sliderSpan >= 100
+                ? 100
+                : 1;
     const updateDraft = (next: [string, string]) => {
         setDraft(next);
         const min = parseBound(next[0]);
@@ -136,7 +145,7 @@ export default function TransactionAmountFilter({
                         <RangeSlider
                             min={sliderBounds[0]}
                             max={sliderBounds[1]}
-                            step={1}
+                            step={sliderStep}
                             minRange={0}
                             thumbSize={20}
                             thumbFromLabel="Minimum amount slider"
