@@ -182,6 +182,9 @@ it.each([{ transactions: [] }, { transactions: [tx(1, { description: "Only row",
         await user.click(screen.getByTitle("Filter by amount"));
         expect(screen.getByLabelText("Minimum amount")).toBeEnabled();
         expect(screen.queryByRole("slider")).not.toBeInTheDocument();
+        await user.click(screen.getByRole("button", { name: "Positive" }));
+        expect(screen.getByLabelText("Minimum amount")).toHaveValue("0.00");
+        expect(screen.getByLabelText("Maximum amount")).toHaveValue("0.00");
         await user.click(screen.getByRole("button", { name: "Negative" }));
         expect(
             screen.getByText(transactions.length ? "Only row" : "Nothing found"),
@@ -314,6 +317,10 @@ it("keeps the toolbar label compact while accepting grouped numbers and empty bo
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(screen.getByTitle("Filter by amount")).toHaveTextContent(/^Amount$/);
     expect(screen.getByTitle("Filter by amount")).toHaveAttribute("data-variant", "light");
+    fireEvent.change(maximum, { target: { value: " " } });
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByText("Incoming")).toBeInTheDocument();
+    fireEvent.change(maximum, { target: { value: "-100" } });
     fireEvent.change(maximum, { target: { value: "invalid" } });
     expect(screen.getByRole("alert")).toHaveTextContent("Enter an amount");
     expect(screen.getByLabelText("Minimum amount")).toHaveAccessibleErrorMessage(/Enter an amount/);
