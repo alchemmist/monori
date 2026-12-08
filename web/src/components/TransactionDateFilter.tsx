@@ -1,10 +1,23 @@
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { Button, Popover, TextInput } from "@mantine/core";
-import { DatePicker } from "@mantine/dates";
-import "@mantine/dates/styles.css";
 import dayjs from "dayjs";
 import { Calendar } from "@gravity-ui/icons";
 import { fmtDate } from "../format.js";
+
+function CalendarUnavailable() {
+    return (
+        <div role="alert">
+            <p>Calendar could not load. You can still enter the dates above.</p>
+            <Button variant="default" onClick={() => globalThis.location.reload()}>
+                Reload page
+            </Button>
+        </div>
+    );
+}
+
+const TransactionCalendar = lazy(() =>
+    import("./TransactionCalendar.jsx").catch(() => ({ default: CalendarUnavailable })),
+);
 
 export type DateRange = [string, string] | null;
 
@@ -60,20 +73,21 @@ export default function TransactionDateFilter({ value, onChange, latestDate }: P
                         onChange={(event) => setDraft([draft[0], event.currentTarget.value])}
                     />
                 </div>
-                <DatePicker
-                    type="range"
-                    allowSingleDateInRange
-                    value={[draft[0] || null, draft[1] || null]}
-                    onChange={([start, end]) => setDraft([start ?? "", end ?? ""])}
-                    date={month}
-                    onDateChange={setMonth}
-                    ariaLabels={{
-                        previousMonth: "Previous month",
-                        nextMonth: "Next month",
-                        monthLevelControl: "Choose month",
-                        yearLevelControl: "Choose year",
-                    }}
-                />
+                <Suspense fallback={<div role="status">Loading calendar…</div>}>
+                    <TransactionCalendar
+                        allowSingleDateInRange
+                        value={[draft[0] || null, draft[1] || null]}
+                        onChange={([start, end]) => setDraft([start ?? "", end ?? ""])}
+                        date={month}
+                        onDateChange={setMonth}
+                        ariaLabels={{
+                            previousMonth: "Previous month",
+                            nextMonth: "Next month",
+                            monthLevelControl: "Choose month",
+                            yearLevelControl: "Choose year",
+                        }}
+                    />
+                </Suspense>
                 {reversed && (
                     <p role="alert" className="tx-filter__error">
                         Start date must not be after end date.

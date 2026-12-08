@@ -223,3 +223,30 @@ test("calendar endpoints, exact keyboard amounts and signs compose", async ({ pa
     await panel.getByRole("button", { name: "Reset amount", exact: true }).click();
     await expect(rowCount(page)).toHaveCount(4);
 });
+
+test("a failed calendar download preserves the ledger and typed dates until reload", async ({
+    page,
+    user,
+}) => {
+    await seed(user);
+    await page.route("**/assets/TransactionCalendar-*.js", (route) => route.abort());
+    await openApp(page, user);
+    await gotoSection(page, "Transactions");
+    await expect(rowCount(page)).toHaveCount(5);
+    await page.getByRole("button", { name: "Date range", exact: true }).click();
+    await expect(page.getByRole("alert")).toContainText("Calendar could not load");
+    await page.getByLabel("From date").fill(`${YEAR}-06-01`);
+    await page.getByLabel("To date").fill(`${YEAR}-06-10`);
+    await page.getByRole("button", { name: "Apply dates" }).click();
+    await expect(rowCount(page)).toHaveCount(4);
+    await page.getByRole("button", { name: `01.06.${YEAR} – 10.06.${YEAR}` }).click();
+    await page.unroute("**/assets/TransactionCalendar-*.js");
+    await Promise.all([
+        page.waitForEvent("load"),
+        page.getByRole("button", { name: "Reload page" }).click(),
+    ]);
+    await expect(page.getByRole("heading", { name: "Transactions" })).toBeVisible();
+    await page.getByRole("button", { name: "Date range", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Choose month" })).toBeVisible();
+    await expect(page.getByRole("alert")).toHaveCount(0);
+});

@@ -132,9 +132,9 @@ it("selects and resets a single day in the actual calendar", async () => {
     );
     await user.click(screen.getByRole("button", { name: "Date range" }));
     expect(screen.getByRole("button", { name: "Apply dates" })).toBeDisabled();
-    await user.click(screen.getByRole("button", { name: "1 January 2026" }));
+    await user.click(await screen.findByRole("button", { name: "1 January 2026" }));
     expect(screen.getByRole("button", { name: "Apply dates" })).toBeDisabled();
-    await user.click(screen.getByRole("button", { name: "1 January 2026" }));
+    await user.click(await screen.findByRole("button", { name: "1 January 2026" }));
     await user.click(screen.getByRole("button", { name: "Apply dates" }));
     expect(screen.getByText("Zero")).toBeInTheDocument();
     expect(screen.queryByText("Incoming")).not.toBeInTheDocument();
@@ -198,13 +198,13 @@ it("combines the sign with one-sided limits and preserves kopecks around zero", 
 it("navigates months and selects calendar endpoints inclusively", async () => {
     const { user } = renderUI(<TransactionsPage />);
     await user.click(screen.getByRole("button", { name: "Date range" }));
-    await user.click(screen.getByRole("button", { name: "Previous month" }));
-    await user.click(screen.getByRole("button", { name: "31 December 2025" }));
-    await user.click(screen.getByRole("button", { name: "Next month" }));
-    await user.click(screen.getByRole("button", { name: "1 January 2026" }));
+    await user.click(await screen.findByRole("button", { name: "Previous month" }));
+    await user.click(await screen.findByRole("button", { name: "31 December 2025" }));
+    await user.click(await screen.findByRole("button", { name: "Next month" }));
+    await user.click(await screen.findByRole("button", { name: "1 January 2026" }));
     expect(screen.getByLabelText("From date")).toHaveValue("2025-12-31");
     expect(screen.getByLabelText("To date")).toHaveValue("2026-01-01");
-    expect(screen.getByRole("button", { name: "1 January 2026" })).toHaveAttribute(
+    expect(await screen.findByRole("button", { name: "1 January 2026" })).toHaveAttribute(
         "data-last-in-range",
     );
     await user.click(screen.getByRole("button", { name: "Apply dates" }));
@@ -300,13 +300,19 @@ it("keeps the calendar aligned with a typed start date and does not treat an inc
     });
     const { user } = renderUI(<TransactionsPage />);
     await user.click(screen.getByRole("button", { name: "Date range" }));
-    expect(screen.getByRole("button", { name: "Choose month" })).toHaveTextContent("January 2026");
+    expect(await screen.findByRole("button", { name: "Choose month" })).toHaveTextContent(
+        "January 2026",
+    );
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("From date"), { target: { value: "2025-02-20" } });
-    expect(screen.getByRole("button", { name: "Choose month" })).toHaveTextContent("February 2025");
+    expect(await screen.findByRole("button", { name: "Choose month" })).toHaveTextContent(
+        "February 2025",
+    );
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("From date"), { target: { value: "" } });
-    expect(screen.getByRole("button", { name: "Choose month" })).toHaveTextContent("February 2025");
+    expect(await screen.findByRole("button", { name: "Choose month" })).toHaveTextContent(
+        "February 2025",
+    );
     fireEvent.change(screen.getByLabelText("To date"), { target: { value: "2025-02-10" } });
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Reset dates" }));
@@ -339,7 +345,7 @@ it.each(["2026-03-01T00:30:00+14:00", "2026-03-31T23:30:00-12:00"])(
         seed({ transactions: [tx(1, { date })] });
         const { user } = renderUI(<TransactionsPage />);
         await user.click(screen.getByRole("button", { name: "Date range" }));
-        expect(screen.getByRole("button", { name: "Choose month" })).toHaveTextContent(
+        expect(await screen.findByRole("button", { name: "Choose month" })).toHaveTextContent(
             "March 2026",
         );
     },
