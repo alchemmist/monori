@@ -913,3 +913,37 @@ it("retains a saved manual row when a preserving read started on a complete ledg
     read.mockResolvedValue(buildSnapshot({ transactions: [tx(1), manual], transactionsTotal: 2 }));
     await expect(useStore.getState().load({ preserveView: true })).resolves.toBeNull();
 });
+
+it.each(["merged", "deleted", "clear", "existing"])(
+    "reconciles category edits against the current category list (%s)",
+    async (mode) => {
+        const original = tx(1, { categoryId: 1, refundIds: [2] });
+        const refund = tx(2, { categoryId: 1, refundOfId: 1 });
+        seed({ categories: [{ id: 1 }, { id: 2 }, { id: 3 }], transactions: [original, refund] });
+        let finish!: () => void;
+        vi.spyOn(api, "patchTx").mockReturnValue(
+            new Promise((resolve) => {
+                finish = () => resolve({});
+            }),
+        );
+        const savedCategory = mode === "clear" ? null : mode === "existing" ? 3 : 2;
+        const currentCategory = mode === "merged" ? 3 : mode === "deleted" ? null : 1;
+        const after = buildSnapshot({
+            categories: [{ id: 1 }, { id: 3 }],
+            transactions: [
+                { ...original, categoryId: currentCategory },
+                { ...refund, categoryId: currentCategory },
+            ],
+        });
+        vi.spyOn(api, "snapshot").mockResolvedValue(after);
+        const edit = useStore.getState().updateTransaction(1, { categoryId: savedCategory });
+        await useStore.getState().load();
+        finish();
+        await edit;
+        const expected = mode === "merged" || mode === "deleted" ? currentCategory : savedCategory;
+        expect(useStore.getState().snapshot!.transactions.map((row) => row.categoryId)).toEqual([
+            expected,
+            expected,
+        ]);
+    },
+);

@@ -706,6 +706,14 @@ export const useStore = create<StoreState>((set, get) => ({
                 const saved = Object.fromEntries(
                     patchKeys
                         .filter((key) => revisions.get(key) === revision)
+                        .filter(
+                            (key) =>
+                                key !== "categoryId" ||
+                                patch.categoryId === null ||
+                                current.categories.some(
+                                    (category) => category.id === patch.categoryId,
+                                ),
+                        )
                         .map((key) => [key, patch[key]]),
                 );
                 const transactions = current.transactions.map((transaction) => {
