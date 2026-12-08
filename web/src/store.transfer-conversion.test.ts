@@ -186,3 +186,39 @@ it("keeps older converted demo transactions in date order", async () => {
     await useStore.getState().convertToTransfer(1, 2);
     expect(useStore.getState().snapshot!.transactions.map((t) => t.id)).toEqual([1, 3, 2]);
 });
+
+it("serializes edits submitted after conversion starts", async () => {
+    setPath("/transactions");
+    seed({ transactions: [tx(1, { amount: 100 })] });
+    let saveFirst!: () => void;
+    let convertFirst!: () => void;
+    const patch = vi
+        .spyOn(api, "patchTx")
+        .mockReturnValueOnce(
+            new Promise((resolve) => {
+                saveFirst = () => resolve({});
+            }),
+        )
+        .mockRejectedValueOnce(new Error("split the transfer before changing its amount"));
+    const convert = vi.spyOn(api, "convertToTransfer").mockReturnValue(
+        new Promise((resolve) => {
+            convertFirst = () => resolve({ transferId: "created" });
+        }),
+    );
+    vi.spyOn(useStore.getState(), "load").mockResolvedValue();
+    const first = useStore.getState().updateTransaction(1, { amount: 200 });
+    const conversion = useStore.getState().convertToTransfer(1, 2);
+    const later = useStore.getState().updateTransaction(1, { amount: 300 });
+    expect(patch).toHaveBeenCalledTimes(1);
+    expect(convert).not.toHaveBeenCalled();
+    saveFirst();
+    await first;
+    await vi.waitFor(() => expect(convert).toHaveBeenCalledOnce());
+    expect(patch).toHaveBeenCalledTimes(1);
+    convertFirst();
+    await conversion;
+    await later;
+    expect(patch).toHaveBeenNthCalledWith(2, 1, { amount: 300 });
+    expect(useStore.getState().snapshot!.transactions[0]!.amount).toBe(200);
+    expect(useStore.getState().toast?.content).toContain("split the transfer");
+});

@@ -144,16 +144,19 @@ let hiddenRevisions = new Map<Id, object>();
 /** Rapid hide→unhide on one row must reach the server in order, or the earlier
  * PATCH could land last and win — so per-transaction PATCHes are chained. */
 const txPatchChain = new Map<Id, Promise<unknown>>();
-function chainedPatchTx(id: Id, patch: TransactionPatch) {
-    const prev = txPatchChain.get(id);
-    const next = prev
-        ? prev.catch(() => {}).then(() => api.patchTx(id, patch))
-        : api.patchTx(id, patch);
+function trackTxMutation<T>(id: Id, next: Promise<T>): Promise<T> {
     txPatchChain.set(id, next);
     next.catch(() => {}).finally(() => {
         if (txPatchChain.get(id) === next) txPatchChain.delete(id);
     });
     return next;
+}
+function chainedPatchTx(id: Id, patch: TransactionPatch) {
+    const prev = txPatchChain.get(id);
+    return trackTxMutation(
+        id,
+        prev ? prev.catch(() => {}).then(() => api.patchTx(id, patch)) : api.patchTx(id, patch),
+    );
 }
 
 const refundMutationChain = new Map<Id, Promise<void>>();
@@ -1259,12 +1262,16 @@ export const useStore = create<StoreState>((set, get) => ({
     async convertToTransfer(txId, accountId) {
         if (!isDemo()) {
             const stamp = sessionStamp();
-            await txPatchChain.get(txId);
-            assertCurrentSession(stamp);
-            const { transferId } = await api.convertToTransfer(txId, accountId);
-            assertCurrentSession(stamp);
-            await get().load();
-            return transferId;
+            const pending = txPatchChain.get(txId);
+            const convert = async () => {
+                await pending;
+                assertCurrentSession(stamp);
+                const { transferId } = await api.convertToTransfer(txId, accountId);
+                assertCurrentSession(stamp);
+                await get().load();
+                return transferId;
+            };
+            return trackTxMutation(txId, convert());
         }
         const snapshot = requireSnapshot(get().snapshot);
         const original = snapshot.transactions.find((t) => t.id === txId);

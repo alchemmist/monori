@@ -206,3 +206,24 @@ def test_converted_import_is_not_inserted_again(api: Api, client: TestClient) ->
     assert response.json()["inserted"] == 0
     assert response.json()["skipped"] == 1
     assert api.snapshot() == before
+
+
+@pytest.mark.parametrize("amount", [100, -100])
+def test_linked_leg_rejects_late_amount_edits(api: Api, client: TestClient, amount: int) -> None:
+    original_id = api.tx("2026-03-10T09:00:00", amount)
+    other = api.account("Other bank")
+    response = client.post(
+        f"/api/transfers/from-transaction/{original_id}",
+        json={"accountId": other},
+    )
+    assert response.status_code == 200, response.text
+    before = api.snapshot()
+    for leg in before.transactions:
+        response = client.patch(f"/api/transactions/{leg.id}", json={"amount": leg.amount * 2})
+        assert response.status_code == 400
+        assert response.json()["detail"] == "split the transfer before changing its amount"
+        assert api.snapshot() == before
+    original = api.tx_by(original_id)
+    response = client.patch(f"/api/transactions/{original_id}", json={"amount": original.amount})
+    assert response.status_code == 200
+    assert api.snapshot() == before
