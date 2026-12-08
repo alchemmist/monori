@@ -1319,8 +1319,8 @@ export const useStore = create<StoreState>((set, get) => ({
                     ...snapshot.transfers,
                     {
                         id: transferId,
-                        outTxId: original.amount > 0 ? id : txId,
-                        inTxId: original.amount > 0 ? txId : id,
+                        outTxId: Math.sign(original.amount) === 1 ? id : txId,
+                        inTxId: Math.sign(original.amount) === 1 ? txId : id,
                         origin: "manual",
                         note: original.comment,
                     },

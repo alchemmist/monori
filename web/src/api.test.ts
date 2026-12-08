@@ -507,6 +507,16 @@ describe("api", () => {
         vi.unstubAllGlobals();
     });
 
+    it("returns the created transfer identifier after converting a transaction", async () => {
+        fetch.mockResolvedValueOnce(ok({ transfer_id: "converted-42" }));
+        expect(await api.convertToTransfer(42, 7)).toEqual({ transferId: "converted-42" });
+        expect(fetch).toHaveBeenCalledOnce();
+        const [url, options] = fetch.mock.calls[0]!;
+        expect(url).toBe("/api/transfers/from-transaction/42");
+        expect(options.method).toBe("POST");
+        expect(JSON.parse(requireString(options.body))).toEqual({ accountId: 7 });
+    });
+
     it.each(ENDPOINTS)(
         "calls %s with the right url, method and body",
         async (_label, call, url, method, body) => {

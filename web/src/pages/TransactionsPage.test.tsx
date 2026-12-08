@@ -64,15 +64,24 @@ describe("TransactionsPage", () => {
         },
     );
 
-    it.each([{ amount: 0 }, { refundOfId: 2 }, { amount: -100, refundIds: [2] }])(
-        "does not offer conversion for %j",
-        async (patch) => {
-            seed({ accounts, transactions: [tx(1, patch)] });
-            const { user } = renderUI(<TransactionsPage />);
-            await user.click(screen.getByRole("button", { name: "Transaction actions" }));
-            expect(screen.queryByText("Convert to transfer")).not.toBeInTheDocument();
+    it.each([
+        { amount: 0 },
+        { source: "adjustment" },
+        { refundOfId: 2 },
+        { amount: -100, refundIds: [2] },
+        {
+            amount: -100,
+            splits: [
+                { id: 11, categoryId: 2, amount: -40, comment: "" },
+                { id: 12, categoryId: 2, amount: -60, comment: "" },
+            ],
         },
-    );
+    ])("does not offer conversion for %j", async (patch) => {
+        seed({ accounts, transactions: [tx(1, patch)] });
+        const { user } = renderUI(<TransactionsPage />);
+        await user.click(screen.getByRole("button", { name: "Transaction actions" }));
+        expect(screen.queryByText("Convert to transfer")).not.toBeInTheDocument();
+    });
 
     it.each(["x22", "22x"])("ignores malformed receipt ID %s", (value) => {
         window.history.pushState({}, "", `/transactions?transactionId=${value}`);

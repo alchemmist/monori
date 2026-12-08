@@ -146,6 +146,7 @@ def test_discovery_rejects_untrusted_metadata(monkeypatch: pytest.MonkeyPatch, f
 
 
 def test_discovery_retries_then_reuses_only_fresh_metadata(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(oidc, "_discovery_cache", {})
     issuer = "https://retry.example"
     statuses = iter([503, 200, 503, 503])
     clock = [0.0]

@@ -21,9 +21,8 @@ export default function ConvertTransferDialog({
     const [accountId, setAccountId] = useState("");
     const [busy, setBusy] = useState(false);
     const valid = options.some((a) => String(a.id) === accountId);
-    const incoming = transaction.amount > 0;
+    const incoming = Math.sign(transaction.amount) === 1;
     const apply = async () => {
-        if (!valid || busy) return;
         setBusy(true);
         try {
             await convertToTransfer(transaction.id, Number(accountId));
@@ -55,7 +54,7 @@ export default function ConvertTransferDialog({
                 </Txt>
                 <FSelect
                     label={incoming ? "From account" : "To account"}
-                    value={accountId === "" ? null : accountId}
+                    value={accountId}
                     onChange={setAccountId}
                     data={options.map((a) => ({ value: String(a.id), label: a.name }))}
                     placeholder="Choose an account"

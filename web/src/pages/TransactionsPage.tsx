@@ -638,7 +638,6 @@ export default function TransactionsPage() {
                                         : []),
                                     ...(sourceTransaction &&
                                     !splits.length &&
-                                    t.transferId == null &&
                                     t.amount !== 0 &&
                                     t.source !== "adjustment" &&
                                     sourceTransaction.refundOfId == null &&

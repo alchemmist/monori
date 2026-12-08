@@ -10,8 +10,8 @@ it.each([15000000, -15000000])(
     async (amount) => {
         const snapshot = seed({
             accounts: [
-                { id: 1, name: "Bank A" },
                 { id: 2, name: "Bank B" },
+                { id: 1, name: "Bank A" },
                 { id: 3, name: "Old", archived: true },
             ],
         });
@@ -39,6 +39,8 @@ it.each([15000000, -15000000])(
         ).not.toBeInTheDocument();
         expect(screen.queryByRole("option", { name: "Old", hidden: true })).not.toBeInTheDocument();
         await user.click(await screen.findByRole("option", { name: "Bank B", hidden: true }));
+        expect(screen.getByRole("button", { name: /account.*Bank B/ })).toBeInTheDocument();
+        expect(screen.queryByText("Choose an account")).not.toBeInTheDocument();
         await user.click(screen.getByRole("button", { name: "Create transfer" }));
         await waitFor(() => expect(close).toHaveBeenCalledOnce());
         expect(convert).toHaveBeenCalledExactlyOnceWith(10, 2);
@@ -102,4 +104,18 @@ it("prevents duplicate submissions while pending and keeps failures open", async
     );
     expect(close).not.toHaveBeenCalled();
     expect(submit).toBeEnabled();
+});
+
+it("handles an account removed while the conversion dialog is open", () => {
+    renderUI(
+        <ConvertTransferDialog
+            transaction={tx(1, { accountId: 99 })}
+            accounts={[]}
+            onClose={vi.fn()}
+        />,
+    );
+    expect(
+        screen.getByText("Add another active account to create a transfer."),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Create transfer" })).toBeDisabled();
 });
