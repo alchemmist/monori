@@ -29,7 +29,7 @@ const snap = () => useStore.getState().snapshot!;
 beforeEach(() => {
     window.history.replaceState({}, "", "/app");
     useStore.setState({ snapshot: base(), toast: null, loading: false });
-    useStore.setState({ load: vi.fn().mockResolvedValue(undefined) });
+    useStore.setState({ load: vi.fn().mockResolvedValue(null) });
 });
 
 afterEach(() => {

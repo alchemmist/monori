@@ -282,7 +282,7 @@ describe("store remote mutations", () => {
         window.history.replaceState({}, "", "/app");
         useStore.setState({ snapshot: snapshot(), toast: null, loading: false });
         // fresh spy per test: the counter below is only meaningful if it starts at 0
-        useStore.setState({ load: vi.fn().mockResolvedValue(undefined) });
+        useStore.setState({ load: vi.fn().mockResolvedValue(null) });
     });
 
     /** Actions that only edit the snapshot must not spend a round trip on `load`. */

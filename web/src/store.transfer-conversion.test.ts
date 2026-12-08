@@ -79,7 +79,7 @@ it.each([
 it("reloads only after the remote conversion succeeds", async () => {
     setPath("/transactions");
     const convert = vi.spyOn(api, "convertToTransfer").mockResolvedValue({ transferId: "created" });
-    const load = vi.spyOn(useStore.getState(), "load").mockResolvedValue();
+    const load = vi.spyOn(useStore.getState(), "load").mockResolvedValue(null);
     expect(await useStore.getState().convertToTransfer(5, 2)).toEqual({
         transferId: "created",
         refreshError: null,
@@ -102,7 +102,7 @@ it("waits for pending amount edits before converting", async () => {
         }),
     );
     const convert = vi.spyOn(api, "convertToTransfer").mockResolvedValue({ transferId: "created" });
-    vi.spyOn(useStore.getState(), "load").mockResolvedValue();
+    vi.spyOn(useStore.getState(), "load").mockResolvedValue(null);
     const edit = useStore.getState().updateTransaction(1, { amount: 200 });
     const conversion = useStore.getState().convertToTransfer(1, 2);
     await vi.waitFor(() => expect(api.patchTx).toHaveBeenCalledExactlyOnceWith(1, { amount: 200 }));
@@ -163,7 +163,7 @@ it("does not reload a different session after conversion finishes", async () => 
             complete = () => resolve({ transferId: "created" });
         }),
     );
-    const load = vi.spyOn(useStore.getState(), "load").mockResolvedValue();
+    const load = vi.spyOn(useStore.getState(), "load").mockResolvedValue(null);
     const conversion = useStore.getState().convertToTransfer(1, 2);
     const rejected = expect(conversion).rejects.toThrow("session changed");
     await vi.waitFor(() => expect(convert).toHaveBeenCalled());
@@ -210,7 +210,7 @@ it("serializes edits submitted after conversion starts", async () => {
             convertFirst = () => resolve({ transferId: "created" });
         }),
     );
-    vi.spyOn(useStore.getState(), "load").mockResolvedValue();
+    vi.spyOn(useStore.getState(), "load").mockResolvedValue(null);
     const first = useStore.getState().updateTransaction(1, { amount: 200 });
     const conversion = useStore.getState().convertToTransfer(1, 2);
     const later = useStore.getState().updateTransaction(1, { amount: 300 });
@@ -458,3 +458,89 @@ it("restores known categories including null and preserves an unmapped legacy le
         [null, 3],
     ]);
 });
+
+it("reconciles a hide queued behind the conversion snapshot", async () => {
+    setPath("/transactions");
+    const original = tx(1);
+    seed({ transactions: [original] });
+    let finish!: () => void;
+    const convert = vi.spyOn(api, "convertToTransfer").mockReturnValue(
+        new Promise((resolve) => {
+            finish = () => resolve({ transferId: "created" });
+        }),
+    );
+    let hidden = false;
+    vi.spyOn(api, "snapshot").mockImplementation(async () =>
+        buildSnapshot({
+            transactions: hidden ? [] : [{ ...original, transferId: "created" }],
+        }),
+    );
+    vi.spyOn(api, "patchTx").mockImplementation(async () => {
+        hidden = true;
+        return {};
+    });
+    const conversion = useStore.getState().convertToTransfer(1, 2);
+    await vi.waitFor(() => expect(convert).toHaveBeenCalledOnce());
+    useStore.getState().hideTx(1);
+    finish();
+    await conversion;
+    await vi.waitFor(() => expect(useStore.getState().snapshot!.transactions).toEqual([]));
+    expect(hidden).toBe(true);
+});
+
+it("reports a discarded conversion snapshot as requiring refresh", async () => {
+    setPath("/transactions");
+    const before = seed({ transactions: [tx(1), tx(2)], transactionsTotal: 3 });
+    useStore.setState({
+        snapshot: { ...before, transactionsTotal: 3 },
+        txProgress: { loaded: 2, total: 3 },
+    });
+    vi.spyOn(api, "transactions").mockReturnValue(new Promise(() => {}));
+    let finishHide!: () => void;
+    vi.spyOn(api, "patchTx").mockReturnValue(
+        new Promise((resolve) => {
+            finishHide = () => resolve({});
+        }),
+    );
+    useStore.getState().hideTx(2);
+    vi.spyOn(api, "convertToTransfer").mockResolvedValue({ transferId: "created" });
+    let finishRead!: () => void;
+    const read = vi.spyOn(api, "snapshot").mockReturnValue(
+        new Promise((resolve) => {
+            finishRead = () =>
+                resolve({ ...before, transactions: [{ ...tx(1), transferId: "created" }] });
+        }),
+    );
+    const conversion = useStore.getState().convertToTransfer(1, 2);
+    await vi.waitFor(() => expect(read).toHaveBeenCalledOnce());
+    finishHide();
+    await vi.waitFor(() => expect(api.transactions).toHaveBeenCalledOnce());
+    finishRead();
+    const result = await conversion;
+    expect(result.transferId).toBe("created");
+    expect(result.refreshError).toBe("Transaction list changed during refresh. Please retry.");
+    expect(useStore.getState().snapshot!.transactions[0]!.transferId).toBeNull();
+});
+
+it.each([100, -100])(
+    "updates saved demo categories through merge and deletion (%i)",
+    async (amount) => {
+        seed({
+            accounts: [{ id: 1 }, { id: 2 }],
+            categories: [{ id: 2 }, { id: 3 }, { id: 4 }],
+            transactions: [tx(1, { amount, categoryId: 2 }), tx(2, { amount, categoryId: 4 })],
+        });
+        const first = await useStore.getState().convertToTransfer(1, 2);
+        const second = await useStore.getState().convertToTransfer(2, 2);
+        await useStore.getState().mergeCategory(2, 3);
+        await useStore.getState().splitTransfer(first.transferId);
+        expect(useStore.getState().snapshot!.transactions.find((t) => t.id === 1)?.categoryId).toBe(
+            3,
+        );
+        await useStore.getState().deleteCategory(4);
+        await useStore.getState().splitTransfer(second.transferId);
+        expect(
+            useStore.getState().snapshot!.transactions.find((t) => t.id === 2)?.categoryId,
+        ).toBeNull();
+    },
+);

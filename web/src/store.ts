@@ -61,7 +61,7 @@ interface StoreState {
     register: (email: string, password: string) => Promise<void>;
     patchMe: (patch: Partial<Pick<User, "defaultAccountId">>) => Promise<User>;
     logout: () => void;
-    load: () => Promise<void>;
+    load: () => Promise<string | null>;
     fillTransactions: (generation?: object) => Promise<void>;
     notify: (toast: ToastMessage) => void;
     setBudget: (categoryId: Id, year: number, month: number, amount: number) => Promise<void>;
@@ -371,19 +371,22 @@ export const useStore = create<StoreState>((set, get) => ({
                 error: null,
                 txProgress: null,
             });
-            return;
+            return null;
         }
         try {
             const snapshot = await api.snapshot({ light: true });
-            if (generation !== fillGeneration) return;
+            if (generation !== fillGeneration)
+                return "Transaction list changed during refresh. Please retry.";
             snapshotReplacementEpoch = {};
             set({ snapshot, loading: false, error: null });
         } catch (e) {
-            set({ error: String(e), loading: false, txProgress: null });
-            return;
+            const error = String(e);
+            if (generation === fillGeneration) set({ error, loading: false, txProgress: null });
+            return error;
         }
         if (reloadHidden) void get().loadHiddenTx();
         void get().fillTransactions(generation);
+        return null;
     },
 
     /**
@@ -1076,6 +1079,11 @@ export const useStore = create<StoreState>((set, get) => ({
         void (async () => {
             try {
                 await chainedPatchTx(txId, { hidden: true });
+                if (stamp.epoch !== sessionEpoch) return;
+                if (replacementEpoch !== snapshotReplacementEpoch) {
+                    await get().load();
+                    return;
+                }
                 if (get().txProgress) void get().fillTransactions((fillGeneration = {}));
             } catch (e) {
                 if (
@@ -1277,8 +1285,8 @@ export const useStore = create<StoreState>((set, get) => ({
                 assertCurrentSession(stamp);
                 const { transferId } = await api.convertToTransfer(txId, accountId);
                 assertCurrentSession(stamp);
-                await get().load();
-                return { transferId, refreshError: get().error };
+                const refreshError = await get().load();
+                return { transferId, refreshError };
             };
             return trackTxMutation(txId, convert());
         }
@@ -1561,6 +1569,12 @@ export const useStore = create<StoreState>((set, get) => ({
                 ...snapshot,
                 categories: snapshot.categories.filter((c) => c.id !== id),
                 budgets: snapshot.budgets.filter((b) => b.categoryId !== id),
+                transfers: snapshot.transfers.map((t) => {
+                    const transfer = { ...t };
+                    if (transfer.outCategoryId === id) transfer.outCategoryId = null;
+                    if (transfer.inCategoryId === id) transfer.inCategoryId = null;
+                    return transfer;
+                }),
                 transactions: snapshot.transactions.map((t) =>
                     t.categoryId === id ? { ...t, categoryId: null } : t,
                 ),

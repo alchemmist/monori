@@ -2,7 +2,16 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import App from "./App.jsx";
 import { api } from "./api.js";
-import { renderUI, screen, waitFor, atDemo, setPath, resetStore } from "./test/render.jsx";
+import {
+    renderUI,
+    screen,
+    waitFor,
+    atDemo,
+    setPath,
+    resetStore,
+    seed,
+    tx,
+} from "./test/render.jsx";
 import { useStore } from "./store.js";
 
 vi.mock("./api.js");
@@ -213,7 +222,7 @@ describe("App", () => {
     it("replaces the app with the failure message when loading fails", async () => {
         renderDemo();
         await screen.findByRole("link", { name: "Budget" });
-        useStore.setState({ error: "Failed to fetch" });
+        useStore.setState({ snapshot: null, error: "Failed to fetch" });
         expect(await screen.findByText("Failed to load data: Failed to fetch")).toBeInTheDocument();
         expect(screen.queryByRole("button", { name: "Budget" })).not.toBeInTheDocument();
     });
@@ -274,4 +283,43 @@ describe("App", () => {
             expect(screen.getByRole("link", { name: "Settings" })).toBeInTheDocument();
         });
     });
+});
+
+it("keeps committed transfer recovery mounted after a background refresh fails", async () => {
+    resetStore();
+    localStorage.setItem("monori_token", "session");
+    const currentUser = { id: 1, email: "test@example.com" };
+    vi.mocked(api.authMe).mockResolvedValue(currentUser);
+    useStore.setState({ user: currentUser, authChecked: true });
+    const before = seed({
+        accounts: [
+            { id: 1, name: "Bank A" },
+            { id: 2, name: "Bank B" },
+        ],
+        transactions: [
+            tx(1, {
+                amount: 100,
+                accountId: 1,
+                date: new Date().toISOString(),
+                description: "Incoming",
+            }),
+        ],
+    });
+    vi.mocked(api.snapshot)
+        .mockResolvedValueOnce(before)
+        .mockRejectedValueOnce(new Error("offline"))
+        .mockResolvedValue(before);
+    vi.mocked(api.convertToTransfer).mockResolvedValue({ transferId: "committed" });
+    const { user } = renderRoute("/transactions");
+    await user.click(await screen.findByRole("button", { name: "Transaction actions" }));
+    await user.click(await screen.findByText("Convert to transfer"));
+    await user.click(screen.getByRole("button", { name: /From account/ }));
+    await user.click(await screen.findByRole("option", { name: "Bank B", hidden: true }));
+    await user.click(screen.getByRole("button", { name: "Create transfer" }));
+    expect(await screen.findByRole("dialog", { name: "Transfer created" })).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "Transfer created" })).toHaveTextContent("offline");
+    expect(screen.queryByText(/Failed to load data/)).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Retry refresh" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(api.convertToTransfer).toHaveBeenCalledOnce();
 });
