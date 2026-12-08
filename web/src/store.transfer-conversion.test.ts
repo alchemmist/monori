@@ -1,7 +1,7 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import { api } from "./api.js";
 import { useStore } from "./store.js";
-import { resetStore, seed, setPath, tx } from "./test/render.js";
+import { buildSnapshot, resetStore, seed, setPath, tx } from "./test/render.js";
 import type { Transaction } from "./types.js";
 
 beforeEach(() => {
@@ -153,7 +153,7 @@ it("does not send a queued conversion after a session change", async () => {
 it("does not reload a different session after conversion finishes", async () => {
     setPath("/transactions");
     let complete!: () => void;
-    vi.spyOn(api, "convertToTransfer").mockReturnValue(
+    const convert = vi.spyOn(api, "convertToTransfer").mockReturnValue(
         new Promise((resolve) => {
             complete = () => resolve({ transferId: "created" });
         }),
@@ -161,7 +161,7 @@ it("does not reload a different session after conversion finishes", async () => 
     const load = vi.spyOn(useStore.getState(), "load").mockResolvedValue();
     const conversion = useStore.getState().convertToTransfer(1, 2);
     const rejected = expect(conversion).rejects.toThrow("session changed");
-    await vi.waitFor(() => expect(api.convertToTransfer).toHaveBeenCalled());
+    await vi.waitFor(() => expect(convert).toHaveBeenCalled());
     useStore.getState().logout();
     complete();
     await rejected;
@@ -221,4 +221,60 @@ it("serializes edits submitted after conversion starts", async () => {
     expect(patch).toHaveBeenNthCalledWith(2, 1, { amount: 300 });
     expect(useStore.getState().snapshot!.transactions[0]!.amount).toBe(200);
     expect(useStore.getState().toast?.content).toContain("split the transfer");
+});
+
+it.each([false, true])(
+    "reconciles queued edits across a real conversion reload (failure=%s)",
+    async (failure) => {
+        setPath("/transactions");
+        const original = tx(1, { amount: 100, comment: "before" });
+        seed({ transactions: [original] });
+        let saved = { ...original, transferId: "created" };
+        const snapshot = vi
+            .spyOn(api, "snapshot")
+            .mockImplementation(async () => buildSnapshot({ transactions: [saved] }));
+        let finish!: () => void;
+        const convert = vi.spyOn(api, "convertToTransfer").mockReturnValue(
+            new Promise((resolve) => {
+                finish = () => resolve({ transferId: "created" });
+            }),
+        );
+        vi.spyOn(api, "patchTx").mockImplementation(async () => {
+            expect(snapshot).toHaveBeenCalledOnce();
+            if (failure) throw new Error("edit rejected");
+            saved = { ...saved, comment: "saved comment" };
+            return {};
+        });
+        const conversion = useStore.getState().convertToTransfer(1, 2);
+        await vi.waitFor(() => expect(convert).toHaveBeenCalledOnce());
+        const edit = useStore.getState().updateTransaction(1, { comment: "saved comment" });
+        finish();
+        await conversion;
+        await edit;
+        expect(useStore.getState().snapshot!.transactions[0]).toEqual(saved);
+        expect(snapshot).toHaveBeenCalledTimes(failure ? 1 : 2);
+        if (failure) expect(useStore.getState().toast?.content).toBe("Error: edit rejected");
+        else expect(useStore.getState().toast?.title).not.toBe("Failed to update transaction");
+    },
+);
+
+it("does not reload a new session when an older edit succeeds", async () => {
+    setPath("/transactions");
+    seed({ transactions: [tx(1)] });
+    let finish!: () => void;
+    vi.spyOn(api, "patchTx").mockReturnValue(
+        new Promise((resolve) => {
+            finish = () => resolve({});
+        }),
+    );
+    const snapshot = vi
+        .spyOn(api, "snapshot")
+        .mockResolvedValue(buildSnapshot({ transactions: [tx(9)] }));
+    const edit = useStore.getState().updateTransaction(1, { comment: "old session" });
+    useStore.getState().logout();
+    await useStore.getState().load();
+    finish();
+    await edit;
+    expect(snapshot).toHaveBeenCalledOnce();
+    expect(useStore.getState().snapshot!.transactions[0]!.id).toBe(9);
 });

@@ -677,9 +677,18 @@ export const useStore = create<StoreState>((set, get) => ({
                 txId,
                 patch.categoryId === null ? { ...patch, categoryId: 0 } : patch,
             );
+            if (stamp.epoch === sessionEpoch && replacementEpoch !== snapshotReplacementEpoch)
+                await get().load();
         } catch (e) {
-            if (stamp.epoch !== sessionEpoch || replacementEpoch !== snapshotReplacementEpoch)
-                return;
+            if (stamp.epoch !== sessionEpoch) return;
+            set({
+                toast: {
+                    title: "Failed to update transaction",
+                    theme: "danger",
+                    content: String(e),
+                },
+            });
+            if (replacementEpoch !== snapshotReplacementEpoch) return;
             const cur = requireSnapshot(get().snapshot);
             const undo = Object.fromEntries(
                 patchKeys
@@ -701,11 +710,6 @@ export const useStore = create<StoreState>((set, get) => ({
                 .sort(compareTx);
             set({
                 snapshot: { ...cur, transactions: back },
-                toast: {
-                    title: "Failed to update transaction",
-                    theme: "danger",
-                    content: String(e),
-                },
             });
         } finally {
             patchKeys.forEach((key) => {

@@ -237,7 +237,7 @@ describe("updateTransaction", () => {
         expect(useStore.getState().snapshot!.transactions.find((t) => t.id === 1)!.amount).toBe(
             -250,
         );
-        expect(useStore.getState().toast).toBeNull();
+        expect(useStore.getState().toast?.content).toBe("Error: nope");
     });
 
     it("does not roll back an edit rejected after logout", async () => {
