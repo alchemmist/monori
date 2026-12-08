@@ -3,8 +3,7 @@
   "administration": {
     "roles": [
       "admin",
-      "maintain",
-      "write"
+      "maintain"
     ]
   },
   "defaultBranch": "main",
@@ -386,7 +385,7 @@
       "trigger": "pull-request"
     }
   },
-  "graphDigest": "1c70333729c0c1d535beebbfb4e6aa5e3fb7bcd4082813624b8113eea2036a47",
+  "graphDigest": "712280fc5b42d8499b77e3acfc9f0579d93da44bfa52c193e476b74eb5235f95",
   "graphVersion": 0,
   "labels": {
     "enabled": true,
