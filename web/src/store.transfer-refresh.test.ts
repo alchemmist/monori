@@ -602,26 +602,31 @@ it("does not invalidate another snapshot request when a saved edit has no active
     expect(useStore.getState().snapshot).toEqual(after);
 });
 
-it("discards a preserving snapshot invalidated by inserting a transaction during the fill", async () => {
-    const before = buildSnapshot({ transactions: [tx(1)], transactionsTotal: 2 });
-    let finishRead!: () => void;
-    vi.spyOn(api, "snapshot")
-        .mockResolvedValueOnce(before)
-        .mockReturnValueOnce(
-            new Promise((resolve) => {
-                finishRead = () => resolve(before);
-            }),
+it.each([false, true])(
+    "discards a snapshot invalidated by inserting a transaction during the fill (preserve=%s)",
+    async (preserve) => {
+        const before = buildSnapshot({ transactions: [tx(1)], transactionsTotal: 2 });
+        let finishRead!: () => void;
+        vi.spyOn(api, "snapshot")
+            .mockResolvedValueOnce(before)
+            .mockReturnValueOnce(
+                new Promise((resolve) => {
+                    finishRead = () => resolve(before);
+                }),
+            );
+        vi.spyOn(api, "transactions").mockReturnValue(new Promise(() => {}));
+        vi.spyOn(api, "createTx").mockResolvedValue({ id: 3 });
+        await useStore.getState().load();
+        const refresh = useStore.getState().load({ preserveView: preserve });
+        await useStore.getState().addTransaction({ date: "2026-03-06", amount: -50, accountId: 1 });
+        finishRead();
+        await expect(refresh).resolves.toBe(
+            "Transaction list changed during refresh. Please retry.",
         );
-    vi.spyOn(api, "transactions").mockReturnValue(new Promise(() => {}));
-    vi.spyOn(api, "createTx").mockResolvedValue({ id: 3 });
-    await useStore.getState().load();
-    const refresh = useStore.getState().load({ preserveView: true });
-    await useStore.getState().addTransaction({ date: "2026-03-06", amount: -50, accountId: 1 });
-    finishRead();
-    await expect(refresh).resolves.toBe("Transaction list changed during refresh. Please retry.");
-    expect(useStore.getState().snapshot!.transactions.map((row) => row.id)).toEqual([1, 3]);
-    expect(useStore.getState().snapshot!.transactionsTotal).toBe(3);
-});
+        expect(useStore.getState().snapshot!.transactions.map((row) => row.id)).toEqual([1, 3]);
+        expect(useStore.getState().snapshot!.transactionsTotal).toBe(3);
+    },
+);
 
 it("ignores an older normal-load error while a newer preserving read is still pending", async () => {
     const before = seed({ transactions: [tx(1)] });
@@ -886,4 +891,25 @@ it("does not duplicate a hidden row returned by a read before unhide fails", asy
     expect(useStore.getState().snapshot!.transactions).toEqual([]);
     expect(useStore.getState().snapshot!.transactionsTotal).toBe(0);
     expect(useStore.getState().hiddenTx).toEqual([original, other]);
+});
+
+it("retains a saved manual row when a preserving read started on a complete ledger", async () => {
+    const before = seed({ transactions: [tx(1)], transactionsTotal: 1 });
+    let finishRead!: () => void;
+    const read = vi.spyOn(api, "snapshot").mockReturnValueOnce(
+        new Promise((resolve) => {
+            finishRead = () => resolve(before);
+        }),
+    );
+    vi.spyOn(api, "createTx").mockResolvedValue({ id: 2 });
+    const refresh = useStore.getState().load({ preserveView: true });
+    const manual = await useStore
+        .getState()
+        .addTransaction({ date: "2026-03-06", amount: 50, accountId: 1 });
+    finishRead();
+    await expect(refresh).resolves.toBe("Transaction list changed during refresh. Please retry.");
+    expect(useStore.getState().snapshot!.transactions).toEqual([tx(1), manual]);
+    expect(useStore.getState().snapshot!.transactionsTotal).toBe(2);
+    read.mockResolvedValue(buildSnapshot({ transactions: [tx(1), manual], transactionsTotal: 2 }));
+    await expect(useStore.getState().load({ preserveView: true })).resolves.toBeNull();
 });

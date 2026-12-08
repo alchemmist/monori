@@ -639,6 +639,7 @@ export const useStore = create<StoreState>((set, get) => ({
         }
         const tx = { ...row, id };
         const current = requireSnapshot(get().snapshot);
+        txMutationEpoch = {};
         set({
             snapshot: {
                 ...current,
