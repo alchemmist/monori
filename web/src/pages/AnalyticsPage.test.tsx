@@ -9,16 +9,19 @@ vi.mock("@mantine/charts", () => {
             data,
             series,
             withLegend,
+            withDots,
         }: {
             data: unknown;
             series: Array<{ name: string; label?: string }>;
             withLegend?: boolean;
+            withDots?: boolean;
         }) {
             return (
                 <div
                     data-testid={testid}
                     data-series={JSON.stringify(data)}
                     data-cols={JSON.stringify(series)}
+                    data-dots={withDots}
                 >
                     {withLegend === true && (
                         <div data-testid={`${testid}-legend`}>
@@ -1144,6 +1147,7 @@ describe("category analysis", () => {
             { month: `${YEAR}-02`, Spent: 200 },
         ];
         expect(cardChart("Category spending").data).toEqual(expected);
+        expect(within(history).getByTestId("line-chart")).toHaveAttribute("data-dots", "false");
         expect(cardChart("Category spending").cols[0]!.label).toBe("Groceries · Living");
         await user.click(within(merchants).getByRole("button", { name: "Category" }));
         await user.click(screen.getByRole("option", { name: "Groceries · Living" }));
@@ -1164,6 +1168,7 @@ describe("category analysis", () => {
         await user.click(within(history).getByRole("button", { name: "Groceries · Living" }));
         await user.click(screen.getByRole("option", { name: "Rent · Living" }));
         expect(cardChart("Category spending").data).toEqual([{ month: `${YEAR}-02`, Spent: 900 }]);
+        expect(within(history).getByTestId("line-chart")).toHaveAttribute("data-dots", "true");
     });
 
     it("shows a category-specific empty state for an empty history", async () => {
