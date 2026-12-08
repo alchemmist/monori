@@ -1427,18 +1427,20 @@ export const useStore = create<StoreState>((set, get) => ({
         set({
             snapshot: {
                 ...snapshot,
-                transactions: snapshot.transactions.map((t) =>
-                    t.transferId === transferId
-                        ? {
-                              ...t,
-                              transferId: null,
-                              categoryId:
-                                  t.id === transfer?.outTxId
-                                      ? (transfer.outCategoryId ?? null)
-                                      : (transfer?.inCategoryId ?? null),
-                          }
-                        : t,
-                ),
+                transactions: snapshot.transactions.map((t) => {
+                    if (t.transferId !== transferId) return t;
+                    const savedCategory =
+                        t.id === transfer?.outTxId
+                            ? transfer.outCategoryId
+                            : t.id === transfer?.inTxId
+                              ? transfer.inCategoryId
+                              : undefined;
+                    return {
+                        ...t,
+                        transferId: null,
+                        categoryId: savedCategory === undefined ? t.categoryId : savedCategory,
+                    };
+                }),
                 transfers: snapshot.transfers.filter((x) => x.id !== transferId),
             },
         });

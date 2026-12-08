@@ -414,8 +414,8 @@ it("splits legacy demo legs even when transfer metadata is unavailable", async (
     seed({
         accounts: [{ id: 1 }, { id: 2 }],
         transactions: [
-            tx(1, { transferId: "legacy", categoryId: null, amount: -100, accountId: 1 }),
-            tx(2, { transferId: "legacy", categoryId: null, amount: 100, accountId: 2 }),
+            tx(1, { transferId: "legacy", categoryId: 2, amount: -100, accountId: 1 }),
+            tx(2, { transferId: "legacy", categoryId: 3, amount: 100, accountId: 2 }),
         ],
         transfers: [],
     });
@@ -423,7 +423,38 @@ it("splits legacy demo legs even when transfer metadata is unavailable", async (
     expect(
         useStore.getState().snapshot!.transactions.map((t) => [t.transferId, t.categoryId]),
     ).toEqual([
+        [null, 2],
+        [null, 3],
+    ]);
+});
+
+it("keeps existing categories when a legacy demo transfer has no saved categories", async () => {
+    seed({
+        transactions: [
+            tx(1, { transferId: "legacy", categoryId: 2 }),
+            tx(2, { transferId: "legacy", categoryId: 3 }),
+        ],
+        transfers: [{ id: "legacy", outTxId: 1, inTxId: 2 }],
+    });
+    await useStore.getState().splitTransfer("legacy");
+    expect(useStore.getState().snapshot!.transactions.map((t) => t.categoryId)).toEqual([2, 3]);
+});
+
+it("restores known categories including null and preserves an unmapped legacy leg", async () => {
+    seed({
+        transactions: [
+            tx(1, { transferId: "legacy", categoryId: 3 }),
+            tx(2, { transferId: "legacy", categoryId: 3 }),
+            tx(4, { transferId: "legacy", categoryId: 3 }),
+        ],
+        transfers: [{ id: "legacy", outTxId: 1, inTxId: 2, outCategoryId: null, inCategoryId: 2 }],
+    });
+    await useStore.getState().splitTransfer("legacy");
+    expect(
+        useStore.getState().snapshot!.transactions.map((t) => [t.transferId, t.categoryId]),
+    ).toEqual([
         [null, null],
-        [null, null],
+        [null, 2],
+        [null, 3],
     ]);
 });
