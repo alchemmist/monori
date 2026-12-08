@@ -350,3 +350,15 @@ it("rejects the selected demo account if it was archived before conversion", asy
     await expect(useStore.getState().convertToTransfer(1, 2)).rejects.toThrow();
     expect(useStore.getState().snapshot).toBe(before);
 });
+
+it.each([undefined, 20])("increments the demo transaction total from %s", async (total) => {
+    const snapshot = buildSnapshot({
+        accounts: [{ id: 1 }, { id: 2 }],
+        transactions: [tx(1), tx(2)],
+    });
+    if (total !== undefined) snapshot.transactionsTotal = total;
+    useStore.setState({ snapshot });
+    await useStore.getState().convertToTransfer(1, 2);
+    expect(useStore.getState().snapshot!.transactionsTotal).toBe((total ?? 2) + 1);
+    expect(useStore.getState().snapshot!.transactions).toHaveLength(3);
+});

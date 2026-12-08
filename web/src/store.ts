@@ -1315,6 +1315,7 @@ export const useStore = create<StoreState>((set, get) => ({
         set({
             snapshot: {
                 ...snapshot,
+                transactionsTotal: (snapshot.transactionsTotal ?? snapshot.transactions.length) + 1,
                 transactions: [
                     ...snapshot.transactions.map((t) =>
                         t.id === txId ? { ...t, transferId, categoryId: null } : t,
