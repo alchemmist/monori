@@ -46,10 +46,13 @@ def test_summary_prints_two_banner_rows(
     with caplog.at_level(logging.INFO, logger=mutation_gate.__name__):
         assert mutation_gate.main() == 0
 
-    messages = [" ".join(record.getMessage().split()) for record in caplog.records]
-    assert messages[0] == "── Python mutation summary ─────────────────────────"
-    assert messages[1] == "status count included in gate"
-    assert messages[2] == "killed 1 yes"
+    gate_records = [r for r in caplog.records if r.name == mutation_gate.__name__]
+    messages = [" ".join(r.getMessage().split()) for r in gate_records]
+    assert messages[:3] == [
+        "── Python mutation summary ─────────────────────────",
+        "status count included in gate",
+        "killed 1 yes",
+    ]
 
 
 def test_main_installs_its_own_info_sink_when_logging_is_unconfigured(
