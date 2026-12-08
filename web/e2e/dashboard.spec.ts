@@ -79,7 +79,7 @@ test("dashboard shows the seeded balances, KPIs and charts", async ({ page, user
     await expect(page.locator(".chart-card").first()).toBeVisible();
     expect(await page.locator(".chart-card").count()).toBeGreaterThan(2);
 
-    const merchantsCard = page.locator(".chart-card", { hasText: "Top merchants" });
+    const merchantsCard = page.locator(".chart-card", { hasText: "Top merchants ·" });
     const longTick = merchantsCard.locator(`.merchant-tick[title="${longMerchant}"]`);
     await longTick.scrollIntoViewIfNeeded();
     await expect(longTick).toBeVisible();

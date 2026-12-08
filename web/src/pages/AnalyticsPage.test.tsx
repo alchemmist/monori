@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { cloneElement, type ReactElement } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // Real charts render an SVG whose numbers are unreadable from a test; each one
 // is swapped for a node carrying the exact rows the page computed, so the
@@ -9,17 +10,32 @@ vi.mock("@mantine/charts", () => {
             data,
             series,
             withLegend,
+            withDots,
+            yAxisProps,
         }: {
-            data: unknown;
+            data: Array<{ name?: string }>;
             series: Array<{ name: string; label?: string }>;
             withLegend?: boolean;
+            withDots?: boolean;
+            yAxisProps?: { tick?: ReactElement<{ payload: { value: string } }> };
         }) {
+            const tick = yAxisProps?.tick;
             return (
                 <div
                     data-testid={testid}
                     data-series={JSON.stringify(data)}
                     data-cols={JSON.stringify(series)}
+                    data-dots={withDots}
                 >
+                    {tick &&
+                        data.map(
+                            (row) =>
+                                row.name != null && (
+                                    <svg key={row.name}>
+                                        {cloneElement(tick, { payload: { value: row.name } })}
+                                    </svg>
+                                ),
+                        )}
                     {withLegend === true && (
                         <div data-testid={`${testid}-legend`}>
                             {series.map((item) => (
@@ -36,6 +52,7 @@ vi.mock("@mantine/charts", () => {
 import AnalyticsPage, { perRowColor } from "./AnalyticsPage.jsx";
 import { renderUI, resetStore, screen, seed, within } from "../test/render.jsx";
 import { computeRange } from "../engine/budget.js";
+import * as analytics from "../engine/analytics.js";
 import { PALETTE, SERIES } from "./chartTheme.js";
 import type { Snapshot, Transaction } from "../types.js";
 import type { SnapshotPatch } from "../test/render.js";
@@ -368,7 +385,7 @@ describe("AnalyticsPage", () => {
             );
 
             // merchantKey upper-cases and strips digits, so the two OZON rows fold
-            expect(chartSeries("Top merchants")).toEqual([
+            expect(chartSeries("Top merchants ·")).toEqual([
                 { name: "OZON", Spent: 400 },
                 { name: "PEREKRESTOK", Spent: 250 },
             ]);
@@ -1102,5 +1119,86 @@ describe("perRowColor", () => {
         expect(fillState(colored)).toEqual({ present: true, value: "var(--row)" });
         expect(fillState(fallback)).toEqual({ present: true, value: "var(--bar)" });
         expect(fillState(omitted)).toEqual({ present: false, value: undefined });
+    });
+});
+
+describe("category analysis", () => {
+    beforeEach(() => resetStore());
+    afterEach(() => vi.restoreAllMocks());
+
+    it("switches category charts independently and preserves all-time history when the year changes", async () => {
+        const historySpy = vi.spyOn(analytics, "categoryMonthlySeries");
+        const merchantsSpy = vi.spyOn(analytics, "topMerchants");
+        const { user } = render(
+            seed({
+                transactions: [
+                    txn(1, { date: `${PREV}-12-01`, amount: -12345, description: "Old shop" }),
+                    txn(2, { date: `${YEAR}-02-01`, amount: -20000, description: "New shop" }),
+                    txn(3, {
+                        date: `${YEAR}-02-02`,
+                        categoryId: 3,
+                        amount: -90000,
+                        description: "Landlord",
+                    }),
+                ],
+            }),
+        );
+        const history = screen
+            .getByText("Category spending · all time")
+            .closest<HTMLElement>(".chart-card")!;
+        const merchants = screen
+            .getByText(`Top merchants by category · ${YEAR}`)
+            .closest<HTMLElement>(".chart-card")!;
+        expect(
+            within(history).getByText("Pick a category to see its spending history"),
+        ).toBeVisible();
+        expect(
+            within(merchants).getByText("Pick a category to see its top merchants"),
+        ).toBeVisible();
+        expect(historySpy).not.toHaveBeenCalled();
+        expect(merchantsSpy).toHaveBeenCalledTimes(1);
+        expect(merchantsSpy.mock.calls[0]).toHaveLength(3);
+        await user.click(within(history).getByRole("button", { name: "Category" }));
+        expect(screen.queryByRole("option", { name: "Salary · Income" })).not.toBeInTheDocument();
+        await user.click(screen.getByRole("option", { name: "Groceries · Living" }));
+        const expected = [
+            { month: `${PREV}-12`, Spent: 123.45 },
+            { month: `${YEAR}-01`, Spent: 0 },
+            { month: `${YEAR}-02`, Spent: 200 },
+        ];
+        expect(cardChart("Category spending").data).toEqual(expected);
+        expect(within(history).getByTestId("line-chart")).toHaveAttribute("data-dots", "false");
+        expect(cardChart("Category spending").cols[0]!.label).toBe("Groceries · Living");
+        await user.click(within(merchants).getByRole("button", { name: "Category" }));
+        await user.click(screen.getByRole("option", { name: "Groceries · Living" }));
+        expect(chartSeries("Top merchants by category")).toEqual([
+            { name: "NEW SHOP", Spent: 200 },
+        ]);
+        expect(within(merchants).getByTitle("New shop")).toHaveTextContent("NEW SHOP");
+        await user.click(screen.getByRole("button", { name: String(YEAR) }));
+        await user.click(screen.getByRole("option", { name: String(PREV) }));
+        expect(chartSeries("Top merchants by category")).toEqual([
+            { name: "OLD SHOP", Spent: 123.45 },
+        ]);
+        expect(cardChart("Category spending").data).toEqual(expected);
+        await user.click(within(merchants).getByRole("button", { name: "Groceries · Living" }));
+        await user.click(screen.getByRole("option", { name: "Rent · Living" }));
+        expect(
+            within(merchants).getByText(`No categorized expenses in this category in ${PREV}`),
+        ).toBeVisible();
+        await user.click(within(history).getByRole("button", { name: "Groceries · Living" }));
+        await user.click(screen.getByRole("option", { name: "Rent · Living" }));
+        expect(cardChart("Category spending").data).toEqual([{ month: `${YEAR}-02`, Spent: 900 }]);
+        expect(within(history).getByTestId("line-chart")).toHaveAttribute("data-dots", "true");
+    });
+
+    it("shows a category-specific empty state for an empty history", async () => {
+        const { user } = render(seed());
+        const card = screen
+            .getByText("Category spending · all time")
+            .closest<HTMLElement>(".chart-card")!;
+        await user.click(within(card).getByRole("button", { name: "Category" }));
+        await user.click(screen.getByRole("option", { name: "Groceries · Living" }));
+        expect(within(card).getByText("No categorized expenses in this category")).toBeVisible();
     });
 });
