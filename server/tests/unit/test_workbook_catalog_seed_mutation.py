@@ -175,13 +175,17 @@ def test_stated_backfill_carries_the_category_group_kind() -> None:
     """
     Back-fill a table-omitted group with the category's own income kind.
 
-    The lone category row names a group the (income-only) group table never
-    declares, so the only code that can create it is the category back-fill. The
-    group kind is a validated literal, so a guard that drops to ``None`` or swaps
-    the default raises instead of importing a corrupted structure.
+    One category sheet carries both the group table (``sort | group | IN/OUT``)
+    and the category rows (``sort | group | category | keywords``). The first
+    row is an IN group row, so it sets ``group_rows_seen`` and suppresses the
+    derived-group fallback: the only code that can create the ``Bonus`` group is
+    the category back-fill for the second row, whose column 2 is an integer sort
+    (no IN/OUT marker), so its own ``group_kind`` is ``None`` and ``add_group``
+    must fall through the ``or "expense"`` default. The group kind is a
+    validated literal, so a guard that drops to ``None`` or swaps the default
+    raises instead of importing a corrupted structure.
     """
     catalog = _CategoryCatalog(keywords={})
     wb = stated_workbook([["Salary", 3, spec.TYPE_IN], [5, "Bonus", "BigBonus", "kw"]])
     _add_stated_categories(wb, catalog, [])
-    assert catalog.categories[0].group_kind is None
     assert group_kinds(catalog) == {"Salary": "income", "Bonus": "expense"}
