@@ -155,7 +155,6 @@ function trackTxMutation<T>(id: Id, next: Promise<T>): Promise<T> {
         if (txPatchChain.get(id) === tracked) txPatchChain.delete(id);
     });
     txPatchChain.set(id, tracked);
-    tracked.catch(() => {});
     return tracked;
 }
 function chainedPatchTx(id: Id, patch: TransactionPatch | (() => TransactionPatch)) {
@@ -1106,7 +1105,10 @@ export const useStore = create<StoreState>((set, get) => ({
                 transactions: snapshot.transactions.filter((x) => x.id !== txId),
                 transactionsTotal: Math.max(0, (snapshot.transactionsTotal ?? 1) - 1),
             },
-            hiddenTx: [...(hiddenTx ?? []), { ...t, hidden: true }].sort(compareTx),
+            hiddenTx: [
+                ...(hiddenTx ?? []).filter((row) => row.id !== txId),
+                { ...t, hidden: true },
+            ].sort(compareTx),
         });
         if (isDemo()) return;
         void (async () => {
@@ -1225,24 +1227,24 @@ export const useStore = create<StoreState>((set, get) => ({
                 visibility.confirmedHidden = false;
                 if (visibility.revision !== revision) return;
                 const current = requireSnapshot(get().snapshot);
-                if (!current.transactions.some((row) => row.id === txId)) {
+                if (
+                    current.transactions.length <
+                    (current.transactionsTotal ?? current.transactions.length)
+                ) {
+                    const error = await get().load({ preserveView: true });
                     if (
-                        current.transactions.length <
-                        (current.transactionsTotal ?? current.transactions.length)
-                    ) {
-                        const error = await get().load({ preserveView: true });
-                        if (
-                            error !== null &&
-                            hiddenRevisions.get(txId) === visibility &&
-                            visibility.revision === revision
-                        )
-                            get().notify({
-                                title: "Transaction restored, but refresh failed",
-                                theme: "warning",
-                                content: `${error} Reload the page to refresh transactions.`,
-                            });
-                        return;
-                    }
+                        error !== null &&
+                        hiddenRevisions.get(txId) === visibility &&
+                        visibility.revision === revision
+                    )
+                        get().notify({
+                            title: "Transaction restored, but refresh failed",
+                            theme: "warning",
+                            content: `${error} Reload the page to refresh transactions.`,
+                        });
+                    return;
+                }
+                if (!current.transactions.some((row) => row.id === txId)) {
                     set({
                         snapshot: {
                             ...current,
@@ -1278,7 +1280,7 @@ export const useStore = create<StoreState>((set, get) => ({
                                       ),
                                   },
                                   hiddenTx: [
-                                      ...(get().hiddenTx ?? []),
+                                      ...(get().hiddenTx ?? []).filter((row) => row.id !== txId),
                                       { ...rollbackRow, hidden: true },
                                   ].sort(compareTx),
                               }

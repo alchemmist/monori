@@ -274,14 +274,14 @@ it("does not reload a new session when an older edit succeeds", async () => {
     );
     const snapshot = vi
         .spyOn(api, "snapshot")
-        .mockResolvedValue(buildSnapshot({ transactions: [tx(9)] }));
+        .mockResolvedValue(buildSnapshot({ transactions: [tx(1, { comment: "New session" })] }));
     const edit = useStore.getState().updateTransaction(1, { comment: "old session" });
     useStore.getState().logout();
     await useStore.getState().load();
     finish();
     await edit;
     expect(snapshot).toHaveBeenCalledOnce();
-    expect(useStore.getState().snapshot!.transactions[0]!.id).toBe(9);
+    expect(useStore.getState().snapshot!.transactions[0]!.comment).toBe("New session");
 });
 
 it.each(["logout", "same-account-login", "token-replaced"])(
@@ -728,7 +728,10 @@ it.each([false, true])(
         );
         const server = buildSnapshot({ transactions: [tx(2)], transactionsTotal: 1 });
         if (omitTotal) delete server.transactionsTotal;
-        vi.spyOn(api, "snapshot").mockResolvedValue(server);
+        const read = vi
+            .spyOn(api, "snapshot")
+            .mockResolvedValueOnce(server)
+            .mockRejectedValue(new Error("unnecessary reload"));
         vi.spyOn(api, "hiddenTx").mockResolvedValue({ rows: [], total: 0 });
         useStore.getState().hideTx(1);
         await useStore.getState().load();
@@ -736,6 +739,8 @@ it.each([false, true])(
         await new Promise((resolve) => setTimeout(resolve, 0));
         expect(useStore.getState().snapshot).toEqual(server);
         expect(useStore.getState().hiddenTx).toEqual([]);
+        expect(read).toHaveBeenCalledOnce();
+        expect(useStore.getState().toast).toBeNull();
     },
 );
 

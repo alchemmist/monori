@@ -52,17 +52,25 @@ it("preserves hidden rows through failed refresh and refreshes the complete cach
 it("keeps only the latest preserving snapshot request", async () => {
     seed({ transactions: [tx(1)] });
     let finishFirst!: () => void;
+    let finishSecond!: () => void;
     vi.spyOn(api, "snapshot")
         .mockReturnValueOnce(
             new Promise((resolve) => {
                 finishFirst = () => resolve(buildSnapshot({ transactions: [tx(2)] }));
             }),
         )
-        .mockResolvedValue(buildSnapshot({ transactions: [tx(3)] }));
+        .mockReturnValue(
+            new Promise((resolve) => {
+                finishSecond = () => resolve(buildSnapshot({ transactions: [tx(3)] }));
+            }),
+        );
     const first = useStore.getState().load({ preserveView: true });
-    await useStore.getState().load({ preserveView: true });
+    const second = useStore.getState().load({ preserveView: true });
     finishFirst();
     expect(await first).toBe("Transaction list changed during refresh. Please retry.");
+    expect(useStore.getState().snapshot!.transactions).toEqual([tx(1)]);
+    finishSecond();
+    await second;
     expect(useStore.getState().snapshot!.transactions).toEqual([tx(3)]);
 });
 
@@ -148,9 +156,10 @@ it.each([
     async (patchFirst, omitTotal) => {
         const original = tx(1);
         const hidden = { ...tx(2), hidden: true };
+        const otherHidden = { ...tx(9), hidden: true };
         const before = seed({ transactions: [original], transactionsTotal: 1 });
         if (omitTotal) delete before.transactionsTotal;
-        useStore.setState({ hiddenTx: [hidden] });
+        useStore.setState({ hiddenTx: [hidden, otherHidden] });
         let isHidden = true;
         let finishPatch!: () => void;
         vi.spyOn(api, "patchTx").mockReturnValue(
@@ -169,8 +178,8 @@ it.each([
             }),
         );
         vi.spyOn(api, "hiddenTx").mockImplementation(async () => ({
-            rows: isHidden ? [hidden] : [],
-            total: isHidden ? 1 : 0,
+            rows: isHidden ? [hidden, otherHidden] : [otherHidden],
+            total: isHidden ? 2 : 1,
         }));
         vi.spyOn(api, "convertToTransfer").mockResolvedValue({ transferId: "created" });
         const conversion = useStore.getState().convertToTransfer(1, 3);
@@ -189,7 +198,11 @@ it.each([
             expect(useStore.getState().snapshot!.transactions.map((row) => row.id)).toEqual([1, 2]),
         );
         expect(useStore.getState().snapshot!.transactionsTotal).toBe(2);
-        await vi.waitFor(() => expect(useStore.getState().hiddenTx).toEqual([]));
+        expect(useStore.getState().snapshot!.transactions).toEqual([
+            original,
+            { ...hidden, hidden: false },
+        ]);
+        await vi.waitFor(() => expect(useStore.getState().hiddenTx).toEqual([otherHidden]));
     },
 );
 
@@ -371,6 +384,7 @@ it.each([
         );
         expect(patch).toHaveBeenCalledOnce();
         expect(read).toHaveBeenCalledTimes(readFails ? 3 : 2);
+        if (!readFails) expect(useStore.getState().toast).toBeNull();
     },
 );
 
@@ -445,3 +459,431 @@ it.each([false, true])(
         expect(useStore.getState().hiddenTx).toEqual(initiallyHidden ? [] : [hidden]);
     },
 );
+
+it("retains the newest queued PATCH tail when an earlier write finishes", async () => {
+    seed({ transactions: [tx(1)] });
+    let firstDone!: () => void;
+    let secondDone!: () => void;
+    const patch = vi
+        .spyOn(api, "patchTx")
+        .mockReturnValueOnce(
+            new Promise((resolve) => {
+                firstDone = () => resolve({});
+            }),
+        )
+        .mockReturnValueOnce(
+            new Promise((resolve) => {
+                secondDone = () => resolve({});
+            }),
+        )
+        .mockResolvedValue({});
+    const first = useStore.getState().updateTransaction(1, { comment: "first" });
+    const second = useStore.getState().updateTransaction(1, { comment: "second" });
+    firstDone();
+    await first;
+    await vi.waitFor(() => expect(patch).toHaveBeenCalledTimes(2));
+    const third = useStore.getState().updateTransaction(1, { comment: "third" });
+    expect(patch).toHaveBeenCalledTimes(2);
+    secondDone();
+    await second;
+    await third;
+    expect(patch).toHaveBeenCalledTimes(3);
+    expect(useStore.getState().snapshot!.transactions[0]!.comment).toBe("third");
+});
+
+it("does not undo a category merge when a previously committed edit response arrives", async () => {
+    seed({
+        categories: [{ id: 1 }, { id: 2 }, { id: 3 }],
+        transactions: [tx(1, { categoryId: 1 })],
+    });
+    let finish!: () => void;
+    vi.spyOn(api, "patchTx").mockReturnValue(
+        new Promise((resolve) => {
+            finish = () => resolve({});
+        }),
+    );
+    vi.spyOn(api, "mergeCategory").mockResolvedValue({});
+    const edit = useStore.getState().updateTransaction(1, { categoryId: 2 });
+    await useStore.getState().mergeCategory(2, 3);
+    finish();
+    await edit;
+    expect(useStore.getState().snapshot!.transactions[0]!.categoryId).toBe(3);
+    expect(useStore.getState().snapshot!.categories.map((row) => row.id)).toEqual([1, 3]);
+});
+
+it("does not overwrite a newer optimistic field while reconciling an earlier saved edit", async () => {
+    const before = seed({ transactions: [tx(1)] });
+    let firstDone!: () => void;
+    let secondDone!: () => void;
+    const patch = vi
+        .spyOn(api, "patchTx")
+        .mockReturnValueOnce(
+            new Promise((resolve) => {
+                firstDone = () => resolve({});
+            }),
+        )
+        .mockReturnValueOnce(
+            new Promise((resolve) => {
+                secondDone = () => resolve({});
+            }),
+        );
+    vi.spyOn(api, "snapshot").mockResolvedValue(before);
+    const first = useStore.getState().updateTransaction(1, { comment: "first" });
+    await useStore.getState().load();
+    const second = useStore.getState().updateTransaction(1, { comment: "latest" });
+    firstDone();
+    await first;
+    await vi.waitFor(() => expect(patch).toHaveBeenCalledTimes(2));
+    expect(useStore.getState().snapshot!.transactions[0]!.comment).toBe("latest");
+    secondDone();
+    await second;
+    expect(useStore.getState().snapshot!.transactions[0]!.comment).toBe("latest");
+});
+
+it("refills an off-page saved edit and discards the older page captured before it", async () => {
+    const older = tx(1);
+    const latest = tx(2);
+    seed({ transactions: [older, latest] });
+    let finishPatch!: () => void;
+    let finishOldPage!: () => void;
+    vi.spyOn(api, "patchTx").mockReturnValue(
+        new Promise((resolve) => {
+            finishPatch = () => resolve({});
+        }),
+    );
+    vi.spyOn(api, "snapshot").mockResolvedValue(
+        buildSnapshot({ transactions: [latest], transactionsTotal: 2 }),
+    );
+    const pages = vi
+        .spyOn(api, "transactions")
+        .mockReturnValueOnce(
+            new Promise((resolve) => {
+                finishOldPage = () => resolve({ rows: [older], total: 2 });
+            }),
+        )
+        .mockResolvedValue({ rows: [{ ...older, comment: "saved" }], total: 2 });
+    const edit = useStore.getState().updateTransaction(1, { comment: "saved" });
+    await useStore.getState().load();
+    finishPatch();
+    await edit;
+    finishOldPage();
+    await vi.waitFor(() => expect(useStore.getState().txProgress).toBeNull());
+    expect(useStore.getState().snapshot!.transactions).toEqual([
+        { ...older, comment: "saved" },
+        latest,
+    ]);
+    expect(pages).toHaveBeenCalledTimes(2);
+});
+
+it("does not invalidate another snapshot request when a saved edit has no active fill", async () => {
+    const before = seed({ transactions: [tx(1)] });
+    const after = buildSnapshot({ transactions: [tx(1, { comment: "saved" }), tx(9)] });
+    let finishPatch!: () => void;
+    let finishRead!: () => void;
+    vi.spyOn(api, "patchTx").mockReturnValue(
+        new Promise((resolve) => {
+            finishPatch = () => resolve({});
+        }),
+    );
+    vi.spyOn(api, "snapshot")
+        .mockResolvedValueOnce(before)
+        .mockReturnValueOnce(
+            new Promise((resolve) => {
+                finishRead = () => resolve(after);
+            }),
+        );
+    const edit = useStore.getState().updateTransaction(1, { comment: "saved" });
+    await useStore.getState().load();
+    const refresh = useStore.getState().load();
+    finishPatch();
+    await edit;
+    finishRead();
+    await expect(refresh).resolves.toBeNull();
+    expect(useStore.getState().snapshot).toEqual(after);
+});
+
+it("discards a preserving snapshot invalidated by inserting a transaction during the fill", async () => {
+    const before = buildSnapshot({ transactions: [tx(1)], transactionsTotal: 2 });
+    let finishRead!: () => void;
+    vi.spyOn(api, "snapshot")
+        .mockResolvedValueOnce(before)
+        .mockReturnValueOnce(
+            new Promise((resolve) => {
+                finishRead = () => resolve(before);
+            }),
+        );
+    vi.spyOn(api, "transactions").mockReturnValue(new Promise(() => {}));
+    vi.spyOn(api, "createTx").mockResolvedValue({ id: 3 });
+    await useStore.getState().load();
+    const refresh = useStore.getState().load({ preserveView: true });
+    await useStore.getState().addTransaction({ date: "2026-03-06", amount: -50, accountId: 1 });
+    finishRead();
+    await expect(refresh).resolves.toBe("Transaction list changed during refresh. Please retry.");
+    expect(useStore.getState().snapshot!.transactions.map((row) => row.id)).toEqual([1, 3]);
+    expect(useStore.getState().snapshot!.transactionsTotal).toBe(3);
+});
+
+it("ignores an older normal-load error while a newer preserving read is still pending", async () => {
+    const before = seed({ transactions: [tx(1)] });
+    let failFirst!: () => void;
+    let finishSecond!: () => void;
+    vi.spyOn(api, "snapshot")
+        .mockReturnValueOnce(
+            new Promise((_, reject) => {
+                failFirst = () => reject(new Error("obsolete"));
+            }),
+        )
+        .mockReturnValueOnce(
+            new Promise((resolve) => {
+                finishSecond = () => resolve(before);
+            }),
+        );
+    const first = useStore.getState().load();
+    const second = useStore.getState().load({ preserveView: true });
+    failFirst();
+    await first;
+    expect(useStore.getState().error).toBeNull();
+    finishSecond();
+    await expect(second).resolves.toBeNull();
+});
+
+it("does not clear a restarted fill when an obsolete normal snapshot read fails", async () => {
+    const before = buildSnapshot({ transactions: [tx(1)], transactionsTotal: 2 });
+    let failRead!: () => void;
+    vi.spyOn(api, "snapshot")
+        .mockResolvedValueOnce(before)
+        .mockReturnValueOnce(
+            new Promise((_, reject) => {
+                failRead = () => reject(new Error("obsolete"));
+            }),
+        );
+    vi.spyOn(api, "transactions").mockReturnValue(new Promise(() => {}));
+    vi.spyOn(api, "createTx").mockResolvedValue({ id: 3 });
+    await useStore.getState().load();
+    const refresh = useStore.getState().load();
+    await useStore.getState().addTransaction({ date: "2026-03-06", amount: -50, accountId: 1 });
+    failRead();
+    await refresh;
+    expect(useStore.getState().error).toBeNull();
+    expect(useStore.getState().txProgress).toEqual({ loaded: 2, total: 3 });
+    expect(useStore.getState().snapshot!.transactions.map((row) => row.id)).toEqual([1, 3]);
+});
+
+it.each([
+    [true, "logout"],
+    [false, "logout"],
+    [true, "newer"],
+    [false, "newer"],
+] as const)(
+    "drops an obsolete visibility-refresh failure (hide=%s, superseded by=%s)",
+    async (hide, supersededBy) => {
+        const original = tx(1, { hidden: false });
+        const middle = tx(5);
+        const latest = tx(10);
+        const otherHidden = { ...tx(9), hidden: true };
+        let serverHidden = !hide;
+        seed({ transactions: hide ? [original, middle, latest] : [middle, latest] });
+        useStore.setState({
+            hiddenTx: hide ? [otherHidden] : [{ ...original, hidden: true }, otherHidden],
+        });
+        let finishFirst!: () => void;
+        let finishSecond!: () => void;
+        const patch = vi
+            .spyOn(api, "patchTx")
+            .mockReturnValueOnce(
+                new Promise((resolve) => {
+                    finishFirst = () => {
+                        serverHidden = hide;
+                        resolve({});
+                    };
+                }),
+            )
+            .mockReturnValueOnce(
+                new Promise((resolve) => {
+                    finishSecond = () => {
+                        serverHidden = !hide;
+                        resolve({});
+                    };
+                }),
+            );
+        vi.spyOn(api, "hiddenTx").mockImplementation(async () => ({
+            rows: serverHidden ? [{ ...original, hidden: true }, otherHidden] : [otherHidden],
+            total: serverHidden ? 2 : 1,
+        }));
+        let finishPage!: () => void;
+        vi.spyOn(api, "transactions").mockReturnValue(
+            new Promise((resolve) => {
+                finishPage = () => resolve({ rows: [middle, original], total: 3 });
+            }),
+        );
+        let failRead!: () => void;
+        const read = vi
+            .spyOn(api, "snapshot")
+            .mockResolvedValueOnce(
+                buildSnapshot({ transactions: [latest], transactionsTotal: hide ? 3 : 2 }),
+            )
+            .mockReturnValueOnce(
+                new Promise((_, reject) => {
+                    failRead = () => reject(new Error("obsolete read"));
+                }),
+            )
+            .mockImplementation(async () =>
+                buildSnapshot({
+                    transactions: serverHidden ? [middle, latest] : [original, middle, latest],
+                    transactionsTotal: serverHidden ? 2 : 3,
+                }),
+            );
+        if (hide) useStore.getState().hideTx(1);
+        else useStore.getState().unhideTx(1);
+        await useStore.getState().load();
+        finishFirst();
+        await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+        if (supersededBy === "logout") {
+            useStore.getState().logout();
+            failRead();
+            await new Promise((resolve) => setTimeout(resolve, 0));
+            expect(useStore.getState().toast).toBeNull();
+            expect(useStore.getState().hiddenTx).toBeNull();
+            return;
+        }
+        if (hide) {
+            await useStore.getState().loadHiddenTx();
+            useStore.getState().unhideTx(1);
+        } else {
+            finishPage();
+            await vi.waitFor(() => expect(useStore.getState().txProgress).toBeNull());
+            useStore.getState().hideTx(1);
+        }
+        await vi.waitFor(() => expect(patch).toHaveBeenCalledTimes(2));
+        failRead();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        expect(useStore.getState().toast).toBeNull();
+        finishSecond();
+        await vi.waitFor(() =>
+            expect(useStore.getState().snapshot!.transactions).toEqual(
+                hide ? [original, middle, latest] : [middle, latest],
+            ),
+        );
+        expect(useStore.getState().snapshot!.transactionsTotal).toBe(hide ? 3 : 2);
+        await vi.waitFor(() =>
+            expect(useStore.getState().hiddenTx).toEqual(
+                hide ? [otherHidden] : [{ ...original, hidden: true }, otherHidden],
+            ),
+        );
+        expect(useStore.getState().toast).toBeNull();
+    },
+);
+
+it.each([false, true])(
+    "starts a new confirmed-visibility baseline after a completed operation (initially hidden=%s)",
+    async (initiallyHidden) => {
+        const original = tx(1, { hidden: false });
+        const hidden = { ...original, hidden: true };
+        const other = tx(2);
+        seed({ transactions: initiallyHidden ? [other] : [original, other] });
+        useStore.setState({ hiddenTx: initiallyHidden ? [hidden] : [] });
+        const patch = vi
+            .spyOn(api, "patchTx")
+            .mockResolvedValueOnce({})
+            .mockRejectedValueOnce(new Error("later rejected"));
+        if (initiallyHidden) useStore.getState().unhideTx(1);
+        else useStore.getState().hideTx(1);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        vi.spyOn(api, "snapshot").mockResolvedValue(
+            buildSnapshot({
+                transactions: initiallyHidden ? [other] : [original, other],
+                transactionsTotal: initiallyHidden ? 1 : 2,
+            }),
+        );
+        vi.spyOn(api, "hiddenTx").mockResolvedValue({
+            rows: initiallyHidden ? [hidden] : [],
+            total: initiallyHidden ? 1 : 0,
+        });
+        await useStore.getState().load();
+        await vi.waitFor(() =>
+            expect(useStore.getState().hiddenTx).toEqual(initiallyHidden ? [hidden] : []),
+        );
+        if (initiallyHidden) useStore.getState().unhideTx(1);
+        else useStore.getState().hideTx(1);
+        await vi.waitFor(() =>
+            expect(useStore.getState().toast?.content).toBe("Error: later rejected"),
+        );
+        expect(patch).toHaveBeenCalledTimes(2);
+        expect(useStore.getState().snapshot!.transactions).toEqual(
+            initiallyHidden ? [other] : [original, other],
+        );
+        expect(useStore.getState().snapshot!.transactionsTotal).toBe(initiallyHidden ? 1 : 2);
+        expect(useStore.getState().hiddenTx).toEqual(initiallyHidden ? [hidden] : []);
+    },
+);
+
+it.each([false, true])(
+    "does not let an old session clear a newer visibility queue with the same token (old hide=%s)",
+    async (oldHide) => {
+        localStorage.setItem("monori_token", "session");
+        const old = tx(1, { description: "Old session", hidden: false });
+        seed({ transactions: oldHide ? [old] : [] });
+        useStore.setState({ hiddenTx: oldHide ? [] : [{ ...old, hidden: true }] });
+        let finishOld!: () => void;
+        let failNew!: () => void;
+        const patch = vi
+            .spyOn(api, "patchTx")
+            .mockReturnValueOnce(
+                new Promise((resolve) => {
+                    finishOld = () => resolve({});
+                }),
+            )
+            .mockReturnValueOnce(
+                new Promise((_, reject) => {
+                    failNew = () => reject(new Error("second rejected"));
+                }),
+            )
+            .mockRejectedValueOnce(new Error("latest rejected"));
+        if (oldHide) useStore.getState().hideTx(1);
+        else useStore.getState().unhideTx(1);
+        useStore.getState().logout();
+        localStorage.setItem("monori_token", "session");
+        const current = tx(1, { description: "New session", hidden: false });
+        const hidden = { ...current, hidden: true };
+        seed({ transactions: oldHide ? [] : [current] });
+        useStore.setState({ hiddenTx: oldHide ? [hidden] : [] });
+        if (oldHide) useStore.getState().unhideTx(1);
+        else useStore.getState().hideTx(1);
+        finishOld();
+        await vi.waitFor(() => expect(patch).toHaveBeenCalledTimes(2));
+        expect(useStore.getState().snapshot!.transactions).toEqual(oldHide ? [current] : []);
+        expect(useStore.getState().hiddenTx).toEqual(oldHide ? [] : [hidden]);
+        if (oldHide) useStore.getState().hideTx(1);
+        else useStore.getState().unhideTx(1);
+        expect(patch).toHaveBeenCalledTimes(2);
+        failNew();
+        await vi.waitFor(() =>
+            expect(useStore.getState().toast?.content).toBe("Error: latest rejected"),
+        );
+        expect(useStore.getState().snapshot!.transactions).toEqual(oldHide ? [] : [current]);
+        expect(useStore.getState().hiddenTx).toEqual(oldHide ? [hidden] : []);
+    },
+);
+
+it("does not duplicate a hidden row returned by a read before unhide fails", async () => {
+    const original = { ...tx(1), hidden: true };
+    const other = { ...tx(9), hidden: true };
+    seed({ transactions: [] });
+    useStore.setState({ hiddenTx: [original, other] });
+    let fail!: () => void;
+    vi.spyOn(api, "patchTx").mockReturnValue(
+        new Promise((_, reject) => {
+            fail = () => reject(new Error("unhide rejected"));
+        }),
+    );
+    vi.spyOn(api, "hiddenTx").mockResolvedValue({ rows: [original, other], total: 2 });
+    useStore.getState().unhideTx(1);
+    await useStore.getState().loadHiddenTx();
+    fail();
+    await vi.waitFor(() =>
+        expect(useStore.getState().toast?.content).toBe("Error: unhide rejected"),
+    );
+    expect(useStore.getState().snapshot!.transactions).toEqual([]);
+    expect(useStore.getState().snapshot!.transactionsTotal).toBe(0);
+    expect(useStore.getState().hiddenTx).toEqual([original, other]);
+});
