@@ -544,3 +544,66 @@ it.each([100, -100])(
         ).toBeNull();
     },
 );
+
+it("does not overwrite a newer successful snapshot with an older load error", async () => {
+    setPath("/transactions");
+    let fail!: (error: Error) => void;
+    const current = buildSnapshot({ transactions: [tx(9)] });
+    vi.spyOn(api, "snapshot")
+        .mockReturnValueOnce(
+            new Promise((_, reject) => {
+                fail = reject;
+            }),
+        )
+        .mockResolvedValue(current);
+    const stale = useStore.getState().load();
+    await expect(useStore.getState().load()).resolves.toBeNull();
+    fail(new Error("old request"));
+    await expect(stale).resolves.toBe("Error: old request");
+    expect(useStore.getState().error).toBeNull();
+    expect(useStore.getState().snapshot).toEqual(current);
+});
+
+it("does not refresh another session after an in-flight hide finishes", async () => {
+    setPath("/transactions");
+    seed({ transactions: [tx(1)] });
+    let finish!: () => void;
+    const patch = vi.spyOn(api, "patchTx").mockReturnValue(
+        new Promise((resolve) => {
+            finish = () => resolve({});
+        }),
+    );
+    const read = vi
+        .spyOn(api, "snapshot")
+        .mockResolvedValue(buildSnapshot({ transactions: [tx(9)] }));
+    useStore.getState().hideTx(1);
+    await vi.waitFor(() => expect(patch).toHaveBeenCalledOnce());
+    useStore.getState().logout();
+    await useStore.getState().load();
+    finish();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(read).toHaveBeenCalledOnce();
+    expect(useStore.getState().snapshot!.transactions[0]!.id).toBe(9);
+});
+
+it.each([100, -100])(
+    "preserves saved categories on unrelated demo transfers during deletion (%i)",
+    async (amount) => {
+        seed({
+            accounts: [{ id: 1 }, { id: 2 }],
+            categories: [{ id: 2 }, { id: 3 }],
+            transactions: [tx(1, { amount, categoryId: 2 }), tx(2, { amount, categoryId: 3 })],
+        });
+        const first = await useStore.getState().convertToTransfer(1, 2);
+        const second = await useStore.getState().convertToTransfer(2, 2);
+        await useStore.getState().deleteCategory(2);
+        await useStore.getState().splitTransfer(first.transferId);
+        await useStore.getState().splitTransfer(second.transferId);
+        expect(
+            useStore.getState().snapshot!.transactions.find((t) => t.id === 1)?.categoryId,
+        ).toBeNull();
+        expect(useStore.getState().snapshot!.transactions.find((t) => t.id === 2)?.categoryId).toBe(
+            3,
+        );
+    },
+);

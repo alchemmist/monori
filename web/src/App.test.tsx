@@ -323,3 +323,15 @@ it("keeps committed transfer recovery mounted after a background refresh fails",
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(api.convertToTransfer).toHaveBeenCalledOnce();
 });
+
+it.each([null, ""])("does not show a load failure without an error (%s)", async (error) => {
+    resetStore();
+    const user = { id: 1, email: "admin@example.com", isAdmin: true };
+    vi.mocked(api.authMe).mockResolvedValue(user);
+    localStorage.setItem("monori_token", "session");
+    useStore.setState({ user, authChecked: true, loading: false, snapshot: null, error });
+    vi.mocked(api.snapshot).mockReturnValue(new Promise(() => {}));
+    renderRoute("/admin");
+    expect(await screen.findByTestId("admin-page")).toBeInTheDocument();
+    expect(screen.queryByText(/Failed to load data/)).not.toBeInTheDocument();
+});
