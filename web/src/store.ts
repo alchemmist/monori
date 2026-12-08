@@ -1087,6 +1087,7 @@ export const useStore = create<StoreState>((set, get) => ({
             }
             set({ hiddenTx: rows.sort(compareTx) });
         } catch (e) {
+            if (epoch !== hiddenEpoch) return;
             set({
                 toast: {
                     title: "Failed to load hidden transactions",

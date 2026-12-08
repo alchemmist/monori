@@ -947,3 +947,32 @@ it.each(["merged", "deleted", "clear", "existing"])(
         ]);
     },
 );
+
+it.each([false, true])(
+    "reports only a current hidden-list read failure (superseded=%s)",
+    async (superseded) => {
+        const hidden = { ...tx(9), hidden: true };
+        seed();
+        useStore.setState({ hiddenTx: [hidden] });
+        let fail!: () => void;
+        vi.spyOn(api, "hiddenTx")
+            .mockReturnValueOnce(
+                new Promise((_, reject) => {
+                    fail = () => reject(new Error("hidden read failed"));
+                }),
+            )
+            .mockResolvedValue({ rows: [hidden], total: 1 });
+        const first = useStore.getState().loadHiddenTx();
+        if (superseded) await useStore.getState().loadHiddenTx();
+        fail();
+        await first;
+        expect(useStore.getState().hiddenTx).toEqual([hidden]);
+        if (superseded) expect(useStore.getState().toast).toBeNull();
+        else
+            expect(useStore.getState().toast).toEqual({
+                title: "Failed to load hidden transactions",
+                theme: "danger",
+                content: "Error: hidden read failed",
+            });
+    },
+);
