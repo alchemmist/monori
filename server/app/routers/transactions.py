@@ -10,6 +10,7 @@ from pydantic.dataclasses import dataclass as pydantic_dataclass
 
 from monori.server.app import db as dbmod
 from monori.server.app.auth import AuthenticatedUser, current_user
+from monori.server.app.currencies import validate as validate_currency
 from monori.server.app.db import begin_write
 from monori.server.app.db_records import (
     CategorySignRecord,
@@ -27,6 +28,12 @@ from monori.server.app.deps import (
     serialize_transactions,
 )
 from monori.server.app.importer import tx_hash
+from monori.server.app.money import (
+    base_currency,
+    resolve_currency,
+    to_base,
+    validate_account_valuations,
+)
 from monori.server.app.transfer_service import detach_leg
 from monori.server.app.value_types import Money, TransactionDate
 
@@ -44,6 +51,7 @@ class TxCreate:
     date: TransactionDate
     amount: Money
     account_id: int = Field(alias="accountId")
+    currency: str | None = None
     description: str = ""
     bank_category: str = Field(default="", alias="bankCategory")
     mcc: str = ""
@@ -58,6 +66,7 @@ class TxPatch:
     date: TransactionDate | None = None
     amount: Money | None = None
     account_id: int | None = Field(default=None, alias="accountId")
+    currency: str | None = None
     description: str | None = None
     bank_category: str | None = Field(default=None, alias="bankCategory")
     mcc: str | None = None
@@ -407,25 +416,32 @@ def create_transaction(
     uid = user.id
     c = conn()
     try:
+        begin_write(c)
         category = _resolve_category(c, body.category_id, uid, body.amount)
         account = _resolve_account(c, body.account_id, uid)
+        currency = validate_currency(resolve_currency(c, account, body.currency))
+        converted = to_base(c, body.amount, currency, base_currency(c, uid), body.date)
         cur = c.execute(
             """INSERT INTO transactions
-               (date, amount, description, bank_category, mcc, category_id, account_id,
-                comment, hash, source)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'manual')""",
+               (date, amount, currency, base_amount, description, bank_category, mcc,
+                category_id, account_id, comment, hash, source)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'manual')
+            """,
             (
                 body.date,
                 body.amount,
+                currency,
+                converted,
                 body.description,
                 body.bank_category,
                 body.mcc,
                 category,
                 account,
                 body.comment,
-                tx_hash(account, body.date, body.amount, body.description),
+                tx_hash(account, body.date, body.amount, body.description, currency),
             ),
         )
+        validate_account_valuations(c, [account])
         c.commit()
         return IdResponse(id=cur.lastrowid)
     finally:
@@ -485,16 +501,33 @@ def patch_transaction(
         if patch.account_id is not None:
             account = _resolve_account(c, patch.account_id, uid)
         hidden = int(patch.hidden) if patch.hidden is not None else int(transaction.hidden)
+        currency = (
+            validate_currency(patch.currency)
+            if patch.currency is not None
+            else transaction.currency
+        )
+        if (
+            currency != transaction.currency
+            and c.execute(
+                "SELECT 1 FROM refund_links WHERE refund_tx_id=? OR original_tx_id=? LIMIT 1",
+                (tx_id, tx_id),
+            ).fetchone()
+        ):
+            raise HTTPException(400, "unlink refunds before changing currency")
+        converted = to_base(c, amount, currency, base_currency(c, uid), date)
         c.execute(
             """
             UPDATE transactions
-               SET date=?, amount=?, description=?, bank_category=?, mcc=?, category_id=?,
+               SET date=?, amount=?, currency=?, base_amount=?, description=?,
+                   bank_category=?, mcc=?, category_id=?,
                    account_id=?, comment=?, hidden=?, hash=?
                WHERE id=?
             """,
             (
                 date,
                 amount,
+                currency,
+                converted,
                 description,
                 bank_category,
                 mcc,
@@ -502,10 +535,11 @@ def patch_transaction(
                 account,
                 comment,
                 hidden,
-                tx_hash(account, date, amount, description),
+                tx_hash(account, date, amount, description, currency),
                 tx_id,
             ),
         )
+        validate_account_valuations(c, [transaction.account_id, account])
         if not is_refund and category != transaction.category_id:
             c.execute(
                 "UPDATE transactions SET category_id=? WHERE id IN"
@@ -550,15 +584,18 @@ def refund_suggestions(
         ).fetchone()
         current_id = row_int(current, "original_tx_id") if current is not None else None
         rows = c.execute(
-            "SELECT id, date, amount, description, bank_category, mcc, category_id,"
+            "SELECT id, date, amount, currency, base_amount, description,"
+            " bank_category, mcc, category_id,"
             " account_id, transfer_id, comment, source, hidden FROM ("
-            " SELECT t.id, t.date, t.amount, t.description, t.bank_category, t.mcc,"
+            " SELECT t.id, t.date, t.amount, t.currency, t.base_amount,"
+            " t.description, t.bank_category, t.mcc,"
             " t.category_id, t.account_id, t.transfer_id, t.comment, t.source, t.hidden,"
             " COALESCE((SELECT SUM(rt.amount)"
             " FROM refund_links rl JOIN transactions rt ON rt.id=rl.refund_tx_id"
             " WHERE rl.original_tx_id=t.id AND rl.refund_tx_id<>?), 0) AS used_refund"
             " FROM transactions t JOIN accounts a ON a.id=t.account_id"
-            " WHERE a.user_id=? AND t.amount<0 AND t.date<=? AND t.transfer_id IS NULL"
+            " WHERE a.user_id=? AND t.currency=? AND t.amount<0 AND t.date<=?"
+            " AND t.transfer_id IS NULL"
             " AND (t.category_id IS NULL OR EXISTS (SELECT 1 FROM categories c"
             " JOIN category_groups g ON g.id=c.group_id"
             " JOIN category_group_types gt ON gt.id=g.type_id"
@@ -570,6 +607,7 @@ def refund_suggestions(
             (
                 refund_tx_id,
                 uid,
+                refund.currency,
                 refund.date,
                 refund_tx_id,
                 refund.amount,
@@ -610,6 +648,8 @@ def link_refund(
             raise HTTPException(404, "transaction not found")
         if refund.amount <= 0 or original.amount >= 0:
             raise HTTPException(400, "a refund must link a positive transaction to a purchase")
+        if original.currency != refund.currency:
+            raise HTTPException(400, "refund currency must match the original purchase")
         if original.date > refund.date:
             raise HTTPException(400, "a refund cannot predate its original purchase")
         if refund.transfer_id is not None or original.transfer_id is not None:
@@ -766,12 +806,20 @@ def delete_transaction(
     uid = user.id
     c = conn()
     try:
+        begin_write(c)
+        row = c.execute(
+            "SELECT t.account_id FROM transactions t JOIN accounts a ON a.id=t.account_id"
+            " WHERE t.id=? AND a.user_id=?",
+            (tx_id, uid),
+        ).fetchone()
         detach_leg(c, uid, tx_id)
         cur = c.execute(
             "DELETE FROM transactions WHERE id=?"
             " AND account_id IN (SELECT id FROM accounts WHERE user_id=?)",
             (tx_id, uid),
         )
+        if row is not None:
+            validate_account_valuations(c, [row_int(row, "account_id")])
         c.commit()
         if cur.rowcount == 0:
             raise HTTPException(404, "transaction not found")
@@ -794,13 +842,22 @@ def bulk_transactions(
         begin_write(c)
         affected = 0
         if body.action == "delete":
+            affected_accounts: set[int] = set()
             for tx_id in body.ids:
+                row = c.execute(
+                    "SELECT t.account_id FROM transactions t JOIN accounts a ON a.id=t.account_id"
+                    " WHERE t.id=? AND a.user_id=?",
+                    (tx_id, uid),
+                ).fetchone()
+                if row is not None:
+                    affected_accounts.add(row_int(row, "account_id"))
                 detach_leg(c, uid, tx_id)
                 affected += c.execute(
                     "DELETE FROM transactions WHERE id=?"
                     " AND account_id IN (SELECT id FROM accounts WHERE user_id=?)",
                     (tx_id, uid),
                 ).rowcount
+            validate_account_valuations(c, affected_accounts)
         else:
             category = _resolve_category(c, body.category_id, uid)
             selected = set(body.ids)

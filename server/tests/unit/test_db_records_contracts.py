@@ -251,6 +251,8 @@ def test_enum_requires_text_without_wrapping_type_errors(
             id=18,
             date="2026-02-03",
             amount=-678,
+            currency="EUR",
+            base_amount=-1234,
             description="groceries",
             bank_category="food",
             mcc="5411",
@@ -268,6 +270,7 @@ def test_enum_requires_text_without_wrapping_type_errors(
             is_admin=False,
             last_login="2026-04-05",
             default_account_id=30,
+            base_currency="RUB",
         ),
         ConnectionRecord(
             id=20,

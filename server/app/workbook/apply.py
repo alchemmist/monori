@@ -8,6 +8,7 @@ database for one user. The caller owns the connection and the commit.
 import datetime as dt
 from collections.abc import Iterable, Mapping
 
+from monori.server.app.currencies import normalize
 from monori.server.app.db_records import db_int, db_str
 from monori.server.app.db_types import DatabaseConnection
 from monori.server.app.domain_types import TransactionSource
@@ -131,13 +132,18 @@ def _norm(name: str) -> str:
 
 def _drop_already_present(
     rows: Iterable[WorkbookTransaction],
-    counts: Mapping[tuple[str, int, str], int],
+    counts: Mapping[tuple[str, int, str, str], int],
 ) -> tuple[list[WorkbookTransaction], int]:
-    seen: dict[tuple[str, int, str], int] = {}
+    seen: dict[tuple[str, int, str, str], int] = {}
     kept: list[WorkbookTransaction] = []
     dropped = 0
     for row in rows:
-        key = (row.date[:10], row.amount, dedup_text(row.description))
+        key = (
+            row.date[:10],
+            row.amount,
+            normalize(row.currency),
+            dedup_text(row.description),
+        )
         n = seen.get(key, 0)
         seen[key] = n + 1
         if n < counts.get(key, 0):
@@ -187,6 +193,7 @@ def _import_transactions(
         row = ImportRow(
             date=tx.date,
             amount=tx.amount,
+            currency=tx.currency,
             description=tx.description,
             bank_category=tx.bank_category,
             mcc=tx.mcc,

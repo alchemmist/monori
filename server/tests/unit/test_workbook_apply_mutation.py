@@ -125,8 +125,9 @@ def test_already_imported_warning_reads_in_full(tmp_path: pathlib.Path) -> None:
     )
     other = c.execute("SELECT id FROM accounts WHERE name='Credit'").fetchone()[0]
     c.execute(
-        "INSERT INTO transactions (date, amount, description, account_id, hash, source)"
-        " VALUES ('2026-01-05T14:22:00', -12550, 'Lenta', ?, 'h-sync', 'sync')",
+        "INSERT INTO transactions"
+        " (date, amount, currency, base_amount, description, account_id, hash, source)"
+        " VALUES ('2026-01-05T14:22:00', -12550, 'RUB', -12550, 'Lenta', ?, 'h-sync', 'sync')",
         (other,),
     )
     c.commit()
@@ -152,13 +153,16 @@ def test_historical_dedup_consumes_only_the_recorded_number_of_each_operation() 
         WorkbookTransaction("2026-01-05T12:00:00", -300, "coffee", "RUB"),
         WorkbookTransaction("2026-01-05T12:30:00", -100, "Tea", "RUB"),
     ]
-    history = {("2026-01-05", -100, "coffee"): 2, ("2026-01-05", -200, "bus"): 1}
+    history = {("2026-01-05", -100, "RUB", "coffee"): 2, ("2026-01-05", -200, "RUB", "bus"): 1}
 
     kept, dropped = _drop_already_present(rows, history)
 
     assert kept == rows[3:]
     assert dropped == 3
-    assert history == {("2026-01-05", -100, "coffee"): 2, ("2026-01-05", -200, "bus"): 1}
+    assert history == {
+        ("2026-01-05", -100, "RUB", "coffee"): 2,
+        ("2026-01-05", -200, "RUB", "bus"): 1,
+    }
 
 
 @pytest.mark.parametrize(
@@ -274,3 +278,13 @@ def test_skip_policy_preserves_multiple_conflicts_but_imports_new_months(
         ("Groceries", 2026, 1, 10000),
         ("Groceries", 2026, 2, 40000),
     ]
+
+
+def test_historical_dedup_never_consumes_another_currency() -> None:
+    rubles = WorkbookTransaction("2026-07-01T10:00:00", -100, "Coffee", "RUB")
+    dollars = WorkbookTransaction("2026-07-01T10:00:00", -100, "Coffee", " usd ")
+    kept, dropped = _drop_already_present(
+        [rubles, dollars, dollars], {("2026-07-01", -100, "USD", "coffee"): 1}
+    )
+    assert kept == [rubles, dollars]
+    assert dropped == 1

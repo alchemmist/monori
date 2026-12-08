@@ -5,6 +5,10 @@ repository=$PWD
 workspace=$(mktemp -d)
 trap 'rm -rf "$workspace"' EXIT
 
+if [ -d mutants ]; then
+  cp -R mutants "$workspace/mutants"
+fi
+
 mkdir -p "$workspace/monori/ci" "$workspace/monori/server" "$workspace/server" "$workspace/ci" "$workspace/tools"
 cp -R common "$workspace/monori/common"
 cp -R ci/lib "$workspace/monori/ci/lib"
@@ -22,10 +26,6 @@ cp -R .github "$workspace/.github"
 cp -R scripts "$workspace/scripts"
 cp Makefile "$workspace/Makefile"
 cp pyproject.toml "$workspace/pyproject.toml"
-
-if [ -d mutants ]; then
-  cp -R mutants "$workspace/mutants"
-fi
 
 set +e
 (cd "$workspace" && env -u GITHUB_STEP_SUMMARY -u MUTATION_SUMMARY_PATH MONORI_REPOSITORY_ROOT="$repository" "$repository/.venv/bin/mutmut" "$@")

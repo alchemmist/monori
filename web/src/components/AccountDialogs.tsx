@@ -271,8 +271,8 @@ export function AccountEditTab({
                 />
                 <Txt tone="secondary" caption>
                     The running balance is the opening balance plus every transaction on this
-                    account. Currency is a label for now — all amounts are treated as a single
-                    currency.
+                    account, in the account&apos;s own currency. New transactions here are recorded
+                    in it; the ones already filed keep whatever they were spent in.
                 </Txt>
             </div>
         </Tab>
@@ -385,7 +385,7 @@ function ReconcileForm({ account, balance, onClose }: ReconcileTabProps) {
                 title:
                     res.delta === 0
                         ? "Already reconciled"
-                        : `Adjustment of ${money(res.delta)} posted`,
+                        : `Adjustment of ${money(res.delta, account.currency)} posted`,
                 theme: "success",
             });
             setActual(null);

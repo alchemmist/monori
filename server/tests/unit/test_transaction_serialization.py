@@ -19,6 +19,8 @@ def test_transaction_wire_response_preserves_nullable_ids_and_split_fields(
         id=41,
         date="2026-02-03T10:11:12+03:00",
         amount=-12345,
+        currency="RUB",
+        base_amount=-12345,
         description="Mixed receipt",
         bank_category="Household",
         mcc="5411",
@@ -34,12 +36,16 @@ def test_transaction_wire_response_preserves_nullable_ids_and_split_fields(
         SplitRecord(id=3, transaction_id=41, category_id=17, amount=-10000, comment="Food"),
     )
 
-    response = serialize_tx(transaction, iter(splits))
+    with sqlite3.connect(":memory:") as connection:
+        response = serialize_tx(connection, transaction, "RUB", iter(splits))
 
     assert TypeAdapter(TransactionResponse).dump_python(response, mode="json", by_alias=True) == {
         "id": 41,
         "date": "2026-02-03T10:11:12+03:00",
         "amount": -12345,
+        "currency": "RUB",
+        "baseAmount": -12345,
+        "accountAmount": -12345,
         "description": "Mixed receipt",
         "bankCategory": "Household",
         "mcc": "5411",
@@ -67,20 +73,21 @@ def test_transaction_batch_preserves_row_order_and_groups_ordered_splits() -> No
             CREATE TABLE transactions (
                 id INTEGER PRIMARY KEY, date TEXT, amount INTEGER, description TEXT,
                 bank_category TEXT, mcc TEXT, category_id INTEGER, account_id INTEGER,
-                transfer_id TEXT, comment TEXT, source TEXT, hidden INTEGER
+                transfer_id TEXT, comment TEXT, source TEXT, hidden INTEGER,
+                currency TEXT, base_amount INTEGER
             );
             CREATE TABLE splits (
                 id INTEGER PRIMARY KEY, transaction_id INTEGER, category_id INTEGER,
                 amount INTEGER, comment TEXT, sort INTEGER
             );
-            CREATE TABLE accounts (id INTEGER PRIMARY KEY, user_id INTEGER);
-            INSERT INTO accounts VALUES (7, 1);
+            CREATE TABLE accounts (id INTEGER PRIMARY KEY, user_id INTEGER, currency TEXT);
+            INSERT INTO accounts VALUES (7, 1, 'RUB');
             CREATE TABLE refund_links (refund_tx_id INTEGER, original_tx_id INTEGER);
             """,
         )
         connection.executemany(
             "INSERT INTO transactions VALUES (?, '2026-01-01', -100, 'Receipt', '', '',"
-            " NULL, 7, NULL, '', 'manual', 0)",
+            " NULL, 7, NULL, '', 'manual', 0, 'RUB', -100)",
             ((tx_id,) for tx_id in (11, 22, 33, 44)),
         )
         connection.executemany(

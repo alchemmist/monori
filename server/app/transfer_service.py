@@ -36,7 +36,7 @@ from monori.server.app.transfer_match import (
 )
 
 LINKABLE_COLUMNS = (
-    "SELECT t.id, t.date, t.amount, t.description, t.account_id, t.transfer_id"
+    "SELECT t.id, t.date, t.amount, t.currency, t.description, t.account_id, t.transfer_id"
     " FROM transactions t JOIN accounts a ON a.id = t.account_id"
     " WHERE a.user_id=? AND t.transfer_id IS NULL"
     " AND t.source != 'adjustment'"
@@ -264,6 +264,7 @@ def candidates(
             description=db_str(row["description"], "description"),
             account_id=db_int(row["account_id"], "account_id"),
             transfer_id=db_optional_str(row["transfer_id"], "transfer_id"),
+            currency=db_str(row["currency"], "currency"),
         )
         for row in c.execute(LINKABLE_COLUMNS, (uid,))
     ]

@@ -1,3 +1,4 @@
+import { act, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { TabDescriptor } from "./types.js";
 
@@ -46,4 +47,14 @@ describe("tab ids across a reload", () => {
         useStore.getState().openTab("note", {}, "new");
         expect(useStore.getState().tabs).toEqual([{ id: 1, key: "new", kind: "note", props: {} }]);
     });
+});
+
+it("exposes the reporting-currency hook after restoring the store", async () => {
+    const store = await storeWith([]);
+    store.setState({ user: { id: 1, email: "u@example.com", baseCurrency: "USD" } });
+    const { useBaseCurrency } = await import("./store.js");
+    const { result } = renderHook(() => useBaseCurrency());
+    expect(result.current).toBe("USD");
+    act(() => store.setState({ user: { id: 1, email: "u@example.com", baseCurrency: "EUR" } }));
+    expect(result.current).toBe("EUR");
 });

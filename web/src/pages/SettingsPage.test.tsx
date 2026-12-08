@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ReactElement } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { fireEvent, renderUI, resetStore, screen, setPath, waitFor } from "../test/render.jsx";
+import { buildSnapshot } from "../test/render.js";
 import { useStore } from "../store.js";
 import SettingsPage from "./SettingsPage.jsx";
 
@@ -68,6 +69,43 @@ describe("SettingsPage", () => {
         expect(screen.queryByText(/^Joined/)).not.toBeInTheDocument();
     });
 
+    it("changes reporting currency and reports success", async () => {
+        useStore.setState({
+            user: { id: 1, email: "plain@example.com", baseCurrency: "RUB" },
+            setBaseCurrency: vi.fn().mockResolvedValue(undefined),
+        });
+        const notify = vi.spyOn(useStore.getState(), "notify");
+        const { user } = renderSettings(
+            <SettingsPage theme="light" onToggleTheme={vi.fn()} onMigrate={vi.fn()} />,
+        );
+        await user.click(screen.getByRole("button", { name: /RUB/ }));
+        await user.click(await screen.findByRole("option", { name: /USD/, hidden: true }));
+        await waitFor(() =>
+            expect(useStore.getState().setBaseCurrency).toHaveBeenCalledWith("USD"),
+        );
+        expect(notify).toHaveBeenCalledWith({ title: "Now reporting in USD", theme: "success" });
+    });
+
+    it("reports a reporting-currency change failure", async () => {
+        useStore.setState({
+            user: { id: 1, email: "plain@example.com", baseCurrency: "RUB" },
+            setBaseCurrency: vi.fn().mockRejectedValue(new Error("reprice failed")),
+        });
+        const notify = vi.spyOn(useStore.getState(), "notify");
+        const { user } = renderSettings(
+            <SettingsPage theme="light" onToggleTheme={vi.fn()} onMigrate={vi.fn()} />,
+        );
+        await user.click(screen.getByRole("button", { name: /RUB/ }));
+        await user.click(await screen.findByRole("option", { name: /USD/, hidden: true }));
+        await waitFor(() =>
+            expect(notify).toHaveBeenCalledWith({
+                title: "Could not change the reporting currency",
+                theme: "danger",
+                content: "Error: reprice failed",
+            }),
+        );
+    });
+
     it("downloads the exported workbook and reports an API error", async () => {
         useStore.setState({ user: { id: 1, email: "me@example.com" } });
         const create = vi.fn(() => "blob:test"),
@@ -103,5 +141,44 @@ describe("SettingsPage", () => {
         renderSettings(<SettingsPage theme="dark" onToggleTheme={vi.fn()} onMigrate={vi.fn()} />);
         expect(screen.queryByText("Account")).not.toBeInTheDocument();
         expect(screen.getByText("Appearance")).toBeInTheDocument();
+    });
+    it("uses the snapshot currency and shows progress until repricing completes", async () => {
+        let finish!: () => void;
+        const change = vi.fn().mockReturnValue(
+            new Promise<void>((resolve) => {
+                finish = resolve;
+            }),
+        );
+        useStore.setState({
+            user: { id: 1, email: "u@example.com", baseCurrency: "EUR" },
+            snapshot: buildSnapshot({ baseCurrency: "USD" }),
+            setBaseCurrency: change,
+        });
+        const { user } = renderSettings(
+            <SettingsPage theme="light" onToggleTheme={vi.fn()} onMigrate={vi.fn()} />,
+        );
+        const select = screen.getByRole("button", { name: /USD/ });
+        expect(select).toBeEnabled();
+        expect(screen.queryByText("Repricing the ledger…")).not.toBeInTheDocument();
+        await user.click(select);
+        await user.click(await screen.findByRole("option", { name: /USD/, hidden: true }));
+        expect(change).not.toHaveBeenCalled();
+        await user.click(select);
+        await user.click(await screen.findByRole("option", { name: /EUR/, hidden: true }));
+        expect(change).toHaveBeenCalledExactlyOnceWith("EUR");
+        expect(screen.getByText("Repricing the ledger…")).toBeInTheDocument();
+        finish();
+        await waitFor(() =>
+            expect(screen.queryByText("Repricing the ledger…")).not.toBeInTheDocument(),
+        );
+    });
+
+    it("uses the user currency before a snapshot is available", () => {
+        useStore.setState({
+            user: { id: 1, email: "u@example.com", baseCurrency: "EUR" },
+            snapshot: null,
+        });
+        renderSettings(<SettingsPage theme="light" onToggleTheme={vi.fn()} onMigrate={vi.fn()} />);
+        expect(screen.getByRole("button", { name: /EUR/ })).toBeEnabled();
     });
 });

@@ -25,15 +25,19 @@ from monori.server.app.connectors.base import (
     Connector,
     ConnectorParam,
     PublicConnectorError,
+    SyncResult,
     SyncRow,
 )
 from monori.server.app.domain_types import ConnectionStatus
+from monori.server.app.importer import tx_hash
+from monori.server.app.rates import store_rates
 from monori.server.app.routers.connections import (
     ConnectionRow,
     LinkedAccount,
     _account_since,
     _creds,
     _fail,
+    _finish_account,
     _match_tail,
     _require_account_refs,
     _require_crypto,
@@ -41,6 +45,7 @@ from monori.server.app.routers.connections import (
     _serialize_connection,
     _validate_credentials,
 )
+from monori.server.tests.db_rows import postgres_row
 
 KEYRING = ("tbank", "playwright")
 INSERT_SQL = (
@@ -124,7 +129,7 @@ def test_route_rows_reports_every_unbound_tail_in_an_all_stray_feed(tmp_path: Pa
     """
     c = _db(tmp_path)
     _bind_tails(c, 2, "4321")
-    routed, unmapped = _route_rows(c, 1, 2, [_sync_row("9999"), _sync_row("8888")])
+    routed, unmapped, _currencies = _route_rows(c, 1, 2, [_sync_row("9999"), _sync_row("8888")])
     assert set(routed) == {2}
     assert unmapped == {"9999": 1, "8888": 1}
     c.close()
@@ -139,11 +144,11 @@ def test_route_rows_stays_quiet_when_no_row_carries_a_card(tmp_path: Path) -> No
     nothing is reported back.
     """
     c = _db(tmp_path)
-    routed, unmapped = _route_rows(c, 1, 2, [_sync_row(""), _sync_row("   ")])
+    routed, unmapped, _currencies = _route_rows(c, 1, 2, [_sync_row(""), _sync_row("   ")])
     assert set(routed) == {2}
     assert unmapped == {}
     _bind_tails(c, 2, "1234")
-    routed, unmapped = _route_rows(c, 1, 2, [_sync_row("1234"), _sync_row("01234")])
+    routed, unmapped, _currencies = _route_rows(c, 1, 2, [_sync_row("1234"), _sync_row("01234")])
     assert set(routed) == {2}
     assert unmapped == {}
     c.close()
@@ -152,7 +157,7 @@ def test_route_rows_stays_quiet_when_no_row_carries_a_card(tmp_path: Path) -> No
 def test_route_routes_a_fully_bound_feed_to_the_linked_account(tmp_path: Path) -> None:
     c = _db(tmp_path)
     _bind_tails(c, 2, "4321")
-    routed, unmapped = _route_rows(c, 1, 2, [_sync_row("4321"), _sync_row("x4321")])
+    routed, unmapped, _currencies = _route_rows(c, 1, 2, [_sync_row("4321"), _sync_row("x4321")])
     assert set(routed) == {2}
     assert unmapped == {}
     c.close()
@@ -171,7 +176,9 @@ def test_route_rows_never_matches_a_tail_for_a_card_without_digits(
     c = _db(tmp_path)
     c.execute("INSERT INTO accounts (id, user_id, name, sort) VALUES (3, 1, 'acc3', 2)")
     _bind_tails(c, 3, "3456")
-    routed, unmapped = _route_rows(c, 1, 2, [_sync_row("card-unknown"), _sync_row("3456")])
+    routed, unmapped, _currencies = _route_rows(
+        c, 1, 2, [_sync_row("card-unknown"), _sync_row("3456")]
+    )
     assert sorted(routed) == [2, 3]
     assert [r.card for r in routed[3]] == ["3456"]
     assert [r.card for r in routed[2]] == ["card-unknown"]
@@ -188,7 +195,7 @@ def test_route_rows_suppresses_unmapped_for_a_single_distinct_tail(tmp_path: Pat
     """
     c = _db(tmp_path)
     _bind_tails(c, 2, "1234")
-    routed, unmapped = _route_rows(c, 1, 2, [_sync_row("01234")])
+    routed, unmapped, _currencies = _route_rows(c, 1, 2, [_sync_row("01234")])
     assert set(routed) == {2}
     assert unmapped == {}
     c.close()
@@ -203,7 +210,7 @@ def test_route_rows_reports_a_stray_tail_beside_a_bound_single_card(tmp_path: Pa
     """
     c = _db(tmp_path)
     _bind_tails(c, 2, "1234")
-    routed, unmapped = _route_rows(c, 1, 2, [_sync_row("01234"), _sync_row("9999")])
+    routed, unmapped, _currencies = _route_rows(c, 1, 2, [_sync_row("01234"), _sync_row("9999")])
     assert set(routed) == {2}
     assert unmapped == {"9999": 1}
     c.close()
@@ -215,7 +222,7 @@ def test_route_rows_routes_each_card_to_its_bound_account(tmp_path: Path) -> Non
     _bind_tails(c, 2, "4321")
     _bind_tails(c, 3, "8888")
     c.commit()
-    routed, unmapped = _route_rows(c, 1, 2, [_sync_row("4321"), _sync_row("8888")])
+    routed, unmapped, _currencies = _route_rows(c, 1, 2, [_sync_row("4321"), _sync_row("8888")])
     assert set(routed) == {2, 3}
     assert unmapped == {}
     assert len(routed[3]) == 1
@@ -450,3 +457,64 @@ def test_account_since_reuses_cursor_only_after_a_prior_sync(tmp_path: Path) -> 
     assert _account_since(c, 1, 2, "2026-01-01T00:00:00") == "2026-01-01T00:00:00"
     assert _account_since(c, 1, 99, "2026-01-01T00:00:00") is None
     c.close()
+
+
+def test_currency_routing_preserves_overrides_batches_and_redelivery_counts(tmp_path: Path) -> None:
+    c = _db(tmp_path)
+    try:
+        c.row_factory = postgres_row
+        c.execute("UPDATE users SET base_currency='EUR'")
+        c.execute("UPDATE accounts SET currency='USD', card_tails='1111,2222' WHERE id=2")
+        c.execute(
+            "INSERT INTO accounts (id,user_id,name,currency,card_tails,sort)"
+            " VALUES (1,1,'Lari','GEL','3333',0)"
+        )
+        store_rates(c, "2026-07-01", {"USD": 80, "GEL": 20, "EUR": 160})
+        c.executemany(
+            "INSERT INTO transactions (date,amount,currency,base_amount,description,"
+            " account_id,hash,source)"
+            " VALUES ('2026-07-01',?,'USD',?,?,2,?,?)",
+            [
+                (100, 50, "Usual", "seed", "import"),
+                (300, 150, "Bound", tx_hash(2, "2026-07-01", 300, "Bound", "USD"), "manual"),
+            ],
+        )
+        rows = [
+            SyncRow("2026-07-01", amount, description, "", "", card, currency=currency)
+            for card, currency, description, amount in [
+                ("99991234", None, "Usual", 100),
+                ("99991234", None, "Usual", 100),
+                ("88882345", None, "Other", 200),
+                ("3333", None, "Lari", 400),
+                ("3333", "EUR", "Foreign", 100),
+                ("2222", None, "Bound", 300),
+            ]
+        ]
+        c.commit()
+        summaries, unmapped = _finish_account(c, _row(id=1), 2, SyncResult(rows), 1)
+        assert unmapped == {"1234": 2, "2345": 1}
+        assert [(r.account_id, r.inserted, r.skipped) for r in summaries] == [(2, 2, 2), (1, 2, 0)]
+        for summary in summaries:
+            assert (
+                c.execute(
+                    "SELECT COUNT(*) FROM transactions WHERE batch_id=?", (summary.batch_id,)
+                ).fetchone()[0]
+                == summary.inserted
+            )
+        assert [
+            tuple(r)
+            for r in c.execute(
+                "SELECT description,currency,base_amount FROM transactions"
+                " WHERE source='sync' ORDER BY id"
+            )
+        ] == [
+            ("Usual", "USD", 50),
+            ("Other", "USD", 100),
+            ("Lari", "GEL", 50),
+            ("Foreign", "EUR", 100),
+        ]
+        repeated, _ = _finish_account(c, _row(id=1), 2, SyncResult(rows), 1)
+        assert [(r.account_id, r.inserted, r.skipped) for r in repeated] == [(2, 0, 6)]
+        assert c.execute("SELECT COUNT(*) FROM transactions").fetchone()[0] == 6
+    finally:
+        c.close()

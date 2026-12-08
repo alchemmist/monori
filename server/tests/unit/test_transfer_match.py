@@ -60,7 +60,7 @@ def test_day_number_handles_the_1900_non_leap_century() -> None:
 
 def test_pairs_opposite_amounts_on_different_accounts() -> None:
     pairs = find_pairs([row(1, 10, -5000, 1), row(2, 10, 5000, 2)])
-    assert pairs == [TransferCandidate(1, 2, 5000, 0, hint=False)]
+    assert pairs == [TransferCandidate(1, 2, 5000, "RUB", 0, hint=False)]
 
 
 def test_same_account_is_not_a_transfer() -> None:
@@ -134,6 +134,8 @@ def _reference_find_pairs(
         for in_row in rows:
             if in_row.amount != -out_row.amount or in_row.transfer_id:
                 continue
+            if out_row.currency != in_row.currency:
+                continue
             if out_row.account_id == in_row.account_id:
                 continue
             days = abs(day_number(in_row.date) - day_number(out_row.date))
@@ -147,6 +149,7 @@ def _reference_find_pairs(
                     out_row.id,
                     in_row.id,
                     -out_row.amount,
+                    out_row.currency,
                     days,
                     out_hint or in_hint,
                     out_hint != in_hint and bool(silent.description.strip()),
@@ -210,9 +213,9 @@ def test_has_hint_is_case_insensitive() -> None:
 
 def test_split_confident_separates_by_distance() -> None:
     pairs = [
-        TransferCandidate(1, 2, 1, 0, hint=False),
-        TransferCandidate(3, 4, 1, 1, hint=False),
-        TransferCandidate(5, 6, 1, 4, hint=False),
+        TransferCandidate(1, 2, 1, "RUB", 0, hint=False),
+        TransferCandidate(3, 4, 1, "RUB", 1, hint=False),
+        TransferCandidate(5, 6, 1, "RUB", 4, hint=False),
     ]
     auto, suggested = split_confident(pairs, auto_days=1)
     assert auto == pairs[:2]
@@ -270,6 +273,12 @@ def test_two_silent_legs_still_merge_by_amount_and_day() -> None:
     assert suggested == []
 
 
+def test_equal_amounts_in_different_currencies_do_not_match() -> None:
+    outgoing = replace(row(1, 10, -5000, 1), currency="USD")
+    incoming = replace(row(2, 10, 5000, 2), currency="GEL")
+    assert find_pairs([outgoing, incoming]) == []
+
+
 def test_day_number_handles_year_zero_after_the_march_shift() -> None:
     year_one = (date(1, 1, 1) - date(1970, 1, 1)).days
     assert day_number("0001-01-01") == year_one
@@ -280,7 +289,7 @@ def test_day_number_handles_year_zero_after_the_march_shift() -> None:
 def test_bucket_keeps_the_nonzero_amount_and_drops_the_zero_amount() -> None:
     outs, ins = _transfer_buckets([row(1, 10, 1, 1)])
     assert outs == {}
-    assert {amount: [r.id for r in rows] for amount, rows in ins.items()} == {1: [1]}
+    assert {amount: [r.id for r in rows] for amount, rows in ins.items()} == {("RUB", 1): [1]}
 
     outs, ins = _transfer_buckets([row(1, 10, 0, 1)])
     assert (outs, ins) == ({}, {})

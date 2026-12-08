@@ -230,8 +230,9 @@ def test_snapshot_full_shape(tmp_path: Path) -> None:
     )
     cid = _required_int(c.execute("SELECT id FROM categories").fetchone())
     c.execute(
-        "INSERT INTO transactions (date, amount, description, account_id, hash, source)"
-        " VALUES ('2026-01-01T00:00:00', -100, 'x', ?, 'h', 'import')",
+        "INSERT INTO transactions"
+        " (currency, base_amount, date, amount, description, account_id, hash, source)"
+        " VALUES ('RUB', -100, '2026-01-01T00:00:00', -100, 'x', ?, 'h', 'import')",
         (acct,),
     )
     c.execute(
@@ -247,6 +248,9 @@ def test_snapshot_full_shape(tmp_path: Path) -> None:
     assert len(snap.transactions) == 1
     assert snap.transactions[0].account_id == acct
     assert snap.transactions[0].amount == -100
+    assert snap.transactions[0].currency == "RUB"
+    assert snap.transactions[0].base_amount == -100
+    assert snap.transactions[0].account_amount == -100
     budget = snap.budgets[0]
     assert (budget.category_id, budget.year, budget.month, budget.amount) == (cid, 2026, 1, 5000)
 
@@ -278,8 +282,9 @@ def test_historical_day_counts_span_accounts_and_skip_manual(tmp_path: Path) -> 
     account_rows = c.execute("SELECT id FROM accounts ORDER BY id").fetchall()
     first, second = [_required_int(row) for row in account_rows]
     tx_sql = (
-        "INSERT INTO transactions (date, amount, description, account_id, hash, source)"
-        " VALUES (?, ?, ?, ?, ?, ?)"
+        "INSERT INTO transactions"
+        " (currency, base_amount, date, amount, description, account_id, hash, source)"
+        " VALUES ('RUB', 0, ?, ?, ?, ?, ?, ?)"
     )
     c.execute(tx_sql, ("2026-07-19T14:22:00", -368000, "Kafe Lesnoj", first, "h1", "sync"))
     c.execute(tx_sql, ("2026-07-19T09:05:00", -368000, "Kafe Lesnoj", second, "h2", "sync"))
@@ -290,8 +295,8 @@ def test_historical_day_counts_span_accounts_and_skip_manual(tmp_path: Path) -> 
     counts = historical_day_counts(c, uid)
 
     assert counts == {
-        ("2026-07-19", -368000, "kafe lesnoj"): 2,
-        ("2026-07-18", -50000, "pyaterochka"): 1,
+        ("2026-07-19", -368000, "RUB", "kafe lesnoj"): 2,
+        ("2026-07-18", -50000, "RUB", "pyaterochka"): 1,
     }
 
 
@@ -313,8 +318,8 @@ def test_historical_counts_normalize_and_scope_user_and_sources(tmp_path: Path) 
         )
     )
     sql = (
-        "INSERT INTO transactions (date, amount, description, account_id, hash, source)"
-        " VALUES (?, ?, ?, ?, ?, ?)"
+        "INSERT INTO transactions (currency, date, amount, description, account_id, hash, source)"
+        " VALUES ('RUB', ?, ?, ?, ?, ?, ?)"
     )
     c.executemany(
         sql,
@@ -326,7 +331,7 @@ def test_historical_counts_normalize_and_scope_user_and_sources(tmp_path: Path) 
         ],
     )
     assert historical_day_counts(c, uid, (TransactionSource.IMPORT,)) == {
-        ("2026-01-01", -10, "shop a"): 2,
+        ("2026-01-01", -10, "RUB", "shop a"): 2,
     }
     assert historical_day_counts(c, uid, ()) == {}
 
@@ -342,7 +347,7 @@ def test_drop_already_present_is_count_aware() -> None:
         _row("2026-07-19T18:00:00", -368000, "Kafe Lesnoj"),
         _row("2026-07-19T18:00:00", -100, "New"),
     ]
-    kept, dropped = drop_already_present(rows, {("2026-07-19", -368000, "kafe lesnoj"): 1})
+    kept, dropped = drop_already_present(rows, {("2026-07-19", -368000, "RUB", "kafe lesnoj"): 1})
 
     assert dropped == 1
     assert [row.description for row in kept] == ["Kafe Lesnoj", "New"]
@@ -362,8 +367,8 @@ def test_dedup_survives_the_bank_rewording_its_own_description(tmp_path: Path) -
     reworded = "Operation in another bank YandexBank_C2A g. Moskva RUS"
     c.execute(
         "INSERT INTO transactions"
-        " (date, amount, description, account_id, hash, source, transfer_id)"
-        " VALUES ('2026-07-24T12:38:48', -284300, ?, 1, 'h1', 'sync', 'tr1')",
+        " (currency, base_amount, date, amount, description, account_id, hash, source, transfer_id)"
+        " VALUES ('RUB', -284300, '2026-07-24T12:38:48', -284300, ?, 1, 'h1', 'sync', 'tr1')",
         (posted,),
     )
     c.commit()
@@ -402,7 +407,7 @@ def test_drop_already_present_counts_every_batch_copy_against_the_ledger() -> No
     rows = [_row("2026-03-02T00:00:00", -50, "Coffee")] * 3
     kept, dropped = drop_already_present(
         rows,
-        {("2026-03-02", -50, "coffee"): 2},
+        {("2026-03-02", -50, "RUB", "coffee"): 2},
     )
     assert (len(kept), dropped) == (1, 2)
 
@@ -421,6 +426,8 @@ def test_commit_rows_dedupes_against_hashes_written_by_other_write_paths(tmp_pat
         INSERT_SQL,
         (
             "2026-03-05T00:00:00",
+            -100,
+            "RUB",
             -100,
             "A",
             "",
@@ -448,8 +455,8 @@ def _seed_ledger(c: sqlite3.Connection, account_id: int) -> None:
     """Add one import-sourced transaction, bypassing connector validation."""
     c.execute(
         "INSERT INTO transactions"
-        " (date, amount, description, account_id, hash, source)"
-        " VALUES ('2026-01-01T00:00:00', -100, 'Shop', ?, 'h1', 'import')",
+        " (currency, date, amount, description, account_id, hash, source)"
+        " VALUES ('RUB', '2026-01-01T00:00:00', -100, 'Shop', ?, 'h1', 'import')",
         (account_id,),
     )
     c.commit()
@@ -530,6 +537,8 @@ def test_historical_day_counts_names_a_corrupt_text_column(tmp_path: Path) -> No
     cases = {
         "day": "UPDATE transactions SET date = x'323032362d30312d3031'",
         "description": "UPDATE transactions SET description = x'414243'",
+        "amount": "UPDATE transactions SET amount = x'313030'",
+        "currency": "UPDATE transactions SET currency = x'555344'",
     }
     for expected_label, corrupt in cases.items():
         c = _db(tmp_path / expected_label)
@@ -542,3 +551,30 @@ def test_historical_day_counts_names_a_corrupt_text_column(tmp_path: Path) -> No
             historical_day_counts(c, _uid(c))
 
         assert _error_label(excinfo.value) == expected_label
+
+
+def test_foreign_ingestion_pairs_units_and_keeps_dedup_currency_specific(tmp_path: Path) -> None:
+    c = _db(tmp_path)
+    try:
+        account = _required_int(c.execute("SELECT id FROM accounts").fetchone())
+        c.execute("UPDATE users SET base_currency='USD'")
+        c.execute("UPDATE accounts SET currency='GEL'")
+        c.executemany(
+            "INSERT INTO exchange_rates (day,code,rub_per_unit,source)"
+            " VALUES ('2026-07-01',?,?,'manual')",
+            [("USD", 80), ("GEL", 20), ("EUR", 160)],
+        )
+        inherited = _row("2026-07-01", 100, "Purchase")
+        explicit = _row("2026-07-01", 100, "Purchase")
+        explicit.currency = " eur "
+        assert commit_rows(c, account, [inherited, explicit], TransactionSource.IMPORT) == (2, 0)
+        rows = c.execute(
+            "SELECT currency,amount,base_amount,hash FROM transactions ORDER BY id"
+        ).fetchall()
+        assert [tuple(row) for row in rows] == [
+            ("GEL", 100, 25, tx_hash(account, "2026-07-01", 100, "Purchase", "GEL")),
+            ("EUR", 100, 200, tx_hash(account, "2026-07-01", 100, "Purchase", "EUR")),
+        ]
+        assert commit_rows(c, account, [inherited, explicit], TransactionSource.IMPORT) == (0, 2)
+    finally:
+        c.close()

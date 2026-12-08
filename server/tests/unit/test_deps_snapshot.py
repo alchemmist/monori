@@ -39,14 +39,16 @@ def _add_tx(
 ) -> int:
     if tx_id is None:
         c.execute(
-            "INSERT INTO transactions (date, amount, description, account_id, hash, source)"
-            " VALUES (?, ?, 'x', ?, ?, 'import')",
+            "INSERT INTO transactions (currency, date, amount, description,"
+            " account_id, hash, source)"
+            " VALUES ('RUB', ?, ?, 'x', ?, ?, 'import')",
             (date, amount, account_id, f"h{date}{amount}"),
         )
         return _int(c.execute("SELECT last_insert_rowid()").fetchone())
     c.execute(
-        "INSERT INTO transactions (id, date, amount, description, account_id, hash, source)"
-        " VALUES (?, ?, ?, 'x', ?, ?, 'import')",
+        "INSERT INTO transactions (currency, id, date, amount, description,"
+        " account_id, hash, source)"
+        " VALUES ('RUB', ?, ?, ?, 'x', ?, ?, 'import')",
         (tx_id, date, amount, account_id, f"h{tx_id}"),
     )
     return tx_id

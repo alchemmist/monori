@@ -25,6 +25,7 @@ class AuthenticatedUser:
     created_at: str
     is_admin: bool
     last_login: str | None
+    base_currency: str
     default_account_id: int | None
 
     def to_api_dict(self) -> UserResponse:
@@ -35,6 +36,7 @@ class AuthenticatedUser:
             created_at=self.created_at,
             is_admin=self.is_admin,
             last_login=self.last_login,
+            base_currency=self.base_currency,
             default_account_id=self.default_account_id,
         )
 
@@ -47,6 +49,7 @@ def _user_from_row(row: DatabaseRow) -> AuthenticatedUser:
         is_admin=bool(db_int(row["is_admin"], "is_admin")),
         last_login=db_optional_str(row["last_login"], "last_login"),
         default_account_id=db_optional_int(row["default_account_id"], "default_account_id"),
+        base_currency=db_str(row["base_currency"], "base_currency"),
     )
 
 
@@ -61,7 +64,7 @@ def current_user(token: Annotated[str, Depends(oauth2_scheme)]) -> Authenticated
     c = conn()
     try:
         row = c.execute(
-            "SELECT id, email, created_at, is_admin, last_login, default_account_id"
+            "SELECT id, email, created_at, is_admin, last_login, base_currency, default_account_id"
             " FROM users WHERE id=?",
             (user_id,),
         ).fetchone()

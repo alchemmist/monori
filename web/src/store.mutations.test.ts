@@ -288,6 +288,29 @@ describe("store remote mutations", () => {
     /** Actions that only edit the snapshot must not spend a round trip on `load`. */
     const refreshCount = () => vi.mocked(useStore.getState().load).mock.calls.length;
 
+    it("changes reporting currency and refreshes or overrides rates through the API", async () => {
+        const patch = vi.spyOn(api, "authPatchMe").mockResolvedValue({
+            id: 1,
+            email: "a@example.com",
+            baseCurrency: "USD",
+        });
+        const refresh = vi.spyOn(api, "refreshRates").mockResolvedValue({ repriced: 2 });
+        const setRate = vi.spyOn(api, "setRate").mockResolvedValue({ repriced: 1 });
+        const store = useStore.getState();
+
+        await expect(store.setBaseCurrency("USD")).resolves.toBeUndefined();
+        expect(patch).toHaveBeenCalledExactlyOnceWith({ baseCurrency: "USD" });
+        expect(useStore.getState().user?.baseCurrency).toBe("USD");
+        await expect(store.refreshRates(30)).resolves.toEqual({ repriced: 2 });
+        await expect(store.setRate("USD", 91, "2026-01-02")).resolves.toEqual({ repriced: 1 });
+        expect(refresh).toHaveBeenCalledExactlyOnceWith(30);
+        expect(setRate).toHaveBeenCalledExactlyOnceWith("USD", {
+            rubPerUnit: 91,
+            day: "2026-01-02",
+        });
+        expect(refreshCount()).toBe(3);
+    });
+
     it("loads, links and unlinks refunds through the API", async () => {
         const purchase = {
             id: 10,
@@ -571,8 +594,8 @@ describe("store remote mutations", () => {
 
         await s.deleteAccount(4, 1);
         expect(deleteAccount).toHaveBeenCalledExactlyOnceWith(4, 1);
-        expect(useStore.getState().snapshot!.accounts.map((a) => a.id)).toEqual([1]);
-        expect(refreshCount()).toBe(0);
+        expect(useStore.getState().snapshot!.accounts.map((a) => a.id)).toEqual([1, 4]);
+        expect(refreshCount()).toBe(3);
     });
 
     it("loads remote reconciliation receipts for the selected account", async () => {

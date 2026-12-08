@@ -3,6 +3,7 @@
 
 import json
 from collections.abc import Iterable
+from dataclasses import dataclass, field
 from itertools import batched
 
 from pydantic import ConfigDict, Field
@@ -20,6 +21,7 @@ from monori.server.app.db_records import (
     UserRecord,
     db_int,
     row_int,
+    row_str,
 )
 from monori.server.app.db_types import DatabaseConnection, DatabaseCursor, DatabaseRow
 from monori.server.app.domain_types import (
@@ -29,6 +31,9 @@ from monori.server.app.domain_types import (
     GoalStatus,
     TransactionSource,
 )
+from monori.server.app.money import base_currency, to_base
+from monori.server.app.pg_runtime import Cursor as PostgresCursor
+from monori.server.app.rates import rate_table, today_iso
 from monori.server.app.transfer_service import TransferResponse, list_transfers
 
 SPLIT_FETCH_BATCH_SIZE = 500
@@ -54,6 +59,9 @@ class AccountResponse:
     )
     opening_balance: int = Field(
         ..., serialization_alias="openingBalance", validation_alias="openingBalance"
+    )
+    opening_base_amount: int = Field(
+        ..., serialization_alias="openingBaseAmount", validation_alias="openingBaseAmount"
     )
     opening_date: str | None = Field(
         ..., serialization_alias="openingDate", validation_alias="openingDate"
@@ -115,12 +123,17 @@ class TransactionResponse:
     id: int
     date: str
     amount: int
+    currency: str
     description: str
     mcc: str
     comment: str
     source: TransactionSource
     hidden: bool
     splits: list[SplitResponse]
+    base_amount: int = Field(..., serialization_alias="baseAmount", validation_alias="baseAmount")
+    account_amount: int = Field(
+        ..., serialization_alias="accountAmount", validation_alias="accountAmount"
+    )
     bank_category: str = Field(
         ..., serialization_alias="bankCategory", validation_alias="bankCategory"
     )
@@ -152,6 +165,9 @@ class UserResponse:
     is_admin: bool = Field(..., serialization_alias="isAdmin", validation_alias="isAdmin")
     last_login: str | None = Field(
         ..., serialization_alias="lastLogin", validation_alias="lastLogin"
+    )
+    base_currency: str = Field(
+        ..., serialization_alias="baseCurrency", validation_alias="baseCurrency"
     )
     default_account_id: int | None = Field(
         ..., serialization_alias="defaultAccountId", validation_alias="defaultAccountId"
@@ -205,6 +221,10 @@ class SnapshotResponse:
     transfers: list["TransferResponse"]
     budgets: list[BudgetResponse]
     connections: list[ConnectionResponse]
+    rates: list[dict[str, str | float | bool]]
+    base_currency: str = Field(
+        ..., serialization_alias="baseCurrency", validation_alias="baseCurrency"
+    )
     transactions_total: int = Field(
         ..., serialization_alias="transactionsTotal", validation_alias="transactionsTotal"
     )
@@ -235,8 +255,23 @@ def serialize_category(category: CategoryRecord) -> CategoryResponse:
     )
 
 
-def serialize_account(account: AccountRecord) -> AccountResponse:
+def serialize_account(
+    account: AccountRecord,
+    c: DatabaseConnection | None = None,
+    user_id: int | None = None,
+    first_transaction_date: str | None = None,
+    reporting_currency: str | None = None,
+) -> AccountResponse:
     """Handle serialize account."""
+    opening_base_amount = account.opening_balance
+    if c is not None and user_id is not None:
+        opening_base_amount = to_base(
+            c,
+            account.opening_balance,
+            account.currency,
+            reporting_currency or base_currency(c, user_id),
+            account.opening_date or first_transaction_date or today_iso(),
+        )
     return AccountResponse(
         id=account.id,
         name=account.name,
@@ -248,6 +283,7 @@ def serialize_account(account: AccountRecord) -> AccountResponse:
         sort=account.sort,
         archived=account.archived,
         opening_balance=account.opening_balance,
+        opening_base_amount=opening_base_amount,
         opening_date=account.opening_date,
         connection_id=account.connection_id,
         bank_ref=account.bank_ref,
@@ -255,18 +291,67 @@ def serialize_account(account: AccountRecord) -> AccountResponse:
     )
 
 
+def serialize_accounts(
+    c: DatabaseConnection,
+    user_id: int,
+    accounts: Iterable[AccountRecord],
+) -> list[AccountResponse]:
+    """Serialize accounts with one lookup for their earliest transaction dates."""
+    records = list(accounts)
+    if not records:
+        return []
+    account_ids = [account.id for account in records]
+    reporting_currency = base_currency(c, user_id)
+    first_dates = {
+        row_int(row, "account_id"): row_str(row, "first_date")
+        for row in c.execute(
+            "SELECT account_id, MIN(date) AS first_date FROM transactions"
+            " WHERE account_id IN (SELECT value FROM json_each(?)) GROUP BY account_id",
+            (json.dumps(account_ids),),
+        )
+    }
+    return [
+        serialize_account(
+            account,
+            c,
+            user_id,
+            first_dates.get(account.id),
+            reporting_currency,
+        )
+        for account in records
+    ]
+
+
+@dataclass
+class RefundDetails:
+    """Linked refund metadata for one transaction."""
+
+    original_id: int | None = None
+    amounts: dict[int, int] = field(default_factory=dict)
+
+
 def serialize_tx(
+    c: DatabaseConnection,
     transaction: TransactionRecord,
+    account_currency: str,
     splits: Iterable[SplitRecord] = (),
-    refund_of_id: int | None = None,
-    refund_ids: Iterable[int] = (),
-    refund_amounts: dict[int, int] | None = None,
+    refunds: RefundDetails | None = None,
 ) -> TransactionResponse:
     """Handle serialize tx."""
+    account_amount = to_base(
+        c,
+        transaction.amount,
+        transaction.currency,
+        account_currency,
+        transaction.date,
+    )
     return TransactionResponse(
         id=transaction.id,
         date=transaction.date,
         amount=transaction.amount,
+        currency=transaction.currency,
+        base_amount=transaction.base_amount,
+        account_amount=account_amount,
         description=transaction.description,
         bank_category=transaction.bank_category,
         mcc=transaction.mcc,
@@ -276,9 +361,9 @@ def serialize_tx(
         comment=transaction.comment,
         source=transaction.source,
         hidden=transaction.hidden,
-        refund_of_id=refund_of_id,
-        refund_ids=list(refund_ids),
-        refund_amounts=refund_amounts if refund_amounts is not None else {},
+        refund_of_id=refunds.original_id if refunds else None,
+        refund_ids=sorted(refunds.amounts) if refunds else [],
+        refund_amounts=refunds.amounts if refunds else {},
         splits=[
             SplitResponse(
                 id=split.id,
@@ -300,6 +385,17 @@ def serialize_transactions(
     if not transactions:
         return []
     ids = [transaction.id for transaction in transactions]
+    account_ids = sorted({transaction.account_id for transaction in transactions})
+    account_currencies = {
+        row_int(row, "id"): row_str(row, "currency")
+        for row in cur.execute(
+            "SELECT id, currency FROM accounts WHERE id IN (SELECT value FROM json_each(?))",
+            (json.dumps(account_ids),),
+        )
+    }
+    if len(account_currencies) != len(account_ids):
+        message = "transaction account currency is unavailable"
+        raise RuntimeError(message)
     by_tx: dict[int, list[SplitRecord]] = {}
     refund_of: dict[int, int] = {}
     refunds: dict[int, dict[int, int]] = {}
@@ -334,11 +430,11 @@ def serialize_transactions(
         refunds.setdefault(original_id, {})[refund_id] = row_int(link, "amount")
     return [
         serialize_tx(
+            cur.conn if isinstance(cur, PostgresCursor) else cur.connection,
             tx,
+            account_currencies[tx.account_id],
             by_tx.get(tx.id, ()),
-            refund_of.get(tx.id),
-            sorted(refunds.get(tx.id, {})),
-            refunds.get(tx.id),
+            RefundDetails(refund_of.get(tx.id), refunds.get(tx.id, {})),
         )
         for tx in transactions
     ]
@@ -352,6 +448,7 @@ def serialize_user(user: UserRecord) -> UserResponse:
         created_at=user.created_at,
         is_admin=user.is_admin,
         last_login=user.last_login,
+        base_currency=user.base_currency,
         default_account_id=user.default_account_id,
     )
 
@@ -384,7 +481,8 @@ def serialize_budget(budget: BudgetRecord) -> BudgetResponse:
 LIGHT_SNAPSHOT_TX_LIMIT = 500
 
 TX_COLUMNS = (
-    "SELECT t.id, t.date, t.amount, t.description, t.bank_category, t.mcc,"
+    "SELECT t.id, t.date, t.amount, t.currency, t.base_amount, t.description,"
+    " t.bank_category, t.mcc,"
     " t.category_id, t.account_id, t.transfer_id, t.comment, t.source, t.hidden"
     " FROM transactions t JOIN accounts a ON a.id = t.account_id"
     " WHERE a.user_id=? AND t.hidden = 0"
@@ -426,15 +524,21 @@ def snapshot(c: DatabaseConnection, user_id: int, tx_limit: int | None = None) -
             raise RuntimeError(msg)
         transactions_total = db_int(count_row[0], "count")
     return SnapshotResponse(
-        accounts=[
-            serialize_account(AccountRecord.from_row(r))
-            for r in cur.execute(
-                "SELECT id, name, type, icon, color, icon_image, currency, sort, archived,"
-                " opening_balance, opening_date, connection_id, bank_ref, card_tails"
-                " FROM accounts WHERE user_id=? ORDER BY sort, id",
-                uid,
-            )
-        ],
+        base_currency=base_currency(c, user_id),
+        rates=rate_table(c),
+        accounts=serialize_accounts(
+            c,
+            user_id,
+            (
+                AccountRecord.from_row(r)
+                for r in cur.execute(
+                    "SELECT id, name, type, icon, color, icon_image, currency, sort, archived,"
+                    " opening_balance, opening_date, connection_id, bank_ref, card_tails"
+                    " FROM accounts WHERE user_id=? ORDER BY sort, id",
+                    uid,
+                )
+            ),
+        ),
         groups=[
             serialize_group(GroupRecord.from_row(r))
             for r in cur.execute(

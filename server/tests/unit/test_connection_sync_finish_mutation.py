@@ -303,8 +303,8 @@ def test_finish_account_counts_redelivered_rows_on_the_synced_account(
     c = _db(tmp_path)
     c.execute(
         "INSERT INTO transactions"
-        " (date, amount, description, account_id, source, hash)"
-        " VALUES ('2026-01-01', -500, 'coffee', 2, 'workbook', 'seed-hash')"
+        " (date, amount, currency, base_amount, description, account_id, source, hash)"
+        " VALUES ('2026-01-01', -500, 'RUB', -500, 'coffee', 2, 'workbook', 'seed-hash')"
     )
     c.commit()
     result = SyncResult(rows=_feed(("4321", -500, "coffee"), ("4321", -700, "groceries")))
@@ -325,19 +325,21 @@ def test_finish_account_adds_the_dropped_rows_to_the_batch_it_counted_them(
     Rows the feed de-duplicated away are not attributed to a slice, so they are
     added to the per-slice skip count of each account that skipped something on
     its own.  Overwriting instead of adding makes both batches report the same
-    number and hides one account's own duplicates.
+    number and hides one account's own duplicates. Account currencies are resolved
+    before deduplication, so both raw rows with an unmapped tail are reported.
     """
     c = _db(tmp_path)
     _bind_tails(c, 2, "4321")
     ledger = (
-        "INSERT INTO transactions (date, amount, description, account_id, source, hash)"
-        " VALUES (?, ?, ?, ?, 'workbook', ?)"
+        "INSERT INTO transactions"
+        " (date, amount, currency, base_amount, description, account_id, source, hash)"
+        " VALUES (?, ?, 'RUB', ?, ?, ?, 'workbook', ?)"
     )
     for date, amount, text in (
         ("2026-01-01", -100, "alpha"),
         ("2026-01-06", -400, "echo"),
     ):
-        c.execute(ledger, (date, amount, text, 2, ingest.tx_hash(2, date, amount, text)))
+        c.execute(ledger, (date, amount, amount, text, 2, ingest.tx_hash(2, date, amount, text)))
     c.commit()
     result = SyncResult(
         rows=[
@@ -349,7 +351,7 @@ def test_finish_account_adds_the_dropped_rows_to_the_batch_it_counted_them(
         ]
     )
     summaries, unmapped = _finish_account(c, _connection_row(), 2, result, 1)
-    assert unmapped == {"5150": 1, "4444": 1}
+    assert unmapped == {"5150": 1, "4444": 2}
     assert [summary.account_id for summary in summaries] == [2]
     assert [summary.inserted for summary in summaries] == [2]
     assert [summary.skipped for summary in summaries] == [3]
@@ -547,7 +549,7 @@ def test_route_rows_splits_a_feed_and_reports_only_the_stray_tail(
     c = _db(tmp_path)
     _bind_tails(c, 2, "4321")
     _link_account(c, 3, "second", 2, "8888")
-    routed, unmapped = _route_rows(
+    routed, unmapped, _currencies = _route_rows(
         c, 1, 2, [_sync_row("4321"), _sync_row("8888"), _sync_row("8888"), _sync_row("5150")]
     )
     assert {account_id: len(rows) for account_id, rows in routed.items()} == {2: 2, 3: 2}
@@ -611,7 +613,7 @@ def test_route_rows_keeps_a_longer_card_on_its_four_digit_tail(
     _link_account(c, 3, "second", 2, "7777")
     stray_one = _sync_row("3456")
     stray_two = _sync_row("1345 6")
-    routed, unmapped = _route_rows(c, 1, 2, [_sync_row("7777"), stray_one, stray_two])
+    routed, unmapped, _currencies = _route_rows(c, 1, 2, [_sync_row("7777"), stray_one, stray_two])
     assert {account_id: len(rows) for account_id, rows in routed.items()} == {2: 2, 3: 1}
     assert unmapped == {"3456": 2}
     c.close()
@@ -630,7 +632,7 @@ def test_route_rows_reads_every_tail_from_a_multi_tail_binding(
     """
     c = _db(tmp_path)
     _link_account(c, 3, "second", 2, "3456,7890")
-    routed, unmapped = _route_rows(c, 1, 2, [_sync_row("3456"), _sync_row("7890")])
+    routed, unmapped, _currencies = _route_rows(c, 1, 2, [_sync_row("3456"), _sync_row("7890")])
     assert {account_id: len(rows) for account_id, rows in routed.items()} == {3: 2}
     assert unmapped == {}
     c.close()
@@ -651,7 +653,7 @@ def test_route_rows_falls_back_when_a_tail_is_bound_to_two_accounts(
     _bind_tails(c, 2, "4321")
     _link_account(c, 3, "second", 2, "7777")
     _link_account(c, 4, "third", 3, "4321")
-    routed, unmapped = _route_rows(c, 1, 2, [_sync_row("7777"), _sync_row("4321")])
+    routed, unmapped, _currencies = _route_rows(c, 1, 2, [_sync_row("7777"), _sync_row("4321")])
     assert {account_id: len(rows) for account_id, rows in routed.items()} == {2: 1, 3: 1}
     assert unmapped == {"4321": 1}
     c.close()
