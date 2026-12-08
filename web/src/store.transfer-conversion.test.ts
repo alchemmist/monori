@@ -86,3 +86,84 @@ it("reloads only after the remote conversion succeeds", async () => {
     await expect(useStore.getState().convertToTransfer(5, 2)).rejects.toThrow("offline");
     expect(load).not.toHaveBeenCalled();
 });
+
+it("waits for pending amount edits before converting", async () => {
+    setPath("/transactions");
+    seed({ transactions: [tx(1, { amount: 100 })] });
+    let complete!: () => void;
+    vi.spyOn(api, "patchTx").mockReturnValue(
+        new Promise((resolve) => {
+            complete = () => resolve({});
+        }),
+    );
+    const convert = vi.spyOn(api, "convertToTransfer").mockResolvedValue({ transferId: "created" });
+    vi.spyOn(useStore.getState(), "load").mockResolvedValue();
+    const edit = useStore.getState().updateTransaction(1, { amount: 200 });
+    const conversion = useStore.getState().convertToTransfer(1, 2);
+    await vi.waitFor(() => expect(api.patchTx).toHaveBeenCalledExactlyOnceWith(1, { amount: 200 }));
+    expect(convert).not.toHaveBeenCalled();
+    complete();
+    await edit;
+    expect(await conversion).toBe("created");
+    expect(convert).toHaveBeenCalledExactlyOnceWith(1, 2);
+});
+
+it("does not convert when the pending edit fails", async () => {
+    setPath("/transactions");
+    seed({ transactions: [tx(1, { amount: 100 })] });
+    let fail!: (error: Error) => void;
+    vi.spyOn(api, "patchTx").mockReturnValue(
+        new Promise((_, reject) => {
+            fail = reject;
+        }),
+    );
+    const convert = vi.spyOn(api, "convertToTransfer");
+    const edit = useStore.getState().updateTransaction(1, { amount: 200 });
+    const conversion = useStore.getState().convertToTransfer(1, 2);
+    const rejected = expect(conversion).rejects.toThrow("offline");
+    await vi.waitFor(() => expect(api.patchTx).toHaveBeenCalled());
+    fail(new Error("offline"));
+    await edit;
+    await rejected;
+    expect(convert).not.toHaveBeenCalled();
+    expect(useStore.getState().snapshot!.transactions[0]!.amount).toBe(100);
+});
+
+it("does not send a queued conversion after a session change", async () => {
+    setPath("/transactions");
+    seed({ transactions: [tx(1)] });
+    let complete!: () => void;
+    vi.spyOn(api, "patchTx").mockReturnValue(
+        new Promise((resolve) => {
+            complete = () => resolve({});
+        }),
+    );
+    const convert = vi.spyOn(api, "convertToTransfer");
+    const edit = useStore.getState().updateTransaction(1, { amount: 200 });
+    const conversion = useStore.getState().convertToTransfer(1, 2);
+    const rejected = expect(conversion).rejects.toThrow("session changed");
+    await vi.waitFor(() => expect(api.patchTx).toHaveBeenCalled());
+    useStore.getState().logout();
+    complete();
+    await edit;
+    await rejected;
+    expect(convert).not.toHaveBeenCalled();
+});
+
+it("does not reload a different session after conversion finishes", async () => {
+    setPath("/transactions");
+    let complete!: () => void;
+    vi.spyOn(api, "convertToTransfer").mockReturnValue(
+        new Promise((resolve) => {
+            complete = () => resolve({ transferId: "created" });
+        }),
+    );
+    const load = vi.spyOn(useStore.getState(), "load").mockResolvedValue();
+    const conversion = useStore.getState().convertToTransfer(1, 2);
+    const rejected = expect(conversion).rejects.toThrow("session changed");
+    await vi.waitFor(() => expect(api.convertToTransfer).toHaveBeenCalled());
+    useStore.getState().logout();
+    complete();
+    await rejected;
+    expect(load).not.toHaveBeenCalled();
+});

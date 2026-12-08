@@ -145,8 +145,10 @@ let hiddenRevisions = new Map<Id, object>();
  * PATCH could land last and win — so per-transaction PATCHes are chained. */
 const txPatchChain = new Map<Id, Promise<unknown>>();
 function chainedPatchTx(id: Id, patch: TransactionPatch) {
-    const prev = txPatchChain.get(id) ?? Promise.resolve();
-    const next = prev.catch(() => {}).then(() => api.patchTx(id, patch));
+    const prev = txPatchChain.get(id);
+    const next = prev
+        ? prev.catch(() => {}).then(() => api.patchTx(id, patch))
+        : api.patchTx(id, patch);
     txPatchChain.set(id, next);
     next.catch(() => {}).finally(() => {
         if (txPatchChain.get(id) === next) txPatchChain.delete(id);
@@ -668,7 +670,7 @@ export const useStore = create<StoreState>((set, get) => ({
         set({ snapshot: { ...snapshot, transactions: rows } });
         if (isDemo()) return;
         try {
-            await api.patchTx(
+            await chainedPatchTx(
                 txId,
                 patch.categoryId === null ? { ...patch, categoryId: 0 } : patch,
             );
@@ -1256,7 +1258,11 @@ export const useStore = create<StoreState>((set, get) => ({
 
     async convertToTransfer(txId, accountId) {
         if (!isDemo()) {
+            const stamp = sessionStamp();
+            await txPatchChain.get(txId);
+            assertCurrentSession(stamp);
             const { transferId } = await api.convertToTransfer(txId, accountId);
+            assertCurrentSession(stamp);
             await get().load();
             return transferId;
         }

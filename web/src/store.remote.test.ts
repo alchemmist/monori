@@ -79,7 +79,7 @@ describe("optimistic edits outside the demo", () => {
         expect(patch).toHaveBeenCalledExactlyOnceWith(2, { categoryId: 9 });
 
         useStore.getState().setTxCategory(2, null);
-        expect(patch).toHaveBeenLastCalledWith(2, { categoryId: 0 });
+        await vi.waitFor(() => expect(patch).toHaveBeenLastCalledWith(2, { categoryId: 0 }));
         expect(snap().transactions[0]!.categoryId).toBeNull();
     });
 
