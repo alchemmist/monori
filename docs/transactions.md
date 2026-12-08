@@ -20,7 +20,28 @@ signed amount, the account, the assigned category, and your own comment.
 - **Category** — a specific category, or *uncategorized* to find rows that still
   need a home.
 - **Account** — narrow to one account (shown once you have more than one).
-- **Year** — narrow to a single year.
+- **Date range** — replaces the year selector. Open the calendar and select the
+  first and last day, or type
+  both dates, then choose **Apply dates**. Both endpoints are included; selecting
+  the same day twice filters to that day. Use the calendar heading to jump to a
+  month or year. For a full year, choose January 1 through December 31. With no
+  applied period, the calendar opens at the latest transaction month, or the
+  current month if the ledger is empty. **Reset dates** restores all dates.
+- **Amount** — type signed minimum and maximum amounts in rubles, including
+  kopecks with a comma or decimal point, or adjust the slider. Leave either field
+  empty for no limit on that side. Both endpoints are included. **Positive** sets
+  the range from zero to the largest available amount; **Negative** sets the
+  range from the smallest available amount to zero. Both presets include zero
+  and update the fields and handles together. **All** clears both bounds. Moving
+  a handle or editing a field replaces the preset without a separate sign filter.
+  The slider uses range-aware keyboard increments; the fields remain kopeck-exact.
+  Hold **Shift** while dragging either handle to resize the range symmetrically
+  around its current midpoint. Both handles stop together at a scale limit or
+  when they meet.
+  Invalid or reversed bounds show an error and keep the last valid filter.
+  Closing and reopening the amount panel restores those applied bounds.
+  Explicit limits stay applied when other filters change or more transactions load, even if no rows
+  match.
 
 Filtering happens live over the loaded snapshot; changing a filter resets you to
 the first page.

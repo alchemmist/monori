@@ -43,36 +43,51 @@
     font-weight: 600;
 }
 
+.tx-toolbar {
+    flex-wrap: wrap;
+}
+
 /* the range lives in a dropdown so the toolbar keeps one row of equal-height
    controls; the button above it carries the current selection */
 .tx-amount-filter {
     padding: 12px 14px 10px;
 }
 
-.tx-amount-filter__head {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 10px;
-    color: var(--m-text-dim);
-    font-size: 11px;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
+.tx-filter__fields {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    margin-block: 12px 20px;
 }
 
-.tx-amount-filter__selection {
-    color: var(--m-text);
-    font-size: 12.5px;
-    font-variant-numeric: tabular-nums;
-    text-transform: none;
-    letter-spacing: 0;
-    white-space: nowrap;
+.tx-filter__error {
+    color: var(--m-expense);
+    font-size: 12px;
+}
+
+.tx-date-filter {
+    --mantine-primary-color-filled: var(--g-color-base-brand);
+    --mantine-primary-color-filled-hover: var(--g-color-base-brand-hover);
+    --mantine-primary-color-contrast: var(--g-color-text-brand-contrast);
+    --mantine-primary-color-light: var(--g-color-base-generic);
+    width: 340px;
+}
+
+.tx-amount-filter,
+.tx-date-filter {
+    max-width: calc(100vw - 24px);
+}
+
+.tx-date-filter .mantine-DatePicker-root {
+    display: flex;
+    justify-content: center;
 }
 
 /* an active range keeps changing width; tabular figures and a floor on the
    width keep the toolbar from twitching under the drag */
 .tx-amount-filter__button {
     min-width: 104px;
+    max-width: 260px;
     font-variant-numeric: tabular-nums;
 }
 
