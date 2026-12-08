@@ -91,9 +91,9 @@ def test_warm_cache_avoids_redundant_key_reads(
     real_loader = crypto.load_or_create_secret_file
     loads: list[str] = []
 
-    def spy(path: Path, generate: Callable[[], str]) -> str:
+    def spy(path: Path, *args: Callable[[], str], **kwargs: str) -> str:
         loads.append(str(path))
-        return real_loader(path, generate)
+        return real_loader(path, *args, **kwargs)
 
     monkeypatch.setattr(crypto, "load_or_create_secret_file", spy)
 
