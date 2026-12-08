@@ -12,6 +12,7 @@ import {
     accountBalances,
     categoryYearMatrix,
     categoryTotals,
+    categoryMonthlySeries,
 } from "./analytics.js";
 import { computeRange } from "./budget.js";
 import { buildSnapshot } from "../test/render.js";
@@ -936,5 +937,62 @@ describe("expense profiles with linked refunds", () => {
         expect(monthlySeries(refunded)[0]?.[1].expense).toBe(600);
         expect(profile(refunded, "2026")[index]).toBe(600);
         expect(profile(refunded, "2026").reduce((sum, amount) => sum + amount, 0)).toBe(600);
+    });
+});
+
+describe("category history and merchant filtering", () => {
+    const data = buildSnapshot({
+        transactions: [
+            { id: 1, date: "2023-12-10", categoryId: 2, amount: -12345, description: "Shop" },
+            { id: 2, date: "2024-02-10", categoryId: 2, amount: -20000, description: "Shop" },
+            {
+                id: 3,
+                date: "2024-02-11",
+                categoryId: 2,
+                amount: 2345,
+                refundOfId: 2,
+                description: "Refund",
+            },
+            { id: 4, date: "2024-02-12", categoryId: 3, amount: -90000, description: "Rent" },
+            { id: 5, date: "2024-02-13", categoryId: 2, amount: -99999, transferId: "transfer" },
+            { id: 6, date: "2024-02-14", categoryId: null, amount: -99999 },
+            { id: 7, date: "2024-02-15", categoryId: 1, amount: 100000 },
+            {
+                id: 8,
+                date: "2024-02-16",
+                categoryId: null,
+                amount: -10000,
+                description: "Mixed shop",
+                splits: [
+                    { id: 1, categoryId: 2, amount: -3000, comment: "" },
+                    { id: 2, categoryId: 3, amount: -7000, comment: "" },
+                ],
+            },
+        ],
+    });
+
+    it("keeps exact monthly category totals across years and fills inactive months", () => {
+        expect(categoryMonthlySeries(data, 2)).toEqual([
+            { month: "2023-12", total: 12345 },
+            { month: "2024-01", total: 0 },
+            { month: "2024-02", total: 20655 },
+        ]);
+        expect(categoryMonthlySeries(data, 3)).toEqual([{ month: "2024-02", total: 97000 }]);
+        expect(categoryMonthlySeries(data, 1)).toEqual([]);
+        expect(categoryMonthlySeries(data, 999)).toEqual([]);
+        expect(categoryMonthlySeries(buildSnapshot(), 2)).toEqual([]);
+    });
+
+    it("filters split parts and refunds by category before ranking and limiting merchants", () => {
+        expect(topMerchants(data, "2024", 10, 2)).toEqual([
+            { name: "SHOP", fullName: "Shop", total: 17655, count: 1 },
+            { name: "MIXED SHOP", fullName: "Mixed shop", total: 3000, count: 1 },
+        ]);
+        expect(topMerchants(data, "2024", 1, 2)).toEqual([
+            { name: "SHOP", fullName: "Shop", total: 17655, count: 1 },
+        ]);
+        expect(topMerchants(data, "2023", 10, 2)[0]!.total).toBe(12345);
+        expect(topMerchants(data, "2024", 10, 999)).toEqual([]);
+        expect(topMerchants(data, "2024")[0]!.name).toBe("RENT");
     });
 });

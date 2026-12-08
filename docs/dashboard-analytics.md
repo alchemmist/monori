@@ -54,7 +54,18 @@ Pick a year and get a structured review:
     - **By day of month** — a 1–31 profile of when in the month money goes out.
 - **Top merchants** — the top 10 by spend, with counts. Merchants are grouped by a
   normalized key (uppercased description, digits stripped, first few words).
+- **Top merchants by category** — choose an expense category to rank its top 10
+  merchants for the selected year. Split purchases contribute only the selected
+  category's part; linked refunds reduce their original merchant's spending.
+- **Category spending, all time** — choose an expense category to follow its net
+  monthly spending from its first transaction month to its last, across all years.
+  The axis includes the year, and months without spending between those endpoints
+  are zero. This chart is independent of the annual report's year selector.
+  Categories with the same name are distinguished by their group in both selectors.
 - **Transaction stats** — count, median expense, and largest single transaction.
+
+The weekday and day-of-month charts share a desktop row and stack consecutively
+on narrow screens. The yearly report table spans the full grid width.
 
 ## Notes on the numbers
 

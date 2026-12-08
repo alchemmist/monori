@@ -83,6 +83,25 @@ export function monthlySeries(snapshot: Snapshot): MonthlySeries {
     return [...map.entries()].sort(([a], [b]) => a.localeCompare(b));
 }
 
+export function categoryMonthlySeries(snapshot: Snapshot, categoryId: Id) {
+    const incomeIds = incomeGroupIdSet(snapshot.groups);
+    const categories = snapshot.categories.filter(
+        (category) => category.id === categoryId && !incomeIds.has(category.groupId),
+    );
+    const monthly = monthlySeries({ ...snapshot, categories });
+    if (monthly.length === 0) return [];
+    const first = monthly[0]![0];
+    const last = monthly[monthly.length - 1]![0];
+    const start = +first.slice(0, 4) * 12 + +first.slice(5, 7) - 1;
+    const end = +last.slice(0, 4) * 12 + +last.slice(5, 7) - 1;
+    const totals = new Map(monthly);
+    return Array.from({ length: end - start + 1 }, (_, index) => {
+        const month = start + index;
+        const key = `${Math.floor(month / 12)}-${String((month % 12) + 1).padStart(2, "0")}`;
+        return { month: key, total: totals.get(key)?.expense ?? 0 };
+    });
+}
+
 /** Per-year totals from a monthlySeries result. Returns sorted
  * [{year, income, expense, net, savingsRate, avgExpense, months}]. */
 export function yearTotals(monthly: MonthlySeries) {
@@ -249,7 +268,7 @@ export function merchantKey(description: string): string {
 }
 
 /** Top merchants by spend for a year: [{name, fullName, total, count}] desc. */
-export function topMerchants(snapshot: Snapshot, year: string, limit = 10) {
+export function topMerchants(snapshot: Snapshot, year: string, limit = 10, categoryId?: Id) {
     const incomeIds = incomeGroupIdSet(snapshot.groups);
     const catById = new Map(snapshot.categories.map((c) => [c.id, c]));
     const txById = new Map(
@@ -258,6 +277,7 @@ export function topMerchants(snapshot: Snapshot, year: string, limit = 10) {
     const sums = new Map<string, { fullName: string; total: number; count: number }>();
     for (const t of effectiveTransactions(snapshot.transactions)) {
         if (!t.date.startsWith(year) || t.categoryId == null) continue;
+        if (categoryId != null && t.categoryId !== categoryId) continue;
         if (isTransfer(t)) continue;
         const cat = catById.get(t.categoryId);
         if (!cat || incomeIds.has(cat.groupId)) continue;

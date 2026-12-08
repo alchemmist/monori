@@ -16,6 +16,7 @@ import {
     incomeStats,
     disciplineMatrix,
     categoryYearMatrix,
+    categoryMonthlySeries,
 } from "../engine/analytics.js";
 import { PALETTE, SERIES, cartesian } from "./chartTheme.js";
 import "./dashboard.css";
@@ -144,6 +145,39 @@ export default function AnalyticsPage({
     const [year, setYear] = useState(String(now.getFullYear()));
     const [catShape, setCatShape] = useState("stacked");
     const [incomeShape, setIncomeShape] = useState("stacked");
+    const [merchantCategory, setMerchantCategory] = useState("");
+    const [historyCategory, setHistoryCategory] = useState("");
+    const categoryOptions = snapshot.categories
+        .filter((category) =>
+            snapshot.groups.some(
+                (group) => group.id === category.groupId && group.kind !== "income",
+            ),
+        )
+        .map((category) => ({
+            value: String(category.id),
+            label: `${category.name} · ${snapshot.groups.find((group) => group.id === category.groupId)!.name}`,
+        }));
+    const selectedMerchantCategory = categoryOptions.find(
+        (option) => option.value === merchantCategory,
+    );
+    const selectedHistoryCategory = categoryOptions.find(
+        (option) => option.value === historyCategory,
+    );
+    const categoryMerchants = useMemo(
+        () => topMerchants(snapshot, year, 10, +merchantCategory),
+        [snapshot, year, merchantCategory],
+    );
+    const categoryMerchantTitles = new Map(
+        categoryMerchants.map((merchant) => [merchant.name, merchant.fullName]),
+    );
+    const categoryHistory = useMemo(
+        () =>
+            categoryMonthlySeries(snapshot, +historyCategory).map((row) => ({
+                month: row.month,
+                Spent: row.total / 100,
+            })),
+        [snapshot, historyCategory],
+    );
 
     const years: string[] = [];
     for (let y = firstYear; y <= Math.min(lastYear, now.getFullYear()); y++) years.push(String(y));
@@ -527,7 +561,49 @@ export default function AnalyticsPage({
                     </div>
                 </div>
 
-                <div className="card chart-card">
+                <div className="card chart-card chart-card_wide">
+                    <div className="chart-card__head">
+                        <div className="chart-card__title">Category spending · all time</div>
+                        <InlineSelect
+                            small
+                            searchable
+                            placeholder="Category"
+                            value={selectedHistoryCategory?.value ?? null}
+                            onChange={setHistoryCategory}
+                            data={categoryOptions}
+                        />
+                    </div>
+                    <div className="chart-card__body">
+                        {selectedHistoryCategory && categoryHistory.length > 0 ? (
+                            <ChartBoundary>
+                                <LineChart
+                                    h="100%"
+                                    data={categoryHistory}
+                                    dataKey="month"
+                                    series={[
+                                        {
+                                            name: "Spent",
+                                            label: selectedHistoryCategory.label,
+                                            color: SERIES.accent,
+                                        },
+                                    ]}
+                                    curveType="linear"
+                                    withDots={categoryHistory.length === 1}
+                                    {...cartesian}
+                                    tooltipProps={{ content: MoneyChartTooltip }}
+                                />
+                            </ChartBoundary>
+                        ) : (
+                            <div className="chart-card__empty">
+                                {selectedHistoryCategory
+                                    ? "No categorized expenses in this category"
+                                    : "Pick a category to see its spending history"}
+                            </div>
+                        )}
+                    </div>
+                </div>
+
+                <div className="card chart-card chart-card_wide">
                     <div className="chart-card__head">
                         <div className="chart-card__title">Yearly report · all time</div>
                     </div>
@@ -642,6 +718,49 @@ export default function AnalyticsPage({
                         ) : (
                             <div className="chart-card__empty">
                                 No categorized expenses in {year}
+                            </div>
+                        )}
+                    </div>
+                </div>
+
+                <div className="card chart-card">
+                    <div className="chart-card__head">
+                        <div className="chart-card__title">Top merchants by category · {year}</div>
+                        <InlineSelect
+                            small
+                            searchable
+                            placeholder="Category"
+                            value={selectedMerchantCategory?.value ?? null}
+                            onChange={setMerchantCategory}
+                            data={categoryOptions}
+                        />
+                    </div>
+                    <div className="chart-card__body">
+                        {selectedMerchantCategory && categoryMerchants.length > 0 ? (
+                            <ChartBoundary>
+                                <BarChart
+                                    h="100%"
+                                    orientation="vertical"
+                                    data={categoryMerchants.map((merchant) => ({
+                                        name: merchant.name,
+                                        Spent: merchant.total / 100,
+                                    }))}
+                                    dataKey="name"
+                                    series={[{ name: "Spent", color: SERIES.accent }]}
+                                    {...cartesian}
+                                    yAxisProps={{
+                                        width: MERCHANT_AXIS_WIDTH,
+                                        interval: 0,
+                                        tick: <MerchantTick titles={categoryMerchantTitles} />,
+                                    }}
+                                    tooltipProps={{ content: MoneyChartTooltip }}
+                                />
+                            </ChartBoundary>
+                        ) : (
+                            <div className="chart-card__empty">
+                                {selectedMerchantCategory
+                                    ? `No categorized expenses in this category in ${year}`
+                                    : "Pick a category to see its top merchants"}
                             </div>
                         )}
                     </div>

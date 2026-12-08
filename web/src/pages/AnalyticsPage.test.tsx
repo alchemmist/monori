@@ -368,7 +368,7 @@ describe("AnalyticsPage", () => {
             );
 
             // merchantKey upper-cases and strips digits, so the two OZON rows fold
-            expect(chartSeries("Top merchants")).toEqual([
+            expect(chartSeries("Top merchants ·")).toEqual([
                 { name: "OZON", Spent: 400 },
                 { name: "PEREKRESTOK", Spent: 250 },
             ]);
@@ -1102,5 +1102,77 @@ describe("perRowColor", () => {
         expect(fillState(colored)).toEqual({ present: true, value: "var(--row)" });
         expect(fillState(fallback)).toEqual({ present: true, value: "var(--bar)" });
         expect(fillState(omitted)).toEqual({ present: false, value: undefined });
+    });
+});
+
+describe("category analysis", () => {
+    beforeEach(() => resetStore());
+
+    it("switches category charts independently and preserves all-time history when the year changes", async () => {
+        const { user } = render(
+            seed({
+                transactions: [
+                    txn(1, { date: `${PREV}-12-01`, amount: -12345, description: "Old shop" }),
+                    txn(2, { date: `${YEAR}-02-01`, amount: -20000, description: "New shop" }),
+                    txn(3, {
+                        date: `${YEAR}-02-02`,
+                        categoryId: 3,
+                        amount: -90000,
+                        description: "Landlord",
+                    }),
+                ],
+            }),
+        );
+        const history = screen
+            .getByText("Category spending · all time")
+            .closest<HTMLElement>(".chart-card")!;
+        const merchants = screen
+            .getByText(`Top merchants by category · ${YEAR}`)
+            .closest<HTMLElement>(".chart-card")!;
+        expect(
+            within(history).getByText("Pick a category to see its spending history"),
+        ).toBeVisible();
+        expect(
+            within(merchants).getByText("Pick a category to see its top merchants"),
+        ).toBeVisible();
+        await user.click(within(history).getByRole("button", { name: "Category" }));
+        expect(screen.queryByRole("option", { name: "Salary · Income" })).not.toBeInTheDocument();
+        await user.click(screen.getByRole("option", { name: "Groceries · Living" }));
+        const expected = [
+            { month: `${PREV}-12`, Spent: 123.45 },
+            { month: `${YEAR}-01`, Spent: 0 },
+            { month: `${YEAR}-02`, Spent: 200 },
+        ];
+        expect(cardChart("Category spending").data).toEqual(expected);
+        expect(cardChart("Category spending").cols[0]!.label).toBe("Groceries · Living");
+        await user.click(within(merchants).getByRole("button", { name: "Category" }));
+        await user.click(screen.getByRole("option", { name: "Groceries · Living" }));
+        expect(chartSeries("Top merchants by category")).toEqual([
+            { name: "NEW SHOP", Spent: 200 },
+        ]);
+        await user.click(screen.getByRole("button", { name: String(YEAR) }));
+        await user.click(screen.getByRole("option", { name: String(PREV) }));
+        expect(chartSeries("Top merchants by category")).toEqual([
+            { name: "OLD SHOP", Spent: 123.45 },
+        ]);
+        expect(cardChart("Category spending").data).toEqual(expected);
+        await user.click(within(merchants).getByRole("button", { name: "Groceries · Living" }));
+        await user.click(screen.getByRole("option", { name: "Rent · Living" }));
+        expect(
+            within(merchants).getByText(`No categorized expenses in this category in ${PREV}`),
+        ).toBeVisible();
+        await user.click(within(history).getByRole("button", { name: "Groceries · Living" }));
+        await user.click(screen.getByRole("option", { name: "Rent · Living" }));
+        expect(cardChart("Category spending").data).toEqual([{ month: `${YEAR}-02`, Spent: 900 }]);
+    });
+
+    it("shows a category-specific empty state for an empty history", async () => {
+        const { user } = render(seed());
+        const card = screen
+            .getByText("Category spending · all time")
+            .closest<HTMLElement>(".chart-card")!;
+        await user.click(within(card).getByRole("button", { name: "Category" }));
+        await user.click(screen.getByRole("option", { name: "Groceries · Living" }));
+        expect(within(card).getByText("No categorized expenses in this category")).toBeVisible();
     });
 });
