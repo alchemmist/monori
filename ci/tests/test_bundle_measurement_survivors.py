@@ -10,6 +10,9 @@ missing flag stops argparse before any file is opened. The existing suite only
 walks the happy paths, leaving the boundary (``>=``), the missing-asset default,
 the tier-rank spelling, and each required flag free to mutate into silent
 misbehaviour.
+
+In each CLI case the first ``argv`` element is argparse's program name, so the
+subcommand and its flags start at the next token and no placeholder is needed.
 """
 
 import json
@@ -82,7 +85,7 @@ def test_verdict_escalates_to_significant_over_info() -> None:
 
 
 def test_subcommand_is_required() -> None:
-    """With no subcommand given, argparse must reject the invocation (exit 2)."""
+    """``bundle`` fills the subcommand slot as its dest value, so no subcommand is chosen."""
     with arguments(["bundle"]), pytest.raises(SystemExit) as err:
         main()
     assert err.value.code == 2
