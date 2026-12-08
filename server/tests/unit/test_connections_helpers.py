@@ -176,7 +176,9 @@ def test_route_rows_never_matches_a_tail_for_a_card_without_digits(
     c = _db(tmp_path)
     c.execute("INSERT INTO accounts (id, user_id, name, sort) VALUES (3, 1, 'acc3', 2)")
     _bind_tails(c, 3, "3456")
-    routed, unmapped = _route_rows(c, 1, 2, [_sync_row("card-unknown"), _sync_row("3456")])
+    routed, unmapped, _currencies = _route_rows(
+        c, 1, 2, [_sync_row("card-unknown"), _sync_row("3456")]
+    )
     assert sorted(routed) == [2, 3]
     assert [r.card for r in routed[3]] == ["3456"]
     assert [r.card for r in routed[2]] == ["card-unknown"]
