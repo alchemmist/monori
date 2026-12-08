@@ -118,7 +118,7 @@ are preserved; monori creates the matching outflow or inflow on the selected
 account and links the pair immediately. Use **Find transfers** instead when
 both sides are already recorded, to avoid creating an extra transaction.
 If you later import the real opposite leg from the other bank, it may be added
-as another transaction because its bank description differs from the generated
+as another transaction because its bank description or timestamp differs from the generated
 **Transfer** leg. To remove the duplicate, split the converted transfer, delete
 only the generated **Transfer** leg, then use **Find transfers** to link the two
 real bank transactions.

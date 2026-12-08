@@ -732,13 +732,16 @@ it.each([false, true])(
             .spyOn(api, "snapshot")
             .mockResolvedValueOnce(server)
             .mockRejectedValue(new Error("unnecessary reload"));
-        vi.spyOn(api, "hiddenTx").mockResolvedValue({ rows: [], total: 0 });
+        vi.spyOn(api, "hiddenTx").mockResolvedValue({
+            rows: [{ ...tx(1), hidden: true }],
+            total: 1,
+        });
         useStore.getState().hideTx(1);
         await useStore.getState().load();
         finishHide();
         await new Promise((resolve) => setTimeout(resolve, 0));
         expect(useStore.getState().snapshot).toEqual(server);
-        expect(useStore.getState().hiddenTx).toEqual([]);
+        expect(useStore.getState().hiddenTx).toEqual([{ ...tx(1), hidden: true }]);
         expect(read).toHaveBeenCalledOnce();
         expect(useStore.getState().toast).toBeNull();
     },
