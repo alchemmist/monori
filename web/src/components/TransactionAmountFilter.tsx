@@ -233,14 +233,6 @@ export default function TransactionAmountFilter({
                     <span>
                         {count} of {total} shown
                     </span>
-                    <Button
-                        variant="subtle"
-                        size="s"
-                        disabled={!active && draft.every((value) => value === "")}
-                        onClick={() => applyRange([null, null])}
-                    >
-                        Reset amount
-                    </Button>
                 </div>
             </Popover.Dropdown>
         </Popover>

@@ -125,7 +125,7 @@ test("the amount range covers both signs and rescales as other filters narrow", 
     );
     await expect(panel.locator(".tx-amount-filter__foot")).toContainText("of 5 shown");
 
-    await panel.getByRole("button", { name: "Reset amount", exact: true }).click();
+    await panel.getByRole("button", { name: "All", exact: true }).click();
     await expect(rowCount(page)).toHaveCount(5);
 
     await panel.getByLabel("Minimum amount", { exact: true }).fill("200000");
@@ -136,7 +136,7 @@ test("the amount range covers both signs and rescales as other filters narrow", 
     await page.mouse.move(track!.x + track!.width / 3, track!.y + track!.height / 2, { steps: 10 });
     await page.mouse.up();
     await expect(row(page, "SALARY")).toBeVisible();
-    await panel.getByRole("button", { name: "Reset amount", exact: true }).click();
+    await panel.getByRole("button", { name: "All", exact: true }).click();
     await expect(rowCount(page)).toHaveCount(5);
 
     // narrowing another filter rescales the slider to what is left
@@ -152,7 +152,7 @@ test("the amount range covers both signs and rescales as other filters narrow", 
     await expect(panel.getByRole("slider")).toHaveCount(0);
     await panel.getByLabel("Minimum amount", { exact: true }).fill("0");
     await expect(rowCount(page)).toHaveCount(0);
-    await panel.getByRole("button", { name: "Reset amount", exact: true }).click();
+    await panel.getByRole("button", { name: "All", exact: true }).click();
     await expect(row(page, "AIRLINE TICKET")).toBeVisible();
 });
 
@@ -217,7 +217,7 @@ test("calendar endpoints, exact keyboard amounts and signs compose", async ({ pa
     await expect(panel.getByRole("alert")).toHaveCount(0);
     await expect(panel.getByLabel("Maximum amount", { exact: true })).toHaveValue("-350.00");
     await expect(row(page, "COFFEE POINT")).toBeVisible();
-    await panel.getByRole("button", { name: "Reset amount", exact: true }).click();
+    await panel.getByRole("button", { name: "All", exact: true }).click();
     await panel.getByText("Positive", { exact: true }).click();
     await expect(rowCount(page)).toHaveCount(1);
     await expect(row(page, "SALARY")).toBeVisible();
@@ -235,7 +235,7 @@ test("calendar endpoints, exact keyboard amounts and signs compose", async ({ pa
     await panel.getByText("Negative", { exact: true }).click();
     await expect(rowCount(page)).toHaveCount(3);
     await expect(row(page, "SALARY")).toHaveCount(0);
-    await panel.getByRole("button", { name: "Reset amount", exact: true }).click();
+    await panel.getByRole("button", { name: "All", exact: true }).click();
     await expect(rowCount(page)).toHaveCount(4);
 });
 

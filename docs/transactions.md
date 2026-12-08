@@ -40,8 +40,7 @@ signed amount, the account, the assigned category, and your own comment.
   when they meet.
   Invalid or reversed bounds show an error and keep the last valid filter.
   Closing and reopening the amount panel restores those applied bounds.
-  **Reset amount** clears both bounds. Explicit limits stay
-  applied when other filters change or more transactions load, even if no rows
+  Explicit limits stay applied when other filters change or more transactions load, even if no rows
   match.
 
 Filtering happens live over the loaded snapshot; changing a filter resets you to

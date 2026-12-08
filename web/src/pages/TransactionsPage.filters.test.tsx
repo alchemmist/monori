@@ -103,7 +103,7 @@ it("keeps exact limits when other filters no longer overlap and can reset an emp
     });
     expect(screen.getByText("Nothing found")).toBeInTheDocument();
     expect(screen.getByLabelText("Minimum amount")).toHaveValue("200");
-    await user.click(screen.getByRole("button", { name: "Reset amount" }));
+    await user.click(screen.getByRole("button", { name: "All" }));
     expect(screen.getByText("Outgoing")).toBeInTheDocument();
     expect(screen.getByLabelText("Minimum amount")).toHaveValue("");
 });
@@ -142,7 +142,7 @@ it("rejects malformed, unsafe and reversed amounts without silently clearing the
     expect(maximum).not.toHaveAttribute("aria-errormessage");
     expect(screen.getByText("Zero")).toBeInTheDocument();
     expect(screen.queryByText("Incoming")).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Reset amount" }));
+    await user.click(screen.getByRole("button", { name: "All" }));
     expect(screen.getByText("Outgoing")).toBeInTheDocument();
 });
 
@@ -189,7 +189,7 @@ it.each([{ transactions: [] }, { transactions: [tx(1, { description: "Only row",
         expect(
             screen.getByText(transactions.length ? "Only row" : "Nothing found"),
         ).toBeInTheDocument();
-        await user.click(screen.getByRole("button", { name: "Reset amount" }));
+        await user.click(screen.getByRole("button", { name: "All" }));
         expect(screen.getByLabelText("Minimum amount")).toHaveValue("");
         expect(screen.getByLabelText("Maximum amount")).toHaveValue("");
     },
@@ -265,7 +265,7 @@ it("presets replace previous limits while typed limits preserve kopecks around z
     expect(screen.queryByText("tx 4")).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "All" }));
     expect(screen.getByText("4 transactions")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Reset amount" })).toBeDisabled();
+    expect(screen.getByTitle("Filter by amount")).toHaveAttribute("data-variant", "default");
 });
 
 it("navigates months and selects calendar endpoints inclusively", async () => {
@@ -326,18 +326,21 @@ it("keeps the toolbar label compact while accepting grouped numbers and empty bo
     expect(screen.getByLabelText("Minimum amount")).toHaveAccessibleErrorMessage(/Enter an amount/);
     expect(screen.getByLabelText("Maximum amount")).toHaveAccessibleErrorMessage(/Enter an amount/);
     expect(screen.queryByText("Incoming")).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Reset amount" }));
+    await user.click(screen.getByRole("button", { name: "All" }));
     await user.click(screen.getByRole("button", { name: "Positive" }));
     expect(screen.getByTitle("Filter by amount")).toHaveTextContent(/^Amount$/);
     expect(screen.getByTitle("Filter by amount")).toHaveAttribute("data-variant", "light");
     await user.click(screen.getByRole("button", { name: "Negative" }));
     expect(screen.getByTitle("Filter by amount")).toHaveTextContent(/^Amount$/);
     expect(screen.getByTitle("Filter by amount")).toHaveAttribute("data-variant", "light");
-    await user.click(screen.getByRole("button", { name: "Reset amount" }));
+    await user.click(screen.getByRole("button", { name: "All" }));
     fireEvent.change(minimum, { target: { value: "invalid" } });
-    expect(screen.getByRole("button", { name: "Reset amount" })).toBeEnabled();
-    await user.click(screen.getByRole("button", { name: "Reset amount" }));
+    await user.click(screen.getByRole("button", { name: "All" }));
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(minimum).toHaveValue("");
+    expect(maximum).toHaveValue("");
+    expect(screen.getByText("3 transactions")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Reset amount" })).not.toBeInTheDocument();
 });
 
 it.each([
