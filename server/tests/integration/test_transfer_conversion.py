@@ -177,3 +177,32 @@ def test_convert_rolls_back_insert_when_linking_fails(
     assert response.status_code == 400
     assert response.json()["detail"] == "injected failure"
     assert api.snapshot() == before
+
+
+def test_converted_import_is_not_inserted_again(api: Api, client: TestClient) -> None:
+    account = api.default_account()
+    other = api.account("Other bank")
+    statement = (
+        "05.01.2026 10:00:00\t05.01.2026\t*1\tOK\t150000,00\tRUB\t150000,00\tRUB\t\t"
+        "Transfer\t\tTransfer to myself\t0\t0\t150000,00\n"
+    )
+    preview = client.post("/api/import/preview", json={"text": statement, "accountId": account})
+    payload = {"accountId": account, "rows": preview.json()["rows"]}
+    response = client.post("/api/import/commit", json=payload)
+    assert response.status_code == 200, response.text
+    assert response.json()["inserted"] == 1
+    original = api.snapshot().transactions[0]
+    assert original.source == "import"
+    response = client.post(
+        f"/api/transfers/from-transaction/{original.id}",
+        json={"accountId": other},
+    )
+    assert response.status_code == 200, response.text
+    before = api.snapshot()
+    preview = client.post("/api/import/preview", json={"text": statement, "accountId": account})
+    assert preview.json()["rows"][0]["duplicate"] is True
+    response = client.post("/api/import/commit", json=payload)
+    assert response.status_code == 200, response.text
+    assert response.json()["inserted"] == 0
+    assert response.json()["skipped"] == 1
+    assert api.snapshot() == before
