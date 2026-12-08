@@ -147,16 +147,20 @@ export default function AnalyticsPage({
     const [incomeShape, setIncomeShape] = useState("stacked");
     const [merchantCategory, setMerchantCategory] = useState("");
     const [historyCategory, setHistoryCategory] = useState("");
-    const categoryOptions = snapshot.categories
-        .filter((category) =>
-            snapshot.groups.some(
-                (group) => group.id === category.groupId && group.kind !== "income",
-            ),
-        )
-        .map((category) => ({
-            value: String(category.id),
-            label: `${category.name} · ${snapshot.groups.find((group) => group.id === category.groupId)!.name}`,
-        }));
+    const categoryOptions = useMemo(
+        () =>
+            snapshot.categories
+                .filter((category) =>
+                    snapshot.groups.some(
+                        (group) => group.id === category.groupId && group.kind !== "income",
+                    ),
+                )
+                .map((category) => ({
+                    value: String(category.id),
+                    label: `${category.name} · ${snapshot.groups.find((group) => group.id === category.groupId)!.name}`,
+                })),
+        [snapshot.categories, snapshot.groups],
+    );
     const selectedMerchantCategory = categoryOptions.find(
         (option) => option.value === merchantCategory,
     );
@@ -167,8 +171,9 @@ export default function AnalyticsPage({
         () => (merchantCategory ? topMerchants(snapshot, year, 10, +merchantCategory) : []),
         [snapshot, year, merchantCategory],
     );
-    const categoryMerchantTitles = new Map(
-        categoryMerchants.map((merchant) => [merchant.name, merchant.fullName]),
+    const categoryMerchantTitles = useMemo(
+        () => new Map(categoryMerchants.map((merchant) => [merchant.name, merchant.fullName])),
+        [categoryMerchants],
     );
     const categoryHistory = useMemo(
         () =>
