@@ -1,3 +1,4 @@
+import { act } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import AddTxTab from "./AddTxTab.jsx";
 import { atDemo, renderUI, resetStore, screen, seed, waitFor } from "../test/render.jsx";
@@ -200,5 +201,20 @@ describe("AddTxTab", () => {
             ),
         );
         expect(screen.getByText("-10 $")).toBeInTheDocument();
+    });
+    it("keeps the chosen currency when the snapshot reloads", async () => {
+        const { user } = renderUI(<AddTxTab onClose={vi.fn()} />);
+        await user.click(screen.getByRole("button", { name: /Transaction currency/ }));
+        await user.click(
+            await screen.findByRole("option", { name: "USD · US dollar", hidden: true }),
+        );
+        await act(async () => {
+            seed();
+        });
+        await waitFor(() =>
+            expect(screen.getByRole("button", { name: /Transaction currency/ })).toHaveTextContent(
+                "USD",
+            ),
+        );
     });
 });

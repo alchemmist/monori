@@ -8,10 +8,12 @@ import httpx
 import pytest
 
 import monori.server.app.db as dbmod
+from monori.server.app.db_records import RowTypeError
 from monori.server.app.rates import (
     BUNDLED_DAY,
     BUNDLED_RATES,
     CBR_TIMEOUT,
+    CBR_URL,
     SOURCE_BUNDLED,
     SOURCE_CBR,
     SOURCE_MANUAL,
@@ -372,21 +374,23 @@ def test_store_rates_rejects_nonfinite_values(tmp_path: Path, value: float) -> N
 
 
 @pytest.mark.parametrize(
-    ("date_attribute", "requested"),
+    ("date_attribute", "requested", "message"),
     [
-        ("", "2025-07-06"),
-        ('Date="32.07.2025"', "2025-07-06"),
-        ('Date="07.07.2025"', "2025-07-06"),
+        ("", "2025-07-06", "CBR feed has no publication date"),
+        ('Date="32.07.2025"', "2025-07-06", "CBR feed has an invalid publication date"),
+        ('Date="07.07.2025"', "2025-07-06", "CBR feed publication is later than the requested day"),
     ],
 )
 def test_refresh_rejects_unusable_publication_dates(
-    tmp_path: Path, date_attribute: str, requested: str
+    tmp_path: Path, date_attribute: str, requested: str, message: str
 ) -> None:
     c = _db(tmp_path)
     feed = _Feed(FEED.replace('Date="01.07.2025"', date_attribute))
     try:
-        with pytest.raises(httpx.DecodingError):
+        with pytest.raises(httpx.DecodingError) as error:
             refresh(c, requested, client=feed)
+        assert str(error.value) == message
+        assert str(error.value.request.url) == CBR_URL
         assert c.execute("SELECT COUNT(*) FROM exchange_rates").fetchone()[0] == 0
     finally:
         c.close()
@@ -426,3 +430,26 @@ def test_convert_rounds_decimal_quotes_without_binary_float_drift(
 def test_parse_cbr_divides_decimal_quote_before_float_storage() -> None:
     payload = "<Valute><CharCode>USD</CharCode><Nominal>10</Nominal><Value>1,005</Value></Valute>"
     assert parse_cbr(payload)["USD"] == 0.1005
+
+
+def test_stored_rate_rejects_non_numeric_database_values(tmp_path: Path) -> None:
+    c = _db(tmp_path)
+    try:
+        c.execute(
+            "INSERT INTO exchange_rates (day, code, rub_per_unit, source)"
+            " VALUES ('2026-07-01', 'USD', 'corrupt', 'manual')"
+        )
+        with pytest.raises(RowTypeError, match="exchange rate must be numeric"):
+            rate_on(c, "USD", "2026-07-01")
+    finally:
+        c.close()
+
+
+def test_rate_batch_skips_invalid_entries_without_losing_later_quotes(tmp_path: Path) -> None:
+    c = _db(tmp_path)
+    try:
+        assert store_rates(c, "2026-07-01T12:00:00", {"USD": 0, "EUR": 95}) == 1
+        assert rate_on(c, "EUR", "2026-07-01") == (95, "2026-07-01", SOURCE_CBR)
+        assert missing_days(c, days_back=1, today="2026-07-02T12:00:00") == ["2026-07-02"]
+    finally:
+        c.close()

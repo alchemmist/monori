@@ -278,3 +278,13 @@ def test_skip_policy_preserves_multiple_conflicts_but_imports_new_months(
         ("Groceries", 2026, 1, 10000),
         ("Groceries", 2026, 2, 40000),
     ]
+
+
+def test_historical_dedup_never_consumes_another_currency() -> None:
+    rubles = WorkbookTransaction("2026-07-01T10:00:00", -100, "Coffee", "RUB")
+    dollars = WorkbookTransaction("2026-07-01T10:00:00", -100, "Coffee", " usd ")
+    kept, dropped = _drop_already_present(
+        [rubles, dollars, dollars], {("2026-07-01", -100, "USD", "coffee"): 1}
+    )
+    assert kept == [rubles, dollars]
+    assert dropped == 1

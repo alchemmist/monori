@@ -378,3 +378,14 @@ def test_statement_error_raw_is_limited_to_200_characters() -> None:
     rows, errors = parse_statement(too_short + "\n" + invalid_date)
     assert not rows
     assert [error.raw for error in errors] == [too_short[:200], invalid_date[:200]]
+
+
+def test_payment_amount_uses_the_only_available_currency_column() -> None:
+    header = (
+        "Operation date;Payment amount;Transaction currency;Operation amount;"
+        "Payment date;Card number;Status;Category;MCC;Description;Cashback;Bonuses\n"
+    )
+    row = "05.07.2026;-20,00;USD;-10,00;05.07.2026;*1;OK;Transport;4111;Metro;;\n"
+    rows, errors = parse_statement(header + row)
+    assert errors == []
+    assert [(row.amount, row.currency) for row in rows] == [(-2000, "USD")]

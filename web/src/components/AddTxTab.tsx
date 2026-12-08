@@ -78,15 +78,14 @@ export default function AddTxTab({ onClose }: { onClose: () => void }) {
             setAccount(String(accounts[0]!.id));
     }, [account, accounts]);
 
-    useEffect(() => {
-        const selected = accounts.find((candidate) => String(candidate.id) === account);
-        if (selected) setCurrency(selected.currency || DEFAULT_CURRENCY);
-    }, [account, accounts]);
-
-    const amountKop = parseRub(amount);
     const accountCurrency = accounts.find(
         (candidate) => String(candidate.id) === account,
     )?.currency;
+    useEffect(() => {
+        if (accountCurrency !== undefined) setCurrency(accountCurrency || DEFAULT_CURRENCY);
+    }, [account, accountCurrency]);
+
+    const amountKop = parseRub(amount);
     const valid = !!account && !!date && amountKop != null && amountKop > 0;
 
     const add = async () => {

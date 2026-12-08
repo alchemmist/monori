@@ -421,7 +421,7 @@ the default T-Bank account.
 
 The `hash` is SHA-256 over `account_id|date|amount|currency|description`, with
 the currency normalized. Equal numeric amounts in different currencies cannot
-collide. Migration `0021` backfills stored currencies from their accounts and
+collide. Migration `0024` backfills stored currencies from their accounts and
 rehashes existing rows, preserving deduplication after upgrade. Statement-level
 matching also includes currency; see [Importing](importing.md).
 

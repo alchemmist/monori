@@ -14,7 +14,7 @@ from monori.common import JsonValue
 from monori.server.app.auth import AuthenticatedUser, current_user
 from monori.server.app.currencies import validate as validate_currency
 from monori.server.app.db import DatabaseConnection, begin_write
-from monori.server.app.db_records import AccountRecord, row_int, row_optional_int, row_str
+from monori.server.app.db_records import AccountRecord, db_int, row_int, row_optional_int, row_str
 from monori.server.app.deps import AccountResponse, conn, serialize_accounts
 from monori.server.app.domain_types import AccountType
 from monori.server.app.importer import tx_hash
@@ -219,7 +219,7 @@ def create_account(
             INSERT INTO accounts
                (user_id, name, type, icon, color, icon_image, currency, opening_balance,
                 opening_date, sort, connection_id, bank_ref, card_tails)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 uid,
@@ -237,11 +237,7 @@ def create_account(
                 _clean_tails(body.card_tails or []),
             ),
         )
-        created = cur.fetchone()
-        if created is None:
-            message = "account insert returned no id"
-            raise RuntimeError(message)
-        created_id = row_int(created, "id")
+        created_id = db_int(cur.lastrowid, "id")
         validate_account_valuations(c, [created_id])
         c.commit()
         return AccountIdResponse(id=created_id)

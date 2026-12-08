@@ -128,6 +128,22 @@ describe("addTransaction", () => {
 });
 
 describe("updateTransaction", () => {
+    it("rolls back a rejected currency edit", async () => {
+        vi.spyOn(api, "patchTx").mockRejectedValue(new Error("missing historical rate"));
+        const before = useStore.getState().snapshot!;
+        useStore.setState({
+            snapshot: {
+                ...before,
+                transactions: before.transactions.map((row) => ({ ...row, currency: "RUB" })),
+            },
+        });
+        await useStore.getState().updateTransaction(1, { currency: "USD" });
+        expect(api.patchTx).toHaveBeenCalledWith(1, { currency: "USD" });
+        expect(
+            useStore.getState().snapshot!.transactions.find((row) => row.id === 1)!.currency,
+        ).toBe("RUB");
+    });
+
     it("patches the row and shows the new value straight away", async () => {
         vi.spyOn(api, "patchTx").mockResolvedValue({ ok: true });
 

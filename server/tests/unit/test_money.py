@@ -9,10 +9,13 @@ from monori.server.app.money import (
     account_currency,
     base_currency,
     base_currency_of_account,
+    reprice_all,
     reprice_user,
     resolve_currency,
     to_base,
+    validate_account_valuations,
 )
+from monori.server.app.pg_runtime import Record
 from monori.server.app.rates import RateUnavailableError, store_rates
 
 
@@ -110,7 +113,8 @@ def test_reprice_only_touches_what_moved(tmp_path: Path) -> None:
         rubles, lari = _account(c, "Rubles"), _account(c, "Lari")
         _add_tx(c, rubles, -5000, "RUB")
         gel_tx = _add_tx(c, lari, -10000, "GEL")
-        assert reprice_user(c, uid) == 1
+        _add_tx(c, lari, -5000, "GEL")
+        assert reprice_user(c, uid) == 2
         assert (
             c.execute("SELECT base_amount FROM transactions WHERE id=?", (gel_tx,)).fetchone()[0]
             == -300000
@@ -154,5 +158,31 @@ def test_reprice_uses_each_row_own_date(tmp_path: Path) -> None:
         )
         assert amounts[january] == -300000
         assert amounts[july] == -800000
+    finally:
+        c.close()
+
+
+def test_currency_valuation_accepts_case_sensitive_postgres_rows(tmp_path: Path) -> None:
+    def postgres_row(cursor: sqlite3.Cursor, values: tuple[object, ...]) -> Record:
+        names = tuple(column[0] for column in cursor.description)
+        row_type = type("CurrencyRow", (Record,), {"_fields": names, "__slots__": ()})
+        return row_type(values)
+
+    c, uid = _db(tmp_path)
+    try:
+        c.row_factory = postgres_row
+        lari = _account(c, "Lari")
+        store_rates(c, "2026-07-01", {"GEL": 30.0})
+        _add_tx(c, lari, -100, "GEL")
+        _add_tx(c, lari, -200, "GEL")
+        assert account_currency(c, lari) == "GEL"
+        assert base_currency_of_account(c, lari) == "RUB"
+        assert reprice_all(c) == 2
+        assert [
+            row["base_amount"]
+            for row in c.execute("SELECT base_amount FROM transactions ORDER BY id")
+        ] == [-3000, -6000]
+        assert reprice_user(c, uid) == 0
+        validate_account_valuations(c, [lari])
     finally:
         c.close()

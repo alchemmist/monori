@@ -269,6 +269,7 @@ export type TransactionPatch = Partial<
         Transaction,
         | "date"
         | "amount"
+        | "currency"
         | "accountId"
         | "description"
         | "bankCategory"

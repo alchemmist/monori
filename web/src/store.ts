@@ -34,6 +34,7 @@ import type {
 const TRANSACTION_PATCH_KEYS = [
     "date",
     "amount",
+    "currency",
     "accountId",
     "description",
     "bankCategory",
