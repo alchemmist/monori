@@ -56,6 +56,7 @@ const snapshotResponse = {
 };
 
 const responseFor = (url: string, method?: string): unknown => {
+    if (url.startsWith("/api/transfers/from-transaction/")) return { transfer_id: "converted" };
     if (url.startsWith("/api/snapshot")) return snapshotResponse;
     if (url.startsWith("/api/transactions?")) return { total: 0, rows: [] };
     if (url.endsWith("/splits")) return { splits: [] };
@@ -295,6 +296,13 @@ const ENDPOINTS: Endpoint[] = [
         "/api/transfers",
         "POST",
         { fromAccountId: 1, toAccountId: 2, amount: 10, date: "2026-01-01" },
+    ],
+    [
+        "convertToTransfer",
+        () => api.convertToTransfer(42, 7),
+        "/api/transfers/from-transaction/42",
+        "POST",
+        { accountId: 7 },
     ],
     ["splitTransfer", () => api.splitTransfer("t"), "/api/transfers/t", "DELETE", undefined],
     [

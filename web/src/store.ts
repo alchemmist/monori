@@ -88,6 +88,7 @@ interface StoreState {
     deleteAccount: (id: Id, reassignTo?: Id | null) => Promise<void>;
     reconcileHistory: (id: Id) => Promise<ReconcileEvent[]>;
     reconcileAccount: (id: Id, actualBalance: number) => Promise<{ delta: number }>;
+    convertToTransfer: (txId: Id, accountId: Id) => Promise<string>;
     createTransfer: (body: TransferCreate) => Promise<string>;
     linkTransfer: (outTxId: Id, inTxId: Id) => Promise<string>;
     splitTransfer: (transferId: string) => Promise<void>;
@@ -1251,6 +1252,64 @@ export const useStore = create<StoreState>((set, get) => ({
         const res = await api.reconcileAccount(id, actualBalance);
         await get().load();
         return res;
+    },
+
+    async convertToTransfer(txId, accountId) {
+        if (!isDemo()) {
+            const { transferId } = await api.convertToTransfer(txId, accountId);
+            await get().load();
+            return transferId;
+        }
+        const snapshot = requireSnapshot(get().snapshot);
+        const original = snapshot.transactions.find((t) => t.id === txId);
+        if (
+            !original ||
+            original.amount === 0 ||
+            original.source === "adjustment" ||
+            original.transferId != null ||
+            (original.splits?.length ?? 0) > 0 ||
+            original.refundOfId != null ||
+            (original.refundIds?.length ?? 0) > 0 ||
+            original.accountId === accountId ||
+            !snapshot.accounts.some((a) => a.id === accountId)
+        )
+            throw new Error("This transaction cannot become a transfer");
+        const id = Math.max(0, ...snapshot.transactions.map((t) => t.id)) + 1;
+        const transferId = `demo-convert-${id}`;
+        const paired: Transaction = {
+            id,
+            accountId,
+            amount: -original.amount,
+            date: original.date,
+            description: "Transfer",
+            bankCategory: "",
+            categoryId: null,
+            transferId,
+            comment: original.comment,
+            source: "transfer",
+        };
+        set({
+            snapshot: {
+                ...snapshot,
+                transactions: [
+                    ...snapshot.transactions.map((t) =>
+                        t.id === txId ? { ...t, transferId, categoryId: null } : t,
+                    ),
+                    paired,
+                ],
+                transfers: [
+                    ...snapshot.transfers,
+                    {
+                        id: transferId,
+                        outTxId: original.amount > 0 ? id : txId,
+                        inTxId: original.amount > 0 ? txId : id,
+                        origin: "manual",
+                        note: original.comment,
+                    },
+                ],
+            },
+        });
+        return transferId;
     },
 
     async createTransfer(body) {

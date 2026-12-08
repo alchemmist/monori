@@ -44,6 +44,36 @@ describe("TransactionsPage", () => {
         vi.clearAllMocks();
     });
 
+    it.each([15000000, -15000000])(
+        "converts an existing %i transaction from its menu",
+        async (amount) => {
+            window.history.replaceState({}, "", "/demo/transactions");
+            seed({ accounts, transactions: [tx(1, { amount, accountId: 1 })] });
+            const { user } = renderUI(<TransactionsPage />);
+            await user.click(screen.getByRole("button", { name: "Transaction actions" }));
+            await user.click(screen.getByText("Convert to transfer"));
+            const dialog = within(screen.getByRole("dialog"));
+            await user.click(
+                dialog.getByRole("button", { name: amount > 0 ? /From account/ : /To account/ }),
+            );
+            await user.click(await screen.findByRole("option", { name: "Savings", hidden: true }));
+            await user.click(dialog.getByRole("button", { name: "Create transfer" }));
+            await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+            expect(useStore.getState().snapshot!.transactions).toHaveLength(2);
+            expect(useStore.getState().snapshot!.transfers).toHaveLength(1);
+        },
+    );
+
+    it.each([{ amount: 0 }, { refundOfId: 2 }, { amount: -100, refundIds: [2] }])(
+        "does not offer conversion for %j",
+        async (patch) => {
+            seed({ accounts, transactions: [tx(1, patch)] });
+            const { user } = renderUI(<TransactionsPage />);
+            await user.click(screen.getByRole("button", { name: "Transaction actions" }));
+            expect(screen.queryByText("Convert to transfer")).not.toBeInTheDocument();
+        },
+    );
+
     it.each(["x22", "22x"])("ignores malformed receipt ID %s", (value) => {
         window.history.pushState({}, "", `/transactions?transactionId=${value}`);
         try {

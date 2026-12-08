@@ -23,6 +23,7 @@ import { money, moneyCompact, fmtDate, parseRub } from "../format.js";
 import { useWindowedRows } from "../useWindowedRows.js";
 import { compareTx } from "../mergeTransactions.js";
 import DeleteTxDialog from "../components/DeleteTxDialog.jsx";
+import ConvertTransferDialog from "../components/ConvertTransferDialog.jsx";
 import TransferDialog from "../components/TransferDialog.jsx";
 import TransferRow from "../components/TransferRow.jsx";
 import TransferSuggestions from "../components/TransferSuggestions.jsx";
@@ -80,6 +81,7 @@ export default function TransactionsPage() {
     const [suggesting, setSuggesting] = useState(false);
     const [expanded, setExpanded] = useState(() => new Set<string>());
     const [deleting, setDeleting] = useState<Transaction | null>(null);
+    const [converting, setConverting] = useState<Transaction | null>(null);
     const [refunding, setRefunding] = useState<Transaction | null>(null);
     const bodyRef = useRef<HTMLTableSectionElement>(null);
     const [rowH, setRowH] = useState(ROW_H_FALLBACK);
@@ -634,6 +636,20 @@ export default function TransactionsPage() {
                                               },
                                           ]
                                         : []),
+                                    ...(sourceTransaction &&
+                                    !splits.length &&
+                                    t.transferId == null &&
+                                    t.amount !== 0 &&
+                                    t.source !== "adjustment" &&
+                                    sourceTransaction.refundOfId == null &&
+                                    (sourceTransaction.refundIds?.length ?? 0) === 0
+                                        ? [
+                                              {
+                                                  text: "Convert to transfer",
+                                                  action: () => setConverting(sourceTransaction),
+                                              },
+                                          ]
+                                        : []),
                                     ...(!splits.length && t.transferId == null && t.amount > 0
                                         ? [
                                               {
@@ -992,6 +1008,13 @@ export default function TransactionsPage() {
                 <TransferDialog accounts={accounts} onClose={() => setTransferring(false)} />
             )}
             {suggesting && <TransferSuggestions onClose={() => setSuggesting(false)} />}
+            {converting && (
+                <ConvertTransferDialog
+                    transaction={converting}
+                    accounts={accounts}
+                    onClose={() => setConverting(null)}
+                />
+            )}
             {refunding && (
                 <RefundDialog transaction={refunding} onClose={() => setRefunding(null)} />
             )}
