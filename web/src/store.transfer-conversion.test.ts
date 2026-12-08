@@ -362,3 +362,17 @@ it.each([undefined, 20])("increments the demo transaction total from %s", async 
     expect(useStore.getState().snapshot!.transactionsTotal).toBe((total ?? 2) + 1);
     expect(useStore.getState().snapshot!.transactions).toHaveLength(3);
 });
+
+it("preserves unrelated rows' order when converting transaction 11 in a fresh demo", async () => {
+    setPath("/demo/transactions");
+    await useStore.getState().load();
+    const before = useStore.getState().snapshot!;
+    const selected = before.transactions.find((t) => t.id === 11)!;
+    const otherAccount = before.accounts.find((a) => a.id !== selected.accountId)!;
+    const unaffectedIds = before.transactions.filter((t) => t.id !== 11).map((t) => t.id);
+    await useStore.getState().convertToTransfer(11, otherAccount.id);
+    const remaining = useStore
+        .getState()
+        .snapshot!.transactions.filter((t) => unaffectedIds.includes(t.id));
+    expect(remaining.map((t) => t.id)).toEqual(unaffectedIds);
+});
