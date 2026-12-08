@@ -62,7 +62,9 @@ Looking up a rate for a date takes the latest publication no later than it —
 which is exactly what was in force, since the feed only moves on business days.
 It never uses a future publication for an older transaction. A bundled snapshot
 is available only on or after that snapshot's date; earlier writes require an
-applicable historical rate.
+applicable historical rate. Before a release, review the bundled snapshot in
+`server/app/rates.py` and update its date and quotes together from a single CBR
+publication when needed. Never relabel old quotes with a newer date.
 
 **Settings → Currency** lists every rate with the day it was published and where
 it came from. *Fetch today* pulls the current publication and catches up on any

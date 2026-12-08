@@ -19,7 +19,6 @@ from monori.server.app.deps import AccountResponse, conn, serialize_accounts
 from monori.server.app.domain_types import AccountType
 from monori.server.app.importer import tx_hash
 from monori.server.app.money import (
-    account_currency,
     base_currency,
     to_base,
     validate_account_valuations,
@@ -484,7 +483,7 @@ def reconcile_account(
         if delta != 0:
             date = now.strftime("%Y-%m-%dT%H:%M:%S")
             desc = "Reconcile adjustment"
-            currency = account_currency(c, account_id)
+            currency = row_str(acc, "currency")
             adjustment_id = c.execute(
                 """INSERT INTO transactions
                    (date, amount, currency, base_amount, description, account_id, hash, source)
