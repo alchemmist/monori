@@ -48,13 +48,6 @@ export default function TransactionAmountFilter({
           ? "Minimum must not exceed maximum."
           : null;
     const active = range[0] !== null || range[1] !== null || direction !== "all";
-    const summary = [
-        direction === "positive" ? "Positive" : direction === "negative" ? "Negative" : "",
-        range[0] !== null ? `from ${exactAmount(range[0])}` : "",
-        range[1] !== null ? `to ${exactAmount(range[1])}` : "",
-    ]
-        .filter(Boolean)
-        .join(" · ");
     const sliderBounds: [number, number] | null = bounds && [
         Math.min(bounds[0], range[0] ?? bounds[0], range[1] ?? bounds[0]),
         Math.max(bounds[1], range[1] ?? bounds[1], range[0] ?? bounds[1]),
@@ -96,9 +89,9 @@ export default function TransactionAmountFilter({
                     variant={active ? "light" : "default"}
                     className="tx-amount-filter__button"
                     leftSection={<Sliders width={14} height={14} />}
-                    title={summary || "Filter by amount"}
+                    title="Filter by amount"
                 >
-                    {active ? `Amount · ${summary}` : "Amount"}
+                    Amount
                 </Button>
             </Popover.Target>
             <Popover.Dropdown className="tx-amount-filter">

@@ -117,8 +117,12 @@ test("the amount range covers both signs and rescales as other filters narrow", 
     await expect(row(page, "RENT JUNE")).toHaveCount(0);
     await expect(row(page, "AIRLINE TICKET")).toHaveCount(0);
     await expect(row(page, "SALARY")).toBeVisible();
-    // the button carries the active range and the panel counts what survived
-    await expect(page.locator(".tx-amount-filter__button")).toContainText("Amount · from");
+    // the button stays compact and the panel counts what survived
+    await expect(page.locator(".tx-amount-filter__button")).toHaveText("Amount");
+    await expect(page.locator(".tx-amount-filter__button")).toHaveAttribute(
+        "data-variant",
+        "light",
+    );
     await expect(panel.locator(".tx-amount-filter__foot")).toContainText("of 5 shown");
 
     await panel.getByRole("button", { name: "Reset amount", exact: true }).click();

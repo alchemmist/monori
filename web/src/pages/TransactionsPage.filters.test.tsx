@@ -38,7 +38,7 @@ it.each([
     expect(screen.getByText("Exact row")).toBeInTheDocument();
     expect(screen.queryByText("tx 2")).not.toBeInTheDocument();
     await user.keyboard("{Escape}");
-    await user.click(screen.getByRole("button", { name: /^Amount ·/ }));
+    await user.click(screen.getByTitle("Filter by amount"));
     expect(screen.getByLabelText("Minimum amount")).toHaveValue(text);
     expect(screen.getByLabelText("Maximum amount")).toHaveValue(text);
 });
@@ -266,7 +266,7 @@ it("allows clearing either date and reopening an empty ledger calendar", async (
     expect(screen.queryByLabelText("From date")).not.toBeInTheDocument();
 });
 
-it("shows the applied amount summary and accepts grouped numbers and an empty bound without errors", async () => {
+it("keeps the toolbar label compact while accepting grouped numbers and empty bounds", async () => {
     const { user } = renderUI(<TransactionsPage />);
     await user.click(screen.getByTitle("Filter by amount"));
     const minimum = screen.getByLabelText("Minimum amount");
@@ -274,13 +274,15 @@ it("shows the applied amount summary and accepts grouped numbers and an empty bo
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     fireEvent.change(minimum, { target: { value: "-1 234,50" } });
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Amount · from -1234.50" })).toBeInTheDocument();
+    expect(screen.getByTitle("Filter by amount")).toHaveTextContent(/^Amount$/);
+    expect(screen.getByTitle("Filter by amount")).toHaveAttribute("data-variant", "light");
     fireEvent.change(minimum, { target: { value: " " } });
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(screen.getByText("3 transactions")).toBeInTheDocument();
     fireEvent.change(maximum, { target: { value: "-100" } });
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Amount · to -100.00" })).toBeInTheDocument();
+    expect(screen.getByTitle("Filter by amount")).toHaveTextContent(/^Amount$/);
+    expect(screen.getByTitle("Filter by amount")).toHaveAttribute("data-variant", "light");
     fireEvent.change(maximum, { target: { value: "invalid" } });
     expect(screen.getByRole("alert")).toHaveTextContent("Enter an amount");
     expect(screen.getByLabelText("Minimum amount")).toHaveAccessibleErrorMessage(/Enter an amount/);
@@ -288,9 +290,11 @@ it("shows the applied amount summary and accepts grouped numbers and an empty bo
     expect(screen.queryByText("Incoming")).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Reset amount" }));
     await user.click(screen.getByRole("radio", { name: "Positive" }));
-    expect(screen.getByRole("button", { name: "Amount · Positive" })).toBeInTheDocument();
+    expect(screen.getByTitle("Filter by amount")).toHaveTextContent(/^Amount$/);
+    expect(screen.getByTitle("Filter by amount")).toHaveAttribute("data-variant", "light");
     await user.click(screen.getByRole("radio", { name: "Negative" }));
-    expect(screen.getByRole("button", { name: "Amount · Negative" })).toBeInTheDocument();
+    expect(screen.getByTitle("Filter by amount")).toHaveTextContent(/^Amount$/);
+    expect(screen.getByTitle("Filter by amount")).toHaveAttribute("data-variant", "light");
     await user.click(screen.getByRole("button", { name: "Reset amount" }));
     fireEvent.change(minimum, { target: { value: "invalid" } });
     expect(screen.getByRole("button", { name: "Reset amount" })).toBeEnabled();
@@ -406,7 +410,7 @@ it("restores the applied amount bounds when reopening after an invalid edit", as
         /Minimum must not exceed maximum/,
     );
     await user.keyboard("{Escape}");
-    await user.click(screen.getByRole("button", { name: "Amount · from -200.00 · to -100.00" }));
+    await user.click(screen.getByTitle("Filter by amount"));
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(screen.getByLabelText("Minimum amount")).toHaveValue("-200.00");
     expect(screen.getByLabelText("Maximum amount")).toHaveValue("-100.00");

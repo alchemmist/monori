@@ -107,7 +107,7 @@ describe("App", () => {
         expect(screen.queryByRole("heading", { name: "Budget" })).not.toBeInTheDocument();
         await user.click(screen.getByTitle("Filter by amount"));
         await user.type(screen.getByLabelText("Minimum amount"), "123.45");
-        expect(screen.getByRole("button", { name: "Amount · from 123.45" })).toBeInTheDocument();
+        expect(screen.getByTitle("Filter by amount")).toHaveAttribute("data-variant", "light");
     });
 
     it("marks Settings as active after navigating there", async () => {
