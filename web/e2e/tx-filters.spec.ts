@@ -321,4 +321,20 @@ test("Shift resizes both amount handles around the midpoint and clamps them toge
         }
         await expect(panel.getByLabel("Maximum amount", { exact: true })).toHaveValue(maximum);
     }
+    await panel.getByRole("button", { name: "All", exact: true }).click();
+    await panel.getByLabel("Minimum amount", { exact: true }).fill("-90071992547409.89");
+    await panel.getByLabel("Maximum amount", { exact: true }).fill("90071992547409.90");
+    const lower = await panel.getByRole("slider").first().boundingBox();
+    const track = await panel.locator(".mantine-RangeSlider-track").boundingBox();
+    await page.keyboard.down("Shift");
+    await page.mouse.move(lower!.x + lower!.width / 2, lower!.y + lower!.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(track!.x + track!.width, lower!.y + lower!.height / 2, { steps: 10 });
+    await page.mouse.up();
+    await page.keyboard.up("Shift");
+    await expect(panel.getByLabel("Minimum amount", { exact: true })).toHaveValue("0.00");
+    await expect(panel.getByLabel("Maximum amount", { exact: true })).toHaveValue("0.01");
+    await expect(panel.getByRole("alert")).toHaveCount(0);
+    await expect(row(page, "Bound 0")).toBeVisible();
+    await expect(page.getByTitle("Filter by amount")).toHaveText("Amount");
 });

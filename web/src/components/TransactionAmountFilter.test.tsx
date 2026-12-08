@@ -37,10 +37,12 @@ it.each([
         const { user } = renderUI(<Filter />);
         await user.click(screen.getByTitle("Filter by amount"));
         const thumb = screen.getAllByRole("slider")[index]!;
-        thumb.setPointerCapture = vi.fn();
+        const capture = vi.fn();
+        thumb.setPointerCapture = capture;
         expect(fireEvent.pointerDown(thumb, { clientX: from, shiftKey: true, pointerId: 1 })).toBe(
             false,
         );
+        expect(capture).toHaveBeenCalledWith(1);
         fireEvent.pointerMove(thumb, { clientX: to, pointerId: 1 });
         expect(screen.getByLabelText("Minimum amount")).toHaveValue(min);
         expect(screen.getByLabelText("Maximum amount")).toHaveValue(max);
@@ -90,6 +92,24 @@ it("keeps integer kopecks and the midpoint when an odd-width range closes", asyn
     fireEvent.pointerUp(thumb, { pointerId: 1 });
 });
 
+it("keeps extreme signed bounds ordered when Shift closes them around a half-kopeck midpoint", async () => {
+    const { user } = renderUI(
+        <Filter
+            initial={[Number.MIN_SAFE_INTEGER + 2, Number.MAX_SAFE_INTEGER - 1]}
+            bounds={[Number.MIN_SAFE_INTEGER, Number.MAX_SAFE_INTEGER]}
+        />,
+    );
+    await user.click(screen.getByTitle("Filter by amount"));
+    const thumb = screen.getByRole("slider", { name: "Minimum amount slider" });
+    thumb.setPointerCapture = vi.fn();
+    fireEvent.pointerDown(thumb, { clientX: 0, shiftKey: true, pointerId: 1 });
+    fireEvent.pointerMove(thumb, { clientX: 1200, pointerId: 1 });
+    expect(screen.getByLabelText("Minimum amount")).toHaveValue("0.00");
+    expect(screen.getByLabelText("Maximum amount")).toHaveValue("0.01");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    fireEvent.pointerUp(thumb, { pointerId: 1 });
+});
+
 it.each([
     [-50000, -10000, 50000, "-500.00", "900.00"],
     [20000, 30000, 50000, "200.00", "600.00"],
@@ -119,6 +139,33 @@ it.each([
     await user.keyboard("{Escape}");
     await user.click(screen.getByTitle("Filter by amount"));
     expect(screen.getByLabelText("Minimum amount")).toHaveValue(expected);
+});
+
+it("keeps the shifted range symmetric inside a scale spanning both signs", async () => {
+    const { user } = renderUI(<Filter initial={[-10000, 50000]} bounds={[-50000, 100000]} />);
+    await user.click(screen.getByTitle("Filter by amount"));
+    const thumb = screen.getByRole("slider", { name: "Maximum amount slider" });
+    thumb.setPointerCapture = vi.fn();
+    fireEvent.pointerDown(thumb, { clientX: 600, shiftKey: true, pointerId: 1 });
+    fireEvent.pointerMove(thumb, { clientX: 560, pointerId: 1 });
+    expect(screen.getByLabelText("Minimum amount")).toHaveValue("-50.00");
+    expect(screen.getByLabelText("Maximum amount")).toHaveValue("450.00");
+    fireEvent.pointerUp(thumb, { pointerId: 1 });
+});
+
+it("does not capture a secondary-button Shift gesture", async () => {
+    const { user } = renderUI(<Filter />);
+    await user.click(screen.getByTitle("Filter by amount"));
+    const thumb = screen.getByRole("slider", { name: "Minimum amount slider" });
+    const capture = vi.fn();
+    thumb.setPointerCapture = capture;
+    expect(
+        fireEvent.pointerDown(thumb, { clientX: 120, shiftKey: true, button: 2, pointerId: 1 }),
+    ).toBe(true);
+    expect(capture).not.toHaveBeenCalled();
+    fireEvent.pointerMove(thumb, { clientX: 180, pointerId: 1 });
+    expect(screen.getByLabelText("Minimum amount")).toHaveValue("100.00");
+    expect(screen.getByLabelText("Maximum amount")).toHaveValue("500.00");
 });
 
 it("moves only the selected thumb without Shift", async () => {

@@ -168,18 +168,11 @@ export default function TransactionAmountFilter({
                             thumbProps={(index) => ({
                                 "aria-describedby": `${errorId}-shift`,
                                 onPointerDownCapture: (event) => {
+                                    if (!event.shiftKey || event.button !== 0) return;
                                     const width =
-                                        event.currentTarget.parentElement?.getBoundingClientRect()
+                                        event.currentTarget.parentElement!.getBoundingClientRect()
                                             .width;
-                                    if (
-                                        !event.shiftKey ||
-                                        event.button !== 0 ||
-                                        width === undefined ||
-                                        width === 0
-                                    )
-                                        return;
                                     event.preventDefault();
-                                    event.stopPropagation();
                                     event.currentTarget.focus();
                                     event.currentTarget.setPointerCapture(event.pointerId);
                                     drag.current = {
@@ -197,17 +190,20 @@ export default function TransactionAmountFilter({
                                 onPointerMove: (event) => {
                                     const start = drag.current;
                                     if (!start) return;
-                                    const distance =
+                                    const offset =
                                         ((event.clientX - start.x) / start.width) *
-                                        (start.bounds[1] - start.bounds[0]) *
-                                        (start.index === 0 ? 1 : -1);
+                                        (start.bounds[1] - start.bounds[0]);
+                                    const distance = start.index === 0 ? offset : -offset;
                                     const delta = Math.max(
                                         -Math.min(
                                             start.range[0] - start.bounds[0],
                                             start.bounds[1] - start.range[1],
                                         ),
                                         Math.min(
-                                            Math.floor((start.range[1] - start.range[0]) / 2),
+                                            Number(
+                                                (BigInt(start.range[1]) - BigInt(start.range[0])) /
+                                                    2n,
+                                            ),
                                             Math.round(distance / start.step) * start.step,
                                         ),
                                     );
