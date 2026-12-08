@@ -715,25 +715,29 @@ it.each([undefined, 20])(
     },
 );
 
-it("does not remove another row when the refreshed snapshot already excludes the hidden row", async () => {
-    setPath("/transactions");
-    seed({ transactions: [tx(1), tx(2)] });
-    let finishHide!: () => void;
-    vi.spyOn(api, "patchTx").mockReturnValue(
-        new Promise((resolve) => {
-            finishHide = () => resolve({});
-        }),
-    );
-    const server = buildSnapshot({ transactions: [tx(2)], transactionsTotal: 1 });
-    vi.spyOn(api, "snapshot").mockResolvedValue(server);
-    vi.spyOn(api, "hiddenTx").mockResolvedValue({ rows: [], total: 0 });
-    useStore.getState().hideTx(1);
-    await useStore.getState().load();
-    finishHide();
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(useStore.getState().snapshot).toEqual(server);
-    expect(useStore.getState().hiddenTx).toEqual([]);
-});
+it.each([false, true])(
+    "does not remove another row when the refreshed snapshot already excludes the hidden row (omit total=%s)",
+    async (omitTotal) => {
+        setPath("/transactions");
+        seed({ transactions: [tx(1), tx(2)] });
+        let finishHide!: () => void;
+        vi.spyOn(api, "patchTx").mockReturnValue(
+            new Promise((resolve) => {
+                finishHide = () => resolve({});
+            }),
+        );
+        const server = buildSnapshot({ transactions: [tx(2)], transactionsTotal: 1 });
+        if (omitTotal) delete server.transactionsTotal;
+        vi.spyOn(api, "snapshot").mockResolvedValue(server);
+        vi.spyOn(api, "hiddenTx").mockResolvedValue({ rows: [], total: 0 });
+        useStore.getState().hideTx(1);
+        await useStore.getState().load();
+        finishHide();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        expect(useStore.getState().snapshot).toEqual(server);
+        expect(useStore.getState().hiddenTx).toEqual([]);
+    },
+);
 
 it("does not apply an old hide after the token changes outside the store", async () => {
     setPath("/transactions");

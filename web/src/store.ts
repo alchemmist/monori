@@ -134,26 +134,29 @@ export const TX_CHUNK = 1000;
  * so on a fast link the chunks are coalesced instead of recomputing per chunk. */
 export const TX_FLUSH_MS = 250;
 
-/** Replaced by every load(); a fill whose generation is stale drops its results. */
+/** Generation of the active older-page loader. */
 let fillGeneration = {};
 let loadGeneration = {};
 
 let snapshotReplacementEpoch = {};
 
-/** Replaced by every hide/unhide, so an in-flight hidden-list fetch can tell it
- * is stale and must not overwrite the newer optimistic state. */
+/** Each hidden-list read owns its response; session changes invalidate old reads. */
 let hiddenEpoch = {};
-let hiddenRevisions = new Map<Id, object>();
+let hiddenRevisions = new Map<Id, { revision: object; confirmedHidden: boolean }>();
+let txMutationEpoch = {};
 
 /** Rapid hide→unhide on one row must reach the server in order, or the earlier
  * PATCH could land last and win — so per-transaction PATCHes are chained. */
 const txPatchChain = new Map<Id, Promise<unknown>>();
 function trackTxMutation<T>(id: Id, next: Promise<T>): Promise<T> {
-    txPatchChain.set(id, next);
-    next.catch(() => {}).finally(() => {
-        if (txPatchChain.get(id) === next) txPatchChain.delete(id);
+    txMutationEpoch = {};
+    const tracked = next.finally(() => {
+        txMutationEpoch = {};
+        if (txPatchChain.get(id) === tracked) txPatchChain.delete(id);
     });
-    return next;
+    txPatchChain.set(id, tracked);
+    tracked.catch(() => {});
+    return tracked;
 }
 function chainedPatchTx(id: Id, patch: TransactionPatch | (() => TransactionPatch)) {
     const stamp = sessionStamp();
@@ -188,6 +191,8 @@ class SessionChangedError extends Error {}
 
 function resetBudgetSession() {
     sessionEpoch = {};
+    hiddenEpoch = {};
+    txMutationEpoch = {};
     budgetSessionToken = null;
     nextBudgetRevision = 0;
     budgetRevisions.clear();
@@ -358,6 +363,7 @@ export const useStore = create<StoreState>((set, get) => ({
         // claimed before the await, so two overlapping loads (React StrictMode
         // remounts, a reload during a fill) leave only the last one filling
         const request = (loadGeneration = {});
+        const mutationEpoch = txMutationEpoch;
         const generation = preserveView ? fillGeneration : (fillGeneration = {});
         // Do not briefly render a prior account's hidden ledger while the new
         // snapshot is loading. The epoch also discards any old hidden request.
@@ -380,7 +386,11 @@ export const useStore = create<StoreState>((set, get) => ({
         }
         try {
             const snapshot = await api.snapshot({ light: true });
-            if (request !== loadGeneration || generation !== fillGeneration)
+            if (
+                request !== loadGeneration ||
+                generation !== fillGeneration ||
+                (preserveView && mutationEpoch !== txMutationEpoch)
+            )
                 return "Transaction list changed during refresh. Please retry.";
             snapshotReplacementEpoch = {};
             set({ snapshot, loading: false, error: null });
@@ -1057,11 +1067,13 @@ export const useStore = create<StoreState>((set, get) => ({
             return;
         }
         const epoch = (hiddenEpoch = {});
+        const mutationEpoch = txMutationEpoch;
         try {
             const rows = [];
             for (;;) {
                 const page = await api.hiddenTx(rows.length);
                 if (epoch !== hiddenEpoch) return;
+                if (mutationEpoch !== txMutationEpoch) return await get().loadHiddenTx();
                 rows.push(...page.rows);
                 if (rows.length >= page.total || page.rows.length === 0) break;
             }
@@ -1085,7 +1097,9 @@ export const useStore = create<StoreState>((set, get) => ({
         const t = snapshot.transactions.find((x) => x.id === txId);
         if (!t) return;
         const revision = {};
-        hiddenRevisions.set(txId, revision);
+        const visibility = hiddenRevisions.get(txId) ?? { revision, confirmedHidden: false };
+        visibility.revision = revision;
+        hiddenRevisions.set(txId, visibility);
         set({
             snapshot: {
                 ...snapshot,
@@ -1095,19 +1109,19 @@ export const useStore = create<StoreState>((set, get) => ({
             hiddenTx: [...(hiddenTx ?? []), { ...t, hidden: true }].sort(compareTx),
         });
         if (isDemo()) return;
-        hiddenEpoch = {};
         void (async () => {
             try {
                 await chainedPatchTx(txId, { hidden: true });
                 if (
                     stamp.token !== localStorage.getItem("monori_token") ||
-                    hiddenRevisions.get(txId) !== revision
+                    hiddenRevisions.get(txId) !== visibility
                 )
                     return;
+                visibility.confirmedHidden = true;
+                if (visibility.revision !== revision) return;
                 const current = requireSnapshot(get().snapshot);
                 const currentRow = current.transactions.find((row) => row.id === txId);
                 if (currentRow) {
-                    hiddenEpoch = {};
                     set({
                         snapshot: {
                             ...current,
@@ -1120,22 +1134,44 @@ export const useStore = create<StoreState>((set, get) => ({
                             { ...currentRow, hidden: true },
                         ].sort(compareTx),
                     });
+                } else if (
+                    replacementEpoch !== snapshotReplacementEpoch &&
+                    current.transactions.length <
+                        (current.transactionsTotal ?? current.transactions.length)
+                ) {
+                    const error = await get().load({ preserveView: true });
+                    if (
+                        error !== null &&
+                        hiddenRevisions.get(txId) === visibility &&
+                        visibility.revision === revision
+                    )
+                        get().notify({
+                            title: "Transaction hidden, but refresh failed",
+                            theme: "warning",
+                            content: `${error} Reload the page to refresh transactions.`,
+                        });
+                    return;
                 }
                 if (get().txProgress) void get().fillTransactions((fillGeneration = {}));
             } catch (e) {
                 if (
-                    hiddenRevisions.get(txId) === revision &&
+                    hiddenRevisions.get(txId) === visibility &&
+                    visibility.revision === revision &&
                     stamp.token === localStorage.getItem("monori_token") &&
                     replacementEpoch === snapshotReplacementEpoch
                 ) {
                     const current = requireSnapshot(get().snapshot);
                     set({
-                        snapshot: {
-                            ...current,
-                            transactions: mergeTransactions(current.transactions, [t]),
-                            transactionsTotal: (current.transactionsTotal ?? 0) + 1,
-                        },
-                        hiddenTx: (get().hiddenTx ?? []).filter((row) => row.id !== txId),
+                        ...(!visibility.confirmedHidden
+                            ? {
+                                  snapshot: {
+                                      ...current,
+                                      transactions: mergeTransactions(current.transactions, [t]),
+                                      transactionsTotal: (current.transactionsTotal ?? 0) + 1,
+                                  },
+                                  hiddenTx: (get().hiddenTx ?? []).filter((row) => row.id !== txId),
+                              }
+                            : {}),
                         toast: {
                             title: "Failed to hide transaction",
                             theme: "danger",
@@ -1143,6 +1179,9 @@ export const useStore = create<StoreState>((set, get) => ({
                         },
                     });
                 }
+            } finally {
+                if (hiddenRevisions.get(txId) === visibility && visibility.revision === revision)
+                    hiddenRevisions.delete(txId);
             }
         })();
     },
@@ -1155,7 +1194,9 @@ export const useStore = create<StoreState>((set, get) => ({
         const t = (hiddenTx ?? []).find((x) => x.id === txId);
         if (!t || !hiddenTx) return;
         const revision = {};
-        hiddenRevisions.set(txId, revision);
+        const visibility = hiddenRevisions.get(txId) ?? { revision, confirmedHidden: true };
+        visibility.revision = revision;
+        hiddenRevisions.set(txId, visibility);
         set({
             snapshot: {
                 ...snapshot,
@@ -1165,7 +1206,6 @@ export const useStore = create<StoreState>((set, get) => ({
             hiddenTx: hiddenTx.filter((x) => x.id !== txId),
         });
         if (isDemo()) return;
-        hiddenEpoch = {};
         let rollbackRow = t;
         void (async () => {
             try {
@@ -1177,24 +1217,72 @@ export const useStore = create<StoreState>((set, get) => ({
                         ) ?? t;
                     return { hidden: false };
                 });
+                if (
+                    stamp.token !== localStorage.getItem("monori_token") ||
+                    hiddenRevisions.get(txId) !== visibility
+                )
+                    return;
+                visibility.confirmedHidden = false;
+                if (visibility.revision !== revision) return;
+                const current = requireSnapshot(get().snapshot);
+                if (!current.transactions.some((row) => row.id === txId)) {
+                    if (
+                        current.transactions.length <
+                        (current.transactionsTotal ?? current.transactions.length)
+                    ) {
+                        const error = await get().load({ preserveView: true });
+                        if (
+                            error !== null &&
+                            hiddenRevisions.get(txId) === visibility &&
+                            visibility.revision === revision
+                        )
+                            get().notify({
+                                title: "Transaction restored, but refresh failed",
+                                theme: "warning",
+                                content: `${error} Reload the page to refresh transactions.`,
+                            });
+                        return;
+                    }
+                    set({
+                        snapshot: {
+                            ...current,
+                            transactions: mergeTransactions(current.transactions, [
+                                { ...rollbackRow, hidden: false },
+                            ]),
+                            transactionsTotal:
+                                (current.transactionsTotal ?? current.transactions.length) + 1,
+                        },
+                        hiddenTx: (get().hiddenTx ?? []).filter((row) => row.id !== txId),
+                    });
+                }
                 if (get().txProgress) void get().fillTransactions((fillGeneration = {}));
             } catch (e) {
                 if (
-                    hiddenRevisions.get(txId) === revision &&
+                    hiddenRevisions.get(txId) === visibility &&
+                    visibility.revision === revision &&
                     stamp.token === localStorage.getItem("monori_token") &&
                     replacementEpoch === snapshotReplacementEpoch
                 ) {
                     const current = requireSnapshot(get().snapshot);
                     set({
-                        snapshot: {
-                            ...current,
-                            transactions: current.transactions.filter((row) => row.id !== txId),
-                            transactionsTotal: Math.max(0, (current.transactionsTotal ?? 1) - 1),
-                        },
-                        hiddenTx: [
-                            ...(get().hiddenTx ?? []),
-                            { ...rollbackRow, hidden: true },
-                        ].sort(compareTx),
+                        ...(visibility.confirmedHidden
+                            ? {
+                                  snapshot: {
+                                      ...current,
+                                      transactions: current.transactions.filter(
+                                          (row) => row.id !== txId,
+                                      ),
+                                      transactionsTotal: Math.max(
+                                          0,
+                                          (current.transactionsTotal ?? 1) - 1,
+                                      ),
+                                  },
+                                  hiddenTx: [
+                                      ...(get().hiddenTx ?? []),
+                                      { ...rollbackRow, hidden: true },
+                                  ].sort(compareTx),
+                              }
+                            : {}),
                         toast: {
                             title: "Failed to unhide transaction",
                             theme: "danger",
@@ -1202,6 +1290,9 @@ export const useStore = create<StoreState>((set, get) => ({
                         },
                     });
                 }
+            } finally {
+                if (hiddenRevisions.get(txId) === visibility && visibility.revision === revision)
+                    hiddenRevisions.delete(txId);
             }
         })();
     },
@@ -1758,6 +1849,7 @@ export function resetStoreForTests() {
     snapshotReplacementEpoch = {};
     hiddenEpoch = {};
     txPatchChain.clear();
+    txMutationEpoch = {};
     nextTxFieldRevision = 0;
     txFieldRevisions = new Map();
     budgetOperationTail = Promise.resolve();
