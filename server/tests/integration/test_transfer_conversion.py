@@ -277,3 +277,18 @@ def test_linked_legs_reject_account_and_category_edits_but_allow_comments(
             leg.transfer_id,
         )
         assert saved.comment == "Updated"
+
+
+def test_conversion_rejects_an_account_archived_after_selection(
+    api: Api, client: TestClient
+) -> None:
+    original_id = api.tx("2026-03-10T09:00:00", 100)
+    selected = api.account("Selected bank")
+    assert client.patch(f"/api/accounts/{selected}", json={"archived": True}).status_code == 200
+    before = api.snapshot()
+    response = client.post(
+        f"/api/transfers/from-transaction/{original_id}",
+        json={"accountId": selected},
+    )
+    assert response.status_code == 400, response.text
+    assert api.snapshot() == before

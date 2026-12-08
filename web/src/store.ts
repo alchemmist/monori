@@ -1290,7 +1290,7 @@ export const useStore = create<StoreState>((set, get) => ({
             original.refundOfId != null ||
             (original.refundIds?.length ?? 0) > 0 ||
             original.accountId === accountId ||
-            !snapshot.accounts.some((a) => a.id === accountId)
+            !snapshot.accounts.some((a) => a.id === accountId && !a.archived)
         )
             throw new Error("This transaction cannot become a transfer");
         const id =

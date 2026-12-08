@@ -339,3 +339,14 @@ it.each([100, -100])(
         expect(after.transfers).toEqual([]);
     },
 );
+
+it("rejects the selected demo account if it was archived before conversion", async () => {
+    seed({
+        accounts: [{ id: 1 }, { id: 2, archived: false }],
+        transactions: [tx(1, { accountId: 1 })],
+    });
+    await useStore.getState().patchAccount(2, { archived: true });
+    const before = useStore.getState().snapshot;
+    await expect(useStore.getState().convertToTransfer(1, 2)).rejects.toThrow();
+    expect(useStore.getState().snapshot).toBe(before);
+});

@@ -258,8 +258,11 @@ def convert_transaction(
             raise HTTPException(404, "unknown transaction")
         if original.source == "adjustment" or original.amount == 0:
             raise HTTPException(400, "adjustments and zero amounts cannot become transfers")
-        if not account_exists(c, body.account_id, user.id):
-            raise HTTPException(400, "unknown account")
+        if not c.execute(
+            "SELECT id FROM accounts WHERE id=? AND user_id=? AND archived=0",
+            (body.account_id, user.id),
+        ).fetchone():
+            raise HTTPException(400, "unknown or archived account")
         if c.execute(
             "SELECT 1 FROM refund_links WHERE refund_tx_id=? OR original_tx_id=?",
             (transaction_id, transaction_id),
