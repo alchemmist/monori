@@ -1,5 +1,7 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import { renderUI, resetStore, screen, seed, tx, waitFor } from "../test/render.jsx";
+import { api } from "../api.js";
+import { buildSnapshot, setPath } from "../test/render.js";
 import { useStore } from "../store.js";
 import ConvertTransferDialog from "./ConvertTransferDialog.jsx";
 
@@ -17,7 +19,7 @@ it.each([15000000, -15000000])(
         });
         const convert = vi
             .spyOn(useStore.getState(), "convertToTransfer")
-            .mockResolvedValue("transfer");
+            .mockResolvedValue({ transferId: "transfer", refreshError: null });
         const close = vi.fn();
         const { user } = renderUI(
             <ConvertTransferDialog
@@ -118,4 +120,57 @@ it("handles an account removed while the conversion dialog is open", () => {
         screen.getByText("Add another active account to create a transfer."),
     ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Create transfer" })).toBeDisabled();
+});
+
+it("offers read-only refresh retries after the transfer was committed", async () => {
+    setPath("/transactions");
+    const original = tx(1, { amount: 100, accountId: 1 });
+    const before = seed({
+        accounts: [
+            { id: 1, name: "Bank A" },
+            { id: 2, name: "Bank B" },
+        ],
+        transactions: [original],
+    });
+    const after = buildSnapshot({
+        accounts: before.accounts,
+        transactions: [
+            { ...original, transferId: "committed" },
+            tx(2, { amount: -100, accountId: 2, transferId: "committed" }),
+        ],
+    });
+    const create = vi
+        .spyOn(api, "convertToTransfer")
+        .mockResolvedValue({ transferId: "committed" });
+    const read = vi
+        .spyOn(api, "snapshot")
+        .mockRejectedValueOnce(new Error("refresh offline"))
+        .mockRejectedValueOnce(new Error("still offline"))
+        .mockResolvedValue(after);
+    const close = vi.fn();
+    const { user, rerender } = renderUI(
+        <ConvertTransferDialog transaction={original} accounts={before.accounts} onClose={close} />,
+    );
+    expect(screen.getByRole("dialog", { name: "Convert to transfer" })).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /From account/ }));
+    await user.click(await screen.findByRole("option", { name: "Bank B", hidden: true }));
+    await user.click(screen.getByRole("button", { name: "Create transfer" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Transfer created");
+    expect(screen.getByRole("alert")).toHaveTextContent("refresh offline");
+    expect(screen.queryByRole("button", { name: "Create transfer" })).not.toBeInTheDocument();
+    expect(close).not.toHaveBeenCalled();
+    expect(screen.getByRole("dialog", { name: "Transfer created" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Close", exact: true })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /From account/ })).not.toBeInTheDocument();
+    rerender(<ConvertTransferDialog transaction={original} accounts={[]} onClose={close} />);
+    await user.click(screen.getByRole("button", { name: "Retry refresh" }));
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("still offline"));
+    expect(close).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Retry refresh" }));
+    await waitFor(() => expect(close).toHaveBeenCalledOnce());
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(create).toHaveBeenCalledExactlyOnceWith(1, 2);
+    expect(read).toHaveBeenCalledTimes(3);
+    expect(useStore.getState().snapshot?.transactions).toEqual(after.transactions);
 });

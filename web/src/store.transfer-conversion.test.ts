@@ -12,7 +12,7 @@ beforeEach(() => {
 it.each([100, -100])("creates just the opposite demo leg for %i", async (amount) => {
     const original = tx(4, { accountId: 1, amount, comment: "Savings", categoryId: 2 });
     const snapshot = seed({ accounts: [{ id: 1 }, { id: 2 }], transactions: [original, tx(7)] });
-    const id = await useStore.getState().convertToTransfer(4, 2);
+    const { transferId: id } = await useStore.getState().convertToTransfer(4, 2);
     const after = useStore.getState().snapshot!;
     expect(after.transactions).toEqual([
         { ...original, transferId: id, categoryId: null },
@@ -80,7 +80,10 @@ it("reloads only after the remote conversion succeeds", async () => {
     setPath("/transactions");
     const convert = vi.spyOn(api, "convertToTransfer").mockResolvedValue({ transferId: "created" });
     const load = vi.spyOn(useStore.getState(), "load").mockResolvedValue();
-    expect(await useStore.getState().convertToTransfer(5, 2)).toBe("created");
+    expect(await useStore.getState().convertToTransfer(5, 2)).toEqual({
+        transferId: "created",
+        refreshError: null,
+    });
     expect(convert).toHaveBeenCalledExactlyOnceWith(5, 2);
     expect(load).toHaveBeenCalledOnce();
     load.mockClear();
@@ -106,7 +109,7 @@ it("waits for pending amount edits before converting", async () => {
     expect(convert).not.toHaveBeenCalled();
     complete();
     await edit;
-    expect(await conversion).toBe("created");
+    expect(await conversion).toEqual({ transferId: "created", refreshError: null });
     expect(convert).toHaveBeenCalledExactlyOnceWith(1, 2);
 });
 
@@ -323,7 +326,7 @@ it.each([100, -100])(
         const original = tx(1, { amount, categoryId: 2, accountId: 1 });
         const unrelated = tx(9, { amount: -50, categoryId: 3 });
         seed({ accounts: [{ id: 1 }, { id: 2 }], transactions: [original, unrelated] });
-        const id = await useStore.getState().convertToTransfer(1, 2);
+        const { transferId: id } = await useStore.getState().convertToTransfer(1, 2);
         expect(
             useStore.getState().snapshot!.transactions.find((t) => t.id === 1)?.categoryId,
         ).toBeNull();
@@ -375,4 +378,17 @@ it("preserves unrelated rows' order when converting transaction 11 in a fresh de
         .getState()
         .snapshot!.transactions.filter((t) => unaffectedIds.includes(t.id));
     expect(remaining.map((t) => t.id)).toEqual(unaffectedIds);
+});
+
+it("reports a committed conversion separately from a failed snapshot refresh", async () => {
+    setPath("/transactions");
+    const before = seed({ transactions: [tx(1)] });
+    const convert = vi
+        .spyOn(api, "convertToTransfer")
+        .mockResolvedValue({ transferId: "committed" });
+    vi.spyOn(api, "snapshot").mockRejectedValue(new Error("refresh offline"));
+    const result = await useStore.getState().convertToTransfer(1, 2);
+    expect(result).toEqual({ transferId: "committed", refreshError: "Error: refresh offline" });
+    expect(convert).toHaveBeenCalledOnce();
+    expect(useStore.getState().snapshot?.transactions).toEqual(before.transactions);
 });

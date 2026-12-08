@@ -88,7 +88,10 @@ interface StoreState {
     deleteAccount: (id: Id, reassignTo?: Id | null) => Promise<void>;
     reconcileHistory: (id: Id) => Promise<ReconcileEvent[]>;
     reconcileAccount: (id: Id, actualBalance: number) => Promise<{ delta: number }>;
-    convertToTransfer: (txId: Id, accountId: Id) => Promise<string>;
+    convertToTransfer: (
+        txId: Id,
+        accountId: Id,
+    ) => Promise<{ transferId: string; refreshError: string | null }>;
     createTransfer: (body: TransferCreate) => Promise<string>;
     linkTransfer: (outTxId: Id, inTxId: Id) => Promise<string>;
     splitTransfer: (transferId: string) => Promise<void>;
@@ -1275,7 +1278,7 @@ export const useStore = create<StoreState>((set, get) => ({
                 const { transferId } = await api.convertToTransfer(txId, accountId);
                 assertCurrentSession(stamp);
                 await get().load();
-                return transferId;
+                return { transferId, refreshError: get().error };
             };
             return trackTxMutation(txId, convert());
         }
@@ -1337,7 +1340,7 @@ export const useStore = create<StoreState>((set, get) => ({
                 ],
             },
         });
-        return transferId;
+        return { transferId, refreshError: null };
     },
 
     async createTransfer(body) {

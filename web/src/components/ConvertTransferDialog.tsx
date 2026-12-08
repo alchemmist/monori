@@ -16,16 +16,28 @@ export default function ConvertTransferDialog({
     accounts: Account[];
     onClose: () => void;
 }) {
-    const { convertToTransfer, notify } = useStore();
+    const { convertToTransfer, load, notify } = useStore();
     const options = accounts.filter((a) => !a.archived && a.id !== transaction.accountId);
     const [accountId, setAccountId] = useState("");
     const [busy, setBusy] = useState(false);
+    const [created, setCreated] = useState(false);
+    const [refreshError, setRefreshError] = useState<string | null>(null);
     const valid = options.some((a) => String(a.id) === accountId);
     const incoming = Math.sign(transaction.amount) === 1;
     const apply = async () => {
         setBusy(true);
         try {
-            await convertToTransfer(transaction.id, Number(accountId));
+            const result = await convertToTransfer(transaction.id, Number(accountId));
+            setCreated(true);
+            setRefreshError(result.refreshError);
+            if (result.refreshError !== null) {
+                notify({
+                    title: "Transfer created, but refresh failed",
+                    theme: "warning",
+                    content: result.refreshError,
+                });
+                return;
+            }
             notify({ title: "Transfer created", theme: "success" });
             onClose();
         } catch (error) {
@@ -34,37 +46,59 @@ export default function ConvertTransferDialog({
             setBusy(false);
         }
     };
+    const retryRefresh = async () => {
+        setBusy(true);
+        await load();
+        const error = useStore.getState().error;
+        setRefreshError(error);
+        setBusy(false);
+        if (error === null) {
+            notify({ title: "Transactions refreshed", theme: "success" });
+            onClose();
+        }
+    };
     return (
         <AppDialog
-            title="Convert to transfer"
+            title={created ? "Transfer created" : "Convert to transfer"}
             onClose={onClose}
-            applyText="Create transfer"
-            onApply={() => void apply()}
+            cancelText={created ? "Close" : "Cancel"}
+            applyText={created ? "Retry refresh" : "Create transfer"}
+            onApply={() => void (created ? retryRefresh() : apply())}
             applyLoading={busy}
-            applyDisabled={!valid || busy}
+            applyDisabled={(!created && !valid) || busy}
         >
             <Stack gap="xs">
                 <Txt block>
                     {fmtDate(transaction.date)} · {transaction.description} ·{" "}
                     {money(transaction.amount)}
                 </Txt>
-                <Txt block>
-                    {incoming ? "To" : "From"}:{" "}
-                    {accounts.find((a) => a.id === transaction.accountId)?.name}
-                </Txt>
-                <FSelect
-                    label={incoming ? "From account" : "To account"}
-                    value={accountId}
-                    onChange={setAccountId}
-                    data={options.map((a) => ({ value: String(a.id), label: a.name }))}
-                    placeholder="Choose an account"
-                    searchable
-                />
-                <Txt tone="secondary" block>
-                    {options.length === 0
-                        ? "Add another active account to create a transfer."
-                        : `A matching ${incoming ? "outflow" : "inflow"} will be created on the selected account. The existing transaction will be linked to it.`}
-                </Txt>
+                {refreshError !== null && (
+                    <Txt role="alert" tone="danger" block>
+                        Transfer created, but the transaction list could not be refreshed.{" "}
+                        {refreshError}
+                    </Txt>
+                )}
+                {!created && (
+                    <>
+                        <Txt block>
+                            {incoming ? "To" : "From"}:{" "}
+                            {accounts.find((a) => a.id === transaction.accountId)?.name}
+                        </Txt>
+                        <FSelect
+                            label={incoming ? "From account" : "To account"}
+                            value={accountId}
+                            onChange={setAccountId}
+                            data={options.map((a) => ({ value: String(a.id), label: a.name }))}
+                            placeholder="Choose an account"
+                            searchable
+                        />
+                        <Txt tone="secondary" block>
+                            {options.length === 0
+                                ? "Add another active account to create a transfer."
+                                : `A matching ${incoming ? "outflow" : "inflow"} will be created on the selected account. The existing transaction will be linked to it.`}
+                        </Txt>
+                    </>
+                )}
             </Stack>
         </AppDialog>
     );
