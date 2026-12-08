@@ -64,6 +64,19 @@ quietly wrong until the next reload.
 Rows that belong to a transfer, and hidden rows, are read-only: split the
 transfer or unhide the row first.
 
+### Refunds
+
+Choose **Mark as refund** from an incoming transaction's row menu to link it to
+an original purchase. The dialog shows the refund's date, description and amount
+while you choose the purchase. **Change refund link** opens the same dialog for
+an existing refund.
+
+Purchases with linked refunds show **refunded · amount** below their original
+amount. This is the sum of all linked refunds, including partial refunds and
+refunds hidden or outside the current filters. Click it to navigate to a linked
+refund. Editing a refund or changing, removing or deleting its link updates the
+displayed total.
+
 ### Deleting a row
 
 The **…** menu at the end of a row deletes it, after a confirmation that spells

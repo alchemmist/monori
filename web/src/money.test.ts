@@ -14,6 +14,27 @@ describe("ratesByCode", () => {
 });
 
 describe("convertAmount", () => {
+    it("supports large quotes when the converted amount remains in range", () => {
+        expect(
+            convertAmount(1, "USD", "GEL", [
+                { code: "USD", rate: 3e21 },
+                { code: "GEL", rate: 1e21 },
+            ]),
+        ).toBe(3);
+        expect(
+            convertAmount(Number.MAX_SAFE_INTEGER, "USD", "RUB", [{ code: "USD", rate: 1 }]),
+        ).toBe(Number.MAX_SAFE_INTEGER);
+    });
+
+    it.each([Number.MAX_SAFE_INTEGER, -Number.MAX_SAFE_INTEGER])(
+        "rejects converted values outside the safe money range (%s)",
+        (amount) => {
+            expect(() => convertAmount(amount, "USD", "RUB", [{ code: "USD", rate: 3 }])).toThrow(
+                "supported money range",
+            );
+        },
+    );
+
     it.each([
         [300, 1.005, 302],
         [-300, 1.005, -302],
@@ -21,7 +42,6 @@ describe("convertAmount", () => {
         [300, 1.005001, 302],
         [100, 1.005, 100],
         [1, 1e-7, 0],
-        [1, 1e21, 1e21],
         [-1, 1e-7, 0],
     ])("rounds decimal quotes exactly (%s, %s)", (amount, rate, expected) => {
         expect(convertAmount(amount, "USD", "RUB", [{ code: "USD", rate }])).toBe(expected);

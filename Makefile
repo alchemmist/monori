@@ -3,7 +3,7 @@ HAVE_DOCKER_COMPOSE = $(shell docker compose version >/dev/null 2>&1 && echo 1)
 HAVE_PODMAN_COMPOSE = $(shell podman compose version >/dev/null 2>&1 && echo 1)
 COMPOSE ?= $(if $(HAVE_DOCKER_COMPOSE),docker compose,$(if $(HAVE_PODMAN_COMPOSE),podman compose --in-pod=false,docker compose))
 MUTATION_THRESHOLD ?= 85
-MUTATION_DIFF_THRESHOLD ?= 60
+MUTATION_DIFF_THRESHOLD ?= 90
 MUTATION_JOBS ?= $(shell getconf _NPROCESSORS_ONLN 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 1)
 BASE ?= origin/main
 MONORI_TOOLS_BIN ?= $(HOME)/.local/bin
@@ -160,6 +160,7 @@ fmt-back:
 	@(uv run --locked --group format ruff check server --fix >/dev/null 2>&1 || true)
 	uv run --locked --group format ruff format server
 	$(SQLFLUFF) fix server
+	$(SQLFLUFF) fix --dialect postgres server/postgres
 
 fmt-ci:
 	@files=$$(git ls-files '*.cjs' '*.css' '*.html' '*.json' '*.jsonc' '*.md' '*.mjs' '*.ts' '*.tsx' '*.yaml' '*.yml' | grep -Ev '^(web|server)/'); [ -z "$$files" ] || $(WEBBIN)/prettier --write $$files
@@ -173,6 +174,7 @@ fmt-check:
 	uv run --locked --group format ruff check $(PYTHON_SOURCES)
 	uv run --locked --group format ruff format --check $(PYTHON_SOURCES)
 	$(SQLFLUFF) lint .
+	$(SQLFLUFF) lint --dialect postgres server/postgres
 
 triple-quotes:
 	uv run --locked python -m monori.ci.lib.triple_quotes --base "$(BASE)"
@@ -197,6 +199,7 @@ lint-no-comments:
 
 lint-sql:
 	$(SQLFLUFF) lint .
+	$(SQLFLUFF) lint --dialect postgres server/postgres
 
 lint-yaml:
 	uvx yamllint -c .yamllint.yaml .
@@ -208,7 +211,7 @@ lint-docs:
 	python3 scripts/gen_schema_diagram.py --check
 
 docs-links:
-	@git ls-files '*.md' | lychee --config .lychee.toml --files-from -
+	@git ls-files '*.md' | lychee --config .lychee.toml --root-dir "$(CURDIR)" --files-from -
 
 lint-actions:
 	actionlint -shellcheck=
@@ -268,7 +271,7 @@ audit-deps: audit-python-env
 
 audit-deps-py: audit-python-env
 	@req=$$(mktemp); \
-	( uv export --group runtime --no-emit-workspace --no-dev --no-hashes --format requirements-txt -o "$$req" \
+	( uv export --group runtime --no-dev --no-hashes --format requirements-txt -o "$$req" \
 		&& uv run --locked --group audit pip-audit -r "$$req" ); code=$$?; \
 	rm -f "$$req"; exit $$code
 
@@ -286,7 +289,7 @@ time-bombs:
 test: t-front t-back t-e2e
 
 t-workflow:
-	env -u GITHUB_STEP_SUMMARY -u MUTATION_SUMMARY_PATH uv run --locked pytest -q ci/tests/test_main_workflow.py ci/tests/test_performance_workflow.py ci/tests/test_public_quality_graph.py
+	env -u GITHUB_STEP_SUMMARY -u MUTATION_SUMMARY_PATH uv run --locked --group test pytest -q ci/tests/test_main_workflow.py ci/tests/test_performance_workflow.py ci/tests/test_public_quality_graph.py
 
 t-fast:
 	cd web && npx vitest run --exclude "src/**/*.test.tsx"
@@ -450,10 +453,11 @@ m-back-diff:
 	fi; \
 	set -- $$paths; \
 	baseline=$$(mktemp -d); trap 'rm -rf "$$baseline"' EXIT; \
-	if [ -d mutants ]; then cp -a mutants "$$baseline/mutants"; else mkdir -p "$$baseline/mutants"; fi; \
+	cold_start=0; if [ -d mutants ]; then cp -a mutants "$$baseline/mutants"; else mkdir -p "$$baseline/mutants"; cold_start=1; fi; \
 	( mkdir -p mutants && uv run --locked --group mutation scripts/mutmut.sh run --max-children $(MUTATION_JOBS) "$$@" 2>mutmut-stderr.log ); mutmut=$$?; \
 	mv mutmut-stderr.log mutants/mutmut-stderr.log; \
 	args="--mutants mutants --baseline $$baseline/mutants --base $(BASE) --threshold $(MUTATION_DIFF_THRESHOLD)"; \
+	if [ $$cold_start -eq 1 ]; then args="$$args --skip-new-survivors"; fi; \
 	if [ -n "$${MUTATION_SUMMARY_PATH:-}" ]; then args="$$args --summary $$MUTATION_SUMMARY_PATH"; fi; \
 	uv run --locked --group mutation python -m monori.ci.lib.mutation_diff_gate $$args; gate=$$?; \
 	if [ -s mutants/mutmut-stderr.log ]; then echo "── mutmut diagnostics: mutants/mutmut-stderr.log ──"; fi; \
@@ -475,3 +479,7 @@ mutation:
 	if [ $$front -ne 0 ] || [ $$back -ne 0 ]; then exit 1; fi
 
 check: fmt-check lint type analyze t-fast
+
+.PHONY: release-acceptance
+release-acceptance:
+	uv run --group test pytest -q server/tests/unit/test_migration.py server/tests/unit/test_serializers.py server/tests/unit/test_serving.py

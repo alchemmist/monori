@@ -24,7 +24,7 @@ end, so there is no floating-point rounding anywhere.
 
 ## At a glance
 
-- **Frontend** — React 19 + Vite, built on [Gravity UI](https://gravity-ui.com/).
+- **Frontend** — React 19 + Vite, built on [Gravity UI](https://github.com/gravity-ui/uikit).
 - **Backend** — FastAPI on Python 3.12, single-file SQLite database.
 - **State** — the whole state is served in one `GET /api/snapshot`; the budgeting
   math runs client-side as pure functions.

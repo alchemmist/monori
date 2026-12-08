@@ -7,7 +7,7 @@ import { parseRub } from "../format.js";
 import AppDialog from "../ui/AppDialog.jsx";
 import { FAmountInput, FSelect, FTextInput } from "../ui/fields.jsx";
 import Txt from "../ui/Txt.jsx";
-import type { Account } from "../types.js";
+import type { Account, ExchangeRate } from "../types.js";
 
 const today = () => new Date().toISOString().slice(0, 10);
 
@@ -29,7 +29,8 @@ export default function TransferDialog({
     const [busy, setBusy] = useState(false);
     const storedRates = useStore((state) => state.snapshot?.rates);
     const snapshotRates = useMemo(() => storedRates ?? [], [storedRates]);
-    const [conversionRates, setConversionRates] = useState(snapshotRates);
+    const [quote, setQuote] = useState<{ day: string; rates: ExchangeRate[] } | null>(null);
+    const conversionRates = quote?.day === date ? quote.rates : [];
     const byId = useMemo(
         () => new Map(active.map((account) => [String(account.id), account])),
         [active],
@@ -41,10 +42,10 @@ export default function TransferDialog({
         let current = true;
         void api.rates(date).then(
             ({ rates }) => {
-                if (current) setConversionRates(rates);
+                if (current) setQuote({ day: date, rates });
             },
             () => {
-                if (current) setConversionRates(snapshotRates);
+                if (current) setQuote({ day: date, rates: [] });
             },
         );
         return () => {

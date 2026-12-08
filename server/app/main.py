@@ -29,6 +29,7 @@ from monori.server.app.routers import (
     export,
     groups,
     imports,
+    oidc,
     rates,
     transactions,
     transfers,
@@ -44,6 +45,7 @@ def unavailable_rate(_request: Request, error: RateUnavailableError) -> JSONResp
 
 
 app.include_router(auth_router.router)
+app.include_router(oidc.router)
 
 
 app.include_router(admin.router)

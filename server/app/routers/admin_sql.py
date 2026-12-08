@@ -11,6 +11,7 @@ wall-clock ceiling on runaway queries, and an audit row per attempt.
 """
 
 import contextlib
+import os
 import sqlite3
 import time
 from datetime import UTC, datetime
@@ -22,7 +23,10 @@ from pydantic.dataclasses import dataclass as pydantic_dataclass
 
 from monori.server.app.admin import admin_user
 from monori.server.app.auth import AuthenticatedUser
+from monori.server.app.db import DatabaseConnection
 from monori.server.app.deps import conn
+from monori.server.app.pg_console import ConsoleRuntime
+from monori.server.app.pg_console import run as run_pg_console
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 
@@ -129,12 +133,29 @@ def run_sql(
     back unconditionally — a read is answered with its rows, a write with the
     count, and nothing is ever committed.
     """
+    if os.environ.get("MONORI_DATABASE_URL"):
+        return run_pg_console(
+            body,
+            admin.id,
+            ConsoleRuntime(
+                statement_max_chars=STATEMENT_MAX_CHARS,
+                query_timeout_s=QUERY_TIMEOUT_S,
+                row_limit=ROW_LIMIT,
+                cell=cell,
+                response=SqlResponse,
+                dry_response=SqlDryResponse,
+            ),
+            audit=_audit,
+            conn=conn,
+        )
     uid = admin.id
     sql = body.sql.strip()
     if not sql:
         raise HTTPException(400, "empty statement")
 
     c = conn()
+    if not isinstance(c, sqlite3.Connection):
+        raise TypeError("SQLite connection required for SQL console")  # noqa: EM101, TRY003
 
     c.isolation_level = None
     try:
@@ -215,8 +236,8 @@ def run_sql(
         c.close()
 
 
-def _audit(c: sqlite3.Connection, uid: int, kind: str, sql: str) -> None:
-
+def _audit(c: DatabaseConnection, uid: int, kind: str, sql: str) -> None:
+    """Record a SQL-console attempt in the active database backend."""
     with contextlib.suppress(sqlite3.Error):
         c.execute(
             "INSERT INTO activity_events (user_id, kind, created_at, detail) VALUES (?, ?, ?, ?)",

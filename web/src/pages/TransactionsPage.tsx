@@ -26,6 +26,7 @@ import DeleteTxDialog from "../components/DeleteTxDialog.jsx";
 import TransferDialog from "../components/TransferDialog.jsx";
 import TransferRow from "../components/TransferRow.jsx";
 import TransferSuggestions from "../components/TransferSuggestions.jsx";
+import RefundDialog from "../components/RefundDialog.jsx";
 import { mergeTransferRows, type TransferTableItem } from "../engine/transfers.js";
 import { splitPartTransaction, type EffectiveTransaction } from "../engine/splits.js";
 import "./budget.css";
@@ -58,15 +59,17 @@ export default function TransactionsPage() {
         unhideTx,
         splitTransfer,
         deleteTransferWithLegs,
+        unlinkRefund,
         openTab,
         notify,
     } = useStore();
     if (!snapshot) throw new Error("transactions page requires a loaded snapshot");
-    const [query, setQuery] = useState("");
+    const linkedId = String(new URLSearchParams(window.location.search).get("transactionId"));
+    const [query, setQuery] = useState(/^\d+$/.test(linkedId) ? `#${linkedId}` : "");
     const [catFilter, setCatFilter] = useState("all");
     const [yearFilter, setYearFilter] = useState("all");
     const [acctFilter, setAcctFilter] = useState("all");
-    const [showHidden, setShowHidden] = useState(false);
+    const [showHidden, setShowHidden] = useState(query.startsWith("#"));
     const [amountRange, setAmountRange] = useState<[number, number] | null>(null);
 
     // hidden rows are not in the snapshot at all; the first toggle fetches them
@@ -77,6 +80,7 @@ export default function TransactionsPage() {
     const [suggesting, setSuggesting] = useState(false);
     const [expanded, setExpanded] = useState(() => new Set<string>());
     const [deleting, setDeleting] = useState<Transaction | null>(null);
+    const [refunding, setRefunding] = useState<Transaction | null>(null);
     const bodyRef = useRef<HTMLTableSectionElement>(null);
     const [rowH, setRowH] = useState(ROW_H_FALLBACK);
     const [showTop, setShowTop] = useState(false);
@@ -157,15 +161,20 @@ export default function TransactionsPage() {
     ): Array<SelectOption | SelectSection> => {
         const cur = t.categoryId != null ? catById.get(t.categoryId) : null;
         const uncategorized = { value: "", label: "Leave uncategorized" };
-        const kind = t.amount < 0 ? "expense" : t.amount > 0 ? "income" : null;
-        const matchingSections = kind
-            ? catSections.filter((section) => section.kind === kind)
+        const linkedRefund = "refundOfId" in t && t.refundOfId != null;
+        if (linkedRefund)
+            return cur
+                ? [{ value: String(cur.id), label: cur.name }]
+                : [{ value: "", label: "Uncategorized" }];
+        const kinds = t.amount < 0 ? ["expense"] : t.amount > 0 ? ["income", "expense"] : null;
+        const matchingSections = kinds
+            ? catSections.filter((section) => kinds.includes(section.kind ?? ""))
             : catSections;
         if (!cur || !cur.archived) return [uncategorized, ...matchingSections];
         const g = groupById.get(cur.groupId);
         const opt = { value: String(cur.id), label: cur.name };
         const clone = matchingSections.map((s) => ({ ...s, options: [...s.options] }));
-        if (kind && g?.kind !== kind) return [uncategorized, ...clone];
+        if (kinds && !kinds.includes(g?.kind ?? "")) return [uncategorized, ...clone];
         const sec = clone.find((s) => s.id === cur.groupId);
         if (sec) sec.options.push(opt);
         else
@@ -184,6 +193,11 @@ export default function TransactionsPage() {
         if (!showHidden || hiddenTx == null || hiddenTx.length === 0) return snapshot.transactions;
         return [...snapshot.transactions, ...hiddenTx].sort(compareTx);
     }, [snapshot.transactions, hiddenTx, showHidden]);
+
+    const transactionAmounts = useMemo(
+        () => new Map([...snapshot.transactions, ...(hiddenTx ?? [])].map((t) => [t.id, t.amount])),
+        [snapshot.transactions, hiddenTx],
+    );
 
     const years = useMemo(() => {
         const s = new Set(combined.map((t) => t.date.slice(0, 4)));
@@ -208,6 +222,7 @@ export default function TransactionsPage() {
                     t.categoryId === +catFilter ||
                     (t.splits?.some((part) => part.categoryId === +catFilter) ?? false),
             );
+        if (/^#\d+$/.test(q)) return rows.filter((t) => t.id === Number(q.slice(1)));
         if (q !== "")
             rows = rows.filter(
                 (t) =>
@@ -303,6 +318,25 @@ export default function TransactionsPage() {
             return next;
         });
 
+    const jumpToTransaction = (txId: Id) => {
+        const target = document.querySelector(`[data-transaction-id="${txId}"]`);
+        if (target) {
+            target.scrollIntoView({ behavior: "smooth", block: "center" });
+            return;
+        }
+        const index = items.findIndex((item) => item.kind === "tx" && item.tx.id === txId);
+        const body = bodyRef.current;
+        if (index < 0 || !body) {
+            notify({ title: "Linked transaction is hidden by the current filters" });
+            return;
+        }
+        const rowsTop = body.getBoundingClientRect().top + window.scrollY;
+        window.scrollTo({
+            top: rowsTop + index * rowH - window.innerHeight / 2,
+            behavior: "smooth",
+        });
+    };
+
     const runTransferAction =
         (action: (transferId: string) => Promise<void>, title: string) =>
         async (transferId: string) => {
@@ -365,6 +399,7 @@ export default function TransactionsPage() {
         return (
             <tr
                 key={leg ? `l${t.id}` : t.id}
+                data-transaction-id={transactionId}
                 className={`cat-row${leg ? " tx-row_leg" : ""}${splitPart ? " tx-row_leg" : ""}${t.hidden === true ? " tx-hidden-row" : ""}`}
             >
                 <td style={{ textAlign: "left" }} className="num">
@@ -419,6 +454,16 @@ export default function TransactionsPage() {
                         <Tag theme="info" style={{ marginLeft: 8 }}>
                             transfer
                         </Tag>
+                    )}
+                    {!leg && "refundOfId" in t && t.refundOfId != null && (
+                        <Button
+                            variant="subtle"
+                            size="compact-xs"
+                            style={{ marginLeft: 8 }}
+                            onClick={() => jumpToTransaction(t.refundOfId!)}
+                        >
+                            refund
+                        </Button>
                     )}
                     {splits.length > 0 && !leg && (
                         <Button
@@ -479,6 +524,24 @@ export default function TransactionsPage() {
                         <span className={`money num ${t.amount > 0 ? "money_pos" : ""}`}>
                             {money(t.amount, t.currency)}
                         </span>
+                    )}
+                    {!leg && t.refundIds != null && t.refundIds.length > 0 && (
+                        <Button
+                            variant="subtle"
+                            size="compact-xs"
+                            className="tx-refund-amount"
+                            onClick={() => jumpToTransaction(t.refundIds![0]!)}
+                        >
+                            refunded ·{" "}
+                            {money(
+                                t.refundIds.reduce(
+                                    (total, id) =>
+                                        total +
+                                        (transactionAmounts.get(id) ?? t.refundAmounts?.[id] ?? 0),
+                                    0,
+                                ),
+                            )}
+                        </Button>
                     )}
                 </td>
                 <td style={{ textAlign: "left" }}>
@@ -569,6 +632,37 @@ export default function TransactionsPage() {
                                                           `tx-split-${transactionId}`,
                                                       ),
                                               },
+                                          ]
+                                        : []),
+                                    ...(!splits.length && t.transferId == null && t.amount > 0
+                                        ? [
+                                              {
+                                                  text:
+                                                      "refundOfId" in t && t.refundOfId != null
+                                                          ? "Change refund link"
+                                                          : "Mark as refund",
+                                                  action: () =>
+                                                      sourceTransaction &&
+                                                      setRefunding(sourceTransaction),
+                                              },
+                                              ...("refundOfId" in t && t.refundOfId != null
+                                                  ? [
+                                                        {
+                                                            text: "Unlink refund",
+                                                            action: () => {
+                                                                void unlinkRefund(
+                                                                    transactionId,
+                                                                ).catch((error: unknown) =>
+                                                                    notify({
+                                                                        title: "Failed to unlink refund",
+                                                                        theme: "danger",
+                                                                        content: String(error),
+                                                                    }),
+                                                                );
+                                                            },
+                                                        },
+                                                    ]
+                                                  : []),
                                           ]
                                         : []),
                                     {
@@ -810,7 +904,7 @@ export default function TransactionsPage() {
                             <th style={{ textAlign: "left", width: 90 }}>Date</th>
                             <th style={{ textAlign: "left" }}>Description</th>
                             <th style={{ textAlign: "left", width: 140 }}>Bank category</th>
-                            <th style={{ width: 120 }}>Amount</th>
+                            <th style={{ width: 180 }}>Amount</th>
                             <th style={{ textAlign: "left", width: 150 }}>Account</th>
                             <th style={{ textAlign: "left", width: 190 }}>Category</th>
                             <th style={{ textAlign: "left", width: 170 }}>Comment</th>
@@ -898,6 +992,9 @@ export default function TransactionsPage() {
                 <TransferDialog accounts={accounts} onClose={() => setTransferring(false)} />
             )}
             {suggesting && <TransferSuggestions onClose={() => setSuggesting(false)} />}
+            {refunding && (
+                <RefundDialog transaction={refunding} onClose={() => setRefunding(null)} />
+            )}
             {deleting && <DeleteTxDialog tx={deleting} onClose={() => setDeleting(null)} />}
         </div>
     );

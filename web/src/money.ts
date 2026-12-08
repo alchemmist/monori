@@ -17,6 +17,9 @@ export function roundRatio(numerator: bigint, denominator: bigint): number {
     if (twiceRemainder > divisor || (twiceRemainder === divisor && rounded % 2n === 1n)) {
         rounded += 1n;
     }
+    if (rounded > BigInt(Number.MAX_SAFE_INTEGER)) {
+        throw new Error("Converted amount exceeds the supported money range");
+    }
     return negative && rounded !== 0n ? -Number(rounded) : Number(rounded);
 }
 

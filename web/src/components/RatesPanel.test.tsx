@@ -138,4 +138,21 @@ describe("RatesPanel", () => {
         await waitFor(() => expect(setRate).toHaveBeenCalledExactlyOnceWith("USD", 91, undefined));
         expect(notify).toHaveBeenCalledWith({ title: "USD set to 91 ₽", theme: "success" });
     });
+    it("keeps the edited row disabled until the override finishes", async () => {
+        let finish!: (value: { repriced: number }) => void;
+        setRate.mockReturnValue(
+            new Promise((resolve) => {
+                finish = resolve;
+            }),
+        );
+        const { user } = renderUI(<RatesPanel />);
+        await user.click(screen.getByRole("button", { name: "90.0000 ₽" }));
+        await user.clear(screen.getByRole("textbox"));
+        await user.type(screen.getByRole("textbox"), "95{Enter}");
+        expect(screen.getByRole("button", { name: "90.0000 ₽" })).toBeDisabled();
+        finish({ repriced: 1 });
+        await waitFor(() =>
+            expect(screen.getByRole("button", { name: "90.0000 ₽" })).toBeEnabled(),
+        );
+    });
 });

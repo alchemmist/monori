@@ -123,6 +123,10 @@ erDiagram
         TEXT comment "required"
         INTEGER sort "required"
     }
+    refund_links {
+        INTEGER refund_tx_id PK, FK "-> transactions.id"
+        INTEGER original_tx_id FK "-> transactions.id, required"
+    }
     transfers {
         TEXT id PK
         INTEGER user_id FK "-> users.id"
@@ -168,6 +172,21 @@ erDiagram
         TEXT day PK
         INTEGER count "required"
     }
+    oidc_identities {
+        TEXT issuer PK
+        TEXT subject PK
+        INTEGER user_id FK "-> users.id, required"
+    }
+    reconcile_events {
+        INTEGER id PK
+        INTEGER account_id FK "-> accounts.id, required"
+        INTEGER user_id FK "-> users.id, required"
+        TEXT created_at "required"
+        INTEGER actual_balance "required"
+        INTEGER computed_balance "required"
+        INTEGER delta "required"
+        INTEGER adjustment_tx_id FK "-> transactions.id"
+    }
     category_group_types ||--o{ category_groups : "type_id"
     users |o--o{ category_groups : "user_id"
     category_groups ||--o{ categories : "group_id"
@@ -182,6 +201,8 @@ erDiagram
     categories |o--o{ transactions : "category_id"
     categories ||--o{ splits : "category_id"
     transactions ||--o{ splits : "transaction_id"
+    transactions ||--o{ refund_links : "original_tx_id"
+    transactions |o--o{ refund_links : "refund_tx_id"
     transactions ||--o{ transfers : "in_tx_id"
     transactions ||--o{ transfers : "out_tx_id"
     users |o--o{ transfers : "user_id"
@@ -191,6 +212,10 @@ erDiagram
     accounts |o--o{ users : "default_account_id"
     users ||--o{ activity_events : "user_id"
     users ||--o{ feature_usage : "user_id"
+    users ||--o{ oidc_identities : "user_id"
+    transactions |o--o{ reconcile_events : "adjustment_tx_id"
+    users ||--o{ reconcile_events : "user_id"
+    accounts ||--o{ reconcile_events : "account_id"
 ```
 
 <!-- schema-diagram:end -->

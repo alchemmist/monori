@@ -1,15 +1,17 @@
 import { create } from "zustand";
 import { api } from "./api.js";
-import { DEFAULT_CURRENCY } from "./currencies.js";
+import { normalizeCurrency, DEFAULT_CURRENCY } from "./currencies.js";
 import { convertAmount } from "./money.js";
 import { accountBalances } from "./engine/analytics.js";
 import { demoSnapshot } from "./demo/demoData.js";
 import { mergeCategories } from "./mergeCategories.js";
 import { compareTx, mergeTransactions } from "./mergeTransactions.js";
+import { refundMerchantKey } from "./engine/refunds.js";
 import { loadTabs, saveTabs } from "./ui/tabPersist.js";
 import type {
     AccountCreate,
     AccountPatch,
+    ReconcileEvent,
     BudgetCell,
     CategoryCreate,
     CategoryPatch,
@@ -76,6 +78,9 @@ interface StoreState {
         txId: Id,
         parts: Array<Omit<TransactionSplit, "id">>,
     ) => Promise<TransactionSplit[] | undefined>;
+    refundSuggestions: (txId: Id, includeAll?: boolean) => Promise<Transaction[]>;
+    linkRefund: (txId: Id, originalId: Id) => Promise<void>;
+    unlinkRefund: (txId: Id) => Promise<void>;
     deleteTransaction: (txId: Id) => Promise<boolean>;
     loadHiddenTx: () => Promise<void>;
     hideTx: (txId: Id) => void;
@@ -93,6 +98,7 @@ interface StoreState {
     createAccount: (body: AccountCreate) => Promise<Id>;
     patchAccount: (id: Id, patch: AccountPatch) => Promise<void>;
     deleteAccount: (id: Id, reassignTo?: Id | null) => Promise<void>;
+    reconcileHistory: (id: Id) => Promise<ReconcileEvent[]>;
     reconcileAccount: (id: Id, actualBalance: number) => Promise<{ delta: number }>;
     createTransfer: (body: TransferCreate) => Promise<string>;
     linkTransfer: (outTxId: Id, inTxId: Id) => Promise<string>;
@@ -155,6 +161,17 @@ function chainedPatchTx(id: Id, patch: TransactionPatch) {
     txPatchChain.set(id, next);
     next.catch(() => {}).finally(() => {
         if (txPatchChain.get(id) === next) txPatchChain.delete(id);
+    });
+    return next;
+}
+
+const refundMutationChain = new Map<Id, Promise<void>>();
+function chainedRefundMutation(id: Id, mutation: () => Promise<void>) {
+    const previous = refundMutationChain.get(id) ?? Promise.resolve();
+    const next = previous.catch(() => {}).then(mutation);
+    refundMutationChain.set(id, next);
+    next.catch(() => {}).finally(() => {
+        if (refundMutationChain.get(id) === next) refundMutationChain.delete(id);
     });
     return next;
 }
@@ -651,12 +668,41 @@ export const useStore = create<StoreState>((set, get) => ({
         const snapshot = requireSnapshot(get().snapshot);
         const before = snapshot.transactions.find((t) => t.id === txId);
         if (!before) return;
+        if (
+            patch.currency !== undefined &&
+            normalizeCurrency(patch.currency) !== normalizeCurrency(before.currency) &&
+            (before.refundOfId != null ||
+                snapshot.transactions.some((row) => row.refundOfId === txId))
+        ) {
+            get().notify({ title: "Unlink refunds before changing currency", theme: "danger" });
+            return;
+        }
+        if (before.refundOfId != null && patch.amount !== undefined && patch.amount <= 0) {
+            set({
+                toast: {
+                    title: "Failed to update transaction",
+                    theme: "danger",
+                    content: "A linked refund must remain positive",
+                },
+            });
+            return;
+        }
         const revision = (nextTxFieldRevision += 1);
         const revisions = txFieldRevisions.get(txId) ?? new Map<keyof TransactionPatch, number>();
         const patchKeys = TRANSACTION_PATCH_KEYS.filter((key) => patch[key] !== undefined);
         patchKeys.forEach((key) => revisions.set(key, revision));
         txFieldRevisions.set(txId, revisions);
+        const refundCategories =
+            patch.categoryId === undefined
+                ? new Map<number, Id | null>()
+                : new Map(
+                      snapshot.transactions
+                          .filter((transaction) => transaction.refundOfId === txId)
+                          .map((transaction) => [transaction.id, transaction.categoryId]),
+                  );
         const rows = snapshot.transactions.map((transaction) => {
+            if (refundCategories.has(transaction.id))
+                return { ...transaction, categoryId: patch.categoryId ?? null };
             if (transaction.id !== txId) return transaction;
             const updated = { ...transaction, ...patch };
             if (!isDemo()) return updated;
@@ -699,7 +745,17 @@ export const useStore = create<StoreState>((set, get) => ({
                     .map((key) => [key, before[key]]),
             );
             const back = cur.transactions
-                .map((t) => (t.id === txId ? { ...t, ...undo } : t))
+                .map((transaction) => {
+                    if (transaction.id === txId) return { ...transaction, ...undo };
+                    const categoryId = refundCategories.get(transaction.id);
+                    if (
+                        categoryId === undefined ||
+                        revisions.get("categoryId") !== revision ||
+                        transaction.refundOfId !== txId
+                    )
+                        return transaction;
+                    return { ...transaction, categoryId };
+                })
                 .sort(compareTx);
             set({
                 snapshot: { ...cur, transactions: back },
@@ -779,6 +835,150 @@ export const useStore = create<StoreState>((set, get) => ({
         }
     },
 
+    async refundSuggestions(txId, includeAll = false) {
+        const snapshot = requireSnapshot(get().snapshot);
+        if (!isDemo()) return (await api.refundSuggestions(txId, includeAll)).rows;
+        const refund = snapshot.transactions.find((transaction) => transaction.id === txId);
+        if (
+            !refund ||
+            refund.amount <= 0 ||
+            refund.transferId != null ||
+            (refund.splits?.length ?? 0) > 0
+        )
+            return [];
+        const refunded = new Map<Id, number>();
+        for (const transaction of snapshot.transactions) {
+            if (transaction.refundOfId != null && transaction.id !== txId)
+                refunded.set(
+                    transaction.refundOfId,
+                    (refunded.get(transaction.refundOfId) ?? 0) + transaction.amount,
+                );
+        }
+        const merchant = refundMerchantKey(refund.description);
+        return snapshot.transactions
+            .filter(
+                (transaction) =>
+                    transaction.amount < 0 &&
+                    normalizeCurrency(transaction.currency) ===
+                        normalizeCurrency(refund.currency) &&
+                    transaction.transferId == null &&
+                    (transaction.splits?.length ?? 0) === 0 &&
+                    transaction.date <= refund.date &&
+                    -transaction.amount - (refunded.get(transaction.id) ?? 0) >= refund.amount &&
+                    (includeAll ||
+                        transaction.id === refund.refundOfId ||
+                        (merchant !== "" &&
+                            refundMerchantKey(transaction.description) === merchant) ||
+                        -transaction.amount === refund.amount),
+            )
+            .reverse();
+    },
+
+    async linkRefund(txId, originalId) {
+        const stamp = sessionStamp();
+        const replacementEpoch = snapshotReplacementEpoch;
+        return chainedRefundMutation(txId, async () => {
+            if (stamp.epoch !== sessionEpoch || replacementEpoch !== snapshotReplacementEpoch)
+                return;
+            const before = requireSnapshot(get().snapshot);
+            const refund = before.transactions.find((transaction) => transaction.id === txId);
+            const original = before.transactions.find(
+                (transaction) => transaction.id === originalId,
+            );
+            if (!refund || (isDemo() && !original)) return;
+            const refunded = before.transactions
+                .filter(
+                    (transaction) =>
+                        transaction.refundOfId === originalId && transaction.id !== txId,
+                )
+                .reduce((total, transaction) => total + transaction.amount, 0);
+            if (
+                isDemo() &&
+                (refund.amount <= 0 ||
+                    original!.amount >= 0 ||
+                    normalizeCurrency(original!.currency) !== normalizeCurrency(refund.currency) ||
+                    refunded + refund.amount > -original!.amount ||
+                    original!.date > refund.date ||
+                    refund.transferId != null ||
+                    original!.transferId != null ||
+                    (refund.splits?.length ?? 0) > 0 ||
+                    (original!.splits?.length ?? 0) > 0)
+            )
+                return;
+            const result = isDemo()
+                ? { refundOfId: originalId, categoryId: original!.categoryId ?? null }
+                : await api.linkRefund(txId, originalId);
+            if (stamp.epoch !== sessionEpoch || replacementEpoch !== snapshotReplacementEpoch)
+                return;
+            set((state) => {
+                const current = requireSnapshot(state.snapshot);
+                const updateRows = (rows: Transaction[]) =>
+                    rows.map((transaction) => {
+                        if (transaction.id === txId)
+                            return {
+                                ...transaction,
+                                refundOfId: originalId,
+                                categoryId: result.categoryId,
+                            };
+                        const withoutRefund = (transaction.refundIds ?? []).filter(
+                            (refundId) => refundId !== txId,
+                        );
+                        if (transaction.id === originalId) withoutRefund.push(txId);
+                        return transaction.id === originalId ||
+                            withoutRefund.length !== (transaction.refundIds ?? []).length
+                            ? { ...transaction, refundIds: withoutRefund }
+                            : transaction;
+                    });
+                return {
+                    snapshot: {
+                        ...current,
+                        transactions: updateRows(current.transactions),
+                    },
+                    hiddenTx: state.hiddenTx == null ? null : updateRows(state.hiddenTx),
+                };
+            });
+        });
+    },
+
+    async unlinkRefund(txId) {
+        const stamp = sessionStamp();
+        const replacementEpoch = snapshotReplacementEpoch;
+        return chainedRefundMutation(txId, async () => {
+            if (stamp.epoch !== sessionEpoch || replacementEpoch !== snapshotReplacementEpoch)
+                return;
+            const before = requireSnapshot(get().snapshot);
+            const refund = before.transactions.find((transaction) => transaction.id === txId);
+            const result = isDemo()
+                ? { categoryId: refund?.categoryId ?? null }
+                : await api.unlinkRefund(txId);
+            if (stamp.epoch !== sessionEpoch || replacementEpoch !== snapshotReplacementEpoch)
+                return;
+            set((state) => {
+                const current = requireSnapshot(state.snapshot);
+                const updateRows = (rows: Transaction[]) =>
+                    rows.map((transaction) =>
+                        transaction.id === txId
+                            ? { ...transaction, refundOfId: null, categoryId: result.categoryId }
+                            : (transaction.refundIds ?? []).includes(txId)
+                              ? {
+                                    ...transaction,
+                                    refundIds: transaction.refundIds!.filter(
+                                        (refundId) => refundId !== txId,
+                                    ),
+                                }
+                              : transaction,
+                    );
+                return {
+                    snapshot: {
+                        ...current,
+                        transactions: updateRows(current.transactions),
+                    },
+                    hiddenTx: state.hiddenTx == null ? null : updateRows(state.hiddenTx),
+                };
+            });
+        });
+    },
+
     /** Delete a transaction for good. Also rolls back on failure, for the same
      * reason: a row that vanished from the ledger but not from the server would
      * quietly skew every total until a reload brought it back. */
@@ -786,30 +986,90 @@ export const useStore = create<StoreState>((set, get) => ({
         const snapshot = requireSnapshot(get().snapshot);
         const gone = snapshot.transactions.find((t) => t.id === txId);
         if (!gone) return false;
-        set({
+        const removeRelationships = (rows: Transaction[]) =>
+            rows
+                .filter((t) => t.id !== txId)
+                .map((transaction) => {
+                    let updated = transaction;
+                    if (transaction.refundOfId === txId) updated = { ...updated, refundOfId: null };
+                    if ((transaction.refundIds ?? []).includes(txId))
+                        updated = {
+                            ...updated,
+                            refundIds: transaction.refundIds!.filter(
+                                (refundId) => refundId !== txId,
+                            ),
+                        };
+                    return updated;
+                });
+        set((state) => ({
             snapshot: {
                 ...snapshot,
-                transactions: snapshot.transactions.filter((t) => t.id !== txId),
+                ...(snapshot.demoReconciles && {
+                    demoReconciles: Object.fromEntries(
+                        Object.entries(snapshot.demoReconciles).map(([id, events]) => [
+                            id,
+                            events.map((event) =>
+                                event.adjustmentTxId === txId
+                                    ? { ...event, adjustmentTxId: null }
+                                    : event,
+                            ),
+                        ]),
+                    ),
+                }),
+                transactions: removeRelationships(snapshot.transactions),
                 transactionsTotal: Math.max(0, (snapshot.transactionsTotal ?? 1) - 1),
             },
-        });
+            hiddenTx: state.hiddenTx == null ? null : removeRelationships(state.hiddenTx),
+        }));
         if (isDemo()) return true;
         try {
             await api.deleteTx(txId);
             return true;
         } catch (e) {
-            const cur = requireSnapshot(get().snapshot);
-            set({
-                snapshot: {
-                    ...cur,
-                    transactions: mergeTransactions(cur.transactions, [gone]),
-                    transactionsTotal: (cur.transactionsTotal ?? 0) + 1,
-                },
-                toast: {
-                    title: "Failed to delete transaction",
-                    theme: "danger",
-                    content: String(e),
-                },
+            set((state) => {
+                const current = requireSnapshot(state.snapshot);
+                const hidden = state.hiddenTx ?? [];
+                const currentById = new Map(
+                    [...current.transactions, ...hidden].map((transaction) => [
+                        transaction.id,
+                        transaction,
+                    ]),
+                );
+                const restoredRefundIds = (gone.refundIds ?? []).filter(
+                    (refundId) => currentById.get(refundId)?.refundOfId == null,
+                );
+                const restoredGone = { ...gone, refundIds: restoredRefundIds };
+                const repairRows = (rows: Transaction[]) =>
+                    rows.map((transaction) => {
+                        if (transaction.id === gone.refundOfId)
+                            return {
+                                ...transaction,
+                                refundIds: [
+                                    ...new Set([...(transaction.refundIds ?? []), gone.id]),
+                                ],
+                            };
+                        if (
+                            restoredRefundIds.includes(transaction.id) &&
+                            transaction.refundOfId == null
+                        )
+                            return { ...transaction, refundOfId: gone.id };
+                        return transaction;
+                    });
+                return {
+                    snapshot: {
+                        ...current,
+                        transactions: mergeTransactions(repairRows(current.transactions), [
+                            restoredGone,
+                        ]),
+                        transactionsTotal: current.transactionsTotal! + 1,
+                    },
+                    hiddenTx: state.hiddenTx == null ? null : repairRows(state.hiddenTx),
+                    toast: {
+                        title: "Failed to delete transaction",
+                        theme: "danger",
+                        content: String(e),
+                    },
+                };
             });
             return false;
         }
@@ -1135,12 +1395,20 @@ export const useStore = create<StoreState>((set, get) => ({
         });
     },
 
+    async reconcileHistory(id) {
+        if (!isDemo()) return api.reconcileHistory(id);
+        const snapshot = requireSnapshot(get().snapshot);
+        return snapshot.demoReconciles?.[id] ?? [];
+    },
+
     async reconcileAccount(id, actualBalance) {
         if (isDemo()) {
             const snapshot = requireSnapshot(get().snapshot);
             const account = snapshot.accounts.find((candidate) => candidate.id === id);
             const balance = account ? (accountBalances(snapshot).get(id) ?? 0) : 0;
             const delta = actualBalance - balance;
+            let transactions = snapshot.transactions;
+            let adjustmentTxId: Id | null = null;
             if (delta !== 0) {
                 const nextId = Math.max(0, ...snapshot.transactions.map((t) => t.id)) + 1;
                 const tx = {
@@ -1164,8 +1432,28 @@ export const useStore = create<StoreState>((set, get) => ({
                     comment: "",
                     source: "adjustment",
                 };
-                set({ snapshot: { ...snapshot, transactions: [...snapshot.transactions, tx] } });
+                transactions = [...transactions, tx];
+                adjustmentTxId = nextId;
             }
+            const history = snapshot.demoReconciles?.[id] ?? [];
+            const event = {
+                id: (history[0]?.id ?? 0) + 1,
+                createdAt: new Date().toISOString(),
+                computedBalance: balance,
+                actualBalance,
+                delta,
+                adjustmentTxId,
+            };
+            set({
+                snapshot: {
+                    ...snapshot,
+                    transactions,
+                    demoReconciles: {
+                        ...snapshot.demoReconciles,
+                        [id]: [event, ...history].slice(0, 50),
+                    },
+                },
+            });
             return { delta };
         }
         const res = await api.reconcileAccount(id, actualBalance);

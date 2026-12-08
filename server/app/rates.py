@@ -24,6 +24,8 @@ from typing import TypedDict, cast
 import httpx
 
 from .currencies import CURRENCIES, PIVOT_CURRENCY, normalize
+from .db_records import RowTypeError, row_str
+from .db_types import DatabaseConnection, DatabaseRow
 
 CBR_URL = "https://www.cbr.ru/scripts/XML_daily.asp"
 CBR_TIMEOUT = 10.0
@@ -133,7 +135,7 @@ def fetch_cbr(
 
 
 def store_rates(
-    c: sqlite3.Connection,
+    c: DatabaseConnection,
     day: str,
     rates: Mapping[str, float],
     source: str = SOURCE_CBR,
@@ -175,7 +177,7 @@ def store_rates(
 
 
 def refresh(
-    c: sqlite3.Connection,
+    c: DatabaseConnection,
     day: str | None = None,
     client: httpx.Client | None = None,
 ) -> int:
@@ -187,12 +189,12 @@ def refresh(
     return store_rates(c, publication_day, rates)
 
 
-def stored_rate(c: sqlite3.Connection, code: str, day: str) -> sqlite3.Row | None:
+def stored_rate(c: DatabaseConnection, code: str, day: str) -> DatabaseRow | None:
     """
     Return the stored rate in force on ``day``.
     """
     return cast(
-        "sqlite3.Row | None",
+        "DatabaseRow | None",
         c.execute(
             "SELECT day, rub_per_unit, source FROM exchange_rates"
             " WHERE code=? AND day<=? ORDER BY day DESC LIMIT 1",
@@ -201,7 +203,7 @@ def stored_rate(c: sqlite3.Connection, code: str, day: str) -> sqlite3.Row | Non
     )
 
 
-def rate_on(c: sqlite3.Connection, code: str, day: str) -> tuple[float, str, str]:
+def rate_on(c: DatabaseConnection, code: str, day: str) -> tuple[float, str, str]:
     """
     Rubles per unit of ``code`` on ``day``, as ``(rate, day, source)``.
     """
@@ -210,14 +212,18 @@ def rate_on(c: sqlite3.Connection, code: str, day: str) -> tuple[float, str, str
         return 1.0, day[:10], "pivot"
     row = stored_rate(c, code, day)
     if row is not None:
-        return float(row["rub_per_unit"]), row["day"], row["source"]
+        value = row["rub_per_unit"]
+        if not isinstance(value, (int, float)):
+            message = "exchange rate must be numeric"
+            raise RowTypeError(message)
+        return float(value), row_str(row, "day"), row_str(row, "source")
     if code in BUNDLED_RATES and day[:10] >= BUNDLED_DAY:
         return BUNDLED_RATES[code], BUNDLED_DAY, SOURCE_BUNDLED
     message = f"no exchange rate for {code}"
     raise RateUnavailableError(message)
 
 
-def convert(c: sqlite3.Connection, amount: int, src: str, dst: str, day: str) -> int:
+def convert(c: DatabaseConnection, amount: int, src: str, dst: str, day: str) -> int:
     """
     ``amount`` minor units of ``src`` expressed in minor units of ``dst``, at.
 
@@ -234,7 +240,7 @@ def convert(c: sqlite3.Connection, amount: int, src: str, dst: str, day: str) ->
 
 
 def rate_table(
-    c: sqlite3.Connection, day: str | None = None
+    c: DatabaseConnection, day: str | None = None
 ) -> list[dict[str, str | float | bool]]:
     """
     One entry per known currency for ``day``, for the settings screen: the rate.
@@ -252,7 +258,7 @@ def rate_table(
     return cast("list[dict[str, str | float | bool]]", table)
 
 
-def missing_days(c: sqlite3.Connection, days_back: int = 30, today: str | None = None) -> list[str]:
+def missing_days(c: DatabaseConnection, days_back: int = 30, today: str | None = None) -> list[str]:
     """
     Return recent days with no stored rates at all.
 
@@ -275,7 +281,7 @@ def missing_days(c: sqlite3.Connection, days_back: int = 30, today: str | None =
 
 
 def backfill(
-    c: sqlite3.Connection,
+    c: DatabaseConnection,
     days_back: int = 30,
     today: str | None = None,
     client: httpx.Client | None = None,

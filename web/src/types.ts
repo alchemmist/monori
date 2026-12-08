@@ -98,6 +98,9 @@ export interface Transaction {
     source?: string;
     hidden?: boolean;
     splits?: TransactionSplit[];
+    refundOfId?: Id | null;
+    refundIds?: Id[];
+    refundAmounts?: Record<string, number>;
 }
 
 export interface BudgetCell {
@@ -128,7 +131,17 @@ export interface Connection {
     updatedAt: string;
 }
 
+export interface ReconcileEvent {
+    id: Id;
+    createdAt: string;
+    actualBalance: number;
+    computedBalance: number;
+    delta: number;
+    adjustmentTxId: Id | null;
+}
+
 export interface Snapshot {
+    demoReconciles?: Record<Id, ReconcileEvent[]>;
     accounts: Account[];
     groups: CategoryGroup[];
     categories: Category[];

@@ -71,7 +71,12 @@ const responseFor = (url: string, method?: string): unknown => {
         };
     if (url.startsWith("/api/transactions?")) return { total: 0, rows: [] };
     if (url.endsWith("/splits")) return { splits: [] };
+    if (url.includes("/refund-suggestions")) return { rows: [] };
+    if (url.endsWith("/refund") && method === "PUT")
+        return { ok: true, refundOfId: 1, categoryId: 2 };
+    if (url.endsWith("/refund") && method === "DELETE") return { ok: true, categoryId: 2 };
     if (url === "/api/budgets/bulk") return { set: 1 };
+    if (url === "/api/accounts/1/reconciles") return [];
     if (url === "/api/accounts/1/reconcile") return { delta: 0 };
     if (url === "/api/transfers/suggestions") return { rows: [], transactions: [] };
     if (url === "/api/transfers/detect") return { merged: [], suggested: 0 };
@@ -258,6 +263,28 @@ const ENDPOINTS: Endpoint[] = [
     ],
     ["deleteTx", () => api.deleteTx(1), "/api/transactions/1", "DELETE", undefined],
     [
+        "refundSuggestions",
+        () => api.refundSuggestions(2),
+        "/api/transactions/2/refund-suggestions",
+        undefined,
+        undefined,
+    ],
+    [
+        "all eligible refund purchases",
+        () => api.refundSuggestions(2, true),
+        "/api/transactions/2/refund-suggestions?include_all=true",
+        undefined,
+        undefined,
+    ],
+    [
+        "linkRefund",
+        () => api.linkRefund(2, 1),
+        "/api/transactions/2/refund",
+        "PUT",
+        { originalId: 1 },
+    ],
+    ["unlinkRefund", () => api.unlinkRefund(2), "/api/transactions/2/refund", "DELETE", undefined],
+    [
         "createAccount",
         () => api.createAccount({ name: "Card" }),
         "/api/accounts",
@@ -441,6 +468,13 @@ const ENDPOINTS: Endpoint[] = [
         "POST",
         { email: "a@b.c", password: "pw" },
     ],
+    [
+        "reconcileHistory",
+        () => api.reconcileHistory(1),
+        "/api/accounts/1/reconciles",
+        undefined,
+        undefined,
+    ],
     ["adminOverview", () => api.adminOverview(), "/api/admin/overview", undefined, undefined],
     ["adminUsers", () => api.adminUsers(), "/api/admin/users", undefined, undefined],
     ["adminUserDetail", () => api.adminUserDetail(1), "/api/admin/users/1", undefined, undefined],
@@ -546,6 +580,7 @@ describe("api", () => {
     });
 
     it.each([
+        ["reconcileHistory", () => api.reconcileHistory(1)],
         ["authLogin", () => api.authLogin("a@b.c", "pw")],
         ["authMe", () => api.authMe("token")],
         ["workbookPreview", () => api.workbookPreview(new File(["x"], "book.xlsx"))],

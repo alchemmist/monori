@@ -18,7 +18,7 @@ const SOURCE_LABEL: Record<string, string> = {
 interface RateRowProps {
     rate: ExchangeRate;
     base: string;
-    onSet: (code: string, value: number, day?: string) => void;
+    onSet: (code: string, value: number, day?: string) => Promise<void>;
     editable: boolean;
 }
 
@@ -32,7 +32,7 @@ function RateRow({ rate, base, onSet, editable }: RateRowProps) {
         if (!Number.isFinite(value) || value <= 0 || value === rate.rate) return;
         setBusy(true);
         try {
-            onSet(rate.code, value, rate.day);
+            await onSet(rate.code, value, rate.day);
         } finally {
             setBusy(false);
         }
@@ -159,7 +159,7 @@ export default function RatesPanel() {
                             key={r.code}
                             rate={r}
                             base={base}
-                            onSet={(code, value, day) => void applyRate(code, value, day)}
+                            onSet={applyRate}
                             editable={mayWrite && r.code !== "RUB"}
                         />
                     ))}

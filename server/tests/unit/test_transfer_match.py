@@ -8,6 +8,7 @@ from monori.server.app import transfer_match
 from monori.server.app.transfer_match import (
     TransferCandidate,
     TransferMatchRow,
+    _transfer_buckets,
     day_number,
     find_pairs,
     has_hint,
@@ -49,6 +50,12 @@ def test_day_number_is_days_since_the_unix_epoch() -> None:
     assert day_number("2000-01-01") == 10957
 
     assert day_number("0000-01-01") == -719528
+
+
+def test_day_number_handles_the_1900_non_leap_century() -> None:
+    assert day_number("1900-03-01") == (date(1900, 3, 1) - date(1970, 1, 1)).days
+    assert day_number("1900-02-28") == (date(1900, 2, 28) - date(1970, 1, 1)).days
+    assert day_number("2000-03-01") == (date(2000, 3, 1) - date(1970, 1, 1)).days
 
 
 def test_pairs_opposite_amounts_on_different_accounts() -> None:
@@ -270,3 +277,36 @@ def test_equal_amounts_in_different_currencies_do_not_match() -> None:
     outgoing = replace(row(1, 10, -5000, 1), currency="USD")
     incoming = replace(row(2, 10, 5000, 2), currency="GEL")
     assert find_pairs([outgoing, incoming]) == []
+
+
+def test_day_number_handles_year_zero_after_the_march_shift() -> None:
+    year_one = (date(1, 1, 1) - date(1970, 1, 1)).days
+    assert day_number("0001-01-01") == year_one
+    assert day_number("0000-12-31") == year_one - 1
+    assert day_number("0001-01-01") - day_number("0000-12-31") == 1
+
+
+def test_bucket_keeps_the_nonzero_amount_and_drops_the_zero_amount() -> None:
+    outs, ins = _transfer_buckets([row(1, 10, 1, 1)])
+    assert outs == {}
+    assert {amount: [r.id for r in rows] for amount, rows in ins.items()} == {("RUB", 1): [1]}
+
+    outs, ins = _transfer_buckets([row(1, 10, 0, 1)])
+    assert (outs, ins) == ({}, {})
+
+
+def test_a_zero_amount_row_does_not_stop_later_rows_from_pairing() -> None:
+    rows = [row(1, 10, -5000, 1), row(2, 10, 0, 3), row(3, 11, 5000, 2)]
+    pairs = find_pairs(rows)
+    assert [(p.out_tx_id, p.in_tx_id) for p in pairs] == [(1, 3)]
+
+
+def test_mismatch_only_reads_the_leg_without_a_transfer_hint() -> None:
+    rows = [
+        row(1, 10, -100000, 1, description="Transfer between own accounts"),
+        row(2, 10, 100000, 2, description="   "),
+    ]
+    pairs = find_pairs(rows)
+    assert len(pairs) == 1
+    assert pairs[0].hint is True
+    assert pairs[0].mismatch is False

@@ -18,6 +18,9 @@ import threading
 from alembic import command
 from alembic.config import Config
 
+from monori.server.app.db_types import DatabaseConnection as DbApiConnection
+from monori.server.app.pg_runtime import Connection
+
 PACKAGE_DIR = pathlib.Path(__file__).resolve().parents[1]
 DB_PATH = os.environ.get("MONORI_DB", str(pathlib.Path.cwd() / "server" / "data" / "monori.db"))
 SCHEMA_PATH = PACKAGE_DIR / "schema.sql"
@@ -39,6 +42,7 @@ SQLITE_SEQUENCE = "sqlite_sequence"
 OBJECTS_KEY = "__objects__"
 INCOMPATIBLE_SCHEMA_MESSAGE = "database has current table names but incompatible schema metadata"
 DEFAULT_JOURNAL_MODE = "DELETE"
+type DatabaseConnection = sqlite3.Connection | Connection
 type SchemaCell = str | int | None
 type SchemaSignature = dict[str, tuple[tuple[SchemaCell, ...], ...]]
 
@@ -145,8 +149,10 @@ def _bootstrap(path: pathlib.Path) -> None:
         conn.close()
 
 
-def connect(db_path: str | os.PathLike[str] | None = None) -> sqlite3.Connection:
+def connect(db_path: str | os.PathLike[str] | None = None) -> DatabaseConnection:
     """Handle connect."""
+    if db_path is None and (url := os.environ.get("MONORI_DATABASE_URL")):
+        return Connection(url)
     path = pathlib.Path(db_path or DB_PATH)
     path.parent.mkdir(parents=True, exist_ok=True)
     key = str(path.resolve())
@@ -161,7 +167,9 @@ def connect(db_path: str | os.PathLike[str] | None = None) -> sqlite3.Connection
     return conn
 
 
-def begin_write(conn: sqlite3.Connection) -> None:
-    """Acquire SQLite's write reservation before correlated reads and writes."""
-    if not conn.in_transaction:
+def begin_write(conn: DbApiConnection) -> None:
+    """Acquire the database write lock before correlated reads and writes."""
+    if isinstance(conn, sqlite3.Connection) and not conn.in_transaction:
         conn.execute("BEGIN IMMEDIATE")
+    elif isinstance(conn, Connection):
+        conn.lock()

@@ -140,4 +140,21 @@ describe("TransferDialog", () => {
             expect(create).toHaveBeenCalledWith(expect.objectContaining({ toAmount: 125 })),
         );
     });
+    it("does not use snapshot rates when the selected date cannot be loaded", async () => {
+        const mixed = buildSnapshot({
+            accounts: [
+                { id: 1, currency: "RUB", archived: false },
+                { id: 2, currency: "USD", archived: false },
+            ],
+            rates: [{ code: "USD", rate: 80 }],
+        });
+        useStore.setState({ snapshot: mixed });
+        vi.spyOn(api, "rates").mockRejectedValue(new Error("offline"));
+        const { user } = renderUI(<TransferDialog accounts={mixed.accounts} onClose={vi.fn()} />);
+        await user.type(screen.getByLabelText("Sent (RUB)"), "80000");
+        expect(screen.getByLabelText("Received (USD)")).toHaveAttribute("placeholder", "");
+        expect(screen.getByRole("button", { name: "Transfer" })).toBeDisabled();
+        await user.type(screen.getByLabelText("Received (USD)"), "1000");
+        expect(screen.getByRole("button", { name: "Transfer" })).toBeEnabled();
+    });
 });

@@ -1,17 +1,23 @@
 # Copyright (c) 2026
 import pathlib
+import re
 import sqlite3
 import sys
 from pathlib import Path
 
+import pytest
+
 import monori.server.app.db as dbmod
 from monori.server.app.connectors.base import SyncRow
+from monori.server.app.db_records import RowTypeError
 from monori.server.app.deps import snapshot
 from monori.server.app.domain_types import TransactionSource
-from monori.server.app.importer import CategoryRule
+from monori.server.app.importer import CategoryRule, tx_hash
 from monori.server.app.ingest import (
+    INSERT_SQL,
     categorize_rows,
     commit_rows,
+    dedup_text,
     drop_already_present,
     existing_hash_counts,
     historical_day_counts,
@@ -93,7 +99,8 @@ def test_categorize_rows_assigns_by_sign_and_keyword() -> None:
         _row("2026-01-01", -5000, "LENTA store"),
         _row("2026-01-01", -100, "unknown"),
     ]
-    categorize_rows(rows, rules)
+    result = categorize_rows(rows, rules)
+    assert result is rows
     assert [row.category_id for row in rows] == [5, 9, None]
 
 
@@ -151,6 +158,20 @@ def test_commit_rows_inserts_with_fields_and_defaults(tmp_path: Path) -> None:
 
     assert got[1]["bank_category"] == ""
     assert got[1]["mcc"] == ""
+
+
+def test_commit_rows_preserves_values_and_leaves_transaction_to_caller(tmp_path: Path) -> None:
+    c = _db(tmp_path)
+    _seed_categories(c)
+    acct = _required_int(c.execute("SELECT MIN(id) FROM accounts").fetchone())
+    category = _required_int(c.execute("SELECT id FROM categories WHERE name='Food'").fetchone())
+    row = _row("2026-02-03T04:05:06", -1234, "Shop", category_id=category)
+    assert commit_rows(c, acct, [row, row], TransactionSource.IMPORT) == (2, 0)
+    stored = c.execute("SELECT date, amount, description, category_id FROM transactions").fetchall()
+    assert [tuple(r) for r in stored] == [(row.date, row.amount, row.description, category)] * 2
+    assert list(existing_hash_counts(c, acct).values()) == [2]
+    c.rollback()
+    assert c.execute("SELECT COUNT(*) FROM transactions").fetchone()[0] == 0
 
 
 def test_commit_rows_skips_existing_hashes(tmp_path: Path) -> None:
@@ -279,6 +300,47 @@ def test_historical_day_counts_span_accounts_and_skip_manual(tmp_path: Path) -> 
     }
 
 
+def test_historical_counts_normalize_and_scope_user_and_sources(tmp_path: Path) -> None:
+    c = _db(tmp_path)
+    uid = _uid(c)
+    acct = _required_int(c.execute("SELECT id FROM accounts").fetchone())
+    other_uid = _inserted_id(
+        c.execute(
+            "INSERT INTO users (email, email_canonical, password_hash, created_at)"
+            " VALUES ('other@e.co', 'other@e.co', 'h', 't')",
+        )
+    )
+    other_acct = _inserted_id(
+        c.execute(
+            "INSERT INTO accounts (user_id, name, type, currency, sort)"
+            " VALUES (?, 'Other', 'card', 'RUB', 1)",
+            (other_uid,),
+        )
+    )
+    sql = (
+        "INSERT INTO transactions (currency, date, amount, description, account_id, hash, source)"
+        " VALUES ('RUB', ?, ?, ?, ?, ?, ?)"
+    )
+    c.executemany(
+        sql,
+        [
+            ("2026-01-01T01:00:00", -10, "Shop! A", acct, "h1", "import"),
+            ("2026-01-01T02:00:00", -10, "SHOP A", acct, "h2", "import"),
+            ("2026-01-01T03:00:00", -10, "Shop A", acct, "h3", "sync"),
+            ("2026-01-01T04:00:00", -10, "Shop A", other_acct, "h4", "import"),
+        ],
+    )
+    assert historical_day_counts(c, uid, (TransactionSource.IMPORT,)) == {
+        ("2026-01-01", -10, "RUB", "shop a"): 2,
+    }
+    assert historical_day_counts(c, uid, ()) == {}
+
+
+def test_dedup_text_separates_punctuation_and_preserves_unicode_digits() -> None:
+    assert dedup_text("  CAFÉ--42\tB  ") == "café 42 b"
+    assert dedup_text("") == ""
+
+
 def test_drop_already_present_is_count_aware() -> None:
     rows = [
         _row("2026-07-19T12:00:00", -368000, "Kafe Lesnoj"),
@@ -318,3 +380,172 @@ def test_dedup_survives_the_bank_rewording_its_own_description(tmp_path: Path) -
     kept, dropped = drop_already_present(rows, historical_day_counts(c, uid))
     assert dropped == 1
     assert [row.description for row in kept] == ["Dodo Pizza"]
+
+
+def test_commit_rows_skips_only_up_to_the_stored_copy_count(tmp_path: Path) -> None:
+    """
+    A batch carrying more copies than the ledger skips the surplus.
+
+    This pins the batch-side duplicate bookkeeping: two commits of the same
+    row are both accepted, but a third re-commit may only re-insert the
+    surplus beyond what the ledger already holds.
+    """
+    c = _db(tmp_path)
+    acct = _required_int(c.execute("SELECT MIN(id) FROM accounts").fetchone())
+    row = _row("2026-03-01T00:00:00", -100, "A")
+
+    assert commit_rows(c, acct, [row, row], TransactionSource.IMPORT) == (2, 0)
+    c.commit()
+    assert commit_rows(c, acct, [row, row, row], TransactionSource.IMPORT) == (1, 2)
+    c.commit()
+    total = c.execute("SELECT COUNT(*) FROM transactions").fetchone()
+    assert total is not None
+    assert total[0] == 3
+
+
+def test_drop_already_present_counts_every_batch_copy_against_the_ledger() -> None:
+    rows = [_row("2026-03-02T00:00:00", -50, "Coffee")] * 3
+    kept, dropped = drop_already_present(
+        rows,
+        {("2026-03-02", -50, "RUB", "coffee"): 2},
+    )
+    assert (len(kept), dropped) == (1, 2)
+
+
+def test_commit_rows_dedupes_against_hashes_written_by_other_write_paths(tmp_path: Path) -> None:
+    """
+    The dedupe hash must agree with the tx_hash() every other writer uses.
+
+    Statements are imported through import.py and manual rows through the
+    routers; each writes tx_hash(account_id, ...). A bank sync of the same
+    operation must be recognized as a duplicate instead of double-charging.
+    """
+    c = _db(tmp_path)
+    acct = _required_int(c.execute("SELECT MIN(id) FROM accounts").fetchone())
+    c.execute(
+        INSERT_SQL,
+        (
+            "2026-03-05T00:00:00",
+            -100,
+            "RUB",
+            -100,
+            "A",
+            "",
+            "",
+            None,
+            acct,
+            None,
+            tx_hash(acct, "2026-03-05T00:00:00", -100, "A"),
+            "manual",
+        ),
+    )
+    c.commit()
+    row = _row("2026-03-05T00:00:00", -100, "A")
+    assert commit_rows(c, acct, [row], TransactionSource.IMPORT) == (0, 1)
+
+
+def _error_label(error: Exception) -> str:
+    """Recover the ``SQL column '<label>'`` name from a coercion failure."""
+    match = re.search(r"SQL column '([^']*)'", str(error))
+    assert match is not None
+    return match.group(1)
+
+
+def _seed_ledger(c: sqlite3.Connection, account_id: int) -> None:
+    """Add one import-sourced transaction, bypassing connector validation."""
+    c.execute(
+        "INSERT INTO transactions"
+        " (currency, date, amount, description, account_id, hash, source)"
+        " VALUES ('RUB', '2026-01-01T00:00:00', -100, 'Shop', ?, 'h1', 'import')",
+        (account_id,),
+    )
+    c.commit()
+
+
+def test_load_rules_names_the_group_kind_column_when_it_is_not_text(tmp_path: Path) -> None:
+    """
+    ``load_rules`` must name whichever group-kind column it refuses.
+
+    The income/expense split rests on ``type`` surviving the coercion helper as
+    text. Writing a blob there proves the guard fires and names the exact column
+    that broke, rather than failing anonymously or mislabelled.
+    """
+    c = _db(tmp_path)
+    _seed_categories(c)
+    c.execute("UPDATE category_group_types SET type = x'696e636f6d65' WHERE type = 'income'")
+    c.commit()
+
+    with pytest.raises(RowTypeError) as excinfo:
+        load_rules(c)
+
+    assert _error_label(excinfo.value) == "kind"
+
+
+def test_load_rules_names_each_text_category_column_separately(tmp_path: Path) -> None:
+    """
+    ``load_rules`` must keep distinct labels for ``name`` and ``keywords``.
+
+    Each column flows through its own coercion helper. If the two shared a
+    label, or either dropped it, two genuinely different corrupt columns would
+    collapse into one indistinguishable error and a mislabelled guard would go
+    unnoticed.
+    """
+    cases = {
+        "name": "UPDATE categories SET name = x'414243' WHERE sort = 1",
+        "keywords": "UPDATE categories SET keywords = x'414243' WHERE sort = 1",
+    }
+    for expected_label, corrupt in cases.items():
+        c = _db(tmp_path / expected_label)
+        _seed_categories(c)
+        c.execute(corrupt)
+        c.commit()
+
+        with pytest.raises(RowTypeError) as excinfo:
+            load_rules(c)
+
+        assert _error_label(excinfo.value) == expected_label
+
+
+def test_existing_hash_counts_names_a_corrupt_hash_column(tmp_path: Path) -> None:
+    """
+    A blob hash must be reported as the ``hash`` column it broke.
+
+    ``existing_hash_counts`` builds the per-account dedup set by coercing
+    ``hash``. That label is the only thing identifying the offending column, so
+    dropping or relabelling it must be a visible failure, not an anonymous one.
+    """
+    c = _db(tmp_path)
+    acct = _required_int(c.execute("SELECT MIN(id) FROM accounts").fetchone())
+    _seed_ledger(c, acct)
+    c.execute("UPDATE transactions SET hash = x'414243'")
+    c.commit()
+
+    with pytest.raises(RowTypeError) as excinfo:
+        existing_hash_counts(c, acct)
+
+    assert _error_label(excinfo.value) == "hash"
+
+
+def test_historical_day_counts_names_a_corrupt_text_column(tmp_path: Path) -> None:
+    """
+    ``historical_day_counts`` must name whichever column it refuses.
+
+    It coerces ``day``, ``description`` and ``amount`` from every historical
+    row, each under its own label. Corrupting one column at a time proves the
+    labels stay distinct and wired to the right source column.
+    """
+    cases = {
+        "day": "UPDATE transactions SET date = x'323032362d30312d3031'",
+        "description": "UPDATE transactions SET description = x'414243'",
+    }
+    for expected_label, corrupt in cases.items():
+        c = _db(tmp_path / expected_label)
+        acct = _required_int(c.execute("SELECT id FROM accounts").fetchone())
+        _seed_ledger(c, acct)
+        c.execute(corrupt)
+        c.commit()
+
+        with pytest.raises(RowTypeError) as excinfo:
+            historical_day_counts(c, _uid(c))
+
+        assert _error_label(excinfo.value) == expected_label

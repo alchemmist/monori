@@ -146,6 +146,16 @@ CREATE TABLE IF NOT EXISTS splits (
 CREATE INDEX IF NOT EXISTS idx_splits_transaction ON splits (transaction_id);
 CREATE INDEX IF NOT EXISTS idx_splits_category ON splits (category_id);
 
+-- A purchase can have several partial refunds, while each positive transaction
+-- can refund only one purchase. Amount and ownership constraints are enforced by
+-- the API because they depend on both transaction rows and existing links.
+CREATE TABLE IF NOT EXISTS refund_links (
+  refund_tx_id INTEGER PRIMARY KEY REFERENCES transactions (id) ON DELETE CASCADE,
+  original_tx_id INTEGER NOT NULL REFERENCES transactions (id) ON DELETE CASCADE,
+  CHECK (refund_tx_id <> original_tx_id)
+);
+CREATE INDEX IF NOT EXISTS idx_refund_links_original ON refund_links (original_tx_id);
+
 -- A transfer is the entity two transactions are merged into; the rows themselves
 -- stay untouched so a re-sync still recognizes them and cannot duplicate them.
 -- UNIQUE on both legs is what guarantees a transfer has exactly two of them and
@@ -226,3 +236,23 @@ CREATE TABLE IF NOT EXISTS feature_usage (
   PRIMARY KEY (user_id, feature, day)
 );
 CREATE INDEX IF NOT EXISTS idx_usage_day ON feature_usage (day);
+
+CREATE TABLE IF NOT EXISTS oidc_identities (
+  issuer TEXT NOT NULL,
+  subject TEXT NOT NULL,
+  user_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  PRIMARY KEY (issuer, subject)
+);
+CREATE INDEX IF NOT EXISTS idx_oidc_identities_user_id ON oidc_identities (user_id);
+
+CREATE TABLE IF NOT EXISTS reconcile_events (
+  id INTEGER PRIMARY KEY,
+  account_id INTEGER NOT NULL REFERENCES accounts (id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  created_at TEXT NOT NULL,
+  actual_balance INTEGER NOT NULL,
+  computed_balance INTEGER NOT NULL,
+  delta INTEGER NOT NULL CHECK (delta = actual_balance - computed_balance),
+  adjustment_tx_id INTEGER UNIQUE REFERENCES transactions (id) ON DELETE SET NULL
+);
+CREATE INDEX IF NOT EXISTS idx_reconcile_events_account ON reconcile_events (account_id, id DESC);

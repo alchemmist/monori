@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 from httpx2 import Response as HTTPXResponse
 
 import monori.server.app.db as dbmod
+from monori.server.app.pg_runtime import Connection
 from monori.server.app.routers import auth_router
 from monori.server.app.routers.auth_router import _valid_email
 from monori.server.tests.conftest import Api, login_as
@@ -50,10 +51,20 @@ def test_register_rejects_duplicate_email(client: TestClient) -> None:
 def test_register_rolls_back_when_default_account_creation_fails(client: TestClient) -> None:
     c = dbmod.connect()
     try:
-        c.execute(
-            "CREATE TRIGGER fail_default_account BEFORE INSERT ON accounts"
-            " BEGIN SELECT RAISE(ABORT, 'injected'); END"
-        )
+        if isinstance(c, Connection):
+            c.execute(
+                "CREATE FUNCTION fail_write() RETURNS trigger LANGUAGE plpgsql AS $$ "
+                "BEGIN RAISE EXCEPTION 'injected'; END; $$"
+            )
+            c.execute(
+                "CREATE TRIGGER fail_default_account BEFORE INSERT ON accounts "
+                "FOR EACH ROW EXECUTE FUNCTION fail_write()"
+            )
+        else:
+            c.execute(
+                "CREATE TRIGGER fail_default_account BEFORE INSERT ON accounts"
+                " BEGIN SELECT RAISE(ABORT, 'injected'); END"
+            )
         c.commit()
     finally:
         c.close()

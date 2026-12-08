@@ -497,9 +497,9 @@ describe("DashboardPage", () => {
 
         const netKpi = screen.getByText("Net year to date").closest<HTMLElement>(".kpi")!;
         expect(netKpi).toHaveTextContent("-300 ₽");
-        expect(netKpi.querySelector<HTMLElement>(".kpi__value")!).toHaveStyle({
-            color: "var(--m-expense)",
-        });
+        expect(netKpi.querySelector<HTMLElement>(".kpi__value")!.style.color).toBe(
+            "var(--m-expense)",
+        );
     });
 
     it("shows positive net YTD in income color", () => {
@@ -514,9 +514,9 @@ describe("DashboardPage", () => {
         renderUI(<DashboardPage firstYear={prevYear} lastYear={year} />);
 
         const netKpi = screen.getByText("Net year to date").closest<HTMLElement>(".kpi")!;
-        expect(netKpi.querySelector<HTMLElement>(".kpi__value")!).toHaveStyle({
-            color: "var(--m-income)",
-        });
+        expect(netKpi.querySelector<HTMLElement>(".kpi__value")!.style.color).toBe(
+            "var(--m-income)",
+        );
     });
 
     it("shows negative savings rate in expense color and zero rate without tint", () => {
@@ -544,9 +544,9 @@ describe("DashboardPage", () => {
 
         const savingsKpi = screen.getByText("Savings rate").closest<HTMLElement>(".kpi")!;
         expect(savingsKpi).toHaveTextContent("20%");
-        expect(savingsKpi.querySelector<HTMLElement>(".kpi__value")!).toHaveStyle({
-            color: "var(--m-income)",
-        });
+        expect(savingsKpi.querySelector<HTMLElement>(".kpi__value")!.style.color).toBe(
+            "var(--m-income)",
+        );
     });
 
     it("shows negative savings rate in expense color", () => {
@@ -574,9 +574,9 @@ describe("DashboardPage", () => {
 
         const savingsKpi = screen.getByText("Savings rate").closest<HTMLElement>(".kpi")!;
         expect(savingsKpi).toHaveTextContent("-60%");
-        expect(savingsKpi.querySelector<HTMLElement>(".kpi__value")!).toHaveStyle({
-            color: "var(--m-expense)",
-        });
+        expect(savingsKpi.querySelector<HTMLElement>(".kpi__value")!.style.color).toBe(
+            "var(--m-expense)",
+        );
     });
 
     it("shows forecast in warning color when above average and in income color when below", () => {
@@ -593,9 +593,9 @@ describe("DashboardPage", () => {
         renderUI(<DashboardPage firstYear={prevYear} lastYear={year} />);
 
         const forecastKpi = screen.getByText("Month forecast").closest<HTMLElement>(".kpi")!;
-        expect(forecastKpi.querySelector<HTMLElement>(".kpi__value")!).toHaveStyle({
-            color: "var(--m-warning)",
-        });
+        expect(forecastKpi.querySelector<HTMLElement>(".kpi__value")!.style.color).toBe(
+            "var(--m-warning)",
+        );
     });
 
     it("shows saved in income color for positive and expense for negative", () => {
@@ -624,9 +624,9 @@ describe("DashboardPage", () => {
         renderUI(<DashboardPage firstYear={prevYear} lastYear={year} />);
 
         const savedKpi = screen.getByText("Saved").closest<HTMLElement>(".kpi")!;
-        expect(savedKpi.querySelector<HTMLElement>(".kpi__value")!).toHaveStyle({
-            color: "var(--m-income)",
-        });
+        expect(savedKpi.querySelector<HTMLElement>(".kpi__value")!.style.color).toBe(
+            "var(--m-income)",
+        );
     });
 
     it("shows saved in expense color when last 12 months are net negative", () => {
@@ -653,9 +653,9 @@ describe("DashboardPage", () => {
         renderUI(<DashboardPage firstYear={prevYear} lastYear={year} />);
 
         const savedKpi = screen.getByText("Saved").closest<HTMLElement>(".kpi")!;
-        expect(savedKpi.querySelector<HTMLElement>(".kpi__value")!).toHaveStyle({
-            color: "var(--m-expense)",
-        });
+        expect(savedKpi.querySelector<HTMLElement>(".kpi__value")!.style.color).toBe(
+            "var(--m-expense)",
+        );
     });
 
     it("shows runway warning when under 3 months", () => {
@@ -682,9 +682,9 @@ describe("DashboardPage", () => {
         renderUI(<DashboardPage firstYear={prevYear} lastYear={year} />);
 
         const runwayKpi = screen.getByText("Runway").closest<HTMLElement>(".kpi")!;
-        expect(runwayKpi.querySelector<HTMLElement>(".kpi__value")!).toHaveStyle({
-            color: "var(--m-warning)",
-        });
+        expect(runwayKpi.querySelector<HTMLElement>(".kpi__value")!.style.color).toBe(
+            "var(--m-warning)",
+        );
     });
 
     it("supplies a 12-month window to the trend chart", async () => {

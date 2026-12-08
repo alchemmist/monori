@@ -2,8 +2,8 @@
 """Provide backend functionality."""
 
 import json
-import sqlite3
 from collections.abc import Iterable
+from dataclasses import dataclass, field
 from itertools import batched
 
 from pydantic import ConfigDict, Field
@@ -19,7 +19,11 @@ from monori.server.app.db_records import (
     SplitRecord,
     TransactionRecord,
     UserRecord,
+    db_int,
+    row_int,
+    row_str,
 )
+from monori.server.app.db_types import DatabaseConnection, DatabaseCursor, DatabaseRow
 from monori.server.app.domain_types import (
     AccountType,
     CategoryGroupKind,
@@ -28,6 +32,7 @@ from monori.server.app.domain_types import (
     TransactionSource,
 )
 from monori.server.app.money import base_currency, to_base
+from monori.server.app.pg_runtime import Cursor as PostgresCursor
 from monori.server.app.rates import rate_table, today_iso
 from monori.server.app.transfer_service import TransferResponse, list_transfers
 
@@ -139,6 +144,15 @@ class TransactionResponse:
     transfer_id: str | None = Field(
         ..., serialization_alias="transferId", validation_alias="transferId"
     )
+    refund_of_id: int | None = Field(
+        ..., serialization_alias="refundOfId", validation_alias="refundOfId"
+    )
+    refund_ids: list[int] = Field(
+        ..., serialization_alias="refundIds", validation_alias="refundIds"
+    )
+    refund_amounts: dict[int, int] = Field(
+        ..., serialization_alias="refundAmounts", validation_alias="refundAmounts"
+    )
 
 
 @pydantic_dataclass(config=_DTO_CONFIG)
@@ -216,7 +230,7 @@ class SnapshotResponse:
     )
 
 
-def conn() -> sqlite3.Connection:
+def conn() -> dbmod.DatabaseConnection:
     """Handle conn."""
     return dbmod.connect()
 
@@ -243,7 +257,7 @@ def serialize_category(category: CategoryRecord) -> CategoryResponse:
 
 def serialize_account(
     account: AccountRecord,
-    c: sqlite3.Connection | None = None,
+    c: DatabaseConnection | None = None,
     user_id: int | None = None,
     first_transaction_date: str | None = None,
     reporting_currency: str | None = None,
@@ -278,7 +292,7 @@ def serialize_account(
 
 
 def serialize_accounts(
-    c: sqlite3.Connection,
+    c: DatabaseConnection,
     user_id: int,
     accounts: Iterable[AccountRecord],
 ) -> list[AccountResponse]:
@@ -289,7 +303,7 @@ def serialize_accounts(
     account_ids = [account.id for account in records]
     reporting_currency = base_currency(c, user_id)
     first_dates = {
-        int(row["account_id"]): str(row["first_date"])
+        row_int(row, "account_id"): row_str(row, "first_date")
         for row in c.execute(
             "SELECT account_id, MIN(date) AS first_date FROM transactions"
             " WHERE account_id IN (SELECT value FROM json_each(?)) GROUP BY account_id",
@@ -308,11 +322,20 @@ def serialize_accounts(
     ]
 
 
+@dataclass
+class RefundDetails:
+    """Linked refund metadata for one transaction."""
+
+    original_id: int | None = None
+    amounts: dict[int, int] = field(default_factory=dict)
+
+
 def serialize_tx(
-    c: sqlite3.Connection,
+    c: DatabaseConnection,
     transaction: TransactionRecord,
     account_currency: str,
     splits: Iterable[SplitRecord] = (),
+    refunds: RefundDetails | None = None,
 ) -> TransactionResponse:
     """Handle serialize tx."""
     account_amount = to_base(
@@ -338,6 +361,9 @@ def serialize_tx(
         comment=transaction.comment,
         source=transaction.source,
         hidden=transaction.hidden,
+        refund_of_id=refunds.original_id if refunds else None,
+        refund_ids=sorted(refunds.amounts) if refunds else [],
+        refund_amounts=refunds.amounts if refunds else {},
         splits=[
             SplitResponse(
                 id=split.id,
@@ -351,8 +377,8 @@ def serialize_tx(
 
 
 def serialize_transactions(
-    cur: sqlite3.Cursor,
-    rows: Iterable[sqlite3.Row],
+    cur: DatabaseCursor,
+    rows: Iterable[DatabaseRow],
 ) -> list[TransactionResponse]:
     """Handle serialize transactions."""
     transactions = [TransactionRecord.from_row(row) for row in rows]
@@ -361,7 +387,7 @@ def serialize_transactions(
     ids = [transaction.id for transaction in transactions]
     account_ids = sorted({transaction.account_id for transaction in transactions})
     account_currencies = {
-        int(row["id"]): str(row["currency"])
+        row_int(row, "id"): row_str(row, "currency")
         for row in cur.execute(
             "SELECT id, currency FROM accounts WHERE id IN (SELECT value FROM json_each(?))",
             (json.dumps(account_ids),),
@@ -371,6 +397,8 @@ def serialize_transactions(
         message = "transaction account currency is unavailable"
         raise RuntimeError(message)
     by_tx: dict[int, list[SplitRecord]] = {}
+    refund_of: dict[int, int] = {}
+    refunds: dict[int, dict[int, int]] = {}
     for chunk in batched(ids, SPLIT_FETCH_BATCH_SIZE):
         for split in cur.execute(
             "SELECT id, transaction_id, category_id, amount, comment"
@@ -380,12 +408,33 @@ def serialize_transactions(
         ):
             record = SplitRecord.from_row(split)
             by_tx.setdefault(record.transaction_id, []).append(record)
+    for link in cur.execute(
+        "WITH requested(id) AS (SELECT value FROM json_each(?)),"
+        " matching AS ("
+        " SELECT r.refund_tx_id, r.original_tx_id FROM refund_links r"
+        " JOIN requested q ON q.id=r.refund_tx_id"
+        " UNION"
+        " SELECT r.refund_tx_id, r.original_tx_id FROM refund_links r"
+        " JOIN requested q ON q.id=r.original_tx_id)"
+        " SELECT m.refund_tx_id, m.original_tx_id, refund.amount FROM matching m"
+        " JOIN transactions refund ON refund.id=m.refund_tx_id"
+        " JOIN accounts refund_account ON refund_account.id=refund.account_id"
+        " JOIN transactions original ON original.id=m.original_tx_id"
+        " JOIN accounts original_account ON original_account.id=original.account_id"
+        " WHERE refund_account.user_id=original_account.user_id",
+        (json.dumps(ids),),
+    ):
+        refund_id = row_int(link, "refund_tx_id")
+        original_id = row_int(link, "original_tx_id")
+        refund_of[refund_id] = original_id
+        refunds.setdefault(original_id, {})[refund_id] = row_int(link, "amount")
     return [
         serialize_tx(
-            cur.connection,
+            cur.conn if isinstance(cur, PostgresCursor) else cur.connection,
             tx,
             account_currencies[tx.account_id],
             by_tx.get(tx.id, ()),
+            RefundDetails(refund_of.get(tx.id), refunds.get(tx.id, {})),
         )
         for tx in transactions
     ]
@@ -441,7 +490,7 @@ TX_COLUMNS = (
 
 
 def _snapshot_transactions(
-    cur: sqlite3.Cursor,
+    cur: DatabaseCursor,
     uid: tuple[int],
     tx_limit: int | None,
 ) -> list[TransactionResponse]:
@@ -456,21 +505,24 @@ def _snapshot_transactions(
     return serialize_transactions(cur, reversed(list(rows)))
 
 
-def snapshot(c: sqlite3.Connection, user_id: int, tx_limit: int | None = None) -> SnapshotResponse:
+def snapshot(c: DatabaseConnection, user_id: int, tx_limit: int | None = None) -> SnapshotResponse:
     """Handle snapshot."""
     cur = c.cursor()
     uid = (user_id,)
     transactions = _snapshot_transactions(cur, uid, tx_limit)
 
-    transactions_total = (
-        len(transactions)
-        if tx_limit is None or len(transactions) < tx_limit
-        else cur.execute(
+    if tx_limit is None or len(transactions) < tx_limit:
+        transactions_total = len(transactions)
+    else:
+        count_row = cur.execute(
             "SELECT COUNT(*) FROM transactions t JOIN accounts a ON a.id = t.account_id"
             " WHERE a.user_id=? AND t.hidden = 0",
             uid,
-        ).fetchone()[0]
-    )
+        ).fetchone()
+        if count_row is None:
+            msg = "transaction count query returned no row"
+            raise RuntimeError(msg)
+        transactions_total = db_int(count_row[0], "count")
     return SnapshotResponse(
         base_currency=base_currency(c, user_id),
         rates=rate_table(c),

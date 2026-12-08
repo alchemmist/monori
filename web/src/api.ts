@@ -1,6 +1,7 @@
 import type {
     AccountCreate,
     AccountPatch,
+    ReconcileEvent,
     BudgetCell,
     CategoryCreate,
     CategoryPatch,
@@ -50,6 +51,9 @@ import {
     importPreviewSchema,
     importResultSchema,
     okResponseSchema,
+    refundLinkResponseSchema,
+    refundSuggestionsResponseSchema,
+    refundUnlinkResponseSchema,
     setResponseSchema,
     snapshotSchema,
     splitsResponseSchema,
@@ -202,6 +206,20 @@ export const api = {
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ parts }),
         }).then(json(splitsResponseSchema)),
+    refundSuggestions: (id: Id, includeAll = false): Promise<{ rows: Transaction[] }> =>
+        apiFetch(
+            `/api/transactions/${id}/refund-suggestions${includeAll ? "?include_all=true" : ""}`,
+        ).then(json(refundSuggestionsResponseSchema)),
+    linkRefund: (id: Id, originalId: Id): Promise<{ refundOfId: Id; categoryId: Id | null }> =>
+        apiFetch(`/api/transactions/${id}/refund`, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ originalId }),
+        }).then(json(refundLinkResponseSchema)),
+    unlinkRefund: (id: Id): Promise<{ categoryId: Id | null }> =>
+        apiFetch(`/api/transactions/${id}/refund`, { method: "DELETE" }).then(
+            json(refundUnlinkResponseSchema),
+        ),
     deleteTx: (id: Id): Promise<OkResponse> =>
         apiFetch(`/api/transactions/${id}`, { method: "DELETE" }).then(json(okResponseSchema)),
     createAccount: (body: AccountCreate): Promise<IdResponse> =>
@@ -228,6 +246,22 @@ export const api = {
         })
             .then(json(okResponseSchema))
             .then(() => undefined),
+    reconcileHistory(id: Id): Promise<ReconcileEvent[]> {
+        return apiFetch(`/api/accounts/${id}/reconciles`).then(
+            json(
+                z.array(
+                    z.object({
+                        id: z.number().int(),
+                        createdAt: z.string(),
+                        actualBalance: z.number().int(),
+                        computedBalance: z.number().int(),
+                        delta: z.number().int(),
+                        adjustmentTxId: z.number().int().nullable(),
+                    }),
+                ),
+            ),
+        );
+    },
     reconcileAccount: (id: Id, actualBalance: number): Promise<{ delta: number }> =>
         apiFetch(`/api/accounts/${id}/reconcile`, {
             method: "POST",

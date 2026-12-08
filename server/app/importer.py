@@ -356,11 +356,20 @@ def parse_statement(text: str) -> tuple[list[ImportRow], list[ParseError]]:
             continue
         if header_map is None:
             rec = dict(zip(COLUMNS, parts + [""] * (len(COLUMNS) - len(parts)), strict=False))
+            available_fields = set(COLUMNS)
         else:
             rec = {field: parts[index] for field, index in header_map.items() if index < len(parts)}
+            available_fields = set(header_map)
             rec = {column: rec.get(column, "") for column in COLUMNS}
         date = parse_date(rec["op_date"])
-        amount = parse_amount_kop(rec["amount"] or rec["op_amount"])
+        amount_field, currency_field = (
+            ("amount", "currency") if rec["amount"] else ("op_amount", "op_currency")
+        )
+        other_currency_field = "op_currency" if currency_field == "currency" else "currency"
+        raw_currency = (
+            rec[currency_field] if currency_field in available_fields else rec[other_currency_field]
+        )
+        amount = parse_amount_kop(rec[amount_field])
         if date is None or amount is None:
             errors.append(ParseError(ln, "unparseable date or amount", line[:200]))
             continue
@@ -375,7 +384,7 @@ def parse_statement(text: str) -> tuple[list[ImportRow], list[ParseError]]:
                 bank_category=rec["bank_category"],
                 mcc=rec["mcc"],
                 card=rec["card"],
-                currency=normalize(rec["currency"] or rec["op_currency"], ""),
+                currency=normalize(raw_currency, ""),
             ),
         )
     return rows, errors

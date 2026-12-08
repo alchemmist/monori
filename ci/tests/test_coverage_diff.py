@@ -4,6 +4,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from pydantic import ValidationError
 
 from monori.ci.lib.coverage_diff import (
     COVERAGE_REPORT_ADAPTER,
@@ -21,6 +22,7 @@ from monori.ci.lib.coverage_diff import (
     normalize_lcov,
     python_function,
     render_summary,
+    stack_touched,
     typescript_function,
     write_baseline,
     write_report,
@@ -198,6 +200,15 @@ def test_missing_baseline_keeps_total_delta_neutral(tmp_path: Path) -> None:
     assert load_baseline(tmp_path / "missing.json") is None
 
 
+def test_loads_baseline_at_inclusive_validation_boundaries(tmp_path: Path) -> None:
+    baseline = tmp_path / "baseline.json"
+    baseline.write_text(
+        json.dumps({"schema_version": 1, "stacks": {"backend": 0, "frontend": 100}})
+    )
+
+    assert load_baseline(baseline) == {"backend": 0.0, "frontend": 100.0}
+
+
 def test_normalizes_frontend_lcov_paths(tmp_path: Path) -> None:
     source = tmp_path / "lcov.info"
     output = tmp_path / "normalized.info"
@@ -360,6 +371,36 @@ def test_failure_summary_reports_each_independent_failure() -> None:
     assert "coverage job" in render_summary(workflow_failure, workflow_passed=False)
 
 
+UNCOVERED_REASON = "new or changed executable lines are not covered"
+
+
+def test_failure_summary_treats_full_patch_coverage_as_not_uncovered() -> None:
+    threshold = report(passed=False)
+    threshold.stacks[0].patch = 100.0
+    threshold.stacks[0].findings = []
+    assert UNCOVERED_REASON not in render_summary(threshold, workflow_passed=True)
+
+    below = report(passed=False)
+    below.stacks[0].patch = 99.99
+    below.stacks[0].findings = []
+    assert UNCOVERED_REASON in render_summary(below, workflow_passed=True)
+
+
+def test_failure_summary_shows_baseline_unavailable_for_missing_delta() -> None:
+    missing = report(passed=False)
+    missing.stacks[0].baseline = None
+    missing.stacks[0].findings = []
+
+    rows = {
+        line.split("|")[1].strip(): line
+        for line in render_summary(missing, workflow_passed=True).splitlines()
+        if line.startswith("| ")
+    }
+    delta_cells = [cell.strip() for cell in rows["backend"].split("|")]
+
+    assert "baseline unavailable" in delta_cells
+
+
 def test_failure_summary_escapes_untrusted_artifact_text() -> None:
     unsafe = report(passed=False)
     unsafe.stacks[0].findings = [
@@ -514,3 +555,407 @@ def test_build_and_write_report_use_touched_stack_evidence(
     assert [stack.touched for stack in built.stacks] == [True, False]
     write_report(built, output)
     assert COVERAGE_REPORT_ADAPTER.validate_json(output.read_bytes()) == built
+
+
+def test_diff_stats_reads_actual_report_and_groups_ranges(tmp_path: Path) -> None:
+    source = tmp_path / "example.py"
+    source.write_text("def first():\n    return 1\ndef second():\n    return 2\n")
+    diff = tmp_path / "diff.json"
+    diff.write_text(
+        json.dumps(
+            {
+                "total_num_lines": 10,
+                "total_num_violations": 3,
+                "total_percent_covered": 70,
+                "src_stats": {str(source): {"violation_lines": [4, 2, 3]}},
+            }
+        )
+    )
+
+    assert diff_stats(diff) == (
+        70.0,
+        7,
+        10,
+        [
+            Finding(path=str(source), function="first", start=2, end=2),
+            Finding(path=str(source), function="second", start=3, end=4),
+        ],
+        None,
+    )
+
+
+def test_build_report_preserves_touched_evidence_and_ignores_untouched_failures(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    frontend = tmp_path / "frontend.json"
+    backend = tmp_path / "backend.json"
+    frontend.write_text(json.dumps({"total": {"lines": {"pct": 90}}}))
+    backend.write_text(json.dumps({"totals": {"percent_covered": 80}}))
+    backend_diff = tmp_path / "backend-diff.json"
+    backend_diff.write_text(
+        json.dumps(
+            {
+                "total_num_lines": 4,
+                "total_num_violations": 1,
+                "total_percent_covered": 75,
+                "src_stats": {"server/app/missing.py": {"violation_lines": [2]}},
+            }
+        )
+    )
+    monkeypatch.setattr(
+        "monori.ci.lib.coverage_diff.changed_paths", lambda _base: {"common/example.py"}
+    )
+    built = build_report(
+        ReportInputs(
+            frontend, backend, tmp_path / "missing", backend_diff, tmp_path / "base", "x", 0
+        )
+    )
+    back, front = built.stacks
+    assert (back.touched, back.patch, back.covered_lines, back.changed_lines, back.error) == (
+        True,
+        75,
+        3,
+        4,
+        None,
+    )
+    assert back.findings == [
+        Finding(path="server/app/missing.py", function="(module)", start=2, end=2)
+    ]
+    assert (
+        front.touched,
+        front.patch,
+        front.covered_lines,
+        front.changed_lines,
+        front.findings,
+        front.error,
+    ) == (False, 100, 0, 0, [], None)
+    assert not built.passed
+
+
+def test_failure_summary_formats_ranges_and_escapes_html() -> None:
+    failed = report(passed=False)
+    failed.stacks[0].findings = [Finding(path="<script>|file.py", function="a&b", start=4, end=6)]
+    assert "| `&lt;script&gt;\\|file.py` | `a&amp;b` | 4-6 |" in render_summary(
+        failed, workflow_passed=True
+    )
+
+
+def test_cli_report_returns_failure_and_writes_artifact(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    output = tmp_path / "failed.json"
+    monkeypatch.setattr(
+        "monori.ci.lib.coverage_diff.build_report", lambda _inputs: report(passed=False)
+    )
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "coverage-diff",
+            "report",
+            "--frontend",
+            "f",
+            "--backend",
+            "b",
+            "--frontend-diff",
+            "fd",
+            "--backend-diff",
+            "bd",
+            "--baseline",
+            "base",
+            "--base",
+            "main",
+            "--coverage-exit",
+            "1",
+            "--output",
+            str(output),
+        ],
+    )
+    assert coverage_main() == 1
+    assert not COVERAGE_REPORT_ADAPTER.validate_json(output.read_bytes()).passed
+
+
+def test_stack_touched_requires_source_directory_boundary() -> None:
+    assert stack_touched(("server/app", "common"), {"common/example.py"})
+    assert stack_touched(("server/app", "common"), {"server/app/example.py"})
+    assert not stack_touched(
+        ("server/app", "common"), {"server/application/example.py", "commonality/x.py"}
+    )
+
+
+@pytest.mark.parametrize(
+    ("total", "coverage_ok", "expected"),
+    [(81.99, True, False), (82.0, True, True), (82.0, False, False)],
+)
+def test_touched_stack_regression_and_coverage_job_independently_fail(
+    total: float, *, coverage_ok: bool, expected: bool
+) -> None:
+    artifact = report()
+    artifact.stacks[0].total = total
+    artifact.coverage_ok = coverage_ok
+    assert artifact.passed is expected
+
+
+def test_untouched_stack_errors_do_not_fail_coverage() -> None:
+    artifact = report()
+    artifact.stacks[1].total = 0
+    artifact.stacks[1].baseline = 100
+    artifact.stacks[1].error = "missing"
+    assert artifact.passed
+
+
+def build_inputs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, backend_error: bool
+) -> ReportInputs:
+    """
+    Build touched-backend / untouched-frontend inputs that keep frontend evidence live.
+
+    Only ``server/`` paths count as changed, so the backend is touched while the
+    frontend stays untouched yet still points at a non-empty diff-cover report; this
+    makes the untouched-stack evidence clearing observable.
+    """
+    frontend = tmp_path / "frontend.json"
+    backend = tmp_path / "backend.json"
+    baseline = tmp_path / "baseline.json"
+    frontend_diff = tmp_path / "frontend-diff.json"
+    backend_diff = tmp_path / "backend-diff.json"
+    frontend.write_text(json.dumps({"total": {"lines": {"pct": 90.0}}}))
+    backend.write_text(json.dumps({"totals": {"percent_covered": 80.0}}))
+    baseline.write_text(
+        json.dumps({"schema_version": 1, "stacks": {"backend": 70.0, "frontend": 85.0}})
+    )
+    frontend_diff.write_text(
+        json.dumps(
+            {
+                "total_num_lines": 8,
+                "total_num_violations": 4,
+                "total_percent_covered": 50.0,
+                "src_stats": {"web/src/widget.ts": {"violation_lines": [3]}},
+            }
+        )
+    )
+    if backend_error:
+        backend_diff.write_text(json.dumps({"total_num_lines": 10, "total_percent_covered": 70.0}))
+    else:
+        backend_diff.write_text(
+            json.dumps(
+                {
+                    "total_num_lines": 4,
+                    "total_num_violations": 2,
+                    "total_percent_covered": 50.0,
+                    "src_stats": {"server/app/example.py": {"violation_lines": [2]}},
+                }
+            )
+        )
+    monkeypatch.setattr(
+        "monori.ci.lib.coverage_diff.changed_paths", lambda _base: {"server/app/x.py"}
+    )
+    return ReportInputs(
+        frontend,
+        backend,
+        frontend_diff,
+        backend_diff,
+        baseline,
+        "origin/main",
+        0,
+    )
+
+
+def test_build_report_records_trusted_baseline_per_stack(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    built = build_report(build_inputs(tmp_path, monkeypatch, backend_error=False))
+    back, front = built.stacks
+
+    assert (back.baseline, front.baseline) == (70.0, 85.0)
+
+
+def test_build_report_marks_backend_touched_when_only_server_changes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    inputs = build_inputs(tmp_path, monkeypatch, backend_error=False)
+    built = build_report(inputs)
+    back, front = built.stacks
+
+    assert (back.touched, front.touched) == (True, False)
+    assert back.patch == 50
+    assert back.covered_lines == 2
+    assert back.changed_lines == 4
+    assert back.findings == [
+        Finding(path="server/app/example.py", function="(module)", start=2, end=2)
+    ]
+    assert (front.patch, front.covered_lines, front.changed_lines) == (100, 0, 0)
+    assert front.findings == []
+    assert front.error is None
+
+
+def test_build_report_clears_evidence_for_untouched_stack(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    inputs = build_inputs(tmp_path, monkeypatch, backend_error=True)
+    built = build_report(inputs)
+    back, front = built.stacks
+
+    assert back.error is not None
+    assert front.error is None
+
+
+def test_build_report_links_coverage_job_exit_to_coverage_ok(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    passing = build_report(build_inputs(tmp_path, monkeypatch, backend_error=False))
+    assert passing.coverage_ok is True
+
+    failing_inputs = build_inputs(tmp_path, monkeypatch, backend_error=False)
+    failing = build_report(
+        ReportInputs(
+            failing_inputs.frontend,
+            failing_inputs.backend,
+            failing_inputs.frontend_diff,
+            failing_inputs.backend_diff,
+            failing_inputs.baseline_path,
+            failing_inputs.base,
+            1,
+        )
+    )
+    assert failing.coverage_ok is False
+    assert failing.passed is False
+
+
+def test_diff_stats_reports_bounded_zero_tuple_for_infrastructure_errors(
+    tmp_path: Path,
+) -> None:
+    missing = diff_stats(tmp_path / "absent.json")
+    assert missing[:4] == (0, 0, 0, [])
+    assert missing[4] == "Diff coverage report was not produced"
+
+    non_object = tmp_path / "array.json"
+    non_object.write_text("[1, 2]")
+    non_object_stats = diff_stats(non_object)
+    assert non_object_stats[:4] == (0, 0, 0, [])
+    assert non_object_stats[4] == (
+        f"Invalid diff coverage report: Expected JSON object for {non_object}"
+    )
+
+    incomplete = tmp_path / "incomplete.json"
+    incomplete.write_text(json.dumps({"total_percent_covered": 50.0}))
+    incomplete_stats = diff_stats(incomplete)
+    assert incomplete_stats[:4] == (0, 0, 0, [])
+    assert incomplete_stats[4] == (
+        "Invalid diff coverage report: Expected JSON integer for changed coverage lines"
+    )
+
+
+def test_diff_stats_names_the_invalid_field_for_each_required_value(tmp_path: Path) -> None:
+    cases = {
+        "total_num_violations": "Expected JSON integer for uncovered changed lines",
+    }
+    changed_only = tmp_path / "changed-only.json"
+    changed_only.write_text(json.dumps({"total_num_lines": 5, "total_percent_covered": 50.0}))
+    assert diff_stats(changed_only)[4] == (
+        f"Invalid diff coverage report: {cases['total_num_violations']}"
+    )
+
+    patch_only = tmp_path / "patch-only.json"
+    patch_only.write_text(json.dumps({"total_num_lines": 5, "total_num_violations": 1}))
+    assert diff_stats(patch_only)[4] == (
+        "Invalid diff coverage report: Expected JSON number for patch coverage"
+    )
+
+
+def test_load_baseline_fails_closed_on_malformed_documents(tmp_path: Path) -> None:
+    non_object_root = tmp_path / "root.json"
+    non_object_root.write_text("[1, 2, 3]")
+    with pytest.raises(ValueError, match="Coverage baseline is invalid") as error:
+        load_baseline(non_object_root)
+    assert str(error.value) == "Coverage baseline is invalid"
+
+    stack_list = tmp_path / "stacks.json"
+    stack_list.write_text(json.dumps({"schema_version": 1, "stacks": ["backend", "frontend"]}))
+    with pytest.raises(ValueError, match="Coverage baseline is invalid") as error:
+        load_baseline(stack_list)
+    assert str(error.value) == "Coverage baseline is invalid"
+
+    non_numeric = tmp_path / "non-numeric.json"
+    non_numeric.write_text(
+        json.dumps({"schema_version": 1, "stacks": {"backend": "high", "frontend": 85.0}})
+    )
+    with pytest.raises(ValueError, match="Coverage baseline is invalid") as error:
+        load_baseline(non_numeric)
+    assert str(error.value) == "Coverage baseline is invalid"
+
+
+def test_normalize_lcov_creates_missing_parent_directories(tmp_path: Path) -> None:
+    source = tmp_path / "lcov.info"
+    source.write_text("SF:src/example.ts\n")
+    output = tmp_path / "nested/deep/normalized.info"
+
+    normalize_lcov(source, output)
+
+    assert output.read_text() == "SF:web/src/example.ts\n"
+
+
+def test_write_report_creates_missing_parent_directories(tmp_path: Path) -> None:
+    output = tmp_path / "nested/deep/report.json"
+
+    write_report(report(), output)
+
+    assert COVERAGE_REPORT_ADAPTER.validate_json(output.read_bytes()) == report()
+
+
+def test_function_name_routes_python_sources_to_python_resolver(tmp_path: Path) -> None:
+    source = tmp_path / "example.py"
+    source.write_text("def outer():\n    return 1\n")
+
+    assert function_name(str(source), 2) == "outer"
+    assert function_name(str(source), 2) != "(module)"
+
+
+@pytest.mark.parametrize("marker", ["XX(module)XX", "(MODULE)"])
+def test_typescript_function_reports_lowercase_module_placeholder_when_unreadable(
+    tmp_path: Path, marker: str
+) -> None:
+    unreadable = tmp_path / "widget.ts"
+    unreadable.mkdir()
+
+    resolved = typescript_function(unreadable, 1)
+
+    assert resolved == "(module)"
+    assert resolved != marker
+
+
+def test_function_name_reports_lowercase_module_placeholder_when_unreadable(
+    tmp_path: Path,
+) -> None:
+    unreadable = tmp_path / "broken.ts"
+    unreadable.mkdir()
+
+    assert function_name(str(unreadable), 1) == "(module)"
+
+
+def test_coverage_artifact_requires_exactly_one_of_each_stack() -> None:
+    backend = StackReport(
+        name="backend",
+        touched=True,
+        total=50.0,
+        patch=100.0,
+        covered_lines=1,
+        changed_lines=1,
+        findings=[],
+    )
+    frontend = StackReport(
+        name="frontend",
+        touched=False,
+        total=90.0,
+        patch=100.0,
+        covered_lines=0,
+        changed_lines=0,
+        findings=[],
+    )
+
+    with pytest.raises(ValidationError) as error:
+        CoverageReport(schema_version=1, coverage_ok=True, stacks=[backend, backend])
+
+    assert "Coverage artifact must contain backend and frontend stacks" in str(error.value)
+    valid = CoverageReport(schema_version=1, coverage_ok=True, stacks=[backend, frontend])
+    assert {stack.name for stack in valid.stacks} == {"backend", "frontend"}

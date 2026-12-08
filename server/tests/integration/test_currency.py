@@ -571,3 +571,63 @@ def test_reporting_currency_uses_the_value_committed_before_its_write_lock(
     assert snapshot.budgets[0].amount == 300
     category = next(row for row in snapshot.categories if row.id == category_id)
     assert category.goal_target == 300
+
+
+@pytest.mark.parametrize("sent", [0, -8000000])
+def test_cross_currency_transfer_rejects_nonpositive_sent_amount(
+    api: Api,
+    client: TestClient,
+    sent: int,
+) -> None:
+    account = api.account("Dollar account", AccountOptions(currency="USD"))
+    response = client.post(
+        "/api/transfers",
+        json={
+            "fromAccountId": api.default_account(),
+            "toAccountId": account,
+            "amount": sent,
+            "toAmount": 100000,
+            "date": "2026-07-01T12:00:00",
+        },
+    )
+    assert response.status_code == 422
+    assert api.snapshot().transactions == []
+
+
+def test_refunds_only_link_amounts_in_the_same_currency(api: Api, client: TestClient) -> None:
+    purchase = api.tx(
+        "2026-07-01T12:00:00",
+        -10000,
+        TransactionOptions(currency="USD", description="Shop"),
+    )
+    refund = api.tx(
+        "2026-07-02T12:00:00",
+        100,
+        TransactionOptions(currency="RUB", description="Shop refund"),
+    )
+    response = client.get(f"/api/transactions/{refund}/refund-suggestions?include_all=true")
+    assert response.status_code == 200
+    assert response.json()["rows"] == []
+    assert (
+        client.put(
+            f"/api/transactions/{refund}/refund",
+            json={"originalId": purchase},
+        ).status_code
+        == 400
+    )
+    assert client.patch(f"/api/transactions/{refund}", json={"currency": "USD"}).status_code == 200
+    assert (
+        client.put(
+            f"/api/transactions/{refund}/refund",
+            json={"originalId": purchase},
+        ).status_code
+        == 200
+    )
+    for transaction in (purchase, refund):
+        assert (
+            client.patch(
+                f"/api/transactions/{transaction}",
+                json={"currency": "RUB"},
+            ).status_code
+            == 400
+        )

@@ -98,6 +98,45 @@ def test_parse_statement_pairs_settlement_amount_and_currency_when_headers_reord
     assert (rows[0].amount, rows[0].currency) == (-2000, "USD")
 
 
+def test_parse_statement_uses_operation_pair_when_payment_amount_is_blank() -> None:
+    header = (
+        "Operation date;Payment amount;Payment currency;Operation amount;"
+        "Transaction currency;Payment date;Card number;Status;Category;MCC;Description;Cashback\n"
+    )
+    line = "05.07.2026;;USD;-10,00;EUR;05.07.2026;*1;OK;Transport;4111;Metro;\n"
+
+    rows, errors = parse_statement(header + line)
+
+    assert not errors
+    assert [(row.amount, row.currency) for row in rows] == [(-1000, "EUR")]
+
+
+def test_parse_statement_keeps_blank_currency_from_selected_pair() -> None:
+    header = (
+        "Operation date;Payment amount;Payment currency;Operation amount;"
+        "Transaction currency;Payment date;Card number;Status;Category;MCC;Description;Cashback\n"
+    )
+    line = "05.07.2026;-20,00;;-10,00;EUR;05.07.2026;*1;OK;Transport;4111;Metro;\n"
+
+    rows, errors = parse_statement(header + line)
+
+    assert not errors
+    assert [(row.amount, row.currency) for row in rows] == [(-2000, "")]
+
+
+def test_parse_statement_uses_generic_currency_when_operation_currency_is_absent() -> None:
+    header = (
+        "Operation date;Operation amount;Currency;Payment date;Card number;Status;"
+        "Category;MCC;Description;Cashback;Bonuses;Rounding\n"
+    )
+    line = "05.07.2026;-10,00;EUR;05.07.2026;*1;OK;Transport;4111;Metro;;;\n"
+
+    rows, errors = parse_statement(header + line)
+
+    assert not errors
+    assert [(row.amount, row.currency) for row in rows] == [(-1000, "EUR")]
+
+
 def test_parse_statement_maps_current_tbank_header() -> None:
     header = (
         "Имя счёта;Номер карты;Дата операции;Сумма операции;Валюта операции;"
@@ -306,3 +345,36 @@ def test_categorize_files_a_refund_back_into_its_expense_envelope() -> None:
     assert categorize("Pyaterochka cashback", 100, rules) == 20
     assert categorize("Transfer from mom", 5000, rules) is None
     assert categorize("Pyaterochka", -100, rules) == 10
+
+
+def test_statement_data_containing_header_alias_is_not_a_header() -> None:
+    line = "05.07.2026\t05.07.2026\t*1\tOK\t10\tRUB\t10\tRUB\t\tCafe\t5812\tstatus"
+    rows, errors = parse_statement(line)
+    assert not errors
+    assert [row.description for row in rows] == ["status"]
+
+
+def test_statement_header_missing_optional_columns_and_short_row() -> None:
+    header = "operation date;operation amount;card number;a;b;c;d;e;f;g;h;i;description"
+    line = "05.07.2026;10;*1;a;b;c;d;e;f;g;h;i"
+    rows, errors = parse_statement(header + "\n" + line)
+    assert not errors
+    assert len(rows) == 1
+    assert (rows[0].date, rows[0].amount, rows[0].card) == ("2026-07-05T00:00:00", 1000, "*1")
+    assert (rows[0].description, rows[0].bank_category, rows[0].mcc) == ("", "", "")
+
+
+def test_statement_ignores_extra_positional_columns() -> None:
+    line = SAMPLE_TSV.splitlines()[0] + "\textra"
+    rows, errors = parse_statement(line)
+    assert not errors
+    assert len(rows) == 1
+    assert rows[0].description == "Sberbank"
+
+
+def test_statement_error_raw_is_limited_to_200_characters() -> None:
+    too_short = "x" * 220
+    invalid_date = "NODATE\t05.07.2026\t*1\tOK\t10\tRUB\t10\tRUB\t\tCafe\t5812\t" + "x" * 220
+    rows, errors = parse_statement(too_short + "\n" + invalid_date)
+    assert not rows
+    assert [error.raw for error in errors] == [too_short[:200], invalid_date[:200]]
