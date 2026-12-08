@@ -152,7 +152,7 @@ class FakeConnection:
         self.executed: list[StatementKey] = []
 
     def execute(self, sql: str, params: Cells = ()) -> FakeResult:
-        key = (sql, params)
+        key = (" ".join(sql.split()), params)
         self.executed.append(key)
         if key not in self.statements:
             raise AssertionError("unmatched statement: " + sql)
@@ -169,7 +169,7 @@ def connection_for(
     """Build a fake connection that answers exactly these statement fingerprints."""
     table: dict[StatementKey, list[FakeRecord]] = {}
     for sql, params, rows in pairs:
-        table[(sql, params)] = rows
+        table[(" ".join(sql.split()), params)] = rows
     return FakeConnection(table)
 
 
@@ -329,6 +329,9 @@ def ledger() -> Iterator[sqlite3.Connection]:
     connection.row_factory = sqlite3.Row
     connection.execute("PRAGMA foreign_keys=ON")
     schema = Path(service.__file__).resolve().parent.parent / "schema.sql"
+    if not schema.is_file():
+        message = "schema.sql is not beside the module under test: " + str(schema)
+        raise AssertionError(message)
     connection.executescript(schema.read_text())
     connection.execute(
         "INSERT INTO users (id, email, email_canonical, password_hash, created_at)"
