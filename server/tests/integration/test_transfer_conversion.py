@@ -227,3 +227,53 @@ def test_linked_leg_rejects_late_amount_edits(api: Api, client: TestClient, amou
     response = client.patch(f"/api/transactions/{original_id}", json={"amount": original.amount})
     assert response.status_code == 200
     assert api.snapshot() == before
+
+
+@pytest.mark.parametrize("amount", [100, -100])
+def test_linked_legs_reject_account_and_category_edits_but_allow_comments(
+    api: Api,
+    client: TestClient,
+    amount: int,
+) -> None:
+    original_id = api.tx("2026-03-10T09:00:00", amount)
+    other = api.account("Other bank")
+    income = api.category("Income", api.group("Income", "income"))
+    expense = api.category("Expense", api.group("Expense", "expense"))
+    response = client.post(
+        f"/api/transfers/from-transaction/{original_id}",
+        json={"accountId": other},
+    )
+    assert response.status_code == 200, response.text
+    rows = api.snapshot().transactions
+    for leg in rows:
+        opposite = next(row for row in rows if row.id != leg.id)
+        before = api.snapshot()
+        for patch, detail in (
+            ({"accountId": opposite.account_id}, "split the transfer before changing its account"),
+            (
+                {"categoryId": income if leg.amount > 0 else expense},
+                "transfers must stay uncategorized",
+            ),
+        ):
+            rejected = client.patch(f"/api/transactions/{leg.id}", json=patch)
+            assert rejected.status_code == 400, rejected.text
+            assert rejected.json()["detail"] == detail
+            assert api.snapshot() == before
+        accepted = client.patch(
+            f"/api/transactions/{leg.id}",
+            json={
+                "accountId": leg.account_id,
+                "amount": leg.amount,
+                "categoryId": 0,
+                "comment": "Updated",
+            },
+        )
+        assert accepted.status_code == 200, accepted.text
+        saved = api.tx_by(leg.id)
+        assert (saved.account_id, saved.amount, saved.category_id, saved.transfer_id) == (
+            leg.account_id,
+            leg.amount,
+            None,
+            leg.transfer_id,
+        )
+        assert saved.comment == "Updated"
