@@ -23,7 +23,6 @@ import { useWindowedRows } from "../useWindowedRows.js";
 import { compareTx } from "../mergeTransactions.js";
 import TransactionAmountFilter, {
     type AmountRange,
-    type AmountDirection,
 } from "../components/TransactionAmountFilter.jsx";
 import TransactionDateFilter, { type DateRange } from "../components/TransactionDateFilter.jsx";
 import DeleteTxDialog from "../components/DeleteTxDialog.jsx";
@@ -75,7 +74,6 @@ export default function TransactionsPage() {
     const [acctFilter, setAcctFilter] = useState("all");
     const [showHidden, setShowHidden] = useState(query.startsWith("#"));
     const [amountRange, setAmountRange] = useState<AmountRange>([null, null]);
-    const [amountDirection, setAmountDirection] = useState<AmountDirection>("all");
 
     // hidden rows are not in the snapshot at all; the first toggle fetches them
     useEffect(() => {
@@ -263,11 +261,9 @@ export default function TransactionsPage() {
             amountSourceRows.filter(
                 (t) =>
                     (amountRange[0] === null || t.amount >= amountRange[0]) &&
-                    (amountRange[1] === null || t.amount <= amountRange[1]) &&
-                    (amountDirection !== "positive" || t.amount > 0) &&
-                    (amountDirection !== "negative" || t.amount < 0),
+                    (amountRange[1] === null || t.amount <= amountRange[1]),
             ),
-        [amountSourceRows, amountRange, amountDirection],
+        [amountSourceRows, amountRange],
     );
 
     // the two legs of a transfer are one row here; every item is still exactly
@@ -765,9 +761,7 @@ export default function TransactionsPage() {
                 <TransactionAmountFilter
                     bounds={amountBounds}
                     range={amountRange}
-                    direction={amountDirection}
                     onRangeChange={resetScroll(setAmountRange)}
-                    onDirectionChange={resetScroll(setAmountDirection)}
                     count={filtered.length}
                     total={amountSourceRows.length}
                 />

@@ -221,6 +221,17 @@ test("calendar endpoints, exact keyboard amounts and signs compose", async ({ pa
     await panel.getByText("Positive", { exact: true }).click();
     await expect(rowCount(page)).toHaveCount(1);
     await expect(row(page, "SALARY")).toBeVisible();
+    await expect(panel.getByLabel("Minimum amount", { exact: true })).toHaveValue("0.00");
+    await expect(panel.getByLabel("Maximum amount", { exact: true })).toHaveValue("150000.00");
+    const lower = await panel.getByRole("slider", { name: "Minimum amount slider" }).boundingBox();
+    await page.mouse.move(lower!.x + lower!.width / 2, lower!.y + lower!.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(lower!.x + lower!.width / 2 - 15, lower!.y + lower!.height / 2, {
+        steps: 5,
+    });
+    await page.mouse.up();
+    await expect(row(page, "COFFEE POINT")).toBeVisible();
+    await expect(panel.getByLabel("Maximum amount", { exact: true })).toHaveValue("150000.00");
     await panel.getByText("Negative", { exact: true }).click();
     await expect(rowCount(page)).toHaveCount(3);
     await expect(row(page, "SALARY")).toHaveCount(0);

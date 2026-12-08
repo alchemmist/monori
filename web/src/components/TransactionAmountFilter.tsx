@@ -1,16 +1,13 @@
 import { useId, useState } from "react";
-import { Button, Popover, RangeSlider, SegmentedControl, TextInput } from "@mantine/core";
+import { Button, Group, Popover, RangeSlider, TextInput } from "@mantine/core";
 import { Sliders } from "@gravity-ui/icons";
 
 export type AmountRange = [number | null, number | null];
-export type AmountDirection = "all" | "positive" | "negative";
 
 interface Props {
     bounds: [number, number] | null;
     range: AmountRange;
-    direction: AmountDirection;
     onRangeChange: (range: AmountRange) => void;
-    onDirectionChange: (direction: AmountDirection) => void;
     count: number;
     total: number;
 }
@@ -31,9 +28,7 @@ function parseBound(value: string): number | null {
 export default function TransactionAmountFilter({
     bounds,
     range,
-    direction,
     onRangeChange,
-    onDirectionChange,
     count,
     total,
 }: Props) {
@@ -47,7 +42,7 @@ export default function TransactionAmountFilter({
         : reversed
           ? "Minimum must not exceed maximum."
           : null;
-    const active = range[0] !== null || range[1] !== null || direction !== "all";
+    const active = range[0] !== null || range[1] !== null;
     const sliderBounds: [number, number] | null = bounds && [
         Math.min(bounds[0], range[0] ?? bounds[0], range[1] ?? bounds[0]),
         Math.max(bounds[1], range[1] ?? bounds[1], range[0] ?? bounds[1]),
@@ -61,6 +56,13 @@ export default function TransactionAmountFilter({
               : sliderSpan >= 100
                 ? 100
                 : 1;
+    const applyRange = (next: AmountRange) => {
+        setDraft([
+            next[0] === null ? "" : exactAmount(next[0]),
+            next[1] === null ? "" : exactAmount(next[1]),
+        ]);
+        onRangeChange(next);
+    };
     const updateDraft = (next: [string, string]) => {
         setDraft(next);
         const min = parseBound(next[0]);
@@ -95,17 +97,25 @@ export default function TransactionAmountFilter({
                 </Button>
             </Popover.Target>
             <Popover.Dropdown className="tx-amount-filter">
-                <SegmentedControl
-                    fullWidth
-                    aria-label="Amount sign"
-                    value={direction}
-                    data={[
-                        { value: "all", label: "All" },
-                        { value: "positive", label: "Positive" },
-                        { value: "negative", label: "Negative" },
-                    ]}
-                    onChange={onDirectionChange}
-                />
+                <Group grow gap={4} aria-label="Amount presets">
+                    <Button size="s" variant="default" onClick={() => applyRange([null, null])}>
+                        All
+                    </Button>
+                    <Button
+                        size="s"
+                        variant="default"
+                        onClick={() => applyRange([0, Math.max(0, bounds?.[1] ?? 0)])}
+                    >
+                        Positive
+                    </Button>
+                    <Button
+                        size="s"
+                        variant="default"
+                        onClick={() => applyRange([Math.min(0, bounds?.[0] ?? 0), 0])}
+                    >
+                        Negative
+                    </Button>
+                </Group>
                 <div className="tx-filter__fields">
                     <TextInput
                         label="From, ₽"
@@ -148,10 +158,7 @@ export default function TransactionAmountFilter({
                             {...(sliderBounds[0] < 0 && sliderBounds[1] > 0
                                 ? { marks: [{ value: 0, label: "0" }] }
                                 : {})}
-                            onChange={(value) => {
-                                setDraft([exactAmount(value[0]), exactAmount(value[1])]);
-                                onRangeChange(value);
-                            }}
+                            onChange={applyRange}
                         />
                         <div className="tx-amount-filter__scale">
                             <span>{exactAmount(sliderBounds[0])} ₽</span>
@@ -167,11 +174,7 @@ export default function TransactionAmountFilter({
                         variant="subtle"
                         size="s"
                         disabled={!active && draft.every((value) => value === "")}
-                        onClick={() => {
-                            setDraft(["", ""]);
-                            onRangeChange([null, null]);
-                            onDirectionChange("all");
-                        }}
+                        onClick={() => applyRange([null, null])}
                     >
                         Reset amount
                     </Button>

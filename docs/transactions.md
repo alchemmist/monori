@@ -29,13 +29,15 @@ signed amount, the account, the assigned category, and your own comment.
   current month if the ledger is empty. **Reset dates** restores all dates.
 - **Amount** — type signed minimum and maximum amounts in rubles, including
   kopecks with a comma or decimal point, or adjust the slider. Leave either field
-  empty for no limit on that side. Clearing both removes the numeric limits; a
-  selected sign still applies. Both endpoints are included. **Positive** and
-  **Negative** select strictly positive or negative amounts (zero belongs to
-  neither). These choices combine with the numeric bounds and other filters.
+  empty for no limit on that side. Both endpoints are included. **Positive** sets
+  the range from zero to the largest available amount; **Negative** sets the
+  range from the smallest available amount to zero. Both presets include zero
+  and update the fields and handles together. **All** clears both bounds. Moving
+  a handle or editing a field replaces the preset without a separate sign filter.
+  The slider uses range-aware keyboard increments; the fields remain kopeck-exact.
   Invalid or reversed bounds show an error and keep the last valid filter.
   Closing and reopening the amount panel restores those applied bounds.
-  **Reset amount** clears both bounds and the sign filter. Explicit limits stay
+  **Reset amount** clears both bounds. Explicit limits stay
   applied when other filters change or more transactions load, even if no rows
   match.
 
