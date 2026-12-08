@@ -976,3 +976,126 @@ it.each([false, true])(
             });
     },
 );
+
+it.each([
+    [true, true],
+    [true, false],
+    [false, true],
+    [false, false],
+])(
+    "preserves pending visibility through a hidden-list retry before PATCH settles (hide=%s, succeeds=%s)",
+    async (hide, succeeds) => {
+        const original = tx(1, { hidden: false });
+        const hidden = { ...original, hidden: true };
+        const otherVisible = tx(2);
+        const otherHidden = { ...tx(9), hidden: true };
+        seed({ transactions: hide ? [original, otherVisible] : [otherVisible] });
+        useStore.setState({ hiddenTx: hide ? [otherHidden] : [hidden, otherHidden] });
+        const oldHidden = hide ? [otherHidden] : [hidden, otherHidden];
+        let settlePatch!: () => void;
+        vi.spyOn(api, "patchTx").mockReturnValue(
+            new Promise((resolve, reject) => {
+                settlePatch = () => (succeeds ? resolve({}) : reject(new Error("rejected")));
+            }),
+        );
+        let finishRead!: () => void;
+        const read = vi
+            .spyOn(api, "hiddenTx")
+            .mockReturnValueOnce(
+                new Promise((resolve) => {
+                    finishRead = () => resolve({ rows: oldHidden, total: oldHidden.length });
+                }),
+            )
+            .mockResolvedValue({ rows: oldHidden, total: oldHidden.length });
+        const loading = useStore.getState().loadHiddenTx();
+        if (hide) useStore.getState().hideTx(1);
+        else useStore.getState().unhideTx(1);
+        finishRead();
+        await loading;
+        expect(read).toHaveBeenCalledTimes(2);
+        expect(useStore.getState().hiddenTx).toEqual(hide ? [hidden, otherHidden] : [otherHidden]);
+        expect(useStore.getState().snapshot!.transactions).toEqual(
+            hide ? [otherVisible] : [original, otherVisible],
+        );
+        settlePatch();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        const finallyHidden = succeeds ? hide : !hide;
+        expect(useStore.getState().hiddenTx).toEqual(
+            finallyHidden ? [hidden, otherHidden] : [otherHidden],
+        );
+        expect(useStore.getState().snapshot!.transactions).toEqual(
+            finallyHidden ? [otherVisible] : [original, otherVisible],
+        );
+        expect(useStore.getState().snapshot!.transactionsTotal).toBe(finallyHidden ? 1 : 2);
+    },
+);
+
+it("retains fresh server metadata when a confirmed hidden row is read before PATCH acknowledgement", async () => {
+    const original = tx(1);
+    const other = { ...tx(9), hidden: true };
+    seed({ transactions: [original] });
+    useStore.setState({ hiddenTx: [other] });
+    let finish!: () => void;
+    vi.spyOn(api, "patchTx").mockReturnValue(
+        new Promise((resolve) => {
+            finish = () => resolve({});
+        }),
+    );
+    useStore.getState().hideTx(1);
+    const confirmed = { ...original, transferId: "created", categoryId: null, hidden: true };
+    vi.spyOn(api, "hiddenTx").mockResolvedValue({ rows: [other, confirmed], total: 2 });
+    await useStore.getState().loadHiddenTx();
+    expect(useStore.getState().hiddenTx).toEqual([confirmed, other]);
+    finish();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(useStore.getState().hiddenTx).toEqual([confirmed, other]);
+});
+
+it.each([false, true])(
+    "does not carry completed demo visibility into a real hidden-list read (hide=%s)",
+    async (hide) => {
+        setPath("/demo");
+        const demo = tx(1, { description: "Demo", hidden: false });
+        seed({ transactions: hide ? [demo] : [] });
+        useStore.setState({ hiddenTx: hide ? [] : [{ ...demo, hidden: true }] });
+        if (hide) useStore.getState().hideTx(1);
+        else useStore.getState().unhideTx(1);
+        setPath("/transactions");
+        const real = { ...tx(1, { description: "Real" }), hidden: true };
+        useStore.setState({ snapshot: buildSnapshot({ transactions: [] }), hiddenTx: null });
+        vi.spyOn(api, "hiddenTx").mockResolvedValue({
+            rows: hide ? [] : [real],
+            total: hide ? 0 : 1,
+        });
+        await useStore.getState().loadHiddenTx();
+        expect(useStore.getState().hiddenTx).toEqual(hide ? [] : [real]);
+    },
+);
+
+it("uses refreshed transfer metadata while the hide has not committed yet", async () => {
+    const original = tx(1, { date: "2026-03-06" });
+    const otherVisible = tx(2);
+    const otherHidden = { ...tx(9), hidden: true };
+    seed({ transactions: [otherVisible, original] });
+    useStore.setState({ hiddenTx: [otherHidden] });
+    let finish!: () => void;
+    vi.spyOn(api, "patchTx").mockReturnValue(
+        new Promise((resolve) => {
+            finish = () => resolve({});
+        }),
+    );
+    useStore.getState().hideTx(1);
+    const linked = { ...original, transferId: "created", categoryId: null };
+    vi.spyOn(api, "snapshot").mockResolvedValue(
+        buildSnapshot({ transactions: [otherVisible, linked], transactionsTotal: 2 }),
+    );
+    vi.spyOn(api, "hiddenTx").mockResolvedValue({ rows: [otherHidden], total: 1 });
+    await useStore.getState().load();
+    await vi.waitFor(() =>
+        expect(useStore.getState().hiddenTx).toEqual([otherHidden, { ...linked, hidden: true }]),
+    );
+    finish();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(useStore.getState().snapshot!.transactions).toEqual([otherVisible]);
+    expect(useStore.getState().hiddenTx).toEqual([otherHidden, { ...linked, hidden: true }]);
+});

@@ -142,7 +142,10 @@ let snapshotReplacementEpoch = {};
 
 /** Each hidden-list read owns its response; session changes invalidate old reads. */
 let hiddenEpoch = {};
-let hiddenRevisions = new Map<Id, { revision: object; confirmedHidden: boolean }>();
+let hiddenRevisions = new Map<
+    Id,
+    { revision: { hidden: boolean; row: Transaction }; confirmedHidden: boolean }
+>();
 let txMutationEpoch = {};
 
 /** Rapid hide→unhide on one row must reach the server in order, or the earlier
@@ -1074,16 +1077,30 @@ export const useStore = create<StoreState>((set, get) => ({
             if (!get().hiddenTx) set({ hiddenTx: [] });
             return;
         }
+        sessionStamp();
         const epoch = (hiddenEpoch = {});
         const mutationEpoch = txMutationEpoch;
         try {
-            const rows = [];
+            let rows: Transaction[] = [];
             for (;;) {
                 const page = await api.hiddenTx(rows.length);
                 if (epoch !== hiddenEpoch) return;
                 if (mutationEpoch !== txMutationEpoch) return await get().loadHiddenTx();
                 rows.push(...page.rows);
                 if (rows.length >= page.total || page.rows.length === 0) break;
+            }
+            for (const [id, visibility] of hiddenRevisions) {
+                const existing = rows.find((row) => row.id === id);
+                rows = rows.filter((row) => row.id !== id);
+                if (visibility.revision.hidden) {
+                    const row =
+                        existing ??
+                        requireSnapshot(get().snapshot).transactions.find(
+                            (transaction) => transaction.id === id,
+                        ) ??
+                        visibility.revision.row;
+                    rows.push({ ...row, hidden: true });
+                }
             }
             set({ hiddenTx: rows.sort(compareTx) });
         } catch (e) {
@@ -1105,7 +1122,7 @@ export const useStore = create<StoreState>((set, get) => ({
         const snapshot = requireSnapshot(get().snapshot);
         const t = snapshot.transactions.find((x) => x.id === txId);
         if (!t) return;
-        const revision = {};
+        const revision = { hidden: true, row: t };
         const visibility = hiddenRevisions.get(txId) ?? { revision, confirmedHidden: false };
         visibility.revision = revision;
         hiddenRevisions.set(txId, visibility);
@@ -1120,7 +1137,10 @@ export const useStore = create<StoreState>((set, get) => ({
                 { ...t, hidden: true },
             ].sort(compareTx),
         });
-        if (isDemo()) return;
+        if (isDemo()) {
+            hiddenRevisions.delete(txId);
+            return;
+        }
         void (async () => {
             try {
                 await chainedPatchTx(txId, { hidden: true });
@@ -1205,7 +1225,7 @@ export const useStore = create<StoreState>((set, get) => ({
         const snapshot = requireSnapshot(get().snapshot);
         const t = (hiddenTx ?? []).find((x) => x.id === txId);
         if (!t || !hiddenTx) return;
-        const revision = {};
+        const revision = { hidden: false, row: t };
         const visibility = hiddenRevisions.get(txId) ?? { revision, confirmedHidden: true };
         visibility.revision = revision;
         hiddenRevisions.set(txId, visibility);
@@ -1217,7 +1237,10 @@ export const useStore = create<StoreState>((set, get) => ({
             },
             hiddenTx: hiddenTx.filter((x) => x.id !== txId),
         });
-        if (isDemo()) return;
+        if (isDemo()) {
+            hiddenRevisions.delete(txId);
+            return;
+        }
         let rollbackRow = t;
         void (async () => {
             try {
