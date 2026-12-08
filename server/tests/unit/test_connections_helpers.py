@@ -163,6 +163,27 @@ def test_route_routes_a_fully_bound_feed_to_the_linked_account(tmp_path: Path) -
     c.close()
 
 
+def test_route_rows_never_matches_a_tail_for_a_card_without_digits(
+    tmp_path: Path,
+) -> None:
+    """
+    Keep card-less operations on the synced account even when a card is bound.
+
+    An empty digit string counts as a suffix of every stored tail, so a matcher
+    that asks the binding table anyway would move each card-less operation onto
+    whichever account owns a tail and would report nothing to fix.
+    """
+    c = _db(tmp_path)
+    c.execute("INSERT INTO accounts (id, user_id, name, sort) VALUES (3, 1, 'acc3', 2)")
+    _bind_tails(c, 3, "3456")
+    routed, unmapped = _route_rows(c, 1, 2, [_sync_row("card-unknown"), _sync_row("3456")])
+    assert sorted(routed) == [2, 3]
+    assert [r.card for r in routed[3]] == ["3456"]
+    assert [r.card for r in routed[2]] == ["card-unknown"]
+    assert unmapped == {}
+    c.close()
+
+
 def test_route_rows_suppresses_unmapped_for_a_single_distinct_tail(tmp_path: Path) -> None:
     """
     Suppress unmapped tails while every row shares one card tail.
@@ -276,6 +297,37 @@ def test_validate_credentials_ignores_optional_params(
 ) -> None:
     _stub_connector(monkeypatch, [ConnectorParam(name="note", required=False)], [])
     _validate_credentials("stub", "stub", {})
+
+
+def test_validate_credentials_falls_back_when_a_connector_omits_the_attribute(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """
+    Treat a connector without the parameter attribute as one that needs nothing.
+
+    The connector base class declares both parameter lists, so the defensive
+    default is only exercised by a hand-written connector that drops the
+    attribute.  Deleting it here proves the lookup still yields something the
+    loop can walk instead of aborting the request on the way in.
+    """
+    _stub_paramless_connector(monkeypatch)
+    monkeypatch.delattr(connectors.Connector, "connection_params")
+    _validate_credentials("bare", "bare", {})
+
+
+def test_require_account_refs_falls_back_when_a_connector_omits_the_attribute(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """
+    Let a connector without account parameters sync without bank references.
+
+    The guard only fires for connectors that insist on a reference, so an
+    attribute-less connector has to read as asking for nothing; a fallback that
+    stops being walkable turns this ordinary sync into a server error.
+    """
+    _stub_paramless_connector(monkeypatch)
+    monkeypatch.delattr(connectors.Connector, "account_params")
+    _require_account_refs(_row(), [LinkedAccount(id=1, name="First", bank_ref=None)])
 
 
 def test_serialize_connection_mirrors_the_persisted_row() -> None:
