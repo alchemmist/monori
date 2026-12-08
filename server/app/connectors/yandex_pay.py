@@ -1,3 +1,5 @@
+# Copyright (c) 2026
+
 """
 Yandex Pay history connector and DOM parser.
 """
@@ -417,7 +419,12 @@ class YandexPayConnector(PlaywrightConnector):
                 )
             )
             if value == CODE_RESEND:
-                page.locator("button").first.click(timeout=70000)
+                scope.get_by_role(
+                    "button",
+                    name=re.compile(
+                        r"resend|send.*again|отправить.*(?:ещ[её]|повторно|снова)", re.IGNORECASE
+                    ),
+                ).first.click(timeout=70000)
                 page.wait_for_timeout(1000)
             else:
                 code.first.click(timeout=5000)

@@ -1,3 +1,6 @@
+# Copyright (c) 2026
+
+import re
 from datetime import UTC, date, datetime, timedelta, tzinfo
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -375,7 +378,7 @@ def test_connector_auth_steps_and_history() -> None:
         connector.ensure_logged_in(Page("chooser"))
 
 
-def test_connector_handles_suggest_resend_and_captcha_refresh() -> None:
+def test_connector_handles_suggest_and_captcha_refresh() -> None:
     class SuggestPage(Page):
         def __init__(self) -> None:
             super().__init__("suggest")
@@ -403,7 +406,7 @@ def test_connector_handles_suggest_resend_and_captcha_refresh() -> None:
     ConnectorWithCode(
         {"phone": "+70000000000", "password": "pw", "yandex_account": "person@example.com"}
     ).ensure_logged_in(SuggestPage())
-    assert ConnectorWithAnswer(CODE_RESEND).drive_auth_step(Page("code"))
+
     assert ConnectorWithAnswer(CAPTCHA_REFRESH).drive_auth_step(Page("captcha"))
 
     class InvalidCaptchaPage(Page):
@@ -417,6 +420,25 @@ def test_connector_handles_suggest_resend_and_captcha_refresh() -> None:
     assert captcha.messages == [
         ConnectorChallenge(kind="captcha", prompt="Enter the characters exactly as shown.")
     ]
+
+
+def test_resend_clicks_the_control_inside_the_code_frame() -> None:
+    class ResendFrame(Frame):
+        def get_by_role(self, role: str, *, name: re.Pattern[str]) -> Locator:
+            assert role == "button"
+            assert name.search("Send code again")
+            assert name.search("Отправить код повторно")
+            return resend
+
+    class ResendPage(Page):
+        def locator(self, selector: str) -> Locator:
+            if selector == "iframe":
+                return Locator(present=True, frame=ResendFrame("code"))
+            return super().locator(selector)
+
+    resend = Locator(present=True)
+    assert ConnectorWithAnswer(CODE_RESEND).drive_auth_step(ResendPage("code"))
+    assert resend.clicked
 
 
 def test_connector_waits_for_auth_dom_transition() -> None:
