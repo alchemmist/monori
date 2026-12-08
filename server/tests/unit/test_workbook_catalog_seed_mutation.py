@@ -81,7 +81,7 @@ def category_groups(catalog: _CategoryCatalog) -> dict[str, str]:
     return {category.name: category.group for category in catalog.categories}
 
 
-def stated_workbook(rows: list[list[object]]) -> Workbook:
+def stated_workbook(rows: list[list[str | int | None]]) -> Workbook:
     """Handle stated workbook."""
     wb = Workbook()
     ws = wb.active
