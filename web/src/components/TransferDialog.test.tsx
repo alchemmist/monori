@@ -245,4 +245,73 @@ describe("TransferDialog", () => {
         expect(create).toHaveBeenCalledWith(expect.objectContaining({ amount: 1000 }));
         expect(create.mock.calls[0]![0]).not.toHaveProperty("toAmount");
     });
+    it.each([1, 2])(
+        "disables a transfer when selected account %s becomes unavailable",
+        async (removed) => {
+            vi.spyOn(api, "rates").mockResolvedValue({ rates: [{ code: "USD", rate: 80 }] });
+            const mixed = buildSnapshot({
+                accounts: [
+                    { id: 1, name: "Rubles", currency: "RUB" },
+                    { id: 2, name: "Dollars", currency: "USD" },
+                ],
+            }).accounts;
+            const close = vi.fn();
+            const { user, rerender } = renderUI(
+                <TransferDialog accounts={mixed} onClose={close} />,
+            );
+            await user.type(screen.getByLabelText("Sent (RUB)"), "80");
+            await user.type(screen.getByLabelText("Received (USD)"), "1");
+            expect(screen.getByRole("button", { name: "Transfer" })).toBeEnabled();
+            rerender(
+                <TransferDialog
+                    accounts={mixed.filter((account) => account.id !== removed)}
+                    onClose={close}
+                />,
+            );
+            expect(screen.getByRole("button", { name: "Transfer" })).toBeDisabled();
+        },
+    );
+
+    it("ignores the received override after switching back to the same currency", async () => {
+        vi.spyOn(api, "rates").mockResolvedValue({ rates: [{ code: "USD", rate: 80 }] });
+        const mixed = buildSnapshot({
+            accounts: [
+                { id: 1, name: "Rubles", currency: "RUB" },
+                { id: 2, name: "Dollars", currency: "USD" },
+                { id: 3, name: "Cash", currency: "RUB" },
+            ],
+        }).accounts;
+        const { user } = renderUI(<TransferDialog accounts={mixed} onClose={vi.fn()} />);
+        await user.type(screen.getByLabelText("Sent (RUB)"), "80");
+        await user.type(screen.getByLabelText("Received (USD)"), "0");
+        expect(screen.getByRole("button", { name: "Transfer" })).toBeDisabled();
+        await user.click(screen.getByRole("button", { name: /To.*Dollars/ }));
+        await user.click(await screen.findByRole("option", { name: "Cash", hidden: true }));
+        expect(screen.queryByLabelText(/Received/)).not.toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Transfer" })).toBeEnabled();
+    });
+
+    it("clears a same-day quote when refreshing it fails", async () => {
+        const mixed = buildSnapshot({
+            accounts: [
+                { id: 1, currency: "RUB" },
+                { id: 2, currency: "USD" },
+            ],
+            rates: [{ code: "USD", rate: 80 }],
+        });
+        useStore.setState({ snapshot: mixed });
+        vi.spyOn(api, "rates")
+            .mockResolvedValueOnce({ rates: [{ code: "USD", rate: 80 }] })
+            .mockRejectedValueOnce(new Error("offline"));
+        const { user } = renderUI(<TransferDialog accounts={mixed.accounts} onClose={vi.fn()} />);
+        await user.type(screen.getByLabelText("Sent (RUB)"), "80");
+        expect(screen.getByLabelText("Received (USD)")).toHaveAttribute("placeholder", "1");
+        await act(async () => {
+            useStore.setState({ snapshot: { ...mixed, rates: [] } });
+        });
+        expect(screen.getByLabelText("Received (USD)")).toHaveAttribute("placeholder", "");
+        expect(screen.getByRole("button", { name: "Transfer" })).toBeDisabled();
+        await user.type(screen.getByLabelText("Received (USD)"), "1");
+        expect(screen.queryByText(/No exchange rate/)).not.toBeInTheDocument();
+    });
 });

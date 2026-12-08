@@ -169,3 +169,12 @@ it("converts fractional target quotes and rejects missing or zero quotes by name
         ]),
     ).toThrow("Missing exchange rate for EUR");
 });
+
+it.each([0, -1, Infinity, NaN])("names the invalid source quote (%s)", (rate) => {
+    expect(() =>
+        convertAmount(1, "USD", "EUR", [
+            { code: "USD", rate },
+            { code: "EUR", rate: 1 },
+        ]),
+    ).toThrow("Missing exchange rate for USD");
+});

@@ -25,15 +25,19 @@ from monori.server.app.connectors.base import (
     Connector,
     ConnectorParam,
     PublicConnectorError,
+    SyncResult,
     SyncRow,
 )
 from monori.server.app.domain_types import ConnectionStatus
+from monori.server.app.importer import tx_hash
+from monori.server.app.rates import store_rates
 from monori.server.app.routers.connections import (
     ConnectionRow,
     LinkedAccount,
     _account_since,
     _creds,
     _fail,
+    _finish_account,
     _match_tail,
     _require_account_refs,
     _require_crypto,
@@ -41,6 +45,7 @@ from monori.server.app.routers.connections import (
     _serialize_connection,
     _validate_credentials,
 )
+from monori.server.tests.db_rows import postgres_row
 
 KEYRING = ("tbank", "playwright")
 INSERT_SQL = (
@@ -398,3 +403,64 @@ def test_account_since_reuses_cursor_only_after_a_prior_sync(tmp_path: Path) -> 
     assert _account_since(c, 1, 2, "2026-01-01T00:00:00") == "2026-01-01T00:00:00"
     assert _account_since(c, 1, 99, "2026-01-01T00:00:00") is None
     c.close()
+
+
+def test_currency_routing_preserves_overrides_batches_and_redelivery_counts(tmp_path: Path) -> None:
+    c = _db(tmp_path)
+    try:
+        c.row_factory = postgres_row
+        c.execute("UPDATE users SET base_currency='EUR'")
+        c.execute("UPDATE accounts SET currency='USD', card_tails='1111,2222' WHERE id=2")
+        c.execute(
+            "INSERT INTO accounts (id,user_id,name,currency,card_tails,sort)"
+            " VALUES (1,1,'Lari','GEL','3333',0)"
+        )
+        store_rates(c, "2026-07-01", {"USD": 80, "GEL": 20, "EUR": 160})
+        c.executemany(
+            "INSERT INTO transactions (date,amount,currency,base_amount,description,"
+            " account_id,hash,source)"
+            " VALUES ('2026-07-01',?,'USD',?,?,2,?,?)",
+            [
+                (100, 50, "Usual", "seed", "import"),
+                (300, 150, "Bound", tx_hash(2, "2026-07-01", 300, "Bound", "USD"), "manual"),
+            ],
+        )
+        rows = [
+            SyncRow("2026-07-01", amount, description, "", "", card, currency=currency)
+            for card, currency, description, amount in [
+                ("99991234", None, "Usual", 100),
+                ("99991234", None, "Usual", 100),
+                ("88882345", None, "Other", 200),
+                ("3333", None, "Lari", 400),
+                ("3333", "EUR", "Foreign", 100),
+                ("2222", None, "Bound", 300),
+            ]
+        ]
+        c.commit()
+        summaries, unmapped = _finish_account(c, _row(id=1), 2, SyncResult(rows), 1)
+        assert unmapped == {"1234": 2, "2345": 1}
+        assert [(r.account_id, r.inserted, r.skipped) for r in summaries] == [(2, 2, 2), (1, 2, 0)]
+        for summary in summaries:
+            assert (
+                c.execute(
+                    "SELECT COUNT(*) FROM transactions WHERE batch_id=?", (summary.batch_id,)
+                ).fetchone()[0]
+                == summary.inserted
+            )
+        assert [
+            tuple(r)
+            for r in c.execute(
+                "SELECT description,currency,base_amount FROM transactions"
+                " WHERE source='sync' ORDER BY id"
+            )
+        ] == [
+            ("Usual", "USD", 50),
+            ("Other", "USD", 100),
+            ("Lari", "GEL", 50),
+            ("Foreign", "EUR", 100),
+        ]
+        repeated, _ = _finish_account(c, _row(id=1), 2, SyncResult(rows), 1)
+        assert [(r.account_id, r.inserted, r.skipped) for r in repeated] == [(2, 0, 6)]
+        assert c.execute("SELECT COUNT(*) FROM transactions").fetchone()[0] == 6
+    finally:
+        c.close()

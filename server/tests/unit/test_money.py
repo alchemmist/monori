@@ -181,3 +181,49 @@ def test_currency_valuation_accepts_case_sensitive_postgres_rows(tmp_path: Path)
         validate_account_valuations(c, [lari])
     finally:
         c.close()
+
+
+def test_zero_needs_no_quote_but_one_minor_unit_is_converted(tmp_path: Path) -> None:
+    c, _ = _db(tmp_path)
+    try:
+        assert to_base(c, 0, "USD", "GEL", "2020-01-01") == 0
+        store_rates(c, "2026-07-01", {"USD": 80})
+        assert to_base(c, 1, "USD", "RUB", "2026-07-01") == 80
+    finally:
+        c.close()
+
+
+@pytest.mark.parametrize("explicit_opening_date", [False, True])
+def test_valuation_requires_the_historical_opening_quote(
+    tmp_path: Path, *, explicit_opening_date: bool
+) -> None:
+    c, _ = _db(tmp_path, base="USD")
+    try:
+        lari = _account(c, "Lari")
+        c.execute(
+            "UPDATE accounts SET opening_balance=100, opening_date=? WHERE id=?",
+            ("2020-01-01" if explicit_opening_date else None, lari),
+        )
+        _add_tx(c, lari, 100, "GEL", "2026-07-01" if explicit_opening_date else "2020-01-01")
+        store_rates(c, "2026-07-01", {"USD": 80, "GEL": 20})
+        with pytest.raises(RateUnavailableError, match=r"^no exchange rate for GEL$"):
+            validate_account_valuations(c, [0, lari])
+    finally:
+        c.close()
+
+
+@pytest.mark.parametrize("missing", ["USD", "GEL"])
+def test_valuation_checks_both_sides_of_a_foreign_account_transaction(
+    tmp_path: Path, missing: str
+) -> None:
+    c, _ = _db(tmp_path)
+    try:
+        lari = _account(c, "Lari")
+        _add_tx(c, lari, 100, "USD", "2020-01-01")
+        store_rates(c, "2020-01-01", {"USD": 80} if missing == "GEL" else {"GEL": 20})
+        with pytest.raises(RateUnavailableError, match=rf"^no exchange rate for {missing}$"):
+            validate_account_valuations(c, [lari])
+        store_rates(c, "2020-01-01", {"USD": 80, "GEL": 20})
+        validate_account_valuations(c, [lari])
+    finally:
+        c.close()

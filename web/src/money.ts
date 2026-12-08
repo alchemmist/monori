@@ -26,13 +26,21 @@ export function roundRatio(numerator: bigint, denominator: bigint): number {
 function decimalRatio(value: number): [bigint, bigint] {
     const text = value.toString();
     const exponentAt = text.indexOf("e");
-    const exponent = exponentAt < 0 ? 0 : Number(text.slice(exponentAt + 1));
-    const coefficient = exponentAt < 0 ? text : text.slice(0, exponentAt);
+    const exponent = exponentAt === -1 ? 0 : Number(text.slice(exponentAt + 1));
+    const coefficient = exponentAt === -1 ? text : text.slice(0, exponentAt);
     const dot = coefficient.indexOf(".");
-    const fractionDigits = dot < 0 ? 0 : coefficient.length - dot - 1;
+    const fractionDigits = dot === -1 ? 0 : coefficient.length - dot - 1;
     const digits = BigInt(coefficient.replace(".", ""));
     const power = exponent - fractionDigits;
     return power >= 0 ? [digits * 10n ** BigInt(power), 1n] : [digits, 10n ** BigInt(-power)];
+}
+
+function rateFor(table: Map<string, number>, code: string): number {
+    const rate = table.get(code) ?? NaN;
+    if (!Number.isFinite(rate) || rate <= 0) {
+        throw new Error(`Missing exchange rate for ${code}`);
+    }
+    return rate;
 }
 
 export function convertAmount(
@@ -45,20 +53,8 @@ export function convertAmount(
     const target = normalizeCurrency(to);
     if (source === target) return amount;
     const table = rates instanceof Map ? rates : ratesByCode(rates);
-    const sourceRate = table.get(source);
-    const targetRate = table.get(target);
-    if (
-        sourceRate == null ||
-        targetRate == null ||
-        sourceRate <= 0 ||
-        targetRate <= 0 ||
-        !Number.isFinite(sourceRate) ||
-        !Number.isFinite(targetRate)
-    ) {
-        throw new Error(`Missing exchange rate for ${sourceRate == null ? source : target}`);
-    }
-    const [sourceNumerator, sourceDenominator] = decimalRatio(sourceRate);
-    const [targetNumerator, targetDenominator] = decimalRatio(targetRate);
+    const [sourceNumerator, sourceDenominator] = decimalRatio(rateFor(table, source));
+    const [targetNumerator, targetDenominator] = decimalRatio(rateFor(table, target));
     const numerator = BigInt(amount) * sourceNumerator * targetDenominator;
     const denominator = sourceDenominator * targetNumerator;
     return roundRatio(numerator, denominator);

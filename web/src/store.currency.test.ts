@@ -73,10 +73,10 @@ it("reprices only transactions on the changed account and preserves the original
     expect(
         useStore.getState().snapshot!.transactions.find((row) => row.id === untouched.id),
     ).toEqual(untouched);
-    await store.deleteAccount(2, 1);
+    await store.deleteAccount(2, 3);
     expect(
         useStore.getState().snapshot!.transactions.find((row) => row.id === native.id),
-    ).toMatchObject({ currency: "EUR", amount: 200, accountId: 1, accountAmount: 24000 });
+    ).toMatchObject({ currency: "EUR", amount: 200, accountId: 3, accountAmount: 300 });
 });
 
 it("converts openings, plans and savings targets from a foreign reporting currency", async () => {
@@ -127,5 +127,26 @@ it("reloads server valuations after a manual write", async () => {
     load.mockClear();
     vi.spyOn(api, "patchTx").mockResolvedValue({});
     await useStore.getState().updateTransaction(77, { amount: 200 });
+    expect(load).toHaveBeenCalledOnce();
+});
+
+it("reprices a changed opening balance while retaining a foreign account currency", async () => {
+    await useStore.getState().patchAccount(2, { openingBalance: 400 });
+    expect(useStore.getState().snapshot!.accounts[1]).toMatchObject({
+        currency: "EUR",
+        openingBalance: 400,
+        openingBaseAmount: 600,
+    });
+});
+
+it("uses the fallback denomination while an account is absent from the local cache", async () => {
+    setPath("/transactions");
+    const snapshot = useStore.getState().snapshot!;
+    useStore.setState({ snapshot: { ...snapshot, accounts: [] } });
+    vi.spyOn(api, "createTx").mockResolvedValue({ id: 99 });
+    const load = vi.spyOn(useStore.getState(), "load").mockResolvedValue(undefined);
+    await expect(
+        useStore.getState().addTransaction({ accountId: 99, date: "2026-07-01", amount: 80 }),
+    ).resolves.toMatchObject({ currency: "RUB", amount: 80, baseAmount: 1, accountAmount: 80 });
     expect(load).toHaveBeenCalledOnce();
 });

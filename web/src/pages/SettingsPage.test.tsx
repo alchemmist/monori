@@ -159,6 +159,7 @@ describe("SettingsPage", () => {
         );
         const select = screen.getByRole("button", { name: /USD/ });
         expect(select).toBeEnabled();
+        expect(screen.queryByText("Repricing the ledger…")).not.toBeInTheDocument();
         await user.click(select);
         await user.click(await screen.findByRole("option", { name: /USD/, hidden: true }));
         expect(change).not.toHaveBeenCalled();

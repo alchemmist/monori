@@ -609,7 +609,17 @@ it("keeps demo refund comparisons in one currency", async () => {
     await store.updateTransaction(2, { currency: "USD" });
     await store.linkRefund(2, 1);
     expect(useStore.getState().snapshot!.transactions[1]!.refundOfId).toBe(1);
+    await store.updateTransaction(2, { currency: "USD", comment: "partial refund" });
+    await store.updateTransaction(1, { comment: "original receipt" });
+    expect(useStore.getState().snapshot!.transactions.map((row) => row.comment)).toEqual([
+        "original receipt",
+        "partial refund",
+    ]);
     for (const id of [1, 2]) await store.updateTransaction(id, { currency: "RUB" });
+    expect(useStore.getState().toast).toMatchObject({
+        title: "Unlink refunds before changing currency",
+        theme: "danger",
+    });
     expect(useStore.getState().snapshot!.transactions.map((row) => row.currency)).toEqual([
         "USD",
         "USD",

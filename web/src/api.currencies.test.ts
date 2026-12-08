@@ -7,7 +7,11 @@ afterEach(() => {
     vi.unstubAllGlobals();
 });
 
-it.each([undefined, "", "2026-07-01"])("returns the dated rate response (%s)", async (day) => {
+it.each([
+    [undefined, "/api/rates"],
+    ["", "/api/rates"],
+    ["2026-07-01", "/api/rates?day=2026-07-01"],
+])("returns the dated rate response (%s)", async (day, expectedUrl) => {
     const response = {
         day: "2026-07-01",
         baseCurrency: "USD",
@@ -20,7 +24,7 @@ it.each([undefined, "", "2026-07-01"])("returns the dated rate response (%s)", a
     vi.stubGlobal("fetch", fetch);
     const { api } = await import("./api.js");
     await expect(api.rates(day)).resolves.toEqual(response);
-    expect(fetch.mock.calls[0]![0]).toBe(day ? `/api/rates?day=${day}` : "/api/rates");
+    expect(fetch.mock.calls[0]![0]).toBe(expectedUrl);
 });
 
 it("returns the stored quote and repricing counts", async () => {

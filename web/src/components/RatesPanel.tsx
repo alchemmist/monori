@@ -73,7 +73,7 @@ function RateRow({ rate, base, onSet, editable }: RateRowProps) {
                 )}
             </td>
             <td className="rates__meta">
-                {rate.source && (SOURCE_LABEL[rate.source] ?? rate.source)}
+                {SOURCE_LABEL[rate.source ?? ""] ?? rate.source}
                 {rate.stale === true && <span className="rates__stale">as of {rate.day}</span>}
             </td>
         </tr>

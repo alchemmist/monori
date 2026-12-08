@@ -166,3 +166,10 @@ it("converts legacy opening balances into the selected foreign reporting currenc
     });
     expect(computeRange(ledger, 2026, 2026).get(2026)!.available[0]).toBe(150);
 });
+
+it("counts a normal transaction whose split list is empty", () => {
+    const index = buildTxIndex([
+        { date: "2026-07-01", amount: -100, baseAmount: -8000, categoryId: 20, splits: [] },
+    ]);
+    expect(index.get(txKey(2026, 7, 20))).toBe(-8000);
+});

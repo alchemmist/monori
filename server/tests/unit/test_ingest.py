@@ -537,6 +537,8 @@ def test_historical_day_counts_names_a_corrupt_text_column(tmp_path: Path) -> No
     cases = {
         "day": "UPDATE transactions SET date = x'323032362d30312d3031'",
         "description": "UPDATE transactions SET description = x'414243'",
+        "amount": "UPDATE transactions SET amount = x'313030'",
+        "currency": "UPDATE transactions SET currency = x'555344'",
     }
     for expected_label, corrupt in cases.items():
         c = _db(tmp_path / expected_label)
@@ -549,3 +551,30 @@ def test_historical_day_counts_names_a_corrupt_text_column(tmp_path: Path) -> No
             historical_day_counts(c, _uid(c))
 
         assert _error_label(excinfo.value) == expected_label
+
+
+def test_foreign_ingestion_pairs_units_and_keeps_dedup_currency_specific(tmp_path: Path) -> None:
+    c = _db(tmp_path)
+    try:
+        account = _required_int(c.execute("SELECT id FROM accounts").fetchone())
+        c.execute("UPDATE users SET base_currency='USD'")
+        c.execute("UPDATE accounts SET currency='GEL'")
+        c.executemany(
+            "INSERT INTO exchange_rates (day,code,rub_per_unit,source)"
+            " VALUES ('2026-07-01',?,?,'manual')",
+            [("USD", 80), ("GEL", 20), ("EUR", 160)],
+        )
+        inherited = _row("2026-07-01", 100, "Purchase")
+        explicit = _row("2026-07-01", 100, "Purchase")
+        explicit.currency = " eur "
+        assert commit_rows(c, account, [inherited, explicit], TransactionSource.IMPORT) == (2, 0)
+        rows = c.execute(
+            "SELECT currency,amount,base_amount,hash FROM transactions ORDER BY id"
+        ).fetchall()
+        assert [tuple(row) for row in rows] == [
+            ("GEL", 100, 25, tx_hash(account, "2026-07-01", 100, "Purchase", "GEL")),
+            ("EUR", 100, 200, tx_hash(account, "2026-07-01", 100, "Purchase", "EUR")),
+        ]
+        assert commit_rows(c, account, [inherited, explicit], TransactionSource.IMPORT) == (0, 2)
+    finally:
+        c.close()

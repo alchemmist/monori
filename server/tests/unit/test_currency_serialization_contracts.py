@@ -1,6 +1,7 @@
 # Copyright (c) 2026
 """Currency valuations retain their units across both database row contracts."""
 
+import sqlite3
 from dataclasses import asdict
 from pathlib import Path
 
@@ -8,10 +9,11 @@ import pytest
 
 from monori.server.app.auth import _user_from_row
 from monori.server.app.db import connect
-from monori.server.app.db_records import RowTypeError
-from monori.server.app.deps import snapshot
+from monori.server.app.db_records import AccountRecord, RowTypeError
+from monori.server.app.deps import serialize_account, snapshot
 from monori.server.app.pg_runtime import Record
 from monori.server.app.rates import store_rates
+from monori.server.app.routers import accounts
 from monori.server.tests.db_rows import postgres_row
 
 USER = {
@@ -69,19 +71,69 @@ def test_snapshot_prices_each_account_opening_and_transaction_at_its_date(tmp_pa
             "INSERT INTO transactions (id,date,amount,currency,base_amount,account_id,hash)"
             " VALUES (?,?,?,?,?,?,?)",
             [
-                (1, "2026-07-01", 100, "USD", 100, 2, "one"),
+                (1, "2026-01-01", 100, "USD", 100, 2, "one"),
                 (2, "2026-01-01", 100, "EUR", 150, 1, "two"),
+                (3, "2026-07-01", 200, "USD", 200, 2, "three"),
             ],
         )
+        account = AccountRecord.from_row(c.execute("SELECT * FROM accounts WHERE id=1").fetchone())
+        assert serialize_account(account, c, 1).opening_base_amount == 100
         response = snapshot(c, 1)
         assert response.base_currency == "USD"
         assert [
             (a.id, a.currency, a.opening_balance, a.opening_base_amount) for a in response.accounts
-        ] == [(1, "RUB", 8000, 100), (2, "EUR", 100, 200), (3, "USD", 100, 100)]
+        ] == [(1, "RUB", 8000, 100), (2, "EUR", 100, 150), (3, "USD", 100, 100)]
         assert [
             (t.id, t.currency, t.amount, t.base_amount, t.account_amount)
             for t in response.transactions
-        ] == [(2, "EUR", 100, 150, 12000), (1, "USD", 100, 100, 50)]
+        ] == [(1, "USD", 100, 100, 67), (2, "EUR", 100, 150, 12000), (3, "USD", 200, 200, 100)]
         usd = next(rate for rate in response.rates if rate["code"] == "USD")
         assert usd["rate"] == 100
         assert usd["day"] == "2026-07-01"
+
+
+def test_reconciliation_uses_account_units_and_records_a_reporting_valuation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "reconcile.db"
+    c = connect(path)
+    c.execute(
+        "INSERT INTO users (id,email,email_canonical,password_hash,created_at,base_currency)"
+        " VALUES (1,'u@example.com','u@example.com','unused','2026-01-01','USD')"
+    )
+    c.execute(
+        "INSERT INTO accounts (id,user_id,name,currency,opening_balance,opening_date)"
+        " VALUES (1,1,'Lari','GEL',100,'2026-07-01')"
+    )
+    store_rates(c, "2026-07-01", {"USD": 80, "GEL": 20})
+    c.execute(
+        "INSERT INTO transactions (date,amount,currency,base_amount,account_id,hash,source)"
+        " VALUES ('2026-07-01',100,'USD',100,1,'seed','adjustment')"
+    )
+    user = _user_from_row(c.execute("SELECT * FROM users WHERE id=1").fetchone())
+    c.commit()
+    c.close()
+
+    def open_ledger() -> sqlite3.Connection:
+        connection = sqlite3.connect(path)
+        connection.row_factory = postgres_row
+        return connection
+
+    monkeypatch.setattr(accounts, "conn", open_ledger)
+    assert accounts.reconcile_account(1, accounts.ReconcileBody(actual_balance=600), user) == {
+        "delta": 100
+    }
+    c = open_ledger()
+    try:
+        assert tuple(
+            c.execute(
+                "SELECT amount,currency,base_amount FROM transactions ORDER BY id DESC LIMIT 1"
+            ).fetchone()
+        ) == (100, "GEL", 25)
+        assert tuple(
+            c.execute(
+                "SELECT actual_balance,computed_balance,delta FROM reconcile_events"
+            ).fetchone()
+        ) == (600, 500, 100)
+    finally:
+        c.close()

@@ -126,7 +126,7 @@ export function buildOpeningIndex(
     const firstTx = firstTxDates(transactions);
     for (const a of accounts) {
         const amount =
-            "openingBaseAmount" in a && typeof a.openingBaseAmount === "number"
+            typeof a.openingBaseAmount === "number"
                 ? a.openingBaseAmount
                 : convertAmount(
                       a.openingBalance ?? 0,

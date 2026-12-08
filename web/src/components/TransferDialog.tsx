@@ -28,7 +28,6 @@ export default function TransferDialog({
     const [comment, setComment] = useState("");
     const [busy, setBusy] = useState(false);
     const storedRates = useStore((state) => state.snapshot?.rates);
-    const snapshotRates = useMemo(() => storedRates ?? [], [storedRates]);
     const [quote, setQuote] = useState<{ day: string; rates: ExchangeRate[] } | null>(null);
     const conversionRates = quote?.day === date ? quote.rates : [];
     const byId = useMemo(
@@ -51,7 +50,7 @@ export default function TransferDialog({
         return () => {
             current = false;
         };
-    }, [date, snapshotRates]);
+    }, [date, storedRates]);
 
     const amountKop = parseRub(amount);
     let converted: number | null = null;
@@ -63,14 +62,10 @@ export default function TransferDialog({
         }
     }
     const toAmountKop =
-        fromCurrency === toCurrency
-            ? amountKop
-            : toAmount.trim() === ""
-              ? converted
-              : parseRub(toAmount);
+        fromCurrency === toCurrency ? amountKop : toAmount === "" ? converted : parseRub(toAmount);
     const valid =
-        from !== "" &&
-        to !== "" &&
+        byId.has(from) &&
+        byId.has(to) &&
         from !== to &&
         amountKop != null &&
         amountKop > 0 &&

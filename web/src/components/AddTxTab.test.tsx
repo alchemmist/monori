@@ -217,4 +217,30 @@ describe("AddTxTab", () => {
             ),
         );
     });
+    it("defaults to each selected foreign account's currency", async () => {
+        seed({
+            accounts: [
+                { id: 1, name: "Dollars", currency: "USD" },
+                { id: 2, name: "Euros", currency: "EUR" },
+            ],
+        });
+        const { user } = renderUI(<AddTxTab onClose={vi.fn()} />);
+        expect(screen.getByRole("button", { name: /Transaction currency/ })).toHaveTextContent(
+            "USD",
+        );
+        await user.click(screen.getByRole("button", { name: /Account.*Dollars/ }));
+        await user.click(await screen.findByRole("option", { name: "Euros", hidden: true }));
+        expect(screen.getByRole("button", { name: /Transaction currency/ })).toHaveTextContent(
+            "EUR",
+        );
+        await user.click(screen.getByRole("button", { name: /Transaction currency/ }));
+        await user.click(
+            await screen.findByRole("option", { name: "GBP · Pound sterling", hidden: true }),
+        );
+        await user.click(screen.getByRole("button", { name: /Account.*Euros/ }));
+        await user.click(await screen.findByRole("option", { name: "Dollars", hidden: true }));
+        expect(screen.getByRole("button", { name: /Transaction currency/ })).toHaveTextContent(
+            "USD",
+        );
+    });
 });
