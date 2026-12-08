@@ -70,7 +70,11 @@ export default function TransactionDateFilter({ value, onChange, latestDate }: P
                         type="date"
                         label="To date"
                         value={draft[1]}
-                        onChange={(event) => setDraft([draft[0], event.currentTarget.value])}
+                        onChange={(event) => {
+                            const date = event.currentTarget.value;
+                            setDraft([draft[0], date]);
+                            if (date !== "") setMonth(date);
+                        }}
                     />
                 </div>
                 <Suspense fallback={<div role="status">Loading calendar…</div>}>
