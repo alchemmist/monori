@@ -309,7 +309,9 @@ it("keeps committed transfer recovery mounted after a background refresh fails",
         .mockResolvedValueOnce(before)
         .mockRejectedValueOnce(new Error("offline"))
         .mockResolvedValue(before);
-    vi.mocked(api.convertToTransfer).mockResolvedValue({ transferId: "committed" });
+    const convert = vi
+        .spyOn(api, "convertToTransfer")
+        .mockResolvedValue({ transferId: "committed" });
     const { user } = renderRoute("/transactions");
     await user.click(await screen.findByRole("button", { name: "Transaction actions" }));
     await user.click(await screen.findByText("Convert to transfer"));
@@ -321,7 +323,7 @@ it("keeps committed transfer recovery mounted after a background refresh fails",
     expect(screen.queryByText(/Failed to load data/)).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Retry refresh" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    expect(api.convertToTransfer).toHaveBeenCalledOnce();
+    expect(convert).toHaveBeenCalledOnce();
 });
 
 it.each([null, ""])("does not show a load failure without an error (%s)", async (error) => {
