@@ -67,7 +67,8 @@ transfer or unhide the row first.
 ### Refunds
 
 Choose **Mark as refund** from an incoming transaction's row menu to link it to
-an original purchase. The dialog shows the refund's date, description and amount
+an original purchase in the same transaction currency. Unlink refunds before
+changing either transaction's currency. The dialog shows the refund's date, description and amount
 while you choose the purchase. **Change refund link** opens the same dialog for
 an existing refund.
 

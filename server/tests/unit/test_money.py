@@ -15,8 +15,8 @@ from monori.server.app.money import (
     to_base,
     validate_account_valuations,
 )
-from monori.server.app.pg_runtime import Record
 from monori.server.app.rates import RateUnavailableError, store_rates
+from monori.server.tests.db_rows import postgres_row
 
 
 def _db(tmp_path: Path, base: str = "RUB") -> tuple[sqlite3.Connection, int]:
@@ -163,11 +163,6 @@ def test_reprice_uses_each_row_own_date(tmp_path: Path) -> None:
 
 
 def test_currency_valuation_accepts_case_sensitive_postgres_rows(tmp_path: Path) -> None:
-    def postgres_row(cursor: sqlite3.Cursor, values: tuple[object, ...]) -> Record:
-        names = tuple(column[0] for column in cursor.description)
-        row_type = type("CurrencyRow", (Record,), {"_fields": names, "__slots__": ()})
-        return row_type(values)
-
     c, uid = _db(tmp_path)
     try:
         c.row_factory = postgres_row

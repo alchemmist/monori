@@ -133,3 +133,39 @@ describe("isMixedCurrency", () => {
         expect(isMixedCurrency([ACCOUNTS[0]!, ACCOUNTS[2]!], "RUB")).toBe(false);
     });
 });
+
+it("rounds signed ratios to the nearest even integer, including negative denominators", () => {
+    for (let numerator = -40; numerator <= 40; numerator++) {
+        for (let denominator = -12; denominator <= 12; denominator++) {
+            if (denominator === 0) continue;
+            const ratio = numerator / denominator;
+            const magnitude = Math.abs(ratio);
+            const floor = Math.floor(magnitude);
+            const rounded = magnitude - floor === 0.5 ? floor + (floor % 2) : Math.round(magnitude);
+            const expected = rounded === 0 ? 0 : Math.sign(ratio) * rounded;
+            expect(roundRatio(BigInt(numerator), BigInt(denominator))).toBe(expected);
+        }
+    }
+});
+
+it("converts fractional target quotes and rejects missing or zero quotes by name", () => {
+    expect(
+        convertAmount(120, "USD", "EUR", [
+            { code: "USD", rate: 1.25 },
+            { code: "EUR", rate: 0.75 },
+        ]),
+    ).toBe(200);
+    expect(convertAmount(120, "USD", "USD", [])).toBe(120);
+    expect(() => convertAmount(1, "USD", "EUR", [{ code: "EUR", rate: 1 }])).toThrow(
+        "Missing exchange rate for USD",
+    );
+    expect(() => convertAmount(1, "USD", "EUR", [{ code: "USD", rate: 1 }])).toThrow(
+        "Missing exchange rate for EUR",
+    );
+    expect(() =>
+        convertAmount(1, "USD", "EUR", [
+            { code: "USD", rate: 1 },
+            { code: "EUR", rate: 0 },
+        ]),
+    ).toThrow("Missing exchange rate for EUR");
+});

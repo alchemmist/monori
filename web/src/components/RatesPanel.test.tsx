@@ -155,4 +155,38 @@ describe("RatesPanel", () => {
             expect(screen.getByRole("button", { name: "90.0000 ₽" })).toBeEnabled(),
         );
     });
+    it("marks the reporting currency and shows only genuinely stale metadata", () => {
+        renderUI(<RatesPanel />);
+        const usd = screen.getByText("USD").closest("tr")!;
+        const rub = screen.getByText("RUB").closest("tr")!;
+        expect(usd).toHaveClass("rates__row_base");
+        expect(rub).not.toHaveClass("rates__row_base");
+        expect(screen.getByText("set by hand")).toBeInTheDocument();
+        expect(screen.queryByText("as of 2026-03-01")).not.toBeInTheDocument();
+        expect(screen.queryByText(/These are shared/)).not.toBeInTheDocument();
+    });
+
+    it("keeps refresh disabled while its request is pending and enables it afterwards", async () => {
+        let finish!: (value: { repriced: number }) => void;
+        refreshRates.mockReturnValue(
+            new Promise((resolve) => {
+                finish = resolve;
+            }),
+        );
+        const { user } = renderUI(<RatesPanel />);
+        const button = screen.getByRole("button", { name: "Fetch today" });
+        expect(button).toBeEnabled();
+        await user.click(button);
+        expect(button).toBeDisabled();
+        finish({ repriced: 0 });
+        await waitFor(() => expect(button).toBeEnabled());
+    });
+
+    it("explains why a non-admin cannot change the shared quotes", () => {
+        useStore.setState({ user: { id: 2, email: "reader@example.com" } });
+        renderUI(<RatesPanel />);
+        expect(
+            screen.getByText(/These are shared, so only an admin can change them/),
+        ).toBeInTheDocument();
+    });
 });

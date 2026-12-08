@@ -101,3 +101,7 @@ describe("the registry itself", () => {
         expect(CURRENCIES.every((c) => c.symbol && c.name)).toBe(true);
     });
 });
+
+it("keeps an unknown historical currency readable by code", () => {
+    expect(currencyName(" xyz ")).toBe("XYZ");
+});

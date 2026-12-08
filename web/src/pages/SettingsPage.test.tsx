@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ReactElement } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { fireEvent, renderUI, resetStore, screen, setPath, waitFor } from "../test/render.jsx";
+import { buildSnapshot } from "../test/render.js";
 import { useStore } from "../store.js";
 import SettingsPage from "./SettingsPage.jsx";
 
@@ -140,5 +141,43 @@ describe("SettingsPage", () => {
         renderSettings(<SettingsPage theme="dark" onToggleTheme={vi.fn()} onMigrate={vi.fn()} />);
         expect(screen.queryByText("Account")).not.toBeInTheDocument();
         expect(screen.getByText("Appearance")).toBeInTheDocument();
+    });
+    it("uses the snapshot currency and shows progress until repricing completes", async () => {
+        let finish!: () => void;
+        const change = vi.fn().mockReturnValue(
+            new Promise<void>((resolve) => {
+                finish = resolve;
+            }),
+        );
+        useStore.setState({
+            user: { id: 1, email: "u@example.com", baseCurrency: "EUR" },
+            snapshot: buildSnapshot({ baseCurrency: "USD" }),
+            setBaseCurrency: change,
+        });
+        const { user } = renderSettings(
+            <SettingsPage theme="light" onToggleTheme={vi.fn()} onMigrate={vi.fn()} />,
+        );
+        const select = screen.getByRole("button", { name: /USD/ });
+        expect(select).toBeEnabled();
+        await user.click(select);
+        await user.click(await screen.findByRole("option", { name: /USD/, hidden: true }));
+        expect(change).not.toHaveBeenCalled();
+        await user.click(select);
+        await user.click(await screen.findByRole("option", { name: /EUR/, hidden: true }));
+        expect(change).toHaveBeenCalledExactlyOnceWith("EUR");
+        expect(screen.getByText("Repricing the ledger…")).toBeInTheDocument();
+        finish();
+        await waitFor(() =>
+            expect(screen.queryByText("Repricing the ledger…")).not.toBeInTheDocument(),
+        );
+    });
+
+    it("uses the user currency before a snapshot is available", () => {
+        useStore.setState({
+            user: { id: 1, email: "u@example.com", baseCurrency: "EUR" },
+            snapshot: null,
+        });
+        renderSettings(<SettingsPage theme="light" onToggleTheme={vi.fn()} onMigrate={vi.fn()} />);
+        expect(screen.getByRole("button", { name: /EUR/ })).toBeEnabled();
     });
 });

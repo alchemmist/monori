@@ -208,7 +208,7 @@ newest-first (`date DESC, id DESC`).
 | DELETE | `/api/transactions/{id}` | — | `404` if missing. |
 | POST | `/api/transactions/bulk` | `{action, ids, categoryId?}` | `action` is `categorize`, `move`, or `delete`. Returns `{affected}`. |
 | GET | `/api/transactions/{id}/refund-suggestions` | — | Suggests eligible purchases for a positive transaction. `?include_all=true` returns all eligible purchases for manual selection, without requiring a merchant or exact-amount match. |
-| PUT | `/api/transactions/{id}/refund` | `{originalId}` | Links a refund to its purchase and copies the purchase category. Several partial refunds may share a purchase, but their sum cannot exceed it. |
+| PUT | `/api/transactions/{id}/refund` | `{originalId}` | Links a refund to a purchase in the same transaction currency and copies the purchase category. Unlink before changing either currency. Several partial refunds may share a purchase, but their sum cannot exceed it. |
 | DELETE | `/api/transactions/{id}/refund` | — | Removes the link while preserving the refund category. |
 
 `categorize` and `move` are equivalent — both set `categoryId` on every id.

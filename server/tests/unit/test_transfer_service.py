@@ -11,12 +11,13 @@ import pytest
 
 from monori.server.app import transfer_service as service
 from monori.server.app.transfer_match import TransferCandidate
+from monori.server.tests.db_rows import postgres_row
 
 
-@pytest.fixture
-def ledger() -> Iterator[sqlite3.Connection]:
+@pytest.fixture(params=[sqlite3.Row, postgres_row], ids=["sqlite", "postgres-rows"])
+def ledger(request: pytest.FixtureRequest) -> Iterator[sqlite3.Connection]:
     c = sqlite3.connect(":memory:")
-    c.row_factory = sqlite3.Row
+    c.row_factory = request.param
     c.execute("PRAGMA foreign_keys=ON")
     schema = Path(service.__file__).resolve().parent.parent / "schema.sql"
     c.executescript(schema.read_text())

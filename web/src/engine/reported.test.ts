@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { accountBalances, monthlySeries, txStats } from "./analytics.js";
-import { buildTxIndex, txKey } from "./budget.js";
+import { accountBalances, monthlySeries, txStats, incomeStats } from "./analytics.js";
+import { buildTxIndex, txKey, computeRange } from "./budget.js";
 import { reported } from "./reported.js";
 import { buildSnapshot } from "../test/render.js";
 
@@ -101,4 +101,68 @@ describe("aggregation across currencies", () => {
         expect(balances.get(2)).toBe(-100_00);
         expect(balances.get(1)).toBe(199000_00);
     });
+});
+
+it("filters income and expense statistics using reporting amounts and the selected year", () => {
+    const ledger = buildSnapshot({
+        groups: [
+            { id: 1, kind: "income" },
+            { id: 2, kind: "expense" },
+        ],
+        categories: [
+            { id: 1, groupId: 1 },
+            { id: 2, groupId: 2 },
+        ],
+        transactions: [
+            { id: 1, date: "2026-07-01", amount: 100, baseAmount: 8000, categoryId: 1 },
+            { id: 2, date: "2025-07-01", amount: 200, baseAmount: 16000, categoryId: 1 },
+            { id: 3, date: "2026-07-01", amount: 0, baseAmount: 0, categoryId: 1 },
+            { id: 4, date: "2026-07-01", amount: 300, baseAmount: 24000, categoryId: null },
+            { id: 5, date: "2026-07-01", amount: -100, baseAmount: -8000, categoryId: 2 },
+            { id: 6, date: "2026-07-01", amount: 0, baseAmount: 0, categoryId: 2 },
+        ],
+    });
+    expect(incomeStats(ledger, "2026")).toMatchObject({
+        count: 1,
+        median: 8000,
+        largest: { amount: 8000 },
+    });
+    expect(txStats(ledger, "2026")).toMatchObject({
+        count: 1,
+        median: 8000,
+        largest: { amount: 8000 },
+    });
+});
+
+it("converts an uncached foreign transaction into its account currency", () => {
+    const ledger = buildSnapshot({
+        accounts: [{ id: 1, currency: "USD", openingBalance: 0 }],
+        rates: [
+            { code: "USD", rate: 80 },
+            { code: "EUR", rate: 120 },
+        ],
+        transactions: [
+            {
+                id: 1,
+                accountId: 1,
+                date: "2026-07-01",
+                amount: 100,
+                currency: "EUR",
+                source: "adjustment",
+            },
+        ],
+    });
+    expect(accountBalances(ledger).get(1)).toBe(150);
+});
+
+it("converts legacy opening balances into the selected foreign reporting currency", () => {
+    const ledger = buildSnapshot({
+        baseCurrency: "USD",
+        rates: [
+            { code: "USD", rate: 80 },
+            { code: "EUR", rate: 120 },
+        ],
+        accounts: [{ id: 1, currency: "EUR", openingBalance: 100, openingDate: "2026-01-01" }],
+    });
+    expect(computeRange(ledger, 2026, 2026).get(2026)!.available[0]).toBe(150);
 });
