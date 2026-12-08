@@ -68,17 +68,17 @@ function renderRoute(path: string) {
     );
 }
 
+beforeEach(() => {
+    resetStore();
+    localStorage.clear();
+    vi.resetAllMocks();
+});
+
+afterEach(() => {
+    setPath("/");
+});
+
 describe("App", () => {
-    beforeEach(() => {
-        resetStore();
-        localStorage.clear();
-        vi.clearAllMocks();
-    });
-
-    afterEach(() => {
-        setPath("/");
-    });
-
     it("renders the sidebar, the logo and the demo banner once the data is in", async () => {
         const { container } = renderDemo();
         await waitFor(() =>
@@ -312,6 +312,7 @@ it.each([false, true])(
         vi.mocked(api.snapshot)
             .mockResolvedValueOnce(before)
             .mockRejectedValueOnce(new Error("offline"))
+            .mockRejectedValueOnce(new Error("still offline"))
             .mockResolvedValue(before);
         const convert = vi
             .spyOn(api, "convertToTransfer")
@@ -337,6 +338,12 @@ it.each([false, true])(
             expect(convert).toHaveBeenCalledOnce();
             return;
         }
+        await user.click(screen.getByRole("button", { name: "Retry refresh" }));
+        await waitFor(() =>
+            expect(screen.getByRole("dialog", { name: "Transfer created" })).toHaveTextContent(
+                "still offline",
+            ),
+        );
         await user.click(screen.getByRole("button", { name: "Retry refresh" }));
         await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
         expect(convert).toHaveBeenCalledOnce();

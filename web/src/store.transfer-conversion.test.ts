@@ -674,3 +674,63 @@ it("reconciles a committed hide locally without another fallible snapshot read",
     expect(read).toHaveBeenCalledOnce();
     expect(useStore.getState().error).toBeNull();
 });
+
+it.each([undefined, 20])(
+    "reapplies only the confirmed hide and preserves cached rows (total=%s)",
+    async (total) => {
+        setPath("/transactions");
+        const original = tx(4);
+        const other = tx(2);
+        const hidden = { ...tx(9), hidden: true };
+        seed({ transactions: [other, original] });
+        let finish!: () => void;
+        const convert = vi.spyOn(api, "convertToTransfer").mockReturnValue(
+            new Promise((resolve) => {
+                finish = () => resolve({ transferId: "created" });
+            }),
+        );
+        const linked = { ...original, transferId: "created", categoryId: null };
+        const server = buildSnapshot({ transactions: [other, linked] });
+        if (total !== undefined) server.transactionsTotal = total;
+        vi.spyOn(api, "snapshot").mockResolvedValue(server);
+        vi.spyOn(api, "transactions").mockReturnValue(new Promise(() => {}));
+        vi.spyOn(api, "hiddenTx").mockResolvedValue({ rows: [], total: 0 });
+        let finishHide!: () => void;
+        const patch = vi.spyOn(api, "patchTx").mockReturnValue(
+            new Promise((resolve) => {
+                finishHide = () => resolve({});
+            }),
+        );
+        const conversion = useStore.getState().convertToTransfer(4, 2);
+        await vi.waitFor(() => expect(convert).toHaveBeenCalledOnce());
+        useStore.getState().hideTx(4);
+        finish();
+        await conversion;
+        await vi.waitFor(() => expect(patch).toHaveBeenCalledOnce());
+        useStore.setState({ hiddenTx: [hidden, { ...original, hidden: true }] });
+        finishHide();
+        await vi.waitFor(() => expect(useStore.getState().snapshot!.transactions).toEqual([other]));
+        expect(useStore.getState().snapshot!.transactionsTotal).toBe((total ?? 2) - 1);
+        expect(useStore.getState().hiddenTx).toEqual([{ ...linked, hidden: true }, hidden]);
+    },
+);
+
+it("does not remove another row when the refreshed snapshot already excludes the hidden row", async () => {
+    setPath("/transactions");
+    seed({ transactions: [tx(1), tx(2)] });
+    let finishHide!: () => void;
+    vi.spyOn(api, "patchTx").mockReturnValue(
+        new Promise((resolve) => {
+            finishHide = () => resolve({});
+        }),
+    );
+    const server = buildSnapshot({ transactions: [tx(2)], transactionsTotal: 1 });
+    vi.spyOn(api, "snapshot").mockResolvedValue(server);
+    vi.spyOn(api, "hiddenTx").mockResolvedValue({ rows: [], total: 0 });
+    useStore.getState().hideTx(1);
+    await useStore.getState().load();
+    finishHide();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(useStore.getState().snapshot).toEqual(server);
+    expect(useStore.getState().hiddenTx).toEqual([]);
+});
