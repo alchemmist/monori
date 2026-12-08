@@ -4,13 +4,15 @@
 import sqlite3
 from dataclasses import asdict
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
 from monori.server.app.auth import _user_from_row
 from monori.server.app.db import connect
 from monori.server.app.db_records import AccountRecord, RowTypeError
-from monori.server.app.deps import serialize_account, snapshot
+from monori.server.app.deps import serialize_account, serialize_transactions, snapshot
+from monori.server.app.pg_runtime import Cursor as PostgresCursor
 from monori.server.app.pg_runtime import Record
 from monori.server.app.rates import store_rates
 from monori.server.app.routers import accounts
@@ -87,6 +89,15 @@ def test_snapshot_prices_each_account_opening_and_transaction_at_its_date(tmp_pa
             (t.id, t.currency, t.amount, t.base_amount, t.account_amount)
             for t in response.transactions
         ] == [(1, "USD", 100, 100, 67), (2, "EUR", 100, 150, 12000), (3, "USD", 200, 200, 100)]
+        cursor = Mock(spec=PostgresCursor)
+        cursor.conn = c
+        cursor.execute.side_effect = c.cursor().execute
+        rows = c.execute("SELECT * FROM transactions ORDER BY id").fetchall()
+        assert [(tx.id, tx.account_amount) for tx in serialize_transactions(cursor, rows)] == [
+            (1, 67),
+            (2, 12000),
+            (3, 100),
+        ]
         usd = next(rate for rate in response.rates if rate["code"] == "USD")
         assert usd["rate"] == 100
         assert usd["day"] == "2026-07-01"
