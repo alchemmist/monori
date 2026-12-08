@@ -1189,10 +1189,30 @@ export const useStore = create<StoreState>((set, get) => ({
                 if (
                     hiddenRevisions.get(txId) === visibility &&
                     visibility.revision === revision &&
-                    stamp.token === localStorage.getItem("monori_token") &&
-                    replacementEpoch === snapshotReplacementEpoch
+                    stamp.token === localStorage.getItem("monori_token")
                 ) {
                     const current = requireSnapshot(get().snapshot);
+                    if (replacementEpoch !== snapshotReplacementEpoch) {
+                        const hidden = get().hiddenTx;
+                        set({
+                            hiddenTx:
+                                hidden === null
+                                    ? null
+                                    : current.transactions.some(
+                                            (transaction) => transaction.id === txId,
+                                        ) || !visibility.confirmedHidden
+                                      ? hidden.filter((transaction) => transaction.id !== txId)
+                                      : mergeTransactions(hidden, [{ ...t, hidden: true }]),
+                            toast: {
+                                title: "Failed to hide transaction",
+                                theme: "danger",
+                                content: String(e),
+                            },
+                        });
+                        hiddenRevisions.delete(txId);
+                        await get().loadHiddenTx();
+                        return;
+                    }
                     set({
                         ...(!visibility.confirmedHidden
                             ? {
@@ -1294,10 +1314,32 @@ export const useStore = create<StoreState>((set, get) => ({
                 if (
                     hiddenRevisions.get(txId) === visibility &&
                     visibility.revision === revision &&
-                    stamp.token === localStorage.getItem("monori_token") &&
-                    replacementEpoch === snapshotReplacementEpoch
+                    stamp.token === localStorage.getItem("monori_token")
                 ) {
                     const current = requireSnapshot(get().snapshot);
+                    if (replacementEpoch !== snapshotReplacementEpoch) {
+                        const hidden = get().hiddenTx;
+                        set({
+                            hiddenTx:
+                                hidden === null
+                                    ? null
+                                    : current.transactions.some(
+                                            (transaction) => transaction.id === txId,
+                                        ) || !visibility.confirmedHidden
+                                      ? hidden.filter((transaction) => transaction.id !== txId)
+                                      : mergeTransactions(hidden, [
+                                            { ...rollbackRow, hidden: true },
+                                        ]),
+                            toast: {
+                                title: "Failed to unhide transaction",
+                                theme: "danger",
+                                content: String(e),
+                            },
+                        });
+                        hiddenRevisions.delete(txId);
+                        await get().loadHiddenTx();
+                        return;
+                    }
                     set({
                         ...(visibility.confirmedHidden
                             ? {

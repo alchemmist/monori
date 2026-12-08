@@ -1185,3 +1185,211 @@ it("does not overlay an old user's pending hide onto a new token's hidden-list r
     expect(useStore.getState().snapshot).toEqual(current);
     expect(useStore.getState().hiddenTx).toEqual([]);
 });
+
+it.each([
+    [true, true, true],
+    [true, true, false],
+    [false, true, true],
+    [false, true, false],
+    [true, false, true],
+    [true, false, false],
+    [false, false, true],
+    [false, false, false],
+])(
+    "reconciles rejected visibility after a replacement without changing its rows/count (hide=%s, preserve=%s, hidden read first=%s)",
+    async (hide, preserve, hiddenReadFirst) => {
+        const original = tx(1, { hidden: false });
+        const otherVisible = tx(2);
+        const otherHidden = { ...tx(9), hidden: true };
+        const serverHidden = { ...original, comment: "Server metadata", hidden: true };
+        seed({ transactions: hide ? [original, otherVisible] : [otherVisible] });
+        useStore.setState({
+            hiddenTx: hide ? [otherHidden] : [{ ...original, hidden: true }, otherHidden],
+        });
+        let rejectPatch!: () => void;
+        const patch = vi.spyOn(api, "patchTx").mockReturnValue(
+            new Promise((_, reject) => {
+                rejectPatch = () => reject(new Error("write rejected"));
+            }),
+        );
+        const current = buildSnapshot({
+            transactions: hide ? [original, otherVisible] : [otherVisible],
+            transactionsTotal: hide ? 2 : 1,
+        });
+        const read = vi.spyOn(api, "snapshot").mockResolvedValue(current);
+        const hiddenRows = hide ? [otherHidden] : [serverHidden, otherHidden];
+        const recoveredRows = [...hiddenRows, { ...tx(11), hidden: true }];
+        let finishHidden!: () => void;
+        let finishRecovery!: () => void;
+        const hiddenRead = vi
+            .spyOn(api, "hiddenTx")
+            .mockReturnValueOnce(
+                new Promise((resolve) => {
+                    finishHidden = () => resolve({ rows: hiddenRows, total: hiddenRows.length });
+                }),
+            )
+            .mockReturnValueOnce(
+                new Promise((resolve) => {
+                    finishRecovery = () =>
+                        resolve({ rows: recoveredRows, total: recoveredRows.length });
+                }),
+            );
+        if (hide) useStore.getState().hideTx(1);
+        else useStore.getState().unhideTx(1);
+        await useStore.getState().load({ preserveView: preserve });
+        if (hiddenReadFirst) {
+            finishHidden();
+            await vi.waitFor(() =>
+                expect(useStore.getState().hiddenTx?.map((row) => row.id)).toEqual(
+                    hide ? [1, 9] : [9],
+                ),
+            );
+        }
+        rejectPatch();
+        await vi.waitFor(() =>
+            expect(useStore.getState().toast?.content).toBe("Error: write rejected"),
+        );
+        await vi.waitFor(() => expect(hiddenRead).toHaveBeenCalledTimes(2));
+        if (!preserve && !hiddenReadFirst) expect(useStore.getState().hiddenTx).toBeNull();
+        else {
+            expect(useStore.getState().hiddenTx?.map((row) => row.id)).toEqual(hide ? [9] : [1, 9]);
+            expect(useStore.getState().hiddenTx?.every((row) => row.hidden === true)).toBe(true);
+        }
+        expect(useStore.getState().snapshot).toBe(current);
+        if (!hiddenReadFirst) finishHidden();
+        finishRecovery();
+        await vi.waitFor(() => expect(useStore.getState().hiddenTx).toEqual(recoveredRows));
+        expect(useStore.getState().snapshot).toBe(current);
+        expect(read).toHaveBeenCalledOnce();
+        expect(hiddenRead).toHaveBeenCalledTimes(2);
+        expect(patch).toHaveBeenCalledOnce();
+    },
+);
+
+it.each([true, false])(
+    "keeps known visible rows out of hidden recovery while its read is pending (hide=%s)",
+    async (hide) => {
+        const original = tx(1, { hidden: false });
+        const latest = tx(2);
+        const otherHidden = { ...tx(9), hidden: true };
+        seed({ transactions: hide ? [original, latest] : [latest] });
+        useStore.setState({
+            hiddenTx: hide ? [otherHidden] : [{ ...original, hidden: true }, otherHidden],
+        });
+        let rejectPatch!: () => void;
+        vi.spyOn(api, "patchTx").mockReturnValue(
+            new Promise((_, reject) => {
+                rejectPatch = () => reject(new Error("write rejected"));
+            }),
+        );
+        const current = buildSnapshot({
+            transactions: hide ? [latest] : [original, latest],
+            transactionsTotal: 2,
+        });
+        vi.spyOn(api, "snapshot").mockResolvedValue(current);
+        let finishPage!: () => void;
+        vi.spyOn(api, "transactions").mockReturnValue(
+            new Promise((resolve) => {
+                finishPage = () => resolve({ rows: [original], total: 2 });
+            }),
+        );
+        let finishRecovery!: () => void;
+        const readHidden = vi
+            .spyOn(api, "hiddenTx")
+            .mockResolvedValueOnce({ rows: [otherHidden], total: 1 })
+            .mockReturnValueOnce(
+                new Promise((resolve) => {
+                    finishRecovery = () => resolve({ rows: [otherHidden], total: 1 });
+                }),
+            );
+        if (hide) useStore.getState().hideTx(1);
+        else useStore.getState().unhideTx(1);
+        await useStore.getState().load({ preserveView: true });
+        rejectPatch();
+        await vi.waitFor(() => expect(readHidden).toHaveBeenCalledTimes(2));
+        expect(useStore.getState().snapshot).toBe(current);
+        expect(useStore.getState().hiddenTx).toEqual([otherHidden]);
+        finishRecovery();
+        if (hide) finishPage();
+        await vi.waitFor(() => expect(useStore.getState().txProgress).toBeNull());
+        expect(useStore.getState().snapshot!.transactions).toEqual([original, latest]);
+        expect(useStore.getState().snapshot!.transactionsTotal).toBe(2);
+        expect(useStore.getState().hiddenTx).toEqual([otherHidden]);
+    },
+);
+
+it.each(["hidden", "visible", "off-page"])(
+    "keeps refreshed visibility after two rejected writes while recovery is pending (%s)",
+    async (mode) => {
+        const original = tx(1, { hidden: false });
+        const other = tx(2);
+        const otherHidden = { ...tx(9), hidden: true };
+        const initiallyHidden = mode !== "off-page";
+        const actuallyHidden = mode === "hidden";
+        seed({ transactions: initiallyHidden ? [other] : [original, other] });
+        useStore.setState({
+            hiddenTx: initiallyHidden
+                ? [{ ...original, hidden: true }, otherHidden]
+                : [otherHidden],
+        });
+        let failFirst!: () => void;
+        let failSecond!: () => void;
+        const patch = vi
+            .spyOn(api, "patchTx")
+            .mockReturnValueOnce(
+                new Promise((_, reject) => {
+                    failFirst = () => reject(new Error("first response failed"));
+                }),
+            )
+            .mockReturnValueOnce(
+                new Promise((_, reject) => {
+                    failSecond = () => reject(new Error("second response failed"));
+                }),
+            );
+        if (initiallyHidden) {
+            useStore.getState().unhideTx(1);
+            useStore.getState().hideTx(1);
+        } else {
+            useStore.getState().hideTx(1);
+            useStore.getState().unhideTx(1);
+        }
+        failFirst();
+        await vi.waitFor(() => expect(patch).toHaveBeenCalledTimes(2));
+        const current = buildSnapshot({
+            transactions: mode === "visible" ? [original, other] : [other],
+            transactionsTotal: actuallyHidden ? 1 : 2,
+        });
+        vi.spyOn(api, "snapshot").mockResolvedValue(current);
+        let finishPage!: () => void;
+        vi.spyOn(api, "transactions").mockReturnValue(
+            new Promise((resolve) => {
+                finishPage = () => resolve({ rows: [original], total: 2 });
+            }),
+        );
+        const hiddenRows = actuallyHidden
+            ? [{ ...original, hidden: true }, otherHidden]
+            : [otherHidden];
+        let finishRecovery!: () => void;
+        const hiddenRead = vi
+            .spyOn(api, "hiddenTx")
+            .mockResolvedValueOnce({ rows: hiddenRows, total: hiddenRows.length })
+            .mockReturnValueOnce(
+                new Promise((resolve) => {
+                    finishRecovery = () => resolve({ rows: hiddenRows, total: hiddenRows.length });
+                }),
+            );
+        await useStore.getState().load({ preserveView: true });
+        failSecond();
+        await vi.waitFor(() => expect(hiddenRead).toHaveBeenCalledTimes(2));
+        expect(useStore.getState().snapshot).toBe(current);
+        expect(useStore.getState().hiddenTx).toEqual(hiddenRows);
+        finishRecovery();
+        if (mode === "off-page") finishPage();
+        await vi.waitFor(() => expect(useStore.getState().txProgress).toBeNull());
+        expect(useStore.getState().snapshot!.transactions).toEqual(
+            actuallyHidden ? [other] : [original, other],
+        );
+        expect(useStore.getState().snapshot!.transactionsTotal).toBe(actuallyHidden ? 1 : 2);
+        expect(useStore.getState().hiddenTx).toEqual(hiddenRows);
+    },
+);
