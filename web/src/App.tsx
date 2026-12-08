@@ -188,7 +188,7 @@ export default function App({
             </div>
         );
     }
-    if (!snapshot && error != null && error !== "") {
+    if (error != null && error !== "") {
         return (
             <div
                 style={{

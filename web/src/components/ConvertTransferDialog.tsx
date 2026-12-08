@@ -48,7 +48,7 @@ export default function ConvertTransferDialog({
     };
     const retryRefresh = async () => {
         setBusy(true);
-        const error = await load();
+        const error = await load({ preserveView: true });
         setRefreshError(error);
         setBusy(false);
         if (error === null) {

@@ -61,7 +61,7 @@ interface StoreState {
     register: (email: string, password: string) => Promise<void>;
     patchMe: (patch: Partial<Pick<User, "defaultAccountId">>) => Promise<User>;
     logout: () => void;
-    load: () => Promise<string | null>;
+    load: (options?: { preserveView?: boolean }) => Promise<string | null>;
     fillTransactions: (generation?: object) => Promise<void>;
     notify: (toast: ToastMessage) => void;
     setBudget: (categoryId: Id, year: number, month: number, amount: number) => Promise<void>;
@@ -353,7 +353,7 @@ export const useStore = create<StoreState>((set, get) => ({
      * First paint waits only on the light snapshot — everything but the bulk of
      * the ledger, plus its newest page. The rest streams in behind it.
      */
-    async load() {
+    async load({ preserveView = false } = {}) {
         // claimed before the await, so two overlapping loads (React StrictMode
         // remounts, a reload during a fill) leave only the last one filling
         const generation = (fillGeneration = {});
@@ -381,7 +381,8 @@ export const useStore = create<StoreState>((set, get) => ({
             set({ snapshot, loading: false, error: null });
         } catch (e) {
             const error = String(e);
-            if (generation === fillGeneration) set({ error, loading: false, txProgress: null });
+            if (generation === fillGeneration && !preserveView)
+                set({ error, loading: false, txProgress: null });
             return error;
         }
         if (reloadHidden) void get().loadHiddenTx();
@@ -1079,10 +1080,25 @@ export const useStore = create<StoreState>((set, get) => ({
         void (async () => {
             try {
                 await chainedPatchTx(txId, { hidden: true });
-                if (stamp.epoch !== sessionEpoch) return;
+                if (stamp.epoch !== sessionEpoch || hiddenRevisions.get(txId) !== revision) return;
                 if (replacementEpoch !== snapshotReplacementEpoch) {
-                    await get().load();
-                    return;
+                    const current = requireSnapshot(get().snapshot);
+                    const currentRow = current.transactions.find((row) => row.id === txId);
+                    if (currentRow) {
+                        hiddenEpoch = {};
+                        set({
+                            snapshot: {
+                                ...current,
+                                transactions: current.transactions.filter((row) => row.id !== txId),
+                                transactionsTotal:
+                                    (current.transactionsTotal ?? current.transactions.length) - 1,
+                            },
+                            hiddenTx: [
+                                ...(get().hiddenTx ?? []).filter((row) => row.id !== txId),
+                                { ...currentRow, hidden: true },
+                            ].sort(compareTx),
+                        });
+                    }
                 }
                 if (get().txProgress) void get().fillTransactions((fillGeneration = {}));
             } catch (e) {
@@ -1285,7 +1301,7 @@ export const useStore = create<StoreState>((set, get) => ({
                 assertCurrentSession(stamp);
                 const { transferId } = await api.convertToTransfer(txId, accountId);
                 assertCurrentSession(stamp);
-                const refreshError = await get().load();
+                const refreshError = await get().load({ preserveView: true });
                 return { transferId, refreshError };
             };
             return trackTxMutation(txId, convert());

@@ -607,3 +607,70 @@ it.each([100, -100])(
         );
     },
 );
+
+it("retains incomplete-ledger progress when conversion refresh fails", async () => {
+    setPath("/transactions");
+    const snapshot = buildSnapshot({ transactions: [tx(1)], transactionsTotal: 10 });
+    useStore.setState({ snapshot, loading: false, txProgress: { loaded: 1, total: 10 } });
+    vi.spyOn(api, "convertToTransfer").mockResolvedValue({ transferId: "committed" });
+    vi.spyOn(api, "snapshot").mockRejectedValue(new Error("offline"));
+    await useStore.getState().convertToTransfer(1, 2);
+    expect(useStore.getState().txProgress).toEqual({ loaded: 1, total: 10 });
+    expect(useStore.getState().error).toBeNull();
+});
+
+it("does not refresh an obsolete hide over a later queued unhide", async () => {
+    setPath("/transactions");
+    const original = tx(1);
+    seed({ transactions: [original] });
+    let finish!: () => void;
+    const convert = vi.spyOn(api, "convertToTransfer").mockReturnValue(
+        new Promise((resolve) => {
+            finish = () => resolve({ transferId: "created" });
+        }),
+    );
+    const linked = { ...original, transferId: "created" };
+    const read = vi
+        .spyOn(api, "snapshot")
+        .mockResolvedValueOnce(buildSnapshot({ transactions: [linked] }))
+        .mockResolvedValue(buildSnapshot({ transactions: [] }));
+    const patch = vi.spyOn(api, "patchTx").mockResolvedValue({});
+    const conversion = useStore.getState().convertToTransfer(1, 2);
+    await vi.waitFor(() => expect(convert).toHaveBeenCalledOnce());
+    useStore.getState().hideTx(1);
+    useStore.getState().unhideTx(1);
+    finish();
+    await conversion;
+    await vi.waitFor(() => expect(patch).toHaveBeenCalledTimes(2));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(read).toHaveBeenCalledOnce();
+    expect(useStore.getState().snapshot!.transactions).toEqual([linked]);
+});
+
+it("reconciles a committed hide locally without another fallible snapshot read", async () => {
+    setPath("/transactions");
+    const original = tx(1);
+    seed({ transactions: [original] });
+    let finish!: () => void;
+    const convert = vi.spyOn(api, "convertToTransfer").mockReturnValue(
+        new Promise((resolve) => {
+            finish = () => resolve({ transferId: "created" });
+        }),
+    );
+    const linked = { ...original, transferId: "created", categoryId: null };
+    const read = vi
+        .spyOn(api, "snapshot")
+        .mockResolvedValueOnce(buildSnapshot({ transactions: [linked], transactionsTotal: 1 }))
+        .mockRejectedValue(new Error("offline"));
+    vi.spyOn(api, "patchTx").mockResolvedValue({});
+    const conversion = useStore.getState().convertToTransfer(1, 2);
+    await vi.waitFor(() => expect(convert).toHaveBeenCalledOnce());
+    useStore.getState().hideTx(1);
+    finish();
+    await conversion;
+    await vi.waitFor(() => expect(useStore.getState().snapshot!.transactions).toEqual([]));
+    expect(useStore.getState().snapshot!.transactionsTotal).toBe(0);
+    expect(useStore.getState().hiddenTx).toEqual([{ ...linked, hidden: true }]);
+    expect(read).toHaveBeenCalledOnce();
+    expect(useStore.getState().error).toBeNull();
+});

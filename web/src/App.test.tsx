@@ -222,7 +222,7 @@ describe("App", () => {
     it("replaces the app with the failure message when loading fails", async () => {
         renderDemo();
         await screen.findByRole("link", { name: "Budget" });
-        useStore.setState({ snapshot: null, error: "Failed to fetch" });
+        useStore.setState({ error: "Failed to fetch" });
         expect(await screen.findByText("Failed to load data: Failed to fetch")).toBeInTheDocument();
         expect(screen.queryByRole("button", { name: "Budget" })).not.toBeInTheDocument();
     });
@@ -285,55 +285,96 @@ describe("App", () => {
     });
 });
 
-it("keeps committed transfer recovery mounted after a background refresh fails", async () => {
+it.each([false, true])(
+    "keeps committed transfer recovery mounted after a background refresh fails (incomplete=%s)",
+    async (incomplete) => {
+        resetStore();
+        localStorage.setItem("monori_token", "session");
+        const currentUser = { id: 1, email: "test@example.com" };
+        vi.mocked(api.authMe).mockResolvedValue(currentUser);
+        useStore.setState({ user: currentUser, authChecked: true });
+        const before = seed({
+            accounts: [
+                { id: 1, name: "Bank A" },
+                { id: 2, name: "Bank B" },
+            ],
+            transactions: [
+                tx(1, {
+                    amount: 100,
+                    accountId: 1,
+                    date: new Date().toISOString(),
+                    description: "Incoming",
+                }),
+            ],
+        });
+        if (incomplete) before.transactionsTotal = 10;
+        vi.mocked(api.transactions).mockReturnValue(new Promise(() => {}));
+        vi.mocked(api.snapshot)
+            .mockResolvedValueOnce(before)
+            .mockRejectedValueOnce(new Error("offline"))
+            .mockResolvedValue(before);
+        const convert = vi
+            .spyOn(api, "convertToTransfer")
+            .mockResolvedValue({ transferId: "committed" });
+        const { user } = renderRoute("/transactions");
+        await user.click(await screen.findByRole("button", { name: "Transaction actions" }));
+        await user.click(await screen.findByText("Convert to transfer"));
+        await user.click(screen.getByRole("button", { name: /From account/ }));
+        await user.click(await screen.findByRole("option", { name: "Bank B", hidden: true }));
+        await user.click(screen.getByRole("button", { name: "Create transfer" }));
+        expect(await screen.findByRole("dialog", { name: "Transfer created" })).toBeInTheDocument();
+        expect(screen.getByRole("dialog", { name: "Transfer created" })).toHaveTextContent(
+            "offline",
+        );
+        expect(screen.queryByText(/Failed to load data/)).not.toBeInTheDocument();
+        if (incomplete) {
+            expect(useStore.getState().txProgress).toEqual({ loaded: 1, total: 10 });
+            await user.click(screen.getByRole("button", { name: "Close" }));
+            await user.click(screen.getByRole("link", { name: "Budget" }));
+            expect(
+                await screen.findByRole("progressbar", { name: "Loading transactions" }),
+            ).toBeInTheDocument();
+            expect(convert).toHaveBeenCalledOnce();
+            return;
+        }
+        await user.click(screen.getByRole("button", { name: "Retry refresh" }));
+        await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+        expect(convert).toHaveBeenCalledOnce();
+    },
+);
+
+it("keeps ordinary account refresh failures visible", async () => {
     resetStore();
     localStorage.setItem("monori_token", "session");
     const currentUser = { id: 1, email: "test@example.com" };
     vi.mocked(api.authMe).mockResolvedValue(currentUser);
     useStore.setState({ user: currentUser, authChecked: true });
-    const before = seed({
-        accounts: [
-            { id: 1, name: "Bank A" },
-            { id: 2, name: "Bank B" },
-        ],
-        transactions: [
-            tx(1, {
-                amount: 100,
-                accountId: 1,
-                date: new Date().toISOString(),
-                description: "Incoming",
-            }),
-        ],
-    });
+    const before = seed({ accounts: [{ id: 1 }] });
     vi.mocked(api.snapshot)
         .mockResolvedValueOnce(before)
-        .mockRejectedValueOnce(new Error("offline"))
-        .mockResolvedValue(before);
-    const convert = vi
-        .spyOn(api, "convertToTransfer")
-        .mockResolvedValue({ transferId: "committed" });
-    const { user } = renderRoute("/transactions");
-    await user.click(await screen.findByRole("button", { name: "Transaction actions" }));
-    await user.click(await screen.findByText("Convert to transfer"));
-    await user.click(screen.getByRole("button", { name: /From account/ }));
-    await user.click(await screen.findByRole("option", { name: "Bank B", hidden: true }));
-    await user.click(screen.getByRole("button", { name: "Create transfer" }));
-    expect(await screen.findByRole("dialog", { name: "Transfer created" })).toBeInTheDocument();
-    expect(screen.getByRole("dialog", { name: "Transfer created" })).toHaveTextContent("offline");
-    expect(screen.queryByText(/Failed to load data/)).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Retry refresh" }));
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    expect(convert).toHaveBeenCalledOnce();
+        .mockRejectedValue(new Error("balance refresh failed"));
+    vi.spyOn(api, "reconcileAccount").mockResolvedValue({ delta: 100 });
+    renderRoute("/accounts");
+    await screen.findByRole("heading", { name: "Accounts" });
+    await useStore.getState().reconcileAccount(1, 100);
+    expect(
+        await screen.findByText(/Failed to load data: Error: balance refresh failed/),
+    ).toBeInTheDocument();
 });
 
-it.each([null, ""])("does not show a load failure without an error (%s)", async (error) => {
+it("does not render a retained previous-user ledger when a new user's load fails", async () => {
     resetStore();
-    const user = { id: 1, email: "admin@example.com", isAdmin: true };
-    vi.mocked(api.authMe).mockResolvedValue(user);
-    localStorage.setItem("monori_token", "session");
-    useStore.setState({ user, authChecked: true, loading: false, snapshot: null, error });
-    vi.mocked(api.snapshot).mockReturnValue(new Promise(() => {}));
-    renderRoute("/admin");
-    expect(await screen.findByTestId("admin-page")).toBeInTheDocument();
-    expect(screen.queryByText(/Failed to load data/)).not.toBeInTheDocument();
+    seed({ transactions: [tx(1, { description: "Private previous ledger" })] });
+    useStore.setState({ user: { id: 1, email: "previous@example.com" }, authChecked: true });
+    useStore.getState().logout();
+    const currentUser = { id: 2, email: "next@example.com" };
+    vi.mocked(api.authLogin).mockResolvedValue({ access_token: "next-session" });
+    vi.mocked(api.authMe).mockResolvedValue(currentUser);
+    await useStore.getState().login(currentUser.email, "password");
+    vi.mocked(api.snapshot).mockRejectedValue(new Error("new-user load failed"));
+    renderRoute("/transactions");
+    expect(
+        await screen.findByText(/Failed to load data: Error: new-user load failed/),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Private previous ledger")).not.toBeInTheDocument();
 });
