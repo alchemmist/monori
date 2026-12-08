@@ -691,8 +691,22 @@ export const useStore = create<StoreState>((set, get) => ({
                 txId,
                 patch.categoryId === null ? { ...patch, categoryId: 0 } : patch,
             );
-            if (stamp.epoch === sessionEpoch && replacementEpoch !== snapshotReplacementEpoch)
-                await get().load();
+            if (stamp.epoch === sessionEpoch && replacementEpoch !== snapshotReplacementEpoch) {
+                const current = requireSnapshot(get().snapshot);
+                const saved = Object.fromEntries(
+                    patchKeys
+                        .filter((key) => revisions.get(key) === revision)
+                        .map((key) => [key, patch[key]]),
+                );
+                const transactions = current.transactions.map((transaction) => {
+                    if (transaction.id === txId) return { ...transaction, ...saved };
+                    if ("categoryId" in saved && transaction.refundOfId === txId)
+                        return { ...transaction, categoryId: patch.categoryId ?? null };
+                    return transaction;
+                });
+                set({ snapshot: { ...current, transactions: transactions.sort(compareTx) } });
+                if (get().txProgress) void get().fillTransactions((fillGeneration = {}));
+            }
         } catch (e) {
             if (stamp.epoch !== sessionEpoch) return;
             set({

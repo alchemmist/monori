@@ -257,7 +257,7 @@ it.each([false, true])(
         await conversion;
         await edit;
         expect(useStore.getState().snapshot!.transactions[0]).toEqual(saved);
-        expect(snapshot).toHaveBeenCalledTimes(failure ? 1 : 2);
+        expect(snapshot).toHaveBeenCalledOnce();
         if (failure) expect(useStore.getState().toast?.content).toBe("Error: edit rejected");
         else expect(useStore.getState().toast?.title).not.toBe("Failed to update transaction");
     },
