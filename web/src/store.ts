@@ -1280,7 +1280,12 @@ export const useStore = create<StoreState>((set, get) => ({
             !snapshot.accounts.some((a) => a.id === accountId)
         )
             throw new Error("This transaction cannot become a transfer");
-        const id = Math.max(0, ...snapshot.transactions.map((t) => t.id)) + 1;
+        const id =
+            Math.max(
+                0,
+                ...snapshot.transactions.map((t) => t.id),
+                ...(get().hiddenTx ?? []).map((t) => t.id),
+            ) + 1;
         const transferId = `demo-convert-${id}`;
         const paired: Transaction = {
             id,

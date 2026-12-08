@@ -167,3 +167,13 @@ it("does not reload a different session after conversion finishes", async () => 
     await rejected;
     expect(load).not.toHaveBeenCalled();
 });
+
+it("keeps hidden demo IDs distinct and restores hidden rows without losing data", async () => {
+    seed({ accounts: [{ id: 1 }, { id: 2 }], transactions: [tx(4), tx(5)] });
+    useStore.getState().hideTx(5);
+    await useStore.getState().convertToTransfer(4, 2);
+    expect(useStore.getState().snapshot!.transactions.map((t) => t.id)).toEqual([4, 6]);
+    useStore.getState().unhideTx(5);
+    expect(useStore.getState().snapshot!.transactions.map((t) => t.id)).toEqual([4, 5, 6]);
+    expect(useStore.getState().hiddenTx).toEqual([]);
+});
