@@ -1329,6 +1329,9 @@ export const useStore = create<StoreState>((set, get) => ({
                         inTxId: Math.sign(original.amount) === 1 ? txId : id,
                         origin: "manual",
                         note: original.comment,
+                        outCategoryId:
+                            Math.sign(original.amount) === 1 ? null : original.categoryId,
+                        inCategoryId: Math.sign(original.amount) === 1 ? original.categoryId : null,
                     },
                 ],
             },
@@ -1416,11 +1419,21 @@ export const useStore = create<StoreState>((set, get) => ({
             return;
         }
         const snapshot = requireSnapshot(get().snapshot);
+        const transfer = snapshot.transfers.find((t) => t.id === transferId);
         set({
             snapshot: {
                 ...snapshot,
                 transactions: snapshot.transactions.map((t) =>
-                    t.transferId === transferId ? { ...t, transferId: null } : t,
+                    t.transferId === transferId
+                        ? {
+                              ...t,
+                              transferId: null,
+                              categoryId:
+                                  t.id === transfer?.outTxId
+                                      ? (transfer.outCategoryId ?? null)
+                                      : (transfer?.inCategoryId ?? null),
+                          }
+                        : t,
                 ),
                 transfers: snapshot.transfers.filter((x) => x.id !== transferId),
             },

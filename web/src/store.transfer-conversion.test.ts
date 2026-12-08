@@ -37,6 +37,8 @@ it.each([100, -100])("creates just the opposite demo leg for %i", async (amount)
             inTxId: amount > 0 ? 4 : 8,
             origin: "manual",
             note: "Savings",
+            outCategoryId: amount > 0 ? null : 2,
+            inCategoryId: amount > 0 ? 2 : null,
         },
     ]);
     await expect(useStore.getState().convertToTransfer(4, 2)).rejects.toThrow();
@@ -312,5 +314,28 @@ it.each(["logout", "same-account-login", "token-replaced"])(
         await rejected;
         await edit;
         expect(patch).not.toHaveBeenCalled();
+    },
+);
+
+it.each([100, -100])(
+    "restores the original category after splitting a converted %i demo row",
+    async (amount) => {
+        const original = tx(1, { amount, categoryId: 2, accountId: 1 });
+        const unrelated = tx(9, { amount: -50, categoryId: 3 });
+        seed({ accounts: [{ id: 1 }, { id: 2 }], transactions: [original, unrelated] });
+        const id = await useStore.getState().convertToTransfer(1, 2);
+        expect(
+            useStore.getState().snapshot!.transactions.find((t) => t.id === 1)?.categoryId,
+        ).toBeNull();
+        await useStore.getState().splitTransfer(id);
+        const after = useStore.getState().snapshot!;
+        expect(after.transactions.find((t) => t.id === 1)).toEqual(original);
+        expect(after.transactions.find((t) => t.id === 9)).toEqual(unrelated);
+        expect(after.transactions.find((t) => t.id === 10)).toMatchObject({
+            categoryId: null,
+            transferId: null,
+            amount: -amount,
+        });
+        expect(after.transfers).toEqual([]);
     },
 );
