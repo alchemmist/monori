@@ -664,6 +664,11 @@ export const useStore = create<StoreState>((set, get) => ({
      * row, so the ledger is re-sorted into canonical order. */
     async updateTransaction(txId, patch) {
         const fillWasActive = get().txProgress != null;
+        const valuationChanged =
+            patch.amount !== undefined ||
+            patch.currency !== undefined ||
+            patch.accountId !== undefined ||
+            patch.date !== undefined;
         const stamp = sessionStamp();
         const replacementEpoch = snapshotReplacementEpoch;
         const snapshot = requireSnapshot(get().snapshot);
@@ -735,7 +740,7 @@ export const useStore = create<StoreState>((set, get) => ({
                 txId,
                 patch.categoryId === null ? { ...patch, categoryId: 0 } : patch,
             );
-            if (!fillWasActive) await get().load();
+            if (!fillWasActive || valuationChanged) await get().load();
         } catch (e) {
             if (stamp.epoch !== sessionEpoch || replacementEpoch !== snapshotReplacementEpoch)
                 return;

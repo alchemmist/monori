@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { useStore } from "./store.js";
 import { api } from "./api.js";
+import type { TransactionPatch } from "./types.js";
 import { buildSnapshot, resetStore, setPath } from "./test/render.js";
 
 beforeEach(() => {
@@ -152,4 +153,86 @@ it("uses the fallback denomination while an account is absent from the local cac
         useStore.getState().addTransaction({ accountId: 99, date: "2026-07-01", amount: 80 }),
     ).resolves.toMatchObject({ currency: "RUB", amount: 80, baseAmount: 1, accountAmount: 80 });
     expect(load).toHaveBeenCalledOnce();
+});
+
+it.each([
+    [{ amount: 200 }, 16000, 200],
+    [{ currency: "EUR" }, 16000, 200],
+    [{ accountId: 2 }, 8000, 8000],
+    [{ date: "2026-06-01" }, 9000, 100],
+] satisfies Array<[TransactionPatch, number, number]>)(
+    "refreshes server-valued amounts during background loading (%j)",
+    async (patch, baseAmount, accountAmount) => {
+        setPath("/transactions");
+        const initial = buildSnapshot({
+            baseCurrency: "RUB",
+            rates: [
+                { code: "USD", rate: 80 },
+                { code: "EUR", rate: 160 },
+            ],
+            accounts: [
+                { id: 1, currency: "USD" },
+                { id: 2, currency: "RUB" },
+            ],
+            transactions: [
+                {
+                    id: 1,
+                    accountId: 1,
+                    date: "2026-07-01",
+                    amount: 100,
+                    currency: "USD",
+                    baseAmount: 8000,
+                    accountAmount: 100,
+                },
+            ],
+            transactionsTotal: 2,
+        });
+        useStore.setState({ snapshot: initial, txProgress: { loaded: 1, total: 2 } });
+        vi.spyOn(api, "patchTx").mockResolvedValue({});
+        vi.spyOn(api, "snapshot").mockResolvedValue(
+            buildSnapshot({
+                ...initial,
+                transactions: [
+                    {
+                        id: 2,
+                        accountId: 1,
+                        date: "2026-05-01",
+                        amount: 100,
+                        currency: "USD",
+                        baseAmount: 8000,
+                        accountAmount: 100,
+                    },
+                    {
+                        ...initial.transactions[0]!,
+                        ...patch,
+                        baseAmount,
+                        accountAmount,
+                    },
+                ],
+            }),
+        );
+        await useStore.getState().updateTransaction(1, patch);
+        expect(
+            useStore.getState().snapshot!.transactions.find((row) => row.id === 1),
+        ).toMatchObject({
+            ...patch,
+            baseAmount,
+            accountAmount,
+        });
+        expect(useStore.getState().txProgress).toBeNull();
+    },
+);
+
+it("reloads server membership for a metadata edit when no fill is active", async () => {
+    setPath("/transactions");
+    const snapshot = buildSnapshot({ transactions: [{ id: 1, date: "2026-07-01", amount: 100 }] });
+    useStore.setState({ snapshot, txProgress: null });
+    vi.spyOn(api, "patchTx").mockResolvedValue({});
+    vi.spyOn(api, "snapshot").mockResolvedValue({
+        ...snapshot,
+        transactions: [],
+        transactionsTotal: 0,
+    });
+    await useStore.getState().updateTransaction(1, { hidden: true });
+    expect(useStore.getState().snapshot!.transactions).toEqual([]);
 });
