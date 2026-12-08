@@ -792,3 +792,33 @@ it("restores a committed hide when a later queued unhide is rejected after conve
     expect(useStore.getState().snapshot!.transactionsTotal).toBe(1);
     expect(useStore.getState().hiddenTx).toEqual([{ ...linked, hidden: true }]);
 });
+
+it("retains the original hidden row when a queued unhide is absent from a light snapshot", async () => {
+    setPath("/transactions");
+    const original = tx(1, { comment: "Older operation" });
+    const latest = tx(3);
+    seed({ transactions: [original, tx(2), latest] });
+    let finishHide!: () => void;
+    vi.spyOn(api, "patchTx")
+        .mockReturnValueOnce(
+            new Promise((resolve) => {
+                finishHide = () => resolve({});
+            }),
+        )
+        .mockRejectedValueOnce(new Error("unhide rejected"));
+    useStore.getState().hideTx(1);
+    useStore.getState().unhideTx(1);
+    vi.spyOn(api, "snapshot").mockResolvedValue(
+        buildSnapshot({ transactions: [latest], transactionsTotal: 3 }),
+    );
+    vi.spyOn(api, "hiddenTx").mockResolvedValue({ rows: [], total: 0 });
+    vi.spyOn(api, "transactions").mockReturnValue(new Promise(() => {}));
+    await useStore.getState().load();
+    finishHide();
+    await vi.waitFor(() =>
+        expect(useStore.getState().toast?.content).toBe("Error: unhide rejected"),
+    );
+    expect(useStore.getState().snapshot!.transactions).toEqual([latest]);
+    expect(useStore.getState().snapshot!.transactionsTotal).toBe(2);
+    expect(useStore.getState().hiddenTx).toEqual([{ ...original, hidden: true }]);
+});

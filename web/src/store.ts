@@ -136,6 +136,7 @@ export const TX_FLUSH_MS = 250;
 
 /** Replaced by every load(); a fill whose generation is stale drops its results. */
 let fillGeneration = {};
+let loadGeneration = {};
 
 let snapshotReplacementEpoch = {};
 
@@ -356,13 +357,17 @@ export const useStore = create<StoreState>((set, get) => ({
     async load({ preserveView = false } = {}) {
         // claimed before the await, so two overlapping loads (React StrictMode
         // remounts, a reload during a fill) leave only the last one filling
-        const generation = (fillGeneration = {});
+        const request = (loadGeneration = {});
+        const generation = preserveView ? fillGeneration : (fillGeneration = {});
         // Do not briefly render a prior account's hidden ledger while the new
         // snapshot is loading. The epoch also discards any old hidden request.
         const reloadHidden = get().hiddenTx !== null;
-        hiddenEpoch = {};
-        set({ hiddenTx: null });
+        if (!preserveView) {
+            hiddenEpoch = {};
+            set({ hiddenTx: null });
+        }
         if (isDemo()) {
+            fillGeneration = {};
             const snapshot = structuredClone(demoSnapshot);
             snapshotReplacementEpoch = {};
             set({
@@ -375,18 +380,18 @@ export const useStore = create<StoreState>((set, get) => ({
         }
         try {
             const snapshot = await api.snapshot({ light: true });
-            if (generation !== fillGeneration)
+            if (request !== loadGeneration || generation !== fillGeneration)
                 return "Transaction list changed during refresh. Please retry.";
             snapshotReplacementEpoch = {};
             set({ snapshot, loading: false, error: null });
         } catch (e) {
             const error = String(e);
-            if (generation === fillGeneration && !preserveView)
+            if (request === loadGeneration && generation === fillGeneration && !preserveView)
                 set({ error, loading: false, txProgress: null });
             return error;
         }
         if (reloadHidden) void get().loadHiddenTx();
-        void get().fillTransactions(generation);
+        void get().fillTransactions((fillGeneration = {}));
         return null;
     },
 
@@ -1037,7 +1042,7 @@ export const useStore = create<StoreState>((set, get) => ({
             if (!get().hiddenTx) set({ hiddenTx: [] });
             return;
         }
-        const epoch = hiddenEpoch;
+        const epoch = (hiddenEpoch = {});
         try {
             const rows = [];
             for (;;) {
@@ -1735,6 +1740,7 @@ const initialNextTabId = nextTabId;
 
 export function resetStoreForTests() {
     fillGeneration = {};
+    loadGeneration = {};
     snapshotReplacementEpoch = {};
     hiddenEpoch = {};
     txPatchChain.clear();
