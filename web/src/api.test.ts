@@ -56,6 +56,7 @@ const snapshotResponse = {
 };
 
 const responseFor = (url: string, method?: string): unknown => {
+    if (url.startsWith("/api/transfers/from-transaction/")) return { transfer_id: "converted" };
     if (url.startsWith("/api/snapshot")) return snapshotResponse;
     if (url.startsWith("/api/transactions?")) return { total: 0, rows: [] };
     if (url.endsWith("/splits")) return { splits: [] };
@@ -296,6 +297,13 @@ const ENDPOINTS: Endpoint[] = [
         "POST",
         { fromAccountId: 1, toAccountId: 2, amount: 10, date: "2026-01-01" },
     ],
+    [
+        "convertToTransfer",
+        () => api.convertToTransfer(42, 7),
+        "/api/transfers/from-transaction/42",
+        "POST",
+        { accountId: 7 },
+    ],
     ["splitTransfer", () => api.splitTransfer("t"), "/api/transfers/t", "DELETE", undefined],
     [
         "deleteTransferWithLegs",
@@ -497,6 +505,16 @@ describe("api", () => {
     });
     afterEach(() => {
         vi.unstubAllGlobals();
+    });
+
+    it("returns the created transfer identifier after converting a transaction", async () => {
+        fetch.mockResolvedValueOnce(ok({ transfer_id: "converted-42" }));
+        expect(await api.convertToTransfer(42, 7)).toEqual({ transferId: "converted-42" });
+        expect(fetch).toHaveBeenCalledOnce();
+        const [url, options] = fetch.mock.calls[0]!;
+        expect(url).toBe("/api/transfers/from-transaction/42");
+        expect(options.method).toBe("POST");
+        expect(JSON.parse(requireString(options.body))).toEqual({ accountId: 7 });
     });
 
     it.each(ENDPOINTS)(

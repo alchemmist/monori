@@ -113,6 +113,8 @@ export interface Transfer {
     origin: string;
     note: string;
     createdAt?: string | null;
+    outCategoryId?: Id | null;
+    inCategoryId?: Id | null;
 }
 
 export interface Connection {

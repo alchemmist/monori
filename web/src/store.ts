@@ -61,7 +61,7 @@ interface StoreState {
     register: (email: string, password: string) => Promise<void>;
     patchMe: (patch: Partial<Pick<User, "defaultAccountId">>) => Promise<User>;
     logout: () => void;
-    load: () => Promise<void>;
+    load: (options?: { preserveView?: boolean }) => Promise<string | null>;
     fillTransactions: (generation?: object) => Promise<void>;
     notify: (toast: ToastMessage) => void;
     setBudget: (categoryId: Id, year: number, month: number, amount: number) => Promise<void>;
@@ -88,6 +88,10 @@ interface StoreState {
     deleteAccount: (id: Id, reassignTo?: Id | null) => Promise<void>;
     reconcileHistory: (id: Id) => Promise<ReconcileEvent[]>;
     reconcileAccount: (id: Id, actualBalance: number) => Promise<{ delta: number }>;
+    convertToTransfer: (
+        txId: Id,
+        accountId: Id,
+    ) => Promise<{ transferId: string; refreshError: string | null }>;
     createTransfer: (body: TransferCreate) => Promise<string>;
     linkTransfer: (outTxId: Id, inTxId: Id) => Promise<string>;
     splitTransfer: (transferId: string) => Promise<void>;
@@ -130,27 +134,40 @@ export const TX_CHUNK = 1000;
  * so on a fast link the chunks are coalesced instead of recomputing per chunk. */
 export const TX_FLUSH_MS = 250;
 
-/** Replaced by every load(); a fill whose generation is stale drops its results. */
+/** Generation of the active older-page loader. */
 let fillGeneration = {};
+let loadGeneration = {};
 
 let snapshotReplacementEpoch = {};
 
-/** Replaced by every hide/unhide, so an in-flight hidden-list fetch can tell it
- * is stale and must not overwrite the newer optimistic state. */
+/** Each hidden-list read owns its response; session changes invalidate old reads. */
 let hiddenEpoch = {};
-let hiddenRevisions = new Map<Id, object>();
+let hiddenRevisions = new Map<
+    Id,
+    { revision: { hidden: boolean; row: Transaction }; confirmedHidden: boolean }
+>();
+let txMutationEpoch = {};
 
 /** Rapid hide→unhide on one row must reach the server in order, or the earlier
  * PATCH could land last and win — so per-transaction PATCHes are chained. */
 const txPatchChain = new Map<Id, Promise<unknown>>();
-function chainedPatchTx(id: Id, patch: TransactionPatch) {
-    const prev = txPatchChain.get(id) ?? Promise.resolve();
-    const next = prev.catch(() => {}).then(() => api.patchTx(id, patch));
-    txPatchChain.set(id, next);
-    next.catch(() => {}).finally(() => {
-        if (txPatchChain.get(id) === next) txPatchChain.delete(id);
+function trackTxMutation<T>(id: Id, next: Promise<T>): Promise<T> {
+    txMutationEpoch = {};
+    const tracked = next.finally(() => {
+        txMutationEpoch = {};
+        if (txPatchChain.get(id) === tracked) txPatchChain.delete(id);
     });
-    return next;
+    txPatchChain.set(id, tracked);
+    return tracked;
+}
+function chainedPatchTx(id: Id, patch: TransactionPatch | (() => TransactionPatch)) {
+    const stamp = sessionStamp();
+    const prev = txPatchChain.get(id);
+    const send = () => {
+        assertCurrentSession(stamp);
+        return api.patchTx(id, typeof patch === "function" ? patch() : patch);
+    };
+    return trackTxMutation(id, prev ? prev.catch(() => {}).then(send) : send());
 }
 
 const refundMutationChain = new Map<Id, Promise<void>>();
@@ -176,6 +193,8 @@ class SessionChangedError extends Error {}
 
 function resetBudgetSession() {
     sessionEpoch = {};
+    hiddenEpoch = {};
+    txMutationEpoch = {};
     budgetSessionToken = null;
     nextBudgetRevision = 0;
     budgetRevisions.clear();
@@ -342,16 +361,21 @@ export const useStore = create<StoreState>((set, get) => ({
      * First paint waits only on the light snapshot — everything but the bulk of
      * the ledger, plus its newest page. The rest streams in behind it.
      */
-    async load() {
+    async load({ preserveView = false } = {}) {
         // claimed before the await, so two overlapping loads (React StrictMode
         // remounts, a reload during a fill) leave only the last one filling
-        const generation = (fillGeneration = {});
+        const request = (loadGeneration = {});
+        const mutationEpoch = txMutationEpoch;
+        const generation = preserveView ? fillGeneration : (fillGeneration = {});
         // Do not briefly render a prior account's hidden ledger while the new
         // snapshot is loading. The epoch also discards any old hidden request.
         const reloadHidden = get().hiddenTx !== null;
-        hiddenEpoch = {};
-        set({ hiddenTx: null });
+        if (!preserveView) {
+            hiddenEpoch = {};
+            set({ hiddenTx: null });
+        }
         if (isDemo()) {
+            fillGeneration = {};
             const snapshot = structuredClone(demoSnapshot);
             snapshotReplacementEpoch = {};
             set({
@@ -360,19 +384,27 @@ export const useStore = create<StoreState>((set, get) => ({
                 error: null,
                 txProgress: null,
             });
-            return;
+            return null;
         }
         try {
             const snapshot = await api.snapshot({ light: true });
-            if (generation !== fillGeneration) return;
+            if (
+                request !== loadGeneration ||
+                generation !== fillGeneration ||
+                (preserveView && mutationEpoch !== txMutationEpoch)
+            )
+                return "Transaction list changed during refresh. Please retry.";
             snapshotReplacementEpoch = {};
             set({ snapshot, loading: false, error: null });
         } catch (e) {
-            set({ error: String(e), loading: false, txProgress: null });
-            return;
+            const error = String(e);
+            if (request === loadGeneration && generation === fillGeneration && !preserveView)
+                set({ error, loading: false, txProgress: null });
+            return error;
         }
         if (reloadHidden) void get().loadHiddenTx();
-        void get().fillTransactions(generation);
+        void get().fillTransactions((fillGeneration = {}));
+        return null;
     },
 
     /**
@@ -610,6 +642,7 @@ export const useStore = create<StoreState>((set, get) => ({
         }
         const tx = { ...row, id };
         const current = requireSnapshot(get().snapshot);
+        txMutationEpoch = {};
         set({
             snapshot: {
                 ...current,
@@ -667,13 +700,44 @@ export const useStore = create<StoreState>((set, get) => ({
         set({ snapshot: { ...snapshot, transactions: rows } });
         if (isDemo()) return;
         try {
-            await api.patchTx(
+            await chainedPatchTx(
                 txId,
                 patch.categoryId === null ? { ...patch, categoryId: 0 } : patch,
             );
+            if (stamp.epoch === sessionEpoch && replacementEpoch !== snapshotReplacementEpoch) {
+                const current = requireSnapshot(get().snapshot);
+                const saved = Object.fromEntries(
+                    patchKeys
+                        .filter((key) => revisions.get(key) === revision)
+                        .filter(
+                            (key) =>
+                                key !== "categoryId" ||
+                                patch.categoryId === null ||
+                                current.categories.some(
+                                    (category) => category.id === patch.categoryId,
+                                ),
+                        )
+                        .map((key) => [key, patch[key]]),
+                );
+                const transactions = current.transactions.map((transaction) => {
+                    if (transaction.id === txId) return { ...transaction, ...saved };
+                    if ("categoryId" in saved && transaction.refundOfId === txId)
+                        return { ...transaction, categoryId: patch.categoryId ?? null };
+                    return transaction;
+                });
+                set({ snapshot: { ...current, transactions: transactions.sort(compareTx) } });
+                if (get().txProgress) void get().fillTransactions((fillGeneration = {}));
+            }
         } catch (e) {
-            if (stamp.epoch !== sessionEpoch || replacementEpoch !== snapshotReplacementEpoch)
-                return;
+            if (stamp.epoch !== sessionEpoch) return;
+            set({
+                toast: {
+                    title: "Failed to update transaction",
+                    theme: "danger",
+                    content: String(e),
+                },
+            });
+            if (replacementEpoch !== snapshotReplacementEpoch) return;
             const cur = requireSnapshot(get().snapshot);
             const undo = Object.fromEntries(
                 patchKeys
@@ -695,11 +759,6 @@ export const useStore = create<StoreState>((set, get) => ({
                 .sort(compareTx);
             set({
                 snapshot: { ...cur, transactions: back },
-                toast: {
-                    title: "Failed to update transaction",
-                    theme: "danger",
-                    content: String(e),
-                },
             });
         } finally {
             patchKeys.forEach((key) => {
@@ -1018,17 +1077,34 @@ export const useStore = create<StoreState>((set, get) => ({
             if (!get().hiddenTx) set({ hiddenTx: [] });
             return;
         }
-        const epoch = hiddenEpoch;
+        sessionStamp();
+        const epoch = (hiddenEpoch = {});
+        const mutationEpoch = txMutationEpoch;
         try {
-            const rows = [];
+            let rows: Transaction[] = [];
             for (;;) {
                 const page = await api.hiddenTx(rows.length);
                 if (epoch !== hiddenEpoch) return;
+                if (mutationEpoch !== txMutationEpoch) return await get().loadHiddenTx();
                 rows.push(...page.rows);
                 if (rows.length >= page.total || page.rows.length === 0) break;
             }
+            for (const [id, visibility] of hiddenRevisions) {
+                const existing = rows.find((row) => row.id === id);
+                rows = rows.filter((row) => row.id !== id);
+                if (visibility.revision.hidden) {
+                    const row =
+                        existing ??
+                        requireSnapshot(get().snapshot).transactions.find(
+                            (transaction) => transaction.id === id,
+                        ) ??
+                        visibility.revision.row;
+                    rows.push({ ...row, hidden: true });
+                }
+            }
             set({ hiddenTx: rows.sort(compareTx) });
         } catch (e) {
+            if (epoch !== hiddenEpoch) return;
             set({
                 toast: {
                     title: "Failed to load hidden transactions",
@@ -1046,36 +1122,88 @@ export const useStore = create<StoreState>((set, get) => ({
         const snapshot = requireSnapshot(get().snapshot);
         const t = snapshot.transactions.find((x) => x.id === txId);
         if (!t) return;
-        const revision = {};
-        hiddenRevisions.set(txId, revision);
+        const revision = { hidden: true, row: t };
+        const visibility = hiddenRevisions.get(txId) ?? { revision, confirmedHidden: false };
+        visibility.revision = revision;
+        hiddenRevisions.set(txId, visibility);
         set({
             snapshot: {
                 ...snapshot,
                 transactions: snapshot.transactions.filter((x) => x.id !== txId),
                 transactionsTotal: Math.max(0, (snapshot.transactionsTotal ?? 1) - 1),
             },
-            hiddenTx: [...(hiddenTx ?? []), { ...t, hidden: true }].sort(compareTx),
+            hiddenTx: [
+                ...(hiddenTx ?? []).filter((row) => row.id !== txId),
+                { ...t, hidden: true },
+            ].sort(compareTx),
         });
-        if (isDemo()) return;
-        hiddenEpoch = {};
+        if (isDemo()) {
+            hiddenRevisions.delete(txId);
+            return;
+        }
         void (async () => {
             try {
                 await chainedPatchTx(txId, { hidden: true });
+                if (
+                    stamp.token !== localStorage.getItem("monori_token") ||
+                    hiddenRevisions.get(txId) !== visibility
+                )
+                    return;
+                visibility.confirmedHidden = true;
+                if (visibility.revision !== revision) return;
+                const current = requireSnapshot(get().snapshot);
+                const currentRow = current.transactions.find((row) => row.id === txId);
+                if (currentRow) {
+                    set({
+                        snapshot: {
+                            ...current,
+                            transactions: current.transactions.filter((row) => row.id !== txId),
+                            transactionsTotal:
+                                (current.transactionsTotal ?? current.transactions.length) - 1,
+                        },
+                        hiddenTx: [
+                            ...(get().hiddenTx ?? []).filter((row) => row.id !== txId),
+                            { ...currentRow, hidden: true },
+                        ].sort(compareTx),
+                    });
+                } else if (
+                    replacementEpoch !== snapshotReplacementEpoch &&
+                    current.transactions.length <
+                        (current.transactionsTotal ?? current.transactions.length)
+                ) {
+                    const error = await get().load({ preserveView: true });
+                    if (
+                        error !== null &&
+                        hiddenRevisions.get(txId) === visibility &&
+                        visibility.revision === revision
+                    )
+                        get().notify({
+                            title: "Transaction hidden, but refresh failed",
+                            theme: "warning",
+                            content: `${error} Reload the page to refresh transactions.`,
+                        });
+                    return;
+                }
                 if (get().txProgress) void get().fillTransactions((fillGeneration = {}));
             } catch (e) {
                 if (
-                    hiddenRevisions.get(txId) === revision &&
+                    hiddenRevisions.get(txId) === visibility &&
+                    visibility.revision === revision &&
                     stamp.token === localStorage.getItem("monori_token") &&
                     replacementEpoch === snapshotReplacementEpoch
                 ) {
                     const current = requireSnapshot(get().snapshot);
                     set({
-                        snapshot: {
-                            ...current,
-                            transactions: mergeTransactions(current.transactions, [t]),
-                            transactionsTotal: (current.transactionsTotal ?? 0) + 1,
-                        },
-                        hiddenTx: (get().hiddenTx ?? []).filter((row) => row.id !== txId),
+                        ...(!visibility.confirmedHidden
+                            ? {
+                                  snapshot: {
+                                      ...current,
+                                      transactions: mergeTransactions(current.transactions, [t]),
+                                      transactionsTotal: (current.transactionsTotal ?? 0) + 1,
+                                  },
+                                  hiddenTx: (get().hiddenTx ?? []).filter((row) => row.id !== txId),
+                              }
+                            : {}),
                         toast: {
                             title: "Failed to hide transaction",
                             theme: "danger",
@@ -1083,19 +1211,24 @@ export const useStore = create<StoreState>((set, get) => ({
                         },
                     });
                 }
+            } finally {
+                if (hiddenRevisions.get(txId) === visibility && visibility.revision === revision)
+                    hiddenRevisions.delete(txId);
             }
         })();
     },
 
     unhideTx(txId) {
         const stamp = sessionStamp();
-        const replacementEpoch = snapshotReplacementEpoch;
+        let replacementEpoch = snapshotReplacementEpoch;
         const { hiddenTx } = get();
         const snapshot = requireSnapshot(get().snapshot);
         const t = (hiddenTx ?? []).find((x) => x.id === txId);
         if (!t || !hiddenTx) return;
-        const revision = {};
-        hiddenRevisions.set(txId, revision);
+        const revision = { hidden: false, row: t };
+        const visibility = hiddenRevisions.get(txId) ?? { revision, confirmedHidden: true };
+        visibility.revision = revision;
+        hiddenRevisions.set(txId, visibility);
         set({
             snapshot: {
                 ...snapshot,
@@ -1104,26 +1237,86 @@ export const useStore = create<StoreState>((set, get) => ({
             },
             hiddenTx: hiddenTx.filter((x) => x.id !== txId),
         });
-        if (isDemo()) return;
-        hiddenEpoch = {};
+        if (isDemo()) {
+            hiddenRevisions.delete(txId);
+            return;
+        }
+        let rollbackRow = t;
         void (async () => {
             try {
-                await chainedPatchTx(txId, { hidden: false });
+                await chainedPatchTx(txId, () => {
+                    replacementEpoch = snapshotReplacementEpoch;
+                    rollbackRow =
+                        requireSnapshot(get().snapshot).transactions.find(
+                            (row) => row.id === txId,
+                        ) ?? t;
+                    return { hidden: false };
+                });
+                if (
+                    stamp.token !== localStorage.getItem("monori_token") ||
+                    hiddenRevisions.get(txId) !== visibility
+                )
+                    return;
+                visibility.confirmedHidden = false;
+                if (visibility.revision !== revision) return;
+                const current = requireSnapshot(get().snapshot);
+                if (
+                    current.transactions.length <
+                    (current.transactionsTotal ?? current.transactions.length)
+                ) {
+                    const error = await get().load({ preserveView: true });
+                    if (
+                        error !== null &&
+                        hiddenRevisions.get(txId) === visibility &&
+                        visibility.revision === revision
+                    )
+                        get().notify({
+                            title: "Transaction restored, but refresh failed",
+                            theme: "warning",
+                            content: `${error} Reload the page to refresh transactions.`,
+                        });
+                    return;
+                }
+                if (!current.transactions.some((row) => row.id === txId)) {
+                    set({
+                        snapshot: {
+                            ...current,
+                            transactions: mergeTransactions(current.transactions, [
+                                { ...rollbackRow, hidden: false },
+                            ]),
+                            transactionsTotal:
+                                (current.transactionsTotal ?? current.transactions.length) + 1,
+                        },
+                    });
+                }
                 if (get().txProgress) void get().fillTransactions((fillGeneration = {}));
             } catch (e) {
                 if (
-                    hiddenRevisions.get(txId) === revision &&
+                    hiddenRevisions.get(txId) === visibility &&
+                    visibility.revision === revision &&
                     stamp.token === localStorage.getItem("monori_token") &&
                     replacementEpoch === snapshotReplacementEpoch
                 ) {
                     const current = requireSnapshot(get().snapshot);
                     set({
-                        snapshot: {
-                            ...current,
-                            transactions: current.transactions.filter((row) => row.id !== txId),
-                            transactionsTotal: Math.max(0, (current.transactionsTotal ?? 1) - 1),
-                        },
-                        hiddenTx: [...(get().hiddenTx ?? []), t].sort(compareTx),
+                        ...(visibility.confirmedHidden
+                            ? {
+                                  snapshot: {
+                                      ...current,
+                                      transactions: current.transactions.filter(
+                                          (row) => row.id !== txId,
+                                      ),
+                                      transactionsTotal: Math.max(
+                                          0,
+                                          (current.transactionsTotal ?? 1) - 1,
+                                      ),
+                                  },
+                                  hiddenTx: [
+                                      ...(get().hiddenTx ?? []),
+                                      { ...rollbackRow, hidden: true },
+                                  ].sort(compareTx),
+                              }
+                            : {}),
                         toast: {
                             title: "Failed to unhide transaction",
                             theme: "danger",
@@ -1131,6 +1324,9 @@ export const useStore = create<StoreState>((set, get) => ({
                         },
                     });
                 }
+            } finally {
+                if (hiddenRevisions.get(txId) === visibility && visibility.revision === revision)
+                    hiddenRevisions.delete(txId);
             }
         })();
     },
@@ -1253,6 +1449,81 @@ export const useStore = create<StoreState>((set, get) => ({
         return res;
     },
 
+    async convertToTransfer(txId, accountId) {
+        if (!isDemo()) {
+            const stamp = sessionStamp();
+            const pending = txPatchChain.get(txId);
+            const convert = async () => {
+                await pending;
+                assertCurrentSession(stamp);
+                const { transferId } = await api.convertToTransfer(txId, accountId);
+                assertCurrentSession(stamp);
+                const refreshError = await get().load({ preserveView: true });
+                return { transferId, refreshError };
+            };
+            return trackTxMutation(txId, convert());
+        }
+        const snapshot = requireSnapshot(get().snapshot);
+        const original = snapshot.transactions.find((t) => t.id === txId);
+        if (
+            !original ||
+            original.amount === 0 ||
+            original.source === "adjustment" ||
+            original.transferId != null ||
+            (original.splits?.length ?? 0) > 0 ||
+            original.refundOfId != null ||
+            (original.refundIds?.length ?? 0) > 0 ||
+            original.accountId === accountId ||
+            !snapshot.accounts.some((a) => a.id === accountId && !a.archived)
+        )
+            throw new Error("This transaction cannot become a transfer");
+        const id =
+            Math.max(
+                0,
+                ...snapshot.transactions.map((t) => t.id),
+                ...(get().hiddenTx ?? []).map((t) => t.id),
+            ) + 1;
+        const transferId = `demo-convert-${id}`;
+        const paired: Transaction = {
+            id,
+            accountId,
+            amount: -original.amount,
+            date: original.date,
+            description: "Transfer",
+            bankCategory: "",
+            categoryId: null,
+            transferId,
+            comment: original.comment,
+            source: "transfer",
+        };
+        set({
+            snapshot: {
+                ...snapshot,
+                transactionsTotal: (snapshot.transactionsTotal ?? snapshot.transactions.length) + 1,
+                transactions: [
+                    ...snapshot.transactions.map((t) =>
+                        t.id === txId ? { ...t, transferId, categoryId: null } : t,
+                    ),
+                    paired,
+                ].sort(compareTx),
+                transfers: [
+                    ...snapshot.transfers,
+                    {
+                        id: transferId,
+                        outTxId: Math.sign(original.amount) === 1 ? id : txId,
+                        inTxId: Math.sign(original.amount) === 1 ? txId : id,
+                        origin: "manual",
+                        note: original.comment,
+                        outCategoryId:
+                            Math.sign(original.amount) === 1 ? null : original.categoryId,
+                        inCategoryId: Math.sign(original.amount) === 1 ? original.categoryId : null,
+                    },
+                ],
+            },
+        });
+        return { transferId, refreshError: null };
+    },
+
     async createTransfer(body) {
         if (isDemo()) {
             const snapshot = requireSnapshot(get().snapshot);
@@ -1333,12 +1604,24 @@ export const useStore = create<StoreState>((set, get) => ({
             return;
         }
         const snapshot = requireSnapshot(get().snapshot);
+        const transfer = snapshot.transfers.find((t) => t.id === transferId);
         set({
             snapshot: {
                 ...snapshot,
-                transactions: snapshot.transactions.map((t) =>
-                    t.transferId === transferId ? { ...t, transferId: null } : t,
-                ),
+                transactions: snapshot.transactions.map((t) => {
+                    if (t.transferId !== transferId) return t;
+                    const savedCategory =
+                        t.id === transfer?.outTxId
+                            ? transfer.outCategoryId
+                            : t.id === transfer?.inTxId
+                              ? transfer.inCategoryId
+                              : undefined;
+                    return {
+                        ...t,
+                        transferId: null,
+                        categoryId: savedCategory === undefined ? t.categoryId : savedCategory,
+                    };
+                }),
                 transfers: snapshot.transfers.filter((x) => x.id !== transferId),
             },
         });
@@ -1459,6 +1742,12 @@ export const useStore = create<StoreState>((set, get) => ({
                 ...snapshot,
                 categories: snapshot.categories.filter((c) => c.id !== id),
                 budgets: snapshot.budgets.filter((b) => b.categoryId !== id),
+                transfers: snapshot.transfers.map((t) => {
+                    const transfer = { ...t };
+                    if (transfer.outCategoryId === id) transfer.outCategoryId = null;
+                    if (transfer.inCategoryId === id) transfer.inCategoryId = null;
+                    return transfer;
+                }),
                 transactions: snapshot.transactions.map((t) =>
                     t.categoryId === id ? { ...t, categoryId: null } : t,
                 ),
@@ -1590,9 +1879,11 @@ const initialNextTabId = nextTabId;
 
 export function resetStoreForTests() {
     fillGeneration = {};
+    loadGeneration = {};
     snapshotReplacementEpoch = {};
     hiddenEpoch = {};
     txPatchChain.clear();
+    txMutationEpoch = {};
     nextTxFieldRevision = 0;
     txFieldRevisions = new Map();
     budgetOperationTail = Promise.resolve();

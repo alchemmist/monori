@@ -2,7 +2,16 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import App from "./App.jsx";
 import { api } from "./api.js";
-import { renderUI, screen, waitFor, atDemo, setPath, resetStore } from "./test/render.jsx";
+import {
+    renderUI,
+    screen,
+    waitFor,
+    atDemo,
+    setPath,
+    resetStore,
+    seed,
+    tx,
+} from "./test/render.jsx";
 import { useStore } from "./store.js";
 
 vi.mock("./api.js");
@@ -59,17 +68,17 @@ function renderRoute(path: string) {
     );
 }
 
+beforeEach(() => {
+    resetStore();
+    localStorage.clear();
+    vi.resetAllMocks();
+});
+
+afterEach(() => {
+    setPath("/");
+});
+
 describe("App", () => {
-    beforeEach(() => {
-        resetStore();
-        localStorage.clear();
-        vi.clearAllMocks();
-    });
-
-    afterEach(() => {
-        setPath("/");
-    });
-
     it("renders the sidebar, the logo and the demo banner once the data is in", async () => {
         const { container } = renderDemo();
         await waitFor(() =>
@@ -277,4 +286,105 @@ describe("App", () => {
             expect(screen.getByRole("link", { name: "Settings" })).toBeInTheDocument();
         });
     });
+});
+
+it.each([false, true])(
+    "keeps committed transfer recovery mounted after a background refresh fails (incomplete=%s)",
+    async (incomplete) => {
+        resetStore();
+        localStorage.setItem("monori_token", "session");
+        const currentUser = { id: 1, email: "test@example.com" };
+        vi.mocked(api.authMe).mockResolvedValue(currentUser);
+        useStore.setState({ user: currentUser, authChecked: true });
+        const before = seed({
+            accounts: [
+                { id: 1, name: "Bank A" },
+                { id: 2, name: "Bank B" },
+            ],
+            transactions: [
+                tx(1, {
+                    amount: 100,
+                    accountId: 1,
+                    date: new Date().toISOString(),
+                    description: "Incoming",
+                }),
+            ],
+        });
+        if (incomplete) before.transactionsTotal = 10;
+        vi.mocked(api.transactions).mockReturnValue(new Promise(() => {}));
+        vi.mocked(api.snapshot)
+            .mockResolvedValueOnce(before)
+            .mockRejectedValueOnce(new Error("offline"))
+            .mockRejectedValueOnce(new Error("still offline"))
+            .mockResolvedValue(before);
+        const convert = vi
+            .spyOn(api, "convertToTransfer")
+            .mockResolvedValue({ transferId: "committed" });
+        const { user } = renderRoute("/transactions");
+        await user.click(await screen.findByRole("button", { name: "Transaction actions" }));
+        await user.click(await screen.findByText("Convert to transfer"));
+        await user.click(screen.getByRole("button", { name: /From account/ }));
+        await user.click(await screen.findByRole("option", { name: "Bank B", hidden: true }));
+        await user.click(screen.getByRole("button", { name: "Create transfer" }));
+        expect(await screen.findByRole("dialog", { name: "Transfer created" })).toBeInTheDocument();
+        expect(screen.getByRole("dialog", { name: "Transfer created" })).toHaveTextContent(
+            "offline",
+        );
+        expect(screen.queryByText(/Failed to load data/)).not.toBeInTheDocument();
+        if (incomplete) {
+            expect(useStore.getState().txProgress).toEqual({ loaded: 1, total: 10 });
+            await user.click(screen.getByRole("button", { name: "Close" }));
+            await user.click(screen.getByRole("link", { name: "Budget" }));
+            expect(
+                await screen.findByRole("progressbar", { name: "Loading transactions" }),
+            ).toBeInTheDocument();
+            expect(convert).toHaveBeenCalledOnce();
+            return;
+        }
+        await user.click(screen.getByRole("button", { name: "Retry refresh" }));
+        await waitFor(() =>
+            expect(screen.getByRole("dialog", { name: "Transfer created" })).toHaveTextContent(
+                "still offline",
+            ),
+        );
+        await user.click(screen.getByRole("button", { name: "Retry refresh" }));
+        await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+        expect(convert).toHaveBeenCalledOnce();
+    },
+);
+
+it("keeps ordinary account refresh failures visible", async () => {
+    resetStore();
+    localStorage.setItem("monori_token", "session");
+    const currentUser = { id: 1, email: "test@example.com" };
+    vi.mocked(api.authMe).mockResolvedValue(currentUser);
+    useStore.setState({ user: currentUser, authChecked: true });
+    const before = seed({ accounts: [{ id: 1 }] });
+    vi.mocked(api.snapshot)
+        .mockResolvedValueOnce(before)
+        .mockRejectedValue(new Error("balance refresh failed"));
+    vi.spyOn(api, "reconcileAccount").mockResolvedValue({ delta: 100 });
+    renderRoute("/accounts");
+    await screen.findByRole("heading", { name: "Accounts" });
+    await useStore.getState().reconcileAccount(1, 100);
+    expect(
+        await screen.findByText(/Failed to load data: Error: balance refresh failed/),
+    ).toBeInTheDocument();
+});
+
+it("does not render a retained previous-user ledger when a new user's load fails", async () => {
+    resetStore();
+    seed({ transactions: [tx(1, { description: "Private previous ledger" })] });
+    useStore.setState({ user: { id: 1, email: "previous@example.com" }, authChecked: true });
+    useStore.getState().logout();
+    const currentUser = { id: 2, email: "next@example.com" };
+    vi.mocked(api.authLogin).mockResolvedValue({ access_token: "next-session" });
+    vi.mocked(api.authMe).mockResolvedValue(currentUser);
+    await useStore.getState().login(currentUser.email, "password");
+    vi.mocked(api.snapshot).mockRejectedValue(new Error("new-user load failed"));
+    renderRoute("/transactions");
+    expect(
+        await screen.findByText(/Failed to load data: Error: new-user load failed/),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Private previous ledger")).not.toBeInTheDocument();
 });

@@ -40,7 +40,7 @@ describe("MigratePanel", () => {
             categoriesCreated: 3,
             budgetsWritten: 5,
         });
-        const load = vi.spyOn(useStore.getState(), "load").mockResolvedValue();
+        const load = vi.spyOn(useStore.getState(), "load").mockResolvedValue(null);
         const { container, user } = renderUI(<MigratePanel onClose={vi.fn()} />);
         fireEvent.change(container.querySelector<HTMLElement>('input[type="file"]')!, {
             target: { files: [file] },
@@ -84,7 +84,7 @@ describe("MigratePanel", () => {
             categoriesCreated: 0,
             budgetsWritten: 1,
         });
-        vi.spyOn(useStore.getState(), "load").mockResolvedValue();
+        vi.spyOn(useStore.getState(), "load").mockResolvedValue(null);
         const { container, user } = renderUI(<MigratePanel onClose={vi.fn()} />);
         fireEvent.change(container.querySelector<HTMLElement>('input[type="file"]')!, {
             target: { files: [file] },
@@ -170,7 +170,7 @@ describe("MigratePanel", () => {
             categoriesCreated: 0,
             budgetsWritten: 0,
         });
-        vi.spyOn(useStore.getState(), "load").mockResolvedValue();
+        vi.spyOn(useStore.getState(), "load").mockResolvedValue(null);
         const { container, user } = renderUI(<MigratePanel onClose={vi.fn()} />);
         fireEvent.change(container.querySelector<HTMLElement>('input[type="file"]')!, {
             target: { files: [new File(["x"], "book.xlsx")] },
@@ -227,7 +227,7 @@ describe("MigratePanel", () => {
             categoriesCreated: 0,
             budgetsWritten: 0,
         });
-        vi.spyOn(useStore.getState(), "load").mockResolvedValue();
+        vi.spyOn(useStore.getState(), "load").mockResolvedValue(null);
         const close = vi.fn();
         const { container, user } = renderUI(<MigratePanel onClose={close} />);
 

@@ -282,7 +282,7 @@ describe("store remote mutations", () => {
         window.history.replaceState({}, "", "/app");
         useStore.setState({ snapshot: snapshot(), toast: null, loading: false });
         // fresh spy per test: the counter below is only meaningful if it starts at 0
-        useStore.setState({ load: vi.fn().mockResolvedValue(undefined) });
+        useStore.setState({ load: vi.fn().mockResolvedValue(null) });
     });
 
     /** Actions that only edit the snapshot must not spend a round trip on `load`. */
@@ -432,8 +432,9 @@ describe("store remote mutations", () => {
                 .mockImplementationOnce(() => new Promise((_, reject) => (rejectEdit = reject)))
                 .mockResolvedValue({});
             const pending = useStore.getState().updateTransaction(10, { categoryId: 3 });
+            let newerEdit: Promise<void> | undefined;
             if (action === "new category") {
-                await useStore.getState().updateTransaction(10, { categoryId: 4 });
+                newerEdit = useStore.getState().updateTransaction(10, { categoryId: 4 });
             } else if (action === "relink") {
                 vi.spyOn(api, "linkRefund").mockResolvedValue({ refundOfId: 12, categoryId: 3 });
                 await useStore.getState().linkRefund(11, 12);
@@ -442,7 +443,7 @@ describe("store remote mutations", () => {
                 await useStore.getState().unlinkRefund(11);
             }
             rejectEdit(new Error("older save failed"));
-            await pending;
+            await Promise.all([pending, newerEdit]);
             const rows = useStore.getState().snapshot!.transactions;
             expect(rows.find((row) => row.id === 10)?.categoryId).toBe(
                 action === "new category" ? 4 : 2,

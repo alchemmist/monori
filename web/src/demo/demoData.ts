@@ -6,6 +6,7 @@
  * the API's /snapshot returns.
  */
 
+import { compareTx } from "../mergeTransactions.js";
 import type { BudgetCell, Snapshot, Transaction, Transfer } from "../types.js";
 
 const R = (rub: number) => Math.round(rub * 100); // rubles -> kopecks
@@ -279,7 +280,7 @@ function build(): Snapshot {
         }
     }
 
-    transactions.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : b.id - a.id));
+    transactions.sort(compareTx);
 
     return { accounts: ACCOUNTS, groups: GROUPS, categories, budgets, transactions, transfers };
 }

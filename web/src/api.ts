@@ -268,6 +268,13 @@ export const api = {
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ actualBalance }),
         }).then(json(deltaResponseSchema)),
+    convertToTransfer(id: Id, accountId: Id): Promise<TransferResponse> {
+        return apiFetch(`/api/transfers/from-transaction/${id}`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ accountId }),
+        }).then(json(transferIdResponseSchema));
+    },
     createTransfer: (body: TransferCreate): Promise<TransferResponse> =>
         apiFetch("/api/transfers", {
             method: "POST",

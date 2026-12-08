@@ -454,6 +454,13 @@ def patch_transaction(
         date = patch.date if patch.date is not None else transaction.date
         _validate_refund_date(c, transaction, date)
         amount = patch.amount if patch.amount is not None else transaction.amount
+        if transaction.transfer_id is not None:
+            if amount != transaction.amount:
+                raise HTTPException(400, "split the transfer before changing its amount")
+            if patch.account_id not in (None, transaction.account_id):
+                raise HTTPException(400, "split the transfer before changing its account")
+            if patch.category_id not in (None, 0):
+                raise HTTPException(400, "transfers must stay uncategorized")
         is_refund = _validate_refund_amount(c, transaction, amount, uid)
         split_row = c.execute(
             "SELECT SUM(amount) FROM splits WHERE transaction_id=?",

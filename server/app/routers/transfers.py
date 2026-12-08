@@ -10,7 +10,7 @@ from pydantic.dataclasses import dataclass as pydantic_dataclass
 
 from monori.server.app.auth import AuthenticatedUser, current_user
 from monori.server.app.db import begin_write
-from monori.server.app.db_records import TransactionRecord, row_int
+from monori.server.app.db_records import TransactionRecord, db_int, row_int
 from monori.server.app.db_types import DatabaseConnection
 from monori.server.app.deps import TransactionResponse, conn, serialize_tx
 from monori.server.app.importer import tx_hash
@@ -23,6 +23,7 @@ from monori.server.app.transfer_service import (
     candidates,
     detect,
     list_transfers,
+    owned_tx,
     reject,
 )
 from monori.server.app.transfer_service import link as link_pair
@@ -56,6 +57,15 @@ class PairBody:
     out_tx_id: int = Field(alias="outTxId")
     in_tx_id: int = Field(alias="inTxId")
     note: str = ""
+
+
+@pydantic_dataclass(config=ConfigDict(extra="forbid", populate_by_name=True))
+class ConvertBody:
+    """
+    Select the account for the missing transfer leg.
+    """
+
+    account_id: int = Field(alias="accountId")
 
 
 @pydantic_dataclass(config=ConfigDict(extra="forbid"))
@@ -223,6 +233,60 @@ def create_transfer(
                 raise RuntimeError(msg)
             legs.append(cur.lastrowid)
         transfer_id = link_pair(c, uid, LinkRequest(legs[0], legs[1], note=body.comment))
+        c.commit()
+        return TransferIdResponse(transfer_id=transfer_id)
+    except LinkError as e:
+        raise HTTPException(400, str(e)) from e
+    finally:
+        c.close()
+
+
+@router.post("/from-transaction/{transaction_id}")
+def convert_transaction(
+    transaction_id: int,
+    body: ConvertBody,
+    user: Annotated[AuthenticatedUser, Depends(current_user)],
+) -> TransferIdResponse:
+    """
+    Preserve an existing transaction and create its opposite leg atomically.
+    """
+    c = conn()
+    try:
+        begin_write(c)
+        original = owned_tx(c, user.id, transaction_id)
+        if original is None:
+            raise HTTPException(404, "unknown transaction")
+        if original.source == "adjustment" or original.amount == 0:
+            raise HTTPException(400, "adjustments and zero amounts cannot become transfers")
+        if not c.execute(
+            "SELECT id FROM accounts WHERE id=? AND user_id=? AND archived=0",
+            (body.account_id, user.id),
+        ).fetchone():
+            raise HTTPException(400, "unknown or archived account")
+        if c.execute(
+            "SELECT 1 FROM refund_links WHERE refund_tx_id=? OR original_tx_id=?",
+            (transaction_id, transaction_id),
+        ).fetchone():
+            raise HTTPException(400, "unlink refunds before converting to a transfer")
+        amount = -original.amount
+        cur = c.execute(
+            "INSERT INTO transactions"
+            " (date, amount, description, account_id, comment, hash, source)"
+            " VALUES (?, ?, ?, ?, ?, ?, 'transfer')",
+            (
+                original.date,
+                amount,
+                "Transfer",
+                body.account_id,
+                original.comment,
+                tx_hash(body.account_id, original.date, amount, "Transfer"),
+            ),
+        )
+        paired_id = db_int(cur.lastrowid, "lastrowid")
+        out_id, in_id = (
+            (paired_id, transaction_id) if original.amount > 0 else (transaction_id, paired_id)
+        )
+        transfer_id = link_pair(c, user.id, LinkRequest(out_id, in_id, note=original.comment))
         c.commit()
         return TransferIdResponse(transfer_id=transfer_id)
     except LinkError as e:

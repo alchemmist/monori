@@ -52,6 +52,12 @@ export function mergeCategories(snapshot: Snapshot, sourceId: Id, targetId: Id):
                     : c,
             ),
         budgets,
+        transfers: snapshot.transfers.map((t) => {
+            const transfer = { ...t };
+            if (transfer.outCategoryId === sourceId) transfer.outCategoryId = targetId;
+            if (transfer.inCategoryId === sourceId) transfer.inCategoryId = targetId;
+            return transfer;
+        }),
         transactions: snapshot.transactions.map((t) =>
             t.categoryId === sourceId ? { ...t, categoryId: targetId } : t,
         ),

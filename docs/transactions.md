@@ -132,6 +132,21 @@ for pairs the bank delivered as two rows and offers to merge them; monori also
 does this by itself after every import and sync. The row menu splits a transfer
 back into two ordinary transactions, or deletes both.
 
+If only one side is present (for example, an imported incoming bank transfer),
+choose **Convert to transfer** in that transaction's action menu. Select the
+opposite account and confirm **Create transfer**. The original amount and date
+are preserved; monori creates the matching outflow or inflow on the selected
+account and links the pair immediately. Use **Find transfers** instead when
+both sides are already recorded, to avoid creating an extra transaction.
+If you later import the real opposite leg from the other bank, it may be added
+as another transaction because its bank description or timestamp differs from the generated
+**Transfer** leg. To remove the duplicate, split the converted transfer, delete
+only the generated **Transfer** leg, then use **Find transfers** to link the two
+real bank transactions.
+
+Split transactions, balance adjustments, zero amounts and transactions with
+linked refunds cannot be converted.
+
 Transfers are uncategorized on purpose, so they never show up as income or
 expense in the budget or on the dashboard. See [Accounts](accounts.md).
 
