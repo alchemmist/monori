@@ -1,3 +1,4 @@
+import { cloneElement, type ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // Real charts render an SVG whose numbers are unreadable from a test; each one
@@ -10,12 +11,15 @@ vi.mock("@mantine/charts", () => {
             series,
             withLegend,
             withDots,
+            yAxisProps,
         }: {
-            data: unknown;
+            data: Array<{ name?: string }>;
             series: Array<{ name: string; label?: string }>;
             withLegend?: boolean;
             withDots?: boolean;
+            yAxisProps?: { tick?: ReactElement<{ payload: { value: string } }> };
         }) {
+            const tick = yAxisProps?.tick;
             return (
                 <div
                     data-testid={testid}
@@ -23,6 +27,15 @@ vi.mock("@mantine/charts", () => {
                     data-cols={JSON.stringify(series)}
                     data-dots={withDots}
                 >
+                    {tick &&
+                        data.map(
+                            (row) =>
+                                row.name != null && (
+                                    <svg key={row.name}>
+                                        {cloneElement(tick, { payload: { value: row.name } })}
+                                    </svg>
+                                ),
+                        )}
                     {withLegend === true && (
                         <div data-testid={`${testid}-legend`}>
                             {series.map((item) => (
@@ -1161,6 +1174,7 @@ describe("category analysis", () => {
         expect(chartSeries("Top merchants by category")).toEqual([
             { name: "NEW SHOP", Spent: 200 },
         ]);
+        expect(within(merchants).getByTitle("New shop")).toHaveTextContent("NEW SHOP");
         await user.click(screen.getByRole("button", { name: String(YEAR) }));
         await user.click(screen.getByRole("option", { name: String(PREV) }));
         expect(chartSeries("Top merchants by category")).toEqual([
