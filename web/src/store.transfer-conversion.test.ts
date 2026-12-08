@@ -392,3 +392,38 @@ it("reports a committed conversion separately from a failed snapshot refresh", a
     expect(convert).toHaveBeenCalledOnce();
     expect(useStore.getState().snapshot?.transactions).toEqual(before.transactions);
 });
+
+it("restores categories from the selected transfer when several demo transfers exist", async () => {
+    seed({
+        accounts: [{ id: 1 }, { id: 2 }],
+        transactions: [tx(1, { categoryId: 2 }), tx(9, { categoryId: 3 })],
+    });
+    const { transferId: retainedId } = await useStore.getState().convertToTransfer(9, 2);
+    const retained = useStore
+        .getState()
+        .snapshot!.transactions.filter((t) => t.transferId === retainedId);
+    const { transferId } = await useStore.getState().convertToTransfer(1, 2);
+    await useStore.getState().splitTransfer(transferId);
+    const after = useStore.getState().snapshot!;
+    expect(after.transactions.find((t) => t.id === 1)?.categoryId).toBe(2);
+    expect(after.transactions.filter((t) => t.transferId === retainedId)).toEqual(retained);
+    expect(after.transfers.map((t) => t.id)).toEqual([retainedId]);
+});
+
+it("splits legacy demo legs even when transfer metadata is unavailable", async () => {
+    seed({
+        accounts: [{ id: 1 }, { id: 2 }],
+        transactions: [
+            tx(1, { transferId: "legacy", categoryId: null, amount: -100, accountId: 1 }),
+            tx(2, { transferId: "legacy", categoryId: null, amount: 100, accountId: 2 }),
+        ],
+        transfers: [],
+    });
+    await useStore.getState().splitTransfer("legacy");
+    expect(
+        useStore.getState().snapshot!.transactions.map((t) => [t.transferId, t.categoryId]),
+    ).toEqual([
+        [null, null],
+        [null, null],
+    ]);
+});

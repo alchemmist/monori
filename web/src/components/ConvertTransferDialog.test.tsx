@@ -142,10 +142,16 @@ it("offers read-only refresh retries after the transfer was committed", async ()
     const create = vi
         .spyOn(api, "convertToTransfer")
         .mockResolvedValue({ transferId: "committed" });
+    let failRefresh!: (error: Error) => void;
     const read = vi
         .spyOn(api, "snapshot")
         .mockRejectedValueOnce(new Error("refresh offline"))
-        .mockRejectedValueOnce(new Error("still offline"))
+        .mockImplementationOnce(
+            () =>
+                new Promise((_, reject) => {
+                    failRefresh = reject;
+                }),
+        )
         .mockResolvedValue(after);
     const close = vi.fn();
     const { user, rerender } = renderUI(
@@ -158,13 +164,23 @@ it("offers read-only refresh retries after the transfer was committed", async ()
     await user.click(screen.getByRole("button", { name: "Create transfer" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Transfer created");
     expect(screen.getByRole("alert")).toHaveTextContent("refresh offline");
+    expect(useStore.getState().toast).toEqual({
+        title: "Transfer created, but refresh failed",
+        theme: "warning",
+        content: "Error: refresh offline",
+    });
     expect(screen.queryByRole("button", { name: "Create transfer" })).not.toBeInTheDocument();
     expect(close).not.toHaveBeenCalled();
     expect(screen.getByRole("dialog", { name: "Transfer created" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Close", exact: true })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Close" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /From account/ })).not.toBeInTheDocument();
     rerender(<ConvertTransferDialog transaction={original} accounts={[]} onClose={close} />);
-    await user.click(screen.getByRole("button", { name: "Retry refresh" }));
+    const retry = screen.getByRole("button", { name: "Retry refresh" });
+    await user.click(retry);
+    expect(retry).toBeDisabled();
+    await user.click(retry);
+    expect(read).toHaveBeenCalledTimes(2);
+    failRefresh(new Error("still offline"));
     await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("still offline"));
     expect(close).not.toHaveBeenCalled();
     await user.click(screen.getByRole("button", { name: "Retry refresh" }));
@@ -172,5 +188,9 @@ it("offers read-only refresh retries after the transfer was committed", async ()
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(create).toHaveBeenCalledExactlyOnceWith(1, 2);
     expect(read).toHaveBeenCalledTimes(3);
+    expect(useStore.getState().toast).toEqual({
+        title: "Transactions refreshed",
+        theme: "success",
+    });
     expect(useStore.getState().snapshot?.transactions).toEqual(after.transactions);
 });
