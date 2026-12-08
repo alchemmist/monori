@@ -758,18 +758,25 @@ it("does not apply an old hide after the token changes outside the store", async
         }),
     );
     useStore.getState().hideTx(1);
-    localStorage.setItem("monori_token", "new-session");
     const current = buildSnapshot({
-        transactions: [tx(1, { description: "New user's transaction" })],
-        transactionsTotal: 1,
+        transactions: [tx(9, { description: "Loaded before the token changed" })],
+        transactionsTotal: 2,
     });
-    vi.spyOn(api, "snapshot").mockResolvedValue(current);
+    const read = vi
+        .spyOn(api, "snapshot")
+        .mockResolvedValueOnce(current)
+        .mockRejectedValue(new Error("unnecessary new-session read"));
+    vi.spyOn(api, "transactions").mockReturnValue(new Promise(() => {}));
     vi.spyOn(api, "hiddenTx").mockResolvedValue({ rows: [], total: 0 });
     await useStore.getState().load();
+    const hiddenBefore = useStore.getState().hiddenTx;
+    localStorage.setItem("monori_token", "new-session");
     finish();
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(useStore.getState().snapshot).toEqual(current);
-    expect(useStore.getState().hiddenTx).toEqual([]);
+    expect(useStore.getState().hiddenTx).toEqual(hiddenBefore);
+    expect(read).toHaveBeenCalledOnce();
+    expect(useStore.getState().toast).toBeNull();
 });
 
 it("restores a committed hide when a later queued unhide is rejected after conversion", async () => {

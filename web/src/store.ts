@@ -1287,7 +1287,6 @@ export const useStore = create<StoreState>((set, get) => ({
                             transactionsTotal:
                                 (current.transactionsTotal ?? current.transactions.length) + 1,
                         },
-                        hiddenTx: (get().hiddenTx ?? []).filter((row) => row.id !== txId),
                     });
                 }
                 if (get().txProgress) void get().fillTransactions((fillGeneration = {}));
@@ -1313,7 +1312,7 @@ export const useStore = create<StoreState>((set, get) => ({
                                       ),
                                   },
                                   hiddenTx: [
-                                      ...(get().hiddenTx ?? []).filter((row) => row.id !== txId),
+                                      ...(get().hiddenTx ?? []),
                                       { ...rollbackRow, hidden: true },
                                   ].sort(compareTx),
                               }

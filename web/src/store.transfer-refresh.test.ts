@@ -1099,3 +1099,67 @@ it("uses refreshed transfer metadata while the hide has not committed yet", asyn
     expect(useStore.getState().snapshot!.transactions).toEqual([otherVisible]);
     expect(useStore.getState().hiddenTx).toEqual([otherHidden, { ...linked, hidden: true }]);
 });
+
+it("keeps the active fill when saving an already-visible row without snapshot replacement", async () => {
+    const older = tx(1);
+    const latest = tx(2);
+    let finishPage!: () => void;
+    vi.spyOn(api, "snapshot").mockResolvedValue(
+        buildSnapshot({ transactions: [latest], transactionsTotal: 2 }),
+    );
+    const pages = vi
+        .spyOn(api, "transactions")
+        .mockReturnValueOnce(
+            new Promise((resolve) => {
+                finishPage = () => resolve({ rows: [older], total: 2 });
+            }),
+        )
+        .mockRejectedValue(new Error("unnecessary restart"));
+    vi.spyOn(api, "patchTx").mockResolvedValue({});
+    await useStore.getState().load();
+    await useStore.getState().updateTransaction(2, { comment: "saved" });
+    expect(pages).toHaveBeenCalledOnce();
+    finishPage();
+    await vi.waitFor(() => expect(useStore.getState().txProgress).toBeNull());
+    expect(useStore.getState().snapshot!.transactions).toEqual([
+        older,
+        { ...latest, comment: "saved" },
+    ]);
+    expect(useStore.getState().toast).toBeNull();
+});
+
+it("does not duplicate a cached hidden row when a preserving snapshot makes it visible", async () => {
+    const original = tx(1, { hidden: false });
+    const hidden = { ...original, hidden: true };
+    const otherVisible = tx(2);
+    const otherHidden = { ...tx(9), hidden: true };
+    seed({ transactions: [otherVisible] });
+    useStore.setState({ hiddenTx: [hidden, otherHidden] });
+    vi.spyOn(api, "snapshot").mockResolvedValue(
+        buildSnapshot({ transactions: [original, otherVisible], transactionsTotal: 2 }),
+    );
+    let finishHiddenRead!: () => void;
+    const hiddenRead = vi
+        .spyOn(api, "hiddenTx")
+        .mockReturnValueOnce(
+            new Promise((resolve) => {
+                finishHiddenRead = () => resolve({ rows: [otherHidden], total: 1 });
+            }),
+        )
+        .mockResolvedValue({ rows: [hidden, otherHidden], total: 2 });
+    await useStore.getState().load({ preserveView: true });
+    let finishPatch!: () => void;
+    vi.spyOn(api, "patchTx").mockReturnValue(
+        new Promise((resolve) => {
+            finishPatch = () => resolve({});
+        }),
+    );
+    useStore.getState().hideTx(1);
+    expect(useStore.getState().hiddenTx).toEqual([hidden, otherHidden]);
+    finishPatch();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    finishHiddenRead();
+    await vi.waitFor(() => expect(hiddenRead).toHaveBeenCalledTimes(2));
+    expect(useStore.getState().snapshot!.transactions).toEqual([otherVisible]);
+    expect(useStore.getState().hiddenTx).toEqual([hidden, otherHidden]);
+});
