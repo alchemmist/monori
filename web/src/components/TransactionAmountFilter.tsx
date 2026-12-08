@@ -1,5 +1,5 @@
-import { useId, useState } from "react";
-import { Button, Group, Popover, RangeSlider, TextInput } from "@mantine/core";
+import { useId, useRef, useState } from "react";
+import { Button, Group, Popover, RangeSlider, Text, TextInput } from "@mantine/core";
 import { Sliders } from "@gravity-ui/icons";
 
 export type AmountRange = [number | null, number | null];
@@ -33,6 +33,14 @@ export default function TransactionAmountFilter({
     total,
 }: Props) {
     const [draft, setDraft] = useState<[string, string]>(["", ""]);
+    const drag = useRef<{
+        index: 0 | 1;
+        x: number;
+        width: number;
+        range: [number, number];
+        bounds: [number, number];
+        step: number;
+    } | null>(null);
     const errorId = useId();
     const parsed: AmountRange = [parseBound(draft[0]), parseBound(draft[1])];
     const invalid = draft.some((value, index) => value.trim() !== "" && parsed[index] === null);
@@ -62,6 +70,9 @@ export default function TransactionAmountFilter({
             next[1] === null ? "" : exactAmount(next[1]),
         ]);
         onRangeChange(next);
+    };
+    const stopDrag = () => {
+        drag.current = null;
     };
     const updateDraft = (next: [string, string]) => {
         setDraft(next);
@@ -150,9 +161,56 @@ export default function TransactionAmountFilter({
                             max={sliderBounds[1]}
                             step={sliderStep}
                             minRange={0}
+                            pushOnOverlap={false}
                             thumbSize={20}
                             thumbFromLabel="Minimum amount slider"
                             thumbToLabel="Maximum amount slider"
+                            thumbProps={(index) => ({
+                                "aria-describedby": `${errorId}-shift`,
+                                onPointerDownCapture: (event) => {
+                                    const width =
+                                        event.currentTarget.parentElement?.getBoundingClientRect()
+                                            .width;
+                                    if (!event.shiftKey || event.button !== 0 || !width) return;
+                                    event.preventDefault();
+                                    event.stopPropagation();
+                                    event.currentTarget.focus();
+                                    event.currentTarget.setPointerCapture(event.pointerId);
+                                    drag.current = {
+                                        index,
+                                        x: event.clientX,
+                                        width,
+                                        range: [
+                                            range[0] ?? sliderBounds[0],
+                                            range[1] ?? sliderBounds[1],
+                                        ],
+                                        bounds: sliderBounds,
+                                        step: sliderStep,
+                                    };
+                                },
+                                onPointerMove: (event) => {
+                                    const start = drag.current;
+                                    if (!start) return;
+                                    const distance =
+                                        ((event.clientX - start.x) / start.width) *
+                                        (start.bounds[1] - start.bounds[0]) *
+                                        (start.index === 0 ? 1 : -1);
+                                    const delta = Math.max(
+                                        -Math.min(
+                                            start.range[0] - start.bounds[0],
+                                            start.bounds[1] - start.range[1],
+                                        ),
+                                        Math.min(
+                                            Math.floor((start.range[1] - start.range[0]) / 2),
+                                            Math.round(distance / start.step) * start.step,
+                                        ),
+                                    );
+                                    applyRange([start.range[0] + delta, start.range[1] - delta]);
+                                },
+                                onPointerUp: stopDrag,
+                                onPointerCancel: stopDrag,
+                                onLostPointerCapture: stopDrag,
+                            })}
                             value={[range[0] ?? sliderBounds[0], range[1] ?? sliderBounds[1]]}
                             label={(value) => `${exactAmount(value)} ₽`}
                             {...(sliderBounds[0] < 0 && sliderBounds[1] > 0
@@ -164,6 +222,9 @@ export default function TransactionAmountFilter({
                             <span>{exactAmount(sliderBounds[0])} ₽</span>
                             <span>{exactAmount(sliderBounds[1])} ₽</span>
                         </div>
+                        <Text id={`${errorId}-shift`} size="xs">
+                            Hold Shift while dragging to resize around the midpoint.
+                        </Text>
                     </>
                 )}
                 <div className="tx-amount-filter__foot">

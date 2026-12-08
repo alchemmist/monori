@@ -35,6 +35,9 @@ signed amount, the account, the assigned category, and your own comment.
   and update the fields and handles together. **All** clears both bounds. Moving
   a handle or editing a field replaces the preset without a separate sign filter.
   The slider uses range-aware keyboard increments; the fields remain kopeck-exact.
+  Hold **Shift** while dragging either handle to resize the range symmetrically
+  around its current midpoint. Both handles stop together at a scale limit or
+  when they meet.
   Invalid or reversed bounds show an error and keep the last valid filter.
   Closing and reopening the amount panel restores those applied bounds.
   **Reset amount** clears both bounds. Explicit limits stay

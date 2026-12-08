@@ -265,3 +265,60 @@ test("a failed calendar download preserves the ledger and typed dates until relo
     await expect(page.getByRole("button", { name: "Choose month" })).toBeVisible();
     await expect(page.getByRole("alert")).toHaveCount(0);
 });
+
+test("Shift resizes both amount handles around the midpoint and clamps them together", async ({
+    page,
+    user,
+}) => {
+    const snapshot = await user.api.snapshot();
+    for (const amount of [0, 100000]) {
+        await user.api.addTransaction({
+            accountId: snapshot.accounts[0]!.id,
+            date: `${YEAR}-06-01`,
+            amount,
+            description: `Bound ${amount}`,
+        });
+    }
+    await openApp(page, user);
+    await gotoSection(page, "Transactions");
+    await page.getByTitle("Filter by amount").click();
+    const panel = page.locator(".tx-amount-filter");
+    await expect(
+        panel.getByText("Hold Shift while dragging to resize around the midpoint."),
+    ).toBeVisible();
+    for (const [index, delta, shift, minimum, maximum] of [
+        [0, 50, true, "150.00", "450.00"],
+        [0, -50, true, "50.00", "550.00"],
+        [1, -50, true, "150.00", "450.00"],
+        [1, 50, true, "50.00", "550.00"],
+        [0, -500, true, "0.00", "600.00"],
+        [1, 500, true, "0.00", "600.00"],
+        [0, 500, true, "300.00", "300.00"],
+        [1, -500, true, "300.00", "300.00"],
+        [0, 50, false, "150.00", "500.00"],
+    ] as const) {
+        await panel.getByLabel("Minimum amount", { exact: true }).fill("");
+        await panel.getByLabel("Maximum amount", { exact: true }).fill("500");
+        await panel.getByLabel("Minimum amount", { exact: true }).fill("100");
+        const thumb = await panel.getByRole("slider").nth(index).boundingBox();
+        const track = await panel.locator(".mantine-RangeSlider-track").boundingBox();
+        if (shift) await page.keyboard.down("Shift");
+        await page.mouse.move(thumb!.x + thumb!.width / 2, thumb!.y + thumb!.height / 2);
+        await page.mouse.down();
+        await page.mouse.move(
+            thumb!.x + thumb!.width / 2 + (delta / 1000) * track!.width,
+            thumb!.y + thumb!.height / 2,
+            { steps: 10 },
+        );
+        await page.mouse.up();
+        if (shift) await page.keyboard.up("Shift");
+        if (shift) {
+            await expect(panel.getByLabel("Minimum amount", { exact: true })).toHaveValue(minimum);
+        } else {
+            expect(
+                Number(await panel.getByLabel("Minimum amount", { exact: true }).inputValue()),
+            ).toBeGreaterThan(100);
+        }
+        await expect(panel.getByLabel("Maximum amount", { exact: true })).toHaveValue(maximum);
+    }
+});

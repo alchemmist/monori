@@ -53,7 +53,7 @@ it("uses inclusive presets and releases the sign when a handle crosses zero", as
     });
     const { user } = renderUI(<TransactionsPage />);
     await user.click(screen.getByTitle("Filter by amount"));
-    await user.click(screen.getByRole("button", { name: "Positive", exact: true }));
+    await user.click(screen.getByRole("button", { name: "Positive" }));
     expect(screen.getByLabelText("Minimum amount")).toHaveValue("0.00");
     expect(screen.getByLabelText("Maximum amount")).toHaveValue("123.45");
     expect(screen.getByRole("slider", { name: "Minimum amount slider" })).toHaveAttribute(
@@ -70,13 +70,13 @@ it("uses inclusive presets and releases the sign when a handle crosses zero", as
     screen.getByRole("slider", { name: "Minimum amount slider" }).focus();
     await user.keyboard("{ArrowLeft}");
     expect(screen.getByText("Outgoing")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Negative", exact: true }));
+    await user.click(screen.getByRole("button", { name: "Negative" }));
     expect(screen.getByLabelText("Minimum amount")).toHaveValue("-1.00");
     expect(screen.getByLabelText("Maximum amount")).toHaveValue("0.00");
     expect(screen.getByText("Outgoing")).toBeInTheDocument();
     expect(screen.getByText("Zero")).toBeInTheDocument();
     expect(screen.queryByText("Incoming")).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "All", exact: true }));
+    await user.click(screen.getByRole("button", { name: "All" }));
     expect(screen.getByLabelText("Minimum amount")).toHaveValue("");
     expect(screen.getByLabelText("Maximum amount")).toHaveValue("");
     expect(screen.getByText("Incoming")).toBeInTheDocument();
@@ -182,7 +182,7 @@ it.each([{ transactions: [] }, { transactions: [tx(1, { description: "Only row",
         await user.click(screen.getByTitle("Filter by amount"));
         expect(screen.getByLabelText("Minimum amount")).toBeEnabled();
         expect(screen.queryByRole("slider")).not.toBeInTheDocument();
-        await user.click(screen.getByRole("button", { name: "Negative", exact: true }));
+        await user.click(screen.getByRole("button", { name: "Negative" }));
         expect(
             screen.getByText(transactions.length ? "Only row" : "Nothing found"),
         ).toBeInTheDocument();
@@ -247,20 +247,20 @@ it("presets replace previous limits while typed limits preserve kopecks around z
     const { user } = renderUI(<TransactionsPage />);
     await user.click(screen.getByTitle("Filter by amount"));
     fireEvent.change(screen.getByLabelText("Maximum amount"), { target: { value: ".01" } });
-    await user.click(screen.getByRole("button", { name: "Positive", exact: true }));
+    await user.click(screen.getByRole("button", { name: "Positive" }));
     expect(screen.getByText("tx 2")).toBeInTheDocument();
     expect(screen.getByText("tx 3")).toBeInTheDocument();
     expect(screen.getByText("tx 4")).toBeInTheDocument();
     expect(screen.queryByText("tx 1")).not.toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Minimum amount"), { target: { value: "0,02" } });
     expect(screen.queryByText("tx 3")).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Negative", exact: true }));
+    await user.click(screen.getByRole("button", { name: "Negative" }));
     expect(screen.getByLabelText("Minimum amount")).toHaveValue("-0.01");
     expect(screen.getByLabelText("Maximum amount")).toHaveValue("0.00");
     expect(screen.getByText("tx 1")).toBeInTheDocument();
     expect(screen.getByText("tx 2")).toBeInTheDocument();
     expect(screen.queryByText("tx 4")).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "All", exact: true }));
+    await user.click(screen.getByRole("button", { name: "All" }));
     expect(screen.getByText("4 transactions")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Reset amount" })).toBeDisabled();
 });
@@ -320,10 +320,10 @@ it("keeps the toolbar label compact while accepting grouped numbers and empty bo
     expect(screen.getByLabelText("Maximum amount")).toHaveAccessibleErrorMessage(/Enter an amount/);
     expect(screen.queryByText("Incoming")).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Reset amount" }));
-    await user.click(screen.getByRole("button", { name: "Positive", exact: true }));
+    await user.click(screen.getByRole("button", { name: "Positive" }));
     expect(screen.getByTitle("Filter by amount")).toHaveTextContent(/^Amount$/);
     expect(screen.getByTitle("Filter by amount")).toHaveAttribute("data-variant", "light");
-    await user.click(screen.getByRole("button", { name: "Negative", exact: true }));
+    await user.click(screen.getByRole("button", { name: "Negative" }));
     expect(screen.getByTitle("Filter by amount")).toHaveTextContent(/^Amount$/);
     expect(screen.getByTitle("Filter by amount")).toHaveAttribute("data-variant", "light");
     await user.click(screen.getByRole("button", { name: "Reset amount" }));
