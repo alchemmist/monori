@@ -171,7 +171,13 @@ export default function TransactionAmountFilter({
                                     const width =
                                         event.currentTarget.parentElement?.getBoundingClientRect()
                                             .width;
-                                    if (!event.shiftKey || event.button !== 0 || !width) return;
+                                    if (
+                                        !event.shiftKey ||
+                                        event.button !== 0 ||
+                                        width === undefined ||
+                                        width === 0
+                                    )
+                                        return;
                                     event.preventDefault();
                                     event.stopPropagation();
                                     event.currentTarget.focus();
