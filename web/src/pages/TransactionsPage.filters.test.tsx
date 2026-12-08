@@ -80,6 +80,9 @@ it("rejects malformed, unsafe and reversed amounts without silently clearing the
         expect(screen.queryByText("Outgoing")).not.toBeInTheDocument();
         expect(screen.getByText("Zero")).toBeInTheDocument();
     }
+    expect(screen.getByRole("alert")).toHaveTextContent(
+        "Very large amounts are not supported; use a smaller value.",
+    );
     fireEvent.change(minimum, { target: { value: "0" } });
     fireEvent.change(maximum, { target: { value: "-1" } });
     expect(screen.getByRole("alert")).toHaveTextContent("Minimum must not exceed maximum");
@@ -315,6 +318,11 @@ it("keeps the calendar aligned with a typed start date and does not treat an inc
     );
     fireEvent.change(screen.getByLabelText("To date"), { target: { value: "2025-02-10" } });
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("To date"), { target: { value: "2027-03-10" } });
+    expect(screen.getByRole("button", { name: "Choose month" })).toHaveTextContent("March 2027");
+    expect(screen.getByRole("button", { name: "Apply dates" })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("To date"), { target: { value: "" } });
+    expect(screen.getByRole("button", { name: "Choose month" })).toHaveTextContent("March 2027");
     await user.click(screen.getByRole("button", { name: "Reset dates" }));
     expect(screen.queryByLabelText("To date")).not.toBeInTheDocument();
 });

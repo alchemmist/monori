@@ -41,7 +41,7 @@ export default function TransactionAmountFilter({
     const invalid = draft.some((value, index) => value.trim() !== "" && parsed[index] === null);
     const reversed = parsed[0] !== null && parsed[1] !== null && parsed[0] > parsed[1];
     const error = invalid
-        ? "Enter an amount with up to 2 decimal places."
+        ? "Enter an amount with up to 2 decimal places. Very large amounts are not supported; use a smaller value."
         : reversed
           ? "Minimum must not exceed maximum."
           : null;
