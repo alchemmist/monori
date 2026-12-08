@@ -278,3 +278,39 @@ it("does not reload a new session when an older edit succeeds", async () => {
     expect(snapshot).toHaveBeenCalledOnce();
     expect(useStore.getState().snapshot!.transactions[0]!.id).toBe(9);
 });
+
+it.each(["logout", "same-account-login", "token-replaced"])(
+    "never dispatches a queued edit after %s",
+    async (change) => {
+        setPath("/transactions");
+        localStorage.setItem("monori_token", "original-session");
+        const user = { id: 1, email: "same@example.com" };
+        useStore.setState({ user });
+        seed({ transactions: [tx(1)] });
+        let complete!: () => void;
+        const convert = vi.spyOn(api, "convertToTransfer").mockReturnValue(
+            new Promise((resolve) => {
+                complete = () => resolve({ transferId: "created" });
+            }),
+        );
+        const patch = vi.spyOn(api, "patchTx").mockResolvedValue({});
+        const conversion = useStore.getState().convertToTransfer(1, 2);
+        const rejected = expect(conversion).rejects.toThrow("session changed");
+        await vi.waitFor(() => expect(convert).toHaveBeenCalledOnce());
+        const edit = useStore.getState().updateTransaction(1, { comment: "stale edit" });
+        if (change === "token-replaced") localStorage.setItem("monori_token", "another-token");
+        else {
+            useStore.getState().logout();
+            if (change === "same-account-login") {
+                vi.spyOn(api, "authLogin").mockResolvedValue({ access_token: "new-session" });
+                vi.spyOn(api, "authMe").mockResolvedValue(user);
+                await useStore.getState().login(user.email, "password");
+                expect(useStore.getState().user?.id).toBe(1);
+            }
+        }
+        complete();
+        await rejected;
+        await edit;
+        expect(patch).not.toHaveBeenCalled();
+    },
+);

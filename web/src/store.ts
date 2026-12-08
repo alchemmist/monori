@@ -152,11 +152,13 @@ function trackTxMutation<T>(id: Id, next: Promise<T>): Promise<T> {
     return next;
 }
 function chainedPatchTx(id: Id, patch: TransactionPatch) {
+    const stamp = sessionStamp();
     const prev = txPatchChain.get(id);
-    return trackTxMutation(
-        id,
-        prev ? prev.catch(() => {}).then(() => api.patchTx(id, patch)) : api.patchTx(id, patch),
-    );
+    const send = () => {
+        assertCurrentSession(stamp);
+        return api.patchTx(id, patch);
+    };
+    return trackTxMutation(id, prev ? prev.catch(() => {}).then(send) : send());
 }
 
 const refundMutationChain = new Map<Id, Promise<void>>();
