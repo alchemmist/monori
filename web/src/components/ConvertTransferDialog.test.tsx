@@ -194,3 +194,68 @@ it("offers read-only refresh retries after the transfer was committed", async ()
     });
     expect(useStore.getState().snapshot?.transactions).toEqual(after.transactions);
 });
+
+it.each(["create-success", "create-failure", "retry-success", "retry-failure"])(
+    "ignores completion of a dismissed dialog (%s)",
+    async (phase) => {
+        const snapshot = seed({
+            accounts: [
+                { id: 1, name: "Bank A" },
+                { id: 2, name: "Bank B" },
+            ],
+        });
+        let settle!: () => void;
+        const convert = vi.spyOn(useStore.getState(), "convertToTransfer");
+        if (phase.startsWith("create")) {
+            convert.mockReturnValue(
+                new Promise((resolve, reject) => {
+                    settle = () =>
+                        phase.endsWith("failure")
+                            ? reject(new Error("late failure"))
+                            : resolve({ transferId: "created", refreshError: null });
+                }),
+            );
+        } else {
+            convert.mockResolvedValue({ transferId: "created", refreshError: "offline" });
+            vi.spyOn(useStore.getState(), "load").mockReturnValue(
+                new Promise((resolve) => {
+                    settle = () => resolve(phase.endsWith("failure") ? "still offline" : null);
+                }),
+            );
+        }
+        const notify = vi.spyOn(useStore.getState(), "notify");
+        const close = vi.fn(() => unmount());
+        const first = renderUI(
+            <ConvertTransferDialog
+                transaction={tx(1, { amount: 100, accountId: 1 })}
+                accounts={snapshot.accounts}
+                onClose={close}
+            />,
+        );
+        const unmount = first.unmount;
+        await first.user.click(screen.getByRole("button", { name: /From account/ }));
+        await first.user.click(await screen.findByRole("option", { name: "Bank B", hidden: true }));
+        await first.user.click(screen.getByRole("button", { name: "Create transfer" }));
+        if (phase.startsWith("retry"))
+            await first.user.click(await screen.findByRole("button", { name: "Retry refresh" }));
+        await first.user.click(
+            screen.getByRole("button", { name: phase.startsWith("retry") ? "Close" : "Cancel" }),
+        );
+        expect(close).toHaveBeenCalledOnce();
+        const nextClose = vi.fn();
+        renderUI(
+            <ConvertTransferDialog
+                transaction={tx(2, { amount: 200, accountId: 1 })}
+                accounts={snapshot.accounts}
+                onClose={nextClose}
+            />,
+        );
+        notify.mockClear();
+        settle();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        expect(close).toHaveBeenCalledOnce();
+        expect(nextClose).not.toHaveBeenCalled();
+        expect(notify).not.toHaveBeenCalled();
+        expect(screen.getByRole("dialog", { name: "Convert to transfer" })).toBeInTheDocument();
+    },
+);

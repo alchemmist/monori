@@ -1,5 +1,5 @@
 import { Stack } from "@mantine/core";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useStore } from "../store.js";
 import { fmtDate, money } from "../format.js";
 import AppDialog from "../ui/AppDialog.jsx";
@@ -17,6 +17,13 @@ export default function ConvertTransferDialog({
     onClose: () => void;
 }) {
     const { convertToTransfer, load, notify } = useStore();
+    const close = useRef<(() => void) | null>(null);
+    useEffect(() => {
+        close.current = onClose;
+        return () => {
+            close.current = null;
+        };
+    }, [onClose]);
     const options = accounts.filter((a) => !a.archived && a.id !== transaction.accountId);
     const [accountId, setAccountId] = useState("");
     const [busy, setBusy] = useState(false);
@@ -28,6 +35,7 @@ export default function ConvertTransferDialog({
         setBusy(true);
         try {
             const result = await convertToTransfer(transaction.id, Number(accountId));
+            if (!close.current) return;
             setCreated(true);
             setRefreshError(result.refreshError);
             if (result.refreshError !== null) {
@@ -39,9 +47,14 @@ export default function ConvertTransferDialog({
                 return;
             }
             notify({ title: "Transfer created", theme: "success" });
-            onClose();
+            close.current();
         } catch (error) {
-            notify({ title: "Failed to create transfer", theme: "danger", content: String(error) });
+            if (close.current)
+                notify({
+                    title: "Failed to create transfer",
+                    theme: "danger",
+                    content: String(error),
+                });
         } finally {
             setBusy(false);
         }
@@ -49,11 +62,12 @@ export default function ConvertTransferDialog({
     const retryRefresh = async () => {
         setBusy(true);
         const error = await load({ preserveView: true });
+        if (!close.current) return;
         setRefreshError(error);
         setBusy(false);
         if (error === null) {
             notify({ title: "Transactions refreshed", theme: "success" });
-            onClose();
+            close.current();
         }
     };
     return (
