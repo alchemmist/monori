@@ -217,7 +217,7 @@ def read_linkable(row: FakeRecord) -> list[FakeRecord]:
 
 LINKABLE_BAD_CELLS: tuple[tuple[str, Cell, str], ...] = (
     ("id", "seven", "an int"),
-    ("date", 1772000000, "a str"),
+    ("date", 42, "a str"),
     ("amount", "50.00", "an int"),
     ("description", 42, "a str"),
     ("account_id", 7.0, "an int"),
