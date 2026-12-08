@@ -1163,3 +1163,25 @@ it("does not duplicate a cached hidden row when a preserving snapshot makes it v
     expect(useStore.getState().snapshot!.transactions).toEqual([otherVisible]);
     expect(useStore.getState().hiddenTx).toEqual([hidden, otherHidden]);
 });
+
+it("does not overlay an old user's pending hide onto a new token's hidden-list response", async () => {
+    localStorage.setItem("monori_token", "old-session");
+    seed({ transactions: [tx(1, { description: "Old session" })] });
+    let finish!: () => void;
+    vi.spyOn(api, "patchTx").mockReturnValue(
+        new Promise((resolve) => {
+            finish = () => resolve({});
+        }),
+    );
+    useStore.getState().hideTx(1);
+    localStorage.setItem("monori_token", "new-session");
+    const current = buildSnapshot({ transactions: [tx(1, { description: "New session" })] });
+    vi.spyOn(api, "snapshot").mockResolvedValue(current);
+    vi.spyOn(api, "hiddenTx").mockResolvedValue({ rows: [], total: 0 });
+    await useStore.getState().load();
+    await vi.waitFor(() => expect(useStore.getState().hiddenTx).toEqual([]));
+    finish();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(useStore.getState().snapshot).toEqual(current);
+    expect(useStore.getState().hiddenTx).toEqual([]);
+});
