@@ -177,3 +177,12 @@ it("keeps hidden demo IDs distinct and restores hidden rows without losing data"
     expect(useStore.getState().snapshot!.transactions.map((t) => t.id)).toEqual([4, 5, 6]);
     expect(useStore.getState().hiddenTx).toEqual([]);
 });
+
+it("keeps older converted demo transactions in date order", async () => {
+    seed({
+        accounts: [{ id: 1 }, { id: 2 }],
+        transactions: [tx(1, { date: "2026-03-01" }), tx(2, { date: "2026-03-10" })],
+    });
+    await useStore.getState().convertToTransfer(1, 2);
+    expect(useStore.getState().snapshot!.transactions.map((t) => t.id)).toEqual([1, 3, 2]);
+});

@@ -1307,7 +1307,7 @@ export const useStore = create<StoreState>((set, get) => ({
                         t.id === txId ? { ...t, transferId, categoryId: null } : t,
                     ),
                     paired,
-                ],
+                ].sort(compareTx),
                 transfers: [
                     ...snapshot.transfers,
                     {
