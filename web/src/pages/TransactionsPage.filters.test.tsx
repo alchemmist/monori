@@ -23,6 +23,26 @@ it("filters by exact signed amounts entered with the keyboard", async () => {
     expect(screen.queryByText("Incoming")).not.toBeInTheDocument();
 });
 
+it.each([
+    ["70368744177664.01", 7036874417766401],
+    ["-70368744177664.01", -7036874417766401],
+    ["90071992547409.91", Number.MAX_SAFE_INTEGER],
+    ["-90071992547409.91", Number.MIN_SAFE_INTEGER],
+])("preserves every kopeck when entering and reopening %s", async (text, amount) => {
+    seed({ transactions: [tx(1, { description: "Exact row", amount }), tx(2, { amount: 0 })] });
+    const { user } = renderUI(<TransactionsPage />);
+    await user.click(screen.getByTitle("Filter by amount"));
+    fireEvent.change(screen.getByLabelText("Minimum amount"), { target: { value: text } });
+    fireEvent.change(screen.getByLabelText("Maximum amount"), { target: { value: text } });
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByText("Exact row")).toBeInTheDocument();
+    expect(screen.queryByText("tx 2")).not.toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    await user.click(screen.getByRole("button", { name: /^Amount ·/ }));
+    expect(screen.getByLabelText("Minimum amount")).toHaveValue(text);
+    expect(screen.getByLabelText("Maximum amount")).toHaveValue(text);
+});
+
 it("selects strictly positive or negative transactions", async () => {
     const { user } = renderUI(<TransactionsPage />);
     await user.click(screen.getByTitle("Filter by amount"));

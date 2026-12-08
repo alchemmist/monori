@@ -16,13 +16,15 @@ interface Props {
 }
 
 function exactAmount(value: number): string {
-    return (value / 100).toFixed(2);
+    const digits = Math.abs(value).toString().padStart(3, "0");
+    return `${value < 0 ? "-" : ""}${digits.slice(0, -2)}.${digits.slice(-2)}`;
 }
 
 function parseBound(value: string): number | null {
     const normalized = value.replace(/\s/g, "").replace(",", ".");
     if (!/^-?(?:\d+(?:\.\d{0,2})?|\.\d{1,2})$/.test(normalized)) return null;
-    const result = Math.round(Number(normalized) * 100);
+    const [whole, fraction = ""] = normalized.split(".");
+    const result = Number(`${whole}${fraction.padEnd(2, "0")}`);
     return Number.isSafeInteger(result) ? result : null;
 }
 
