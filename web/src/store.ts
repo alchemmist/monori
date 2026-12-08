@@ -1202,7 +1202,7 @@ export const useStore = create<StoreState>((set, get) => ({
                                             (transaction) => transaction.id === txId,
                                         ) || !visibility.confirmedHidden
                                       ? hidden.filter((transaction) => transaction.id !== txId)
-                                      : mergeTransactions(hidden, [{ ...t, hidden: true }]),
+                                      : hidden,
                             toast: {
                                 title: "Failed to hide transaction",
                                 theme: "danger",
@@ -1326,7 +1326,7 @@ export const useStore = create<StoreState>((set, get) => ({
                                     : current.transactions.some(
                                             (transaction) => transaction.id === txId,
                                         ) || !visibility.confirmedHidden
-                                      ? hidden.filter((transaction) => transaction.id !== txId)
+                                      ? hidden
                                       : mergeTransactions(hidden, [
                                             { ...rollbackRow, hidden: true },
                                         ]),
