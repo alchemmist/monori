@@ -25,6 +25,25 @@ from monori.server.app.db_records import RowTypeError, RowValueError
 from monori.server.app.pg_runtime import Record
 
 USER_ID = 42
+
+Cell = int | str | None
+Cells = tuple[Cell, ...]
+Pair = tuple[int, int]
+StatementKey = tuple[str, Cells]
+
+
+class Renamed:
+    """Mark an override as a column spelling rather than a cell value."""
+
+    def __init__(self, column: str) -> None:
+        self.column = column
+
+
+def renamed(column: str) -> Renamed:
+    """Ask for a column to arrive under a spelling other than the one readers want."""
+    return Renamed(column)
+
+
 TX_COLUMNS = (
     "id",
     "date",
@@ -39,7 +58,7 @@ TX_COLUMNS = (
     "source",
     "hidden",
 )
-TX_VALUES: tuple[object, ...] = (
+TX_VALUES: Cells = (
     11,
     "2026-03-10T09:00:00",
     -5000,
@@ -61,32 +80,34 @@ class FakeRecord(Record):
     _fields: ClassVar[tuple[str, ...]] = ()
 
 
-def record(columns: tuple[str, ...], values: tuple[object, ...]) -> FakeRecord:
+def record(columns: tuple[str, ...], values: Cells) -> FakeRecord:
     """Build a named record that answers only the exact spellings given."""
     return type("MadeRecord", (FakeRecord,), {"_fields": columns})(values)
 
 
-def linkable_row(**overrides: object) -> FakeRecord:
+def linkable_row(**overrides: Cell | Renamed) -> FakeRecord:
     """Build a row from the linkable-transaction projection."""
     names = ("id", "date", "amount", "description", "account_id", "transfer_id")
-    defaults: tuple[object, ...] = (11, "2026-03-10T09:00:00", -5000, "coffee", 7, None)
+    defaults: Cells = (11, "2026-03-10T09:00:00", -5000, "coffee", 7, None)
     return build_row(names, defaults, overrides)
 
 
-def tx_row(**overrides: object) -> FakeRecord:
+def tx_row(**overrides: Cell | Renamed) -> FakeRecord:
     """Build a full transaction row as the ownership projection returns it."""
     return build_row(TX_COLUMNS, TX_VALUES, overrides)
 
 
-def rejection_row(**overrides: object) -> FakeRecord:
+def rejection_row(**overrides: Cell | Renamed) -> FakeRecord:
     """Build a row from the rejection projection."""
     names = ("out_tx_id", "in_tx_id")
-    defaults: tuple[object, ...] = (11, 12)
+    defaults: Cells = (11, 12)
     return build_row(names, defaults, overrides)
 
 
 def build_row(
-    names: tuple[str, ...], defaults: tuple[object, ...], overrides: Mapping[str, object]
+    names: tuple[str, ...],
+    defaults: Cells,
+    overrides: Mapping[str, Cell | Renamed],
 ) -> FakeRecord:
     """
     Build a record whose columns and cells follow ``overrides``.
@@ -95,7 +116,7 @@ def build_row(
     cell, or a renamed pair, which replaces the column spelling instead.
     """
     columns: list[str] = []
-    cells: list[object] = []
+    cells: list[Cell] = []
     for name, default in zip(names, defaults, strict=True):
         override = overrides.get(name)
         if isinstance(override, Renamed):
@@ -110,39 +131,27 @@ def build_row(
     return record(tuple(columns), tuple(cells))
 
 
-class Renamed:
-    """Mark an override as a column spelling rather than a cell value."""
-
-    def __init__(self, column: str) -> None:
-        self.column = column
-
-
-def renamed(column: str) -> Renamed:
-    """Ask for a column to arrive under a different spelling than the reader wants."""
-    return Renamed(column)
-
-
 class FakeResult:
     """Serve one preset row set for a single matched statement."""
 
-    def __init__(self, rows: list[object]) -> None:
+    def __init__(self, rows: list[FakeRecord]) -> None:
         self.rows = rows
 
-    def __iter__(self) -> Iterator[object]:
+    def __iter__(self) -> Iterator[FakeRecord]:
         return iter(self.rows)
 
-    def fetchone(self) -> object | None:
+    def fetchone(self) -> FakeRecord | None:
         return self.rows[0] if self.rows else None
 
 
 class FakeConnection:
     """Answer registered statements by exact text; anything else is an error."""
 
-    def __init__(self, statements: dict[tuple[str, tuple[object, ...]], list[object]]) -> None:
+    def __init__(self, statements: dict[StatementKey, list[FakeRecord]]) -> None:
         self.statements = statements
-        self.executed: list[tuple[str, tuple[object, ...]]] = []
+        self.executed: list[StatementKey] = []
 
-    def execute(self, sql: str, params: tuple[object, ...] = ()) -> FakeResult:
+    def execute(self, sql: str, params: Cells = ()) -> FakeResult:
         key = (sql, params)
         self.executed.append(key)
         if key not in self.statements:
@@ -155,10 +164,10 @@ class FakeConnection:
 
 
 def connection_for(
-    pairs: Sequence[tuple[str, tuple[object, ...], list[object]]],
+    pairs: Sequence[tuple[StatementKey, list[FakeRecord]]],
 ) -> FakeConnection:
     """Build a fake connection that answers exactly these statement fingerprints."""
-    table: dict[tuple[str, tuple[object, ...]], list[object]] = {}
+    table: dict[StatementKey, list[FakeRecord]] = {}
     for sql, params, rows in pairs:
         table[(sql, params)] = rows
     return FakeConnection(table)
@@ -172,10 +181,10 @@ REJECTIONS_SQL = (
 
 
 LINKABLE_COLUMNS = ("id", "date", "amount", "description", "account_id", "transfer_id")
-LINKABLE_CELLS: tuple[object, ...] = (11, "2026-03-10T09:00:00", -5000, "coffee", 7, None)
+LINKABLE_CELLS: Cells = (11, "2026-03-10T09:00:00", -5000, "coffee", 7, None)
 
 
-def read_linkable(row: FakeRecord) -> list[object]:
+def read_linkable(row: FakeRecord) -> list[FakeRecord]:
     """
     Drive the real candidates() read over one linkable row and capture it.
 
@@ -183,9 +192,11 @@ def read_linkable(row: FakeRecord) -> list[object]:
     projection and its validators produced, without a second transaction having
     to look like the other leg of a transfer.
     """
-    seen: list[object] = []
+    seen: list[FakeRecord] = []
 
-    def capture(rows: object, _days: int, _rejected: object = ()) -> list[object]:
+    def capture(
+        rows: Sequence[FakeRecord], _days: int, _rejected: Sequence[Pair] = ()
+    ) -> list[FakeRecord]:
         seen.extend(rows)
         return []
 
@@ -204,7 +215,7 @@ def read_linkable(row: FakeRecord) -> list[object]:
     return seen
 
 
-LINKABLE_BAD_CELLS: tuple[tuple[str, object, str], ...] = (
+LINKABLE_BAD_CELLS: tuple[tuple[str, Cell, str], ...] = (
     ("id", "seven", "an int"),
     ("date", 1772000000, "a str"),
     ("amount", "50.00", "an int"),
@@ -216,7 +227,7 @@ LINKABLE_BAD_CELLS: tuple[tuple[str, object, str], ...] = (
 
 @pytest.mark.parametrize(("column", "cell", "expect"), LINKABLE_BAD_CELLS)
 def test_candidates_refuse_a_wrongly_typed_column_under_its_own_name(
-    column: str, cell: object, expect: str
+    column: str, cell: Cell, expect: str
 ) -> None:
     """A wrongly typed column is refused, naming exactly the column it reads."""
     with pytest.raises(RowTypeError) as error:
@@ -244,7 +255,7 @@ def test_candidates_keep_a_null_transfer_marker_read_as_none() -> None:
     assert [row.transfer_id for row in rows] == [None]
 
 
-def read_rejections(rows: list[object]) -> set[tuple[int, int]]:
+def read_rejections(rows: list[FakeRecord]) -> set[Pair]:
     """Feed pre-built rejection rows through the real rejections() read."""
     return service.rejections(connection_for([(REJECTIONS_SQL, (USER_ID,), rows)]), USER_ID)
 
@@ -276,7 +287,7 @@ OWNED_SQL = (
 )
 
 
-def read_owned(tx_id: int = 11, uid: int = USER_ID) -> object:
+def read_owned(tx_id: int = 11, uid: int = USER_ID) -> FakeRecord | None:
     """Feed a single transaction row through the real ownership lookup."""
     connection = connection_for([(OWNED_SQL, (tx_id, uid), [tx_row()])])
     return service.owned_tx(connection, uid, tx_id)
@@ -338,9 +349,7 @@ def ledger() -> Iterator[sqlite3.Connection]:
         connection.close()
 
 
-def add_tx(
-    connection: sqlite3.Connection, tx_id: int, amount: int, account: int
-) -> None:
+def add_tx(connection: sqlite3.Connection, tx_id: int, amount: int, account: int) -> None:
     """Insert a minimal ledger transaction owned by the test user."""
     connection.execute(
         "INSERT INTO transactions (id, amount, account_id, date, description, hash)"
