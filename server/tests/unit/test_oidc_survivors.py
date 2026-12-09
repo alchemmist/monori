@@ -8,7 +8,6 @@ window, the discovery cache lifetime, trailing-slash normalisation of the
 well-known URL, and every malformed-authority shape.
 """
 
-import time
 from collections.abc import Callable
 
 import httpx
@@ -93,19 +92,18 @@ def test_discovery_rejects_non_gateway_error_without_retry(
 
 
 def test_discovery_backs_off_once_before_the_retry(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Retry after the short backoff the code uses, not a mutant's ten-fold value."""
+    """Retry waits the configured backoff, not a missing or ten-fold delay."""
     monkeypatch.setattr(oidc, "_discovery_cache", {})
-    stamps: list[float] = []
+    sleeps: list[float] = []
+    monkeypatch.setattr(oidc.time, "sleep", sleeps.append)
 
     def fetch(url: str) -> httpx.Response:
-        stamps.append(time.monotonic())
-        code = 503 if len(stamps) < 2 else 200
+        code = 503 if len(sleeps) < 1 else 200
         return httpx.Response(code, json=_body(ISS), request=httpx.Request(_GET, url))
 
     monkeypatch.setattr(oidc.httpx, "get", fetch)
     result = oidc.discover(ISS)
-    assert len(stamps) == 2
-    assert 0.2 <= stamps[1] - stamps[0] < 1.0
+    assert sleeps == [pytest.approx(0.25)]
     assert result["token_endpoint"] == ISS + "/token"
 
 
@@ -127,7 +125,10 @@ def test_discovery_fetches_once_then_caches_and_refetches_after_ttl(
     assert len(calls) == 1
     assert oidc.discover(ISS)["token_endpoint"] == ISS + "/token"
     assert len(calls) == 1
-    clock[0] += oidc.DISCOVERY_TTL_SECONDS
+    clock[0] += oidc.DISCOVERY_TTL_SECONDS - 1
+    assert oidc.discover(ISS)["token_endpoint"] == ISS + "/token"
+    assert len(calls) == 1
+    clock[0] += 1
     assert oidc.discover(ISS)["token_endpoint"] == ISS + "/token"
     assert len(calls) == 2
 
