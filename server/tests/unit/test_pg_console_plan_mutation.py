@@ -87,6 +87,10 @@ def test_plan_accepts_a_plain_scratch_create() -> None:
         True,
         "CREATE TABLE console_scratch.tmp (id integer, note text)",
     )
+    assert plan("CREATE TABLE tmp (id integer)", SCRATCH) == (
+        True,
+        "CREATE TABLE console_scratch.tmp (id integer)",
+    )
 
 
 def test_plan_requires_exactly_one_statement() -> None:
@@ -103,6 +107,20 @@ def test_plan_rejects_statements_outside_the_allowed_kinds() -> None:
 def test_plan_rejects_a_nested_statement_in_a_cte() -> None:
     assert (
         _reject("WITH x AS (DELETE FROM transactions RETURNING id) SELECT * FROM x")
+        == "Unsupported SQL operation"
+    )
+    assert (
+        _reject(
+            "WITH gone AS (DELETE FROM transactions WHERE amount > 5) SELECT count(*) FROM gone"
+        )
+        == "Unsupported SQL operation"
+    )
+    assert (
+        _reject("WITH upd AS (UPDATE transactions SET amount = 1 WHERE id = 2) SELECT * FROM upd")
+        == "Unsupported SQL operation"
+    )
+    assert (
+        _reject("WITH ins AS (INSERT INTO transactions VALUES (1, 2, 3)) SELECT * FROM ins")
         == "Unsupported SQL operation"
     )
 
