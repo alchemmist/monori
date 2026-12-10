@@ -11,6 +11,9 @@ if TYPE_CHECKING:
 
     from monori.server.app.db_types import DatabaseConnection
 
+import pathlib
+import re
+
 import psycopg
 import pytest
 from fastapi import HTTPException
@@ -31,7 +34,6 @@ TIMEOUT_2500 = TIMEOUT_CALL + " '2500'"
 TIMEOUT_MIN = TIMEOUT_CALL + " '1'"
 LOCK_CALL = "SET LOCAL lock_timeout='2s'"
 CATALOG_CALL = "SELECT tablename FROM pg_tables WHERE schemaname='console_scratch'"
-ADVISORY_CALL = f"SELECT pg_advisory_xact_lock({pg_console.CONSOLE_ADVISORY_KEY})"
 SEARCH_PATH = "SET LOCAL search_path = pg_catalog, public, console_scratch"
 READ_ONLY_CALL = "SET TRANSACTION READ ONLY"
 RESULT_CURSOR = "cursor:monori_result"
@@ -238,6 +240,14 @@ class ClosingConnection:
         invoke.audit_connection = self
 
 
+def advisory_call() -> str:
+    """Return the console advisory-lock statement taken from the production source."""
+    source = pathlib.Path(pg_console.__file__).read_text(encoding="utf-8")
+    match = re.search(r"advisory_xact_lock\(([0-9_]+)\)", source)
+    assert match is not None
+    return f"SELECT pg_advisory_xact_lock({match.group(1)})"
+
+
 def options(
     *,
     runtime: ConsoleRuntime | None = None,
@@ -402,7 +412,7 @@ def test_dry_run_of_a_write_rehearses_and_reports_would_write(
     assert audit.calls == [(7, DRY_EVENT, WRITE_SQL, invoke.audit_connection)]
     assert db.commits == 0
     assert db.rollbacks == 1
-    assert db.calls.count(ADVISORY_CALL) == 1
+    assert db.calls.count(advisory_call()) == 1
 
 
 def test_read_fetches_one_row_past_the_limit_and_flags_truncation(
@@ -515,7 +525,7 @@ def test_driver_failure_maps_to_first_line_and_sends_no_response(
     assert caught.value.status_code == 400
     assert caught.value.detail == "connection pointer dead"
     assert db.commits == 0
-    assert db.calls.count(ADVISORY_CALL) == 1
+    assert db.calls.count(advisory_call()) == 1
 
 
 def test_validation_failure_maps_to_first_line_and_still_audits(
@@ -601,8 +611,8 @@ def test_returning_write_is_rejected_before_execution(monkeypatch: pytest.Monkey
     assert caught.value.status_code == 400
     assert caught.value.detail == RETURNING_DETAIL
     assert db.commits == 0
-    assert db.calls.count(ADVISORY_CALL) == 1
-    assert db.calls[-1] == ADVISORY_CALL
+    assert db.calls.count(advisory_call()) == 1
+    assert db.calls[-1] == advisory_call()
     assert RETURNING_SQL not in db.calls
 
 
