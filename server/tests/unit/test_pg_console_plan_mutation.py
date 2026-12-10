@@ -9,12 +9,11 @@ SCRATCH = {"tmp"}
 
 
 def _reject(statement: str, scratch: set[str] = SCRATCH) -> str:
-    reason: str
     try:
         plan(statement, scratch)
     except ValueError as exc:
-        reason = str(exc).splitlines()[0]
-    return reason
+        return str(exc).splitlines()[0]
+    pytest.fail(f"expected rejection, but plan accepted: {statement!r}")
 
 
 def test_plan_accepts_scoped_read_only_projection() -> None:

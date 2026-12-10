@@ -18,7 +18,7 @@ import psycopg
 import pytest
 from fastapi import HTTPException
 
-from monori.server.app import pg_console
+from monori.server.app import pg_console, pg_runtime
 from monori.server.app.pg_console import ConsoleRuntime, run
 from monori.server.app.routers.admin_sql import (
     SqlDryResponse,
@@ -71,6 +71,7 @@ class FakeCursor:
         self.error = error
         self.statement: str | None = None
         self.closed = False
+        self.fetch_sizes: list[int] = []
 
     @property
     def description(self) -> tuple[FakeDescription, ...] | None:
@@ -86,8 +87,9 @@ class FakeCursor:
             raise self.error
 
     def fetchmany(self, size: int) -> list[_Row]:
-        """Return at most the requested number of scripted rows."""
-        return self.rows[:size]
+        """Record the requested size, then serve at most that many scripted rows."""
+        self.fetch_sizes.append(size)
+        return self.rows[:size] if size is not None else self.rows
 
     def close(self) -> None:
         """Mark the cursor closed."""
@@ -114,11 +116,8 @@ class FakeConnection:
         self.rollbacks = 0
 
     def execute(self, sql: str, params: tuple[SqliteValue, ...] | None = None) -> FakeConnection:
-        """Record one statement, with its bound parameter when one was given."""
-        if params is None:
-            self.calls.append(sql)
-        else:
-            self.calls.append(sql + " " + repr(next(iter(params))))
+        """Record one statement verbatim, with its bound parameter when one was given."""
+        self.calls.append(sql if params is None else sql + " " + repr(next(iter(params))))
         if self.fail_after is not None and len(self.calls) == self.fail_after:
             assert self.fail_error is not None
             raise self.fail_error
@@ -240,12 +239,24 @@ class ClosingConnection:
         invoke.audit_connection = self
 
 
+def _advisory_key(path: str | None) -> str:
+    """Return the single advisory-lock key literal written in a production module."""
+    source = pathlib.Path(str(path)).read_text(encoding="utf-8")
+    keys = re.findall(r"advisory_xact_lock\(([0-9_]+)\)", source)
+    assert len(keys) == 1, keys
+    return keys[0]
+
+
 def advisory_call() -> str:
-    """Return the console advisory-lock statement taken from the production source."""
-    source = pathlib.Path(pg_console.__file__).read_text(encoding="utf-8")
-    match = re.search(r"advisory_xact_lock\(([0-9_]+)\)", source)
-    assert match is not None
-    return f"SELECT pg_advisory_xact_lock({match.group(1)})"
+    """
+    Return the console advisory-lock statement read from the production source.
+
+    The console write lock and the application write lock must stay identical, so
+    the key is also cross-checked against the independent application module.
+    """
+    key = _advisory_key(pg_console.__file__)
+    assert key == _advisory_key(pg_runtime.__file__)
+    return f"SELECT pg_advisory_xact_lock({key})"
 
 
 def options(
@@ -286,6 +297,7 @@ def invoke(
     runtime = opts.runtime
     url = opts.url
     audit = AuditRecorder()
+    invoke.audit = audit
     clock = iter([0.0, 1.23456] + [0.0] * 128)
     monkeypatch.setattr(pg_console.time, "monotonic", clock.__next__)
     calls: list[str] = []
@@ -355,6 +367,7 @@ def test_write_statement_locks_and_reports_affected_rows(monkeypatch: pytest.Mon
     )
     assert payload.kind == "write"
     assert payload.row_count == 3
+    assert db.calls.count(WRITE_SQL) == 1
     assert payload.columns == []
     assert payload.rows == []
     assert payload.truncated is False
@@ -378,6 +391,7 @@ def test_unconfirmed_write_is_rejected_rolled_back_and_audited(
     )
     assert db.commits == 0
     assert db.rollbacks == 1
+    assert invoke.audit.calls == [(7, "admin_sql_rejected", WRITE_SQL, invoke.audit_connection)]
 
 
 def test_dry_run_of_a_read_rehearses_without_committing(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -429,6 +443,7 @@ def test_read_fetches_one_row_past_the_limit_and_flags_truncation(
     assert payload.row_count == 2
     assert payload.truncated is True
     assert payload.rows == [["1", "1"], ["2", "2"]]
+    assert db.result_cursor.fetch_sizes == [3]
     assert audit.calls == [(7, ADMIN_EVENT, READ_SQL, invoke.audit_connection)]
 
 
@@ -506,6 +521,7 @@ def test_elapsed_ms_is_the_clock_difference_scaled_to_milliseconds(
     dry, _ = invoke(db, READ_SQL, monkeypatch, options(dry_run=True))
     assert read.elapsed_ms == 1234.6
     assert dry.elapsed_ms == 1234.6
+    assert read.elapsed_ms < 2000
 
 
 def test_driver_failure_maps_to_first_line_and_sends_no_response(
@@ -539,6 +555,19 @@ def test_validation_failure_maps_to_first_line_and_still_audits(
     assert caught.value.detail == "Unknown console table: nope"
     assert invoke.connects == ["connect"]
     assert db.commits == 0
+    assert invoke.audit.calls == [(7, "admin_sql_failed", BAD_SQL, invoke.audit_connection)]
+
+
+def test_read_statement_at_the_length_limit_boundary_is_accepted(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A statement exactly as long as the configured maximum is accepted."""
+    statement = "SELECT " + "a" * 193
+    assert len(statement) == 200
+    db = make_connection(rows=[(1, 100)])
+    payload, audit = invoke(db, statement, monkeypatch)
+    assert payload.row_count == 1
+    assert audit.calls == [(7, ADMIN_EVENT, statement, invoke.audit_connection)]
 
 
 def test_statement_longer_than_the_limit_is_rejected_before_connecting(
