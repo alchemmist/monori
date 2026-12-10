@@ -205,6 +205,12 @@ UNSUPPORTED_TYPE = "Unsupported console type"
 UNSUPPORTED_OPERATOR = "Unsupported operator"
 PLAIN_SCRATCH_ONLY = "Only plain scratch tables are supported"
 UNSUPPORTED_ORDER = "Unsupported ordering operator"
+CONSOLE_ADVISORY_KEY = 1_297_043_023
+
+
+def console_lock_statement() -> str:
+    """Return the transaction-scoped advisory lock statement for console writes."""
+    return f"SELECT pg_advisory_xact_lock({CONSOLE_ADVISORY_KEY})"
 
 
 def nodes(x: object) -> Iterator[dict[str, object]]:
@@ -386,7 +392,7 @@ def _execute_statement(
         db.execute("SET LOCAL search_path = pg_catalog, public, console_scratch")
         db.execute("SELECT set_config('statement_timeout',%s,true)", timeout)
     if write:
-        db.execute("SELECT pg_advisory_xact_lock(1297043023)")
+        db.execute(console_lock_statement())
         if "returning" in sql.lower():
             message = "Use a separate SELECT to view updated rows"
             raise ValueError(message)
