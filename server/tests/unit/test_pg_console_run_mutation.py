@@ -265,6 +265,7 @@ def options(
     url: str | None = "postgresql://localhost/console",
     dry_run: bool = False,
     confirm_write: bool = False,
+    clock: list[float] | None = None,
 ) -> InvokeOptions:
     """Build one invocation option set."""
     opts = InvokeOptions()
@@ -272,6 +273,7 @@ def options(
     opts.url = url
     opts.dry_run = dry_run
     opts.confirm_write = confirm_write
+    opts.clock = clock
     return opts
 
 
@@ -284,6 +286,7 @@ class InvokeOptions:
         self.url: str | None = "postgresql://localhost/console"
         self.dry_run = False
         self.confirm_write = False
+        self.clock: list[float] | None = None
 
 
 def invoke(
@@ -298,7 +301,8 @@ def invoke(
     url = opts.url
     audit = AuditRecorder()
     invoke.audit = audit
-    clock = iter([0.0, 1.23456] + [0.0] * 128)
+    clock_values = opts.clock if opts.clock is not None else [0.0, 1.23456]
+    clock = iter(clock_values + [clock_values[-1]] * 128)
     monkeypatch.setattr(pg_console.time, "monotonic", clock.__next__)
     calls: list[str] = []
     invoke.args = ()
@@ -522,6 +526,13 @@ def test_elapsed_ms_is_the_clock_difference_scaled_to_milliseconds(
     assert read.elapsed_ms == 1234.6
     assert dry.elapsed_ms == 1234.6
     assert read.elapsed_ms < 2000
+
+
+def test_elapsed_ms_subtracts_the_start_reading(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A nonzero start reading is subtracted, not added, from the finish reading."""
+    db = make_connection(rows=[(1, 200), (2, 300)])
+    response, _ = invoke(db, READ_SQL, monkeypatch, options(clock=[1.23456, 2.46912]))
+    assert response.elapsed_ms == 1234.6
 
 
 def test_driver_failure_maps_to_first_line_and_sends_no_response(
