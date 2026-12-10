@@ -3,10 +3,13 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Self, cast
+from typing import TYPE_CHECKING, Literal, Self, cast
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
+    from types import ModuleType, TracebackType
+
+    from monori.server.app.db_types import DatabaseConnection
 
 import psycopg
 import pytest
@@ -16,8 +19,11 @@ from monori.server.app import pg_console
 from monori.server.app.pg_console import ConsoleRuntime, run
 from monori.server.app.routers.admin_sql import (
     SqlDryResponse,
+    SqliteValue,
     SqlResponse,
 )
+
+type _Row = tuple[SqliteValue, ...]
 
 TIMEOUT_CALL = "SELECT set_config('statement_timeout',%s,true)"
 TIMEOUT_400 = "SELECT set_config('statement_timeout',%s,true) '400'"
@@ -57,7 +63,7 @@ class FakeDescription:
 class FakeCursor:
     """A named result cursor that serves scripted rows."""
 
-    def __init__(self, rows: list[tuple[object, ...]], error: Exception | None) -> None:
+    def __init__(self, rows: list[_Row], error: Exception | None) -> None:
         """Store the scripted rows and an optional failure."""
         self.rows = rows
         self.error = error
@@ -77,7 +83,7 @@ class FakeCursor:
         if self.error is not None:
             raise self.error
 
-    def fetchmany(self, size: int) -> list[tuple[object, ...]]:
+    def fetchmany(self, size: int) -> list[_Row]:
         """Return at most the requested number of scripted rows."""
         return self.rows[:size]
 
@@ -105,7 +111,7 @@ class FakeConnection:
         self.commits = 0
         self.rollbacks = 0
 
-    def execute(self, sql: str, params: tuple[object, ...] | None = None) -> FakeConnection:
+    def execute(self, sql: str, params: tuple[SqliteValue, ...] | None = None) -> FakeConnection:
         """Record one statement, with its bound parameter when one was given."""
         if params is None:
             self.calls.append(sql)
@@ -142,7 +148,12 @@ class FakeConnection:
         """Enter the statement transaction."""
         return self
 
-    def __exit__(self, exc_type: object, exc: object, tb: object) -> bool:
+    def __exit__(
+        self,
+        _exc_type: type[BaseException] | None,
+        _exc: BaseException | None,
+        _tb: TracebackType | None,
+    ) -> Literal[False]:
         """Leave the transaction untouched: closing the connection discards it."""
         return False
 
@@ -154,7 +165,13 @@ class AuditRecorder:
         """Start with no recorded entries."""
         self.calls: list[tuple[int, str, str, ClosingConnection]] = []
 
-    def __call__(self, connection: object, uid: int, event: str, statement: str) -> None:
+    def __call__(
+        self,
+        connection: DatabaseConnection,
+        uid: int,
+        event: str,
+        statement: str,
+    ) -> None:
         """Record one audit entry."""
         self.calls.append((uid, event, statement, connection))
 
@@ -193,7 +210,7 @@ def console_runtime(
 
 
 def make_connection(
-    rows: list[tuple[object, ...]] = (),
+    rows: list[_Row] = (),
     scratch: list[str] = (),
     affected: int = 1,
     cursor_error: Exception | None = None,
@@ -202,7 +219,7 @@ def make_connection(
     return FakeConnection(list(scratch), affected, FakeCursor(list(rows), cursor_error))
 
 
-def setup_module(_: object) -> None:
+def setup_module(_: ModuleType) -> None:
     """Seed the connect log so a never-connected test cannot read a stale value."""
     invoke.connects = []
     invoke.audit_connection = None
@@ -269,11 +286,15 @@ def invoke(
     else:
         monkeypatch.setenv("MONORI_CONSOLE_DATABASE_URL", url)
 
-    def connect(*args: object, **kwargs: object) -> FakeConnection:
+    def connect(
+        connection_string: str,
+        *,
+        connect_timeout: int,
+    ) -> FakeConnection:
         """Record the connection attempt and hand back the fake connection."""
         calls.append("connect")
-        invoke.args = args
-        invoke.kwargs = kwargs
+        invoke.args = (connection_string,)
+        invoke.kwargs = {"connect_timeout": connect_timeout}
         assert db is not None
         return db
 
