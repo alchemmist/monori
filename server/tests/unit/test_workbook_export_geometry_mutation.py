@@ -221,6 +221,9 @@ def test_category_rows_fill_every_month_cell_including_zero_budgets() -> None:
 
 
 def test_month_summary_balance_carry_forward_across_spend_free_months() -> None:
+    # March leaves a -1.0 balance; April/May/June have no activity at all, so
+    # their balance (199.0) exists only because it is carried forward month to
+    # month. Without the carry-forward these cells collapse to zero.
     year = export.build_workbook(_snapshot())["2024"]
     assert year.cell(row=3, column=10).value == -1.0
     assert year.cell(row=3, column=13).value == 199.0
@@ -239,7 +242,6 @@ def test_transactions_rows_pin_the_placeholder_and_identity_columns() -> None:
     assert sheet.cell(row=2, column=13).value == "desc"
     assert sheet.cell(row=8, column=13).value == "split"
     assert sheet.cell(row=8, column=16).value == "Card"
-    assert sheet.cell(row=8, column=16).value is not None
 
 
 def test_dashdata_sheet_freezes_below_its_header() -> None:
@@ -252,7 +254,6 @@ def test_year_sheet_group_bands_carry_the_kind_glyph_and_name() -> None:
     assert year.cell(row=4, column=1).value == spec.GLYPH_OUT + "Food"
     assert year.cell(row=7, column=1).value == spec.GLYPH_IN + "Salary"
     assert year.cell(row=10, column=1).value == spec.GLYPH_OUT + "Savings"
-    assert year.cell(row=10, column=1).value is not None
 
 
 def test_month_summary_row_carries_per_month_balance_across_the_full_year() -> None:
