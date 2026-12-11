@@ -221,9 +221,6 @@ def test_category_rows_fill_every_month_cell_including_zero_budgets() -> None:
 
 
 def test_month_summary_balance_carry_forward_across_spend_free_months() -> None:
-    # March leaves a -1.0 balance; April/May/June have no activity at all, so
-    # their balance (199.0) exists only because it is carried forward month to
-    # month. Without the carry-forward these cells collapse to zero.
     year = export.build_workbook(_snapshot())["2024"]
     assert year.cell(row=3, column=10).value == -1.0
     assert year.cell(row=3, column=13).value == 199.0
