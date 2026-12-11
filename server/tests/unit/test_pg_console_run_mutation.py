@@ -240,7 +240,8 @@ class ClosingConnection:
 
 
 def _advisory_key(path: str | None) -> str:
-    """Return the advisory-lock key literal written in a production module.
+    """
+    Return the advisory-lock key literal written in a production module.
 
     The console and application write paths must lock the same single key, so a
     module that introduces a second, different literal must fail. Reading the
