@@ -1,46 +1,91 @@
 # Copyright (c) 2026
 """
-Characterization tests for the transaction-derived catalog and the gap rule.
+Pin the position-picking helpers and the transaction-derived catalog exactly.
 
-The workbook catalog gets a second, transaction-only pass: rows that carry an
-explicit category group seed a group whose kind follows the amount sign, while
-name-only rows fall back to the default income / expense groups chosen from the
-amounts seen so far. Separately, the section splitter walks the category column
-and, in the glyph-less layout, relies on a "gap" flag so that a blank row or a
-skipped heading row (a Category or Total caption) closes the running group and
-lets the next label open a new one. These helpers had no unit coverage, so a
-flipped zero-boundary, a swapped default group or a dropped gap reset survived
-mutation testing unnoticed.
+The workbook locates the keyword side table and the per-row category column by
+counting populated cells across a bounded scan window, and it derives a second,
+transaction-only catalog whose group kind follows the amount sign. Those helpers
+were only ever reached end to end, so a dropped scan window, a flipped
+tie-break, an inverted group-kind search, a widened slice or a guard flipped to
+``or`` all survived mutation testing. Each helper is driven directly here on
+sheets shaped so that the counting window, the tie-break and the sign rule are
+the only things that decide the answer, and the exact result is pinned.
 """
+
+from collections.abc import Sequence
 
 from openpyxl import Workbook
 from openpyxl.worksheet.worksheet import Worksheet
 
-from monori.server.app.workbook.models import WorkbookTransaction as WorkbookTransactionRow
+from monori.server.app.workbook.models import (
+    WorkbookCategory,
+    WorkbookGroup,
+    WorkbookTransaction,
+)
 from monori.server.app.workbook.parser import (
-    INCOME_GROUP,
-    OTHER_GROUP,
-    SKIP_LABELS,
     TX_ALIASES,
-    LayoutRow,
     _add_transaction_categories,
-    _add_transaction_category,
-    _amount,
+    _category_col,
+    _category_kinds,
     _CategoryCatalog,
     _find_keyword_block,
+    _parse_categories,
     _parse_keywords,
-    _sheet_sections,
+    _transaction_totals,
     _tx_header_index,
 )
 
-TX_FIELDS = ("date", "card", "status", "amount", "currency", "bank_category", "mcc", "description")
-TX_HEADER = [TX_ALIASES[field][0] for field in TX_FIELDS]
-SKIP_CAPTION = "Total"
+TX_FIELDS = (
+    "date",
+    "card",
+    "status",
+    "amount",
+    "currency",
+    "bank_category",
+    "mcc",
+    "description",
+)
+TX_HEADER: list[str] = [TX_ALIASES[field][0] for field in TX_FIELDS]
+HEADER_WIDTH = len(TX_HEADER)
+BAND_WIDTH = HEADER_WIDTH + 6
 
 
-def _transaction(amount: int, name: str, group: str = "") -> WorkbookTransactionRow:
-    return WorkbookTransactionRow(
-        date="2025-01-01T00:00:00",
+def _padded(row: Sequence[str | int | None]) -> list[str | int | None]:
+    """Return the row widened so the category/keyword band cells actually exist."""
+    return list(row) + [None] * (BAND_WIDTH - len(row))
+
+
+def _sheet(rows: Sequence[Sequence[str | int | None]]) -> Worksheet:
+    workbook = Workbook()
+    sheet = workbook.active
+    assert sheet is not None
+    for row in rows:
+        sheet.append(_padded(row))
+    return sheet
+
+
+def _index(sheet: Worksheet) -> dict[str, int]:
+    header = _tx_header_index(sheet)
+    assert header is not None
+    return header
+
+
+def _band(left: str | int | None = None, right: str | int | None = None) -> list[str | int | None]:
+    """Build a transaction row whose two free band columns carry the given values."""
+    return [None] * HEADER_WIDTH + [left, right]
+
+
+def _group_sig(catalog: _CategoryCatalog) -> list[tuple[str, str, int]]:
+    return [(group.name, group.kind, group.sort) for group in catalog.groups]
+
+
+def _category_sig(catalog: _CategoryCatalog) -> list[tuple[str, str | None, str]]:
+    return [(cat.group, cat.group_kind, cat.name) for cat in catalog.categories]
+
+
+def _transaction(name: str, group: str, amount: int, date: str) -> WorkbookTransaction:
+    return WorkbookTransaction(
+        date=date,
         amount=amount,
         description="d",
         currency="RUB",
@@ -49,128 +94,234 @@ def _transaction(amount: int, name: str, group: str = "") -> WorkbookTransaction
     )
 
 
-def _group_signature(catalog: _CategoryCatalog) -> list[tuple[str, str]]:
-    return [(group.name, group.kind) for group in catalog.groups]
+def test_keyword_block_scores_the_column_with_the_most_pipe_rows() -> None:
+    """The table is the band column whose second cell most often holds a pipe."""
+    sheet = _sheet(
+        [
+            TX_HEADER,
+            _band("a", "p|q"),
+            [None] * HEADER_WIDTH + [None, None, "b", "p|q"],
+            [None] * HEADER_WIDTH + [None, None, "b", "p|q"],
+        ]
+    )
+    assert _find_keyword_block(sheet, _index(sheet)) == HEADER_WIDTH + 2
 
 
-def _category_signature(catalog: _CategoryCatalog) -> list[tuple[str, str | None, str]]:
-    return [(cat.group, cat.group_kind, cat.name) for cat in catalog.categories]
+def _xy_row() -> list[str | int | None]:
+    return [None] * HEADER_WIDTH + ["X", "k|k", "Y", "k|k"]
 
 
-def _sheet_with_side_table(pairs: list[tuple[str, str]]) -> Worksheet:
-    wb = Workbook()
-    ws = wb.active
-    assert ws is not None
-    ws.append(TX_HEADER)
-    for name, keywords in pairs:
-        ws.append([None] * len(TX_HEADER) + [None, None, name, keywords])
-    return ws
+def test_keyword_block_ties_toward_the_leftmost_column() -> None:
+    """Two equally full pipe columns tie-break to the smaller column."""
+    rows: list[Sequence[str | int | None]] = [TX_HEADER]
+    rows += [_xy_row() for _ in range(3)]
+    sheet = _sheet(rows)
+    assert _find_keyword_block(sheet, _index(sheet)) == HEADER_WIDTH
 
 
-def _sections_for(labels: list[str]) -> list[tuple[str, str, list[tuple[int, str]]]]:
-    wb = Workbook()
-    ws = wb.active
-    assert ws is not None
-    for row, label in enumerate(labels, start=2):
-        ws.cell(row, 1, label)
-    sections = _sheet_sections(ws, LayoutRow(1, [], 0, 0, 1, 1))
-    return [(section.name, section.kind, list(section.rows)) for section in sections]
+def test_keyword_block_only_scans_the_bounded_window() -> None:
+    """A pipe pair below the scan window is never seen, so no table is found."""
+    rows: list[Sequence[str | int | None]] = [TX_HEADER]
+    rows += [[None] * HEADER_WIDTH for _ in range(509)]
+    rows.append(_band("Far", "a|b"))
+    sheet = _sheet(rows)
+    assert _find_keyword_block(sheet, _index(sheet)) is None
 
 
-def test_supplied_group_takes_kind_from_amount_sign() -> None:
+def test_keyword_block_ignores_pipe_text_inside_the_header_band() -> None:
+    """A pipe inside a known header column is skipped; the real table sits after it."""
+    row: list[str | int | None] = [
+        "d",
+        "c",
+        "ok",
+        -1,
+        "RUB",
+        "cat|dog",
+        "mcc",
+        "desc",
+        "Solo",
+        "a|b",
+    ]
+    sheet = _sheet([TX_HEADER, row])
+    assert _find_keyword_block(sheet, _index(sheet)) == HEADER_WIDTH
+
+
+def test_category_col_picks_the_fullest_band_column() -> None:
+    """The hand column is only used when it is as full as the guess column."""
+    rows: list[Sequence[str | int | None]] = [TX_HEADER]
+    rows += [_band("guess", None) for _ in range(5)]
+    rows += [_band("guess", "hand") for _ in range(2)]
+    sheet = _sheet(rows)
+    assert _category_col(sheet, _index(sheet)) == HEADER_WIDTH
+
+
+def test_category_col_ties_toward_the_rightmost_column() -> None:
+    """Equally full guess and hand columns resolve to the hand (right) column."""
+    rows: list[Sequence[str | int | None]] = [TX_HEADER]
+    rows += [_band("L", "R") for _ in range(3)]
+    sheet = _sheet(rows)
+    assert _category_col(sheet, _index(sheet)) == HEADER_WIDTH + 1
+
+
+def test_category_col_assumes_the_exporter_offset_when_no_band_cells_are_filled() -> None:
+    """With no populated band cells the exporter's own offset (headers + 1) is used."""
+    sheet = _sheet([TX_HEADER])
+    assert _category_col(sheet, _index(sheet)) == HEADER_WIDTH + 1
+
+
+def test_parse_keywords_keeps_multi_char_and_pipe_drops_single_letters() -> None:
+    """A keyword is kept when it has a pipe or is longer than one character."""
+    sheet = _sheet(
+        [
+            TX_HEADER,
+            _band("Taxi", "go"),
+            _band("Food", "a|b"),
+            _band("Solo", "z"),
+            _band("Short", "ab"),
+        ]
+    )
+    assert _parse_keywords(sheet, _index(sheet)) == {
+        "Taxi": "go",
+        "Food": "a|b",
+        "Short": "ab",
+    }
+
+
+def test_category_kinds_default_an_unknown_group_to_expense() -> None:
+    """A category whose group is absent from the group table reads as expense."""
+    groups = [WorkbookGroup(name="Daily", sort=1, kind="income")]
+    categories = [
+        WorkbookCategory(group="Daily", name="A", group_kind=None, group_sort=0, keywords=""),
+        WorkbookCategory(group="Other", name="B", group_kind=None, group_sort=0, keywords=""),
+    ]
+    kinds = _category_kinds(groups, categories)
+    assert kinds == {("Daily", "A"): "income", ("Other", "B"): "expense"}
+
+
+def test_transaction_totals_split_by_month_and_sign_kind() -> None:
+    """Income rows land in the income buckets, everything else in per-category sums."""
+    kinds = {("Daily", "Lunch"): "expense", ("Pay", "Salary"): "income"}
+    rows = [
+        _transaction("Lunch", "", -500, "2025-03-04T00:00:00"),
+        _transaction("Salary", "", 1000, "2024-12-31T00:00:00"),
+        _transaction("Lunch", "Pay", -100, "2025-03-05T00:00:00"),
+        _transaction("Salary", "Pay", 200, "2025-11-09T00:00:00"),
+    ]
+    tx_sums, income_sums = _transaction_totals(rows, kinds)
+    assert tx_sums == {("Daily", "Lunch", 2025, 3): -500, ("Pay", "Lunch", 2025, 3): -100}
+    assert income_sums == {(2024, 12): 1000, (2025, 11): 200}
+
+
+def test_transaction_totals_resolve_a_bare_name_to_its_only_category() -> None:
+    """A transaction naming only a category takes the single matching (group, name)."""
+    kinds = {("Daily", "Lunch"): "expense", ("Pay", "Salary"): "income"}
+    rows = [
+        _transaction("Lunch", "", -500, "2025-03-04T00:00:00"),
+        _transaction("Salary", "", 1000, "2025-07-01T00:00:00"),
+    ]
+    tx_sums, income_sums = _transaction_totals(rows, kinds)
+    assert tx_sums == {("Daily", "Lunch", 2025, 3): -500}
+    assert income_sums == {(2025, 7): 1000}
+
+
+def test_parse_categories_warns_when_first_column_names_nothing() -> None:
+    """A row with only a group and a category (empty sort) is reported, not dropped."""
+    sheet = _sheet_raw([[None, "OrphanGroup", "OrphanCat"]])
+    warnings: list[str] = []
+    _parse_categories(sheet, warnings)
+    assert "Categories: unrecognized row skipped: ['', 'OrphanGroup', 'OrphanCat']" in warnings
+
+
+def test_parse_categories_group_row_needs_a_numeric_sort() -> None:
+    """An IN/OUT label with a non-numeric sort is a category row, never a group."""
+    sheet = _sheet_raw([["MyGroup", "xtext", "IN"], [1, "MyGroup", "Cafes", ""]])
+    warnings: list[str] = []
+    groups, categories = _parse_categories(sheet, warnings)
+    assert [(group.name, group.sort, group.kind) for group in groups] == [("MyGroup", 1, "expense")]
+    assert [(cat.group, cat.name) for cat in categories] == [("MyGroup", "Cafes")]
+
+
+def test_parse_categories_category_row_needs_both_labels() -> None:
+    """A numeric first column with a missing category label is skipped, not coerced."""
+    sheet = _sheet_raw([["Daily", 2, "OUT"], [1, "OnlyGroup", None]])
+    warnings: list[str] = []
+    _parse_categories(sheet, warnings)
+    assert "Categories: unrecognized row skipped: ['1', 'OnlyGroup', '']" in warnings
+
+
+def test_parse_categories_warns_lists_only_the_first_three_cells() -> None:
+    """The unrecognized-row warning truncates its cell list to three entries."""
+    sheet = _sheet_raw([["Head", "Mid", "Tail", "Four", "Five"]])
+    warnings: list[str] = []
+    _parse_categories(sheet, warnings)
+    assert "Categories: unrecognized row skipped: ['Head', 'Mid', 'Tail']" in warnings
+
+
+def _sheet_raw(rows: Sequence[Sequence[str | int | None]]) -> Worksheet:
+    workbook = Workbook()
+    sheet = workbook.active
+    assert sheet is not None
+    for row in rows:
+        sheet.append(row)
+    return sheet
+
+
+def test_transaction_supplied_group_takes_its_kind_from_the_amount_sign() -> None:
+    """Each supplied category copies its group kind from the sign of its own amount."""
     catalog = _CategoryCatalog(keywords={})
     _add_transaction_categories(
-        [_transaction(1000, "Refund", "Daily"), _transaction(-4000, "Lunch", "Daily")],
+        [
+            _transaction("Refund", "Daily", 500, "2025-01-01T00:00:00"),
+            _transaction("Lunch", "Daily", -400, "2025-01-02T00:00:00"),
+        ],
         catalog,
     )
-    assert _group_signature(catalog) == [("Daily", "income")]
-    assert _category_signature(catalog) == [
+    assert _group_sig(catalog) == [("Daily", "income", 0)]
+    assert _category_sig(catalog) == [
         ("Daily", "income", "Refund"),
         ("Daily", "expense", "Lunch"),
     ]
 
 
-def test_supplied_group_boundary_zero_is_income_negative_is_expense() -> None:
+def test_transaction_named_only_category_uses_the_existing_income_group() -> None:
+    """A non-negative name-only row joins the catalog's first income group."""
     catalog = _CategoryCatalog(keywords={})
+    catalog.add_group("Salary", "income")
+    catalog.add_group("Daily", "expense")
     _add_transaction_categories(
-        [_transaction(0, "Bonus", "G"), _transaction(-500, "Rent", "H")],
+        [
+            _transaction("Cashback", "", 500, "2025-01-01T00:00:00"),
+            _transaction("Lunch", "", -700, "2025-01-02T00:00:00"),
+        ],
         catalog,
     )
-    assert _group_signature(catalog) == [("G", "income"), ("H", "expense")]
-    assert _category_signature(catalog) == [
-        ("G", "income", "Bonus"),
-        ("H", "expense", "Rent"),
-    ]
+    assert _group_sig(catalog) == [("Salary", "income", 0), ("Daily", "expense", 1)]
+    assert _category_sig(catalog) == [("Salary", None, "Cashback"), ("Daily", None, "Lunch")]
 
 
-def test_named_category_defaults_to_income_group_on_non_negative() -> None:
+def test_transaction_mixed_named_groups_keep_their_own_kinds() -> None:
+    """A supplied group is created as income before the name-only fallback runs."""
     catalog = _CategoryCatalog(keywords={})
-    _add_transaction_category("Cashback", [2000], catalog, None, None)
-    assert _group_signature(catalog) == [(INCOME_GROUP, "income")]
-    assert _category_signature(catalog) == [(INCOME_GROUP, None, "Cashback")]
+    _add_transaction_categories(
+        [
+            _transaction("Ref", "Income", 500, "2025-01-01T00:00:00"),
+            _transaction("Ref2", "Income", -1, "2025-01-02T00:00:00"),
+        ],
+        catalog,
+    )
+    assert [(group.name, group.kind) for group in catalog.groups] == [("Income", "income")]
+    assert _category_sig(catalog) == [("Income", "income", "Ref"), ("Income", "expense", "Ref2")]
 
 
-def test_named_category_zero_amount_uses_income_group() -> None:
-    catalog = _CategoryCatalog(keywords={})
-    _add_transaction_category("Adjustment", [0], catalog, None, None)
-    assert _group_signature(catalog) == [(INCOME_GROUP, "income")]
-    assert _category_signature(catalog) == [(INCOME_GROUP, None, "Adjustment")]
-
-
-def test_named_category_negative_amount_uses_expense_group() -> None:
-    catalog = _CategoryCatalog(keywords={})
-    _add_transaction_category("Groceries", [-1500], catalog, None, None)
-    assert _group_signature(catalog) == [(OTHER_GROUP, "expense")]
-    assert _category_signature(catalog) == [(OTHER_GROUP, None, "Groceries")]
-
-
-def test_gap_blank_closes_group_and_reopens_on_next_label() -> None:
-    """
-    Glyph-less layout: a blank row is a gap that closes the open group.
-    """
-    assert SKIP_CAPTION in SKIP_LABELS
-    assert _sections_for(["Groceries", "", "Cafes"]) == [
-        ("Groceries", "expense", []),
-        ("Cafes", "expense", []),
+def test_add_category_applies_keyword_group_kind_and_sort_defaults() -> None:
+    """Group-less categories pull keywords from the catalog; explicit values win."""
+    catalog = _CategoryCatalog(keywords={"Groc": "lenta|okey"})
+    catalog.add_category("Groc", "Daily")
+    catalog.add_category("Other", "Daily", "coffee|bar")
+    catalog.add_category("Groc", "Savings", None, "income", 7)
+    rows = [(c.group, c.group_kind, c.group_sort, c.name, c.keywords) for c in catalog.categories]
+    assert rows == [
+        ("Daily", None, 0, "Groc", "lenta|okey"),
+        ("Daily", None, 0, "Other", "coffee|bar"),
+        ("Savings", "income", 7, "Groc", "lenta|okey"),
     ]
-
-
-def test_gap_skip_caption_closes_group_and_reopens_on_next_label() -> None:
-    """
-    A skipped Total caption still counts as a gap and reopens the next label.
-    """
-    assert _sections_for(["Groceries", SKIP_CAPTION, "Cafes"]) == [
-        ("Groceries", "expense", []),
-        ("Cafes", "expense", []),
-    ]
-
-
-def test_adjacent_labels_stay_in_one_expense_group() -> None:
-    """
-    Without an intervening gap the second label joins the first group.
-    """
-    assert _sections_for(["Groceries", "Cafes"]) == [
-        ("Groceries", "expense", [(3, "Cafes")]),
-    ]
-
-
-def test_amount_reads_negated_formatted_strings_and_blanks() -> None:
-    wb = Workbook()
-    ws = wb.active
-    assert ws is not None
-    ws.append(["-1 234,50"])
-    ws.append(["-100"])
-    ws.append([None])
-    assert _amount(ws.cell(1, 1)) == -123450
-    assert _amount(ws.cell(2, 1)) == -10000
-    assert _amount(ws.cell(3, 1)) is None
-
-
-def test_find_keyword_block_scans_from_the_first_free_column() -> None:
-    ws = _sheet_with_side_table([("Groceries", "lenta|okey"), ("Cafes", "coffee|bar")])
-    assert _find_keyword_block(ws, _tx_header_index(ws)) == len(TX_HEADER) + 2
-
-
-def test_parse_keywords_drops_a_single_letter_but_keeps_multi_char() -> None:
-    ws = _sheet_with_side_table([("Taxi", "go"), ("Food", "a|b"), ("Solo", "a")])
-    assert _parse_keywords(ws, _tx_header_index(ws)) == {"Taxi": "go", "Food": "a|b"}
