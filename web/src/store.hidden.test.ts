@@ -393,7 +393,7 @@ describe("hiding transactions", () => {
         await flush();
 
         expect(useStore.getState().snapshot!.transactions.map((row) => row.id)).toEqual([1, 3]);
-        expect(useStore.getState().toast).toBeNull();
+        expect(useStore.getState().toast?.content).toBe("Error: stale hide");
     });
 
     it("does not roll back an old hide after a newer unhide of the same row", async () => {
@@ -506,7 +506,7 @@ describe("hiding transactions", () => {
         await flush();
 
         expect(useStore.getState().snapshot!.transactions.map((row) => row.id)).toEqual([1, 2, 3]);
-        expect(useStore.getState().toast).toBeNull();
+        expect(useStore.getState().toast?.content).toBe("Error: stale unhide");
     });
 
     it("restarts an active fill only after a successful visibility change", async () => {
