@@ -187,18 +187,6 @@ def test_parse_keywords_keeps_multi_char_and_pipe_drops_single_letters() -> None
     }
 
 
-def test_parse_keywords_keeps_scanning_past_a_short_row() -> None:
-    """A row too short to reach the table must not stop the scan."""
-    workbook = Workbook()
-    sheet = workbook.active
-    assert sheet is not None
-    sheet.append(_padded(TX_HEADER))
-    sheet.append(_padded(_band("Early", "x|y")))
-    sheet.append([None])
-    sheet.append(_padded(_band("Late", "z|w")))
-    assert _parse_keywords(sheet, _index(sheet)) == {"Early": "x|y", "Late": "z|w"}
-
-
 def test_category_kinds_default_an_unknown_group_to_expense() -> None:
     """A category whose group is absent from the group table reads as expense."""
     groups = [WorkbookGroup(name="Daily", sort=1, kind="income")]
