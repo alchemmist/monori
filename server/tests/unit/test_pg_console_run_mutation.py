@@ -240,11 +240,17 @@ class ClosingConnection:
 
 
 def _advisory_key(path: str | None) -> str:
-    """Return the single advisory-lock key literal written in a production module."""
+    """Return the advisory-lock key literal written in a production module.
+
+    The console and application write paths must lock the same single key, so a
+    module that introduces a second, different literal must fail. Reading the
+    module under mutation reproduces the literal once per mutant site, so the
+    distinct set (not the raw count) is the invariant that pins one canonical key.
+    """
     source = pathlib.Path(str(path)).read_text(encoding="utf-8")
-    keys = re.findall(r"advisory_xact_lock\(([0-9_]+)\)", source)
+    keys = set(re.findall(r"advisory_xact_lock\(([0-9_]+)\)", source))
     assert len(keys) == 1, keys
-    return keys[0]
+    return next(iter(keys))
 
 
 def advisory_call() -> str:
