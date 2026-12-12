@@ -192,16 +192,15 @@ export function categoryYearMatrix(
     const annual = Array.isArray(year) ? new Map(year.map((y, i) => [y, i])) : null;
     const length = annual?.size ?? 12;
     const incomeIds = incomeGroupIdSet(snapshot.groups);
-    const catById = new Map(snapshot.categories.map((c) => [c.id, c]));
+    const catById = new Map<Id | null, Category>(snapshot.categories.map((c) => [c.id, c]));
     const rows = new Map<Id, CategoryMatrixRow>();
     for (const t of effectiveTransactions(snapshot.transactions)) {
-        if (t.transferId != null || t.categoryId == null) continue;
-        const index =
-            typeof year === "string"
-                ? t.date.startsWith(year)
-                    ? +t.date.slice(5, 7) - 1
-                    : undefined
-                : annual?.get(t.date.slice(0, 4));
+        if (t.transferId != null) continue;
+        const index = annual
+            ? annual.get(t.date.slice(0, 4))
+            : t.date.startsWith(String(year))
+              ? +t.date.slice(5, 7) - 1
+              : undefined;
         if (index == null) continue;
         const cat = catById.get(t.categoryId);
         if (!cat || (kind === "income" ? !incomeIds.has(cat.groupId) : incomeIds.has(cat.groupId)))

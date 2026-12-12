@@ -79,8 +79,7 @@ export default function InlineSelect({
                 combobox.focusSearchInput();
             }
         },
-        onDropdownClose: (source) => {
-            if (source === "keyboard") combobox.focusTarget();
+        onDropdownClose: () => {
             combobox.resetSelectedOption();
             setSearch("");
         },
@@ -119,16 +118,15 @@ export default function InlineSelect({
 
     const { dropdownOpened, resetSelectedOption, selectFirstOption } = combobox;
     useLayoutEffect(() => {
-        if (!dropdownOpened) return;
-        resetSelectedOption();
+        const options = optionsRef.current;
+        if (!options) return;
         if (q) {
-            if (!nothing) selectFirstOption();
+            selectFirstOption();
         } else {
-            optionsRef.current
-                ?.querySelector("[data-selected]")
-                ?.scrollIntoView({ block: "nearest" });
+            resetSelectedOption();
+            options.querySelector("[data-selected]")?.scrollIntoView({ block: "nearest" });
         }
-    }, [dropdownOpened, q, nothing, resetSelectedOption, selectFirstOption]);
+    }, [dropdownOpened, q, resetSelectedOption, selectFirstOption]);
 
     const renderOption = (option: SelectOption) => (
         <Combobox.Option

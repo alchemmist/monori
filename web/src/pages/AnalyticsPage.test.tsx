@@ -13,11 +13,13 @@ vi.mock("@mantine/charts", () => {
             withLegend,
             withDots,
             yAxisProps,
+            lineProps,
         }: {
             data: Array<{ name?: string }>;
             series: Array<{ name: string; label?: string }>;
             withLegend?: boolean;
             withDots?: boolean;
+            lineProps?: (series: { name: string }) => { strokeWidth: number };
             yAxisProps?: { tick?: ReactElement<{ payload: { value: string } }> };
         }) {
             const tick = yAxisProps?.tick;
@@ -27,6 +29,11 @@ vi.mock("@mantine/charts", () => {
                     data-series={JSON.stringify(data)}
                     data-cols={JSON.stringify(series)}
                     data-dots={withDots}
+                    data-strokes={
+                        typeof lineProps === "function"
+                            ? series.map((s) => lineProps(s).strokeWidth).join(",")
+                            : undefined
+                    }
                 >
                     {tick &&
                         data.map(
@@ -156,6 +163,15 @@ describe("AnalyticsPage", () => {
     });
 
     describe("year totals", () => {
+        it("reports the missing year when budget calculation is incomplete", () => {
+            seedKnownYear();
+            expect(() =>
+                renderUI(
+                    <AnalyticsPage results={new Map()} firstYear={FIRST_YEAR} lastYear={YEAR} />,
+                ),
+            ).toThrow(`Missing budget result for ${YEAR}`);
+        });
+
         it("starts at the first nonzero plan and dismisses the shared tooltip on scroll or exit", async () => {
             const { user } = render(
                 seedKnownYear({
@@ -226,6 +242,10 @@ describe("AnalyticsPage", () => {
                 const current = chartSeries("Categories through the year");
                 expect(current[5]?.["cat-2"]).toBe(60);
                 expect(current[6]?.["cat-2"]).toBeNull();
+                expect(document.querySelectorAll(".disc-cell")[6]).toHaveAttribute(
+                    "aria-label",
+                    "Groceries · Jul: —",
+                );
                 await pick(String(YEAR), String(PREV));
                 expect(kpiSub("Avg income / month")).toBe("12 months");
                 expect(chartSeries("Categories through the year")[11]?.["cat-2"]).toBe(100);
@@ -248,6 +268,12 @@ describe("AnalyticsPage", () => {
                 );
                 expect(cells[17]).toHaveClass("disc-cell_ok");
                 expect(cells[18]).toHaveAttribute("aria-label", expect.stringContaining(": —"));
+                expect(
+                    screen
+                        .getByText("Expenses year over year")
+                        .closest(".chart-card")!
+                        .querySelector("[data-strokes]"),
+                ).toHaveAttribute("data-strokes", "1.5,2");
                 expect(cardChart("Expenses year over year").cols[1]?.color).toBe(PALETTE[1]);
             } finally {
                 vi.useRealTimers();
@@ -592,6 +618,12 @@ describe("AnalyticsPage", () => {
                 }),
             );
 
+            expect(
+                screen
+                    .getByText("Expenses year over year")
+                    .closest(".chart-card")!
+                    .querySelector("[data-strokes]"),
+            ).toHaveAttribute("data-strokes", "1.5,1.5,2");
             const yoy = cardChart("Expenses year over year");
             expect(yoy.cols).toEqual([
                 { name: String(YEAR - 2), color: SERIES.hint },

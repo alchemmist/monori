@@ -77,7 +77,7 @@ function categoryChartData(
                 : r.name,
     }));
     const labels = Array.isArray(year) ? year : MONTHS_SHORT;
-    const blankAfter = year === String(now.getFullYear()) ? now.getMonth() : labels.length - 1;
+    const blankAfter = year === String(now.getFullYear()) ? now.getMonth() : Infinity;
     const data = labels.map((mo, m) => {
         const row: Record<string, string | number | null> = { month: mo };
         for (const r of named) {
@@ -244,9 +244,9 @@ export default function AnalyticsPage({
         [results, selectedYears],
     );
     const discipline = useMemo(() => {
-        const upToMonth = budgets.at(-1)?.year === now.getFullYear() ? now.getMonth() : 11;
+        const upToMonth = selectedYears.at(-1) === String(now.getFullYear()) ? now.getMonth() : 11;
         return disciplineMatrix(budgets, snapshot.categories, snapshot.groups, { upToMonth });
-    }, [budgets, snapshot.categories, snapshot.groups, now]);
+    }, [budgets, snapshot.categories, snapshot.groups, now, selectedYears]);
 
     const planFact = useMemo(() => {
         const point = (month: string, budget: number, expense: number) => {

@@ -50,6 +50,46 @@ describe("InlineSelect", () => {
         expect(onChange).toHaveBeenCalledWith("Electricity");
     });
 
+    it("scrolls to the saved value on open and clears the search highlight when erased", async () => {
+        const scroll = vi.spyOn(HTMLElement.prototype, "scrollIntoView");
+        try {
+            const { user } = renderUI(
+                <InlineSelect value="Rent" data={["Food", "Rent"]} onChange={vi.fn()} />,
+            );
+            await user.click(screen.getByRole("button", { name: "Rent" }));
+            const saved = screen.getByRole("option", { name: "Rent" });
+            expect(scroll.mock.contexts).toContain(saved);
+            await user.keyboard("F");
+            expect(screen.getByRole("option", { name: "Food" })).toHaveAttribute(
+                "data-combobox-selected",
+            );
+            scroll.mockClear();
+            await user.clear(screen.getByRole("textbox"));
+            expect(document.querySelector("[data-combobox-selected]")).toBeNull();
+            expect(scroll.mock.contexts).toContain(screen.getByRole("option", { name: "Rent" }));
+        } finally {
+            scroll.mockRestore();
+        }
+    });
+
+    it("returns focus on Escape without stealing it from an outside click", async () => {
+        const { user } = renderUI(
+            <>
+                <InlineSelect value="Rent" data={["Food", "Rent"]} onChange={vi.fn()} />
+                <button>Other</button>
+            </>,
+        );
+        const trigger = screen.getByRole("button", { name: "Rent" });
+        const other = screen.getByRole("button", { name: "Other" });
+        await user.click(trigger);
+        await waitFor(() => expect(screen.getByRole("textbox")).toHaveFocus());
+        await user.keyboard("{Escape}");
+        await waitFor(() => expect(trigger).toHaveFocus());
+        await user.click(trigger);
+        await user.click(other);
+        expect(other).toHaveFocus();
+    });
+
     it("does not summon a touch keyboard on click but focuses search for keyboard users", async () => {
         const media = window.matchMedia.bind(window);
         const match = vi

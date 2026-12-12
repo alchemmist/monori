@@ -293,9 +293,9 @@ function Sidebar({ page, basePath }: { page: Page; basePath: string }) {
         () => localStorage.getItem("sidebar_collapsed") === "1",
     );
     const navRef = useRef<HTMLElement>(null);
-    const startWidth = useRef<number | null>(null);
+    const startWidth = useRef(0);
     const toggleSidebar = () => {
-        startWidth.current = navRef.current?.getBoundingClientRect().width ?? null;
+        startWidth.current = navRef.current!.getBoundingClientRect().width;
         localStorage.setItem("sidebar_collapsed", collapsed ? "0" : "1");
         setCollapsed(!collapsed);
     };
@@ -303,19 +303,12 @@ function Sidebar({ page, basePath }: { page: Page; basePath: string }) {
     // Grid commits the final content width once. Animate only the narrow nav's
     // layout and visually interpolate the page from its previous bounds.
     useLayoutEffect(() => {
-        const nav = navRef.current;
-        const content = nav?.nextElementSibling;
         const from = startWidth.current;
-        startWidth.current = null;
-        if (
-            !nav ||
-            !content ||
-            from == null ||
-            from === 0 ||
-            window.matchMedia("(prefers-reduced-motion: reduce)").matches
-        )
-            return;
+        startWidth.current = 0;
+        if (!from || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
 
+        const nav = navRef.current!;
+        const content = nav.nextElementSibling!;
         const to = nav.getBoundingClientRect().width;
         const width = content.getBoundingClientRect().width;
         if (!width || from === to) return;

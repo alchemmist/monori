@@ -24,21 +24,21 @@ import AccountBadge from "../components/AccountBadge.jsx";
 import { rub, money, MONTHS_SHORT } from "../format.js";
 import { PALETTE, SERIES, cartesian, chartMoney } from "./chartTheme.js";
 import "./dashboard.css";
-import type { CategoryGroup, Id, Snapshot } from "../types.js";
+import type { Category, CategoryGroup, Id, Snapshot } from "../types.js";
 
 type TrendRange = [number, number];
 type PresetId = "6m" | "1y" | "3y" | "5y" | "ytd" | "all";
 interface Preset {
     id: PresetId;
     label: string;
-    months?: number;
 }
 
+const PRESET_MONTHS = { "6m": 6, "1y": 12, "3y": 36, "5y": 60 };
 const PRESETS: Preset[] = [
-    { id: "6m", label: "6m", months: 6 },
-    { id: "1y", label: "1y", months: 12 },
-    { id: "3y", label: "3y", months: 36 },
-    { id: "5y", label: "5y", months: 60 },
+    { id: "6m", label: "6m" },
+    { id: "1y", label: "1y" },
+    { id: "3y", label: "3y" },
+    { id: "5y", label: "5y" },
     { id: "ytd", label: "YTD" },
     { id: "all", label: "All" },
 ];
@@ -126,7 +126,7 @@ export default function DashboardPage({
         [snapshot.groups],
     );
     const catById = useMemo(
-        () => new Map(snapshot.categories.map((c) => [c.id, c])),
+        () => new Map<Id | null, Category>(snapshot.categories.map((c) => [c.id, c])),
         [snapshot.categories],
     );
 
@@ -200,19 +200,17 @@ export default function DashboardPage({
     // Chart 3: selected category by month
     const drillName = drillCat ? catById.get(+drillCat)?.name : "";
     const drillData = useMemo(() => {
-        const catId = drillCat ? +drillCat : null;
-        if (drillYear === "all" && catId != null) {
+        if (drillCat === "") return null;
+        const catId = Number(drillCat);
+        if (drillYear === "all") {
             return categoryMonthlySeries(scopedSnapshot, catId).map(({ month, total }) => ({
                 month: fmtMonthTick(month),
                 Spent: Math.round(total / 100),
             }));
         }
-        const row =
-            catId != null
-                ? categoryYearMatrix(scopedSnapshot, drillYear, { limit: Infinity }).find(
-                      (r) => r.id === catId,
-                  )
-                : null;
+        const row = categoryYearMatrix(scopedSnapshot, drillYear, { limit: Infinity }).find(
+            (r) => r.id === catId,
+        );
         const sums = row?.monthly ?? Array.from({ length: 12 }, (): number => 0);
         return sums.map((v, i) => ({ month: MONTHS_SHORT[i], Spent: Math.round(v / 100) }));
     }, [scopedSnapshot, drillCat, drillYear]);
@@ -220,8 +218,7 @@ export default function DashboardPage({
     const cumulativeData = useMemo(() => {
         const buckets = periodBuckets(netPeriod, monthly);
         for (const t of txns) {
-            if (t.transferId != null || t.categoryId == null || !catById.has(t.categoryId))
-                continue;
+            if (t.transferId != null || !catById.has(t.categoryId)) continue;
             const bucket = buckets.get(periodKey(netPeriod, t.date));
             if (bucket) bucket.net += t.amount;
         }
@@ -236,7 +233,7 @@ export default function DashboardPage({
         const expenseGroups = snapshot.groups.filter((g) => g.kind !== "income");
         const buckets = periodBuckets(stackPeriod, monthly);
         for (const t of txns) {
-            if (t.transferId != null || t.categoryId == null) continue;
+            if (t.transferId != null) continue;
             const cat = catById.get(t.categoryId);
             const bucket = buckets.get(periodKey(stackPeriod, t.date));
             if (!cat || !bucket || incomeGroupIds.has(cat.groupId)) continue;
@@ -420,7 +417,7 @@ export default function DashboardPage({
                         </div>
                     </div>
                     <div ref={observeChartWidth} className="chart-card__body">
-                        {drillCat ? (
+                        {drillData ? (
                             <ChartBoundary>
                                 <BarChart
                                     h="100%"
@@ -603,7 +600,7 @@ function TrendChart({
             const i = closed.findIndex(([k]) => k.startsWith(String(now.getFullYear())));
             return [i === -1 ? Math.max(0, n - 1) : i, n - 1];
         }
-        const m = PRESETS.find((p) => p.id === id)?.months ?? 0;
+        const m = PRESET_MONTHS[id];
         return [Math.max(0, n - m), n - 1];
     };
     const [trendLo, trendHi] = trendRange ?? presetRange("3y");
@@ -617,9 +614,7 @@ function TrendChart({
     const trendData = useMemo(() => {
         const rows = closed.slice(trendLo, trendHi + 1);
         const rate = (j: number): number | null => {
-            const entry = rows[Math.max(0, Math.min(rows.length - 1, j))];
-            if (!entry) return null;
-            const v = entry[1];
+            const [, v] = rows[Math.max(0, Math.min(rows.length - 1, j))]!;
             return v.income > 0
                 ? Math.max(-100, Math.min(100, ((v.income - v.expense) / v.income) * 100))
                 : null;
