@@ -105,7 +105,7 @@ def _snapshot() -> SnapshotResponse:
         groups=[
             _group(1, "Food", CategoryGroupKind.EXPENSE),
             _group(2, "Pay", CategoryGroupKind.INCOME),
-            _group(3, "Sav", CategoryGroupKind.GOAL),
+            _group(3, "Vault", CategoryGroupKind.GOAL),
         ],
         categories=[
             _category(10, 1, "Groceries"),
