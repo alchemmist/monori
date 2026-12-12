@@ -67,7 +67,7 @@ export default function YearGrid({
 }: YearGridProps) {
     const span = cols.length;
     const metricWidth = Math.max(82, Math.ceil(228 / span));
-    const tableWidth = 210 + 12 * span * metricWidth + 164;
+    const dataWidth = 12 * span * metricWidth + 164;
     const wrapRef = useRef<HTMLDivElement>(null);
 
     // The wrap is its own scroll pane filling the viewport below the toolbar, so
@@ -127,9 +127,12 @@ export default function YearGrid({
             tabIndex={0}
             aria-label="Year budget grid"
         >
-            <table className="year-grid" style={{ width: tableWidth }}>
+            <table
+                className="year-grid"
+                style={{ width: `calc(var(--yg-name-width) + ${dataWidth}px)` }}
+            >
                 <colgroup>
-                    <col style={{ width: 210 }} />
+                    <col style={{ width: "var(--yg-name-width)" }} />
                     {MONTHS_SHORT.flatMap((m) =>
                         cols.map((metric) => (
                             <col key={`${m}-${metric}`} style={{ width: metricWidth }} />
@@ -261,7 +264,9 @@ export default function YearGrid({
                                     >
                                         <ChevronDown width={13} height={13} />
                                     </span>
-                                    {g.name}
+                                    <span className="yg-group-label" title={g.name}>
+                                        {g.name}
+                                    </span>
                                     <span className="yg-count">{cats.length}</span>
                                     <ActionIcon
                                         size={20}

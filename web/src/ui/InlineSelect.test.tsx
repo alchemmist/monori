@@ -1,8 +1,137 @@
 import { describe, expect, it, vi } from "vitest";
-import { renderUI, screen } from "../test/render.jsx";
+import { fireEvent, renderUI, screen, waitFor } from "../test/render.jsx";
 import InlineSelect from "./InlineSelect.jsx";
 
 describe("InlineSelect", () => {
+    it("focuses search and submits the first matching year without submitting the parent", async () => {
+        const onChange = vi.fn();
+        const onEnter = vi.fn();
+        const { user } = renderUI(
+            <div
+                onKeyDown={(e) => {
+                    if (e.key === "Enter") onEnter();
+                }}
+            >
+                <InlineSelect
+                    value="All time"
+                    data={["All time", "2024", "2025"]}
+                    onChange={onChange}
+                />
+            </div>,
+        );
+        screen.getByRole("button", { name: "All time" }).focus();
+        await user.keyboard("{Enter}");
+        expect(screen.getByRole("textbox")).toHaveFocus();
+        await user.keyboard("202");
+        expect(screen.getByRole("option", { name: "2024" })).toHaveAttribute(
+            "data-combobox-selected",
+            "true",
+        );
+        await user.keyboard("{ArrowDown}4{Enter}");
+        expect(onChange).toHaveBeenCalledWith("2024");
+        await waitFor(() => expect(screen.getByRole("button", { name: "All time" })).toHaveFocus());
+        expect(onEnter).not.toHaveBeenCalled();
+    });
+
+    it("accepts keyboard navigation in a grouped search and ignores an empty result", async () => {
+        const onChange = vi.fn();
+        const { user } = renderUI(
+            <InlineSelect
+                value="Rent"
+                data={[{ group: "Home", options: ["Rent", "Electricity"] }]}
+                onChange={onChange}
+            />,
+        );
+        await user.click(screen.getByRole("button", { name: "Rent" }));
+        await user.keyboard("xyz{Enter}");
+        expect(onChange).not.toHaveBeenCalled();
+        await user.clear(screen.getByRole("textbox"));
+        await user.keyboard("home{ArrowDown}{Enter}");
+        expect(onChange).toHaveBeenCalledWith("Electricity");
+    });
+
+    it("scrolls to the saved value on open and clears the search highlight when erased", async () => {
+        const scroll = vi.spyOn(HTMLElement.prototype, "scrollIntoView");
+        try {
+            const { user } = renderUI(
+                <InlineSelect value="Rent" data={["Food", "Rent"]} onChange={vi.fn()} />,
+            );
+            await user.click(screen.getByRole("button", { name: "Rent" }));
+            const saved = screen.getByRole("option", { name: "Rent" });
+            expect(scroll.mock.contexts).toContain(saved);
+            await user.keyboard("F");
+            expect(screen.getByRole("option", { name: "Food" })).toHaveAttribute(
+                "data-combobox-selected",
+            );
+            scroll.mockClear();
+            await user.clear(screen.getByRole("textbox"));
+            expect(document.querySelector("[data-combobox-selected]")).toBeNull();
+            expect(scroll.mock.contexts).toContain(screen.getByRole("option", { name: "Rent" }));
+        } finally {
+            scroll.mockRestore();
+        }
+    });
+
+    it("returns focus on Escape without stealing it from an outside click", async () => {
+        const { user } = renderUI(
+            <>
+                <InlineSelect value="Rent" data={["Food", "Rent"]} onChange={vi.fn()} />
+                <button>Other</button>
+            </>,
+        );
+        const trigger = screen.getByRole("button", { name: "Rent" });
+        const other = screen.getByRole("button", { name: "Other" });
+        await user.click(trigger);
+        await waitFor(() => expect(screen.getByRole("textbox")).toHaveFocus());
+        await user.keyboard("{Escape}");
+        await waitFor(() => expect(trigger).toHaveFocus());
+        await user.click(trigger);
+        await user.click(other);
+        expect(other).toHaveFocus();
+    });
+
+    it("does not summon a touch keyboard on click but focuses search for keyboard users", async () => {
+        const media = window.matchMedia.bind(window);
+        const match = vi
+            .spyOn(window, "matchMedia")
+            .mockImplementation((query) =>
+                Object.assign(media(query), { matches: query === "(pointer: coarse)" }),
+            );
+        try {
+            const { user } = renderUI(
+                <InlineSelect value="Rent" data={["Rent", "Food"]} onChange={vi.fn()} />,
+            );
+            const button = screen.getByRole("button", { name: "Rent" });
+            await user.click(button);
+            expect(screen.getByRole("textbox")).not.toHaveFocus();
+            await user.click(button);
+            await user.keyboard("{ArrowDown}");
+            await waitFor(() => expect(screen.getByRole("textbox")).toHaveFocus());
+            await user.keyboard("{Escape}");
+            await waitFor(() => expect(button).toHaveFocus());
+        } finally {
+            match.mockRestore();
+        }
+    });
+
+    it("reserves Enter for search without cancelling composition or unrelated keys", async () => {
+        const key = vi.fn<(key: string) => void>();
+        const { user } = renderUI(
+            <div onKeyDown={(e) => key(e.key)}>
+                <InlineSelect value="Rent" data={["Rent", "Food"]} onChange={vi.fn()} />
+            </div>,
+        );
+        const button = screen.getByRole("button", { name: "Rent" });
+        fireEvent.keyDown(button, { key: "Tab" });
+        expect(key).toHaveBeenCalledWith("Tab");
+        await user.click(button);
+        const search = screen.getByRole("textbox");
+        expect(document.querySelector("[data-combobox-selected]")).toBeNull();
+        expect(fireEvent.keyDown(search, { key: "Enter", isComposing: true })).toBe(true);
+        expect(fireEvent.keyDown(search, { key: "Enter" })).toBe(false);
+        expect(key).not.toHaveBeenCalledWith("Enter");
+    });
+
     it("filters grouped options by group name or option label and submits the chosen value", async () => {
         const onChange = vi.fn();
         const { user } = renderUI(

@@ -42,7 +42,7 @@ export default function TransferRow({
                     <span className="tx-transfer__second-date">{fmtDate(item.in.date)}</span>
                 )}
             </td>
-            <td colSpan={2} style={{ textAlign: "left" }}>
+            <td style={{ textAlign: "left" }}>
                 <button
                     type="button"
                     className="tx-transfer__toggle"
@@ -65,7 +65,7 @@ export default function TransferRow({
             <td>
                 <span className="money num tx-transfer__amount">{money(item.amount)}</span>
             </td>
-            <td colSpan={3} style={{ textAlign: "left" }}>
+            <td colSpan={4} style={{ textAlign: "left" }}>
                 <span className="tx-transfer__label">Transfer</span>
                 <RowMenu
                     className="cat-row__menu tx-transfer__menu"

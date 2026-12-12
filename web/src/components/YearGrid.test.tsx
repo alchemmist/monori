@@ -70,6 +70,8 @@ describe("YearGrid", () => {
 
         const region = screen.getByRole("region", { name: "Year budget grid" });
         expect(region).toBeInTheDocument();
+        const table = within(region).getByRole("table");
+        expect(table.style.width).toBe("calc(var(--yg-name-width) + 3116px)");
         expect(
             within(region).getByRole("columnheader", { name: "Year totals" }),
         ).toBeInTheDocument();

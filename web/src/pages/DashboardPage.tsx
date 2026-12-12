@@ -7,33 +7,38 @@ import {
     type CompositeChartSeries,
     type DonutChartCell,
 } from "@mantine/charts";
-import { ChartBoundary } from "../components/ChartCard.jsx";
+import { ChartBoundary, observeChartWidth } from "../components/ChartCard.jsx";
 import { MoneyChartTooltip, TrendChartTooltip } from "../components/ChartTooltip.jsx";
 import TimeNavigator from "../components/TimeNavigator.jsx";
 import { Button } from "@mantine/core";
 import InlineSelect from "../ui/InlineSelect.jsx";
 import { useStore } from "../store.js";
 import { effectiveTransactions } from "../engine/splits.js";
-import { accountBalances, categoryTotals, categoryYearMatrix } from "../engine/analytics.js";
+import {
+    accountBalances,
+    categoryMonthlySeries,
+    categoryTotals,
+    categoryYearMatrix,
+} from "../engine/analytics.js";
 import AccountBadge from "../components/AccountBadge.jsx";
 import { rub, money, MONTHS_SHORT } from "../format.js";
 import { PALETTE, SERIES, cartesian, chartMoney } from "./chartTheme.js";
 import "./dashboard.css";
-import type { CategoryGroup, Id, Snapshot } from "../types.js";
+import type { Category, CategoryGroup, Id, Snapshot } from "../types.js";
 
 type TrendRange = [number, number];
 type PresetId = "6m" | "1y" | "3y" | "5y" | "ytd" | "all";
 interface Preset {
     id: PresetId;
     label: string;
-    months?: number;
 }
 
+const PRESET_MONTHS = { "6m": 6, "1y": 12, "3y": 36, "5y": 60 };
 const PRESETS: Preset[] = [
-    { id: "6m", label: "6m", months: 6 },
-    { id: "1y", label: "1y", months: 12 },
-    { id: "3y", label: "3y", months: 36 },
-    { id: "5y", label: "5y", months: 60 },
+    { id: "6m", label: "6m" },
+    { id: "1y", label: "1y" },
+    { id: "3y", label: "3y" },
+    { id: "5y", label: "5y" },
     { id: "ytd", label: "YTD" },
     { id: "all", label: "All" },
 ];
@@ -94,13 +99,16 @@ export default function DashboardPage({
     const [donutYear, setDonutYear] = useState(String(now.getFullYear()));
     const [donutActive, setDonutActive] = useState<string | null>(null); // legend-hovered category name
     const [incomeDonutActive, setIncomeDonutActive] = useState<string | null>(null);
-    const [allExpenseActive, setAllExpenseActive] = useState<string | null>(null);
-    const [allIncomeActive, setAllIncomeActive] = useState<string | null>(null);
+    const [incomeYear, setIncomeYear] = useState(String(now.getFullYear()));
     const [drillCat, setDrillCat] = useState(() =>
         String(snapshot.categories.find((c) => c.name === "Groceries")?.id ?? ""),
     );
     const [drillYear, setDrillYear] = useState(String(now.getFullYear()));
-    const [stackYear, setStackYear] = useState(String(now.getFullYear()));
+    const [netPeriod, setNetPeriod] = useState({ year: "all", month: "all" });
+    const [stackPeriod, setStackPeriod] = useState({
+        year: String(now.getFullYear()),
+        month: "all",
+    });
     const [acctFilter, setAcctFilter] = useState("all");
 
     const accounts = snapshot.accounts;
@@ -118,7 +126,7 @@ export default function DashboardPage({
         [snapshot.groups],
     );
     const catById = useMemo(
-        () => new Map(snapshot.categories.map((c) => [c.id, c])),
+        () => new Map<Id | null, Category>(snapshot.categories.map((c) => [c.id, c])),
         [snapshot.categories],
     );
 
@@ -139,27 +147,8 @@ export default function DashboardPage({
     }, [txns, excludedIds, incomeGroupIds, catById]);
 
     const nowKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
-    const closed = monthly.filter(([k]) => k < nowKey); // full months only
+    const closed = useMemo(() => monthly.filter(([k]) => k < nowKey), [monthly, nowKey]); // full months only
     const last12 = closed.slice(-12);
-
-    // Time window over `closed` for the trend chart: [loIdx, hiIdx] inclusive.
-    const [trendRange, setTrendRange] = useState<TrendRange | null>(null); // null = default 3y
-    const presetRange = (id: PresetId): TrendRange => {
-        const n = closed.length;
-        if (n === 0) return [0, 0];
-        if (id === "all") return [0, n - 1];
-        if (id === "ytd") {
-            const i = closed.findIndex(([k]) => k.startsWith(String(now.getFullYear())));
-            return [i === -1 ? Math.max(0, n - 1) : i, n - 1];
-        }
-        const m = PRESETS.find((p) => p.id === id)?.months ?? 0;
-        return [Math.max(0, n - m), n - 1];
-    };
-    const [trendLo, trendHi] = trendRange ?? presetRange("3y");
-    const activePreset = PRESETS.find((p) => {
-        const [a, b] = presetRange(p.id);
-        return a === trendLo && b === trendHi;
-    })?.id;
 
     const kpis = useMemo(() => {
         const ytd = monthly.filter(([k]) => k.startsWith(String(now.getFullYear())));
@@ -181,39 +170,6 @@ export default function DashboardPage({
         return { netYtd, savingsRate, exp12avg, cur, dailyRate, forecast, prev, saved12, runway };
     }, [monthly, last12, nowKey, now]);
 
-    // Chart 1: income/expense bars + savings rate line over the selected window.
-    // 1-2-1 weighted moving average on the rate so the line reads as a calm curve.
-    const trendData = useMemo(() => {
-        const rows = closed.slice(trendLo, trendHi + 1);
-        const rate = (j: number): number | null => {
-            const entry = rows[Math.max(0, Math.min(rows.length - 1, j))];
-            if (!entry) return null;
-            const v = entry[1];
-            return v.income > 0
-                ? Math.max(-100, Math.min(100, ((v.income - v.expense) / v.income) * 100))
-                : null;
-        };
-        return rows.map(([k, v], i) => {
-            const [a, b, c] = [rate(i - 1), rate(i), rate(i + 1)];
-            let sr = null;
-            if (b != null) {
-                const parts: Array<[number, number]> = [
-                    [a, 1],
-                    [b, 2],
-                    [c, 1],
-                ].filter((part): part is [number, number] => part[0] != null);
-                const w = parts.reduce((s, [, ww]) => s + ww, 0);
-                sr = Math.round(parts.reduce((s, [x, ww]) => s + x * ww, 0) / w);
-            }
-            return {
-                x: k,
-                Income: v.income / 100,
-                Expenses: v.expense / 100,
-                "Savings rate %": sr,
-            };
-        });
-    }, [closed, trendLo, trendHi]);
-
     // The engine's category matrix nets refunds and excludes transfer legs the
     // same way the budget table does, so every chart built on it agrees with
     // the budget page to the kopeck — a hand-rolled reducer here once counted
@@ -222,73 +178,72 @@ export default function DashboardPage({
         () => ({ ...snapshot, transactions: accountTransactions }),
         [accountTransactions, snapshot],
     );
-    const yearRows = (year: string) =>
-        categoryYearMatrix(scopedSnapshot, year, {
-            limit: Infinity,
-        });
-    const incomeYearRows = (year: string) =>
-        categoryYearMatrix(scopedSnapshot, year, {
-            limit: Infinity,
-            kind: "income",
-        });
-
-    // Chart 2: donut by category for a year
     const donutData = useMemo(() => {
-        return donutDataFromRows(yearRows(donutYear), snapshot.groups);
-        // eslint-disable-next-line react-hooks/exhaustive-deps
+        const rows =
+            donutYear === "all"
+                ? categoryTotals(scopedSnapshot)
+                : categoryYearMatrix(scopedSnapshot, donutYear, { limit: Infinity });
+        return donutDataFromRows(rows, snapshot.groups);
     }, [donutYear, scopedSnapshot, snapshot.groups]);
 
     const incomeDonutData = useMemo(() => {
-        return donutDataFromRows(incomeYearRows(donutYear), snapshot.groups);
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [donutYear, scopedSnapshot, snapshot.groups]);
+        const rows =
+            incomeYear === "all"
+                ? categoryTotals(scopedSnapshot, { kind: "income" })
+                : categoryYearMatrix(scopedSnapshot, incomeYear, {
+                      limit: Infinity,
+                      kind: "income",
+                  });
+        return donutDataFromRows(rows, snapshot.groups);
+    }, [incomeYear, scopedSnapshot, snapshot.groups]);
 
-    const allExpenseDonutData = useMemo(() => {
-        return donutDataFromRows(categoryTotals(scopedSnapshot), snapshot.groups);
-    }, [scopedSnapshot, snapshot.groups]);
-
-    const allIncomeDonutData = useMemo(() => {
-        return donutDataFromRows(
-            categoryTotals(scopedSnapshot, { kind: "income" }),
-            snapshot.groups,
-        );
-    }, [scopedSnapshot, snapshot.groups]);
-
-    // Chart 3: selected category by month for a year
+    // Chart 3: selected category by month
     const drillName = drillCat ? catById.get(+drillCat)?.name : "";
     const drillData = useMemo(() => {
-        const catId = drillCat ? +drillCat : null;
-        const row = catId != null ? yearRows(drillYear).find((r) => r.id === catId) : null;
+        if (drillCat === "") return null;
+        const catId = Number(drillCat);
+        if (drillYear === "all") {
+            return categoryMonthlySeries(scopedSnapshot, catId).map(({ month, total }) => ({
+                month: fmtMonthTick(month),
+                Spent: Math.round(total / 100),
+            }));
+        }
+        const row = categoryYearMatrix(scopedSnapshot, drillYear, { limit: Infinity }).find(
+            (r) => r.id === catId,
+        );
         const sums = row?.monthly ?? Array.from({ length: 12 }, (): number => 0);
         return sums.map((v, i) => ({ month: MONTHS_SHORT[i], Spent: Math.round(v / 100) }));
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [accountTransactions, drillCat, drillYear, snapshot]);
+    }, [scopedSnapshot, drillCat, drillYear]);
 
-    // Chart 4: cumulative net over all history
     const cumulativeData = useMemo(() => {
+        const buckets = periodBuckets(netPeriod, monthly);
+        for (const t of txns) {
+            if (t.transferId != null || !catById.has(t.categoryId)) continue;
+            const bucket = buckets.get(periodKey(netPeriod, t.date));
+            if (bucket) bucket.net += t.amount;
+        }
         let acc = 0;
-        return monthly.map(([k, v]) => {
-            acc += v.income - v.expense;
-            return { x: k, "Cumulative net": Math.round(acc / 100) };
+        return [...buckets].map(([x, bucket]) => {
+            acc += bucket.net;
+            return { x, "Cumulative net": Math.round(acc / 100) };
         });
-    }, [monthly]);
+    }, [netPeriod, monthly, txns, catById]);
 
-    // Chart 5: expense structure by group, stacked, its own year selector
     const groupStack = useMemo(() => {
         const expenseGroups = snapshot.groups.filter((g) => g.kind !== "income");
-        const perGroup = new Map(
-            expenseGroups.map((g) => [g.id, Array.from({ length: 12 }, (): number => 0)]),
-        );
-        for (const r of yearRows(stackYear)) {
-            if (r.groupId == null) continue;
-            const months = perGroup.get(r.groupId);
-            if (!months) continue;
-            for (let m = 0; m < 12; m++) months[m] = months[m]! + r.monthly[m]!;
+        const buckets = periodBuckets(stackPeriod, monthly);
+        for (const t of txns) {
+            if (t.transferId != null) continue;
+            const cat = catById.get(t.categoryId);
+            const bucket = buckets.get(periodKey(stackPeriod, t.date));
+            if (!cat || !bucket || incomeGroupIds.has(cat.groupId)) continue;
+            const sums = bucket.groups;
+            sums.set(cat.groupId, (sums.get(cat.groupId) ?? 0) - t.amount);
         }
-        const data = MONTHS_SHORT.map((mo, m) => {
-            const row: Record<string, string | number> = { month: mo };
+        const data = [...buckets].map(([key, bucket]) => {
+            const row: Record<string, string | number> = { month: periodLabel(stackPeriod, key) };
             for (const g of expenseGroups)
-                row[`g${g.id}`] = Math.round((perGroup.get(g.id)?.[m] ?? 0) / 100);
+                row[`g${g.id}`] = Math.round((bucket.groups.get(g.id) ?? 0) / 100);
             return row;
         });
         const series = expenseGroups.map((g, i) => ({
@@ -297,12 +252,12 @@ export default function DashboardPage({
             color: PALETTE[i % PALETTE.length]!,
         }));
         return { data, series };
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [accountTransactions, snapshot.groups, stackYear, snapshot]);
+    }, [stackPeriod, monthly, txns, snapshot.groups, catById, incomeGroupIds]);
 
     const years: string[] = [];
     for (let y = firstYear; y <= Math.min(lastYear, now.getFullYear()); y++) years.push(String(y));
 
+    const yearOptions = [{ value: "all", label: "All time" }, ...years];
     const expenseCatOptions = snapshot.categories
         .filter((c) => !incomeGroupIds.has(c.groupId))
         .map((c) => ({ value: String(c.id), label: c.name }));
@@ -401,55 +356,7 @@ export default function DashboardPage({
             </div>
 
             <div className="charts-grid">
-                <div className="card chart-card chart-card_wide">
-                    <div className="chart-card__head">
-                        <div className="chart-card__title">
-                            Income vs expenses · {fmtMonthKey(closed[trendLo]?.[0])} —{" "}
-                            {fmtMonthKey(closed[trendHi]?.[0])}
-                            <span className="chart-card__hint">
-                                {" "}
-                                · {trendHi - trendLo + 1} months · drag to zoom
-                            </span>
-                        </div>
-                        <div className="preset-row">
-                            {PRESETS.map((p) => (
-                                <Button
-                                    key={p.id}
-                                    size="s"
-                                    variant="subtle"
-                                    data-tone={activePreset === p.id ? undefined : "secondary"}
-                                    data-selected={activePreset === p.id || undefined}
-                                    onClick={() => setTrendRange(presetRange(p.id))}
-                                >
-                                    {p.label}
-                                </Button>
-                            ))}
-                        </div>
-                    </div>
-                    <div className="chart-card__body chart-card__body_tall">
-                        <ChartBoundary>
-                            <CompositeChart
-                                h="100%"
-                                data={trendData}
-                                dataKey="x"
-                                series={TREND_SERIES}
-                                withLegend
-                                withDots={false}
-                                connectNulls={false}
-                                withRightYAxis
-                                rightYAxisProps={{ tickFormatter: (v) => `${v}%` }}
-                                xAxisProps={{ tickFormatter: fmtMonthTick, minTickGap: 24 }}
-                                {...cartesian}
-                                tooltipProps={{ content: TrendChartTooltip }}
-                            />
-                        </ChartBoundary>
-                    </div>
-                    <TimeNavigator
-                        items={closed.map(([k, v]) => ({ key: k, value: v.expense }))}
-                        range={[trendLo, trendHi]}
-                        onChange={setTrendRange}
-                    />
-                </div>
+                <TrendChart key={acctFilter} closed={closed} now={now} />
 
                 <div className="card chart-card">
                     <div className="chart-card__head">
@@ -458,7 +365,7 @@ export default function DashboardPage({
                             small
                             value={donutYear}
                             onChange={setDonutYear}
-                            data={years}
+                            data={yearOptions}
                         />
                     </div>
                     <div className="chart-card__body chart-donut">
@@ -475,9 +382,9 @@ export default function DashboardPage({
                         <div className="chart-card__title">Income by category</div>
                         <InlineSelect
                             small
-                            value={donutYear}
-                            onChange={setDonutYear}
-                            data={years}
+                            value={incomeYear}
+                            onChange={setIncomeYear}
+                            data={yearOptions}
                         />
                     </div>
                     <div className="chart-card__body chart-donut">
@@ -485,32 +392,6 @@ export default function DashboardPage({
                             data={incomeDonutData}
                             active={incomeDonutActive}
                             setActive={setIncomeDonutActive}
-                        />
-                    </div>
-                </div>
-
-                <div className="card chart-card">
-                    <div className="chart-card__head">
-                        <div className="chart-card__title">Spending by category · all time</div>
-                    </div>
-                    <div className="chart-card__body chart-donut">
-                        <CategoryDonut
-                            data={allExpenseDonutData}
-                            active={allExpenseActive}
-                            setActive={setAllExpenseActive}
-                        />
-                    </div>
-                </div>
-
-                <div className="card chart-card">
-                    <div className="chart-card__head">
-                        <div className="chart-card__title">Income by category · all time</div>
-                    </div>
-                    <div className="chart-card__body chart-donut">
-                        <CategoryDonut
-                            data={allIncomeDonutData}
-                            active={allIncomeActive}
-                            setActive={setAllIncomeActive}
                         />
                     </div>
                 </div>
@@ -531,12 +412,12 @@ export default function DashboardPage({
                                 small
                                 value={drillYear}
                                 onChange={setDrillYear}
-                                data={years}
+                                data={yearOptions}
                             />
                         </div>
                     </div>
-                    <div className="chart-card__body">
-                        {drillCat ? (
+                    <div ref={observeChartWidth} className="chart-card__body">
+                        {drillData ? (
                             <ChartBoundary>
                                 <BarChart
                                     h="100%"
@@ -570,9 +451,10 @@ export default function DashboardPage({
 
                 <div className="card chart-card">
                     <div className="chart-card__head">
-                        <div className="chart-card__title">Cumulative net · all time</div>
+                        <div className="chart-card__title">Cumulative net</div>
+                        <PeriodControls period={netPeriod} onChange={setNetPeriod} years={years} />
                     </div>
-                    <div className="chart-card__body">
+                    <div ref={observeChartWidth} className="chart-card__body">
                         <ChartBoundary>
                             <AreaChart
                                 h="100%"
@@ -582,7 +464,10 @@ export default function DashboardPage({
                                 withDots={false}
                                 fillOpacity={0.25}
                                 strokeWidth={2}
-                                xAxisProps={{ tickFormatter: fmtMonthTick, minTickGap: 24 }}
+                                xAxisProps={{
+                                    tickFormatter: (key: string) => periodLabel(netPeriod, key),
+                                    minTickGap: 24,
+                                }}
                                 {...cartesian}
                                 tooltipProps={{ content: MoneyChartTooltip }}
                             />
@@ -593,14 +478,13 @@ export default function DashboardPage({
                 <div className="card chart-card">
                     <div className="chart-card__head">
                         <div className="chart-card__title">Expense structure by group</div>
-                        <InlineSelect
-                            small
-                            value={stackYear}
-                            onChange={setStackYear}
-                            data={years}
+                        <PeriodControls
+                            period={stackPeriod}
+                            onChange={setStackPeriod}
+                            years={years}
                         />
                     </div>
-                    <div className="chart-card__body">
+                    <div ref={observeChartWidth} className="chart-card__body">
                         <ChartBoundary>
                             <BarChart
                                 h="100%"
@@ -694,6 +578,175 @@ function Kpi({
                 {value}
             </div>
             {sub !== "" && <div className="kpi__sub">{sub}</div>}
+        </div>
+    );
+}
+
+function TrendChart({
+    closed,
+    now,
+}: {
+    closed: [string, { income: number; expense: number }][];
+    now: Date;
+}) {
+    const items = useMemo(() => closed.map(([key, v]) => ({ key, value: v.expense })), [closed]);
+    // Time window over `closed` for the trend chart: [loIdx, hiIdx] inclusive.
+    const [trendRange, setTrendRange] = useState<TrendRange | null>(null); // null = default 3y
+    const presetRange = (id: PresetId): TrendRange => {
+        const n = closed.length;
+        if (n === 0) return [0, 0];
+        if (id === "all") return [0, n - 1];
+        if (id === "ytd") {
+            const i = closed.findIndex(([k]) => k.startsWith(String(now.getFullYear())));
+            return [i === -1 ? Math.max(0, n - 1) : i, n - 1];
+        }
+        const m = PRESET_MONTHS[id];
+        return [Math.max(0, n - m), n - 1];
+    };
+    const [trendLo, trendHi] = trendRange ?? presetRange("3y");
+    const activePreset = PRESETS.find((p) => {
+        const [a, b] = presetRange(p.id);
+        return a === trendLo && b === trendHi;
+    })?.id;
+
+    // Chart 1: income/expense bars + savings rate line over the selected window.
+    // 1-2-1 weighted moving average on the rate so the line reads as a calm curve.
+    const trendData = useMemo(() => {
+        const rows = closed.slice(trendLo, trendHi + 1);
+        const rate = (j: number): number | null => {
+            const [, v] = rows[Math.max(0, Math.min(rows.length - 1, j))]!;
+            return v.income > 0
+                ? Math.max(-100, Math.min(100, ((v.income - v.expense) / v.income) * 100))
+                : null;
+        };
+        return rows.map(([k, v], i) => {
+            const [a, b, c] = [rate(i - 1), rate(i), rate(i + 1)];
+            let sr = null;
+            if (b != null) {
+                const parts: Array<[number, number]> = [
+                    [a, 1],
+                    [b, 2],
+                    [c, 1],
+                ].filter((part): part is [number, number] => part[0] != null);
+                const w = parts.reduce((s, [, ww]) => s + ww, 0);
+                sr = Math.round(parts.reduce((s, [x, ww]) => s + x * ww, 0) / w);
+            }
+            return {
+                x: k,
+                Income: v.income / 100,
+                Expenses: v.expense / 100,
+                "Savings rate %": sr,
+            };
+        });
+    }, [closed, trendLo, trendHi]);
+
+    return (
+        <div className="card chart-card chart-card_wide">
+            <div className="chart-card__head">
+                <div className="chart-card__title">
+                    Income vs expenses · {fmtMonthKey(closed[trendLo]?.[0])} —{" "}
+                    {fmtMonthKey(closed[trendHi]?.[0])}
+                    <span className="chart-card__hint">
+                        {" "}
+                        · {trendHi - trendLo + 1} months · drag to zoom
+                    </span>
+                </div>
+                <div className="preset-row">
+                    {PRESETS.map((p) => (
+                        <Button
+                            key={p.id}
+                            size="s"
+                            variant="subtle"
+                            data-tone={activePreset === p.id ? undefined : "secondary"}
+                            data-selected={activePreset === p.id || undefined}
+                            onClick={() => setTrendRange(presetRange(p.id))}
+                        >
+                            {p.label}
+                        </Button>
+                    ))}
+                </div>
+            </div>
+            <div ref={observeChartWidth} className="chart-card__body chart-card__body_tall">
+                <ChartBoundary>
+                    <CompositeChart
+                        h="100%"
+                        data={trendData}
+                        dataKey="x"
+                        series={TREND_SERIES}
+                        withLegend
+                        withDots={false}
+                        connectNulls={false}
+                        withRightYAxis
+                        rightYAxisProps={{ tickFormatter: (v) => `${v}%` }}
+                        xAxisProps={{ tickFormatter: fmtMonthTick, minTickGap: 24 }}
+                        {...cartesian}
+                        tooltipProps={{ content: TrendChartTooltip }}
+                    />
+                </ChartBoundary>
+            </div>
+            <TimeNavigator items={items} range={[trendLo, trendHi]} onChange={setTrendRange} />
+        </div>
+    );
+}
+
+type Period = { year: string; month: string };
+
+function periodKey(period: Period, date: string) {
+    return date.slice(0, period.month === "all" ? 7 : 10);
+}
+
+function periodLabel(period: Period, key: string) {
+    if (period.year === "all") return fmtMonthTick(key);
+    if (period.month !== "all") return String(Number(key.slice(8)));
+    return MONTHS_SHORT[Number(key.slice(5)) - 1]!;
+}
+
+function periodBuckets({ year, month }: Period, monthly: [string, unknown][]) {
+    const daily = month !== "all";
+    const count = daily ? new Date(Number(year), Number(month), 0).getDate() : 12;
+    const keys =
+        year === "all"
+            ? monthly.map(([key]) => key)
+            : Array.from(
+                  { length: count },
+                  (_, i) =>
+                      `${daily ? `${year}-${month}` : year}-${String(i + 1).padStart(2, "0")}`,
+              );
+    return new Map(keys.map((key) => [key, { net: 0, groups: new Map<Id, number>() }]));
+}
+
+function PeriodControls({
+    period,
+    onChange,
+    years,
+}: {
+    period: Period;
+    onChange: (period: Period) => void;
+    years: string[];
+}) {
+    return (
+        <div className="period-controls">
+            <InlineSelect
+                small
+                value={period.year}
+                data={[{ value: "all", label: "All years" }, ...years]}
+                onChange={(year) =>
+                    onChange({ year, month: year === "all" ? "all" : period.month })
+                }
+            />
+            <InlineSelect
+                small
+                value={period.month}
+                disabled={period.year === "all"}
+                data={[
+                    { value: "all", label: "All months" },
+                    ...MONTHS_SHORT.map((label, i) => ({
+                        label,
+                        value: String(i + 1).padStart(2, "0"),
+                    })),
+                ]}
+                onChange={(month) => onChange({ ...period, month })}
+            />
         </div>
     );
 }

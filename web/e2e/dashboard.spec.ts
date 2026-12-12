@@ -80,9 +80,12 @@ test("dashboard shows the seeded balances, KPIs and charts", async ({ page, user
     expect(await page.locator(".chart-card").count()).toBeGreaterThan(2);
 
     const merchantsCard = page.locator(".chart-card", { hasText: "Top merchants ·" });
-    const longTick = merchantsCard.locator(`.merchant-tick[title="${longMerchant}"]`);
+    const longTick = merchantsCard.locator(`.merchant-tick[aria-label="${longMerchant}"]`);
     await longTick.scrollIntoViewIfNeeded();
     await expect(longTick).toBeVisible();
+
+    await longTick.hover();
+    await expect(page.getByRole("tooltip")).toHaveText(longMerchant);
 
     // The responsive chart re-mounts its ticks when the viewport changes, so a
     // one-shot boundingBox can land mid-remount and read null. Retry until the

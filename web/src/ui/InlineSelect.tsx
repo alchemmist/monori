@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { Combobox, useCombobox } from "@mantine/core";
 import { ChevronDown } from "@gravity-ui/icons";
 import type { CSSProperties } from "react";
@@ -38,6 +38,7 @@ interface InlineSelectProps {
     searchable?: boolean;
     placeholder?: string;
     small?: boolean;
+    disabled?: boolean;
     borderless?: boolean;
     fullWidth?: boolean;
     className?: string;
@@ -45,11 +46,11 @@ interface InlineSelectProps {
 }
 
 /* THE select of this app — every dropdown goes through it and opens the same
- * frosted-glass surface (see .mantine-Combobox-dropdown in ui/mantine.css).
+ * frosted-glass surface (see .glass in theme.css).
  * The trigger is a button (value + chevron hugging, auto width); `field` turns
  * it into a full-width form row with the label inside the border (dialog
  * forms), `borderless` drops the border for table rows, `small` is the compact
- * 24px size, `searchable` adds a search box on top of the dropdown. Pass
+ * 24px size, search is enabled by default. Pass
  * grouped data (`[{ group, kind, options }]`) to render labelled sections. */
 export default function InlineSelect({
     value,
@@ -57,9 +58,10 @@ export default function InlineSelect({
     data,
     label,
     field = false,
-    searchable = false,
+    searchable = true,
     placeholder = "—",
     small = false,
+    disabled = false,
     borderless = false,
     fullWidth = false,
     className = "",
@@ -68,6 +70,15 @@ export default function InlineSelect({
     const [search, setSearch] = useState("");
     const optionsRef = useRef<HTMLDivElement>(null);
     const combobox = useCombobox({
+        onDropdownOpen: (source) => {
+            // Avoid covering the list with a virtual keyboard on touch devices.
+            if (
+                searchable &&
+                (source === "keyboard" || !window.matchMedia("(pointer: coarse)").matches)
+            ) {
+                combobox.focusSearchInput();
+            }
+        },
         onDropdownClose: () => {
             combobox.resetSelectedOption();
             setSearch("");
@@ -105,11 +116,17 @@ export default function InlineSelect({
         ? (sections?.length ?? 0) + looseShown.length === 0
         : (flat?.length ?? 0) === 0;
 
-    // bring the current selection into view when the dropdown opens
-    useEffect(() => {
-        if (!combobox.dropdownOpened) return;
-        optionsRef.current?.querySelector("[data-selected]")?.scrollIntoView({ block: "nearest" });
-    }, [combobox.dropdownOpened]);
+    const { dropdownOpened, resetSelectedOption, selectFirstOption } = combobox;
+    useLayoutEffect(() => {
+        const options = optionsRef.current;
+        if (!options) return;
+        if (q) {
+            selectFirstOption();
+        } else {
+            resetSelectedOption();
+            options.querySelector("[data-selected]")?.scrollIntoView({ block: "nearest" });
+        }
+    }, [dropdownOpened, q, resetSelectedOption, selectFirstOption]);
 
     const renderOption = (option: SelectOption) => (
         <Combobox.Option
@@ -129,6 +146,7 @@ export default function InlineSelect({
             offset={4}
             width={field ? "target" : 220}
             onOptionSubmit={(v) => {
+                combobox.focusTarget();
                 onChange(v);
                 combobox.closeDropdown();
             }}
@@ -136,6 +154,10 @@ export default function InlineSelect({
             <Combobox.Target>
                 <button
                     type="button"
+                    disabled={disabled}
+                    onKeyDown={(e) => {
+                        if (e.key === "Enter") e.stopPropagation();
+                    }}
                     className={[
                         "gsel",
                         small && "gsel_s",
@@ -163,6 +185,14 @@ export default function InlineSelect({
                     <>
                         {searchable && (
                             <Combobox.Search
+                                aria-label="Search"
+                                onKeyDown={(e) => {
+                                    // A picker in a transaction form must not submit the form.
+                                    if (e.key === "Enter") {
+                                        e.stopPropagation();
+                                        if (!e.nativeEvent.isComposing) e.preventDefault();
+                                    }
+                                }}
                                 value={search}
                                 onChange={(e) => setSearch(e.currentTarget.value)}
                                 placeholder="Search"

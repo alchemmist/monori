@@ -1,3 +1,4 @@
+import { fireEvent } from "@testing-library/react";
 import { cloneElement, type ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -12,11 +13,13 @@ vi.mock("@mantine/charts", () => {
             withLegend,
             withDots,
             yAxisProps,
+            lineProps,
         }: {
             data: Array<{ name?: string }>;
             series: Array<{ name: string; label?: string }>;
             withLegend?: boolean;
             withDots?: boolean;
+            lineProps?: (series: { name: string }) => { strokeWidth: number };
             yAxisProps?: { tick?: ReactElement<{ payload: { value: string } }> };
         }) {
             const tick = yAxisProps?.tick;
@@ -26,6 +29,11 @@ vi.mock("@mantine/charts", () => {
                     data-series={JSON.stringify(data)}
                     data-cols={JSON.stringify(series)}
                     data-dots={withDots}
+                    data-strokes={
+                        typeof lineProps === "function"
+                            ? series.map((s) => lineProps(s).strokeWidth).join(",")
+                            : undefined
+                    }
                 >
                     {tick &&
                         data.map(
@@ -155,6 +163,155 @@ describe("AnalyticsPage", () => {
     });
 
     describe("year totals", () => {
+        it("reports the missing year when budget calculation is incomplete", () => {
+            seedKnownYear();
+            expect(() =>
+                renderUI(
+                    <AnalyticsPage results={new Map()} firstYear={FIRST_YEAR} lastYear={YEAR} />,
+                ),
+            ).toThrow(`Missing budget result for ${YEAR}`);
+        });
+
+        it("starts at the first nonzero plan and dismisses the shared tooltip on scroll or exit", async () => {
+            const { user } = render(
+                seedKnownYear({
+                    budgets: [
+                        { categoryId: 2, year: FIRST_YEAR, month: 1, amount: 0 },
+                        { categoryId: 2, year: PREV, month: 1, amount: 100_00 },
+                    ],
+                }),
+            );
+            await user.click(screen.getByRole("button", { name: String(YEAR) }));
+            await user.click(screen.getByRole("option", { name: "All time" }));
+            expect(chartSeries("Plan vs fact").map((row) => row.month)).toEqual([
+                String(PREV),
+                String(YEAR),
+            ]);
+            const grid = document.querySelector<HTMLElement>(".disc-wrap")!;
+            const cell = grid.querySelector<HTMLElement>(".disc-cell")!;
+            fireEvent.mouseOver(cell);
+            expect(await screen.findByRole("tooltip")).toHaveTextContent(
+                cell.getAttribute("aria-label")!,
+            );
+            fireEvent.mouseOver(grid);
+            expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+            fireEvent.mouseOver(cell);
+            expect(await screen.findByRole("tooltip")).toBeInTheDocument();
+            fireEvent.scroll(grid);
+            expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+            fireEvent.mouseOver(cell);
+            expect(await screen.findByRole("tooltip")).toBeInTheDocument();
+            fireEvent.mouseLeave(grid);
+            expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+        });
+
+        it("shows a zero monthly average for empty history", async () => {
+            const { user } = render(seed({ transactions: [], budgets: [] }));
+            await user.click(screen.getByRole("button", { name: String(YEAR) }));
+            await user.click(screen.getByRole("option", { name: "All time" }));
+            expect(kpiValue("Avg income / month")).toBe("0 ₽");
+            expect(kpiValue("Net saved")).toBe("0 ₽");
+            expect(kpiValue("Savings rate")).toBe("—");
+            expect(kpiColor("Net saved")).toBe("var(--m-income)");
+            expect(kpiColor("Savings rate")).toBe("var(--m-income)");
+        });
+
+        it("counts elapsed months, past plans and the current month but not future plans", async () => {
+            vi.setSystemTime(new Date(YEAR, 5, 15));
+            try {
+                const { user } = render(
+                    seed({
+                        budgets: [
+                            { categoryId: 2, year: PREV, month: 12, amount: 100_00 },
+                            { categoryId: 2, year: YEAR, month: 1, amount: 20_00 },
+                            { categoryId: 2, year: YEAR, month: 6, amount: 40_00 },
+                            { categoryId: 2, year: YEAR, month: 7, amount: 80_00 },
+                        ],
+                        transactions: [
+                            txn(1, { categoryId: 1, amount: 1600_00, date: `${PREV}-03-01` }),
+                            txn(2, { amount: -100_00, date: `${PREV}-12-15` }),
+                            txn(3, { amount: -60_00, date: `${YEAR}-06-01` }),
+                        ],
+                    }),
+                );
+                const pick = async (from: string, to: string) => {
+                    await user.click(screen.getByRole("button", { name: from }));
+                    await user.click(screen.getByRole("option", { name: to }));
+                };
+                expect(kpiSub("Avg income / month")).toBe("6 months");
+                const current = chartSeries("Categories through the year");
+                expect(current[5]?.["cat-2"]).toBe(60);
+                expect(current[6]?.["cat-2"]).toBeNull();
+                expect(document.querySelectorAll(".disc-cell")[6]).toHaveAttribute(
+                    "aria-label",
+                    "Groceries · Jul: —",
+                );
+                await pick(String(YEAR), String(PREV));
+                expect(kpiSub("Avg income / month")).toBe("12 months");
+                expect(chartSeries("Categories through the year")[11]?.["cat-2"]).toBe(100);
+                expect(document.querySelector(".disc-cell_ok")).toHaveAttribute(
+                    "aria-label",
+                    expect.stringContaining("Dec: 100 / 100"),
+                );
+                await pick(String(PREV), "All time");
+                expect(kpiSub("Avg income / month")).toBe("16 months");
+                expect(kpiValue("Avg income / month")).toBe("100 ₽");
+                expect(chartSeries("Plan vs fact")).toMatchObject([
+                    { Budgeted: 100, Spent: 100 },
+                    { Budgeted: 60, Spent: 60 },
+                ]);
+                const headers = document.querySelectorAll(".disc-grid thead th");
+                expect(headers[12]).toHaveTextContent(`Dec '${String(PREV).slice(2)}`);
+                expect(headers[13]).toHaveTextContent(`Jan '${String(YEAR).slice(2)}`);
+                const cells = document.querySelectorAll(
+                    ".disc-grid tbody tr:first-child .disc-cell",
+                );
+                expect(cells[17]).toHaveClass("disc-cell_ok");
+                expect(cells[18]).toHaveAttribute("aria-label", expect.stringContaining(": —"));
+                expect(
+                    screen
+                        .getByText("Expenses year over year")
+                        .closest(".chart-card")!
+                        .querySelector("[data-strokes]"),
+                ).toHaveAttribute("data-strokes", "1.5,2");
+                expect(cardChart("Expenses year over year").cols[1]?.color).toBe(PALETTE[1]);
+            } finally {
+                vi.useRealTimers();
+            }
+        });
+
+        it("aggregates the full history and keeps years distinct in charts and envelopes", async () => {
+            const { user } = render(
+                seed({
+                    transactions: [
+                        txn(1, { categoryId: 1, amount: 1000_00, date: `${PREV}-01-01` }),
+                        txn(2, { amount: -100_00, date: `${PREV}-01-03` }),
+                        txn(3, { amount: -250_00, date: `${YEAR}-01-03` }),
+                    ],
+                }),
+            );
+            const select = screen.getByRole("button", { name: String(YEAR) });
+            await user.click(select);
+            await user.click(screen.getByRole("option", { name: "All time" }));
+            expect(kpiValue("Net saved")).toBe("650 ₽");
+            expect(kpiValue("Savings rate")).toBe("65%");
+            expect(chartSeries("Plan vs fact").slice(-2)).toMatchObject([
+                { month: String(PREV), Spent: 100 },
+                { month: String(YEAR), Spent: 250 },
+            ]);
+            expect(chartSeries("Categories by year").slice(-2)).toMatchObject([
+                { "cat-2": 100 },
+                { "cat-2": 250 },
+            ]);
+            expect(
+                document.querySelectorAll(".disc-grid tbody tr:first-child .disc-cell"),
+            ).toHaveLength(24);
+            await user.click(select);
+            await user.click(screen.getByRole("option", { name: String(PREV) }));
+            expect(kpiValue("Net saved")).toBe("900 ₽");
+            expect(chartSeries("Plan vs fact")).toHaveLength(12);
+        });
+
         it("sums the selected year's income, expenses, net and savings rate", () => {
             render(seedKnownYear());
 
@@ -209,9 +366,10 @@ describe("AnalyticsPage", () => {
             const offered = [...document.querySelectorAll<HTMLElement>('[role="option"]')].map(
                 (o) => o.textContent,
             );
-            expect(offered).toEqual(
-                Array.from({ length: YEAR - FIRST_YEAR + 1 }, (_, i) => String(FIRST_YEAR + i)),
-            );
+            expect(offered).toEqual([
+                "All time",
+                ...Array.from({ length: YEAR - FIRST_YEAR + 1 }, (_, i) => String(FIRST_YEAR + i)),
+            ]);
             expect(offered).not.toContain(String(YEAR + 1));
         });
 
@@ -303,7 +461,7 @@ describe("AnalyticsPage", () => {
             render(disciplineSeed());
 
             expect(januaryCell("Groceries")).toHaveAttribute(
-                "title",
+                "aria-label",
                 n("Groceries · Jan: 11 000 / 10 000 ₽ (110%)"),
             );
         });
@@ -460,6 +618,12 @@ describe("AnalyticsPage", () => {
                 }),
             );
 
+            expect(
+                screen
+                    .getByText("Expenses year over year")
+                    .closest(".chart-card")!
+                    .querySelector("[data-strokes]"),
+            ).toHaveAttribute("data-strokes", "1.5,1.5,2");
             const yoy = cardChart("Expenses year over year");
             expect(yoy.cols).toEqual([
                 { name: String(YEAR - 2), color: SERIES.hint },
@@ -788,7 +952,7 @@ describe("AnalyticsPage", () => {
             );
             const cell = cellFor("Groceries", 0);
             expect(cell).toHaveClass("disc-cell_nobudget");
-            expect(cell).toHaveAttribute("title", expect.stringContaining("no budget"));
+            expect(cell).toHaveAttribute("aria-label", expect.stringContaining("no budget"));
         });
 
         it("marks 120% exactly as amber and just over as red", () => {
@@ -826,7 +990,7 @@ describe("AnalyticsPage", () => {
             expect(feb).toHaveClass("disc-cell");
             expect(feb).not.toHaveClass("disc-cell_ok");
             expect(feb).not.toHaveClass("disc-cell_nobudget");
-            expect(feb).toHaveAttribute("title", n("Groceries · Feb: —"));
+            expect(feb).toHaveAttribute("aria-label", n("Groceries · Feb: —"));
         });
 
         it("prints the ratio percentage and only spells carry-over when it differs", () => {
@@ -847,11 +1011,11 @@ describe("AnalyticsPage", () => {
                 }),
             );
             expect(cellFor("Groceries", 0)).toHaveAttribute(
-                "title",
+                "aria-label",
                 n("Groceries · Jan: 5 000 / 10 000 ₽ (50%)"),
             );
             expect(cellFor("Groceries", 1)).toHaveAttribute(
-                "title",
+                "aria-label",
                 n("Groceries · Feb: 0 / 15 000 ₽ (0%) · budgeted 10 000 + carry-over"),
             );
         });
@@ -1174,7 +1338,7 @@ describe("category analysis", () => {
         expect(chartSeries("Top merchants by category")).toEqual([
             { name: "NEW SHOP", Spent: 200 },
         ]);
-        expect(within(merchants).getByTitle("New shop")).toHaveTextContent("NEW SHOP");
+        expect(within(merchants).getByLabelText("New shop")).toHaveTextContent("NEW SHOP");
         await user.click(screen.getByRole("button", { name: String(YEAR) }));
         await user.click(screen.getByRole("option", { name: String(PREV) }));
         expect(chartSeries("Top merchants by category")).toEqual([
