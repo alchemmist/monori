@@ -23,7 +23,7 @@ describe("InlineSelect", () => {
         expect(screen.getByRole("textbox")).toHaveFocus();
         await user.keyboard("202");
         expect(screen.getByRole("option", { name: "2024" })).toHaveAttribute(
-            "aria-selected",
+            "data-combobox-selected",
             "true",
         );
         await user.keyboard("{ArrowDown}4{Enter}");
