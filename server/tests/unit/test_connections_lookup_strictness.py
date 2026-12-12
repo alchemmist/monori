@@ -21,8 +21,9 @@ waiting for its code is parked on.
 
 import logging
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
+from typing import ClassVar
 
 import pytest
 from fastapi import HTTPException
@@ -41,6 +42,10 @@ from monori.server.app.routers.connections import (
     _route_rows,
     _sync_accounts,
 )
+from monori.server.app.sync_runner import SyncRequest
+
+ColumnValue = int | str | float | bytes | None
+ConnectionMethod = Callable[[], None]
 
 LOGGER = "monori.server.app.routers.connections"
 FAILING_REASON = "the bank refused the card"
@@ -50,6 +55,12 @@ BOUND_TAIL = "7777"
 OTHER_TAIL = "4321"
 SYNCED_ACCOUNT_ID = 2
 OTHER_ACCOUNT_ID = 3
+
+
+def _unsupported() -> None:
+    """Refuse a cursor method the router was never expected to call."""
+    message = "unexpected cursor method"
+    raise NotImplementedError(message)
 
 
 class _StrictRow:
@@ -66,7 +77,7 @@ class _StrictRow:
         self._row = row
         self._available = frozenset(row.keys())
 
-    def __getitem__(self, key: object) -> object:
+    def __getitem__(self, key: int | str) -> ColumnValue:
         """Return the column only when the requested spelling matches exactly."""
         if isinstance(key, str) and key not in self._available:
             raise IndexError(key)
@@ -75,6 +86,13 @@ class _StrictRow:
     def keys(self) -> list[str]:
         """Report the wrapped row's own column names."""
         return self._row.keys()
+
+
+def _wrap_result(
+    result: sqlite3.Row | ColumnValue,
+) -> _StrictRow | ColumnValue:
+    """Wrap one fetched row so a misspelled column raises while the router reads it."""
+    return _StrictRow(result) if isinstance(result, sqlite3.Row) else result
 
 
 class _StrictCursor:
@@ -90,15 +108,16 @@ class _StrictCursor:
         """Wrap each result row so a misspelled column raises while reading it."""
         return (_StrictRow(row) for row in self._cursor)
 
-    def __getattr__(self, name: str) -> object:
-        """Delegate the fetch protocol, wrapping any single row that comes back."""
-        attribute = getattr(self._cursor, name)
-        if not callable(attribute):
-            return attribute
+    SINGLE_ROW_METHODS: ClassVar[frozenset[str]] = frozenset({"fetchone"})
 
-        def wrapped(*args: object, **kwargs: object) -> object:
-            result = attribute(*args, **kwargs)
-            return _StrictRow(result) if isinstance(result, sqlite3.Row) else result
+    def __getattr__(self, name: str) -> Callable[..., _StrictRow | ColumnValue]:
+        """Delegate the fetch protocol, wrapping a single row when one comes back."""
+        attribute = getattr(self._cursor, name)
+        if name not in self.SINGLE_ROW_METHODS or not callable(attribute):
+            return _unsupported
+
+        def wrapped() -> _StrictRow | ColumnValue:
+            return _wrap_result(attribute())
 
         return wrapped
 
@@ -112,13 +131,17 @@ class _StrictConnection:
         """Wrap the connection the router was handed."""
         self.connection = connection
 
-    def execute(self, sql: str, parameters: tuple[object, ...] = ()) -> _StrictCursor:
+    def execute(self, sql: str, parameters: tuple[int | str, ...] = ()) -> _StrictCursor:
         """Execute the statement and return a case-sensitive cursor for it."""
         return _StrictCursor(self.connection.execute(sql, parameters))
 
-    def __getattr__(self, name: str) -> object:
-        """Delegate commit, close and the rest to the wrapped connection."""
-        return getattr(self.connection, name)
+    def commit(self) -> None:
+        """Commit through the wrapped connection."""
+        self.connection.commit()
+
+    def close(self) -> None:
+        """Close the wrapped connection."""
+        self.connection.close()
 
 
 def _sync_row(card: str, description: str = "purchase") -> SyncRow:
@@ -153,7 +176,7 @@ class _OtpRunner:
     Ask for an SMS code for every account it is asked to pull.
     """
 
-    def start(self, _request: object) -> SyncResult:
+    def start(self, _request: SyncRequest) -> SyncResult:
         """Park the login by reporting that the bank wants a code."""
         raise SmsRequiredError(OTP_REASON)
 

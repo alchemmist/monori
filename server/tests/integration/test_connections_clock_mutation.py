@@ -16,7 +16,7 @@ recorded, which is what separates ``now(UTC)`` from a naive ``now(None)``.
 
 import re
 from datetime import UTC, datetime, tzinfo
-from typing import ClassVar
+from typing import Any, ClassVar
 
 import pytest
 from cryptography.fernet import Fernet
@@ -63,7 +63,7 @@ def clock(monkeypatch: pytest.MonkeyPatch) -> list[tzinfo | None]:
     return recorded
 
 
-def _created_connection(client: TestClient) -> dict[str, object]:
+def _created_connection(client: TestClient) -> dict[str, Any]:
     response = client.post(
         "/api/connections",
         json={"bank": "fake", "kind": "fake", "credentials": CREDENTIALS},
