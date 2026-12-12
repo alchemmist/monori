@@ -177,12 +177,24 @@ describe("AnalyticsPage", () => {
             expect(await screen.findByRole("tooltip")).toHaveTextContent(
                 cell.getAttribute("aria-label")!,
             );
+            fireEvent.mouseOver(grid);
+            expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+            fireEvent.mouseOver(cell);
+            expect(await screen.findByRole("tooltip")).toBeInTheDocument();
             fireEvent.scroll(grid);
             expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
             fireEvent.mouseOver(cell);
             expect(await screen.findByRole("tooltip")).toBeInTheDocument();
             fireEvent.mouseLeave(grid);
             expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+        });
+
+        it("shows a zero monthly average for empty history", async () => {
+            const { user } = render(seed({ transactions: [], budgets: [] }));
+            await user.click(screen.getByRole("button", { name: String(YEAR) }));
+            await user.click(screen.getByRole("option", { name: "All time" }));
+            expect(kpiValue("Avg income / month")).toBe("0 ₽");
+            expect(kpiValue("Net saved")).toBe("0 ₽");
         });
 
         it("aggregates the full history and keeps years distinct in charts and envelopes", async () => {

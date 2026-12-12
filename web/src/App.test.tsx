@@ -293,6 +293,9 @@ describe("App", () => {
             const { user } = await renderSignedIn(true);
             const admin = screen.getByRole("link", { name: "Admin" });
             expect(admin).not.toHaveClass("sidebar__item_active");
+            expect(admin).not.toHaveAttribute("title");
+            await user.click(screen.getByLabelText("Collapse sidebar"));
+            expect(admin).toHaveAttribute("title", "Admin");
 
             await user.click(admin);
 
