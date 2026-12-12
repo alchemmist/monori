@@ -588,11 +588,11 @@ export default function TransactionsPage() {
                         />
                     )}
                 </td>
-                <td style={{ textAlign: "left" }}>
+                <td className="tx-comment" style={{ textAlign: "left" }}>
                     {editable ? (
                         <EditableCell
                             label="Comment"
-                            width={130}
+                            width="100%"
                             placeholder="Add a comment"
                             draft={t.comment}
                             display={t.comment}

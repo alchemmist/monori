@@ -310,6 +310,18 @@
     text-overflow: ellipsis;
 }
 
+.tx-grid .tx-comment {
+    position: relative;
+    padding-right: 36px;
+}
+
+.tx-comment .cat-row__menu {
+    position: absolute;
+    right: 6px;
+    top: 50%;
+    transform: translateY(-50%);
+}
+
 .tx-refund-amount {
     display: block;
     height: 16px;
