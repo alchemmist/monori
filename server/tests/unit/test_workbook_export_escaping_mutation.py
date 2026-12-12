@@ -281,7 +281,7 @@ def _ledger() -> Worksheet:
     return _sheet(SHEET_TRANSACTIONS)
 
 
-def _ledger_row(row: int, sheet: Worksheet | None = None) -> list[object]:
+def _ledger_row(row: int, sheet: Worksheet | None = None) -> list[str | float | int | None]:
     """
     Return one ledger row as a list whose first entry is column one.
     """

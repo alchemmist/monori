@@ -1,37 +1,38 @@
 # Copyright (c) 2026
 """
-Kill the workbook-export mutants that change only the block the exporter appends to DashData.
+Kill the workbook-export mutants which change only the two blocks stacked on the DashData sheet.
 
-``DashData`` is the one sheet the exporter writes twice: a monthly table first, then a per-category
-yearly block some rows below it, whose position is not known until the first block has been
-written. Three families of mutation hide there, and none of them disturbs a single figure of the
-monthly table above, so the ledger and the year sheets can be read end to end without noticing:
+``DashData`` is the one sheet the exporter writes twice: a monthly table at the top, then a
+per-category yearly block some rows below it whose position is not known until the first block has
+been written. Both blocks read the ledger through a filter of their own, and the two filters do not
+agree with each other, which is what the scenario below is built out of:
 
-* the yearly block is laid out from ``ws.max_row``, so its header label, its year, the blank row the
-  layout promises and the category rows beneath are the only cells in the workbook whose position is
-  decided by how much the exporter had already written. A block opened one row early or late leaves
-  every number inside it exactly right, so all four are pinned by absolute position, derived from
-  the number of months the monthly table above actually needed -- and the month labels are pinned
-  with them, so the count the layout depends on cannot quietly change underneath the derivation;
-* the yearly total of a category is its twelve months added up, but no single year's worth of
-  figures can tell a window that starts before January from one running past December, because the
-  months outside the calendar hold no activity either way. The block is therefore pinned for two
-  years, the snapshot spending in one and earning in the other, so a window slid to either side of a
-  year has to move money the other year put there -- and each yearly total is additionally pinned
-  against the same sheet's monthly rows above, a second copy of the same arithmetic that only agrees
-  when both blocks read the same activity;
-* the monthly table skips a transaction belonging to no category by moving on to the next
-  transaction rather than by stopping. Only a snapshot whose skipped row sits between two months
-  that
-  are still reported can tell the two apart: a loop that stops early writes every month before the
-  skipped row correctly and leaves every month after it missing, so the month labels and the running
-  net are pinned together across the gap -- and the block appended below is pinned by absolute row
-  as well, so a monthly table that lost its last rows cannot pass for the one it skipped.
+* the monthly table drops the row it does not want and moves on to the next one, so only a snapshot
+  whose dropped rows sit between months which are still reported can tell dropping from stopping: a
+  loop which stopped early would write the months above correctly, leave the ones below missing, and
+  every figure it did write would stay right. The month labels are therefore pinned as a list, in
+  order, together with the running net beside them, and the months which lose all their money to the
+  filter are pinned as absent rather than as zero, the only way to tell a refused month from an
+  empty one;
+* a container carries the sum of its parts and is not a row of the month table at all, so keeping it
+  beside its parts reports the month twice over and dropping one part reports it short: both
+  containers of the scenario hold one part the table reads and one it refuses, each paid in a month
+  of its own alongside money which is not in a part at all, so neither half can be lost without
+  moving a figure which nothing else in the sheet fits;
+* the yearly block is laid out from the bottom of whatever was written above it, so a block opened
+  one row early or late leaves every number inside it exactly right and is only legible through the
+  empty rows of the gap and the row its header lands on, and it is driven by the list of categories
+  rather than by the money the month table counted, so a category the month table refuses is listed
+  first of all and a category it counts on one side only is listed after one it never counts.
 
-Every claim is made through the public builder, and the fixture is checked against itself first, so
-a month, a year or a skipped row which stopped being distinguishable from its neighbour fails here
-rather than silently weakening an expectation later on.
+Every claim is made through the public builder. The scenario is written once, as rows rather than as
+months, and both expectations are added up out of it by asking the same questions the exporter asks,
+so a row which moved, doubled, vanished or stopped being refused moves a figure in the test as well,
+and no expectation can quietly drift into agreeing with a broken exporter.
 """
+
+from collections import defaultdict
+from dataclasses import dataclass
 
 from openpyxl.worksheet.worksheet import Worksheet
 
@@ -40,6 +41,7 @@ from monori.server.app.deps import (
     CategoryResponse,
     GroupResponse,
     SnapshotResponse,
+    SplitResponse,
     TransactionResponse,
 )
 from monori.server.app.domain_types import (
@@ -50,79 +52,278 @@ from monori.server.app.domain_types import (
 from monori.server.app.workbook import export, spec
 
 CARD_ACCOUNT_ID = 1
-CARD_NAME = "Card"
-CURRENCY = "RUB"
-DESCRIPTION = "coffee"
-MCC = "5541"
-BANK_CATEGORY = "daily"
-COMMENT = "walk-in"
-KEYWORDS = "groceries"
-DAY_OF_MONTH = 6
-
+CARD_LABEL = "Card"
 SPEND_GROUP_ID = 10
-SPEND_CATEGORY_ID = 100
-SPEND_CATEGORY_NAME = "Groceries"
+FUEL_GROUP_ID = 15
 EARN_GROUP_ID = 20
+SAVED_GROUP_ID = 30
+STRAY_GROUP_ID = 40
+SPEND_CATEGORY_ID = 100
+FUEL_CATEGORY_ID = 110
 EARN_CATEGORY_ID = 200
-EARN_CATEGORY_NAME = "Pay"
-
-MONTH_COUNT = 12
-
-FIRST_YEAR = 2024
-SECOND_YEAR = 2025
-SPEND_MONTHS_KOP = {1: 100, 3: 200, 12: 300}
-EARN_MONTHS_KOP = {(SECOND_YEAR, 2): 700, (SECOND_YEAR, 7): 800}
-SKIPPED_MONTH = 5
-SKIPPED_KOP = -55000
-REPORTED_MONTHS = (
-    (FIRST_YEAR, 1),
-    (FIRST_YEAR, 3),
-    (FIRST_YEAR, 12),
-    (SECOND_YEAR, 2),
-    (SECOND_YEAR, 7),
-)
-REPORTED_TO_MONTH_ROW = {month: index for index, month in enumerate(REPORTED_MONTHS)}
-MONTHS_WITHOUT_ROW = ((FIRST_YEAR, 2), (FIRST_YEAR, 4), (FIRST_YEAR, 5), (FIRST_YEAR, 6))
-FIRST_YEAR_RUB = -6.0
-SECOND_YEAR_RUB = 15.0
-CUMULATIVE_RUB = {
-    (FIRST_YEAR, 1): -1.0,
-    (FIRST_YEAR, 3): -3.0,
-    (FIRST_YEAR, 12): -6.0,
-    (SECOND_YEAR, 2): 1.0,
-    (SECOND_YEAR, 7): 9.0,
-}
-ZERO_RUB = 0.0
-SECOND_YEAR_TOTAL_RUB = 15.0
-SPENT_KOP = -600
-EARNED_KOP = 1500
-
-SHEET_DASHDATA = "DashData"
-MONTH_HEADER_ROW = 1
+SAVED_CATEGORY_ID = 300
+STRAY_CATEGORY_ID = 400
+UNLISTED_CATEGORY_ID = 777
+GHOST_CONTAINER_ID = 700
+SPLIT_CONTAINER_ID = 701
+PAID_CONTAINER_ID = 702
+TRANSFER_ID = "900"
+CARD_LABEL_TEXT = "Card"
+SPEND_LABEL = "Groceries"
+FUEL_LABEL = "Fuel"
+EARN_LABEL = "Pay"
+SAVED_LABEL = "Holiday fund"
+STRAY_LABEL = "Odd job"
+CONTAINER_COMMENT = "split market run"
+RUB = "RUB"
+FIRST_YEAR = 2025
+SECOND_YEAR = 2026
+FIRST_YEAR_NAME = "2025"
+SECOND_YEAR_NAME = "2026"
+DAY_OF_MONTH = 6
 MONTH_FIRST_ROW = 2
 MONTH_LABEL_COLUMN = 1
 MONTH_INCOME_COLUMN = 2
 MONTH_EXPENSE_COLUMN = 3
 MONTH_RATIO_COLUMN = 4
 MONTH_NET_COLUMN = 5
-LAYOUT_GAP_ROWS = 2
-CATEGORY_HEADER_ROW = 8
-CATEGORY_NAME_COLUMN = 1
+CATEGORY_LABEL_COLUMN = 1
 CATEGORY_YEAR_COLUMN = 2
-CATEGORY_HEADER_LABEL = "Category"
-FIRST_CATEGORY_ROW = 9
-SECOND_CATEGORY_ROW = 10
+CATEGORY_GAP_ROWS = 2
+CATEGORY_LABEL = "Category"
+ZERO_RUB = 0.0
 NO_RATIO = ""
+RATIO_DECIMALS = 2
+DAY_COLUMN = 1
+
+FIRST_SPEND_KOP = -100000
+FUEL_KOP = -110000
+LATE_SPEND_KOP = -130000
+EARN_KOP = 1000000
+SECOND_EARN_KOP = 1100000
+GOAL_KOP = 250000
+STRAY_KOP = 123400
+UNCATEGORISED_KOP = -45000
+GHOST_KEPT_PART_KOP = -150000
+GHOST_LOST_PART_KOP = -100000
+PAID_EXPENSE_PART_KOP = -2497800
+PAID_INCOME_PART_KOP = 100000
+PAID_RATIO = 24.98
+TRANSFER_OUT_KOP = -400000
+TRANSFER_IN_KOP = 410000
+LATE_FUEL_KOP = -210000
+LATE_GOAL_KOP = 170000
+UNLISTED_INCOME_KOP = 600000
+FIRST_SPEND_BUDGET_KOP = 200000
+EARN_BUDGET_KOP = 900000
+
+SPEND_MONTH = 2
+GHOST_MONTH = 4
+PAID_MONTH = 6
+TRANSFER_MONTH = 8
+EARN_MONTH = 9
+UNLISTED_MONTH = 10
+BLANK_MONTH = 7
+SAVED_MONTH = 11
 
 
-def _account() -> AccountResponse:
+@dataclass(frozen=True, slots=True)
+class _Row:
+    """
+    State one row of the scenario as the four facts the two tables ask about it.
+
+    A plain row and a part of a container are written the same way here, because both tables take a
+    container apart and ask its parts: a part inherits the date and the transfer link of the
+    container it came out of and carries its own money and its own category. Listing the ledger as
+    rows rather than as months means every expectation below is added up out of the same facts the
+    exporter reads, so a row which moved, doubled or vanished moves a figure in the test as well.
+    """
+
+    record_id: int
+    year: int
+    month: int
+    amount: int
+    category_id: int | None
+    transfer_id: str | None = None
+    parts: tuple["_Row", ...] = ()
+
+
+# The whole ledger in the order the exporter walks it -- deliberately not the order either table
+# reports it in, because a month table which stopped early could otherwise hide behind the sort.
+#
+# The month which opens the scenario holds two counted rows under two different expense categories,
+# so its column is a sum and a table which read one of the two cannot pass for one which read both.
+# The next month holds a container beside a plain row naming no category: one part of it is counted,
+# the other belongs to a group of a kind the month table cannot place, and the container itself is
+# worth the sum of both, so keeping it as well would report the month twice over. Each of the three
+# reasons the month table has for refusing a row -- a leg of a transfer, a row naming no category, a
+# category the snapshot does not list -- holds a month of the ledger to itself, and a month holding
+# only refused money must not appear at all, so the month below each of them can only have been
+# reached by walking past the refusal. The two legs of the transfer are of different sizes, so a leg
+# which stopped being refused would move money rather than cancel out. The month whose figures all
+# arrive as parts of a container is the only month with income and outflow at once, so its ratio can
+# only be a quotient of that month's own two columns. And every category the block under the month
+# table prints is held by a plain row of each of the two years, so a block which followed the money
+# instead of the list of categories would notice the difference.
+_SCENARIO_ROWS = (
+    _Row(1, FIRST_YEAR, SPEND_MONTH, FIRST_SPEND_KOP, SPEND_CATEGORY_ID),
+    _Row(2, FIRST_YEAR, SPEND_MONTH, FUEL_KOP, FUEL_CATEGORY_ID),
+    _Row(
+        GHOST_CONTAINER_ID,
+        FIRST_YEAR,
+        GHOST_MONTH,
+        GHOST_KEPT_PART_KOP + GHOST_LOST_PART_KOP,
+        None,
+        parts=(
+            _Row(11, FIRST_YEAR, GHOST_MONTH, GHOST_KEPT_PART_KOP, SPEND_CATEGORY_ID),
+            _Row(12, FIRST_YEAR, GHOST_MONTH, GHOST_LOST_PART_KOP, STRAY_CATEGORY_ID),
+        ),
+    ),
+    _Row(
+        PAID_CONTAINER_ID,
+        FIRST_YEAR,
+        PAID_MONTH,
+        PAID_EXPENSE_PART_KOP + PAID_INCOME_PART_KOP,
+        None,
+        parts=(
+            _Row(21, FIRST_YEAR, PAID_MONTH, PAID_EXPENSE_PART_KOP, SPEND_CATEGORY_ID),
+            _Row(22, FIRST_YEAR, PAID_MONTH, PAID_INCOME_PART_KOP, EARN_CATEGORY_ID),
+        ),
+    ),
+    _Row(5, FIRST_YEAR, EARN_MONTH, EARN_KOP, EARN_CATEGORY_ID),
+    _Row(6, FIRST_YEAR, SAVED_MONTH, GOAL_KOP, SAVED_CATEGORY_ID),
+    _Row(3, FIRST_YEAR, TRANSFER_MONTH, TRANSFER_OUT_KOP, SPEND_CATEGORY_ID, TRANSFER_ID),
+    _Row(4, FIRST_YEAR, TRANSFER_MONTH, TRANSFER_IN_KOP, EARN_CATEGORY_ID, TRANSFER_ID),
+    _Row(15, FIRST_YEAR, UNLISTED_MONTH, UNLISTED_INCOME_KOP, UNLISTED_CATEGORY_ID),
+    _Row(7, SECOND_YEAR, SPEND_MONTH, LATE_SPEND_KOP, SPEND_CATEGORY_ID),
+    _Row(13, SECOND_YEAR, SPEND_MONTH, LATE_FUEL_KOP, FUEL_CATEGORY_ID),
+    _Row(8, SECOND_YEAR, BLANK_MONTH, UNCATEGORISED_KOP, None),
+    _Row(9, SECOND_YEAR, EARN_MONTH, SECOND_EARN_KOP, EARN_CATEGORY_ID),
+    _Row(10, SECOND_YEAR, SAVED_MONTH, STRAY_KOP, STRAY_CATEGORY_ID),
+    _Row(14, SECOND_YEAR, SAVED_MONTH, LATE_GOAL_KOP, SAVED_CATEGORY_ID),
+)
+
+# The kind of group each category hangs under, which is the only thing the month table cares about
+# once a row has survived the two questions asked before it.
+_MONTH_KIND_BY_CATEGORY: dict[int, str] = {
+    SPEND_CATEGORY_ID: CategoryGroupKind.EXPENSE.value,
+    FUEL_CATEGORY_ID: CategoryGroupKind.EXPENSE.value,
+    EARN_CATEGORY_ID: CategoryGroupKind.INCOME.value,
+    SAVED_CATEGORY_ID: CategoryGroupKind.GOAL.value,
+    STRAY_CATEGORY_ID: CategoryGroupKind.GOAL.value,
+}
+
+# The categories the block under the month table prints, in the order the snapshot lists them. The
+# last of them hangs under a group of a kind the month table cannot place, so being listed and being
+# countable stay two different questions, and it is held by a container part as well as by a plain
+# row, so the two tables cannot both be answered by one walk over the plain rows.
+LISTED_CATEGORY_NAMES = (
+    SPEND_LABEL,
+    EARN_LABEL,
+    SAVED_LABEL,
+    STRAY_LABEL,
+    FUEL_LABEL,
+)
+
+
+def _effective_rows() -> list[_Row]:
+    """Replace each container by its parts, the way both tables do before asking anything."""
+    rows: list[_Row] = []
+    for row in _SCENARIO_ROWS:
+        rows.extend(row.parts or [row])
+    return rows
+
+
+def _kind_of(row: _Row) -> str | None:
+    """
+    Name the group kind the exporter would read for a row's category, or nothing at all.
+
+    The exporter builds its category-to-kind map out of the snapshot's own category list, so a row
+    naming a category that list left out has no kind to read and the month table refuses it.
+    """
+    if row.category_id is None:
+        return None
+    return _MONTH_KIND_BY_CATEGORY.get(row.category_id)
+
+
+def _month_side(row: _Row) -> str | None:
+    """
+    Name the column the month table puts a row in, or nothing when it puts it in neither.
+
+    The three questions are the exporter's own: a leg of a transfer is not money that came in or
+    went out, a row naming no category belongs to nobody, and a category the snapshot does not list
+    at all -- one whose group the exporter therefore never learned the kind of -- has nowhere to go.
+    Everything the exporter can place at all is treated as spending unless its group is an income
+    one, a savings goal included, so a positive goal row leaves the outflow column negative.
+    """
+    if row.transfer_id:
+        return None
+    kind = _kind_of(row)
+    if row.category_id is None or kind is None:
+        return None
+    return "income" if kind == CategoryGroupKind.INCOME.value else "expense"
+
+
+def _monthly_rub() -> list[tuple[str, float, float, float | str, float]]:
+    """
+    Rebuild the month table exactly as the sheet shows it: roubles, ratio, net run forward.
+
+    The months which lose every row to the three questions leave no entry behind at all, which is
+    what makes them provable: a month added from an empty pair of figures looks the same as an empty
+    month of the ledger, and only the absence of the label tells the two apart.
+    """
+    income: defaultdict[tuple[int, int], int] = defaultdict(int)
+    expense: defaultdict[tuple[int, int], int] = defaultdict(int)
+    for row in _effective_rows():
+        side = _month_side(row)
+        if side is None:
+            continue
+        key = (row.year, row.month)
+        if side == "income":
+            income[key] += row.amount
+        else:
+            expense[key] -= row.amount
+    net = 0
+    figures: list[tuple[str, float, float, float | str, float]] = []
+    for key in sorted(set(income) | set(expense)):
+        net += income[key] - expense[key]
+        ratio = round(expense[key] / income[key], RATIO_DECIMALS) if income[key] else NO_RATIO
+        figures.append(
+            (
+                f"{key[0]:04d}-{key[1]:02d}",
+                spec.kop_to_rub(income[key]),
+                spec.kop_to_rub(expense[key]),
+                ratio,
+                spec.kop_to_rub(net),
+            ),
+        )
+    return figures
+
+
+def _category_year_rub(category_id: int) -> tuple[float, float]:
+    """
+    Add one category up per year, out of every row and every part which names it.
+
+    This is the second filter, and it is deliberately wider than the month table's: it asks nothing
+    about transfers and nothing about the kind of group a category hangs under, and a container is
+    already taken apart by then, so the container itself never answers for its parts.
+    """
+    totals = {FIRST_YEAR: 0, SECOND_YEAR: 0}
+    for row in _effective_rows():
+        if row.category_id == category_id:
+            totals[row.year] += row.amount
+    return spec.kop_to_rub(totals[FIRST_YEAR]), spec.kop_to_rub(totals[SECOND_YEAR])
+
+
+def _account(record_id: int, name: str) -> AccountResponse:
+    """Build the one card account every row of the scenario is paid on."""
     return AccountResponse(
-        id=CARD_ACCOUNT_ID,
-        name=CARD_NAME,
+        id=record_id,
+        name=name,
         type=AccountType.CARD,
         icon="card",
         color="#5b6472",
-        currency=CURRENCY,
+        currency=RUB,
         sort=1,
         archived=False,
         icon_image=None,
@@ -130,20 +331,22 @@ def _account() -> AccountResponse:
         opening_date=None,
         connection_id=None,
         bank_ref="",
-        card_tails=[],
+        card_tails=["5411"],
     )
 
 
 def _group(record_id: int, name: str, kind: CategoryGroupKind, sort: int) -> GroupResponse:
-    return GroupResponse(id=record_id, name=name, sort=sort, kind=kind)
+    """Build one category group of the kind the two tables disagree about."""
+    return GroupResponse(id=record_id, name=name, kind=kind, sort=sort)
 
 
 def _category(record_id: int, group_id: int, name: str) -> CategoryResponse:
+    """Build one category hanging under one group, with no goal metadata attached."""
     return CategoryResponse(
         id=record_id,
         name=name,
-        keywords=KEYWORDS,
-        sort=1,
+        keywords="",
+        sort=record_id,
         archived=False,
         group_id=group_id,
         goal_target=None,
@@ -152,240 +355,350 @@ def _category(record_id: int, group_id: int, name: str) -> CategoryResponse:
     )
 
 
-def _transaction(
-    record_id: int,
-    year: int,
-    month: int,
-    amount: int,
-    category_id: int | None,
-) -> TransactionResponse:
+def _transaction(row: _Row) -> TransactionResponse:
+    """
+    Turn one row of the scenario into a ledger record, container and all.
+
+    Every amount is a whole number of hundreds of kopecks, so each figure stays exact once the
+    exporter divides it into roubles and no rounding step can hide a row that was dropped, kept or
+    counted twice. A container carries the sum of its parts, so a table which kept the container
+    beside its parts would report the month as holding that sum twice over.
+    """
     return TransactionResponse(
-        id=record_id,
-        date=f"{year}-{month:02d}-{DAY_OF_MONTH:02d}T09:30:00",
-        amount=amount,
-        description=DESCRIPTION,
-        mcc=MCC,
-        comment=COMMENT,
+        id=row.record_id,
+        date=f"{row.year:04d}-{row.month:02d}-{DAY_OF_MONTH:02d}",
+        amount=sum(part.amount for part in row.parts) if row.parts else row.amount,
+        description=f"tx {row.record_id}",
+        mcc="5541",
+        comment=CONTAINER_COMMENT if row.parts else "",
         source=TransactionSource.MANUAL,
         hidden=False,
-        splits=[],
-        bank_category=BANK_CATEGORY,
-        category_id=category_id,
+        splits=[
+            SplitResponse(
+                id=part.record_id,
+                amount=part.amount,
+                comment="",
+                category_id=part.category_id if part.category_id is not None else 0,
+            )
+            for part in row.parts
+        ],
+        bank_category="",
+        category_id=row.category_id,
         account_id=CARD_ACCOUNT_ID,
-        transfer_id=None,
+        transfer_id=row.transfer_id,
         refund_of_id=None,
         refund_ids=[],
         refund_amounts={},
     )
 
 
-def _money_rows() -> list[TransactionResponse]:
-    """Return the money of both years: one category spends in the first, another earns."""
-    spends = [
-        _transaction(100 + month, FIRST_YEAR, month, -amount, SPEND_CATEGORY_ID)
-        for month, amount in SPEND_MONTHS_KOP.items()
-    ]
-    earns = [
-        _transaction(200 + month, year, month, amount, EARN_CATEGORY_ID)
-        for (year, month), amount in EARN_MONTHS_KOP.items()
-    ]
-    return spends + earns
-
-
 def _snapshot() -> SnapshotResponse:
     """
-    Build a snapshot whose appended block can only be laid out honestly.
+    Build the ledger the two tables are asked about, with the categories they read it through.
 
-    Two years are present so the block carries two columns and a window slid across a year boundary
-    has to mix the two, and two categories are listed but only one of them is still allowed to be
-    used -- the other's group is deliberately left out of the snapshot, so a row carrying it is
-    skipped by the monthly table yet still gets a line of zeroes in the block, which is what proves
-    the block follows the category list rather than the money. The skipped row sits mid-year,
-    between two months the table does report.
+    Two years are reported so a month of the first cannot stand in for a month of the second, and no
+    two months of the scenario hold the same money, so a figure which drifted into a neighbour's row
+    cannot land somewhere it already fits. The group the last category hangs under is of a kind the
+    month table counts as spending while the block under it still prints the category, and one
+    category the ledger uses is left out of the snapshot's list altogether, so being listed, being
+    countable and being counted as money in are three different questions.
     """
-    uncategorised = [_transaction(400, FIRST_YEAR, SKIPPED_MONTH, SKIPPED_KOP, None)]
+    rows = [_transaction(row) for row in _SCENARIO_ROWS]
     return SnapshotResponse(
-        accounts=[_account()],
+        accounts=[_account(CARD_ACCOUNT_ID, CARD_LABEL)],
         groups=[
-            _group(SPEND_GROUP_ID, "Daily", CategoryGroupKind.EXPENSE, 1),
-            _group(EARN_GROUP_ID, "Salary", CategoryGroupKind.INCOME, 2),
+            _group(SPEND_GROUP_ID, SPEND_LABEL, CategoryGroupKind.EXPENSE, 1),
+            _group(EARN_GROUP_ID, EARN_LABEL, CategoryGroupKind.INCOME, 2),
+            _group(SAVED_GROUP_ID, SAVED_LABEL, CategoryGroupKind.GOAL, 3),
+            _group(STRAY_GROUP_ID, STRAY_LABEL, CategoryGroupKind.GOAL, 4),
+            _group(FUEL_GROUP_ID, FUEL_LABEL, CategoryGroupKind.EXPENSE, 5),
         ],
         categories=[
-            _category(SPEND_CATEGORY_ID, SPEND_GROUP_ID, SPEND_CATEGORY_NAME),
-            _category(EARN_CATEGORY_ID, EARN_GROUP_ID, EARN_CATEGORY_NAME),
+            _category(SPEND_CATEGORY_ID, SPEND_GROUP_ID, SPEND_LABEL),
+            _category(EARN_CATEGORY_ID, EARN_GROUP_ID, EARN_LABEL),
+            _category(SAVED_CATEGORY_ID, SAVED_GROUP_ID, SAVED_LABEL),
+            _category(STRAY_CATEGORY_ID, STRAY_GROUP_ID, STRAY_LABEL),
+            _category(FUEL_CATEGORY_ID, FUEL_GROUP_ID, FUEL_LABEL),
         ],
-        transactions=_money_rows() + uncategorised,
+        transactions=rows,
         transfers=[],
         budgets=[],
         connections=[],
-        transactions_total=len(_money_rows()) + 2,
+        transactions_total=len(rows),
     )
 
 
 def _sheet(name: str) -> Worksheet:
-    workbook = export.build_workbook(_snapshot())
-    return workbook[name]
+    """Return one sheet of the workbook the public builder produced for the scenario."""
+    return export.build_workbook(_snapshot())[name]
 
 
-def _value(sheet: Worksheet, row: int, column: int) -> object:
+def _value(sheet: Worksheet, row: int, column: int) -> str | float | int | None:
+    """Read one cell exactly as the sheet holds it, blank included."""
     return sheet.cell(row=row, column=column).value
 
 
 def _money(sheet: Worksheet, row: int, column: int) -> float:
+    """Read one cell the exporter wrote as money."""
     value = _value(sheet, row, column)
-    return float(value) if isinstance(value, (int, float)) else 0.0
+    assert isinstance(value, (int, float)), (row, column, value)
+    return float(value)
 
 
 def _text(sheet: Worksheet, row: int, column: int) -> str:
-    return str(_value(sheet, row, column))
+    """Read one cell the exporter wrote as text."""
+    value = _value(sheet, row, column)
+    assert isinstance(value, str), (row, column, value)
+    return value
 
 
 def _bold(sheet: Worksheet, row: int, column: int) -> bool:
-    font = sheet.cell(row=row, column=column).font
-    return bool(font is not None and font.bold)
+    """Report whether one cell carries the bold font the exporter gives a heading."""
+    return bool(sheet.cell(row=row, column=column).font.bold)
 
 
-def _label(period: tuple[int, int]) -> str:
-    year, month = period
-    return f"{year:04d}-{month:02d}"
+def _month_row(index: int) -> int:
+    """Name the sheet row the index-th month of the table occupies."""
+    return MONTH_FIRST_ROW + index
 
 
-def _month_row(period: tuple[int, int]) -> int:
-    return MONTH_FIRST_ROW + REPORTED_MONTHS.index(period)
+def _category_header_row() -> int:
+    """Work out where the yearly block has to start, from the months written above it."""
+    return MONTH_FIRST_ROW + len(_monthly_rub()) - 1 + CATEGORY_GAP_ROWS
 
 
-def _fixture_cannot_be_met_in_the_middle() -> None:
-    """Refuse a fixture in which two rows of either block could stand for each other."""
-    assert FIRST_YEAR != SECOND_YEAR
-    spend_keys = {(FIRST_YEAR, month) for month in SPEND_MONTHS_KOP}
-    assert spend_keys.isdisjoint(EARN_MONTHS_KOP)
-    assert set(spend_keys | set(EARN_MONTHS_KOP)) == set(REPORTED_MONTHS)
-    assert (FIRST_YEAR, SKIPPED_MONTH) not in REPORTED_MONTHS
-    assert (FIRST_YEAR, 4) < (FIRST_YEAR, SKIPPED_MONTH) < (FIRST_YEAR, 12)
-    assert MONTHS_WITHOUT_ROW
-    assert len(REPORTED_MONTHS) == len(set(REPORTED_MONTHS))
-    assert MONTHS_WITHOUT_ROW
-    assert spec.kop_to_rub(SPENT_KOP) == FIRST_YEAR_RUB
-    assert spec.kop_to_rub(EARNED_KOP) == SECOND_YEAR_RUB
-    assert FIRST_YEAR_RUB != SECOND_YEAR_RUB != ZERO_RUB
-    running = 0
-    for year, month in REPORTED_MONTHS:
-        running += -SPEND_MONTHS_KOP.get(month, 0) if year == FIRST_YEAR else 0
-        running += EARN_MONTHS_KOP.get((year, month), 0)
-        assert CUMULATIVE_RUB[(year, month)] == spec.kop_to_rub(running), (year, month)
-
-
-def test_the_appended_block_sits_where_the_months_left_room() -> None:
+def _scenario_is_a_scenario() -> None:
     """
-    Put the appended block exactly the promised number of rows under the last month.
+    Prove the ledger can still answer the questions the tests ask of it.
 
-    The block's first row is read off the sheet rather than counted, so the only thing a shifted
-    start disturbs is the gap and the rows themselves: every figure inside the block stays correct
-    either way. The gap is therefore pinned as empty rows on both sides of the header, the header
-    as bold text naming the year columns beside it, and the month labels above as the count the
-    layout was derived from -- so the derivation and its result are checked against each other.
+    A month whose two figures came out the same as another month's, a year which held nothing for
+    some category, or a refused row which refused for two reasons at once would each quietly let a
+    month move into another's place, so the shape the whole argument rests on is checked first.
     """
-    _fixture_cannot_be_met_in_the_middle()
-    dash = _sheet(SHEET_DASHDATA)
-    assert [_month_row(month) for month in REPORTED_MONTHS] == [
-        MONTH_FIRST_ROW + index for index in range(len(REPORTED_MONTHS))
+    figures = _monthly_rub()
+    labels = [label for label, _income, _expense, _ratio, _net in figures]
+    assert labels == sorted(labels), labels
+    assert len(labels) == len(set(labels)), labels
+    assert len({(income, expense) for _label, income, expense, _ratio, _net in figures}) == len(
+        figures
+    ), figures
+    assert len({net for _label, _income, _expense, _ratio, net in figures}) == len(figures), figures
+    months = {(row.year, row.month) for row in _effective_rows()}
+    reported = {(int(label[:4]), int(label[5:7])) for label in labels}
+    assert reported < months, months - reported
+    for label, income, expense, _ratio, _net in figures:
+        assert income or expense, label
+    for year in (FIRST_YEAR, SECOND_YEAR):
+        for category_id in _MONTH_KIND_BY_CATEGORY:
+            assert any(
+                row.year == year and row.category_id == category_id
+                for row in _effective_rows()
+                if row.category_id is not None
+            ), (year, category_id)
+
+
+def test_only_the_months_left_by_the_three_questions_are_named() -> None:
+    """
+    Name exactly the months the ledger leaves behind, in the order the table writes them.
+
+    A question which stopped refusing and started stopping would write the months above the refused
+    row and none below it, so every figure it did write stays correct and only the list is wrong.
+    The list is therefore pinned as a whole: its length, every label in it, and the empty row after
+    the last one. Months which lose all their money are pinned as absent rather than as zero, the
+    only way to tell a refused month from an empty one.
+    """
+    _scenario_is_a_scenario()
+    figures = _monthly_rub()
+    dash = _sheet(spec.SHEET_DASHDATA)
+    assert [_text(dash, _month_row(i), MONTH_LABEL_COLUMN) for i in range(len(figures))] == [
+        label for label, _income, _expense, _ratio, _net in figures
     ]
-    last_month_row = MONTH_FIRST_ROW + len(REPORTED_MONTHS) - 1
-    assert _text(dash, last_month_row, MONTH_LABEL_COLUMN) == _label(REPORTED_MONTHS[-1])
-    assert _value(dash, last_month_row + 1, MONTH_LABEL_COLUMN) is None
-    header_row = last_month_row + LAYOUT_GAP_ROWS
-    assert header_row == CATEGORY_HEADER_ROW
-    assert _text(dash, header_row, CATEGORY_NAME_COLUMN) == CATEGORY_HEADER_LABEL
-    assert _bold(dash, header_row, CATEGORY_NAME_COLUMN)
-    assert _text(dash, header_row, CATEGORY_YEAR_COLUMN) == str(FIRST_YEAR)
-    assert _text(dash, header_row, CATEGORY_YEAR_COLUMN + 1) == str(SECOND_YEAR)
-    assert _bold(dash, header_row, CATEGORY_YEAR_COLUMN)
-    assert _bold(dash, header_row, CATEGORY_YEAR_COLUMN + 1)
-    assert not _bold(dash, header_row, CATEGORY_YEAR_COLUMN + 2)
-    assert _value(dash, header_row, CATEGORY_YEAR_COLUMN + 2) is None
+    assert _value(dash, MONTH_FIRST_ROW + len(figures), MONTH_LABEL_COLUMN) is None
+    labels = [_text(dash, row, MONTH_LABEL_COLUMN) for row in range(2, 2 + len(figures))]
+    for month in {(row.year, row.month) for row in _effective_rows()} - {
+        (int(label[:4]), int(label[5:7])) for label, *_rest in figures
+    }:
+        assert f"{month[0]:04d}-{month[1]:02d}" not in labels, month
 
 
-def test_each_category_year_column_adds_the_twelve_months_it_was_given() -> None:
+def test_each_month_reports_only_the_money_its_own_rows_hold() -> None:
     """
-    Total a category over exactly the twelve months of the year its column names.
+    Add each month up out of its own rows, and prove the money never moved sideways.
 
-    No single year can tell a window that opens before January from one that closes after December,
-    because the months outside the calendar hold nothing either way, so the block is pinned for two
-    years at once and a window slid either way has to move the other year's money into the column it
-    does not belong to. Each column is then pinned a second time against the monthly rows the same
-    sheet wrote above, which is the same arithmetic reached by a different route.
+    A row read under the wrong month still reports money the ledger booked, and a row dropped from
+    one month and added to another can leave both totals looking plausible, so every month is pinned
+    with both of its columns and with the running net beside them. No two months of the scenario
+    hold the same pair of figures and no two nets repeat, so a figure which drifted cannot land
+    somewhere it already fits.
     """
-    dash = _sheet(SHEET_DASHDATA)
-    rows = (
-        (FIRST_CATEGORY_ROW, SPEND_CATEGORY_NAME, FIRST_YEAR_RUB, ZERO_RUB),
-        (SECOND_CATEGORY_ROW, EARN_CATEGORY_NAME, ZERO_RUB, SECOND_YEAR_RUB),
-    )
-    for row, name, first, second in rows:
-        assert _text(dash, row, CATEGORY_NAME_COLUMN) == name, row
-        assert _money(dash, row, CATEGORY_YEAR_COLUMN) == first, row
-        assert _money(dash, row, CATEGORY_YEAR_COLUMN + 1) == second, row
-        assert not _bold(dash, row, CATEGORY_NAME_COLUMN)
-    assert _money(dash, FIRST_CATEGORY_ROW, CATEGORY_YEAR_COLUMN) == spec.kop_to_rub(SPENT_KOP)
-    earned_second_year = _money(dash, SECOND_CATEGORY_ROW, CATEGORY_YEAR_COLUMN + 1)
-    assert earned_second_year == spec.kop_to_rub(EARNED_KOP)
-    spent_above = sum(
-        _money(dash, _month_row(month), MONTH_EXPENSE_COLUMN) for month in REPORTED_MONTHS
-    )
-    earned_above = sum(
-        _money(dash, _month_row(month), MONTH_INCOME_COLUMN) for month in REPORTED_MONTHS
-    )
-    assert spent_above == -FIRST_YEAR_RUB
-    assert earned_above == SECOND_YEAR_RUB
-    for row, column in (
-        (FIRST_CATEGORY_ROW, CATEGORY_YEAR_COLUMN),
-        (SECOND_CATEGORY_ROW, CATEGORY_YEAR_COLUMN + 1),
-    ):
-        assert _money(dash, row, column) != _money(dash, row, column + 1)
+    figures = _monthly_rub()
+    dash = _sheet(spec.SHEET_DASHDATA)
+    for index, (label, income, expense, _ratio, net) in enumerate(figures):
+        row = _month_row(index)
+        assert _money(dash, row, MONTH_INCOME_COLUMN) == income, label
+        assert _money(dash, row, MONTH_EXPENSE_COLUMN) == expense, label
+        assert _money(dash, row, MONTH_NET_COLUMN) == net, label
+    assert [_money(dash, _month_row(i), MONTH_NET_COLUMN) for i in range(len(figures))] == [
+        net for _label, _income, _expense, _ratio, net in figures
+    ]
 
 
-def test_the_months_between_the_skipped_rows_keep_counting() -> None:
+def test_a_container_contributes_its_parts_and_never_itself() -> None:
     """
-    Carry the running net across a month whose rows were skipped, and report the months after it.
+    Count a container once per part, in the months its parts belong to, and never as a row.
 
-    The uncategorised row sits in a month between reported months on both sides of it, so a loop
-    that stopped there would report three months and lose two. Skipping is therefore pinned as an
-    absence of a month rather than of a row, and the running net as money that ignores the skipped
-    row without ever being interrupted by it.
+    A container carries the sum of its parts, so keeping it beside them reports the month twice over
+    and dropping a part reports it short. Both containers which reach the table hold one counted and
+    one refused part, and each sits in a month of its own beside money no part holds, so neither a
+    doubled month nor a lost part can be mistaken for the other, and neither container can be
+    mistaken for its own sum.
     """
-    dash = _sheet(SHEET_DASHDATA)
-    for month in REPORTED_MONTHS:
-        row = _month_row(month)
-        assert _text(dash, row, MONTH_LABEL_COLUMN) == _label(month), month
-        assert _money(dash, row, MONTH_INCOME_COLUMN) == (
-            spec.kop_to_rub(EARN_MONTHS_KOP[month]) if month in EARN_MONTHS_KOP else ZERO_RUB
-        ), month
-        earned = EARN_MONTHS_KOP.get(month, 0)
-        spent = SPEND_MONTHS_KOP.get(month[1], 0) if month[0] == FIRST_YEAR else 0
-        assert _money(dash, row, MONTH_EXPENSE_COLUMN) == spec.kop_to_rub(spent), month
-        assert _money(dash, row, MONTH_NET_COLUMN) == CUMULATIVE_RUB[month], month
-        assert earned or spent, month
-    assert _value(dash, MONTH_FIRST_ROW + len(REPORTED_MONTHS), MONTH_LABEL_COLUMN) is None
-    assert _money(dash, _month_row((FIRST_YEAR, 12)), MONTH_NET_COLUMN) == FIRST_YEAR_RUB
-    assert _money(dash, _month_row((FIRST_YEAR, 3)), MONTH_NET_COLUMN) < ZERO_RUB
-    reported_label = _value(dash, MONTH_FIRST_ROW + 1, MONTH_LABEL_COLUMN)
-    assert reported_label != _label((FIRST_YEAR, SKIPPED_MONTH))
+    figures = _monthly_rub()
+    index_of = {label: index for index, (label, *_rest) in enumerate(figures)}
+    dash = _sheet(spec.SHEET_DASHDATA)
+    for container in (row for row in _SCENARIO_ROWS if row.parts):
+        label = f"{container.year:04d}-{container.month:02d}"
+        if label not in index_of:
+            continue
+        row = _month_row(index_of[label])
+        assert spec.kop_to_rub(container.amount) not in {
+            _money(dash, row, MONTH_INCOME_COLUMN),
+            _money(dash, row, MONTH_EXPENSE_COLUMN),
+        }, container.record_id
+    ghost = f"{FIRST_YEAR:04d}-{GHOST_MONTH:02d}"
+    paid = f"{FIRST_YEAR:04d}-{PAID_MONTH:02d}"
+    for label, income, expense, _ratio, _net in figures:
+        if label in (ghost, paid):
+            row = _month_row(index_of[label])
+            assert _money(dash, row, MONTH_INCOME_COLUMN) == income, label
+            assert _money(dash, row, MONTH_EXPENSE_COLUMN) == expense, label
+    assert _money(dash, _month_row(index_of[ghost]), MONTH_INCOME_COLUMN) == ZERO_RUB
+    assert _money(dash, _month_row(index_of[paid]), MONTH_INCOME_COLUMN) != ZERO_RUB
 
 
-def test_a_month_with_no_income_reports_no_ratio() -> None:
+def test_the_ratio_is_a_quotient_where_money_came_in_and_nothing_where_it_did_not() -> None:
     """
-    Report an expense-to-income ratio where income arrived and nothing where it did not.
+    Report the share of outflow against income, and nothing at all where nothing came in.
 
-    The ratio is the one figure in the monthly table that is not money, and it is written either as
-    a rounded quotient or as an empty string, so a fallback that wrote a number instead of a blank
-    would be indistinguishable from a real ratio unless a month with spending but no income is
-    pinned as the blank and a month with both as the quotient -- which is why the fixture gives one
-    month money in and leaves the rest to spend alone.
+    The ratio is the one figure of the month table which is not money, and it is written either as a
+    quotient or as an empty string, so a fallback which wrote a number instead of a blank would be
+    indistinguishable from a real ratio unless both cases were pinned. The one month paid for by
+    container parts alone holds income and outflow that differ, so its quotient is neither one nor
+    zero and can only come from dividing that row's own two columns.
     """
-    dash = _sheet(SHEET_DASHDATA)
-    for month in REPORTED_MONTHS:
-        ratio = _value(dash, _month_row(month), MONTH_RATIO_COLUMN)
-        if month in EARN_MONTHS_KOP:
-            assert isinstance(ratio, (int, float)), month
-            assert ratio == 0.0, month
+    figures = _monthly_rub()
+    dash = _sheet(spec.SHEET_DASHDATA)
+    for index, (label, income, _expense, ratio, _net) in enumerate(figures):
+        value = _value(dash, _month_row(index), MONTH_RATIO_COLUMN)
+        if income == ZERO_RUB:
+            assert value == NO_RATIO, label
         else:
-            assert ratio == NO_RATIO, month
+            assert isinstance(value, (int, float)), label
+            assert value == ratio, label
+    paid = f"{FIRST_YEAR:04d}-{PAID_MONTH:02d}"
+    index_of = {entry[0]: index for index, entry in enumerate(figures)}
+    # stated outright rather than divided out of the scenario a second time: the month is built from
+    # parts of 1 000 and 24 978 kop, so its quotient runs to a third decimal (24.978) and settles
+    # how far that quotient was carried, a figure no reading of the two columns as they stand gives
+    assert _value(dash, _month_row(index_of[paid]), MONTH_RATIO_COLUMN) == PAID_RATIO
+    assert _value(dash, _month_row(index_of[paid]), MONTH_RATIO_COLUMN) != 1.0
+
+
+def test_the_yearly_block_starts_where_the_months_left_off() -> None:
+    """
+    Hang the yearly block under the months, and prove the months were all written first.
+
+    The block's position is read from the sheet rather than counted, so a month table which stopped
+    early still writes a block that is correct inside and simply sits too high. The gap between the
+    two is therefore pinned as empty rows and the block's header as the row the gap lands on, which
+    proves the length of the month table a second time, from underneath.
+    """
+    header_row = _category_header_row()
+    dash = _sheet(spec.SHEET_DASHDATA)
+    last_month_row = MONTH_FIRST_ROW + len(_monthly_rub()) - 1
+    assert _value(dash, last_month_row + 1, CATEGORY_LABEL_COLUMN) is None
+    assert _value(dash, last_month_row + 1, CATEGORY_YEAR_COLUMN) is None
+    assert _text(dash, header_row, CATEGORY_LABEL_COLUMN) == CATEGORY_LABEL
+    assert _bold(dash, header_row, CATEGORY_LABEL_COLUMN)
+    assert _money(dash, header_row, CATEGORY_YEAR_COLUMN) == float(FIRST_YEAR)
+    assert _money(dash, header_row, CATEGORY_YEAR_COLUMN + 1) == float(SECOND_YEAR)
+    assert _bold(dash, header_row, CATEGORY_YEAR_COLUMN + 1)
+    assert _value(dash, header_row, CATEGORY_YEAR_COLUMN + 2) is None
+    assert _bold(dash, header_row + 1, CATEGORY_LABEL_COLUMN) is False
+
+
+def test_the_yearly_block_follows_the_category_list_and_not_the_money() -> None:
+    """
+    Print one line per listed category, in the order the snapshot lists them, whatever they hold.
+
+    The block is driven by the list of categories and asks nothing about the kind of group they hang
+    under, while the month table above asks exactly that, and the two agree here only by accident
+    unless both are pinned: a category the month table treats as savings is listed between two it
+    counts as money in and out, every category holds money of its own in both years, and one of them
+    is held by a container part as well as by a plain row, so a block driven by the month table's
+    money instead would drop or reorder rows rather than leave a figure wrong.
+    """
+    header_row = _category_header_row()
+    dash = _sheet(spec.SHEET_DASHDATA)
+    rows = {
+        name: header_row + 1 + index
+        for index, name in enumerate(
+            [SPEND_LABEL, EARN_LABEL, SAVED_LABEL, STRAY_LABEL, FUEL_LABEL]
+        )
+    }
+    assert [_text(dash, row, CATEGORY_LABEL_COLUMN) for row in rows.values()] == [
+        SPEND_LABEL,
+        EARN_LABEL,
+        SAVED_LABEL,
+        STRAY_LABEL,
+        FUEL_LABEL,
+    ]
+    listed = (
+        (SPEND_CATEGORY_ID, SPEND_LABEL),
+        (EARN_CATEGORY_ID, EARN_LABEL),
+        (SAVED_CATEGORY_ID, SAVED_LABEL),
+        (STRAY_CATEGORY_ID, STRAY_LABEL),
+        (FUEL_CATEGORY_ID, FUEL_LABEL),
+    )
+    for category_id, name in listed:
+        first, second = _category_year_rub(category_id)
+        assert _money(dash, rows[name], CATEGORY_YEAR_COLUMN) == first, name
+        assert _money(dash, rows[name], CATEGORY_YEAR_COLUMN + 1) == second, name
+    assert _money(dash, rows[FUEL_LABEL], CATEGORY_YEAR_COLUMN + 1) == spec.kop_to_rub(
+        LATE_FUEL_KOP
+    )
+    assert _money(dash, rows[STRAY_LABEL], CATEGORY_YEAR_COLUMN) == spec.kop_to_rub(
+        GHOST_LOST_PART_KOP
+    )
+    assert _money(dash, rows[SPEND_LABEL], CATEGORY_YEAR_COLUMN) < ZERO_RUB
+    assert _money(dash, rows[EARN_LABEL], CATEGORY_YEAR_COLUMN) > ZERO_RUB
+
+
+def test_a_refusal_leaves_the_months_below_it_standing() -> None:
+    """
+    Refuse a row the month table cannot place, and go on writing the months under it.
+
+    Each of the three questions holds one row's money out of the table, and a table which answered
+    any of them by stopping instead of by passing would write every month above the refused row
+    exactly right and never reach the ones below it. The yearly block hangs from the number of
+    months above it, so such a table would move the block up with them and read as a clean workbook
+    holding a shorter ledger. Every month the scenario refuses to itself therefore has a reported
+    month beneath it, and the two legs of the one transfer sit alone in a month of their own, which
+    is the only way to tell a table which passed that month by from one which stopped at it.
+    """
+    _scenario_is_a_scenario()
+    figures = _monthly_rub()
+    labels = [label for label, _income, _expense, _ratio, _net in figures]
+    reported = {(int(label[:4]), int(label[5:7])) for label in labels}
+    refused_months = {
+        (row.year, row.month) for row in _effective_rows() if _month_side(row) is None
+    } - reported
+    assert refused_months, "the scenario refuses nothing which has a month to itself"
+    for month in refused_months:
+        assert any(other > month for other in reported), month
+    dash = _sheet(spec.SHEET_DASHDATA)
+    assert [_text(dash, _month_row(i), MONTH_LABEL_COLUMN) for i in range(len(figures))] == labels
+    for index, (_label, income, expense, _ratio, _net) in enumerate(figures):
+        row = _month_row(index)
+        assert _money(dash, row, MONTH_INCOME_COLUMN) == income, index
+        assert _money(dash, row, MONTH_EXPENSE_COLUMN) == expense, index

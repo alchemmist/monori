@@ -338,12 +338,12 @@ def _pane(sheet: Worksheet) -> tuple[str, float | None, float | None]:
     return (pane.state, pane.xSplit, pane.ySplit)
 
 
-def _row(sheet: Worksheet, row: int, last_column: int) -> list[object]:
+def _row(sheet: Worksheet, row: int, last_column: int) -> list[str | float | int | None]:
     """Return one row as the whole grid of values a reader scrolling by would see."""
     return [sheet.cell(row=row, column=column).value for column in range(1, last_column + 1)]
 
 
-def _cells(sheet: Worksheet, row: int, columns: tuple[int, ...]) -> list[object]:
+def _cells(sheet: Worksheet, row: int, columns: tuple[int, ...]) -> list[str | float | int | None]:
     """Return the figures of one row at the given columns, in column order."""
     return [sheet.cell(row=row, column=column).value for column in columns]
 
@@ -707,7 +707,9 @@ def test_every_header_row_of_the_three_plain_sheets_is_banded_end_to_end() -> No
         assert sheet.cell(row=SUBLABEL_ROW, column=last_column).fill.patternType is None
 
 
-def test_the_sheet_that_cannot_be_made_says_so_in_the_words_the_caller_sees() -> None:
+def test_the_sheet_that_cannot_be_made_says_so_in_the_words_the_caller_sees(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """
     Report a workbook that hands back no first sheet in the sentence the caller reads.
 
@@ -720,13 +722,11 @@ def test_the_sheet_that_cannot_be_made_says_so_in_the_words_the_caller_sees() ->
     """
     stripped = Workbook()
     del stripped[stripped.sheetnames[0]]
-    original = export.Workbook
-    export.Workbook = lambda: stripped  # type: ignore[misc]
-    try:
-        with pytest.raises(RuntimeError) as raised:
-            export.build_workbook(_empty_snapshot())
-    finally:
-        export.Workbook = original  # type: ignore[misc]
+    monkeypatch.setattr(export, "Workbook", lambda: stripped)
+    assert export.Workbook is not Workbook
+
+    with pytest.raises(RuntimeError) as raised:
+        export.build_workbook(_empty_snapshot())
 
     assert raised.value.args == (NO_SHEET_MESSAGE,)
     assert raised.value.args[0] == NO_SHEET_MESSAGE
