@@ -132,7 +132,7 @@ def _snapshot() -> SnapshotResponse:
     )
 
 
-def _book() -> dict[str, Workbook]:
+def _book() -> Workbook:
     return export.build_workbook(_snapshot())
 
 
