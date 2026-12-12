@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import ChartCard, { ChartBoundary } from "./ChartCard.jsx";
+import ChartCard, { ChartBoundary, observeChartWidth } from "./ChartCard.jsx";
 import { renderUI, screen } from "../test/render.jsx";
 
 beforeEach(() => {
@@ -11,6 +11,38 @@ afterEach(() => {
 });
 
 describe("ChartCard", () => {
+    it("holds an offscreen chart at its last width until it returns", () => {
+        const body = document.createElement("div");
+        const disconnect = vi.fn();
+        type Entry = { isIntersecting: boolean; boundingClientRect: DOMRect };
+        const listeners: Array<(entries: Entry[]) => void> = [];
+        vi.stubGlobal(
+            "IntersectionObserver",
+            class {
+                constructor(callback: (entries: Entry[]) => void) {
+                    listeners.push(callback);
+                }
+                observe = vi.fn();
+                disconnect = disconnect;
+            },
+        );
+        try {
+            const release = observeChartWidth(body);
+            const change = listeners[0]!;
+            const boundingClientRect = new DOMRect(0, 0, 548, 280);
+            change([{ isIntersecting: false, boundingClientRect }]);
+            expect(body).toHaveClass("chart-card__body_parked");
+            expect(body.style.getPropertyValue("--parked-width")).toBe("548px");
+            change([{ isIntersecting: true, boundingClientRect }]);
+            expect(body).not.toHaveClass("chart-card__body_parked");
+            expect(body.style.getPropertyValue("--parked-width")).toBe("");
+            release?.();
+            expect(disconnect).toHaveBeenCalledOnce();
+        } finally {
+            vi.unstubAllGlobals();
+        }
+    });
+
     it("frames its title, controls and chart body", () => {
         const { container } = renderUI(
             <ChartCard title="Spending" controls={<button>Filter</button>}>

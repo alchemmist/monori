@@ -19,7 +19,8 @@ describe("InlineSelect", () => {
                 />
             </div>,
         );
-        await user.click(screen.getByRole("button", { name: "All time" }));
+        screen.getByRole("button", { name: "All time" }).focus();
+        await user.keyboard("{Enter}");
         expect(screen.getByRole("textbox")).toHaveFocus();
         await user.keyboard("202");
         expect(screen.getByRole("option", { name: "2024" })).toHaveAttribute(

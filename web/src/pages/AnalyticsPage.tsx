@@ -148,9 +148,9 @@ export default function AnalyticsPage({
     if (!snapshot) throw new Error("Analytics requires a loaded snapshot");
     const now = useMemo(() => new Date(), []);
     const [year, setYear] = useState(String(now.getFullYear()));
-    const allTime = year === ALL_TIME;
+    const fullHistory = year === ALL_TIME;
     // Profile and merchant queries match ISO date prefixes.
-    const prefix = allTime ? "" : year;
+    const prefix = fullHistory ? "" : year;
     const [catShape, setCatShape] = useState("stacked");
     const [incomeShape, setIncomeShape] = useState("stacked");
     const [merchantCategory, setMerchantCategory] = useState("");
@@ -202,7 +202,7 @@ export default function AnalyticsPage({
     }, [firstYear, lastYear, now]);
     const monthly = useMemo(() => monthlySeries(snapshot), [snapshot]);
     const selectedYears = useMemo(() => {
-        if (!allTime) return [year];
+        if (!fullHistory) return [year];
         // The year picker also contains empty planning years before the ledger starts.
         const firstEntry = Number(monthly[0]?.[0].slice(0, 4) ?? now.getFullYear());
         const start = snapshot.budgets.reduce(
@@ -210,17 +210,17 @@ export default function AnalyticsPage({
             Math.min(firstEntry, now.getFullYear()),
         );
         return years.filter((y) => Number(y) >= start);
-    }, [allTime, years, year, monthly, snapshot.budgets, now]);
+    }, [fullHistory, years, year, monthly, snapshot.budgets, now]);
     const perYear = useMemo(() => yearTotals(monthly), [monthly]);
     const totals = useMemo(() => {
-        if (!allTime) return perYear.find((r) => r.year === year);
+        if (!fullHistory) return perYear.find((r) => r.year === year);
         const income = perYear.reduce((sum, r) => sum + r.income, 0);
         const expense = perYear.reduce((sum, r) => sum + r.expense, 0);
         const net = income - expense;
         return { income, expense, net, savingsRate: income > 0 ? (net / income) * 100 : null };
-    }, [allTime, perYear, year]);
+    }, [fullHistory, perYear, year]);
     const firstMonth = monthly[0]?.[0];
-    const incomeMonths = allTime
+    const incomeMonths = fullHistory
         ? firstMonth != null
             ? Math.max(
                   1,
@@ -259,7 +259,7 @@ export default function AnalyticsPage({
                 spentColor: spent > budgeted ? SERIES.expense : SERIES.accent,
             };
         };
-        if (allTime) {
+        if (fullHistory) {
             return {
                 data: budgets.map((res) => {
                     const end = res.year === now.getFullYear() ? now.getMonth() + 1 : 12;
@@ -279,13 +279,13 @@ export default function AnalyticsPage({
             return point(mo, budgets[0]!.budgetedTotal[m]!, v?.[1].expense ?? 0);
         });
         return { data };
-    }, [allTime, budgets, monthly, now, perYear, year]);
+    }, [fullHistory, budgets, monthly, now, perYear, year]);
 
     // Year over year: monthly expenses, selected year vs two previous (older recede)
     const [yoy, incomeYoy] = useMemo(() => {
         const values = new Map(monthly);
         const comparison = (kind: "income" | "expense") => {
-            const yrs = allTime
+            const yrs = fullHistory
                 ? selectedYears.map(Number)
                 : [+year - 2, +year - 1, +year].filter((y) => y >= firstYear);
             const dims = [
@@ -303,20 +303,20 @@ export default function AnalyticsPage({
             });
             const series = yrs.map((y, i) => ({
                 name: String(y),
-                color: allTime ? PALETTE[i % PALETTE.length]! : dims[i + (3 - yrs.length)]!,
+                color: fullHistory ? PALETTE[i % PALETTE.length]! : dims[i + (3 - yrs.length)]!,
             }));
             return { data, series, current: String(yrs.at(-1)) };
         };
         return [comparison("expense"), comparison("income")] as const;
-    }, [monthly, year, allTime, selectedYears, firstYear]);
+    }, [monthly, year, fullHistory, selectedYears, firstYear]);
 
     const byCategory = useMemo(() => {
-        return categoryChartData(snapshot, allTime ? selectedYears : year, now, "expense");
-    }, [snapshot, allTime, selectedYears, year, now]);
+        return categoryChartData(snapshot, fullHistory ? selectedYears : year, now, "expense");
+    }, [snapshot, fullHistory, selectedYears, year, now]);
 
     const incomeByCategory = useMemo(() => {
-        return categoryChartData(snapshot, allTime ? selectedYears : year, now, "income");
-    }, [snapshot, allTime, selectedYears, year, now]);
+        return categoryChartData(snapshot, fullHistory ? selectedYears : year, now, "income");
+    }, [snapshot, fullHistory, selectedYears, year, now]);
 
     const weekdayData = useMemo(() => {
         const sums = weekdayProfile(snapshot, prefix);
@@ -429,11 +429,11 @@ export default function AnalyticsPage({
                 <div className="card chart-card chart-card_wide">
                     <div className="chart-card__head">
                         <div className="chart-card__title">
-                            {allTime ? "Categories by year" : "Categories through the year"} ·{" "}
+                            {fullHistory ? "Categories by year" : "Categories through the year"} ·{" "}
                             {year}
                             <span className="chart-card__hint">
                                 {" "}
-                                · every {allTime ? "year" : "month"}, top {CATEGORY_LIMIT}{" "}
+                                · every {fullHistory ? "year" : "month"}, top {CATEGORY_LIMIT}{" "}
                                 categories
                             </span>
                         </div>
@@ -486,11 +486,14 @@ export default function AnalyticsPage({
                 <div className="card chart-card chart-card_wide">
                     <div className="chart-card__head">
                         <div className="chart-card__title">
-                            {allTime ? "Income sources by year" : "Income sources through the year"}{" "}
+                            {fullHistory
+                                ? "Income sources by year"
+                                : "Income sources through the year"}{" "}
                             · {year}
                             <span className="chart-card__hint">
                                 {" "}
-                                · every {allTime ? "year" : "month"}, top {CATEGORY_LIMIT} sources
+                                · every {fullHistory ? "year" : "month"}, top {CATEGORY_LIMIT}{" "}
+                                sources
                             </span>
                         </div>
                         <InlineSelect
@@ -716,7 +719,7 @@ export default function AnalyticsPage({
                     <div className="chart-card__head">
                         <div className="chart-card__title">Spending by weekday · {year}</div>
                         <span className="chart-card__hint">
-                            % of {allTime ? "overall" : "year"} total
+                            % of {fullHistory ? "overall" : "year"} total
                         </span>
                     </div>
                     <div ref={observeChartWidth} className="chart-card__body">
@@ -843,7 +846,7 @@ export default function AnalyticsPage({
                             <div className="stat-list__row">
                                 <span>Per month</span>
                                 <span className="num">
-                                    {(stats.count / (allTime ? incomeMonths : 12)).toFixed(0)}
+                                    {(stats.count / (fullHistory ? incomeMonths : 12)).toFixed(0)}
                                 </span>
                             </div>
                             {stats.largest && (
@@ -881,7 +884,7 @@ export default function AnalyticsPage({
                             <div className="stat-list__row">
                                 <span>Per month</span>
                                 <span className="num">
-                                    {(income.count / (allTime ? incomeMonths : 12)).toFixed(0)}
+                                    {(income.count / (fullHistory ? incomeMonths : 12)).toFixed(0)}
                                 </span>
                             </div>
                             {income.largest && (

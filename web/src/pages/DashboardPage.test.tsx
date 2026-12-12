@@ -5,8 +5,27 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 // makes every aggregation — buckets, totals, per-account filtering — assertable.
 vi.mock("@mantine/charts", () => {
     const serialize = (testid: string) =>
-        function Chart({ data }: { data: unknown }) {
-            return <div data-testid={testid} data-series={JSON.stringify(data)} />;
+        function Chart({
+            data,
+            xAxisProps,
+            rightYAxisProps,
+        }: {
+            data: Array<{ x?: string }>;
+            xAxisProps?: { tickFormatter?: (key: string) => string };
+            rightYAxisProps?: { tickFormatter?: (v: number) => string };
+        }) {
+            return (
+                <div
+                    data-testid={testid}
+                    data-series={JSON.stringify(data)}
+                    data-x={
+                        testid === "area-chart" && data[1]?.x != null
+                            ? xAxisProps?.tickFormatter?.(data[1].x)
+                            : undefined
+                    }
+                    data-right={rightYAxisProps?.tickFormatter?.(25)}
+                />
+            );
         };
     return {
         AreaChart: serialize("area-chart"),
@@ -155,11 +174,14 @@ describe("DashboardPage", () => {
             await user.click(button);
             await user.click(screen.getByRole("option", { name }));
         };
+        expect(screen.getByTestId("composite-chart")).toHaveAttribute("data-right", "25%");
         expect(netMonth).toBeDisabled();
         await pick(netYear!, String(year));
         expect(series("area-chart")).toHaveLength(12);
         expect(series("area-chart")[1]).toMatchObject({ "Cumulative net": 800 });
+        expect(screen.getByTestId("area-chart")).toHaveAttribute("data-x", "Feb");
         await pick(netMonth!, "Feb");
+        expect(screen.getByTestId("area-chart")).toHaveAttribute("data-x", "2");
         expect(series("area-chart")).toHaveLength(new Date(year, 2, 0).getDate());
         expect(series("area-chart")[2]).toMatchObject({ "Cumulative net": -100 });
         expect(series("bar-chart", 1)).toHaveLength(12);

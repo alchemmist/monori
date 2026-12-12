@@ -198,6 +198,40 @@ describe("App", () => {
         );
     });
 
+    it("animates the rail and content together and cancels both on reversal", async () => {
+        const { container, user } = renderDemo();
+        await screen.findByRole("link", { name: "Budget" });
+        const nav = container.querySelector<HTMLElement>(".sidebar")!;
+        const main = container.querySelector("main")!;
+        const motion = () => ({ play: vi.fn(), pause: vi.fn(), cancel: vi.fn() });
+        const rail = motion();
+        const page = motion();
+        const animateRail = vi.fn(() => rail);
+        const animatePage = vi.fn(() => page);
+        Object.defineProperty(nav, "animate", { value: animateRail });
+        Object.defineProperty(main, "animate", { value: animatePage });
+        vi.spyOn(nav, "getBoundingClientRect").mockImplementation(
+            () => new DOMRect(0, 0, nav.classList.contains("sidebar_collapsed") ? 60 : 208, 900),
+        );
+        vi.spyOn(main, "getBoundingClientRect").mockReturnValue(new DOMRect(60, 0, 1000, 900));
+        await user.click(screen.getByLabelText("Collapse sidebar"));
+        expect(animateRail).toHaveBeenCalledWith(
+            [{ width: "208px" }, { width: "60px" }],
+            expect.objectContaining({ duration: 210 }),
+        );
+        expect(animatePage).toHaveBeenCalledWith(
+            [{ transform: "scaleX(0.852)" }, { transform: "scaleX(1)" }],
+            expect.objectContaining({ duration: 210 }),
+        );
+        expect(rail.pause).toHaveBeenCalledOnce();
+        expect(page.pause).toHaveBeenCalledOnce();
+        await waitFor(() => expect(page.play).toHaveBeenCalledOnce());
+        expect(rail.play).toHaveBeenCalledOnce();
+        await user.click(screen.getByLabelText("Expand sidebar"));
+        expect(rail.cancel).toHaveBeenCalledOnce();
+        expect(page.cancel).toHaveBeenCalledOnce();
+    });
+
     it("collapses the sidebar and remembers the choice", async () => {
         const { container, user } = renderDemo();
         await screen.findByRole("link", { name: "Budget" });

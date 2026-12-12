@@ -1,3 +1,4 @@
+import { fireEvent } from "@testing-library/react";
 import { cloneElement, type ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -155,6 +156,35 @@ describe("AnalyticsPage", () => {
     });
 
     describe("year totals", () => {
+        it("starts at the first nonzero plan and dismisses the shared tooltip on scroll or exit", async () => {
+            const { user } = render(
+                seedKnownYear({
+                    budgets: [
+                        { categoryId: 2, year: FIRST_YEAR, month: 1, amount: 0 },
+                        { categoryId: 2, year: PREV, month: 1, amount: 100_00 },
+                    ],
+                }),
+            );
+            await user.click(screen.getByRole("button", { name: String(YEAR) }));
+            await user.click(screen.getByRole("option", { name: "All time" }));
+            expect(chartSeries("Plan vs fact").map((row) => row.month)).toEqual([
+                String(PREV),
+                String(YEAR),
+            ]);
+            const grid = document.querySelector<HTMLElement>(".disc-wrap")!;
+            const cell = grid.querySelector<HTMLElement>(".disc-cell")!;
+            fireEvent.mouseOver(cell);
+            expect(await screen.findByRole("tooltip")).toHaveTextContent(
+                cell.getAttribute("aria-label")!,
+            );
+            fireEvent.scroll(grid);
+            expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+            fireEvent.mouseOver(cell);
+            expect(await screen.findByRole("tooltip")).toBeInTheDocument();
+            fireEvent.mouseLeave(grid);
+            expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+        });
+
         it("aggregates the full history and keeps years distinct in charts and envelopes", async () => {
             const { user } = render(
                 seed({
