@@ -28,9 +28,37 @@ describe("TimeNavigator", () => {
         const windowRect = document.querySelector<HTMLElement>(".timenav__window")!;
         expect(windowRect).toHaveAttribute("x", "240");
         expect(windowRect).toHaveAttribute("width", "720");
+        const [leftHit, rightHit] = document.querySelectorAll(".timenav__handle rect:first-child");
+        expect(leftHit).toHaveAttribute("x", "230");
+        expect(rightHit).toHaveAttribute("x", "950");
+        for (const target of [leftHit, rightHit]) expect(target).toHaveAttribute("width", "20");
         const [before, after] = document.querySelectorAll<HTMLElement>(".timenav__dim");
         expect(before).toHaveAttribute("width", "240");
         expect(after).toHaveAttribute("width", "240");
+    });
+
+    it("leaves space to drag a narrow selection between the two edge targets", () => {
+        const history = Array.from({ length: 150 }, (_, i) => ({
+            key: `${2000 + i}-01`,
+            value: 1,
+        }));
+        renderUI(<TimeNavigator items={history} range={[2, 4]} onChange={vi.fn()} />);
+        const [left, right] = document.querySelectorAll(".timenav__handle rect:first-child");
+        expect(left).toHaveAttribute("width", "16");
+        expect(left).toHaveAttribute("x", "8");
+        expect(right).toHaveAttribute("x", "32");
+    });
+
+    it("allows a short window to grow without creating months outside history", () => {
+        const onChange = vi.fn();
+        renderUI(<TimeNavigator items={items} range={[1, 2]} onChange={onChange} />);
+        const right = document.querySelectorAll(".timenav__handle")[1]!;
+        const svg = document.querySelector("svg")!;
+        fireEvent.pointerDown(right, { pointerId: 1, clientX: 720 });
+        fireEvent.pointerMove(svg, { pointerId: 1, clientX: 500 });
+        expect(onChange).not.toHaveBeenCalled();
+        fireEvent.pointerMove(svg, { pointerId: 1, clientX: 2400 });
+        expect(onChange).toHaveBeenLastCalledWith([1, 4]);
     });
 
     it("moves and resizes the range through pointer gestures", () => {

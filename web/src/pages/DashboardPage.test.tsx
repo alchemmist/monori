@@ -8,10 +8,14 @@ vi.mock("@mantine/charts", () => {
         function Chart({
             data,
             xAxisProps,
+            withDots,
+            connectNulls,
             rightYAxisProps,
         }: {
             data: Array<{ x?: string }>;
             xAxisProps?: { tickFormatter?: (key: string) => string };
+            withDots?: boolean;
+            connectNulls?: boolean;
             rightYAxisProps?: { tickFormatter?: (v: number) => string };
         }) {
             return (
@@ -23,6 +27,8 @@ vi.mock("@mantine/charts", () => {
                             ? xAxisProps?.tickFormatter?.(data[1].x)
                             : undefined
                     }
+                    data-dots={withDots}
+                    data-connect={connectNulls}
                     data-right={rightYAxisProps?.tickFormatter?.(25)}
                 />
             );
@@ -45,9 +51,14 @@ vi.mock("../components/TimeNavigator.jsx", () => ({
         range: number[];
         onChange: (range: [number, number]) => void;
     }) => (
-        <button type="button" onClick={() => onChange([0, Math.max(0, items.length - 1)])}>
-            navigator {range.join("-")}
-        </button>
+        <>
+            <button type="button" onClick={() => onChange([0, 1])}>
+                First two months
+            </button>
+            <button type="button" onClick={() => onChange([0, Math.max(0, items.length - 1)])}>
+                navigator {range.join("-")}
+            </button>
+        </>
     ),
 }));
 
@@ -175,6 +186,10 @@ describe("DashboardPage", () => {
             await user.click(screen.getByRole("option", { name }));
         };
         expect(screen.getByTestId("composite-chart")).toHaveAttribute("data-right", "25%");
+        expect(screen.getByTestId("area-chart")).toHaveAttribute(
+            "data-x",
+            `Feb '${String(year).slice(2)}`,
+        );
         expect(netMonth).toBeDisabled();
         await pick(netYear!, String(year));
         expect(series("area-chart")).toHaveLength(12);
@@ -187,6 +202,8 @@ describe("DashboardPage", () => {
         expect(series("bar-chart", 1)).toHaveLength(12);
         await pick(groupMonth!, "Feb");
         expect(series("bar-chart", 1)[1]).toMatchObject({ month: "2", g2: 120 });
+        await pick(groupYear!, String(prevYear));
+        expect(groupMonth).toHaveTextContent("Feb");
         await pick(groupYear!, "All years");
         expect(groupMonth).toBeDisabled();
         expect(groupMonth).toHaveTextContent("All months");
@@ -253,6 +270,45 @@ describe("DashboardPage", () => {
         ]);
     });
 
+    it("excludes transfer legs and missing categories from net, expense groups and spending", () => {
+        const date = `${year}-01-01`;
+        seed({
+            transactions: [
+                txn(1, { date, amount: -100_00 }),
+                txn(2, { date, amount: -200_00, transferId: "pair" }),
+                txn(3, { date, amount: -300_00, categoryId: null }),
+                txn(4, { date, amount: -400_00, categoryId: 9999 }),
+            ],
+        });
+        renderUI(<DashboardPage firstYear={prevYear} lastYear={year} />);
+        expect(series("area-chart")).toEqual([{ x: `${year}-01`, "Cumulative net": -100 }]);
+        expect(series("bar-chart", 1)[0]).toMatchObject({ g2: 100 });
+        expect(series("donut-chart")[0]).toMatchObject({ value: 100 });
+    });
+
+    it("smooths the rate with both neighbors and keeps a custom range distinct from presets", async () => {
+        seed({
+            transactions: [1, 2, 3].flatMap((m) => {
+                const date = `${prevYear}-0${m}-01`;
+                return [
+                    txn(2 * m, { date, categoryId: 1, amount: 100_00 }),
+                    txn(2 * m + 1, { date, amount: -m * 2000 }),
+                ];
+            }),
+        });
+        const { user } = renderUI(<DashboardPage firstYear={prevYear} lastYear={year} />);
+        const chart = screen.getByTestId("composite-chart");
+        expect(chart).toHaveAttribute("data-dots", "false");
+        expect(chart).toHaveAttribute("data-connect", "false");
+        expect(series("composite-chart").map((row) => row["Savings rate %"])).toEqual([75, 60, 45]);
+        await user.click(screen.getByRole("button", { name: "First two months" }));
+        expect(document.querySelector(".preset-row [data-selected]")).toBeNull();
+        expect(screen.getByText(/2 months · drag/)).toBeInTheDocument();
+        await user.click(screen.getByRole("button", { name: "YTD" }));
+        expect(screen.getByText("navigator 2-2")).toBeInTheDocument();
+        expect(series("composite-chart").map((row) => row.x)).toEqual([`${prevYear}-03`]);
+    });
+
     it("widens the trend window from the default 36 months to all history", async () => {
         // 40 closed months of history, oldest first, one per month
         const months = Array.from({ length: 40 }, (_, i) => {
@@ -270,9 +326,17 @@ describe("DashboardPage", () => {
 
         expect(series("composite-chart")).toHaveLength(36);
         expect(trendRow(months[0]!)).toBeUndefined();
+        expect(screen.getByText(/36 months · drag/)).toBeInTheDocument();
+        expect(screen.getByText("navigator 4-39")).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "3y" })).not.toHaveAttribute("data-tone");
+        expect(screen.getByRole("button", { name: "All" })).toHaveAttribute(
+            "data-tone",
+            "secondary",
+        );
 
         await user.click(screen.getByRole("button", { name: "All" }));
 
+        expect(screen.getByText("navigator 0-39")).toBeInTheDocument();
         expect(series("composite-chart")).toHaveLength(40);
         expect(trendRow(months[0]!)!.Expenses).toBe(1);
     });
@@ -306,6 +370,7 @@ describe("DashboardPage", () => {
         renderUI(<DashboardPage firstYear={year} lastYear={year} />);
 
         expect(screen.queryByText("All accounts")).not.toBeInTheDocument();
+        expect(screen.getByText("navigator 0-0")).toBeInTheDocument();
         expect(screen.getByText("Pick a category to see its monthly spending")).toBeInTheDocument();
         // runway is undefined with no spending at all
         expect(screen.getByText("Runway").closest<HTMLElement>(".kpi")!).toHaveTextContent("—");
@@ -504,6 +569,7 @@ describe("DashboardPage", () => {
         });
 
         const { user } = renderUI(<DashboardPage firstYear={prevYear} lastYear={year} />);
+        expect(screen.queryAllByTestId("donut-chart")).toHaveLength(0);
         const selectors = screen.getAllByRole("button", { name: String(year) });
         for (const selector of selectors.slice(0, 2)) {
             await user.click(selector);

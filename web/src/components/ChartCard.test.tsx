@@ -11,10 +11,20 @@ afterEach(() => {
 });
 
 describe("ChartCard", () => {
+    it("leaves charts responsive without an intersection observer", () => {
+        vi.stubGlobal("IntersectionObserver", undefined);
+        try {
+            expect(observeChartWidth(document.createElement("div"))).toBeUndefined();
+        } finally {
+            vi.unstubAllGlobals();
+        }
+    });
+
     it("holds an offscreen chart at its last width until it returns", () => {
         const body = document.createElement("div");
         const disconnect = vi.fn();
         type Entry = { isIntersecting: boolean; boundingClientRect: DOMRect };
+        const observe = vi.fn();
         const listeners: Array<(entries: Entry[]) => void> = [];
         vi.stubGlobal(
             "IntersectionObserver",
@@ -22,13 +32,16 @@ describe("ChartCard", () => {
                 constructor(callback: (entries: Entry[]) => void) {
                     listeners.push(callback);
                 }
-                observe = vi.fn();
+                observe = observe;
                 disconnect = disconnect;
             },
         );
         try {
             const release = observeChartWidth(body);
+            expect(observe).toHaveBeenCalledWith(body);
             const change = listeners[0]!;
+            change([]);
+            expect(body).not.toHaveClass("chart-card__body_parked");
             const boundingClientRect = new DOMRect(0, 0, 548, 280);
             change([{ isIntersecting: false, boundingClientRect }]);
             expect(body).toHaveClass("chart-card__body_parked");

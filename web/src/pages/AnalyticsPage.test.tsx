@@ -195,6 +195,63 @@ describe("AnalyticsPage", () => {
             await user.click(screen.getByRole("option", { name: "All time" }));
             expect(kpiValue("Avg income / month")).toBe("0 ₽");
             expect(kpiValue("Net saved")).toBe("0 ₽");
+            expect(kpiValue("Savings rate")).toBe("—");
+            expect(kpiColor("Net saved")).toBe("var(--m-income)");
+            expect(kpiColor("Savings rate")).toBe("var(--m-income)");
+        });
+
+        it("counts elapsed months, past plans and the current month but not future plans", async () => {
+            vi.setSystemTime(new Date(YEAR, 5, 15));
+            try {
+                const { user } = render(
+                    seed({
+                        budgets: [
+                            { categoryId: 2, year: PREV, month: 12, amount: 100_00 },
+                            { categoryId: 2, year: YEAR, month: 1, amount: 20_00 },
+                            { categoryId: 2, year: YEAR, month: 6, amount: 40_00 },
+                            { categoryId: 2, year: YEAR, month: 7, amount: 80_00 },
+                        ],
+                        transactions: [
+                            txn(1, { categoryId: 1, amount: 1600_00, date: `${PREV}-03-01` }),
+                            txn(2, { amount: -100_00, date: `${PREV}-12-15` }),
+                            txn(3, { amount: -60_00, date: `${YEAR}-06-01` }),
+                        ],
+                    }),
+                );
+                const pick = async (from: string, to: string) => {
+                    await user.click(screen.getByRole("button", { name: from }));
+                    await user.click(screen.getByRole("option", { name: to }));
+                };
+                expect(kpiSub("Avg income / month")).toBe("6 months");
+                const current = chartSeries("Categories through the year");
+                expect(current[5]?.["cat-2"]).toBe(60);
+                expect(current[6]?.["cat-2"]).toBeNull();
+                await pick(String(YEAR), String(PREV));
+                expect(kpiSub("Avg income / month")).toBe("12 months");
+                expect(chartSeries("Categories through the year")[11]?.["cat-2"]).toBe(100);
+                expect(document.querySelector(".disc-cell_ok")).toHaveAttribute(
+                    "aria-label",
+                    expect.stringContaining("Dec: 100 / 100"),
+                );
+                await pick(String(PREV), "All time");
+                expect(kpiSub("Avg income / month")).toBe("16 months");
+                expect(kpiValue("Avg income / month")).toBe("100 ₽");
+                expect(chartSeries("Plan vs fact")).toMatchObject([
+                    { Budgeted: 100, Spent: 100 },
+                    { Budgeted: 60, Spent: 60 },
+                ]);
+                const headers = document.querySelectorAll(".disc-grid thead th");
+                expect(headers[12]).toHaveTextContent(`Dec '${String(PREV).slice(2)}`);
+                expect(headers[13]).toHaveTextContent(`Jan '${String(YEAR).slice(2)}`);
+                const cells = document.querySelectorAll(
+                    ".disc-grid tbody tr:first-child .disc-cell",
+                );
+                expect(cells[17]).toHaveClass("disc-cell_ok");
+                expect(cells[18]).toHaveAttribute("aria-label", expect.stringContaining(": —"));
+                expect(cardChart("Expenses year over year").cols[1]?.color).toBe(PALETTE[1]);
+            } finally {
+                vi.useRealTimers();
+            }
         });
 
         it("aggregates the full history and keeps years distinct in charts and envelopes", async () => {

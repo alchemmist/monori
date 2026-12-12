@@ -232,6 +232,14 @@ describe("App", () => {
         expect(page.cancel).toHaveBeenCalledOnce();
     });
 
+    it("restores the saved rail without animating it on initial load", async () => {
+        localStorage.setItem("sidebar_collapsed", "1");
+        const { container } = renderDemo();
+        await screen.findByRole("link", { name: "Budget" });
+        expect(container.querySelector(".sidebar")).toHaveClass("sidebar_collapsed");
+        expect(screen.getByRole("button", { name: "Expand sidebar" })).toBeInTheDocument();
+    });
+
     it("collapses the sidebar and remembers the choice", async () => {
         const { container, user } = renderDemo();
         await screen.findByRole("link", { name: "Budget" });
