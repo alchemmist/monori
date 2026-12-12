@@ -1,8 +1,9 @@
 import { useMemo, useState } from "react";
+import { Tooltip } from "@mantine/core";
 import { BarChart, LineChart } from "@mantine/charts";
 import { Rectangle, type BarShapeProps } from "recharts";
 import InlineSelect from "../ui/InlineSelect.jsx";
-import { ChartBoundary } from "../components/ChartCard.jsx";
+import { ChartBoundary, observeChartWidth } from "../components/ChartCard.jsx";
 import { MoneyChartTooltip } from "../components/ChartTooltip.jsx";
 import { useStore } from "../store.js";
 import { rub, money, fmtDate, MONTHS_SHORT, normalizeKop } from "../format.js";
@@ -24,6 +25,7 @@ import "./analytics.css";
 import type { BudgetYearResult } from "../engine/budget.js";
 import type { Snapshot } from "../types.js";
 
+const ALL_TIME = "All time";
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 // how many categories the year-by-category chart names before the rest are
@@ -58,7 +60,7 @@ export const perRowColor = (field: string) => (props: BarShapeProps) => {
 
 function categoryChartData(
     snapshot: Snapshot,
-    year: string,
+    year: string | string[],
     now: Date,
     kind: "expense" | "income",
 ) {
@@ -74,8 +76,9 @@ function categoryChartData(
                 ? `${r.name} · ${r.groupId == null ? "Other" : groupName.get(r.groupId)}`
                 : r.name,
     }));
-    const blankAfter = +year === now.getFullYear() ? now.getMonth() : 11;
-    const data = MONTHS_SHORT.map((mo, m) => {
+    const labels = Array.isArray(year) ? year : MONTHS_SHORT;
+    const blankAfter = year === String(now.getFullYear()) ? now.getMonth() : labels.length - 1;
+    const data = labels.map((mo, m) => {
         const row: Record<string, string | number | null> = { month: mo };
         for (const r of named) {
             row[r.key] = m > blankAfter ? null : Math.round(r.monthly[m]! / 100);
@@ -122,9 +125,11 @@ function MerchantTick({
             width={MERCHANT_AXIS_WIDTH - MERCHANT_TICK_GAP}
             height={20}
         >
-            <div className="merchant-tick" title={full}>
-                {truncateMid(value)}
-            </div>
+            <Tooltip label={full}>
+                <div className="merchant-tick" aria-label={full}>
+                    {truncateMid(value)}
+                </div>
+            </Tooltip>
         </foreignObject>
     );
 }
@@ -143,6 +148,9 @@ export default function AnalyticsPage({
     if (!snapshot) throw new Error("Analytics requires a loaded snapshot");
     const now = useMemo(() => new Date(), []);
     const [year, setYear] = useState(String(now.getFullYear()));
+    const allTime = year === ALL_TIME;
+    // Profile and merchant queries match ISO date prefixes.
+    const prefix = allTime ? "" : year;
     const [catShape, setCatShape] = useState("stacked");
     const [incomeShape, setIncomeShape] = useState("stacked");
     const [merchantCategory, setMerchantCategory] = useState("");
@@ -168,8 +176,8 @@ export default function AnalyticsPage({
         (option) => option.value === historyCategory,
     );
     const categoryMerchants = useMemo(
-        () => (merchantCategory ? topMerchants(snapshot, year, 10, +merchantCategory) : []),
-        [snapshot, year, merchantCategory],
+        () => (merchantCategory ? topMerchants(snapshot, prefix, 10, +merchantCategory) : []),
+        [snapshot, prefix, merchantCategory],
     );
     const categoryMerchantTitles = useMemo(
         () => new Map(categoryMerchants.map((merchant) => [merchant.name, merchant.fullName])),
@@ -186,102 +194,146 @@ export default function AnalyticsPage({
         [snapshot, historyCategory],
     );
 
-    const years: string[] = [];
-    for (let y = firstYear; y <= Math.min(lastYear, now.getFullYear()); y++) years.push(String(y));
-
+    const years = useMemo(() => {
+        const options: string[] = [];
+        for (let y = firstYear; y <= Math.min(lastYear, now.getFullYear()); y++)
+            options.push(String(y));
+        return options;
+    }, [firstYear, lastYear, now]);
     const monthly = useMemo(() => monthlySeries(snapshot), [snapshot]);
+    const selectedYears = useMemo(() => {
+        if (!allTime) return [year];
+        // The year picker also contains empty planning years before the ledger starts.
+        const firstEntry = Number(monthly[0]?.[0].slice(0, 4) ?? now.getFullYear());
+        const start = snapshot.budgets.reduce(
+            (min, b) => (b.amount === 0 ? min : Math.min(min, b.year)),
+            Math.min(firstEntry, now.getFullYear()),
+        );
+        return years.filter((y) => Number(y) >= start);
+    }, [allTime, years, year, monthly, snapshot.budgets, now]);
     const perYear = useMemo(() => yearTotals(monthly), [monthly]);
-    const thisYear = perYear.find((r) => r.year === year);
-    const incomeMonths = +year === now.getFullYear() ? now.getMonth() + 1 : 12;
+    const totals = useMemo(() => {
+        if (!allTime) return perYear.find((r) => r.year === year);
+        const income = perYear.reduce((sum, r) => sum + r.income, 0);
+        const expense = perYear.reduce((sum, r) => sum + r.expense, 0);
+        const net = income - expense;
+        return { income, expense, net, savingsRate: income > 0 ? (net / income) * 100 : null };
+    }, [allTime, perYear, year]);
+    const firstMonth = monthly[0]?.[0];
+    const incomeMonths = allTime
+        ? firstMonth != null
+            ? Math.max(
+                  1,
+                  (now.getFullYear() - Number(firstMonth.slice(0, 4))) * 12 +
+                      now.getMonth() +
+                      2 -
+                      Number(firstMonth.slice(5)),
+              )
+            : 1
+        : +year === now.getFullYear()
+          ? now.getMonth() + 1
+          : 12;
 
+    const budgets = useMemo(
+        () =>
+            selectedYears.map((y) => {
+                const res = results.get(+y);
+                if (!res) throw new Error(`Missing budget result for ${y}`);
+                return res;
+            }),
+        [results, selectedYears],
+    );
     const discipline = useMemo(() => {
-        const res = results.get(+year);
-        if (!res) throw new Error(`Missing budget result for ${year}`);
-        const upToMonth = +year === now.getFullYear() ? now.getMonth() : 11;
-        return disciplineMatrix(res, snapshot.categories, snapshot.groups, { upToMonth });
-    }, [results, snapshot.categories, snapshot.groups, year, now]);
+        const upToMonth = budgets.at(-1)?.year === now.getFullYear() ? now.getMonth() : 11;
+        return disciplineMatrix(budgets, snapshot.categories, snapshot.groups, { upToMonth });
+    }, [budgets, snapshot.categories, snapshot.groups, now]);
 
-    // Plan vs fact: budgeted total per month vs actual expenses. Spent bars flip to
-    // expense-red when they overshoot that month's budget — the color is carried on
-    // each row so months that happen to share a spent value keep their own verdict.
     const planFact = useMemo(() => {
-        const res = results.get(+year);
-        if (!res) throw new Error(`Missing budget result for ${year}`);
-        const data = MONTHS_SHORT.map((mo, m) => {
-            const v = monthly.find(([k]) => k === `${year}-${String(m + 1).padStart(2, "0")}`);
-            const spent = Math.round((v ? v[1].expense : 0) / 100);
-            const budgeted = Math.round(res.budgetedTotal[m]! / 100);
+        const point = (month: string, budget: number, expense: number) => {
+            const spent = Math.round(expense / 100);
+            const budgeted = Math.round(budget / 100);
             return {
-                month: mo,
+                month,
                 Budgeted: budgeted,
                 Spent: spent,
                 spentColor: spent > budgeted ? SERIES.expense : SERIES.accent,
             };
+        };
+        if (allTime) {
+            return {
+                data: budgets.map((res) => {
+                    const end = res.year === now.getFullYear() ? now.getMonth() + 1 : 12;
+                    const budget = res.budgetedTotal
+                        .slice(0, end)
+                        .reduce((sum, value) => sum + value, 0);
+                    return point(
+                        String(res.year),
+                        budget,
+                        perYear.find((r) => +r.year === res.year)?.expense ?? 0,
+                    );
+                }),
+            };
+        }
+        const data = MONTHS_SHORT.map((mo, m) => {
+            const v = monthly.find(([k]) => k === `${year}-${String(m + 1).padStart(2, "0")}`);
+            return point(mo, budgets[0]!.budgetedTotal[m]!, v?.[1].expense ?? 0);
         });
         return { data };
-    }, [results, monthly, year]);
+    }, [allTime, budgets, monthly, now, perYear, year]);
 
     // Year over year: monthly expenses, selected year vs two previous (older recede)
-    const yoy = useMemo(() => {
-        const yrs = [+year - 2, +year - 1, +year].filter((y) => y >= firstYear);
-        const dims = [SERIES.hint, SERIES.secondary, SERIES.accent];
-        const data = MONTHS_SHORT.map((mo, m) => {
-            const row: Record<string, string | number | null> = { month: mo };
-            for (const y of yrs) {
-                const v = monthly.find(([k]) => k === `${y}-${String(m + 1).padStart(2, "0")}`);
-                row[String(y)] = v ? Math.round(v[1].expense / 100) : null;
-            }
-            return row;
-        });
-        const series = yrs.map((y, i) => ({
-            name: String(y),
-            color: dims[i + (3 - yrs.length)]!,
-        }));
-        return { data, series, current: String(+year) };
-    }, [monthly, year, firstYear]);
-
-    const incomeYoy = useMemo(() => {
-        const yrs = [+year - 2, +year - 1, +year].filter((y) => y >= firstYear);
-        const dims = [SERIES.hint, SERIES.secondary, SERIES.income];
-        const data = MONTHS_SHORT.map((mo, m) => {
-            const row: Record<string, string | number | null> = { month: mo };
-            for (const y of yrs) {
-                const v = monthly.find(([k]) => k === `${y}-${String(m + 1).padStart(2, "0")}`);
-                row[String(y)] = v ? Math.round(v[1].income / 100) : null;
-            }
-            return row;
-        });
-        const series = yrs.map((y, i) => ({
-            name: String(y),
-            color: dims[i + (3 - yrs.length)]!,
-        }));
-        return { data, series, current: String(+year) };
-    }, [monthly, year, firstYear]);
+    const [yoy, incomeYoy] = useMemo(() => {
+        const values = new Map(monthly);
+        const comparison = (kind: "income" | "expense") => {
+            const yrs = allTime
+                ? selectedYears.map(Number)
+                : [+year - 2, +year - 1, +year].filter((y) => y >= firstYear);
+            const dims = [
+                SERIES.hint,
+                SERIES.secondary,
+                kind === "income" ? SERIES.income : SERIES.accent,
+            ];
+            const data = MONTHS_SHORT.map((mo, m) => {
+                const row: Record<string, string | number | null> = { month: mo };
+                for (const y of yrs) {
+                    const v = values.get(`${y}-${String(m + 1).padStart(2, "0")}`);
+                    row[String(y)] = v ? Math.round(v[kind] / 100) : null;
+                }
+                return row;
+            });
+            const series = yrs.map((y, i) => ({
+                name: String(y),
+                color: allTime ? PALETTE[i % PALETTE.length]! : dims[i + (3 - yrs.length)]!,
+            }));
+            return { data, series, current: String(yrs.at(-1)) };
+        };
+        return [comparison("expense"), comparison("income")] as const;
+    }, [monthly, year, allTime, selectedYears, firstYear]);
 
     const byCategory = useMemo(() => {
-        return categoryChartData(snapshot, year, now, "expense");
-    }, [snapshot, year, now]);
+        return categoryChartData(snapshot, allTime ? selectedYears : year, now, "expense");
+    }, [snapshot, allTime, selectedYears, year, now]);
 
     const incomeByCategory = useMemo(() => {
-        return categoryChartData(snapshot, year, now, "income");
-    }, [snapshot, year, now]);
+        return categoryChartData(snapshot, allTime ? selectedYears : year, now, "income");
+    }, [snapshot, allTime, selectedYears, year, now]);
 
     const weekdayData = useMemo(() => {
-        const sums = weekdayProfile(snapshot, year);
+        const sums = weekdayProfile(snapshot, prefix);
         const total = sums.reduce((s, v) => s + v, 0) || 1;
         return sums.map((v, i) => ({
             day: WEEKDAYS[i],
             Share: Math.round((v / total) * 100),
             color: i >= 5 ? SERIES.accent : PALETTE[0],
         }));
-    }, [snapshot, year]);
+    }, [snapshot, prefix]);
 
     const domData = useMemo(() => {
-        const sums = dayOfMonthProfile(snapshot, year);
+        const sums = dayOfMonthProfile(snapshot, prefix);
         return sums.map((v, i) => ({ day: String(i + 1), Spent: Math.round(v / 100) }));
-    }, [snapshot, year]);
+    }, [snapshot, prefix]);
 
-    const merchants = useMemo(() => topMerchants(snapshot, year, 10), [snapshot, year]);
+    const merchants = useMemo(() => topMerchants(snapshot, prefix, 10), [snapshot, prefix]);
     const merchantTitles = useMemo(
         () => new Map(merchants.map((merchant) => [merchant.name, merchant.fullName])),
         [merchants],
@@ -291,39 +343,35 @@ export default function AnalyticsPage({
         [merchants],
     );
 
-    const stats = useMemo(() => txStats(snapshot, year), [snapshot, year]);
-    const income = useMemo(() => incomeStats(snapshot, year), [snapshot, year]);
+    const stats = useMemo(() => txStats(snapshot, prefix), [snapshot, prefix]);
+    const income = useMemo(() => incomeStats(snapshot, prefix), [snapshot, prefix]);
 
     return (
         <div className="fade-in dash-section">
             <h2 className="section-title">
                 Yearly analytics
-                <InlineSelect value={year} onChange={setYear} data={years} />
+                <InlineSelect value={year} onChange={setYear} data={[ALL_TIME, ...years]} />
             </h2>
 
             <div className="kpi-row">
-                <Kpi label="Income" value={`${rub(thisYear?.income ?? 0)} ₽`} sub={year} />
+                <Kpi label="Income" value={`${rub(totals?.income ?? 0)} ₽`} sub={year} />
                 <Kpi
                     label="Avg income / month"
-                    value={`${rub(Math.round((thisYear?.income ?? 0) / incomeMonths))} ₽`}
+                    value={`${rub(Math.round((totals?.income ?? 0) / incomeMonths))} ₽`}
                     color="var(--m-income)"
                     sub={`${incomeMonths} month${incomeMonths === 1 ? "" : "s"}`}
                 />
-                <Kpi label="Expenses" value={`${rub(thisYear?.expense ?? 0)} ₽`} sub={year} />
+                <Kpi label="Expenses" value={`${rub(totals?.expense ?? 0)} ₽`} sub={year} />
                 <Kpi
                     label="Net saved"
-                    value={`${rub(thisYear?.net ?? 0)} ₽`}
-                    color={(thisYear?.net ?? 0) >= 0 ? "var(--m-income)" : "var(--m-expense)"}
+                    value={`${rub(totals?.net ?? 0)} ₽`}
+                    color={(totals?.net ?? 0) >= 0 ? "var(--m-income)" : "var(--m-expense)"}
                     sub={year}
                 />
                 <Kpi
                     label="Savings rate"
-                    value={
-                        thisYear?.savingsRate != null ? `${thisYear.savingsRate.toFixed(0)}%` : "—"
-                    }
-                    color={
-                        (thisYear?.savingsRate ?? 0) >= 0 ? "var(--m-income)" : "var(--m-expense)"
-                    }
+                    value={totals?.savingsRate != null ? `${totals.savingsRate.toFixed(0)}%` : "—"}
+                    color={(totals?.savingsRate ?? 0) >= 0 ? "var(--m-income)" : "var(--m-expense)"}
                     sub={year}
                 />
                 <Kpi
@@ -355,7 +403,7 @@ export default function AnalyticsPage({
                     <div className="chart-card__head">
                         <div className="chart-card__title">Plan vs fact · {year}</div>
                     </div>
-                    <div className="chart-card__body">
+                    <div ref={observeChartWidth} className="chart-card__body">
                         <ChartBoundary>
                             <BarChart
                                 h="100%"
@@ -381,15 +429,17 @@ export default function AnalyticsPage({
                 <div className="card chart-card chart-card_wide">
                     <div className="chart-card__head">
                         <div className="chart-card__title">
-                            Categories through the year · {year}
+                            {allTime ? "Categories by year" : "Categories through the year"} ·{" "}
+                            {year}
                             <span className="chart-card__hint">
                                 {" "}
-                                · every month, top {CATEGORY_LIMIT} categories
+                                · every {allTime ? "year" : "month"}, top {CATEGORY_LIMIT}{" "}
+                                categories
                             </span>
                         </div>
                         <InlineSelect small value={catShape} onChange={setCatShape} data={SHAPES} />
                     </div>
-                    <div className="chart-card__body chart-card__body_tall">
+                    <div ref={observeChartWidth} className="chart-card__body chart-card__body_tall">
                         {byCategory.hasData ? (
                             <ChartBoundary>
                                 {catShape === "stacked" ? (
@@ -436,10 +486,11 @@ export default function AnalyticsPage({
                 <div className="card chart-card chart-card_wide">
                     <div className="chart-card__head">
                         <div className="chart-card__title">
-                            Income sources through the year · {year}
+                            {allTime ? "Income sources by year" : "Income sources through the year"}{" "}
+                            · {year}
                             <span className="chart-card__hint">
                                 {" "}
-                                · every month, top {CATEGORY_LIMIT} sources
+                                · every {allTime ? "year" : "month"}, top {CATEGORY_LIMIT} sources
                             </span>
                         </div>
                         <InlineSelect
@@ -449,7 +500,7 @@ export default function AnalyticsPage({
                             data={SHAPES}
                         />
                     </div>
-                    <div className="chart-card__body chart-card__body_tall">
+                    <div ref={observeChartWidth} className="chart-card__body chart-card__body_tall">
                         {incomeByCategory.hasData ? (
                             <ChartBoundary>
                                 {incomeShape === "stacked" ? (
@@ -519,14 +570,14 @@ export default function AnalyticsPage({
                             </span>
                         </div>
                     </div>
-                    <DisciplineGrid rows={discipline.rows} year={year} />
+                    <DisciplineGrid rows={discipline.rows} year={year} years={selectedYears} />
                 </div>
 
                 <div className="card chart-card">
                     <div className="chart-card__head">
                         <div className="chart-card__title">Expenses year over year</div>
                     </div>
-                    <div className="chart-card__body">
+                    <div ref={observeChartWidth} className="chart-card__body">
                         <ChartBoundary>
                             <LineChart
                                 h="100%"
@@ -549,7 +600,7 @@ export default function AnalyticsPage({
                     <div className="chart-card__head">
                         <div className="chart-card__title">Income year over year</div>
                     </div>
-                    <div className="chart-card__body">
+                    <div ref={observeChartWidth} className="chart-card__body">
                         <ChartBoundary>
                             <LineChart
                                 h="100%"
@@ -580,7 +631,7 @@ export default function AnalyticsPage({
                             data={categoryOptions}
                         />
                     </div>
-                    <div className="chart-card__body">
+                    <div ref={observeChartWidth} className="chart-card__body">
                         {selectedHistoryCategory && categoryHistory.length > 0 ? (
                             <ChartBoundary>
                                 <LineChart
@@ -664,9 +715,11 @@ export default function AnalyticsPage({
                 <div className="card chart-card">
                     <div className="chart-card__head">
                         <div className="chart-card__title">Spending by weekday · {year}</div>
-                        <span className="chart-card__hint">% of year total</span>
+                        <span className="chart-card__hint">
+                            % of {allTime ? "overall" : "year"} total
+                        </span>
                     </div>
-                    <div className="chart-card__body">
+                    <div ref={observeChartWidth} className="chart-card__body">
                         <ChartBoundary>
                             <BarChart
                                 h="100%"
@@ -685,7 +738,7 @@ export default function AnalyticsPage({
                     <div className="chart-card__head">
                         <div className="chart-card__title">Spending by day of month · {year}</div>
                     </div>
-                    <div className="chart-card__body">
+                    <div ref={observeChartWidth} className="chart-card__body">
                         <ChartBoundary>
                             <BarChart
                                 h="100%"
@@ -704,7 +757,7 @@ export default function AnalyticsPage({
                     <div className="chart-card__head">
                         <div className="chart-card__title">Top merchants · {year}</div>
                     </div>
-                    <div className="chart-card__body">
+                    <div ref={observeChartWidth} className="chart-card__body">
                         {merchants.length ? (
                             <ChartBoundary>
                                 <BarChart
@@ -742,7 +795,7 @@ export default function AnalyticsPage({
                             data={categoryOptions}
                         />
                     </div>
-                    <div className="chart-card__body">
+                    <div ref={observeChartWidth} className="chart-card__body">
                         {selectedMerchantCategory && categoryMerchants.length > 0 ? (
                             <ChartBoundary>
                                 <BarChart
@@ -789,7 +842,9 @@ export default function AnalyticsPage({
                             </div>
                             <div className="stat-list__row">
                                 <span>Per month</span>
-                                <span className="num">{(stats.count / 12).toFixed(0)}</span>
+                                <span className="num">
+                                    {(stats.count / (allTime ? incomeMonths : 12)).toFixed(0)}
+                                </span>
                             </div>
                             {stats.largest && (
                                 <div className="stat-list__row stat-list__row_tall">
@@ -825,7 +880,9 @@ export default function AnalyticsPage({
                             </div>
                             <div className="stat-list__row">
                                 <span>Per month</span>
-                                <span className="num">{(income.count / 12).toFixed(0)}</span>
+                                <span className="num">
+                                    {(income.count / (allTime ? incomeMonths : 12)).toFixed(0)}
+                                </span>
                             </div>
                             {income.largest && (
                                 <div className="stat-list__row stat-list__row_tall">
@@ -853,17 +910,29 @@ type DisciplineRows = ReturnType<typeof disciplineMatrix>["rows"];
 type DisciplineCell = DisciplineRows[number]["cells"][number];
 type DisciplineCategory = DisciplineRows[number]["category"];
 
-function DisciplineGrid({ rows, year }: { rows: DisciplineRows; year: string }) {
+function DisciplineGrid({
+    rows,
+    year,
+    years,
+}: {
+    rows: DisciplineRows;
+    year: string;
+    years: string[];
+}) {
+    const labels =
+        year === ALL_TIME
+            ? years.flatMap((y) => MONTHS_SHORT.map((m) => `${m} '${y.slice(2)}`))
+            : MONTHS_SHORT;
     if (!rows.length) {
         return <div className="chart-card__empty">No budgeted envelopes in {year}</div>;
     }
     return (
-        <div className="disc-wrap">
+        <DisciplineSurface>
             <table className="disc-grid">
                 <thead>
                     <tr>
                         <th />
-                        {MONTHS_SHORT.map((m) => (
+                        {labels.map((m) => (
                             <th key={m}>{m}</th>
                         ))}
                     </tr>
@@ -876,7 +945,7 @@ function DisciplineGrid({ rows, year }: { rows: DisciplineRows; year: string }) 
                                 <td key={m}>
                                     <div
                                         className={`disc-cell ${discClass(cell)}`}
-                                        title={discTitle(category, cell, m)}
+                                        aria-label={discTitle(category, cell, labels[m]!)}
                                     />
                                 </td>
                             ))}
@@ -884,6 +953,28 @@ function DisciplineGrid({ rows, year }: { rows: DisciplineRows; year: string }) 
                     ))}
                 </tbody>
             </table>
+        </DisciplineSurface>
+    );
+}
+
+// One floating layer for the whole heatmap, not one instance per category-month.
+function DisciplineSurface({ children }: { children: React.ReactNode }) {
+    const [target, setTarget] = useState<HTMLElement | null>(null);
+    return (
+        <div
+            className="disc-wrap"
+            onMouseOver={(e) => {
+                setTarget(
+                    e.target instanceof HTMLElement && e.target.matches(".disc-cell")
+                        ? e.target
+                        : null,
+                );
+            }}
+            onMouseLeave={() => setTarget(null)}
+            onScroll={() => setTarget(null)}
+        >
+            {children}
+            {target && <Tooltip opened target={target} label={target.getAttribute("aria-label")} />}
         </div>
     );
 }
@@ -896,8 +987,8 @@ function discClass(cell: DisciplineCell) {
     return "disc-cell_over";
 }
 
-function discTitle(category: DisciplineCategory, cell: DisciplineCell, m: number) {
-    if (cell.ratio == null) return `${category.name} · ${MONTHS_SHORT[m]}: —`;
+function discTitle(category: DisciplineCategory, cell: DisciplineCell, label: string) {
+    if (cell.ratio == null) return `${category.name} · ${label}: —`;
     const pct = cell.ratio === Infinity ? "no budget" : `${Math.round(cell.ratio * 100)}%`;
     // available is the envelope (this month's budget plus what carried over), so
     // spell the carry-over out whenever it differs from the plain budget line
@@ -905,7 +996,7 @@ function discTitle(category: DisciplineCategory, cell: DisciplineCell, m: number
         normalizeKop(cell.available) !== normalizeKop(cell.budgeted)
             ? ` · budgeted ${rub(cell.budgeted)} + carry-over`
             : "";
-    return `${category.name} · ${MONTHS_SHORT[m]}: ${rub(cell.spent)} / ${rub(cell.available)} ₽ (${pct})${carried}`;
+    return `${category.name} · ${label}: ${rub(cell.spent)} / ${rub(cell.available)} ₽ (${pct})${carried}`;
 }
 
 function Kpi({

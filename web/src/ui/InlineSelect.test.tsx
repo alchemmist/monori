@@ -3,6 +3,51 @@ import { renderUI, screen } from "../test/render.jsx";
 import InlineSelect from "./InlineSelect.jsx";
 
 describe("InlineSelect", () => {
+    it("focuses search and submits the first matching year without submitting the parent", async () => {
+        const onChange = vi.fn();
+        const onEnter = vi.fn();
+        const { user } = renderUI(
+            <div
+                onKeyDown={(e) => {
+                    if (e.key === "Enter") onEnter();
+                }}
+            >
+                <InlineSelect
+                    value="All time"
+                    data={["All time", "2024", "2025"]}
+                    onChange={onChange}
+                />
+            </div>,
+        );
+        await user.click(screen.getByRole("button", { name: "All time" }));
+        expect(screen.getByRole("textbox")).toHaveFocus();
+        await user.keyboard("202");
+        expect(screen.getByRole("option", { name: "2024" })).toHaveAttribute(
+            "aria-selected",
+            "true",
+        );
+        await user.keyboard("{ArrowDown}4{Enter}");
+        expect(onChange).toHaveBeenCalledWith("2024");
+        expect(onEnter).not.toHaveBeenCalled();
+    });
+
+    it("accepts keyboard navigation in a grouped search and ignores an empty result", async () => {
+        const onChange = vi.fn();
+        const { user } = renderUI(
+            <InlineSelect
+                value="Rent"
+                data={[{ group: "Home", options: ["Rent", "Electricity"] }]}
+                onChange={onChange}
+            />,
+        );
+        await user.click(screen.getByRole("button", { name: "Rent" }));
+        await user.keyboard("xyz{Enter}");
+        expect(onChange).not.toHaveBeenCalled();
+        await user.clear(screen.getByRole("textbox"));
+        await user.keyboard("home{ArrowDown}{Enter}");
+        expect(onChange).toHaveBeenCalledWith("Electricity");
+    });
+
     it("filters grouped options by group name or option label and submits the chosen value", async () => {
         const onChange = vi.fn();
         const { user } = renderUI(

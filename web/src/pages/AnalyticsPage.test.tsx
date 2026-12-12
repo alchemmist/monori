@@ -155,6 +155,38 @@ describe("AnalyticsPage", () => {
     });
 
     describe("year totals", () => {
+        it("aggregates the full history and keeps years distinct in charts and envelopes", async () => {
+            const { user } = render(
+                seed({
+                    transactions: [
+                        txn(1, { categoryId: 1, amount: 1000_00, date: `${PREV}-01-01` }),
+                        txn(2, { amount: -100_00, date: `${PREV}-01-03` }),
+                        txn(3, { amount: -250_00, date: `${YEAR}-01-03` }),
+                    ],
+                }),
+            );
+            const select = screen.getByRole("button", { name: String(YEAR) });
+            await user.click(select);
+            await user.click(screen.getByRole("option", { name: "All time" }));
+            expect(kpiValue("Net saved")).toBe("650 ₽");
+            expect(kpiValue("Savings rate")).toBe("65%");
+            expect(chartSeries("Plan vs fact").slice(-2)).toMatchObject([
+                { month: String(PREV), Spent: 100 },
+                { month: String(YEAR), Spent: 250 },
+            ]);
+            expect(chartSeries("Categories by year").slice(-2)).toMatchObject([
+                { "cat-2": 100 },
+                { "cat-2": 250 },
+            ]);
+            expect(
+                document.querySelectorAll(".disc-grid tbody tr:first-child .disc-cell"),
+            ).toHaveLength(24);
+            await user.click(select);
+            await user.click(screen.getByRole("option", { name: String(PREV) }));
+            expect(kpiValue("Net saved")).toBe("900 ₽");
+            expect(chartSeries("Plan vs fact")).toHaveLength(12);
+        });
+
         it("sums the selected year's income, expenses, net and savings rate", () => {
             render(seedKnownYear());
 
@@ -209,9 +241,10 @@ describe("AnalyticsPage", () => {
             const offered = [...document.querySelectorAll<HTMLElement>('[role="option"]')].map(
                 (o) => o.textContent,
             );
-            expect(offered).toEqual(
-                Array.from({ length: YEAR - FIRST_YEAR + 1 }, (_, i) => String(FIRST_YEAR + i)),
-            );
+            expect(offered).toEqual([
+                "All time",
+                ...Array.from({ length: YEAR - FIRST_YEAR + 1 }, (_, i) => String(FIRST_YEAR + i)),
+            ]);
             expect(offered).not.toContain(String(YEAR + 1));
         });
 
@@ -303,7 +336,7 @@ describe("AnalyticsPage", () => {
             render(disciplineSeed());
 
             expect(januaryCell("Groceries")).toHaveAttribute(
-                "title",
+                "aria-label",
                 n("Groceries · Jan: 11 000 / 10 000 ₽ (110%)"),
             );
         });
@@ -788,7 +821,7 @@ describe("AnalyticsPage", () => {
             );
             const cell = cellFor("Groceries", 0);
             expect(cell).toHaveClass("disc-cell_nobudget");
-            expect(cell).toHaveAttribute("title", expect.stringContaining("no budget"));
+            expect(cell).toHaveAttribute("aria-label", expect.stringContaining("no budget"));
         });
 
         it("marks 120% exactly as amber and just over as red", () => {
@@ -826,7 +859,7 @@ describe("AnalyticsPage", () => {
             expect(feb).toHaveClass("disc-cell");
             expect(feb).not.toHaveClass("disc-cell_ok");
             expect(feb).not.toHaveClass("disc-cell_nobudget");
-            expect(feb).toHaveAttribute("title", n("Groceries · Feb: —"));
+            expect(feb).toHaveAttribute("aria-label", n("Groceries · Feb: —"));
         });
 
         it("prints the ratio percentage and only spells carry-over when it differs", () => {
@@ -847,11 +880,11 @@ describe("AnalyticsPage", () => {
                 }),
             );
             expect(cellFor("Groceries", 0)).toHaveAttribute(
-                "title",
+                "aria-label",
                 n("Groceries · Jan: 5 000 / 10 000 ₽ (50%)"),
             );
             expect(cellFor("Groceries", 1)).toHaveAttribute(
-                "title",
+                "aria-label",
                 n("Groceries · Feb: 0 / 15 000 ₽ (0%) · budgeted 10 000 + carry-over"),
             );
         });
@@ -1174,7 +1207,7 @@ describe("category analysis", () => {
         expect(chartSeries("Top merchants by category")).toEqual([
             { name: "NEW SHOP", Spent: 200 },
         ]);
-        expect(within(merchants).getByTitle("New shop")).toHaveTextContent("NEW SHOP");
+        expect(within(merchants).getByLabelText("New shop")).toHaveTextContent("NEW SHOP");
         await user.click(screen.getByRole("button", { name: String(YEAR) }));
         await user.click(screen.getByRole("option", { name: String(PREV) }));
         expect(chartSeries("Top merchants by category")).toEqual([

@@ -9,6 +9,7 @@
    --yg-top (the pane's document offset) is measured in YearGrid.jsx. */
 .year-grid-wrap {
     --yg-bottom-inset: 0px;
+    --yg-name-width: 210px;
 
     overflow: auto;
     height: calc(100dvh - var(--yg-top, 200px) - var(--yg-bottom-inset));
@@ -29,6 +30,7 @@
     border-spacing: 0;
     table-layout: fixed;
     font-size: 12px;
+    font-variant-numeric: tabular-nums;
     white-space: nowrap;
 }
 
@@ -47,7 +49,7 @@
 }
 
 /* ---- header band: the year + colored Available-to-budget hero per month ---- */
-.yg-band th {
+.year-grid .yg-band th {
     background: var(--m-surface-raised);
     vertical-align: bottom;
     border-bottom: 2px solid var(--m-border);
@@ -101,7 +103,7 @@
     margin-top: 3px;
 }
 
-.yg-msum_now {
+.year-grid thead .yg-msum_now {
     background: color-mix(in srgb, var(--m-accent) 8%, var(--m-surface-raised));
     box-shadow: inset 0 -2px 0 var(--m-accent);
 }
@@ -189,8 +191,8 @@
     left: 0;
     background: var(--m-surface);
     text-align: left;
-    min-width: 210px;
-    max-width: 210px;
+    min-width: var(--yg-name-width);
+    max-width: var(--yg-name-width);
     box-shadow: 1px 0 0 var(--m-border);
 }
 
@@ -223,7 +225,8 @@
     margin-top: 7px;
 }
 
-.yg-corner_cat {
+.year-grid .yg-corner_cat {
+    text-align: left;
     padding: 7px 12px 6px;
     color: var(--m-text-faint);
     font-size: 10px;
@@ -265,6 +268,10 @@
     text-align: left;
 }
 
+.yg-row .yg-name_cat {
+    padding-left: 14px;
+}
+
 .yg-cell_first {
     border-left: 1px solid var(--m-border);
 }
@@ -283,11 +290,11 @@
 }
 
 .yg-num_pos {
-    color: var(--m-income);
+    color: var(--m-income-text);
 }
 
 .yg-num_neg {
-    color: var(--m-expense);
+    color: var(--m-expense-text);
 }
 
 .yg-num_zero {
@@ -306,6 +313,14 @@
     border-bottom: 1px solid var(--m-border);
     cursor: pointer;
     user-select: none;
+}
+
+.yg-group-label {
+    display: inline-block;
+    vertical-align: middle;
+    max-width: calc(100% - 76px);
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 .yg-group .yg-name {
@@ -439,7 +454,7 @@
     background: var(--m-surface-hover);
 }
 
-.theme-dark .yg-msum_now {
+.theme-dark .year-grid thead .yg-msum_now {
     background: color-mix(in srgb, var(--m-accent) 14%, var(--m-surface-raised));
 }
 
@@ -452,12 +467,27 @@
 @media (width <= 760px) {
     .year-grid-wrap {
         --yg-bottom-inset: calc(72px + env(safe-area-inset-bottom, 0px));
+        --yg-name-width: 128px;
     }
 
-    .yg-corner,
-    .yg-name {
-        min-width: 128px;
-        max-width: 128px;
+    .yg-count {
+        display: none;
+    }
+
+    .yg-group-label {
+        max-width: calc(100% - 46px);
+    }
+
+    .yg-row .yg-name_cat {
+        padding-left: 4px;
+    }
+
+    .yg-corner_year {
+        padding-inline: 8px;
+    }
+
+    .yg-year__cap {
+        white-space: normal;
     }
 
     .year-grid {

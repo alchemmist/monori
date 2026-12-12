@@ -1,3 +1,13 @@
+.period-controls {
+    display: flex;
+    gap: 6px;
+}
+
+.period-controls button:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+}
+
 .dash-head {
     display: flex;
     align-items: center;
@@ -13,8 +23,16 @@
     margin-bottom: 16px;
 }
 
+.balance-card,
+.kpi,
+.chart-card {
+    border-radius: 12px;
+    box-shadow: 0 2px 4px rgb(0 0 0 / 3%);
+}
+
 .balance-card {
-    padding: 12px 16px;
+    padding: 16px 18px;
+    overflow-wrap: anywhere;
 }
 
 .balance-card__name {
@@ -27,20 +45,22 @@
 }
 
 .balance-card__value {
-    font-size: 19px;
+    font-size: clamp(18px, 2vw, 26px);
+    letter-spacing: -0.035em;
     font-weight: var(--m-num-weight);
     font-variant-numeric: tabular-nums;
 }
 
 .kpi-row {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 12px;
     margin-bottom: 16px;
 }
 
 .kpi {
     padding: 14px 16px;
+    overflow-wrap: anywhere;
 }
 
 .kpi__label {
@@ -50,10 +70,12 @@
     text-transform: uppercase;
     color: var(--m-text-faint);
     margin-bottom: 6px;
-    white-space: nowrap;
 }
 
 .kpi__value {
+    --m-income: var(--m-income-text);
+    --m-expense: var(--m-expense-text);
+
     font-size: 20px;
     font-weight: 700;
     line-height: 1.15;
@@ -85,7 +107,7 @@
 
 .charts-grid {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 14px;
 }
 
@@ -101,6 +123,7 @@
 
 .chart-card__head {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     margin-bottom: 6px;
@@ -129,6 +152,14 @@
     /* Mono grid/axis-text colors for the Mantine charts (inherited into the SVG) */
     --chart-grid-color: var(--m-border-soft);
     --chart-text-color: var(--m-text-dim);
+}
+
+.chart-card__body_parked {
+    overflow: clip;
+}
+
+.chart-card__body_parked > :first-child {
+    width: var(--parked-width);
 }
 
 .chart-card__body_tall {
@@ -207,23 +238,23 @@
    the 280px card and gets clipped by its overflow. Tightening rows keeps it under
    the card height so Recharts can clamp it fully in view. */
 .mantine-ChartTooltip-tooltip {
-    padding: 8px 10px;
+    min-width: 0;
+    padding: 5px 8px;
+    line-height: 16px;
+}
 
-    /* shared --glass-* recipe (see theme.css); the tooltip floats over the chart
-       (not inside a scroll container), so the Chrome sticky-blur bug that forced
-       opaque surfaces on the budget grid doesn't apply here */
-    background: var(--glass-fill);
-    backdrop-filter: blur(var(--glass-blur));
-    border: 1px solid var(--glass-border);
-    box-shadow: var(--glass-shadow);
+.mantine-ChartTooltip-tooltipLabel,
+.mantine-ChartTooltip-tooltipBody {
+    padding: 0;
 }
 
 .mantine-ChartTooltip-tooltipLabel {
-    margin-bottom: 5px;
+    margin-bottom: 3px;
     font-size: 12px;
 }
 
-.mantine-ChartTooltip-tooltipItem {
+.mantine-ChartTooltip-tooltipItem,
+.mantine-ChartTooltip-tooltipItemName {
     font-size: 12px;
 }
 
@@ -231,13 +262,20 @@
     margin-top: 2px;
 }
 
-.mantine-ChartTooltip-tooltipItemName {
-    margin-inline-end: 18px;
+.mantine-ChartTooltip-tooltipItemBody {
+    gap: 6px;
+    margin-inline-end: 12px;
 }
 
 /* keep the value (e.g. "175 126 ₽") on one line so the currency sign never wraps */
 .mantine-ChartTooltip-tooltipItemData {
     white-space: nowrap;
+}
+
+@media (760px < width <= 1000px) {
+    .kpi-row {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
 }
 
 @media (width <= 1100px) {
@@ -248,7 +286,7 @@
 
 @media (width <= 760px) {
     .kpi-row {
-        grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+        grid-template-columns: repeat(2, minmax(0, 1fr));
         gap: 8px;
     }
 

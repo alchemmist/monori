@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useMemo, useState } from "react";
+import { Suspense, lazy, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Navigate, NavLink, useLocation } from "react-router-dom";
 import { Loader } from "@mantine/core";
 import {
@@ -25,8 +25,8 @@ import { computeRange, firstBudgetYear } from "./engine/budget.js";
 import BudgetPage from "./pages/BudgetPage.jsx";
 
 // the whole d3/charts stack is only used here — keep it out of the entry chunk
-const DashboardPage = lazy(() => import("./pages/DashboardPage.jsx"));
-const AnalyticsPage = lazy(() => import("./pages/AnalyticsPage.jsx"));
+const DashboardPage = memo(lazy(() => import("./pages/DashboardPage.jsx")));
+const AnalyticsPage = memo(lazy(() => import("./pages/AnalyticsPage.jsx")));
 const AdminPage = lazy(() => import("./pages/AdminPage.jsx"));
 import TransactionsPage from "./pages/TransactionsPage.jsx";
 import AccountsPage from "./pages/AccountsPage.jsx";
@@ -119,16 +119,6 @@ export default function App({
     const demo = isDemo();
     const basePath = demo ? "/demo" : "";
     const page = pageFromPath(location.pathname);
-    const [collapsed, setCollapsed] = useState(
-        () => localStorage.getItem("sidebar_collapsed") === "1",
-    );
-    const toggleSidebar = () =>
-        setCollapsed((c) => {
-            const next = !c;
-            localStorage.setItem("sidebar_collapsed", next ? "1" : "0");
-            return next;
-        });
-
     useEffect(() => {
         void checkAuth();
     }, [checkAuth]);
@@ -205,97 +195,7 @@ export default function App({
 
     return (
         <div className="layout">
-            <nav className={`sidebar ${collapsed ? "sidebar_collapsed" : ""}`}>
-                <div className="sidebar__head">
-                    <div className="sidebar__logo" title="monori">
-                        <span className="sidebar__logo-mark">も</span>
-                        <span className="sidebar__logo-tail">
-                            の<span>り</span>
-                        </span>
-                    </div>
-                </div>
-                {NAV.map(({ id, title, icon: Icon }) => (
-                    <NavLink
-                        key={id}
-                        to={`${basePath}${PAGE_PATHS[id]}`}
-                        className={({ isActive }) =>
-                            `sidebar__item ${isActive ? "sidebar__item_active" : ""}`
-                        }
-                        title={collapsed ? title : undefined}
-                    >
-                        <Icon width={16} height={16} />
-                        <span className="sidebar__label">{title}</span>
-                    </NavLink>
-                ))}
-
-                <div className="sidebar__gap" />
-                {SOON.map(({ title, icon: Icon }) => (
-                    <div
-                        key={title}
-                        className="sidebar__item sidebar__item_soon"
-                        aria-disabled="true"
-                        title={collapsed ? `${title} — in development` : "In development"}
-                    >
-                        <Icon width={16} height={16} />
-                        <span className="sidebar__label">{title}</span>
-                    </div>
-                ))}
-
-                <div className="sidebar__bottom">
-                    {user?.isAdmin === true && (
-                        <NavLink
-                            className={`sidebar__item ${page === "admin" ? "sidebar__item_active" : ""}`}
-                            to={`${basePath}${PAGE_PATHS.admin}`}
-                            title={collapsed ? "Admin" : undefined}
-                        >
-                            <PersonGear width={16} height={16} />
-                            <span className="sidebar__label">Admin</span>
-                        </NavLink>
-                    )}
-                    <a
-                        className="sidebar__item"
-                        href="/docs"
-                        target="_blank"
-                        rel="noreferrer"
-                        title={collapsed ? "Docs" : undefined}
-                    >
-                        <Book width={16} height={16} />
-                        <span className="sidebar__label">Docs</span>
-                    </a>
-                    <a
-                        className="sidebar__item"
-                        href={REPORT_BUG_URL}
-                        target="_blank"
-                        rel="noreferrer"
-                        title="Report a bug on GitHub"
-                    >
-                        <Bug width={16} height={16} />
-                        <span className="sidebar__label">Report a bug</span>
-                    </a>
-                    <NavLink
-                        to={`${basePath}${PAGE_PATHS.settings}`}
-                        className={({ isActive }) =>
-                            `sidebar__item ${isActive ? "sidebar__item_active" : ""}`
-                        }
-                        title={collapsed ? "Settings" : user?.email}
-                    >
-                        <Gear width={16} height={16} />
-                        <span className="sidebar__label">Settings</span>
-                    </NavLink>
-                    <button
-                        className="sidebar__collapse"
-                        onClick={toggleSidebar}
-                        title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-                        aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-                    >
-                        {collapsed ? (
-                            <ChevronRight width={16} height={16} />
-                        ) : (
-                            <ChevronLeft width={16} height={16} />
-                        )}
-                    </button>
-                </div>
-            </nav>
+            <Sidebar page={page} basePath={basePath} />
             <main className="content">
                 {isDemo() && (
                     <div className="demo-banner">
@@ -384,5 +284,158 @@ function DerivedDataLoadscreen({ progress }: { progress: { loaded: number; total
                 Loading transactions · {percent}%
             </div>
         </div>
+    );
+}
+
+function Sidebar({ page, basePath }: { page: Page; basePath: string }) {
+    const { user } = useStore();
+    const [collapsed, setCollapsed] = useState(
+        () => localStorage.getItem("sidebar_collapsed") === "1",
+    );
+    const navRef = useRef<HTMLElement>(null);
+    const startWidth = useRef<number | null>(null);
+    const toggleSidebar = () => {
+        startWidth.current = navRef.current?.getBoundingClientRect().width ?? null;
+        localStorage.setItem("sidebar_collapsed", collapsed ? "0" : "1");
+        setCollapsed(!collapsed);
+    };
+
+    // Grid commits the final content width once. Animate only the narrow nav's
+    // layout and visually interpolate the page from its previous bounds.
+    useLayoutEffect(() => {
+        const nav = navRef.current;
+        const content = nav?.nextElementSibling;
+        const from = startWidth.current;
+        startWidth.current = null;
+        if (
+            !nav ||
+            !content ||
+            from == null ||
+            from === 0 ||
+            window.matchMedia("(prefers-reduced-motion: reduce)").matches
+        )
+            return;
+
+        const to = nav.getBoundingClientRect().width;
+        const width = content.getBoundingClientRect().width;
+        if (!width || from === to) return;
+        const timing = { duration: 210, easing: "cubic-bezier(.35,.15,.25,1)" };
+        const rail = nav.animate([{ width: `${from}px` }, { width: `${to}px` }], timing);
+        const pageMotion = content.animate(
+            [{ transform: `scaleX(${(width + to - from) / width})` }, { transform: "scaleX(1)" }],
+            timing,
+        );
+        // Let chart ResizeObservers finish before advancing the animation clock.
+        rail.pause();
+        pageMotion.pause();
+        let framesLeft = 2;
+        function playWhenReady() {
+            if (framesLeft-- > 0) {
+                frame = requestAnimationFrame(playWhenReady);
+                return;
+            }
+            rail.play();
+            pageMotion.play();
+        }
+        let frame = requestAnimationFrame(playWhenReady);
+        return () => {
+            cancelAnimationFrame(frame);
+            rail.cancel();
+            pageMotion.cancel();
+        };
+    }, [collapsed]);
+
+    return (
+        <nav ref={navRef} className={`sidebar ${collapsed ? "sidebar_collapsed" : ""}`}>
+            <div className="sidebar__head">
+                <div className="sidebar__logo" title="monori">
+                    <span className="sidebar__logo-mark">も</span>
+                    <span className="sidebar__logo-tail">
+                        の<span>り</span>
+                    </span>
+                </div>
+            </div>
+            {NAV.map(({ id, title, icon: Icon }) => (
+                <NavLink
+                    key={id}
+                    to={`${basePath}${PAGE_PATHS[id]}`}
+                    className={({ isActive }) =>
+                        `sidebar__item ${isActive ? "sidebar__item_active" : ""}`
+                    }
+                    title={collapsed ? title : undefined}
+                >
+                    <Icon width={16} height={16} />
+                    <span className="sidebar__label">{title}</span>
+                </NavLink>
+            ))}
+
+            <div className="sidebar__gap" />
+            {SOON.map(({ title, icon: Icon }) => (
+                <div
+                    key={title}
+                    className="sidebar__item sidebar__item_soon"
+                    aria-disabled="true"
+                    title={collapsed ? `${title} — in development` : "In development"}
+                >
+                    <Icon width={16} height={16} />
+                    <span className="sidebar__label">{title}</span>
+                </div>
+            ))}
+
+            <div className="sidebar__bottom">
+                {user?.isAdmin === true && (
+                    <NavLink
+                        className={`sidebar__item ${page === "admin" ? "sidebar__item_active" : ""}`}
+                        to={`${basePath}${PAGE_PATHS.admin}`}
+                        title={collapsed ? "Admin" : undefined}
+                    >
+                        <PersonGear width={16} height={16} />
+                        <span className="sidebar__label">Admin</span>
+                    </NavLink>
+                )}
+                <a
+                    className="sidebar__item"
+                    href="/docs"
+                    target="_blank"
+                    rel="noreferrer"
+                    title={collapsed ? "Docs" : undefined}
+                >
+                    <Book width={16} height={16} />
+                    <span className="sidebar__label">Docs</span>
+                </a>
+                <a
+                    className="sidebar__item"
+                    href={REPORT_BUG_URL}
+                    target="_blank"
+                    rel="noreferrer"
+                    title="Report a bug on GitHub"
+                >
+                    <Bug width={16} height={16} />
+                    <span className="sidebar__label">Report a bug</span>
+                </a>
+                <NavLink
+                    to={`${basePath}${PAGE_PATHS.settings}`}
+                    className={({ isActive }) =>
+                        `sidebar__item ${isActive ? "sidebar__item_active" : ""}`
+                    }
+                    title={collapsed ? "Settings" : user?.email}
+                >
+                    <Gear width={16} height={16} />
+                    <span className="sidebar__label">Settings</span>
+                </NavLink>
+                <button
+                    className="sidebar__collapse"
+                    onClick={toggleSidebar}
+                    title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+                    aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+                >
+                    {collapsed ? (
+                        <ChevronRight width={16} height={16} />
+                    ) : (
+                        <ChevronLeft width={16} height={16} />
+                    )}
+                </button>
+            </div>
+        </nav>
     );
 }

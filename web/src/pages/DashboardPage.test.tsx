@@ -140,6 +140,37 @@ describe("DashboardPage", () => {
         ]);
     });
 
+    it("switches between monthly history and daily net and group totals independently", async () => {
+        seed({
+            transactions: [
+                txn(1, { categoryId: 1, amount: 900_00, date: `${year}-01-01` }),
+                txn(2, { categoryId: 2, amount: -120_00, date: `${year}-02-02` }),
+                txn(3, { categoryId: 2, amount: 20_00, date: `${year}-02-03` }),
+            ],
+        });
+        const { user } = renderUI(<DashboardPage firstYear={prevYear} lastYear={year} />);
+        const [netYear, netMonth, groupYear, groupMonth] =
+            document.querySelectorAll<HTMLButtonElement>(".period-controls button");
+        const pick = async (button: HTMLButtonElement, name: string) => {
+            await user.click(button);
+            await user.click(screen.getByRole("option", { name }));
+        };
+        expect(netMonth).toBeDisabled();
+        await pick(netYear!, String(year));
+        expect(series("area-chart")).toHaveLength(12);
+        expect(series("area-chart")[1]).toMatchObject({ "Cumulative net": 800 });
+        await pick(netMonth!, "Feb");
+        expect(series("area-chart")).toHaveLength(new Date(year, 2, 0).getDate());
+        expect(series("area-chart")[2]).toMatchObject({ "Cumulative net": -100 });
+        expect(series("bar-chart", 1)).toHaveLength(12);
+        await pick(groupMonth!, "Feb");
+        expect(series("bar-chart", 1)[1]).toMatchObject({ month: "2", g2: 120 });
+        await pick(groupYear!, "All years");
+        expect(groupMonth).toBeDisabled();
+        expect(groupMonth).toHaveTextContent("All months");
+        expect(series("bar-chart", 1)[1]).toMatchObject({ g2: 100 });
+    });
+
     it("nets year-to-date income against expenses in the KPI", () => {
         seed({
             accounts: [account(1, "Card", 0)],
@@ -193,6 +224,8 @@ describe("DashboardPage", () => {
 
         expect(screen.getByRole("button", { name: "Card" })).toBeInTheDocument();
         expect(trendRow(`${prevYear}-04`)!.Expenses).toBe(700);
+        await user.click(screen.getAllByRole("button", { name: String(year) })[0]!);
+        await user.click(screen.getByRole("option", { name: "All time" }));
         expect(series("donut-chart")).toEqual([
             { name: "Groceries", value: 700, color: "var(--m-chart-1)" },
         ]);
@@ -439,7 +472,7 @@ describe("DashboardPage", () => {
         ).toHaveTextContent("vs 90 ₽ last month");
     });
 
-    it("keeps income and expense separated in the all-time category charts", () => {
+    it("keeps income and expense separated in the all-time category charts", async () => {
         seed({
             accounts: [account(1, "Card", 0)],
             transactions: [
@@ -448,7 +481,12 @@ describe("DashboardPage", () => {
             ],
         });
 
-        renderUI(<DashboardPage firstYear={prevYear} lastYear={year} />);
+        const { user } = renderUI(<DashboardPage firstYear={prevYear} lastYear={year} />);
+        const selectors = screen.getAllByRole("button", { name: String(year) });
+        for (const selector of selectors.slice(0, 2)) {
+            await user.click(selector);
+            await user.click(screen.getByRole("option", { name: "All time" }));
+        }
 
         const donuts = screen
             .getAllByTestId("donut-chart")
@@ -737,6 +775,24 @@ describe("DashboardPage", () => {
         expect(drill.reduce((sum, r) => sum + r.Spent!, 0)).toBe(150);
     });
 
+    it("keeps empty months between years in the all-time category drilldown", async () => {
+        seed({
+            transactions: [
+                txn(1, { categoryId: 2, amount: -125_00, date: `${prevYear}-12-01` }),
+                txn(2, { categoryId: 2, amount: -250_00, date: `${year}-02-01` }),
+            ],
+        });
+        const { user } = renderUI(<DashboardPage firstYear={prevYear} lastYear={year} />);
+        const card = screen.getByText("Category by month").closest(".chart-card")!;
+        await user.click(card.querySelectorAll("button")[1]!);
+        await user.click(screen.getByRole("option", { name: "All time" }));
+        expect(series("bar-chart", 0)).toEqual([
+            { month: `Dec '${String(prevYear).slice(2)}`, Spent: 125 },
+            { month: `Jan '${String(year).slice(2)}`, Spent: 0 },
+            { month: `Feb '${String(year).slice(2)}`, Spent: 250 },
+        ]);
+    });
+
     it("renders donut empty state when no categorized transactions", () => {
         seed({
             accounts: [account(1, "Card", 0)],
@@ -747,7 +803,7 @@ describe("DashboardPage", () => {
 
         renderUI(<DashboardPage firstYear={prevYear} lastYear={year} />);
 
-        expect(screen.getAllByText("No categorized entries yet")).toHaveLength(4);
+        expect(screen.getAllByText("No categorized entries yet")).toHaveLength(2);
     });
 
     it(`formats x-axis month ticks as "Mon 'YY"`, () => {

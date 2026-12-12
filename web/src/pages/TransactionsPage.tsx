@@ -487,7 +487,6 @@ export default function TransactionsPage() {
                         </ActionIcon>
                     )}
                 </td>
-                <td style={{ textAlign: "left", color: "var(--m-text-dim)" }}>{t.bankCategory}</td>
                 <td>
                     {editable ? (
                         <EditableCell
@@ -534,6 +533,7 @@ export default function TransactionsPage() {
                         </Button>
                     )}
                 </td>
+                <td style={{ textAlign: "left", color: "var(--m-text-dim)" }}>{t.bankCategory}</td>
                 <td style={{ textAlign: "left" }}>
                     {t.transferId != null || t.hidden === true || splitPart ? (
                         <span style={{ color: "var(--m-text-dim)", paddingLeft: 4 }}>
@@ -841,13 +841,13 @@ export default function TransactionsPage() {
                 <table className="budget-grid tx-grid">
                     <thead>
                         <tr>
-                            <th style={{ textAlign: "left", width: 90 }}>Date</th>
+                            <th style={{ textAlign: "left", width: 104 }}>Date</th>
                             <th style={{ textAlign: "left" }}>Description</th>
+                            <th style={{ width: 128 }}>Amount</th>
                             <th style={{ textAlign: "left", width: 140 }}>Bank category</th>
-                            <th style={{ width: 180 }}>Amount</th>
-                            <th style={{ textAlign: "left", width: 150 }}>Account</th>
-                            <th style={{ textAlign: "left", width: 190 }}>Category</th>
-                            <th style={{ textAlign: "left", width: 170 }}>Comment</th>
+                            <th style={{ textAlign: "left", width: 132 }}>Account</th>
+                            <th style={{ textAlign: "left", width: 166 }}>Category</th>
+                            <th style={{ textAlign: "left", width: 148 }}>Comment</th>
                         </tr>
                     </thead>
                     <tbody ref={bodyRef}>

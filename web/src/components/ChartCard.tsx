@@ -71,3 +71,20 @@ export default function ChartCard({ title, wide, tall, controls, children }: Cha
 }
 
 export { ChartBoundary };
+
+// Keep offscreen charts at their last width so a sidebar toggle doesn't make
+// every Recharts ResizeObserver redraw its SVG in the same frame.
+export function observeChartWidth(body: HTMLDivElement) {
+    if (typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(
+        ([entry]) => {
+            if (!entry) return;
+            const width = entry.isIntersecting ? 0 : entry.boundingClientRect.width;
+            body.classList.toggle("chart-card__body_parked", width > 0);
+            body.style.setProperty("--parked-width", width ? `${width}px` : null);
+        },
+        { rootMargin: "16px 0px" },
+    );
+    observer.observe(body);
+    return () => observer.disconnect();
+}

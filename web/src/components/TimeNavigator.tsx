@@ -1,8 +1,8 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { PointerEvent as ReactPointerEvent } from "react";
 import "./timenav.css";
 
-const H = 56;
+const H = 32;
 const MIN_SPAN = 2; // minimum window = 3 months (inclusive indices)
 
 /**
@@ -39,6 +39,7 @@ export default function TimeNavigator({
 }) {
     const wrapRef = useRef<HTMLDivElement>(null);
     const [width, setWidth] = useState(0);
+    const [preview, setPreview] = useState<TimeRange | null>(null);
     const dragRef = useRef<DragState | null>(null);
 
     useLayoutEffect(() => {
@@ -108,18 +109,26 @@ export default function TimeNavigator({
     const onPointerMove = (e: ReactPointerEvent<SVGSVGElement>) => {
         const d = dragRef.current;
         if (d == null || cellW === 0) return;
-        const di = Math.round((e.clientX - d.startX) / cellW);
+        // Follow the pointer continuously, but only redraw the chart at month boundaries.
+        const di = (e.clientX - d.startX) / cellW;
+        const minSpan = Math.min(MIN_SPAN, d.hi - d.lo);
+        let next: TimeRange;
         if (d.mode === "move") {
-            onChange(clampRange(d.lo + di, d.hi + di));
+            next = clampRange(d.lo + di, d.hi + di);
         } else if (d.mode === "l") {
-            onChange([Math.max(0, Math.min(d.lo + di, d.hi - MIN_SPAN)), d.hi]);
+            next = [Math.max(0, Math.min(d.lo + di, d.hi - minSpan)), d.hi];
         } else {
-            onChange([d.lo, Math.min(n - 1, Math.max(d.hi + di, d.lo + MIN_SPAN))]);
+            next = [d.lo, Math.min(n - 1, Math.max(d.hi + di, d.lo + minSpan))];
         }
+        setPreview(next);
+        const start = Math.round(next[0]);
+        const end = Math.round(next[1]);
+        if (start !== lo || end !== hi) onChange([start, end]);
     };
 
     const endDrag = () => {
         dragRef.current = null;
+        setPreview(null);
     };
 
     // Click on the track outside the window: center the window there and keep dragging.
@@ -136,14 +145,10 @@ export default function TimeNavigator({
         dragRef.current = { mode: "move", startX: e.clientX, lo: next[0], hi: next[1] };
     };
 
-    useEffect(() => {
-        const up = () => (dragRef.current = null);
-        window.addEventListener("pointerup", up);
-        return () => window.removeEventListener("pointerup", up);
-    }, []);
-
-    const winX = lo * cellW;
-    const winW = (hi - lo + 1) * cellW;
+    const [left, right] = preview ?? range;
+    const winX = left * cellW;
+    const winW = (right - left + 1) * cellW;
+    const hit = Math.min(10, winW / 3);
 
     return (
         <div className="timenav" ref={wrapRef}>
@@ -155,6 +160,8 @@ export default function TimeNavigator({
                     onPointerDown={onTrackDown}
                     onPointerMove={onPointerMove}
                     onPointerUp={endDrag}
+                    onPointerCancel={endDrag}
+                    onLostPointerCapture={endDrag}
                 >
                     <path d={areaPath} className="timenav__area" />
                     {/* ruler: minor tick per month, major tick + label per year */}
@@ -200,11 +207,17 @@ export default function TimeNavigator({
                         onPointerDown={startDrag("move")}
                     />
                     <g className="timenav__handle" onPointerDown={startDrag("l")}>
-                        <rect x={winX - 5} y={0} width={11} height={H} fill="transparent" />
+                        <rect x={winX - hit} y={0} width={hit * 2} height={H} fill="transparent" />
                         <rect x={winX - 1.5} y={0} width={3} height={H} className="timenav__grip" />
                     </g>
                     <g className="timenav__handle" onPointerDown={startDrag("r")}>
-                        <rect x={winX + winW - 5} y={0} width={11} height={H} fill="transparent" />
+                        <rect
+                            x={winX + winW - hit}
+                            y={0}
+                            width={hit * 2}
+                            height={H}
+                            fill="transparent"
+                        />
                         <rect
                             x={winX + winW - 1.5}
                             y={0}
