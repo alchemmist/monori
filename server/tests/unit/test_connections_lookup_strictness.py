@@ -82,12 +82,12 @@ class _StrictRow:
 
 
 FetchedRow = _StrictRow | list[_StrictRow] | ColumnValue | None
-CursorMethod = Callable[[int], FetchedRow]
+CursorMethod = Callable[..., FetchedRow]
 
 
-def _unused_cursor_method(size: int = 1) -> FetchedRow:
+def _unused_cursor_method(*args: int, **keywords: int) -> FetchedRow:
     """Refuse a fetch method the wrapper does not translate into strict rows."""
-    del size
+    del args, keywords
     message = "cursor method is not translated into strict rows"
     raise NotImplementedError(message)
 
@@ -123,10 +123,9 @@ class _StrictCursor:
         if name not in self.ROW_METHODS:
             return _unused_cursor_method
 
-        def wrapped(size: int = 1) -> FetchedRow:
+        def wrapped(*args: int, **keywords: int) -> FetchedRow:
             attribute = getattr(self._cursor, name)
-            result = attribute(size) if name == "fetchmany" else attribute()
-            return _wrap_result(result)
+            return _wrap_result(attribute(*args, **keywords))
 
         return wrapped
 
