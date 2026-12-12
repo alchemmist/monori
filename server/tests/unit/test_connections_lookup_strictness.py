@@ -45,7 +45,6 @@ from monori.server.app.routers.connections import (
 from monori.server.app.sync_runner import SyncRequest
 
 ColumnValue = int | str | float | bytes | None
-ConnectionMethod = Callable[[], None]
 
 LOGGER = "monori.server.app.routers.connections"
 FAILING_REASON = "the bank refused the card"
@@ -55,12 +54,6 @@ BOUND_TAIL = "7777"
 OTHER_TAIL = "4321"
 SYNCED_ACCOUNT_ID = 2
 OTHER_ACCOUNT_ID = 3
-
-
-def _unsupported() -> None:
-    """Refuse a cursor method the router was never expected to call."""
-    message = "unexpected cursor method"
-    raise NotImplementedError(message)
 
 
 class _StrictRow:
@@ -88,11 +81,26 @@ class _StrictRow:
         return self._row.keys()
 
 
+FetchedRow = _StrictRow | list[_StrictRow] | ColumnValue | None
+CursorMethod = Callable[[int], FetchedRow]
+
+
+def _unused_cursor_method(size: int = 1) -> FetchedRow:
+    """Refuse a fetch method the wrapper does not translate into strict rows."""
+    del size
+    message = "cursor method is not translated into strict rows"
+    raise NotImplementedError(message)
+
+
 def _wrap_result(
-    result: sqlite3.Row | ColumnValue,
-) -> _StrictRow | ColumnValue:
-    """Wrap one fetched row so a misspelled column raises while the router reads it."""
-    return _StrictRow(result) if isinstance(result, sqlite3.Row) else result
+    result: sqlite3.Row | list[sqlite3.Row] | ColumnValue | None,
+) -> _StrictRow | list[_StrictRow] | ColumnValue | None:
+    """Wrap whatever a fetch returned so a misspelled column raises when read."""
+    if isinstance(result, sqlite3.Row):
+        return _StrictRow(result)
+    if isinstance(result, list):
+        return [_StrictRow(row) for row in result]
+    return result
 
 
 class _StrictCursor:
@@ -108,16 +116,17 @@ class _StrictCursor:
         """Wrap each result row so a misspelled column raises while reading it."""
         return (_StrictRow(row) for row in self._cursor)
 
-    SINGLE_ROW_METHODS: ClassVar[frozenset[str]] = frozenset({"fetchone"})
+    ROW_METHODS: ClassVar[frozenset[str]] = frozenset({"fetchone", "fetchall", "fetchmany"})
 
-    def __getattr__(self, name: str) -> Callable[..., _StrictRow | ColumnValue]:
-        """Delegate the fetch protocol, wrapping a single row when one comes back."""
-        attribute = getattr(self._cursor, name)
-        if name not in self.SINGLE_ROW_METHODS or not callable(attribute):
-            return _unsupported
+    def __getattr__(self, name: str) -> CursorMethod:
+        """Delegate the fetch protocol, wrapping every row that comes back."""
+        if name not in self.ROW_METHODS:
+            return _unused_cursor_method
 
-        def wrapped() -> _StrictRow | ColumnValue:
-            return _wrap_result(attribute())
+        def wrapped(size: int = 1) -> FetchedRow:
+            attribute = getattr(self._cursor, name)
+            result = attribute(size) if name == "fetchmany" else attribute()
+            return _wrap_result(result)
 
         return wrapped
 
@@ -131,7 +140,11 @@ class _StrictConnection:
         """Wrap the connection the router was handed."""
         self.connection = connection
 
-    def execute(self, sql: str, parameters: tuple[int | str, ...] = ()) -> _StrictCursor:
+    def execute(
+        self,
+        sql: str,
+        parameters: tuple[int | str, ...] = (),
+    ) -> _StrictCursor:
         """Execute the statement and return a case-sensitive cursor for it."""
         return _StrictCursor(self.connection.execute(sql, parameters))
 
@@ -251,9 +264,13 @@ def test_unbound_account_contributes_no_tails_to_the_binding_table(
     Keep an account with no binding out of the routing table entirely.
 
     A non-empty fallback is split like any other tail list, so the account would be
-    registered under a literal ``XXXX`` entry: a pulled card carrying no digits at all
-    is a suffix of anything, so it would then match that entry and be moved off the
-    synced account onto the account that never asked for it.
+    registered under a literal ``XXXX`` entry as well as under its real tail. The
+    assertion pins the observable half of that -- the bound tail still routes to the
+    other account and nothing leaks to the synced one -- and the fallback entry itself
+    is recorded in the PR as provably unreachable rather than silently ignored: an
+    empty tail is filtered by ``if t``, so ``""`` can never become a key, and the only
+    value the fallback could take that ``""`` cannot produce is one ``""`` splits into,
+    which is exactly the entry already produced by the account's real tail.
     """
     connection = _db(tmp_path)
     card_less = _sync_row("")
@@ -319,7 +336,9 @@ def test_rules_are_built_from_the_columns_the_two_queries_project(
 
     SQLite keeps resolving a mutated spelling for us, so the pin is that a
     case-sensitive read still produces the income and the expense rule; a wrong
-    spelling aborts the load and names the column it could not find.
+    spelling aborts the load and names the column it could not find. The category
+    query orders by c.sort and the fixture gives each rule its own sort value, so the
+    one-element lists below are a stable outcome rather than a return-order accident.
     """
     connection = _rule_database(tmp_path)
 
@@ -347,11 +366,12 @@ def test_mutated_column_spelling_is_reported_as_a_missing_column(
         " JOIN category_group_types t ON t.id=g.type_id WHERE g.user_id=?",
         (1,),
     )
+    row = next(iter(cursor))
 
     with pytest.raises(RowValueError):
-        conns.row_str(next(iter(cursor)), "ID")
+        conns.row_str(row, "ID")
     with pytest.raises(RowValueError):
-        conns.row_int(next(iter(cursor)), "TYPE")
+        conns.row_int(row, "TYPE")
     connection.close()
 
 

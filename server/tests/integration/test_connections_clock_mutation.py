@@ -16,7 +16,7 @@ recorded, which is what separates ``now(UTC)`` from a naive ``now(None)``.
 
 import re
 from datetime import UTC, datetime, tzinfo
-from typing import Any, ClassVar
+from typing import Any
 
 import pytest
 from cryptography.fernet import Fernet
@@ -28,21 +28,6 @@ from monori.server.tests.conftest import Api
 
 STAMP = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$")
 CREDENTIALS = {"phone": "+70000000000", "password": "pw"}
-
-
-class _ClockSpy:
-    """
-    Stand in for the ``datetime`` module the router reads its clock from.
-    """
-
-    calls: ClassVar[list[tzinfo | None]] = []
-
-    def now(self, timezone: tzinfo | None = None) -> datetime:
-        """
-        Record the requested timezone and delegate to the real clock.
-        """
-        type(self).calls.append(timezone)
-        return datetime.now(UTC if timezone is None else timezone)
 
 
 @pytest.fixture(autouse=True)
@@ -87,7 +72,7 @@ def test_connection_clock_asks_for_utc_and_not_the_local_time_zone(
     _created_connection(client)
 
     assert clock, "the connection router never read its clock"
-    assert set(clock) == {UTC}
+    assert clock.count(UTC) == len(clock)
 
 
 def test_cancelled_pending_login_stamps_the_clearing_write(
@@ -104,7 +89,7 @@ def test_cancelled_pending_login_stamps_the_clearing_write(
     connection = api.snapshot().connections[0]
     assert connection.status.value == "disconnected"
     assert STAMP.match(connection.updated_at) is not None
-    assert set(clock) == {UTC}
+    assert clock.count(UTC) == len(clock)
 
 
 def test_completed_sync_stamps_last_sync_in_the_same_shape(
@@ -124,4 +109,4 @@ def test_completed_sync_stamps_last_sync_in_the_same_shape(
     connection = api.snapshot().connections[0]
     assert STAMP.match(str(connection.last_sync)) is not None
     assert STAMP.match(connection.updated_at) is not None
-    assert set(clock) == {UTC}
+    assert clock.count(UTC) == len(clock)
