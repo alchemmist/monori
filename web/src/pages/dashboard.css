@@ -178,6 +178,8 @@
    center it and lay its own legend out alongside — the built-in Mantine legend
    can't do a tidy side list at this size */
 .chart-donut {
+    height: auto;
+    min-height: 280px;
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -312,6 +314,54 @@
 
     .chart-card__body_tall {
         height: 260px;
+    }
+
+    .chart-donut {
+        height: auto;
+        min-height: 240px;
+        gap: 12px;
+        padding-bottom: 6px;
+    }
+
+    .donut-legend {
+        max-height: 110px;
+        overflow-y: auto;
+        gap: 4px 10px;
+        font-size: 11px;
+        line-height: 14px;
+    }
+
+    .donut-legend li {
+        gap: 5px;
+    }
+
+    .chart-card__body:has(.mantine-ChartLegend-legendItem:nth-child(4)) {
+        height: 320px;
+    }
+
+    .chart-card .mantine-ChartLegend-legend {
+        /* Very long custom names must leave room for the plot. */
+        max-height: 110px;
+        overflow-y: auto;
+        padding-bottom: 10px;
+    }
+
+    .chart-card .mantine-ChartLegend-legendItem {
+        gap: 4px;
+        padding: 2px 5px;
+        max-width: 100%;
+    }
+
+    .chart-card .mantine-ChartLegend-legendItemName {
+        font-size: 11px;
+        line-height: 14px;
+        overflow-wrap: anywhere;
+    }
+
+    .chart-card .mantine-ChartLegend-legendItemColor,
+    .donut-legend__dot {
+        width: 8px;
+        height: 8px;
     }
 
     .chart-card__head {

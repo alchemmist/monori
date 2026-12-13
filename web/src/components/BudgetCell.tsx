@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { amountInput, normalizeKop, parseRub, rub } from "../format.js";
+import { amountInput, normalizeKop, parseRub } from "../format.js";
 import useAmountField from "../ui/useAmountField.js";
 
 /**
@@ -15,13 +15,14 @@ interface BudgetCellProps {
 
 export default function BudgetCell({ value, onChange, onSelect, tabIndex = 0 }: BudgetCellProps) {
     const normalizedValue = normalizeKop(value);
+    const display = amountInput(normalizedValue);
     const [editing, setEditing] = useState(false);
     const [draft, setDraft] = useState("");
     const amount = useAmountField(setDraft);
 
     const start = () => {
         onSelect?.();
-        setDraft(amountInput(normalizedValue));
+        setDraft(display);
         setEditing(true);
     };
 
@@ -37,6 +38,7 @@ export default function BudgetCell({ value, onChange, onSelect, tabIndex = 0 }: 
                 {...amount}
                 className="budget-cell__input"
                 value={draft}
+                placeholder="0"
                 autoFocus
                 onFocus={(e) => e.target.select()}
                 onBlur={commit}
@@ -63,7 +65,7 @@ export default function BudgetCell({ value, onChange, onSelect, tabIndex = 0 }: 
             }}
             style={{ color: normalizedValue ? "var(--m-text)" : "var(--m-text-faint)" }}
         >
-            {rub(value)}
+            {display || "0"}
         </span>
     );
 }

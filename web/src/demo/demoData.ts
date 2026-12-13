@@ -1,7 +1,7 @@
 /**
  * Synthetic sample dataset for the public /demo page. Deterministic (seeded),
  * no real figures — generated so every screen looks populated: income vs
- * expenses over ~1.5 years, a full-year budget grid, and a long transaction
+ * expenses over two years, a full-year budget grid, and a long transaction
  * list. Amounts are integer kopecks, dates are YYYY-MM-DD, matching the shape
  * the API's /snapshot returns.
  */
@@ -59,6 +59,8 @@ const GROUPS = [
     { id: 3, name: "Daily living", kind: "expense" },
     { id: 4, name: "Lifestyle", kind: "expense" },
     { id: 5, name: "Savings", kind: "expense" },
+    { id: 6, name: "Home & pets", kind: "expense" },
+    { id: 7, name: "Learning & hobbies", kind: "expense" },
 ];
 
 // [groupId, name, keywords, monthlyBudgetRub, txPerMonth, [minRub, maxRub], merchants[]]
@@ -146,8 +148,24 @@ const CATS: CategorySeed[] = [
     ],
     [4, "Gifts", "gift|present", 3000, 1, [1000, 5000], ["Gift Shop"]],
 
-    [5, "Emergency fund", "", 15000, 0, [0, 0], []],
-    [5, "Vacation", "", 12000, 0, [0, 0], []],
+    [5, "Emergency fund", "repair", 15000, 1, [900, 4600], ["Repair Service"]],
+    [5, "Vacation", "hotel|airline", 12000, 1, [3500, 14500], ["City Hotel", "Airline Tickets"]],
+
+    [1, "Interest", "interest", 0, 1, [900, 2300], ["Savings interest"]],
+    [1, "Cashback", "cashback", 0, 1, [600, 1700], ["Card cashback"]],
+    [2, "Insurance", "insurance", 2200, 1, [1800, 2200], ["Home Insurance"]],
+    [2, "Parking", "parking", 3000, 1, [2500, 3200], ["City Parking"]],
+    [3, "Personal care", "barber|salon", 2500, 2, [550, 1700], ["Barber Shop", "Salon"]],
+    [3, "Laundry", "laundry", 1100, 1, [500, 1400], ["Fresh Laundry"]],
+    [4, "Fitness", "fitness", 3200, 1, [2600, 3400], ["Fitness Club"]],
+    [6, "Cleaning supplies", "cleaning", 1500, 2, [300, 900], ["Cleaning Depot"]],
+    [6, "Pet food", "pet food", 3400, 2, [950, 2100], ["Pet Food Store"]],
+    [6, "Plants", "garden", 1200, 1, [400, 1500], ["Garden Center"]],
+    [6, "Home decor", "decor", 2100, 1, [800, 2900], ["Decor Studio"]],
+    [7, "Books", "bookstore", 1800, 2, [350, 1100], ["Bookstore"]],
+    [7, "Language classes", "language", 4800, 4, [900, 1300], ["Language School"]],
+    [7, "Art supplies", "art supplies", 1600, 1, [700, 2100], ["Art Supplies"]],
+    [7, "Photography", "photo", 2300, 1, [800, 2900], ["Photo Lab"]],
 ];
 
 function build(): Snapshot {
@@ -166,11 +184,10 @@ function build(): Snapshot {
         return id;
     };
 
-    // month range: 2025-01 .. 2026-07 (partial current year)
+    // month range: 2025-01 .. 2026-12
     const months: Array<[number, number]> = [];
     for (let y = 2025; y <= 2026; y++) {
         for (let m = 1; m <= 12; m++) {
-            if (y === 2026 && m > 7) break;
             months.push([y, m]);
         }
     }
@@ -193,7 +210,7 @@ function build(): Snapshot {
         transactions.push({
             id: tid++,
             date: `${y}-${day2(m)}-05`,
-            amount: R(Math.round(between(178000, 184000))),
+            amount: R(Math.round(between(209000, 218000))),
             description: "Acme Corp payroll",
             bankCategory: "Salary",
             categoryId: categoryId("Salary"),
@@ -254,10 +271,10 @@ function build(): Snapshot {
             source: "transfer",
         });
 
-        // expenses per category; groceries, cafes and transport partly paid in cash
+        // Recurring income and expenses; groceries, cafes and transport partly paid in cash
         const cashCats = new Set(["Groceries", "Cafes & restaurants", "Transport"]);
         for (const [groupId, name, , , perMonth, [lo, hi], merchants] of CATS) {
-            if (groupId === 1 || !perMonth) continue;
+            if (!perMonth) continue;
             const n = Math.max(1, Math.round(perMonth * between(0.7, 1.15)));
             for (let k = 0; k < n; k++) {
                 const rub = Math.round(between(lo, hi));
@@ -268,7 +285,7 @@ function build(): Snapshot {
                 transactions.push({
                     id: tid++,
                     date: `${y}-${day2(m)}-${day2(1 + Math.floor(rand() * 27))}`,
-                    amount: -amount,
+                    amount: groupId === 1 ? amount : -amount,
                     description: pick(merchants),
                     bankCategory: name,
                     categoryId: categoryId(name),

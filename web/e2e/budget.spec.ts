@@ -9,9 +9,7 @@ import {
 } from "./fixtures/fixtures.js";
 import type { Locator } from "@playwright/test";
 
-// June's "Bud" cell in the year grid: td 0 is the category name, then one td
-// per month in "Plan" density.
-const juneCell = (row: Locator) => row.locator("td").nth(MONTH);
+const juneCell = (row: Locator) => row.locator(".budget-editable").nth(MONTH - 1);
 
 test("editing a budgeted cell recomputes available-to-budget and persists", async ({
     page,
@@ -21,9 +19,6 @@ test("editing a budgeted cell recomputes available-to-budget and persists", asyn
     await user.api.createCategory("Groceries", gid);
 
     await openApp(page, user);
-    // "Plan" density leaves only the Budgeted column per month, so cell
-    // positions are stable to address
-    await page.getByText("Plan", { exact: true }).click();
     // a never-touched category is hidden from every budget view until asked for
     await page.getByText(/Show \d+ unused/).click();
 
@@ -60,7 +55,6 @@ test("editing a budgeted cell recomputes available-to-budget and persists", asyn
 
     await reloadCurrentPage(page);
     await expect(page.locator(".sidebar")).toBeVisible();
-    await page.getByText("Plan", { exact: true }).click();
     await expect(juneCell(page.locator(".yg-row", { hasText: "Groceries" }))).toHaveText(
         /1.234.567/,
     );

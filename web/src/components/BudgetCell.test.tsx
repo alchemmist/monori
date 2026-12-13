@@ -6,7 +6,7 @@ describe("BudgetCell", () => {
     it("shows the amount in rubles as a button", () => {
         renderUI(<BudgetCell value={123456} onChange={() => {}} />);
         const cell = screen.getByRole("button");
-        expect(cell).toHaveTextContent("1 235");
+        expect(cell).toHaveTextContent("1 234,56");
         expect(cell).toHaveAttribute("tabindex", "0");
     });
 

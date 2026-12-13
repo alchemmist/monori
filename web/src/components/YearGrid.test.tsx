@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { renderUI, screen, within } from "../test/render.jsx";
 import YearGrid from "./YearGrid.jsx";
-import type { ComponentProps } from "react";
 import type { BudgetMonth } from "../engine/budget.js";
 
 const year = 2026;
@@ -11,7 +10,8 @@ const emptyMonths = (): BudgetMonth[] =>
 function renderGrid({
     first,
     second,
-}: { first?: Partial<BudgetMonth>; second?: Partial<BudgetMonth> } = {}) {
+    banner = false,
+}: { first?: Partial<BudgetMonth>; second?: Partial<BudgetMonth>; banner?: boolean } = {}) {
     const groceries = emptyMonths();
     const rent = emptyMonths();
     Object.assign(
@@ -52,7 +52,6 @@ function renderGrid({
         ]),
         year,
         currentMonth: 0,
-        cols: ["budgeted", "activity", "balance"] as ComponentProps<typeof YearGrid>["cols"],
         collapsed: {},
         setCollapsed: vi.fn(),
         setBudget: vi.fn(),
@@ -60,21 +59,63 @@ function renderGrid({
         onCategoryMenu: () => [],
         onAddCategory: vi.fn(),
     };
-    const ui = renderUI(<YearGrid {...props} />);
+    const grid = <YearGrid {...props} />;
+    const ui = renderUI(
+        banner ? (
+            <div className="content">
+                <div className="demo-banner">Demo</div>
+                {grid}
+            </div>
+        ) : (
+            grid
+        ),
+    );
     return { ...ui, props };
 }
 
 describe("YearGrid", () => {
-    it("exposes the grid and its totals header to assistive technology", () => {
+    it("observes the demo banner and sums layout offsets on resize", () => {
+        const observe = vi.spyOn(ResizeObserver.prototype, "observe");
+        renderGrid({ banner: true });
+        const grid = screen.getByRole("region", { name: "Year budget grid" });
+        const content = grid.closest(".content")!;
+        expect(observe).toHaveBeenCalledWith(screen.getByText("Demo"));
+        Object.defineProperties(grid, {
+            offsetTop: { value: 32 },
+            offsetParent: { value: content },
+        });
+        Object.defineProperty(content, "offsetTop", { value: 48 });
+        window.dispatchEvent(new Event("resize"));
+        expect(grid.style.getPropertyValue("--yg-top")).toBe("80px");
+    });
+
+    it("marks only January as current and only category budgets as editable", () => {
         renderGrid();
+        for (const name of ["Home", "Groceries"]) {
+            const cells = [...screen.getByText(name).closest("tr")!.cells];
+            expect(cells.filter((cell) => cell.classList.contains("yg-cell_now"))).toEqual(
+                cells.slice(1, 4),
+            );
+            expect(cells.filter((cell) => cell.classList.contains("budget-editable"))).toEqual(
+                name === "Home"
+                    ? []
+                    : Array.from({ length: 12 }, (_, month) => cells[1 + month * 3]),
+            );
+        }
+    });
+
+    it("exposes the grid and its totals header to assistive technology", () => {
+        const observe = vi.spyOn(ResizeObserver.prototype, "observe");
+        renderGrid();
+        expect(observe).not.toHaveBeenCalledWith(undefined);
 
         const region = screen.getByRole("region", { name: "Year budget grid" });
         expect(region).toBeInTheDocument();
         const table = within(region).getByRole("table");
         expect(table.style.width).toBe("calc(var(--yg-name-width) + 3116px)");
-        expect(
-            within(region).getByRole("columnheader", { name: "Year totals" }),
-        ).toBeInTheDocument();
+        expect(within(region).getByRole("columnheader", { name: "Year totals" })).toHaveTextContent(
+            "Total",
+        );
     });
 
     it("shows group totals from all activity but only positive category balances", () => {
