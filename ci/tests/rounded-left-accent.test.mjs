@@ -79,3 +79,26 @@ test("split border declarations need a visible style and color", () => {
         1,
     );
 });
+
+test("resolves stacked modifiers without inheriting descendant or element rules", () => {
+    const base = ".card {border-radius:8px}";
+    const accent = "{border-left:3px solid var(--m-accent)}";
+    for (const selector of [".card_active:hover", ".card.selected:focus"]) {
+        assert.equal(check(`${selector} ${accent} ${base}`).length, 1);
+    }
+    for (const selector of [".card__body", ".card .child", ".card > .child"]) {
+        assert.deepEqual(check(`${base} ${selector} ${accent}`), []);
+    }
+    assert.deepEqual(
+        check(`${base} .card_active {border-radius:0} .card_active:hover ${accent}`),
+        [],
+    );
+});
+
+test("merges repeated selectors within one scope but not across media blocks", () => {
+    const base = ".card {border-radius:8px}";
+    const accent = ".card {border-left:3px solid var(--m-accent)}";
+    assert.equal(check(`@media print {${base} ${accent}}`).length, 1);
+    assert.deepEqual(check(`@media print {${base}} @media screen {${accent}}`), []);
+    assert.deepEqual(check(`${base} ${accent}\n.card_active {font-weight:600}`, [2]), []);
+});

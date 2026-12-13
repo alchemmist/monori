@@ -10,13 +10,13 @@ const postcss = web("postcss");
 const ts = web("typescript");
 
 function cssBlocks(source) {
-    const blocks = new Map();
+    const scopes = new Map();
     postcss.parse(source).walkRules((rule) => {
+        if (!scopes.has(rule.parent)) scopes.set(rule.parent, new Map());
+        const blocks = scopes.get(rule.parent);
         for (const selector of rule.selectors) {
-            const scope = rule.parent;
-            const key = `${scope.source.start.offset}:${selector}`;
-            if (!blocks.has(key)) blocks.set(key, { props: new Map() });
-            const { props } = blocks.get(key);
+            if (!blocks.has(selector)) blocks.set(selector, new Map());
+            const props = blocks.get(selector);
             for (const node of rule.nodes) {
                 if (node.type !== "decl") continue;
                 props.set(node.prop.toLowerCase(), {
@@ -27,13 +27,27 @@ function cssBlocks(source) {
             }
         }
     });
-    // Monori applies BEM modifiers alongside their base class, e.g. sidebar__item_active.
-    for (const [key, block] of blocks) {
-        const base = key.replace(/(?<=[\w-])(?:_[a-z][a-z0-9-]*|\.[\w-]+|:[\w-]+)$/, "");
-        if (base !== key && blocks.has(base))
-            block.props = new Map([...blocks.get(base).props, ...block.props]);
+    const result = [];
+    for (const blocks of scopes.values()) {
+        for (const [selector, own] of blocks) {
+            // Peel same-element modifiers, never a descendant or a BEM __element.
+            let base = selector;
+            const props = new Map(own);
+            while (true) {
+                const next = base.replace(
+                    /(?<=[a-zA-Z0-9-])(?:_[a-z][a-z0-9-]*|\.[\w-]+|:[\w-]+)$/,
+                    "",
+                );
+                if (next === base) break;
+                base = next;
+                for (const [name, decl] of blocks.get(base) ?? []) {
+                    if (!props.has(name)) props.set(name, decl);
+                }
+            }
+            result.push({ props });
+        }
     }
-    return blocks.values();
+    return result;
 }
 
 function styleBlocks(path, source) {
