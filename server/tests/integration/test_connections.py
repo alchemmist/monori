@@ -715,3 +715,52 @@ def test_redelivered_yandex_history_is_not_imported_twice(
     (row,) = [tx for tx in api.snapshot().transactions if tx.source == "sync"]
     assert row.account_id == account
     assert row.amount == -123450
+
+
+def test_legacy_bodyless_sync_passes_last_success_as_since(
+    api: Api, client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    requests: list[SyncRequest] = []
+
+    class Recorder:
+        def start(self, request: SyncRequest) -> SyncResult:
+            requests.append(request)
+            return SyncResult([])
+
+    monkeypatch.setattr(connections, "get_runner", Recorder)
+    cid = _connect(client, api.default_account()).json()["id"]
+    path = f"/api/connections/{cid}/sync"
+    assert client.post(path).json()["status"] == "connected"
+    last_sync = api.snapshot().connections[0].last_sync
+    assert last_sync is not None
+    assert client.post(path).json()["status"] == "connected"
+    assert [request.since for request in requests] == [None, last_sync]
+
+
+@pytest.mark.parametrize(
+    ("sizes", "expected"),
+    [
+        pytest.param((2, 2), [(2, 0), (0, 2)], id="whole-day-replay"),
+        pytest.param((1, 1), [(1, 0), (0, 1)], id="adjacent-pages-lose-second-payment"),
+        pytest.param((1, 2), [(1, 0), (0, 2)], id="expanded-day-double-discount"),
+    ],
+)
+def test_legacy_payment_multiplicity_per_delivery(
+    api: Api,
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    sizes: tuple[int, int],
+    expected: list[tuple[int, int]],
+) -> None:
+    # Model independent page commits using the only legacy boundary: one SyncResult per pull.
+    monkeypatch.setitem(base.REGISTRY, ("multicard", "multicard"), MultiCardConnector)
+    cid = _connect_multicard(client, api.default_account())
+    counts = []
+    for size in sizes:
+        rows = [SyncRow("2026-03-01T09:00:00", -100, "Cafe", "", "", "") for _ in range(size)]
+        monkeypatch.setattr(MultiCardConnector, "rows", rows)
+        body = client.post(f"/api/connections/{cid}/sync").json()
+        counts.append((body["inserted"], body["skipped"]))
+    assert counts == expected
+    stored = [tx for tx in api.snapshot().transactions if tx.source == "sync"]
+    assert len(stored) == sum(inserted for inserted, _ in expected)

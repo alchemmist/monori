@@ -879,3 +879,10 @@ def test_get_connector_class_lookup_and_unknown() -> None:
     assert get_connector_class("fake", "fake").__name__ == "FakeConnector"
     with pytest.raises(ConnectorError):
         get_connector_class("nope", "nope")
+
+
+def test_legacy_export_keeps_both_dates_across_since() -> None:
+    page = FakePage(scenario="logged_in", csv=STATEMENT)
+    page.stage = "in"
+    rows = _connector().download_and_parse(page, "2026-01-06T00:00:00")
+    assert [row.date[:10] for row in rows] == ["2026-01-05", "2026-01-06"]

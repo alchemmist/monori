@@ -863,3 +863,24 @@ def test_stale_pin_is_not_entered_into_a_different_step(*, disappeared: bool) ->
     page.locator = Mock(return_value=field)
     assert not ConnectorWithAnswer("0212").drive_pin_step(page)
     field.press_sequentially.assert_not_called()
+
+
+def test_legacy_recycled_feed_only_reads_last_viewport(monkeypatch: pytest.MonkeyPatch) -> None:
+    newest: dict[str, JsonValue] = {"titles": ["New"], "amount": "-100 ₽", "date": "March 3, 2025"}
+    boundary: dict[str, JsonValue] = {
+        "titles": ["Edge"],
+        "amount": "-200 ₽",
+        "date": "March 2, 2025",
+    }
+    oldest: dict[str, JsonValue] = {"titles": ["Old"], "amount": "-300 ₽", "date": "March 1, 2025"}
+    page = Page(payload=[newest, boundary])
+    evaluate = page.evaluate
+
+    def recycle(expression: str) -> JsonValue:
+        if "window.scrollTo" in expression:
+            page.payload = [boundary, oldest]
+        return evaluate(expression)
+
+    monkeypatch.setattr(page, "evaluate", recycle)
+    rows = YandexPayConnector({}).download_and_parse(page, "2025-03-02T00:00:00")
+    assert [row.description for row in rows] == ["Edge", "Old"]
