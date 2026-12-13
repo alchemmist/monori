@@ -274,6 +274,7 @@ describe("TransactionsPage", () => {
         expect(screen.getByText("Paycheck")).toBeInTheDocument();
         expect(screen.getByText("adjustment")).toBeInTheDocument();
         expect(screen.getByText("transfer")).toBeInTheDocument();
+        expect(screen.getAllByRole("button", { name: "Hide transaction" })).toHaveLength(1);
         expect(screen.getByLabelText("Loading older transactions: 2 of 5")).toHaveTextContent(
             "40%",
         );
@@ -310,6 +311,25 @@ describe("TransactionsPage", () => {
             expect(within(row).queryByText("transfer")).toBeNull();
             expect(within(row).queryByRole("button", { name: "Hide transaction" })).toBeNull();
         }
+    });
+
+    it("marks a linked refund only on the parent, not the split details", async () => {
+        seed({
+            accounts,
+            groups,
+            categories,
+            transactions: [
+                tx(1, { amount: -400 }),
+                tx(2, {
+                    amount: 400,
+                    refundOfId: 1,
+                    splits: [{ id: 11, categoryId: 2, amount: 400, comment: "" }],
+                }),
+            ],
+        });
+        const { user } = renderUI(<TransactionsPage />);
+        await user.click(screen.getByRole("button", { name: "split · 1" }));
+        expect(screen.getAllByRole("button", { name: "refund" })).toHaveLength(1);
     });
 
     it("filters by free-text and clears the search", async () => {

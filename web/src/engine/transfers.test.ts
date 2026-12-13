@@ -55,6 +55,22 @@ describe("mergeTransferRows", () => {
         expect(keys("Amount")).toEqual(["t3", "t4", "xx", "l2", "l1"]);
     });
 
+    it("only expands the requested transfer and keeps tied amounts stable in reverse order", () => {
+        const rows = [
+            tx(1, 100, 1, "a"),
+            tx(2, -100, 2, "a"),
+            tx(3, 100, 1, "b"),
+            tx(4, -100, 2, "b"),
+            tx(5, 100, 1),
+        ];
+        expect(
+            mergeTransferRows(rows, rows, new Set(["b"]), {
+                column: "Amount",
+                direction: "descending",
+            }).map((item) => item.key),
+        ).toEqual(["xa", "xb", "l4", "l3", "t5"]);
+    });
+
     it("leaves ordinary rows alone", () => {
         const rows = [tx(1, -100, 1), tx(2, 200, 1)];
         expect(mergeTransferRows(rows).map((i) => [i.kind, transactionItem(i).tx.id])).toEqual([

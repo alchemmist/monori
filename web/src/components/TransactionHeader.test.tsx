@@ -140,3 +140,43 @@ it("allows saved zero shares and minor floating point drift", () => {
     localStorage.setItem(key, "[0,0.500001,0,0,0,0,0.5]");
     expect(mount().pixels()).toEqual([122, 323, 96, 130, 96, 98, 335]);
 });
+
+it("subscribes to geometry changes and releases its observer", () => {
+    const observe = vi.spyOn(ResizeObserver.prototype, "observe");
+    const disconnect = vi.spyOn(ResizeObserver.prototype, "disconnect");
+    const { cells, unmount } = mount();
+    expect(observe).toHaveBeenCalledWith(cells[0]!.parentElement);
+    unmount();
+    expect(disconnect).toHaveBeenCalled();
+});
+
+it("ignores pointer events outside a drag", () => {
+    const { handle, pixels } = mount();
+    fireEvent.pointerMove(handle, { pointerId: 1, clientX: 200 });
+    fireEvent.pointerUp(handle, { pointerId: 1, clientX: 200 });
+    fireEvent.lostPointerCapture(handle, { pointerId: 1 });
+    expect(pixels()).toEqual(initial);
+    expect(localStorage.getItem(key)).toBeNull();
+});
+
+it("shows distinct directional icons on the active column only", () => {
+    const view = (direction?: "ascending" | "descending") => (
+        <table>
+            <TransactionHeader
+                sort={direction ? { column: "Date", direction } : null}
+                onSort={vi.fn()}
+            />
+        </table>
+    );
+    const { container, rerender } = renderUI(view());
+    const date = container.querySelector(".tx-sort_date")!;
+    const amount = container.querySelector(".tx-sort_amount")!;
+    const neutral = date.innerHTML;
+    rerender(view("ascending"));
+    const up = date.innerHTML;
+    expect(up).not.toBe(neutral);
+    rerender(view("descending"));
+    expect(date.innerHTML).not.toBe(up);
+    expect(date.innerHTML).not.toBe(neutral);
+    expect(amount.innerHTML).toBe(neutral);
+});
