@@ -64,7 +64,9 @@ MARCH_EXPENSE_KOP = 350000
 
 
 def _account(record_id: int, name: str) -> AccountResponse:
-    """Build one card account so transactions can carry a name and a currency."""
+    """
+    Build one card account so transactions can carry a name and a currency.
+    """
     return AccountResponse(
         id=record_id,
         name=name,
@@ -84,12 +86,16 @@ def _account(record_id: int, name: str) -> AccountResponse:
 
 
 def _group(record_id: int, name: str, kind: CategoryGroupKind) -> GroupResponse:
-    """Build a category group of the given income or expense kind."""
+    """
+    Build a category group of the given income or expense kind.
+    """
     return GroupResponse(id=record_id, name=name, sort=1, kind=kind)
 
 
 def _category(record_id: int, group_id: int, name: str) -> CategoryResponse:
-    """Build a category attached to one group, without goal metadata."""
+    """
+    Build a category attached to one group, without goal metadata.
+    """
     return CategoryResponse(
         id=record_id,
         name=name,
@@ -300,7 +306,9 @@ def _split_snapshot() -> SnapshotResponse:
 
 
 def _year(year: int, snap: SnapshotResponse) -> Worksheet:
-    """Return the yearly sheet of the workbook built from one snapshot."""
+    """
+    Return the yearly sheet of the workbook built from one snapshot.
+    """
     return export.build_workbook(snap)[str(year)]
 
 

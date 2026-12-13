@@ -351,7 +351,9 @@ def _display(mark: str, name: str) -> str:
 
 
 def _fixture_leaves_the_slots_no_room() -> None:
-    """Refuse a fixture in which two accumulator slots, or two months, could stand in."""
+    """
+    Refuse a fixture in which two accumulator slots, or two months, could stand in.
+    """
     assert BUDGETED_SLOT != SPENT_SLOT != BALANCE_SLOT
     assert ACCUMULATOR_SLOTS == 3
     assert len(EXPENSE_BUDGET_KOP) == len(EXPENSE_SPEND_KOP) == len(MONTHS_WITH_MONEY)

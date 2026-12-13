@@ -148,23 +148,6 @@ class _Row:
     parts: tuple["_Row", ...] = ()
 
 
-# The whole ledger in the order the exporter walks it -- deliberately not the order either table
-# reports it in, because a month table which stopped early could otherwise hide behind the sort.
-#
-# The month which opens the scenario holds two counted rows under two different expense categories,
-# so its column is a sum and a table which read one of the two cannot pass for one which read both.
-# The next month holds a container beside a plain row naming no category: one part of it is counted,
-# the other belongs to a group of a kind the month table cannot place, and the container itself is
-# worth the sum of both, so keeping it as well would report the month twice over. Each of the three
-# reasons the month table has for refusing a row -- a leg of a transfer, a row naming no category, a
-# category the snapshot does not list -- holds a month of the ledger to itself, and a month holding
-# only refused money must not appear at all, so the month below each of them can only have been
-# reached by walking past the refusal. The two legs of the transfer are of different sizes, so a leg
-# which stopped being refused would move money rather than cancel out. The month whose figures all
-# arrive as parts of a container is the only month with income and outflow at once, so its ratio can
-# only be a quotient of that month's own two columns. And every category the block under the month
-# table prints is held by a plain row of each of the two years, so a block which followed the money
-# instead of the list of categories would notice the difference.
 _SCENARIO_ROWS = (
     _Row(1, FIRST_YEAR, SPEND_MONTH, FIRST_SPEND_KOP, SPEND_CATEGORY_ID),
     _Row(2, FIRST_YEAR, SPEND_MONTH, FUEL_KOP, FUEL_CATEGORY_ID),
@@ -203,8 +186,6 @@ _SCENARIO_ROWS = (
     _Row(14, SECOND_YEAR, SAVED_MONTH, LATE_GOAL_KOP, SAVED_CATEGORY_ID),
 )
 
-# The kind of group each category hangs under, which is the only thing the month table cares about
-# once a row has survived the two questions asked before it.
 _MONTH_KIND_BY_CATEGORY: dict[int, str] = {
     SPEND_CATEGORY_ID: CategoryGroupKind.EXPENSE.value,
     FUEL_CATEGORY_ID: CategoryGroupKind.EXPENSE.value,
@@ -213,10 +194,6 @@ _MONTH_KIND_BY_CATEGORY: dict[int, str] = {
     STRAY_CATEGORY_ID: CategoryGroupKind.GOAL.value,
 }
 
-# The categories the block under the month table prints, in the order the snapshot lists them. The
-# last of them hangs under a group of a kind the month table cannot place, so being listed and being
-# countable stay two different questions, and it is held by a container part as well as by a plain
-# row, so the two tables cannot both be answered by one walk over the plain rows.
 LISTED_CATEGORY_NAMES = (
     SPEND_LABEL,
     EARN_LABEL,
@@ -227,7 +204,13 @@ LISTED_CATEGORY_NAMES = (
 
 
 def _effective_rows() -> list[_Row]:
-    """Replace each container by its parts, the way both tables do before asking anything."""
+    """
+    Replace each container by its parts, the way both tables do before asking anything.
+
+    A part inherits the date and the transfer link of the container it came out of and carries
+    its own money and its own category, which is why both tables answer for parts and never for
+    the container they came out of.
+    """
     rows: list[_Row] = []
     for row in _SCENARIO_ROWS:
         rows.extend(row.parts or [row])
@@ -238,8 +221,10 @@ def _kind_of(row: _Row) -> str | None:
     """
     Name the group kind the exporter would read for a row's category, or nothing at all.
 
-    The exporter builds its category-to-kind map out of the snapshot's own category list, so a row
-    naming a category that list left out has no kind to read and the month table refuses it.
+    The kind of group a category hangs under is the only thing the month table cares about once a
+    row has survived the two questions asked before it. The exporter builds its category-to-kind
+    map out of the snapshot's own category list, so a row naming a category that list left out has
+    no kind to read and the month table refuses it.
     """
     if row.category_id is None:
         return None
@@ -316,7 +301,9 @@ def _category_year_rub(category_id: int) -> tuple[float, float]:
 
 
 def _account(record_id: int, name: str) -> AccountResponse:
-    """Build the one card account every row of the scenario is paid on."""
+    """
+    Build the one card account every row of the scenario is paid on.
+    """
     return AccountResponse(
         id=record_id,
         name=name,
@@ -336,12 +323,16 @@ def _account(record_id: int, name: str) -> AccountResponse:
 
 
 def _group(record_id: int, name: str, kind: CategoryGroupKind, sort: int) -> GroupResponse:
-    """Build one category group of the kind the two tables disagree about."""
+    """
+    Build one category group of the kind the two tables disagree about.
+    """
     return GroupResponse(id=record_id, name=name, kind=kind, sort=sort)
 
 
 def _category(record_id: int, group_id: int, name: str) -> CategoryResponse:
-    """Build one category hanging under one group, with no goal metadata attached."""
+    """
+    Build one category hanging under one group, with no goal metadata attached.
+    """
     return CategoryResponse(
         id=record_id,
         name=name,
@@ -429,41 +420,55 @@ def _snapshot() -> SnapshotResponse:
 
 
 def _sheet(name: str) -> Worksheet:
-    """Return one sheet of the workbook the public builder produced for the scenario."""
+    """
+    Return one sheet of the workbook the public builder produced for the scenario.
+    """
     return export.build_workbook(_snapshot())[name]
 
 
 def _value(sheet: Worksheet, row: int, column: int) -> str | float | int | None:
-    """Read one cell exactly as the sheet holds it, blank included."""
+    """
+    Read one cell exactly as the sheet holds it, blank included.
+    """
     return sheet.cell(row=row, column=column).value
 
 
 def _money(sheet: Worksheet, row: int, column: int) -> float:
-    """Read one cell the exporter wrote as money."""
+    """
+    Read one cell the exporter wrote as money.
+    """
     value = _value(sheet, row, column)
     assert isinstance(value, (int, float)), (row, column, value)
     return float(value)
 
 
 def _text(sheet: Worksheet, row: int, column: int) -> str:
-    """Read one cell the exporter wrote as text."""
+    """
+    Read one cell the exporter wrote as text.
+    """
     value = _value(sheet, row, column)
     assert isinstance(value, str), (row, column, value)
     return value
 
 
 def _bold(sheet: Worksheet, row: int, column: int) -> bool:
-    """Report whether one cell carries the bold font the exporter gives a heading."""
+    """
+    Report whether one cell carries the bold font the exporter gives a heading.
+    """
     return bool(sheet.cell(row=row, column=column).font.bold)
 
 
 def _month_row(index: int) -> int:
-    """Name the sheet row the index-th month of the table occupies."""
+    """
+    Name the sheet row the index-th month of the table occupies.
+    """
     return MONTH_FIRST_ROW + index
 
 
 def _category_header_row() -> int:
-    """Work out where the yearly block has to start, from the months written above it."""
+    """
+    Work out where the yearly block has to start, from the months written above it.
+    """
     return MONTH_FIRST_ROW + len(_monthly_rub()) - 1 + CATEGORY_GAP_ROWS
 
 
@@ -474,6 +479,26 @@ def _scenario_is_a_scenario() -> None:
     A month whose two figures came out the same as another month's, a year which held nothing for
     some category, or a refused row which refused for two reasons at once would each quietly let a
     month move into another's place, so the shape the whole argument rests on is checked first.
+
+    The ledger is listed in the order the exporter walks it, deliberately not in the order either
+    table reports it in, so a table which stopped early cannot hide behind the sort. The month
+    which opens the scenario holds two counted rows under two different expense categories, so its
+    column is a sum and a table which read one of the two cannot pass for one which read both. The
+    next month holds a container beside a plain row naming no category: one part of it is counted,
+    the other belongs to a group of a kind the month table cannot place, and the container itself
+    is worth the sum of both, so keeping it as well would report the month twice over. Each of the
+    three reasons the month table has for refusing a row -- a leg of a transfer, a row naming no
+    category, a category the snapshot does not list -- holds a month of the ledger to itself, and a
+    month holding only refused money must not appear at all, so the month below each of them can
+    only have been reached by walking past the refusal. The two legs of the transfer are of
+    different sizes, so a leg which stopped being refused would move money rather than cancel out,
+    and the month whose figures all arrive as parts of a container is the only month with income
+    and outflow at once, so its ratio can only be a quotient of that month's own two columns.
+
+    Every category the yearly block prints is additionally held by a plain row of each of the two
+    years, so a block which followed the money instead of the list of categories would notice the
+    difference, and a category the month table refuses stays listed even though it is never
+    counted.
     """
     figures = _monthly_rub()
     labels = [label for label, _income, _expense, _ratio, _net in figures]
@@ -584,7 +609,10 @@ def test_the_ratio_is_a_quotient_where_money_came_in_and_nothing_where_it_did_no
     quotient or as an empty string, so a fallback which wrote a number instead of a blank would be
     indistinguishable from a real ratio unless both cases were pinned. The one month paid for by
     container parts alone holds income and outflow that differ, so its quotient is neither one nor
-    zero and can only come from dividing that row's own two columns.
+    zero and can only come from dividing that row's own two columns. The expected quotient is
+    stated outright rather than divided out of the scenario a second time: that month is built from
+    parts of 1 000 and 24 978 kop, so its quotient runs to a third decimal of 24.978 and settles
+    how far the quotient was carried, a figure no reading of the two columns as they stand gives.
     """
     figures = _monthly_rub()
     dash = _sheet(spec.SHEET_DASHDATA)
@@ -597,9 +625,6 @@ def test_the_ratio_is_a_quotient_where_money_came_in_and_nothing_where_it_did_no
             assert value == ratio, label
     paid = f"{FIRST_YEAR:04d}-{PAID_MONTH:02d}"
     index_of = {entry[0]: index for index, entry in enumerate(figures)}
-    # stated outright rather than divided out of the scenario a second time: the month is built from
-    # parts of 1 000 and 24 978 kop, so its quotient runs to a third decimal (24.978) and settles
-    # how far that quotient was carried, a figure no reading of the two columns as they stand gives
     assert _value(dash, _month_row(index_of[paid]), MONTH_RATIO_COLUMN) == PAID_RATIO
     assert _value(dash, _month_row(index_of[paid]), MONTH_RATIO_COLUMN) != 1.0
 

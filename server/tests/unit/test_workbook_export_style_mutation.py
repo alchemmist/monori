@@ -135,7 +135,9 @@ BALANCE_COLUMNS = tuple(column + 2 for column in MONTH_COLUMNS)
 
 
 def _account(record_id: int, name: str, currency: str) -> AccountResponse:
-    """Build a card account whose currency is what the ledger prints beside an amount."""
+    """
+    Build a card account whose currency is what the ledger prints beside an amount.
+    """
     return AccountResponse(
         id=record_id,
         name=name,
@@ -155,12 +157,16 @@ def _account(record_id: int, name: str, currency: str) -> AccountResponse:
 
 
 def _group(record_id: int, name: str, kind: CategoryGroupKind) -> GroupResponse:
-    """Build a category group of the given income or expense kind."""
+    """
+    Build a category group of the given income or expense kind.
+    """
     return GroupResponse(id=record_id, name=name, sort=1, kind=kind)
 
 
 def _category(record_id: int, group_id: int, name: str) -> CategoryResponse:
-    """Build a category attached to one group, without goal metadata."""
+    """
+    Build a category attached to one group, without goal metadata.
+    """
     return CategoryResponse(
         id=record_id,
         name=name,
@@ -181,7 +187,9 @@ def _transaction(
     category_id: int | None,
     account_id: int = CARD_ACCOUNT_ID,
 ) -> TransactionResponse:
-    """Build a transaction with no transfer link and, by default, no split parts."""
+    """
+    Build a transaction with no transfer link and, by default, no split parts.
+    """
     return TransactionResponse(
         id=record_id,
         date=when,
@@ -339,12 +347,16 @@ def _pane(sheet: Worksheet) -> tuple[str, float | None, float | None]:
 
 
 def _row(sheet: Worksheet, row: int, last_column: int) -> list[str | float | int | None]:
-    """Return one row as the whole grid of values a reader scrolling by would see."""
+    """
+    Return one row as the whole grid of values a reader scrolling by would see.
+    """
     return [sheet.cell(row=row, column=column).value for column in range(1, last_column + 1)]
 
 
 def _cells(sheet: Worksheet, row: int, columns: tuple[int, ...]) -> list[str | float | int | None]:
-    """Return the figures of one row at the given columns, in column order."""
+    """
+    Return the figures of one row at the given columns, in column order.
+    """
     return [sheet.cell(row=row, column=column).value for column in columns]
 
 
