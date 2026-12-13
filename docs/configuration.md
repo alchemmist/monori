@@ -12,6 +12,7 @@ file.
 | `MONORI_AUTH_SECRET` | *(auto)* | Secret used to sign in-app auth JWTs (issue #34). If unset, a random one is generated once and persisted owner-only as `.auth_secret` next to the database, so logins survive restarts. Set it explicitly to share a secret across replicas or rotate it (rotating invalidates existing tokens). |
 | `MONORI_ADMIN_EMAILS` | *(unset)* | Comma-separated emails that get admin rights (the in-app Admin panel: instance analytics, user management and the SQL console). The flag is synced on every login, so this variable is the single source of truth — remove an email and the rights are revoked at the next login. |
 | `MONORI_MANUAL_PERIODS` | *(unset)* | Set to `1` on a single API process to allow explicit finite sync periods for compatible connectors. Requires worker protocol v2 when remote. No effect on bodyless sync. |
+| `MONORI_TBANK_RANGE_PILOT` | *(unset)* | Experimental T-Bank CSV date parameters. Requires `MONORI_MANUAL_PERIODS=1` on the API. Only for a consented, isolated pilot; see below. |
 | `MONORI_SYNC_URL` | *(unset)* | Base URL of the standalone bank-sync service (e.g. `http://sync:8010` in the production compose). When set, the API delegates bank syncs there over the private network; when unset, syncs run in-process, which requires the `connectors` extra and a Playwright Chromium in the API image. |
 | `API_PORT` | `8077` | Dev only — the port the local API runs on and the web dev server proxies to. Set via the `make` variable of the same name. |
 
@@ -73,6 +74,30 @@ in the connection with the same key. So only the first sync needs an SMS; later
 syncs restore the session, falling back to the code when it expires. During a
 sync the profile is unpacked into an owner-only temporary directory and removed
 right after, so the reusable banking state never sits in plaintext on disk.
+
+### T-Bank manual period pilot
+
+The default sync is unchanged. For an explicitly authorized test in an isolated
+instance, set `MONORI_TBANK_RANGE_PILOT=1` before starting the API and, if
+separate, the sync worker. Keep browser debug captures and headed mode off.
+Use a test database: [manual period requests](api.md#manual-period-pilot) can
+write transactions even when the outcome is `partial`. Remove the pilot flag
+and restart both services to disable the experiment.
+
+The pilot assumes `Europe/Moscow` and inclusive millisecond parameters. It
+requests one export for the linked account, without restricting direction,
+and filters by **operation** date rather than payment date. A changed URL or
+malformed CSV fails the pull. A matching URL does not establish that the bank
+filtered the file, exported every operation, or honored the timezone. Even a
+valid header with no rows is therefore `partial`, not verified empty. No
+coverage, incremental baseline or all-history support is inferred.
+
+Before enabling general use, compare the selected account and period in the
+cabinet with the CSV for one day, a week, an older month and an empty interval.
+Compare the counts and multiplicities for credits and debits with two adjacent
+subranges. Record only sanitized conclusions, never URLs, files or screenshots.
+
+### Yandex Pay
 
 The Yandex Pay connector reads the Pay card history visible in the Yandex Pay
 web interface. It has no per-account `bankRef`: every fetched operation is

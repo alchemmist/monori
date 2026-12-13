@@ -16,9 +16,11 @@ import threading
 import types
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import UTC, date, datetime
 from pathlib import Path
 from types import TracebackType
 from typing import ClassVar, Literal, Self, override
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
@@ -33,6 +35,7 @@ from monori.server.app.connectors.base import (
     get_connector_class,
 )
 from monori.server.app.connectors.fake import FIXTURE_ROWS, _rows
+from monori.server.app.connectors.periods import PullPlan, SyncCapabilities, SyncPeriod
 from monori.server.app.connectors.playwright import Locator
 from monori.server.app.connectors.tbank_playwright import TBankPlaywrightConnector as TBankConnector
 
@@ -71,6 +74,12 @@ class FakeLocator:
 
     def count(self) -> int:
         return 1 if self._present else 0
+
+    def wait_for(self, *, state: Literal["visible"], timeout: int) -> None:
+        self.page.log.append(PageEvent("ready", timeout, state))
+        if not self._present:
+            msg = "Export unavailable"
+            raise tbank_mod.PlaywrightTimeoutError(msg)
 
     def click(self, timeout: int | None = None) -> None:
         if timeout is None:
@@ -204,8 +213,8 @@ class FakePage:
         elif url == TBankConnector.URL_LOGIN:
             self.stage = "quickcode" if self.scenario == "quick" else "phone"
             self.url = TBankConnector.URL_LOGIN
-        elif url == TBankConnector.URL_OPERATIONS:
-            self.stage, self.url = "ops", TBankConnector.URL_OPERATIONS
+        elif url.partition("?")[0] == TBankConnector.URL_OPERATIONS:
+            self.stage, self.url = "ops", url
 
     def wait_for_timeout(self, ms: int) -> None:
         self.log.append(PageEvent("wait", ms))
@@ -879,3 +888,230 @@ def test_get_connector_class_lookup_and_unknown() -> None:
     assert get_connector_class("fake", "fake").__name__ == "FakeConnector"
     with pytest.raises(ConnectorError):
         get_connector_class("nope", "nope")
+
+
+RANGE_HEADER = (
+    "Operation date;Payment date;Card number;Status;Operation amount;"
+    "Transaction currency;Payment amount;Payment currency;Cashback;Category;MCC;Description\n"
+)
+DEBIT = "29.02.2024 00:00:00;01.03.2024;*1;OK;-2,00;RUB;-2,00;RUB;;Food;5411;Cafe\n"
+CREDIT = "29.02.2024 23:59:59;01.03.2024;*1;OK;5,00;RUB;5,00;RUB;;Other;0000;Refund\n"
+SNAPSHOT = datetime(2024, 3, 1, 10, 16, 23, 456789, tzinfo=UTC)
+LEAP_DAY = SyncPeriod(start=date(2024, 2, 29), end=date(2024, 2, 29))
+
+
+@pytest.fixture
+def pilot(monkeypatch: pytest.MonkeyPatch) -> SyncCapabilities:
+    monkeypatch.setenv("MONORI_TBANK_RANGE_PILOT", "1")
+    monkeypatch.delenv("MONORI_CONNECTOR_DEBUG", raising=False)
+    monkeypatch.delenv("MONORI_CONNECTOR_HEADED", raising=False)
+    caps = tbank_mod.range_pilot_capabilities()
+    assert caps is not None
+    monkeypatch.setattr(TBankConnector, "capabilities", caps)
+    return caps
+
+
+def test_pilot_is_opt_in(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("MONORI_TBANK_RANGE_PILOT", raising=False)
+    assert tbank_mod.range_pilot_capabilities() is None
+
+
+def test_range_url_includes_whole_local_day_and_only_selected_account(
+    pilot: SyncCapabilities,
+) -> None:
+    connector = TBankConnector({**CREDS, "account": "other"}, account_ref="a b&x")
+    plan = PullPlan.resolve(LEAP_DAY, SNAPSHOT, pilot)
+    assert (
+        connector.operations_url(plan)
+        == TBankConnector.URL_OPERATIONS
+        + "?account=a%20b%26x&rangeStart=1709154000000&rangeEnd=1709240399999"
+    )
+    with pytest.raises(ConnectorError, match="requires an account"):
+        _connector({**CREDS, "account": "legacy"}).operations_url(plan)
+
+
+def test_adjacent_windows_have_no_gap(pilot: SyncCapabilities) -> None:
+    connector = TBankConnector(CREDS, account_ref="test")
+    left = PullPlan.resolve(
+        SyncPeriod(start=date(2023, 12, 25), end=date(2023, 12, 31)), SNAPSHOT, pilot
+    )
+    right = PullPlan.resolve(
+        SyncPeriod(start=date(2024, 1, 1), end=date(2024, 1, 31)), SNAPSHOT, pilot
+    )
+    previous = parse_qs(urlsplit(connector.operations_url(left)).query)
+    following = parse_qs(urlsplit(connector.operations_url(right)).query)
+    assert int(previous["rangeEnd"][0]) + 1 == int(following["rangeStart"][0])
+
+
+def test_period_survives_otp_and_clips_today_at_snapshot(
+    pilot: SyncCapabilities, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    page = FakePage(csv=(RANGE_HEADER + DEBIT + CREDIT).encode("utf-16"))
+    _install_fake_playwright(monkeypatch, page)
+    plan = PullPlan.resolve("last_7_days", SNAPSHOT, pilot)
+    connector = TBankConnector(CREDS, account_ref="test")
+    with pytest.raises(SmsRequiredError):
+        connector.pull(plan, plan.period)
+    with pytest.raises(ConnectorError, match="Unexpected browser"):
+        connector.resume_pull(PullPlan.resolve("last_month", SNAPSHOT, pilot), "wrong")
+    batch = connector.resume_pull(plan, "0000")
+    assert [row.amount for row in batch.rows] == [-200, 500]
+    assert batch.status == "partial"
+    assert batch.verified is None
+    assert connector.session
+    assert "profile" in connector.session
+    assert parse_qs(urlsplit(page.url).query) == {
+        "account": ["test"],
+        "rangeStart": ["1708722000000"],
+        "rangeEnd": ["1709288183456"],
+    }
+    assert page.log[-1] == PageEvent("ready", TBankConnector.LOGIN_TIMEOUT_MS, "visible")
+    assert page.download_triggered
+
+
+def test_range_filters_by_operation_day_without_collapsing_ties(
+    pilot: SyncCapabilities, caplog: pytest.LogCaptureFixture
+) -> None:
+    text = (
+        RANGE_HEADER
+        + DEBIT.replace("29.02", "28.02")
+        + DEBIT
+        + DEBIT
+        + CREDIT
+        + CREDIT.replace("29.02", "01.03")
+    )
+    page = FakePage(scenario="logged_in", csv=text)
+    connector = TBankConnector(CREDS, account_ref="private-ref")
+    batch = connector.download_period(page, PullPlan.resolve(LEAP_DAY, SNAPSHOT, pilot))
+    assert [row.amount for row in batch.rows] == [-200, -200, 500]
+    assert batch.status == "partial"
+    assert "outside the requested period" in caplog.text
+    assert "private-ref" not in caplog.text
+    assert "Cafe" not in caplog.text
+    assert not any(event.kind == "wait" for event in page.log)
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        RANGE_HEADER.replace("Status", "Missing") + DEBIT,
+        RANGE_HEADER + DEBIT + "private-merchant\n" + CREDIT,
+        RANGE_HEADER + DEBIT + DEBIT.replace("Cafe", '"broken'),
+        RANGE_HEADER + DEBIT + RANGE_HEADER + CREDIT,
+        RANGE_HEADER + DEBIT + CREDIT.replace("5,00", "invalid"),
+        "<html>private-merchant</html>",
+        DEBIT,
+    ],
+)
+def test_bad_export_never_returns_good_subset(pilot: SyncCapabilities, bad: str) -> None:
+    page = FakePage(scenario="logged_in", csv=bad)
+    with pytest.raises(ConnectorError) as error:
+        TBankConnector(CREDS, account_ref="test").download_period(
+            page, PullPlan.resolve(LEAP_DAY, SNAPSHOT, pilot)
+        )
+    assert str(error.value) == tbank_mod.STATEMENT_INVALID
+
+
+def test_header_only_is_not_verified_empty(pilot: SyncCapabilities) -> None:
+    page = FakePage(scenario="logged_in", csv=RANGE_HEADER)
+    batch = TBankConnector(CREDS, account_ref="test").download_period(
+        page, PullPlan.resolve(LEAP_DAY, SNAPSHOT, pilot)
+    )
+    assert not batch.rows
+    assert batch.status == "partial"
+
+
+def test_changed_account_aborts_before_download(pilot: SyncCapabilities) -> None:
+    class Redirect(FakePage):
+        @override
+        def goto(self, url: str, wait_until: str | None = None) -> None:
+            super().goto(url.replace("private-ref", "other"), wait_until)
+
+    page = Redirect(scenario="logged_in", csv=RANGE_HEADER + DEBIT)
+    with pytest.raises(ConnectorError, match="did not retain") as error:
+        TBankConnector(CREDS, account_ref="private-ref").download_period(
+            page, PullPlan.resolve(LEAP_DAY, SNAPSHOT, pilot)
+        )
+    assert not page.download_triggered
+    assert "private-ref" not in str(error.value)
+
+
+def test_period_rejects_debug_capture_and_changed_plan(
+    pilot: SyncCapabilities, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    plan = PullPlan.resolve(LEAP_DAY, SNAPSHOT, pilot)
+    connector = TBankConnector(CREDS, account_ref="test")
+    with pytest.raises(ConnectorError, match="Unsupported browser"):
+        connector.pull(plan, PullPlan.resolve("last_month", SNAPSHOT, pilot).period)
+    monkeypatch.setenv("MONORI_CONNECTOR_DEBUG", "1")
+    with pytest.raises(ConnectorError, match="debug captures"):
+        connector.pull(plan, plan.period)
+
+
+def test_oversized_download_is_partial_without_parsing(
+    pilot: SyncCapabilities, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(tbank_mod, "MAX_BATCH_BYTES", 1)
+    page = FakePage(scenario="logged_in", csv="not a csv")
+    plan = PullPlan.resolve(LEAP_DAY, SNAPSHOT, pilot)
+    batch = TBankConnector(CREDS, account_ref="test").download_period(page, plan)
+    assert batch.rows == ()
+    assert batch.status == "partial"
+
+
+def test_period_navigation_failure_redacts_url(
+    pilot: SyncCapabilities, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class TimeoutPage(FakePage):
+        @override
+        def goto(self, url: str, wait_until: str | None = None) -> None:
+            if "rangeStart" in url:
+                raise tbank_mod.PlaywrightTimeoutError(url)
+            super().goto(url, wait_until)
+
+    page = TimeoutPage(scenario="logged_in")
+    _install_fake_playwright(monkeypatch, page)
+    plan = PullPlan.resolve(LEAP_DAY, SNAPSHOT, pilot)
+    with pytest.raises(ConnectorError) as error:
+        TBankConnector(CREDS, account_ref="private-ref").pull(plan, plan.period)
+    assert str(error.value) == "Browser period sync failed"
+    assert not page.download_triggered
+
+
+def test_redirect_after_download_discards_csv(
+    pilot: SyncCapabilities, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    page = FakePage(scenario="logged_in", csv=RANGE_HEADER + DEBIT)
+    save = FakeDownload.save_as
+
+    def redirected(download: FakeDownload, path: str) -> None:
+        save(download, path)
+        page.url = TBankConnector.URL_OPERATIONS
+
+    monkeypatch.setattr(FakeDownload, "save_as", redirected)
+    with pytest.raises(ConnectorError, match="did not retain"):
+        TBankConnector(CREDS, account_ref="test").download_period(
+            page, PullPlan.resolve(LEAP_DAY, SNAPSHOT, pilot)
+        )
+    assert page.download_triggered
+
+
+def test_legacy_result_cannot_satisfy_period_request(
+    pilot: SyncCapabilities, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    plan = PullPlan.resolve(LEAP_DAY, SNAPSHOT, pilot)
+    connector = TBankConnector(CREDS, account_ref="test")
+    monkeypatch.setattr(connector, "_start", lambda _request: SyncResult([]))
+    with pytest.raises(ConnectorError, match="Missing browser sync batch"):
+        connector.pull(plan, plan.period)
+    with pytest.raises(NotImplementedError):
+        playwright_mod.PlaywrightConnector({}).download_period(FakePage(), plan)
+
+
+def test_period_rejects_visible_browser(
+    pilot: SyncCapabilities, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("MONORI_CONNECTOR_HEADED", "1")
+    plan = PullPlan.resolve(LEAP_DAY, SNAPSHOT, pilot)
+    with pytest.raises(ConnectorError, match="headless"):
+        TBankConnector(CREDS, account_ref="test").pull(plan, plan.period)

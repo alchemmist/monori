@@ -29,12 +29,16 @@ followed by ``playwright install chromium``.
 
 import contextlib
 import csv
+import logging
+import os
 import pathlib
 import tempfile
 from collections import Counter
 from dataclasses import dataclass
+from datetime import UTC, date, datetime, timedelta
 from typing import ClassVar, override
-from urllib.parse import quote
+from urllib.parse import parse_qs, quote, urlencode, urlsplit
+from zoneinfo import ZoneInfo
 
 from monori.common import JsonValue
 from monori.server.app.connectors.base import (
@@ -45,6 +49,7 @@ from monori.server.app.connectors.base import (
     SyncRow,
     register,
 )
+from monori.server.app.connectors.periods import PullPlan, SyncBatch, SyncCapabilities
 from monori.server.app.connectors.playwright import (
     Page as _Page,
 )
@@ -52,7 +57,13 @@ from monori.server.app.connectors.playwright import (
     PlaywrightConnector,
     PlaywrightTimeoutError,
 )
-from monori.server.app.importer import parse_statement
+from monori.server.app.importer import (
+    HEADER_ALIASES,
+    HEADER_FIRST_CELLS,
+    MIN_STATEMENT_COLUMNS,
+    parse_statement,
+)
+from monori.server.app.sync_protocol import MAX_BATCH_BYTES
 
 
 @dataclass(slots=True)
@@ -91,6 +102,71 @@ def statement_header(text: str) -> tuple[str, ...]:
     return fields if any(marker in lowered for marker in markers) else ()
 
 
+def _epoch_ms(instant: datetime) -> int:
+    return (instant - datetime(1970, 1, 1, tzinfo=UTC)) // timedelta(milliseconds=1)
+
+
+def range_pilot_capabilities() -> SyncCapabilities | None:
+    """Opt in at startup only on an isolated pilot deployment."""
+    if os.getenv("MONORI_TBANK_RANGE_PILOT") != "1":
+        return None
+    return SyncCapabilities(
+        timezone=ZoneInfo("Europe/Moscow"), selection="range", history="unknown", resume="window"
+    )
+
+
+def _check_location(page: _Page, expected: str) -> None:
+    actual = urlsplit(page.url)
+    target = urlsplit(expected)
+    if (actual.scheme, actual.netloc, actual.path) != (
+        target.scheme,
+        target.netloc,
+        target.path,
+    ) or parse_qs(actual.query, keep_blank_values=True) != parse_qs(target.query):
+        msg = "T-Bank did not retain the requested account and dates."
+        raise PublicConnectorError(msg)
+
+
+def _validate_export(text: str) -> None:
+    lines = (line for line in text.splitlines() if line.strip())
+    first = next(lines, "")
+    delimiter = "\t" if "\t" in first else ";" if ";" in first else ","
+    header = [
+        part.strip().lower() for part in next(csv.reader([first], delimiter=delimiter, strict=True))
+    ]
+    fields = [HEADER_ALIASES.get(column) for column in header]
+    required = ("op_date", "amount", "description", "status")
+    if (
+        len(header) < MIN_STATEMENT_COLUMNS
+        or header[0] not in HEADER_FIRST_CELLS
+        or any(fields.count(name) != 1 for name in required)
+    ):
+        raise PublicConnectorError(STATEMENT_INVALID)
+    for line in lines:
+        row = next(csv.reader([line], delimiter=delimiter, strict=True))
+        if len(row) != len(header) or row[0].strip().lower() in HEADER_FIRST_CELLS:
+            raise PublicConnectorError(STATEMENT_INVALID)
+
+
+def _range_statement(text: str, plan: PullPlan) -> SyncBatch:
+    try:
+        _validate_export(text)
+        rows, errors = parse_statement(text)
+    except csv.Error:
+        raise PublicConnectorError(STATEMENT_INVALID) from None
+    if errors:
+        raise PublicConnectorError(STATEMENT_INVALID)
+    selected = tuple(
+        row.to_sync_dict()
+        for row in rows
+        if plan.period.contains(date.fromisoformat(row.date[:10]))
+    )
+    if len(selected) != len(rows):
+        logging.getLogger(__name__).warning("T-Bank returned rows outside the requested period")
+    # A matching URL and in-range rows cannot prove that the CSV was not clipped.
+    return SyncBatch(window=plan.period, rows=selected)
+
+
 @register
 class TBankPlaywrightConnector(PlaywrightConnector):
     """Represent TBankPlaywrightConnector."""
@@ -99,6 +175,7 @@ class TBankPlaywrightConnector(PlaywrightConnector):
     kind = "playwright"
     label = "T-Bank (browser sync)"
     debug_name = "tbank"
+    capabilities = range_pilot_capabilities()
     connection_params: ClassVar[list[ConnectorParam]] = [
         ConnectorParam(name="phone", label="Phone", required=True),
         ConnectorParam(name="password", label="Password", secret=True, required=True),
@@ -318,14 +395,55 @@ class TBankPlaywrightConnector(PlaywrightConnector):
         self._dismiss_interstitials(page)
         page.goto(self.URL_HOME, wait_until="domcontentloaded")
 
-    def operations_url(self) -> str:
+    def operations_url(self, plan: PullPlan | None = None) -> str:
         """Return operations URL optionally scoped to configured bank account."""
-        account = self.account_ref or (self.credentials or {}).get("account")
-
-        account = str(account).strip() if account is not None else ""
+        account = self.account_ref
+        if plan is None and not account:
+            fallback = self.credentials.get("account")
+            account = str(fallback) if fallback is not None else ""
+        account = (account or "").strip()
+        if plan is not None:
+            start, end = plan.period.utc_bounds(plan.capabilities.timezone)
+            if not account or start is None:
+                msg = "T-Bank period export requires an account and a finite start"
+                raise ConnectorError(msg)
+            query = urlencode(
+                {
+                    "account": account,
+                    "rangeStart": _epoch_ms(start),
+                    "rangeEnd": min(_epoch_ms(end) - 1, _epoch_ms(plan.snapshot_at)),
+                },
+                quote_via=quote,
+            )
+            return f"{self.URL_OPERATIONS}?{query}"
         if account:
             return f"{self.URL_OPERATIONS}?account={quote(account, safe='')}"
         return self.URL_OPERATIONS
+
+    @override
+    def download_period(self, page: _Page, plan: PullPlan) -> SyncBatch:
+        """Attempt one scoped CSV without claiming verified coverage."""
+        url = self.operations_url(plan)
+        page.goto(url, wait_until="domcontentloaded")
+        trigger = page.locator(self.SEL_EXPORT_TRIGGER).first
+        trigger.wait_for(state="visible", timeout=self.LOGIN_TIMEOUT_MS)
+        _check_location(page, url)
+        trigger.click(timeout=self.LOGIN_TIMEOUT_MS)
+        _check_location(page, url)
+        with tempfile.NamedTemporaryFile(suffix=".csv") as tmp:
+            path = pathlib.Path(tmp.name)
+            self._download_csv(page, path)
+            _check_location(page, url)
+            if path.stat().st_size > MAX_BATCH_BYTES:
+                return SyncBatch(window=plan.period, rows=())
+            return _range_statement(decode_statement(path.read_bytes()), plan)
+
+    def _download_csv(self, page: _Page, path: pathlib.Path) -> None:
+        with page.expect_download(timeout=self.LOGIN_TIMEOUT_MS) as dl:
+            if not self.click_export_format(page):
+                msg = "could not find a CSV export option in the dropdown"
+                raise ConnectorError(msg)
+        dl.value.save_as(str(path))
 
     @override
     def download_and_parse(self, page: _Page, _since: str | None) -> list[SyncRow]:
@@ -340,15 +458,10 @@ class TBankPlaywrightConnector(PlaywrightConnector):
         page.locator(self.SEL_EXPORT_TRIGGER).first.click(timeout=self.LOGIN_TIMEOUT_MS)
         page.wait_for_timeout(1_000)
         self.shot(page, "09-export-menu")
-        with page.expect_download(timeout=self.LOGIN_TIMEOUT_MS) as dl:
-            if not self.click_export_format(page):
-                msg = "could not find a CSV export option in the dropdown"
-                raise ConnectorError(msg)
-        download = dl.value
-
         with tempfile.NamedTemporaryFile(suffix=".csv") as tmp:
-            download.save_as(tmp.name)
-            text = decode_statement(pathlib.Path(tmp.name).read_bytes())
+            path = pathlib.Path(tmp.name)
+            self._download_csv(page, path)
+            text = decode_statement(path.read_bytes())
         rows, errors = parse_statement(text)
         if errors:
             reasons = ", ".join(

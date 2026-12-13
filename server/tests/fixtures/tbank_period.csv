@@ -1,0 +1,6 @@
+Operation date;Payment date;Card number;Status;Operation amount;Transaction currency;Payment amount;Payment currency;Cashback;Category;MCC;Description
+28.02.2024 23:59:59;29.02.2024;*1;OK;-1,00;RUB;-1,00;RUB;;Other;0000;Before
+29.02.2024 00:00:00;01.03.2024;*1;OK;-2,00;RUB;-2,00;RUB;;Food;5411;Cafe
+29.02.2024 00:00:00;01.03.2024;*1;OK;-2,00;RUB;-2,00;RUB;;Food;5411;Cafe
+29.02.2024 23:59:59;01.03.2024;*1;OK;5,00;RUB;5,00;RUB;;Other;0000;Refund
+01.03.2024 00:00:00;01.03.2024;*1;OK;1,00;RUB;1,00;RUB;;Other;0000;After
