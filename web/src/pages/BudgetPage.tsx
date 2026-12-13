@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react"
 import { ActionIcon, Button, SegmentedControl } from "@mantine/core";
 import InlineSelect from "../ui/InlineSelect.jsx";
 import RowMenu from "../ui/RowMenu.jsx";
-import { Plus, ChevronDown, EllipsisVertical } from "@gravity-ui/icons";
+import { ArrowRightToLine, Plus, ChevronDown, EllipsisVertical } from "@gravity-ui/icons";
 import { useStore } from "../store.js";
 import { orderedGroups, categoriesByGroup } from "../categoryOrder.js";
 import { MONTHS_SHORT, MONTHS, normalizeKop, rub } from "../format.js";
@@ -21,13 +21,6 @@ import type { BudgetYearResult } from "../engine/budget.js";
 import type { BudgetCell as BudgetCellModel, Category, Id, ToastMessage } from "../types.js";
 import type { RowMenuItem } from "../ui/RowMenu.js";
 
-const YEAR_DENSITY: Record<string, Array<"budgeted" | "activity" | "balance">> = {
-    full: ["budgeted", "activity", "balance"],
-    plan: ["budgeted"],
-    actual: ["activity", "balance"],
-};
-
-type Density = keyof typeof YEAR_DENSITY;
 type BudgetDialog =
     | { type: "edit"; category: Partial<Category> & Pick<Category, "groupId"> }
     | { type: "delete" | "distribute"; category: Category };
@@ -60,7 +53,6 @@ export default function BudgetPage({
     const [year, setYear] = useState(now.getFullYear());
     const [month, setMonth] = useState(now.getMonth()); // 0-based
     const [mode, setMode] = useState<"year" | "month">("year");
-    const [density, setDensity] = useState<Density>("full");
     const [collapsed, setCollapsed] = useState<Record<number, boolean>>({});
     const [showUnused, setShowUnused] = useState(false);
     const [dialog, setDialog] = useState<BudgetDialog | null>(null);
@@ -295,18 +287,23 @@ export default function BudgetPage({
                         />
                     </div>
                 )}
-                <div style={{ flex: 1 }} />
-                {selectedBudgetCell && selectedCategory && selectedBudgetCell.month < 12 && (
-                    <Button
-                        size="xs"
-                        variant="light"
-                        loading={fillingForward}
-                        onClick={() => void fillForward()}
-                        title={`Replace ${selectedCategory.name}'s remaining ${selectedBudgetCell.year} budgets with this value`}
-                    >
-                        Fill {selectedCategory.name} to Dec
-                    </Button>
-                )}
+                <div className="budget-toolbar__fill">
+                    {selectedBudgetCell && selectedCategory && selectedBudgetCell.month < 12 && (
+                        <Button
+                            size="xs"
+                            variant="light"
+                            aria-label={`Fill ${selectedCategory.name} to Dec`}
+                            loading={fillingForward}
+                            onClick={() => void fillForward()}
+                            title={`Replace ${selectedCategory.name}'s remaining ${selectedBudgetCell.year} budgets with this value`}
+                        >
+                            <span className="budget-toolbar__fill-label">
+                                Fill {selectedCategory.name} to Dec
+                            </span>
+                            <ArrowRightToLine aria-hidden="true" width={16} height={16} />
+                        </Button>
+                    )}
+                </div>
                 <Button
                     className={`budget-toolbar__unused ${hasUnused ? "" : "budget-toolbar__action_hidden"}`}
                     size="xs"
@@ -319,18 +316,8 @@ export default function BudgetPage({
                 >
                     {showUnused ? "Hide unused" : `Show ${unusedCount} unused`}
                 </Button>
-                {mode === "year" && (
-                    <SegmentedControl
-                        value={density}
-                        onChange={setDensity}
-                        data={[
-                            { value: "full", label: "Full" },
-                            { value: "plan", label: "Plan" },
-                            { value: "actual", label: "Actual" },
-                        ]}
-                    />
-                )}
                 <SegmentedControl
+                    className="budget-toolbar__mode"
                     value={mode}
                     onChange={setMode}
                     data={[
@@ -384,8 +371,8 @@ export default function BudgetPage({
                         </div>
                     </div>
 
-                    <div className="card budget-month-card" style={{ overflow: "hidden" }}>
-                        <table className="budget-grid">
+                    <div className="card budget-month-card">
+                        <table className="budget-grid ledger-grid">
                             <thead>
                                 <tr>
                                     <th>Category</th>
@@ -529,7 +516,7 @@ export default function BudgetPage({
                                                                 )}
                                                             </span>
                                                         </td>
-                                                        <td>
+                                                        <td className="budget-editable">
                                                             <BudgetCell
                                                                 value={m.budgeted}
                                                                 onSelect={() =>
@@ -592,7 +579,6 @@ export default function BudgetPage({
                     year={year}
                     currentMonth={year === now.getFullYear() ? now.getMonth() : -1}
                     completeMonth={completeMonth}
-                    cols={YEAR_DENSITY[density]!}
                     collapsed={collapsed}
                     setCollapsed={setCollapsed}
                     setBudget={saveBudget}

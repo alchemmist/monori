@@ -835,7 +835,7 @@ export default function TransactionsPage() {
             </div>
 
             <div className="card tx-table">
-                <table className="budget-grid tx-grid">
+                <table className="budget-grid tx-grid ledger-grid">
                     <TransactionHeader sort={sort} onSort={resetScroll(setSort)} />
                     <tbody ref={bodyRef}>
                         {padTop > 0 && (

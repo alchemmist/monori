@@ -11,18 +11,11 @@
     --yg-bottom-inset: 0px;
     --yg-name-width: 210px;
 
+    box-sizing: border-box;
     overflow: auto;
     height: calc(100dvh - var(--yg-top, 200px) - var(--yg-bottom-inset));
     border-top: 1px solid var(--m-border);
-    border-radius: 12px 12px 0 0;
     margin: 0 calc(-1 * var(--pad-x, 28px)) calc(-1 * var(--pad-b, 48px));
-}
-
-/* the top-right header cell rounds to the wrap; the top-left corner cell
-   (.yg-corner_year) is rounded in its own rule below. Rounding the cells too is
-   needed because their dark-theme backdrop blur escapes the wrap's overflow clip */
-.year-grid thead tr:first-child th:last-child {
-    border-top-right-radius: 12px;
 }
 
 .year-grid {
@@ -44,16 +37,13 @@
 }
 
 .year-grid thead th {
-    background: var(--m-surface);
     font-weight: 600;
 }
 
 /* ---- header band: the year + colored Available-to-budget hero per month ---- */
 .year-grid .yg-band th {
-    background: var(--m-surface-raised);
     vertical-align: bottom;
-    border-bottom: 2px solid var(--m-border);
-    border-left: 1px solid var(--m-border);
+    border-bottom: 1px solid var(--m-border);
 }
 
 .yg-msum {
@@ -142,22 +132,6 @@
     font-weight: 500;
 }
 
-.yg-band__tail {
-    border-left: 1px solid var(--m-border);
-}
-
-.yg-visually-hidden {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    padding: 0;
-    margin: -1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-    border: 0;
-}
-
 /* ---- column labels row ---- */
 .yg-colhead th {
     color: var(--m-text-faint);
@@ -172,10 +146,6 @@
 
 .yg-metric {
     text-align: right;
-}
-
-.yg-metric_first {
-    border-left: 1px solid var(--m-border);
 }
 
 .yg-metric_now {
@@ -193,7 +163,7 @@
     text-align: left;
     min-width: var(--yg-name-width);
     max-width: var(--yg-name-width);
-    box-shadow: 1px 0 0 var(--m-border);
+    box-shadow: 1px 0 0 var(--m-border-soft);
 }
 
 .yg-corner {
@@ -204,7 +174,11 @@
     background: var(--m-surface-raised);
     padding: 10px 14px;
     vertical-align: bottom;
-    border-top-left-radius: 12px;
+}
+
+.yg-band__tail {
+    padding: 10px 14px;
+    text-align: center;
 }
 
 .yg-year {
@@ -253,7 +227,6 @@
     letter-spacing: 0.5px;
     text-transform: uppercase;
     border-bottom: 1px solid var(--m-border);
-    border-left: 1px solid var(--m-border);
 }
 
 /* ---- body cells ---- */
@@ -272,16 +245,8 @@
     padding-left: 14px;
 }
 
-.yg-cell_first {
-    border-left: 1px solid var(--m-border);
-}
-
 .yg-cell_now {
     background: color-mix(in srgb, var(--m-accent) 7%, transparent);
-}
-
-.yg-total {
-    border-left: 1px solid var(--m-border);
 }
 
 .yg-num {
@@ -426,32 +391,9 @@
     opacity: 1;
 }
 
-/* budget cell fits the tighter grid — display span and input share the exact
-   same box so clicking to edit never changes the column width */
-.year-grid .budget-cell,
-.year-grid .budget-cell__input {
-    width: 66px;
-    box-sizing: border-box;
-    margin: 0;
-    padding: 2px 5px;
-    text-align: right;
-}
-
-.year-grid .budget-cell {
-    min-width: 0;
-}
-
 /* dark: the frozen chrome is one flat opaque surface a step lighter than the
    #221d22 canvas — no backdrop-filter glass (blur on the sticky header + frozen
    column breaks Chrome's compositing and paints gray blocks over the body) */
-.theme-dark .year-grid thead th {
-    background: var(--m-surface-raised);
-}
-
-.theme-dark .yg-band th {
-    background: var(--m-surface-raised);
-}
-
 .theme-dark .yg-corner,
 .theme-dark .yg-name {
     background: var(--m-surface-raised);
@@ -481,7 +423,7 @@
    stops above the fixed bottom tab bar instead of running underneath it */
 @media (width <= 760px) {
     .year-grid-wrap {
-        --yg-bottom-inset: calc(72px + env(safe-area-inset-bottom, 0px));
+        --yg-bottom-inset: var(--tab-bar-height);
         --yg-name-width: 128px;
     }
 

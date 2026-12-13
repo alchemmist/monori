@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { renderUI, screen, within } from "../test/render.jsx";
 import YearGrid from "./YearGrid.jsx";
-import type { ComponentProps } from "react";
 import type { BudgetMonth } from "../engine/budget.js";
 
 const year = 2026;
@@ -52,7 +51,6 @@ function renderGrid({
         ]),
         year,
         currentMonth: 0,
-        cols: ["budgeted", "activity", "balance"] as ComponentProps<typeof YearGrid>["cols"],
         collapsed: {},
         setCollapsed: vi.fn(),
         setBudget: vi.fn(),
@@ -72,9 +70,9 @@ describe("YearGrid", () => {
         expect(region).toBeInTheDocument();
         const table = within(region).getByRole("table");
         expect(table.style.width).toBe("calc(var(--yg-name-width) + 3116px)");
-        expect(
-            within(region).getByRole("columnheader", { name: "Year totals" }),
-        ).toBeInTheDocument();
+        expect(within(region).getByRole("columnheader", { name: "Year totals" })).toHaveTextContent(
+            "Total",
+        );
     });
 
     it("shows group totals from all activity but only positive category balances", () => {

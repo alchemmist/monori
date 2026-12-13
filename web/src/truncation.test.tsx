@@ -15,7 +15,6 @@ vi.mock("./components/TransferDialog.jsx", () => ({ default: () => null }));
 import TransactionsPage from "./pages/TransactionsPage.jsx";
 import CategoriesPage from "./pages/CategoriesPage.jsx";
 import YearGrid from "./components/YearGrid.jsx";
-import type { ComponentProps } from "react";
 
 const injected: HTMLStyleElement[] = [];
 const injectCss = (rel: string) => {
@@ -109,7 +108,6 @@ describe("long names never break the layout", () => {
             ]),
             year: 2026,
             currentMonth: 0,
-            cols: ["budgeted", "activity", "balance"] as ComponentProps<typeof YearGrid>["cols"],
             collapsed: {},
             setCollapsed: vi.fn(),
             setBudget: vi.fn(),

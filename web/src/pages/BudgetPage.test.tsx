@@ -227,18 +227,12 @@ describe("BudgetPage", () => {
             expect(setBudget).toHaveBeenCalledWith(2, YEAR, 1, 2_010_000);
         });
 
-        it("shows only the budgeted column in Plan density", async () => {
-            const { user } = render();
-
-            expect(document.querySelectorAll<HTMLElement>(".yg-metric")).toHaveLength(36);
-
-            await user.click(screen.getByText("Plan"));
-
-            const labels = [...document.querySelectorAll<HTMLElement>(".yg-metric")].map(
-                (th) => th.textContent,
-            );
-            expect(labels).toHaveLength(12);
-            expect(new Set(labels)).toEqual(new Set(["Bud"]));
+        it("shows all three metrics for every month without a density switch", () => {
+            render();
+            expect(screen.queryByText(/^(Full|Plan|Actual)$/)).not.toBeInTheDocument();
+            expect(
+                Array.from(document.querySelectorAll(".yg-metric"), (th) => th.textContent),
+            ).toEqual(Array(12).fill(["Bud", "Act", "Bal"]).flat());
         });
 
         it("saves a year-grid budget edit against the month it sits in", async () => {
@@ -427,7 +421,7 @@ describe("BudgetPage", () => {
             // "Available to budget" still labels the year grid's corner cap, so the
             // proof that the month hero cards are gone is that no .hero-card renders
             expect(document.querySelector<HTMLElement>(".hero-card")!).toBeNull();
-            expect(screen.getByText("Full")).toBeInTheDocument();
+            expect(document.querySelector(".year-grid")).toBeInTheDocument();
         });
 
         it("orders expense groups ahead of goal groups", () => {

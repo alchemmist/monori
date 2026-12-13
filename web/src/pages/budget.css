@@ -10,6 +10,23 @@
     width: 92px;
 }
 
+.budget-toolbar__fill {
+    display: flex;
+    justify-content: flex-end;
+    flex: 1 1 160px;
+    min-width: 100px;
+    height: 28px;
+}
+
+.budget-toolbar__fill button {
+    max-width: 100%;
+}
+
+.budget-toolbar__fill .mantine-Button-label {
+    display: block;
+    text-overflow: ellipsis;
+}
+
 .budget-toolbar__unused {
     width: 116px;
 }
@@ -217,6 +234,29 @@
         flex-wrap: wrap;
     }
 
+    .budget-toolbar__mode {
+        margin-left: auto;
+    }
+
+    .budget-toolbar__create,
+    .budget-toolbar__unused {
+        order: 1;
+    }
+
+    .budget-toolbar__action_hidden {
+        display: none;
+    }
+
+    .budget-toolbar__fill {
+        flex: 1 1 0;
+        min-width: 0;
+    }
+
+    .budget-toolbar .toolbar-scroll {
+        flex-basis: 100%;
+        order: 2;
+    }
+
     .hero-card {
         flex: 1 1 calc(50% - 6px);
         min-width: 0;
@@ -225,6 +265,32 @@
 
     .hero-card__value {
         font-size: 19px;
+    }
+}
+
+@media (width > 480px) {
+    .budget-toolbar__fill-label + svg {
+        display: none;
+    }
+}
+
+@media (width <= 480px) {
+    .budget-toolbar:not(.tx-toolbar) {
+        gap: 4px;
+    }
+
+    .budget-toolbar__fill-label {
+        display: none;
+    }
+
+    .budget-toolbar__fill button {
+        width: 32px;
+        height: 28px;
+        padding-inline: 5px;
+    }
+
+    .budget-toolbar__fill svg {
+        display: block;
     }
 }
 
@@ -382,12 +448,12 @@
     padding-inline: 10px;
 }
 
-.tx-grid th {
+.ledger-grid thead th {
     background: var(--m-surface-raised);
 }
 
-.tx-grid th + th,
-.tx-grid td + td {
+.ledger-grid th + th,
+.ledger-grid td + td {
     border-left: 1px solid var(--m-border-soft);
 }
 
@@ -509,27 +575,12 @@
     border-radius: 0;
 }
 
-/* full-bleed table with rounded top corners only; drop the glass shadow. The
-   header cells round their outer top corners to match, so the card's gray fill
-   never peeks through where the square grid meets the curve. */
-.theme-dark .card.tx-table {
-    box-shadow: none;
-    border-radius: 12px 12px 0 0;
-}
-
-.theme-dark .tx-table .tx-grid thead th:first-child {
-    border-top-left-radius: 12px;
-}
-
-.theme-dark .tx-table .tx-grid thead th:last-child {
-    border-top-right-radius: 12px;
-}
-
-/* month budget table: rounded top, flat bottom (matches the tx table and the
-   year grid) so the card's fill doesn't show as a rounded gap under the last
-   row. Outspecifies `.theme-dark .card`'s 12px all-round radius. */
+.card.tx-table,
+.card.budget-month-card,
+.theme-dark .card.tx-table,
 .theme-dark .card.budget-month-card {
-    border-radius: 12px 12px 0 0;
+    border-radius: 0;
+    box-shadow: none;
 }
 
 @media (width <= 1344px) {
@@ -701,6 +752,7 @@
     padding: 0;
 }
 
+.budget-editable:has(.budget-cell__input, .budget-cell:focus-visible),
 .tx-grid
     .tx-cell:has(
         .tx-edit__input,
@@ -849,39 +901,51 @@
     }
 }
 
+.budget-editable {
+    position: relative;
+}
+
+.budget-month-card {
+    overflow-x: auto;
+}
+
+.budget-month-card .budget-editable {
+    min-width: 100px;
+}
+
 .budget-cell,
 .budget-cell__input {
+    position: absolute;
+    inset: 0;
     box-sizing: border-box;
-    display: inline-block;
-    width: 88px;
-    padding: 4px 8px;
-    margin: -4px -8px;
+    display: block;
+    align-content: center;
+    width: 100%;
+    height: 100%;
+    min-width: 0;
+    margin: 0;
+    padding: 0 8px;
     border: 0;
-    border-radius: var(--m-radius-sm);
-}
-
-.budget-cell {
-    cursor: pointer;
-    transition:
-        background 0.12s ease,
-        box-shadow 0.12s ease;
-}
-
-.budget-cell:hover {
-    background: var(--m-accent-soft);
-    box-shadow: inset 0 0 0 1px var(--m-accent);
-}
-
-.budget-cell__input {
-    background: var(--m-bg);
+    border-radius: 0;
+    background: transparent;
     color: var(--m-text);
     font: inherit;
     font-variant-numeric: tabular-nums;
     text-align: right;
+    cursor: text;
     outline: none;
-    box-shadow:
-        inset 0 0 0 1px var(--m-accent),
-        0 0 0 3px var(--m-accent-soft);
+    box-shadow: none;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.budget-month-card :is(.budget-cell, .budget-cell__input) {
+    padding-inline: 14px;
+}
+
+.budget-cell__input::placeholder {
+    color: var(--m-text-faint);
+    opacity: 1;
 }
 
 /* placed last so it wins over the base .budget-hero / .hero-card rules above */
@@ -959,11 +1023,9 @@
 }
 
 @media (width <= 760px) {
-    /* lift it clear of the fixed bottom tab bar (its reserved height is the
-       72px + safe-area that .content pads for) so it isn't covered/unclickable */
     .scroll-top {
         right: 16px;
-        bottom: calc(72px + env(safe-area-inset-bottom, 0px) + 12px);
+        bottom: calc(var(--tab-bar-height) + 12px);
     }
 }
 

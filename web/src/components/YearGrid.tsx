@@ -17,7 +17,8 @@ const METRICS = {
     balance: { key: "balance", label: "Bal" },
 };
 
-type Metric = keyof typeof METRICS;
+const cols = ["budgeted", "activity", "balance"] as const;
+type Metric = (typeof cols)[number];
 type GoalProgress = ReturnType<typeof goalProgress>;
 type GoalStyle = CSSProperties & { "--goal-progress"?: string };
 
@@ -29,7 +30,6 @@ interface YearGridProps {
     year: number;
     currentMonth: number;
     completeMonth?: number;
-    cols: Metric[];
     collapsed: Record<number, boolean>;
     setCollapsed: (collapsed: Record<number, boolean>) => void;
     setBudget: (categoryId: Id, year: number, month: number, amount: number) => void;
@@ -46,7 +46,6 @@ interface YearGridProps {
  * a Total + Avg pair closes each row. The category column and the header are
  * frozen; editing any Budgeted cell recomputes the whole grid in the same frame.
  *
- * @param cols  which metric columns to show, e.g. ['budgeted','activity','balance']
  */
 export default function YearGrid({
     res,
@@ -56,7 +55,6 @@ export default function YearGrid({
     year,
     currentMonth,
     completeMonth = -1,
-    cols,
     collapsed,
     setCollapsed,
     setBudget,
@@ -66,7 +64,7 @@ export default function YearGrid({
     goalProgressFor,
 }: YearGridProps) {
     const span = cols.length;
-    const metricWidth = Math.max(82, Math.ceil(228 / span));
+    const metricWidth = 82;
     const dataWidth = 12 * span * metricWidth + 164;
     const wrapRef = useRef<HTMLDivElement>(null);
 
@@ -79,12 +77,23 @@ export default function YearGrid({
         const wrap = wrapRef.current;
         if (!wrap) return;
         const fit = () => {
-            const top = Math.max(0, Math.round(wrap.getBoundingClientRect().top + window.scrollY));
+            // Layout offsets exclude the page entrance animation's translateY.
+            let top = 0;
+            for (
+                let node: Element | null = wrap;
+                node instanceof HTMLElement;
+                node = node.offsetParent
+            ) {
+                top += node.offsetTop;
+            }
             wrap.style.setProperty("--yg-top", `${top}px`);
         };
         fit();
         const ro = new ResizeObserver(fit);
         ro.observe(document.body);
+        // Hiding the demo banner moves the grid without resizing the body.
+        const banner = wrap.closest(".content")?.querySelector(".demo-banner");
+        if (banner) ro.observe(banner);
         window.addEventListener("resize", fit);
         return () => {
             ro.disconnect();
@@ -128,7 +137,7 @@ export default function YearGrid({
             aria-label="Year budget grid"
         >
             <table
-                className="year-grid"
+                className="year-grid ledger-grid"
                 style={{ width: `calc(var(--yg-name-width) + ${dataWidth}px)` }}
             >
                 <colgroup>
@@ -203,18 +212,18 @@ export default function YearGrid({
                                 </th>
                             );
                         })}
-                        <th className="yg-band__tail" colSpan={2}>
-                            <span className="yg-visually-hidden">Year totals</span>
+                        <th className="yg-band__tail" colSpan={2} aria-label="Year totals">
+                            <div className="yg-year">Total</div>
                         </th>
                     </tr>
                     {/* column labels */}
                     <tr className="yg-colhead">
                         <th className="yg-corner yg-corner_cat">Category</th>
                         {MONTHS_SHORT.map((m, i) =>
-                            cols.map((metric, j) => (
+                            cols.map((metric) => (
                                 <th
                                     key={`${m}-${metric}`}
-                                    className={`yg-metric ${j === 0 ? "yg-metric_first" : ""} ${
+                                    className={`yg-metric ${
                                         i === currentMonth ? "yg-metric_now" : ""
                                     }`}
                                 >
@@ -286,10 +295,10 @@ export default function YearGrid({
                                     </ActionIcon>
                                 </td>
                                 {sub.map((s, m) =>
-                                    cols.map((metric, j) => (
+                                    cols.map((metric) => (
                                         <td
                                             key={`${m}-${metric}`}
-                                            className={`${j === 0 ? "yg-cell_first" : ""} ${m === currentMonth ? "yg-cell_now" : ""}`}
+                                            className={m === currentMonth ? "yg-cell_now" : ""}
                                         >
                                             {metricCell(metric, s)}
                                         </td>
@@ -348,10 +357,10 @@ export default function YearGrid({
                                             </div>
                                         </td>
                                         {months.map((mm, m) =>
-                                            cols.map((metric, j) => (
+                                            cols.map((metric) => (
                                                 <td
                                                     key={`${m}-${metric}`}
-                                                    className={`${j === 0 ? "yg-cell_first" : ""} ${m === currentMonth ? "yg-cell_now" : ""}`}
+                                                    className={`${metric === "budgeted" ? "budget-editable" : ""} ${m === currentMonth ? "yg-cell_now" : ""}`}
                                                 >
                                                     {metric === "budgeted" ? (
                                                         <BudgetCell
