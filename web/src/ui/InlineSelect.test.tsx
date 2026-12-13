@@ -105,6 +105,12 @@ describe("InlineSelect", () => {
             await user.click(button);
             expect(screen.getByRole("textbox")).not.toHaveFocus();
             await user.click(button);
+            for (const key of ["{Enter}", " "]) {
+                await user.keyboard(key);
+                await waitFor(() => expect(screen.getByRole("textbox")).toHaveFocus());
+                await user.keyboard("{Escape}");
+                await waitFor(() => expect(button).toHaveFocus());
+            }
             await user.keyboard("{ArrowDown}");
             await waitFor(() => expect(screen.getByRole("textbox")).toHaveFocus());
             await user.keyboard("{Escape}");

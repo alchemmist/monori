@@ -151,7 +151,7 @@ export default function InlineSelect({
                 combobox.closeDropdown();
             }}
         >
-            <Combobox.Target>
+            <Combobox.Target targetType="button">
                 <button
                     type="button"
                     disabled={disabled}
