@@ -18,6 +18,22 @@ describe("TimeNavigator", () => {
         });
         SVGElement.prototype.setPointerCapture = () => {};
     });
+    it("keeps the original span at a fractional rounding boundary", () => {
+        Object.defineProperty(HTMLElement.prototype, "clientWidth", {
+            configurable: true,
+            get: () => 450,
+        });
+        const history = Array.from({ length: 7 }, (_, i) => ({ key: `2025-0${i + 1}`, value: 1 }));
+        const change = vi.fn();
+        renderUI(<TimeNavigator items={history} range={[0, 2]} onChange={change} />);
+        fireEvent.pointerDown(document.querySelector(".timenav__window")!, {
+            pointerId: 1,
+            clientX: 0,
+        });
+        fireEvent.pointerMove(document.querySelector("svg")!, { pointerId: 1, clientX: 225 });
+        expect(change).toHaveBeenCalledWith([3, 5]);
+    });
+
     it("draws the history, year marks and selected window", () => {
         renderUI(<TimeNavigator items={items} range={[1, 3]} onChange={vi.fn()} />);
         expect(document.querySelector<HTMLElement>(".timenav__area")!).toHaveAttribute(

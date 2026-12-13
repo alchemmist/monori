@@ -122,7 +122,7 @@ export default function TimeNavigator({
         }
         setPreview(next);
         const start = Math.round(next[0]);
-        const end = Math.round(next[1]);
+        const end = d.mode === "move" ? start + (d.hi - d.lo) : Math.round(next[1]);
         if (start !== lo || end !== hi) onChange([start, end]);
     };
 
