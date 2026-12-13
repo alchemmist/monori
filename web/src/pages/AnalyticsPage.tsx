@@ -144,11 +144,20 @@ export default function AnalyticsPage({
     firstYear: number;
     lastYear: number;
 }) {
-    const { snapshot } = useStore();
-    if (!snapshot) throw new Error("Analytics requires a loaded snapshot");
+    const { snapshot: ledger } = useStore();
+    if (!ledger) throw new Error("Analytics requires a loaded snapshot");
     const now = useMemo(() => new Date(), []);
     const [year, setYear] = useState(String(now.getFullYear()));
     const fullHistory = year === ALL_TIME;
+    // Align all history queries with the final month included in the budget.
+    const snapshot = useMemo(() => {
+        if (!fullHistory) return ledger;
+        const cutoff = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+        return {
+            ...ledger,
+            transactions: ledger.transactions.filter((t) => t.date.slice(0, 7) <= cutoff),
+        };
+    }, [ledger, fullHistory, now]);
     // Profile and merchant queries match ISO date prefixes.
     const prefix = fullHistory ? "" : year;
     const [catShape, setCatShape] = useState("stacked");
@@ -930,7 +939,7 @@ function DisciplineGrid({
         return <div className="chart-card__empty">No budgeted envelopes in {year}</div>;
     }
     return (
-        <DisciplineSurface>
+        <DisciplineSurface key={year}>
             <table className="disc-grid">
                 <thead>
                     <tr>

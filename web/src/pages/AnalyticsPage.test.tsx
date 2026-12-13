@@ -163,6 +163,14 @@ describe("AnalyticsPage", () => {
     });
 
     describe("year totals", () => {
+        it("requires a loaded ledger before computing history", () => {
+            expect(() =>
+                renderUI(
+                    <AnalyticsPage results={new Map()} firstYear={FIRST_YEAR} lastYear={YEAR} />,
+                ),
+            ).toThrow("Analytics requires a loaded snapshot");
+        });
+
         it("reports the missing year when budget calculation is incomplete", () => {
             seedKnownYear();
             expect(() =>
@@ -231,6 +239,8 @@ describe("AnalyticsPage", () => {
                             txn(1, { categoryId: 1, amount: 1600_00, date: `${PREV}-03-01` }),
                             txn(2, { amount: -100_00, date: `${PREV}-12-15` }),
                             txn(3, { amount: -60_00, date: `${YEAR}-06-01` }),
+                            txn(4, { amount: -80_00, date: `${YEAR}-07-01` }),
+                            txn(5, { amount: -90_00, date: `${YEAR + 1}-01-01` }),
                         ],
                     }),
                 );
@@ -238,6 +248,7 @@ describe("AnalyticsPage", () => {
                     await user.click(screen.getByRole("button", { name: from }));
                     await user.click(screen.getByRole("option", { name: to }));
                 };
+                expect(kpiValue("Expenses")).toBe("140 ₽");
                 expect(kpiSub("Avg income / month")).toBe("6 months");
                 const current = chartSeries("Categories through the year");
                 expect(current[5]?.["cat-2"]).toBe(60);
@@ -254,6 +265,7 @@ describe("AnalyticsPage", () => {
                     expect.stringContaining("Dec: 100 / 100"),
                 );
                 await pick(String(PREV), "All time");
+                expect(kpiValue("Net saved")).toBe("1\u00a0440 ₽");
                 expect(kpiSub("Avg income / month")).toBe("16 months");
                 expect(kpiValue("Avg income / month")).toBe("100 ₽");
                 expect(chartSeries("Plan vs fact")).toMatchObject([
