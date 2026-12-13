@@ -173,7 +173,13 @@ describe("ConnectionDialog", () => {
         vi.spyOn(useStore.getState(), "submitConnectionSms").mockRejectedValue(
             new Error("Account list changed"),
         );
-        const connection = { id: 7, bank: "yandex_pay", kind: "web", status: "connected" as const };
+        const connection = {
+            id: 7,
+            bank: "yandex_pay",
+            kind: "web",
+            status: "connected" as const,
+            lastSync: null,
+        };
         const { user } = renderUI(
             <ConnectionDialog account={account} connection={connection} onClose={vi.fn()} />,
         );
