@@ -232,3 +232,35 @@ CREATE TABLE IF NOT EXISTS reconcile_events (
   adjustment_tx_id INTEGER UNIQUE REFERENCES transactions (id) ON DELETE SET NULL
 );
 CREATE INDEX IF NOT EXISTS idx_reconcile_events_account ON reconcile_events (account_id, id DESC);
+
+CREATE TABLE IF NOT EXISTS sync_coverage (
+  batch_id INTEGER PRIMARY KEY REFERENCES import_batches (id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  connection_id INTEGER NOT NULL REFERENCES bank_connections (id) ON DELETE CASCADE,
+  account_id INTEGER NOT NULL REFERENCES accounts (id) ON DELETE CASCADE,
+  start_day TEXT NOT NULL,
+  end_day TEXT NOT NULL CHECK (start_day <= end_day),
+  snapshot_at TEXT NOT NULL,
+  evidence TEXT NOT NULL CHECK (evidence IN ('export', 'empty', 'crossed_start', 'history_end'))
+);
+CREATE INDEX IF NOT EXISTS idx_sync_coverage_source
+ON sync_coverage (user_id, connection_id, account_id, start_day, end_day);
+CREATE TRIGGER IF NOT EXISTS invalidate_account_id_coverage
+AFTER UPDATE OF user_id, connection_id, bank_ref ON accounts
+WHEN old.user_id IS NOT new.user_id
+OR old.connection_id IS NOT new.connection_id
+OR old.bank_ref IS NOT new.bank_ref
+BEGIN
+DELETE FROM sync_coverage
+WHERE account_id = old.id;
+END;
+CREATE TRIGGER IF NOT EXISTS invalidate_connection_id_coverage
+AFTER UPDATE OF user_id, bank, kind, credentials_encrypted ON bank_connections
+WHEN old.user_id IS NOT new.user_id
+OR old.bank IS NOT new.bank
+OR old.kind IS NOT new.kind
+OR old.credentials_encrypted IS NOT new.credentials_encrypted
+BEGIN
+DELETE FROM sync_coverage
+WHERE connection_id = old.id;
+END;

@@ -1,4 +1,7 @@
 # Copyright (c) 2026
+import sqlite3
+from contextlib import closing
+from datetime import date
 from typing import ClassVar
 from zoneinfo import ZoneInfo
 
@@ -6,10 +9,12 @@ import pytest
 from fastapi.testclient import TestClient
 
 from monori.common import JsonObject
+from monori.server.app import db
 from monori.server.app.connectors import base
 from monori.server.app.connectors.base import ConnectorChallenge, SmsRequiredError, SyncRow
 from monori.server.app.connectors.periods import PullPlan, SyncBatch, SyncCapabilities, SyncPeriod
 from monori.server.app.routers import connections
+from monori.server.app.sync_coverage import covered
 from monori.server.app.sync_protocol import PeriodResult
 from monori.server.app.sync_runner import LocalRunner, SyncRequest
 from monori.server.tests.conftest import AccountOptions, Api, login_as
@@ -247,3 +252,82 @@ def test_invalid_worker_result_never_imports(
     assert response.status_code == 502
     assert "private" not in response.text
     assert not api.snapshot().transactions
+
+
+def test_coverage_observations_and_rebinding(cid: int, client: TestClient, api: Api) -> None:
+    account = api.default_account()
+    _link(client, cid, account, "empty")
+    path = f"/api/connections/{cid}/sync"
+    with closing(db.connect()) as c:
+        uid = int(c.execute("SELECT user_id FROM accounts WHERE id=?", (account,)).fetchone()[0])
+        for start, end in [(1, 7), (11, 14), (1, 7), (8, 10)]:
+            period = {"kind": "custom", "start": f"2024-03-{start:02}", "end": f"2024-03-{end:02}"}
+            assert client.post(path, json={"period": period}).status_code == 200
+            if end == 14:
+                assert len(covered(c, uid, cid, account)) == 2
+        assert covered(c, uid, cid, account) == [
+            SyncPeriod(start=date(2024, 3, 1), end=date(2024, 3, 14))
+        ]
+        assert len(Source.calls) == 4
+        assert (
+            c.execute("SELECT COUNT(*) FROM sync_coverage WHERE evidence='empty'").fetchone()[0]
+            == 4
+        )
+        assert not covered(c, uid + 1, cid, account)
+        assert not covered(c, uid, cid + 1, account)
+        assert not covered(c, uid, cid, account + 1)
+        _link(client, cid, account, "empty")
+        assert covered(c, uid, cid, account)
+        _link(client, cid, account, "partial")
+        assert client.post(path, json=CUSTOM).status_code == 200
+        assert not covered(c, uid, cid, account)
+        _link(client, cid, account, "first")
+        assert client.post(path, json=CUSTOM).status_code == 200
+        assert covered(c, uid, cid, account)
+        assert (
+            client.patch(
+                f"/api/connections/{cid}", json={"credentials": {"phone": "+8"}}
+            ).status_code
+            == 200
+        )
+        assert not covered(c, uid, cid, account)
+        assert len(api.snapshot().transactions) == 1
+
+
+def test_coverage_failure_rolls_back_import(cid: int, client: TestClient, api: Api) -> None:
+    with closing(db.connect()) as c:
+        c.execute(
+            "CREATE TRIGGER reject_coverage BEFORE INSERT ON sync_coverage"
+            " BEGIN SELECT RAISE(ABORT,'reject coverage'); END"
+        )
+        c.commit()
+        with pytest.raises(sqlite3.IntegrityError, match="reject coverage"):
+            client.post(f"/api/connections/{cid}/sync", json=CUSTOM)
+        assert c.execute("SELECT COUNT(*) FROM import_batches").fetchone()[0] == 0
+        assert not api.snapshot().transactions
+
+
+def test_coverage_belongs_to_source_not_card_target(
+    cid: int, client: TestClient, api: Api, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class RoutedRunner:
+        def start(self, request: SyncRequest) -> PeriodResult:
+            assert request.scope is not None
+            window = request.scope.plan.period
+            row = SyncRow(window.end.isoformat(), -100, "Cafe", "", "", "1234")
+            return PeriodResult(SyncBatch(window=window, rows=(row,), evidence="export"), None)
+
+    monkeypatch.setattr(connections, "get_runner", RoutedRunner)
+    target = api.account("Other", AccountOptions(card_tails=["1234"]))
+    source = api.default_account()
+    result = client.post(f"/api/connections/{cid}/sync", json=CUSTOM).json()
+    assert result["periods"][0]["accountId"] == source
+    assert api.snapshot().transactions[0].account_id == target
+    with closing(db.connect()) as c:
+        records = c.execute(
+            "SELECT s.account_id,b.account_id,b.inserted FROM sync_coverage s "
+            "JOIN import_batches b ON b.id=s.batch_id"
+        ).fetchall()
+        assert [tuple(r) for r in records] == [(source, source, 0)]
+        c.execute("DELETE FROM import_batches WHERE account_id=?", (source,))
+        assert c.execute("SELECT COUNT(*) FROM sync_coverage").fetchone()[0] == 0

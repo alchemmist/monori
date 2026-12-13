@@ -17,7 +17,7 @@ from monori.server.app.importer import tx_hash
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-HEAD = "0023"
+HEAD = "0024"
 assert LEGACY_REVISIONS[-1] == "0006"
 
 OLD_SCHEMA = """
@@ -680,3 +680,24 @@ def test_oidc_subject_is_scoped_to_issuer(tmp_path: pathlib.Path) -> None:
         assert c.execute("SELECT user_id FROM oidc_identities").fetchone()[0] == 2
     finally:
         c.close()
+
+
+def test_0024_does_not_infer_coverage_from_legacy_sync(tmp_path: pathlib.Path) -> None:
+    path = tmp_path / "legacy.db"
+    cfg = _alembic_config(path)
+    command.upgrade(cfg, "0023")
+    with sqlite3.connect(path) as old:
+        old.execute(
+            "INSERT INTO bank_connections(bank,kind,last_sync,created_at,updated_at)"
+            " VALUES ('bank','fake','2024-01-01','t','t')"
+        )
+    old.close()
+    command.upgrade(cfg, "head")
+    c = connect(path)
+    try:
+        assert _int_scalar(c, "SELECT COUNT(*) FROM sync_coverage") == 0
+        assert _str_scalar(c, "SELECT last_sync FROM bank_connections") == "2024-01-01"
+    finally:
+        c.close()
+    command.downgrade(cfg, "0023")
+    command.upgrade(cfg, "head")

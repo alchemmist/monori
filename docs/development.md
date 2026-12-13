@@ -236,3 +236,22 @@ work and is excluded from serialization. Missing evidence and retention limits
 are partial results. A complete open pull needs `history_end`; it does not invent
 a finite coverage start. `FixtureConnector` exercises overlapping pages with
 synthetic source IDs, not database deduplication or real bank capabilities.
+
+### Verified sync intervals (revision 0024)
+
+A finite manual pull writes one `sync_coverage` observation against the
+**source** import batch, even when every transaction goes to another account.
+Its dates, evidence and original snapshot are committed with all routed batches.
+Confirmed empty periods count; partial results, legacy syncs and old transaction
+dates do not. Re-fetching a range creates a separate observation, not a new
+verification date for the whole union. Removing the source batch, unlinking or
+changing the source account, or replacing credentials invalidates its coverage.
+The migration does not backfill or start a sync. Disabling manual periods leaves
+stored observations and transactions intact.
+
+`sync_coverage.gaps` subtracts observations from a finite horizon. `refresh`
+starts from its continuous prefix with a positive safety overlap, not the latest
+isolated observation. With no verified prefix it returns no automatic plan.
+These are planning functions only: no scheduler, default refresh horizon or
+incremental UI is enabled. Until durable delivery receipts and source-scoped
+multiplicity are implemented, do not commit independent pages of a day.

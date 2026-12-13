@@ -419,7 +419,7 @@ def _finish_account(
     """
     Categorize, route rows to their bound accounts (falling back to the synced.
 
-    account), commit each slice as its own batch, cache the session. Returns.
+    account), stage each slice as its own batch, cache the session. The caller commits. Returns.
     (per-account summaries, unmapped card tails).
     """
     rules = _load_user_rules(c, uid)
@@ -470,7 +470,6 @@ def _finish_account(
         )
 
     detect(c, uid)
-    c.commit()
     return summaries, unmapped
 
 
@@ -559,6 +558,7 @@ def _sync_accounts(
             c.commit()
             raise
         summaries, missed = _finish_account(c, row, acct.id, result, context.user_id)
+        c.commit()
         results.extend(summaries)
         for t, n in missed.items():
             unmapped[t] = unmapped.get(t, 0) + n
@@ -792,6 +792,43 @@ def _manual_pull(
     )
 
 
+def _apply_manual(
+    context: SyncContext, run: _ManualRun, account_id: int, result: SyncResult
+) -> None:
+    """Commit all destinations and the source observation together, after browser I/O."""
+    c, row, uid = context.connection, context.row, context.user_id
+    outcome = manual_sync.checked_result(result, run.plan, account_id)
+    dbmod.begin_write(c)
+    try:
+        _check_current(context, run)
+        summaries, missed = _finish_account(c, row, account_id, result, uid)
+        if isinstance(result, PeriodResult) and outcome.outcome != "partial":
+            # The source batch is first even when every operation was routed elsewhere.
+            c.execute(
+                "INSERT INTO sync_coverage (batch_id,user_id,connection_id,account_id,"
+                "start_day,end_day,snapshot_at,evidence) VALUES (?,?,?,?,?,?,?,?)",
+                (
+                    summaries[0].batch_id,
+                    uid,
+                    row.id,
+                    account_id,
+                    str(outcome.requested.start),
+                    outcome.requested.end.isoformat(),
+                    run.plan.snapshot_at.isoformat(),
+                    result.batch.evidence,
+                ),
+            )
+        c.commit()
+    except Exception:
+        c.rollback()
+        raise
+    run.periods.append(outcome)
+    run.results.extend(summaries)
+    for tail, count in missed.items():
+        run.unmapped[tail] = run.unmapped.get(tail, 0) + count
+    context.session = result.session or context.session
+
+
 def _manual_sync(
     context: SyncContext, accounts: list[LinkedAccount], choice: manual_sync.ManualBody | SmsBody
 ) -> ManualResponse | ManualQuestion:
@@ -823,14 +860,7 @@ def _manual_sync(
                         challenge_id=error.key.challenge_id,
                     )
             with _manual_lock:
-                _check_current(context, run)
-                outcome = manual_sync.checked_result(result, run.plan, account.id)
-                summaries, missed = _finish_account(c, row, account.id, result, uid)
-                run.periods.append(outcome)
-                run.results.extend(summaries)
-                for tail, count in missed.items():
-                    run.unmapped[tail] = run.unmapped.get(tail, 0) + count
-                context.session = result.session or context.session
+                _apply_manual(context, run, account.id, result)
         with _manual_lock:
             _check_current(context, run)
             c.execute(
@@ -965,6 +995,7 @@ def submit_sms(
         except ConnectorError as e:
             _fail(c, cid, e)
         results, unmapped = _finish_account(c, row, pending_id, result, uid)
+        c.commit()
         session = result.session or crypto.decrypt(row.session_encrypted)
         ids = [a.id for a in accounts]
         after = ids.index(pending_id) + 1 if pending_id in ids else len(ids)

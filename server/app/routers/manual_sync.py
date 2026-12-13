@@ -138,7 +138,7 @@ def checked_result(result: base.SyncResult, plan: PullPlan, account_id: int) -> 
         msg = "Invalid operation date"
         raise base.ConnectorError(msg) from None
     outcome = result.batch.status
-    if len(selected) != len(result.rows):
+    if len(selected) != len(result.rows) or tuple(selected) != result.batch.rows:
         result.rows = selected
         outcome = "partial"
     return SourceResult(requested=plan.period, outcome=outcome, account_id=account_id)

@@ -1,5 +1,5 @@
 """
-Transfer Monori revisions 0021 through 0023 into an empty PostgreSQL database atomically.
+Transfer Monori revisions 0021 through 0024 into an empty PostgreSQL database atomically.
 
 Usage: DATABASE_URL (from secret) python scripts/import_postgres_0021.py /path/to/monori.db
 The source is opened read-only. Use a cold source for the final switch.
@@ -50,7 +50,7 @@ def transfer(src, dst):
     ):
         raise ValueError("Invalid SQLite source")
     versions = src.execute("SELECT version_num FROM alembic_version").fetchall()
-    if versions not in ([("0021",)], [("0022",)], [("0023",)]):
+    if versions not in ([("0021",)], [("0022",)], [("0023",)], [("0024",)]):
         raise ValueError("Unsupported source revision")
     if dst.execute(
         "SELECT 1 FROM information_schema.tables WHERE table_schema='public' LIMIT 1"
@@ -59,8 +59,10 @@ def transfer(src, dst):
     dst.execute(SCHEMA.read_text())
     if versions != [("0021",)]:
         dst.execute(SCHEMA.with_name("0022_refunds.sql").read_text())
-    if versions == [("0023",)]:
+    if versions in ([("0023",)], [("0024",)]):
         dst.execute(SCHEMA.with_name("0023_reconcile_events.sql").read_text())
+    if versions == [("0024",)]:
+        dst.execute(SCHEMA.with_name("0024_sync_coverage.sql").read_text())
     dst.execute("SET CONSTRAINTS ALL DEFERRED")
     src_tables = {
         r[0]
