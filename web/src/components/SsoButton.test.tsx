@@ -28,9 +28,11 @@ it("does not exchange an unsolicited callback and scrubs the URL", async () => {
     vi.stubGlobal("fetch", request);
     window.history.replaceState(null, "", "/oidc/callback?state=unknown&code=code");
     render(<SsoCallback />);
-    expect(screen.getByRole("status")).toHaveTextContent("Completing sign-in…");
-    expect(await screen.findByRole("alert")).toHaveTextContent("expired");
-    expect(screen.queryByRole("status")).toBeNull();
+    expect(screen.getByRole("heading", { level: 1, name: "Monori" })).toBeInTheDocument();
+    const status = screen.getByRole("status");
+    expect(status).toHaveTextContent("Completing sign-in…");
+    expect(await screen.findByText(/expired/)).toBe(status);
+    expect(status).not.toHaveClass("login__pending");
     expect(screen.getByRole("link", { name: "Return to sign in" })).toHaveAttribute(
         "href",
         "/login",

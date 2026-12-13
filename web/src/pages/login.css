@@ -277,7 +277,7 @@
 }
 
 .login__callback .login__brand {
-    margin-bottom: 12px;
+    margin: 0 0 12px;
     font-size: 32px;
 }
 
@@ -286,12 +286,12 @@
     text-underline-offset: 3px;
 }
 
-.login__callback [role="status"] {
+.login__pending {
     margin: 0;
     font-size: 15px;
 }
 
-.login__callback [role="status"]::after {
+.login__pending::after {
     content: "";
     display: block;
     width: 28px;
@@ -302,7 +302,7 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-    .login__callback [role="status"]::after {
+    .login__pending::after {
         animation: sign-in-pulse 1s ease-in-out infinite alternate;
     }
 }
