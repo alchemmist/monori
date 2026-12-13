@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from functools import lru_cache
 
 import httpx
+from pydantic import ValidationError
 
 from monori.common import JsonObject
 from monori.server.app.connectors import base as connectors
@@ -121,7 +122,11 @@ class RemoteRunner:
             )
         error: ConnectorError | SmsRequiredError
         if status == "awaiting_sms":
-            challenge = CONNECTOR_CHALLENGE_ADAPTER.validate_python(payload.get("challenge"))
+            try:
+                challenge = CONNECTOR_CHALLENGE_ADAPTER.validate_python(payload.get("challenge"))
+            except ValidationError:
+                msg = "sync service returned an invalid challenge"
+                raise ConnectorError(msg) from None
             error = SmsRequiredError(challenge)
         elif status == PUBLIC_ERROR_STATUS:
             error = PublicConnectorError(payload.get("message") or "sync failed")

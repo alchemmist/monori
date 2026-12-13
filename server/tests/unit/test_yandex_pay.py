@@ -577,11 +577,15 @@ def test_first_yearless_payment_cannot_be_in_the_future() -> None:
     assert history_years(["December 31"], year=2026, reference_date=date(2026, 1, 2)) == [2025]
 
 
-def test_merchant_digits_are_not_an_amount() -> None:
-    page = Page(payload=[{"titles": ["Store 24"], "amount": "-100 ₽", "date": "August 23, 2025"}])
+@pytest.mark.parametrize("merchant", ["Store 24", "Airport 3,5", "Taxi +100"])
+@pytest.mark.parametrize(
+    ("amount", "expected"), [("\N{MINUS SIGN} 1 234,50 ₽", -123450), ("+100 ₽", 10000)]
+)
+def test_merchant_digits_are_not_an_amount(merchant: str, amount: str, expected: int) -> None:
+    page = Page(payload=[{"titles": [merchant], "amount": amount, "date": "August 23, 2025"}])
     (row,) = YandexPayConnector({}).download_and_parse(page, None)
-    assert row.description == "Store 24"
-    assert row.amount == -10000
+    assert row.description == merchant
+    assert row.amount == expected
 
 
 @pytest.mark.parametrize("heading", ["February 31", "unknown"])
@@ -675,7 +679,7 @@ def test_pin_uses_bank_keypad_and_preserves_leading_zero() -> None:
         ConnectorChallenge(kind="pin", prompt="Enter your PIN", code_length=4)
     ]
     assert clicks == list("0212")
-    with pytest.raises(PublicConnectorError):
+    with pytest.raises(PublicConnectorError, match="PIN must contain exactly four digits"):
         ConnectorWithAnswer("abcd").drive_pin_step(page)
     page.url = "https://example.com/"
     assert not connector.drive_pin_step(page)
@@ -848,3 +852,14 @@ def test_pin_timeout_does_not_expose_playwright_input() -> None:
     with pytest.raises(PublicConnectorError, match="PIN input is unavailable") as exc:
         ConnectorWithAnswer("0212").drive_pin_step(page)
     assert "sensitive input" not in str(exc.value)
+
+
+@pytest.mark.parametrize("disappeared", [True, False])
+def test_stale_pin_is_not_entered_into_a_different_step(*, disappeared: bool) -> None:
+    page = Page("pin")
+    field = Mock()
+    field.count.side_effect = [1, 0 if disappeared else 1]
+    field.all_inner_texts.side_effect = [["Enter PIN"], ["Confirm PIN"]]
+    page.locator = Mock(return_value=field)
+    assert not ConnectorWithAnswer("0212").drive_pin_step(page)
+    field.press_sequentially.assert_not_called()

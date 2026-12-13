@@ -80,6 +80,7 @@ PHONE_MISSING = "Yandex Pay phone is missing"
 LOGIN_CREDENTIAL_MISSING = "Yandex Pay login credential is missing"
 ACCOUNT_NOT_FOUND = "Yandex could not find the requested account"
 AUTH_REJECTED = "Yandex rejected the password — check it and try again"
+PIN_INVALID = "Yandex Pay PIN must contain exactly four digits"
 PIN_INPUT_FAILED = "Yandex Pay PIN input is unavailable"
 LOGIN_FAILED = "Yandex ID login did not reach payment history"
 NO_TRANSACTIONS = "Yandex Pay returned no transactions"
@@ -335,12 +336,14 @@ class YandexPayConnector(PlaywrightConnector):
         prompt = headings[0].strip()
         value = self.ask_sms(ConnectorChallenge(kind="pin", prompt=prompt, code_length=4))
         if re.fullmatch(r"[0-9]{4}", value) is None:
-            raise PublicConnectorError(LOGIN_FAILED)
+            raise PublicConnectorError(PIN_INVALID)
+        if not page.url.startswith("https://bank.yandex.ru/"):
+            raise PublicConnectorError(PIN_INPUT_FAILED)
+        if field.count() != 1 or page.locator(f"{self.PIN_PANEL} h1").all_inner_texts() != headings:
+            return False
         buttons = page.locator(f"{self.PIN_PANEL} button:visible")
         labels = buttons.all_inner_texts()
         keys = [re.sub(r"[^0-9]", "", label) for label in labels]
-        if not page.url.startswith("https://bank.yandex.ru/"):
-            raise PublicConnectorError(PIN_INPUT_FAILED)
         try:
             if all(keys.count(key) == 1 for key in "0123456789"):
                 for digit in value:

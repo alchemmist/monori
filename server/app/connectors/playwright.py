@@ -8,6 +8,7 @@ import base64
 import contextlib
 import importlib
 import io
+import logging
 import os
 import pathlib
 import queue
@@ -474,10 +475,14 @@ class PlaywrightConnector(Connector):
         blob = self.session.get("profile") if self.session else None
         if not isinstance(blob, str) or not blob:
             return
-        with contextlib.suppress(Exception):
+        try:
             raw = base64.b64decode(blob)
             with tarfile.open(fileobj=io.BytesIO(raw), mode="r:gz") as archive:
                 archive.extractall(work_dir, filter="data")
+        except (EOFError, OSError, ValueError, tarfile.TarError):
+            logging.getLogger(__name__).warning(
+                "Saved browser profile could not be restored; login may be required"
+            )
 
     def archive_profile(self, work_dir: str) -> str:
         """

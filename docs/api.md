@@ -317,7 +317,8 @@ own batch (`source: "sync"`) and the response summarizes the run:
 }
 ```
 
-`challenge.kind` is `code`, `pin`, `captcha` or `account`. For `pin`, show the bank
+All four challenges (`code`, `pin`, `captcha`, `account`) use the same
+`awaiting_sms` status. Read `challenge.kind` to choose the UI. For `pin`, show the bank
 prompt and a masked numeric field without resend controls. For `account`, display the
 `accounts` labels in order and submit the selected one-based index as a string
 through the same `/sms` endpoint. CAPTCHA challenges carry `imageUrl`,
@@ -333,8 +334,8 @@ resend action through `canResend`.
 
 ### `POST /api/connections/{id}/sms`
 
-Body `{code}` — supplies the OTP for a sync that returned `awaiting_sms`. The
-code completes the parked account's pull and the remaining linked accounts
+Body `{code}` — answers the current challenge. The response may request another
+challenge. Once verification completes, the remaining linked accounts
 follow on the now-cached session; returns the same summary as `/sync`. Returns
 `409` if no login is awaiting a code.
 

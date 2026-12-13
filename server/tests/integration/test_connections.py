@@ -1,5 +1,7 @@
 # Copyright (c) 2026
+from pathlib import Path
 from typing import ClassVar, override
+from unittest.mock import Mock
 
 import pytest
 from cryptography.fernet import Fernet
@@ -18,6 +20,7 @@ from monori.server.app.connectors.base import (
     SyncResult,
     SyncRow,
 )
+from monori.server.app.connectors.yandex_pay import YandexPayConnector
 from monori.server.app.routers import connections
 from monori.server.app.routers.connections import ConnectionResponse
 from monori.server.app.sync_runner import SyncRequest
@@ -678,3 +681,37 @@ def test_pin_and_failed_import_sessions_are_private_and_reused(
     assert "private-profile" not in failed.text
     assert client.post(f"{path}/sync").json()["status"] == "connected"
     assert sessions == [None, {"cookies": ["private-cookie"]}, {"profile": "private-profile"}]
+
+
+def test_redelivered_yandex_history_is_not_imported_twice(
+    api: Api, client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    page = Mock()
+    page.content.return_value = (
+        Path(__file__).parents[1] / "fixtures" / "yandex_pay_history.html"
+    ).read_text()
+    page.locator.return_value.count.return_value = 1
+    page.evaluate.return_value = True
+
+    def sync(connector: YandexPayConnector, since: str | None = None) -> SyncResult:
+        return SyncResult(connector.download_and_parse(page, since))
+
+    monkeypatch.setattr(YandexPayConnector, "sync", sync)
+    cid = client.post(
+        "/api/connections",
+        json={
+            "bank": "yandex_pay",
+            "kind": "playwright",
+            "credentials": {"phone": "+70000000000", "password": "pw"},
+        },
+    ).json()["id"]
+    account = api.default_account()
+    link = client.patch(f"/api/accounts/{account}", json={"connectionId": cid})
+    assert link.status_code == 200
+    first = client.post(f"/api/connections/{cid}/sync").json()
+    second = client.post(f"/api/connections/{cid}/sync").json()
+    assert (first["inserted"], first["skipped"]) == (1, 0)
+    assert (second["inserted"], second["skipped"]) == (0, 1)
+    (row,) = [tx for tx in api.snapshot().transactions if tx.source == "sync"]
+    assert row.account_id == account
+    assert row.amount == -123450

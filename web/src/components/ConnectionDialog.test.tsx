@@ -272,6 +272,43 @@ describe("ConnectionDialog", () => {
         }
     });
 
+    it("removes CAPTCHA controls until the refresh completes", async () => {
+        vi.spyOn(api, "connectionsAvailable").mockResolvedValue([
+            { ...connector, bank: "yandex_pay" },
+        ]);
+        vi.spyOn(useStore.getState(), "syncConnection").mockResolvedValue({
+            status: "awaiting_sms",
+            challenge: captchaChallenge(null),
+        });
+        let finishSync: (result: SyncResult) => void = () => undefined;
+        const pending = new Promise<SyncResult>((resolve) => {
+            finishSync = resolve;
+        });
+        const submit = vi
+            .spyOn(useStore.getState(), "submitConnectionSms")
+            .mockReturnValue(pending);
+        const { user } = renderUI(
+            <ConnectionDialog
+                account={account}
+                connection={{
+                    id: 7,
+                    bank: "yandex_pay",
+                    kind: "web",
+                    status: "connected",
+                    lastSync: null,
+                }}
+                onClose={vi.fn()}
+            />,
+        );
+        await user.click(await screen.findByRole("button", { name: "Sync now" }));
+        await user.dblClick(await screen.findByRole("button", { name: "Show another CAPTCHA" }));
+        expect(submit).toHaveBeenCalledTimes(1);
+        expect(screen.getByText("Syncing…")).toBeVisible();
+        expect(screen.queryByRole("button", { name: "Confirm" })).not.toBeInTheDocument();
+        finishSync({ status: "awaiting_sms", challenge: smsChallenge });
+        expect(await screen.findByLabelText("SMS code")).toBeVisible();
+    });
+
     it("renders a Yandex CAPTCHA challenge", async () => {
         const yandexPay = { ...connector, bank: "yandex_pay" };
         vi.spyOn(api, "connectionsAvailable").mockResolvedValue([yandexPay]);

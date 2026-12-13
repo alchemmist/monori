@@ -134,6 +134,17 @@ def test_remote_maps_transport_failure_to_connector_error() -> None:
         r.start(SyncRequest(1, "fake", "fake", CREDS, None, None))
 
 
+@pytest.mark.parametrize("challenge", [None, {"kind": "missing", "prompt": "sensitive"}])
+def test_invalid_remote_challenge_is_a_sanitized_failure(challenge: JsonObject | None) -> None:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"status": "awaiting_sms", "challenge": challenge})
+
+    client = httpx.Client(transport=httpx.MockTransport(handler), base_url="http://sync")
+    runner = RemoteRunner("http://sync", client=client)
+    with pytest.raises(ConnectorError, match=r"^sync service returned an invalid challenge$"):
+        runner.start(SyncRequest(1, "fake", "fake", CREDS, None, None))
+
+
 @pytest.mark.parametrize("content", [b"not json", b"[1, 2]"])
 def test_remote_maps_malformed_response_to_connector_error(content: bytes) -> None:
     def handler(request: httpx.Request) -> httpx.Response:

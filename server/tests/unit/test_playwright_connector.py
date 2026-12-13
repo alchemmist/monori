@@ -294,3 +294,12 @@ def test_pin_checkpoint_is_reusable_when_history_fails(monkeypatch: pytest.Monke
     context.close.assert_called_once_with()
     work_dir = runtime.chromium.launch_persistent_context.call_args.args[0]
     connector.archive_profile.assert_called_once_with(work_dir)
+
+
+def test_corrupt_profile_warning_omits_session_data(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    connector = PlaywrightConnector({}, session={"profile": "private-profile"})
+    connector.restore_profile(str(tmp_path))
+    assert "Saved browser profile could not be restored" in caplog.text
+    assert "private-profile" not in caplog.text
