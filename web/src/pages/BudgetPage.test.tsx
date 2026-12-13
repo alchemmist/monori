@@ -1,3 +1,4 @@
+import { act } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import {
     fireEvent,
@@ -869,6 +870,23 @@ describe("BudgetPage", () => {
             );
             fill.mockRestore();
             notify.mockRestore();
+        });
+
+        it("hides fill forward when the selected category is removed", async () => {
+            const { user } = render();
+            await toMonth(user);
+            const row = screen.getByText("Groceries").closest<HTMLElement>("tr")!;
+            await user.click(row.querySelector<HTMLElement>(".budget-cell")!);
+            const fill = screen.getByRole("button", { name: /Fill Groceries to Dec/ });
+            act(() => {
+                useStore.setState((s) => ({
+                    snapshot: {
+                        ...s.snapshot!,
+                        categories: s.snapshot!.categories.filter((c) => c.id !== 2),
+                    },
+                }));
+            });
+            expect(fill).not.toBeInTheDocument();
         });
 
         it("does not offer fill forward for a December cell", async () => {
