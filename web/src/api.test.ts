@@ -521,6 +521,14 @@ describe("api", () => {
         vi.unstubAllGlobals();
     });
 
+    it("sends retry identity only for a finite window", async () => {
+        const key = "a0000000-1234-4abc-8123-123456789abc";
+        await api.syncConnection(1, { kind: "preset", value: "last_7_days" }, key);
+        await api.syncConnection(1);
+        expect(fetch.mock.calls[0]![1].headers["Idempotency-Key"]).toBe(key);
+        expect(fetch.mock.calls[1]![1].headers["Idempotency-Key"]).toBeUndefined();
+    });
+
     it("returns the created transfer identifier after converting a transaction", async () => {
         fetch.mockResolvedValueOnce(ok({ transfer_id: "converted-42" }));
         expect(await api.convertToTransfer(42, 7)).toEqual({ transferId: "converted-42" });

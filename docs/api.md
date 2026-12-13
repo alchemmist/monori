@@ -381,6 +381,20 @@ future, reversed or oversized windows, extra fields, explicit `null`, incrementa
 and open-history requests return `422`. Disabled or incompatible connectors
 return `409`. No real bank is enabled by the flag alone.
 
+For a retryable manual sync, send one `Idempotency-Key` header containing a
+random UUIDv4. Repeat the same `/sync` body and key after a lost response.
+The key is scoped to the signed-in user and connection. A new key or no key
+requests a fresh read. Bodyless sync does not use this header.
+
+- A completed request returns its original summary, including partial outcomes,
+  without reading the bank again. Use a fresh key to recheck a partial period.
+- While waiting for input, a retry returns the current live question. During an
+  active pull it returns `409` rather than launching a second worker.
+- After interruption, a retry skips committed accounts, keeps the original
+  dates and reopens the first unfinished account. Login may be required again.
+- Invalid keys return `422`. A different selection, changed source or card
+  mapping, or removed import batch prevents replay (`409`).
+
 A completed request adds `periods` to the normal summary, for example:
 
 ```json
@@ -410,10 +424,11 @@ follow on the now-cached session; returns the same summary as `/sync`. Returns
 
 For a manual period, send `{code, challengeId}` using the latest `challengeId`
 from the `awaiting_sms` response. Every new question replaces that identifier.
-The API keeps the plan and account order in memory for up to ten minutes per
-question. A stale answer, changed account or card mapping, or lost process
-state requires cancelling and restarting (`409`). Earlier account commits
-survive; this pilot requires one API process and does not provide durable resume.
+A live question expires after ten minutes. Never replay a code after a lost
+response: repeat the keyed `/sync` request instead. After process loss a stale
+answer returns `409`. The dialog reuses a key on Retry where `crypto.randomUUID`
+is available, but does not persist it after closing or reloading. The pilot still
+requires one API process and does not resume within an account.
 
 ### `POST /api/connections/{id}/cancel`
 

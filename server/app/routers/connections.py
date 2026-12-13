@@ -14,6 +14,8 @@ completes the parked account's pull and the remaining accounts follow on the
 now-cached session.
 """
 
+import hashlib
+import json
 import logging
 import secrets
 import threading
@@ -720,6 +722,8 @@ class _ManualRun:
     unmapped: dict[str, int] = field(default_factory=dict)
     periods: list[manual_sync.SourceResult] = field(default_factory=list)
     attempts: dict[int, UUID] = field(default_factory=dict)
+    intent: manual_sync.ManualBody | None = None
+    question: ManualQuestion | None = field(default=None, repr=False)
     key: AnswerKey | None = None
     deadline: float | None = None
 
@@ -749,7 +753,10 @@ def _generations(context: SyncContext) -> dict[int, str]:
 
 
 def _freeze_sources(
-    context: SyncContext, accounts: list[LinkedAccount], plan: PullPlan
+    context: SyncContext,
+    accounts: list[LinkedAccount],
+    plan: PullPlan,
+    choice: manual_sync.ManualBody,
 ) -> _ManualRun:
     """Allocate generations under the write lock, then release it before browser I/O."""
     c, uid, cid = context.connection, context.user_id, context.row.id
@@ -772,13 +779,38 @@ def _freeze_sources(
                 (account.id, uid, cid, generations[account.id]),
             )
     run = _ManualRun(plan, _bindings(accounts), _card_bindings(c, uid), generations)
+    _recover_request(context, run, choice)
     c.commit()
     return run
 
 
+def _recover_request(context: SyncContext, run: _ManualRun, choice: manual_sync.ManualBody) -> None:
+    """Recover only a contiguous committed prefix, never an old challenge or session."""
+    if choice.key is None:
+        return
+    run.intent = choice
+    ids = [account for account, _ in run.bindings]
+    scope = (
+        [run.generations[account] for account in ids],
+        {tail: sorted(owners) for tail, owners in run.cards.items()},
+    )
+    fingerprint = hashlib.sha256(json.dumps(scope, sort_keys=True).encode()).hexdigest()
+    proposed = manual_sync.RequestPlan(choice.period, run.plan, fingerprint, [uuid4() for _ in ids])
+    saved = manual_sync.remember(
+        context.connection, context.user_id, context.row.id, choice.key, proposed
+    )
+    run.plan = saved.plan
+    run.attempts = dict(zip(ids, saved.attempts, strict=True))
+    for account_id in ids:
+        receipt = _read_receipt(context, run, account_id)
+        if receipt is None:
+            break
+        _record_receipt(run, receipt)
+
+
 def _claim_manual(
     context: SyncContext, accounts: list[LinkedAccount], choice: manual_sync.ManualBody | SmsBody
-) -> _ManualRun:
+) -> _ManualRun | ManualQuestion:
     owner = (context.user_id, context.row.id)
     with _manual_lock:
         now = monotonic()
@@ -788,9 +820,17 @@ def _claim_manual(
                 get_runner().cancel(identity[1])
         if isinstance(choice, manual_sync.ManualBody):
             plan = manual_sync.resolve(choice, context.row.bank, context.row.kind, len(accounts))
-            if owner in _manual_runs:
+            active = _manual_runs.get(owner)
+            if active is not None:
+                if (
+                    active.intent == choice
+                    and active.question is not None
+                    and active.deadline is not None
+                ):
+                    _check_current(context, active)
+                    return active.question
                 raise HTTPException(409, "manual sync already active")
-            run = _freeze_sources(context, accounts, plan)
+            run = _freeze_sources(context, accounts, plan, choice)
             _manual_runs[owner] = run
             return run
         manual_sync.require_enabled()
@@ -812,6 +852,7 @@ def _claim_manual(
             del _manual_runs[owner]
             get_runner().cancel(context.row.id)
             raise HTTPException(409, "account mapping changed; restart sync")
+        current.question = None
         current.deadline = None
         return current
 
@@ -859,24 +900,39 @@ class _Receipt:
 _RECEIPT = TypeAdapter(_Receipt)
 
 
-def _stage_delivery(
-    context: SyncContext, run: _ManualRun, account_id: int, result: SyncResult
-) -> _Receipt:
-    """Replay or stage one window. The first batch always belongs to the source."""
+def _read_receipt(context: SyncContext, run: _ManualRun, account_id: int) -> _Receipt | None:
     c, row, uid = context.connection, context.row, context.user_id
     attempt = str(run.attempts[account_id])
     snapshot = run.plan.snapshot_at.isoformat()
     generation = run.generations[account_id]
     saved = c.execute(
-        "SELECT summary FROM sync_receipts WHERE attempt_id=? AND user_id=?"
+        "SELECT summary,(SELECT COUNT(*) FROM sync_receipt_batches b"
+        " WHERE b.attempt_id=s.attempt_id) AS batch_count FROM sync_receipts s"
+        " WHERE attempt_id=? AND user_id=?"
         " AND connection_id=? AND account_id=? AND snapshot_at=? AND generation=?",
         (attempt, uid, row.id, account_id, snapshot, generation),
     ).fetchone()
     if saved is not None:
         receipt = _RECEIPT.validate_json(row_str(saved, "summary"))
+        if row_int(saved, "batch_count") != len(receipt.summaries):
+            raise HTTPException(409, "a committed sync batch was removed")
         if receipt.outcome.requested != run.plan.period:
             raise HTTPException(409, "delivery period changed")
         return receipt
+    return None
+
+
+def _stage_delivery(
+    context: SyncContext, run: _ManualRun, account_id: int, result: SyncResult
+) -> _Receipt:
+    """Replay or stage one window. The first batch always belongs to the source."""
+    saved_receipt = _read_receipt(context, run, account_id)
+    if saved_receipt is not None:
+        return saved_receipt
+    c, row, uid = context.connection, context.row, context.user_id
+    attempt = str(run.attempts[account_id])
+    snapshot = run.plan.snapshot_at.isoformat()
+    generation = run.generations[account_id]
     outcome = manual_sync.checked_result(result, run.plan, account_id)
     summaries, missed = _finish_account(c, row, account_id, result, uid)
     receipt = _Receipt(outcome, summaries, missed)
@@ -926,17 +982,27 @@ def _apply_manual(
     try:
         _check_current(context, run)
         receipt = _stage_delivery(context, run, account_id, result)
+        if account_id == run.bindings[-1][0]:
+            c.execute(
+                "UPDATE bank_connections SET status='connected', last_error=NULL,"
+                " pending_account_id=NULL, updated_at=? WHERE id=?",
+                (_now(), context.row.id),
+            )
         c.commit()
     except Exception:
         c.rollback()
         raise
-    if any(item.account_id == account_id for item in run.periods):
+    _record_receipt(run, receipt)
+    context.session = result.session or context.session
+
+
+def _record_receipt(run: _ManualRun, receipt: _Receipt) -> None:
+    if any(item.account_id == receipt.outcome.account_id for item in run.periods):
         return
     run.periods.append(receipt.outcome)
     run.results.extend(receipt.summaries)
     for tail, count in receipt.missed.items():
         run.unmapped[tail] = run.unmapped.get(tail, 0) + count
-    context.session = result.session or context.session
 
 
 def _manual_sync(
@@ -945,6 +1011,8 @@ def _manual_sync(
     c, row, uid = context.connection, context.row, context.user_id
     cid = row.id
     run = _claim_manual(context, accounts, choice)
+    if isinstance(run, ManualQuestion):
+        return run
     try:
         for account in accounts[len(run.periods) :]:
             with _manual_lock:
@@ -970,23 +1038,17 @@ def _manual_sync(
                     c.commit()
                     run.key = error.key
                     run.deadline = monotonic() + 600
-                    return ManualQuestion(
+                    run.question = ManualQuestion(
                         status=ConnectionStatus.AWAITING_SMS,
                         message=SMS_SENT,
                         challenge=error.challenge,
                         challenge_id=error.key.challenge_id,
                     )
+                    return run.question
             with _manual_lock:
                 _apply_manual(context, run, account.id, result)
         with _manual_lock:
-            dbmod.begin_write(c)
             _check_current(context, run)
-            c.execute(
-                "UPDATE bank_connections SET status='connected', last_error=NULL,"
-                " pending_account_id=NULL, updated_at=? WHERE id=?",
-                (_now(), cid),
-            )
-            c.commit()
             summary = _aggregate(run.results, run.unmapped)
             return ManualResponse(
                 status=summary.status,

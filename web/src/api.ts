@@ -394,13 +394,16 @@ export const api = {
         }).then(json(connectionSchema)),
     deleteConnection: (id: Id): Promise<{ deleted: Id }> =>
         apiFetch(`/api/connections/${id}`, { method: "DELETE" }).then(json(deletedResponseSchema)),
-    syncConnection: (id: Id, period?: ManualSyncPeriod): Promise<SyncResult> =>
+    syncConnection: (id: Id, period?: ManualSyncPeriod, requestKey?: string): Promise<SyncResult> =>
         apiFetch(`/api/connections/${id}/sync`, {
             method: "POST",
             ...(period === undefined
                 ? {}
                 : {
-                      headers: { "Content-Type": "application/json" },
+                      headers: {
+                          "Content-Type": "application/json",
+                          ...(requestKey === undefined ? {} : { "Idempotency-Key": requestKey }),
+                      },
                       body: JSON.stringify({ period }),
                   }),
         }).then(json(syncResultSchema)),

@@ -2,8 +2,10 @@
 """Public finite-period selection and the final pre-import boundary."""
 
 import os
+from dataclasses import field
 from datetime import UTC, date, datetime
 from typing import Annotated, Literal
+from uuid import UUID
 
 from fastapi import HTTPException, Request
 from pydantic import ConfigDict, Field, TypeAdapter, ValidationError
@@ -11,6 +13,8 @@ from pydantic.dataclasses import dataclass
 
 from monori.server.app.connectors import base
 from monori.server.app.connectors.periods import PullPlan, SyncCapabilities, SyncPeriod
+from monori.server.app.db_records import row_str
+from monori.server.app.db_types import DatabaseConnection
 from monori.server.app.sync_protocol import PeriodResult
 
 
@@ -38,9 +42,11 @@ class ManualBody:
     """Accept intent, never a caller-provided snapshot or coverage claim."""
 
     period: Annotated[Custom | Preset, Field(discriminator="kind")]
+    key: UUID | None = field(default=None, init=False)
 
 
 _BODY = TypeAdapter(ManualBody)
+_UUID_VERSION = 4
 
 
 async def selection(request: Request) -> ManualBody | None:
@@ -49,9 +55,60 @@ async def selection(request: Request) -> ManualBody | None:
     if not raw:
         return None
     try:
-        return _BODY.validate_json(raw)
+        body = _BODY.validate_json(raw)
     except ValidationError:
         raise HTTPException(422, "invalid sync period") from None
+
+    keys = request.headers.getlist("Idempotency-Key")
+    if keys:
+        try:
+            key = UUID(keys[0])
+        except ValueError:
+            raise HTTPException(422, "invalid idempotency key") from None
+        if len(keys) != 1 or key.version != _UUID_VERSION or str(key) != keys[0].lower():
+            raise HTTPException(422, "invalid idempotency key")
+        body.key = key
+    return body
+
+
+@dataclass(config=ConfigDict(extra="forbid"))
+class RequestPlan:
+    """Bind the original calendar and per-source attempts to one HTTP intent."""
+
+    period: Custom | Preset
+    plan: PullPlan
+    bindings: str
+    attempts: list[UUID]
+
+
+_REQUEST = TypeAdapter(RequestPlan)
+
+
+def remember(
+    c: DatabaseConnection, uid: int, cid: int, key: UUID, request: RequestPlan
+) -> RequestPlan:
+    """Resolve a key under the writer lock. Never overwrite an earlier request."""
+    identity = (uid, cid, str(key))
+    saved = c.execute(
+        "SELECT request_plan FROM sync_requests WHERE user_id=? AND connection_id=?"
+        " AND request_key=?",
+        identity,
+    ).fetchone()
+    if saved is not None:
+        original = _REQUEST.validate_json(row_str(saved, "request_plan"))
+        if (
+            original.period != request.period
+            or original.bindings != request.bindings
+            or original.plan.capabilities != request.plan.capabilities
+        ):
+            raise HTTPException(409, "sync request no longer matches the original scope")
+        return original
+    c.execute(
+        "INSERT INTO sync_requests (user_id,connection_id,request_key,request_plan)"
+        " VALUES (?,?,?,?)",
+        (*identity, _REQUEST.dump_json(request).decode()),
+    )
+    return request
 
 
 def advertise(info: base.ConnectorInfo) -> None:

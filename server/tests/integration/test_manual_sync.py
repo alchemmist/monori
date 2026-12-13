@@ -1,8 +1,11 @@
 # Copyright (c) 2026
 import sqlite3
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
-from datetime import date
+from datetime import UTC, date, datetime
+from threading import Event
 from typing import ClassVar
+from unittest.mock import Mock
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -13,7 +16,7 @@ from monori.server.app import db
 from monori.server.app.connectors import base
 from monori.server.app.connectors.base import ConnectorChallenge, SmsRequiredError, SyncRow
 from monori.server.app.connectors.periods import PullPlan, SyncBatch, SyncCapabilities, SyncPeriod
-from monori.server.app.routers import connections
+from monori.server.app.routers import connections, manual_sync
 from monori.server.app.routers.connections import _apply_manual
 from monori.server.app.sync_coverage import covered
 from monori.server.app.sync_protocol import PeriodResult
@@ -558,3 +561,154 @@ def test_generations_survive_noop_and_rotate_on_relink(
             == 200
         )
         assert generation() not in {initial, replacement}
+
+
+KEY = {"Idempotency-Key": "a0000000-1234-4abc-8123-123456789abc"}
+
+
+def test_http_retry_replays_the_same_committed_receipt(
+    cid: int, client: TestClient, api: Api
+) -> None:
+    path = f"/api/connections/{cid}/sync"
+    original = client.post(path, json=CUSTOM, headers=KEY)
+    assert original.status_code == 200
+    assert client.post(path, json=CUSTOM, headers=KEY).json() == original.json()
+    assert len(Source.calls) == 1
+    assert (
+        client.post(
+            path, json={"period": {"kind": "preset", "value": "last_7_days"}}, headers=KEY
+        ).status_code
+        == 409
+    )
+    assert client.post(path, json=CUSTOM).json()["inserted"] == 0
+    assert len(Source.calls) == 2
+    _link(client, 0, api.default_account(), "first")
+    _link(client, cid, api.default_account(), "first")
+    assert client.post(path, json=CUSTOM, headers=KEY).status_code == 409
+    assert len(Source.calls) == 2
+
+
+def test_http_retry_rejects_bad_keys(cid: int, client: TestClient) -> None:
+    path = f"/api/connections/{cid}/sync"
+    assert client.post(path, json=CUSTOM, headers={"Idempotency-Key": "secret"}).status_code == 422
+    assert client.post(path, json={**CUSTOM, "key": KEY["Idempotency-Key"]}).status_code == 422
+    assert not Source.calls
+
+
+def test_http_retry_skips_first_account_after_lost_challenge(
+    cid: int, client: TestClient, api: Api, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(connections, "_manual_runs", {})
+    clock = Mock()
+    clock.now.return_value = datetime(2024, 3, 6, 20, 59, tzinfo=UTC)
+    monkeypatch.setattr(manual_sync, "datetime", clock)
+    _link(client, cid, api.account("Other"), "ask")
+    path = f"/api/connections/{cid}"
+    preset = {"period": {"kind": "preset", "value": "last_7_days"}}
+    first = client.post(path + "/sync", json=preset, headers=KEY).json()
+    assert "challengeId" in first
+    assert client.post(path + "/sync", json=preset, headers=KEY).json() == first
+    assert client.post(path + "/sync", json=CUSTOM, headers=KEY).status_code == 409
+    assert client.post(path + "/sync", json=preset).status_code == 409
+    other = {"Idempotency-Key": "b0000000-1234-4abc-8123-123456789abc"}
+    assert client.post(path + "/sync", json=preset, headers=other).status_code == 409
+    clock.now.return_value = datetime(2024, 3, 7, 5, tzinfo=UTC)
+    monkeypatch.setattr(connections, "_manual_runs", {})
+    runner = LocalRunner()
+    monkeypatch.setattr(connections, "get_runner", lambda: runner)
+    retry = client.post(path + "/sync", json=preset, headers=KEY).json()
+    assert retry["challengeId"] != first["challengeId"]
+    assert (
+        client.post(
+            path + "/sms", json={"code": "0000", "challengeId": first["challengeId"]}
+        ).status_code
+        == 409
+    )
+    done = client.post(
+        path + "/sms", json={"code": "0000", "challengeId": retry["challengeId"]}
+    ).json()
+    assert done["inserted"] == 2
+    assert [r["requested"]["end"] for r in done["periods"]] == ["2024-03-06"] * 2
+    assert client.post(path + "/sync", json=preset, headers=KEY).json() == done
+    assert [ref for ref, _ in Source.calls] == ["first", "ask", "ask", "ask"]
+    assert len({plan.snapshot_at for _, plan in Source.calls}) == 1
+    with closing(db.connect()) as c:
+        assert c.execute("SELECT COUNT(*) FROM sync_receipts").fetchone()[0] == 2
+        stored = c.execute("SELECT request_plan FROM sync_requests").fetchone()[0]
+        for forbidden in ("private", "ask", "first", first["challengeId"], retry["challengeId"]):
+            assert forbidden not in stored
+
+
+def test_http_retry_does_not_claim_removed_batch(cid: int, client: TestClient) -> None:
+    path = f"/api/connections/{cid}/sync"
+    assert client.post(path, json=CUSTOM, headers=KEY).status_code == 200
+    with closing(db.connect()) as c:
+        c.execute("DELETE FROM import_batches WHERE connection_id=?", (cid,))
+        c.commit()
+    assert client.post(path, json=CUSTOM, headers=KEY).status_code == 409
+    assert len(Source.calls) == 1
+
+
+@pytest.mark.parametrize("mode", ["local", "remote"])
+def test_http_retry_after_rollback(
+    cid: int, client: TestClient, mode: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    if mode == "remote":
+        worker = remote_runner()
+        monkeypatch.setattr(connections, "get_runner", lambda: worker)
+    path = f"/api/connections/{cid}/sync"
+    with closing(db.connect()) as c:
+        c.execute(
+            "CREATE TRIGGER reject_receipt BEFORE INSERT ON sync_receipts"
+            " BEGIN SELECT RAISE(ABORT,'no receipt'); END"
+        )
+        c.commit()
+        with pytest.raises(sqlite3.IntegrityError, match="no receipt"):
+            client.post(path, json=CUSTOM, headers=KEY)
+        assert c.execute("SELECT COUNT(*) FROM transactions").fetchone()[0] == 0
+        c.execute("DROP TRIGGER reject_receipt")
+        c.commit()
+    done = client.post(path, json=CUSTOM, headers=KEY).json()
+    assert done["inserted"] == 1
+    assert client.post(path, json=CUSTOM, headers=KEY).json() == done
+    assert len(Source.calls) == 2
+    assert Source.calls[0] == Source.calls[1]
+
+
+def test_concurrent_http_retry_does_not_open_another_pull(
+    cid: int, client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    original = Source.pull
+    started = Event()
+    release = Event()
+
+    def slow(self: Source, plan: PullPlan, window: SyncPeriod) -> SyncBatch:
+        started.set()
+        assert release.wait(10)
+        return original(self, plan, window)
+
+    monkeypatch.setattr(Source, "pull", slow)
+    path = f"/api/connections/{cid}/sync"
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        first = pool.submit(client.post, path, json=CUSTOM, headers=KEY)
+        try:
+            assert started.wait(10)
+            assert client.post(path, json=CUSTOM, headers=KEY).status_code == 409
+        finally:
+            release.set()
+        assert first.result().json() == client.post(path, json=CUSTOM, headers=KEY).json()
+    assert len(Source.calls) == 1
+
+
+def test_http_retry_partial_is_not_a_new_read(cid: int, client: TestClient, api: Api) -> None:
+    _link(client, cid, api.default_account(), "partial")
+    path = f"/api/connections/{cid}/sync"
+    original = client.post(path, json=CUSTOM, headers=KEY).json()
+    assert original["periods"][0]["outcome"] == "partial"
+    assert client.post(path, json=CUSTOM, headers=KEY).json() == original
+    assert len(Source.calls) == 1
+    api.account("Another", AccountOptions(card_tails=["1234"]))
+    assert client.post(path, json=CUSTOM, headers=KEY).status_code == 409
+    other = login_as(client, "another@example.com")
+    assert client.post(path, json=CUSTOM, headers={**KEY, **other}).status_code == 404
+    assert len(Source.calls) == 1

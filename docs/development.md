@@ -262,8 +262,7 @@ is stable through challenges and identifies one `sync_receipts` entry. Its
 summary and `sync_receipt_batches` links commit with the ledger and coverage.
 Redelivery to the same active attempt returns the saved counters and batch IDs.
 The receipt does not contain raw statement rows, credentials or session data.
-A new HTTP sync request starts a new attempt: it re-reads the source rather than
-replaying an old response. Restart recovery and public retry keys are separate.
+A new unkeyed HTTP sync starts a new attempt and re-reads the source.
 
 Manual windows route before comparing multiplicity. On each destination match
 exact rows first, then normalized same-day rows. Only prior deliveries of the
@@ -290,3 +289,18 @@ receipts retain their counts but have no generation. Generations fence active
 attempts, not ledger identity: relinking the same source does not by itself
 cause previously imported purchases to be inserted again. This is not a
 cross-process lease or a restart checkpoint. Keep the single-API pilot limit.
+
+### Keyed finite sync retries (revision 0027)
+
+Before browser I/O, `sync_requests` stores the client's UUIDv4 key with the
+validated period, frozen plan, per-source attempt IDs and a digest of ordered
+source generations and card routing. Only committed receipts advance a retry.
+The final source transaction also updates connection status, so replaying a
+completed request need not overwrite a newer connection status. The request
+record does not contain login prompts, answers, cookies or operation rows.
+Records are scoped by owner and connection and cascade on deletion. No timed
+pruning or automatic background retry is enabled. Keys are not credentials.
+
+The pilot recovers whole source windows only. An explicit retry with the same
+key can reopen an unfinished source after interruption or cancellation; a
+new key always starts a new read. No active browser or OTP survives a restart.

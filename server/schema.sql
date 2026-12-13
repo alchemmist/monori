@@ -309,3 +309,11 @@ BEGIN
 DELETE FROM sync_sources
 WHERE connection_id = old.id;
 END;
+
+CREATE TABLE IF NOT EXISTS sync_requests (
+  user_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  connection_id INTEGER NOT NULL REFERENCES bank_connections (id) ON DELETE CASCADE,
+  request_key TEXT NOT NULL,
+  request_plan TEXT NOT NULL,
+  PRIMARY KEY (user_id, connection_id, request_key)
+);

@@ -122,7 +122,7 @@ interface StoreState {
         credentials: Record<string, string>;
     }) => Promise<{ id: Id }>;
     deleteConnection: (id: Id) => Promise<void>;
-    syncConnection: (id: Id, period?: ManualSyncPeriod) => Promise<SyncResult>;
+    syncConnection: (id: Id, period?: ManualSyncPeriod, requestKey?: string) => Promise<SyncResult>;
     submitConnectionSms: (id: Id, code: string, challengeId?: string) => Promise<SyncResult>;
     cancelConnectionSync: (id: Id) => Promise<void>;
 }

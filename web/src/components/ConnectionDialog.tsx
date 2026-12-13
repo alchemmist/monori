@@ -144,6 +144,9 @@ export default function ConnectionDialog({
     const calendar = (connection == null ? connector : readyConnector)?.manualPeriods;
     const [selection, setSelection] = useState(standard);
     const range = selectedRange(calendar, selection);
+    const [requestKey] = useState(() =>
+        typeof crypto.randomUUID === "function" ? crypto.randomUUID() : undefined,
+    );
     const [challengeId, setChallengeId] = useState<string>();
 
     const runSync = async (id: Id) => {
@@ -151,7 +154,9 @@ export default function ConnectionDialog({
         setStep("syncing");
         try {
             if (range === null) throw new Error("Invalid sync period");
-            const res = range ? await syncConnection(id, range) : await syncConnection(id);
+            const res = range
+                ? await syncConnection(id, range, requestKey)
+                : await syncConnection(id);
             setChallengeId(res.challengeId);
             if (res.status === "awaiting_sms") {
                 setCode("");

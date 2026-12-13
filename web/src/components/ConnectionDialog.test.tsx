@@ -751,7 +751,7 @@ describe("Manual sync", () => {
         await user.selectOptions(screen.getByLabelText("Sync period"), "last_7_days");
         expect(screen.getByText(/2024-02-29 — 2024-03-06 inclusive/)).toBeVisible();
         await user.click(screen.getByRole("button", { name: "Connect & sync" }));
-        expect(sync).toHaveBeenCalledWith(7, { kind: "custom", ...requested });
+        expect(sync).toHaveBeenCalledWith(7, { kind: "custom", ...requested }, expect.any(String));
         for (const id of ["first", "second"]) {
             await user.type(await screen.findByLabelText("SMS code"), "1234");
             expect(screen.getByText(/Requested: 2024-02-29/)).toBeVisible();
@@ -794,10 +794,16 @@ describe("Manual sync", () => {
         expect(await screen.findByText(/Bank unavailable/)).toBeVisible();
         await user.click(screen.getByRole("button", { name: "Retry" }));
         expect(sync).toHaveBeenCalledTimes(2);
-        expect(sync).toHaveBeenLastCalledWith(7, {
-            kind: "custom",
-            start: "2024-02-29",
-            end: "2024-02-29",
-        });
+        const key = sync.mock.calls[0]![2];
+        expect(key).toMatch(/^[a-f0-9-]{36}$/);
+        expect(sync).toHaveBeenLastCalledWith(
+            7,
+            {
+                kind: "custom",
+                start: "2024-02-29",
+                end: "2024-02-29",
+            },
+            key,
+        );
     });
 });
