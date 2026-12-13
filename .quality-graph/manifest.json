@@ -235,6 +235,14 @@
         },
         {
           "checkpoint": {},
+          "id": "rounded-left-accent",
+          "needs": [
+            "workflow-graph"
+          ],
+          "operation": "rounded-left-accent"
+        },
+        {
+          "checkpoint": {},
           "id": "hardcoded-colors",
           "needs": [
             "workflow-graph"
@@ -385,7 +393,7 @@
       "trigger": "pull-request"
     }
   },
-  "graphDigest": "712280fc5b42d8499b77e3acfc9f0579d93da44bfa52c193e476b74eb5235f95",
+  "graphDigest": "cfcacd87517a1ed62001338899eda796c7f7f77787a049da0c264be97a552b72",
   "graphVersion": 0,
   "labels": {
     "enabled": true,
@@ -946,6 +954,35 @@
         }
       ],
       "title": "Release Publish"
+    },
+    "rounded-left-accent": {
+      "diffOnly": false,
+      "env": {
+        "BASE": "${{ github.event.pull_request.base.sha }}"
+      },
+      "id": "rounded-left-accent",
+      "policy": {
+        "approvals": {
+          "files": false,
+          "findings": true,
+          "node": false
+        },
+        "blocking": true,
+        "blockingSeverities": [
+          "error"
+        ]
+      },
+      "profile": "default",
+      "result": {
+        "adapter": "exit-code"
+      },
+      "step": {
+        "env": {
+          "BASE": "${{ github.event.pull_request.base.sha }}"
+        },
+        "run": "node --test ci/tests/rounded-left-accent.test.mjs\nnode ci/quality_graph/checks/rounded-left-accent.mjs \"$BASE\"\n"
+      },
+      "title": "Rounded left accent gate"
     },
     "suppressions": {
       "diffOnly": false,

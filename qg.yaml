@@ -87,6 +87,13 @@ operations:
             approvals:
                 files: true
                 findings: true
+    rounded-left-accent:
+        title: Rounded left accent gate
+        run: |
+            node --test ci/tests/rounded-left-accent.test.mjs
+            node ci/quality_graph/checks/rounded-left-accent.mjs "$BASE"
+        env:
+            BASE: ${{ github.event.pull_request.base.sha }}
     hardcoded-colors:
         title: Hardcoded color gate
         run: uv run --locked --group quality-graph python -m monori.ci.quality_graph.checks.hardcoded_colors --base "$BASE"
@@ -273,6 +280,9 @@ flows:
                 needs:
                     - workflow-graph
             suppressions:
+                needs:
+                    - workflow-graph
+            rounded-left-accent:
                 needs:
                     - workflow-graph
             hardcoded-colors:
