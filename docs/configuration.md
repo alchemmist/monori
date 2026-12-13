@@ -13,6 +13,7 @@ file.
 | `MONORI_ADMIN_EMAILS` | *(unset)* | Comma-separated emails that get admin rights (the in-app Admin panel: instance analytics, user management and the SQL console). The flag is synced on every login, so this variable is the single source of truth — remove an email and the rights are revoked at the next login. |
 | `MONORI_MANUAL_PERIODS` | *(unset)* | Set to `1` on a single API process to allow explicit finite sync periods for compatible connectors. Requires worker protocol v2 when remote. No effect on bodyless sync. |
 | `MONORI_TBANK_RANGE_PILOT` | *(unset)* | Experimental T-Bank CSV date parameters. Requires `MONORI_MANUAL_PERIODS=1` on the API. Only for a consented, isolated pilot; see below. |
+| `MONORI_YANDEX_HISTORY_PILOT` | *(unset)* | Experimental finite Yandex Pay feed reader. Requires `MONORI_MANUAL_PERIODS=1` on the API. Only for a consented, isolated pilot. |
 | `MONORI_SYNC_URL` | *(unset)* | Base URL of the standalone bank-sync service (e.g. `http://sync:8010` in the production compose). When set, the API delegates bank syncs there over the private network; when unset, syncs run in-process, which requires the `connectors` extra and a Playwright Chromium in the API image. |
 | `API_PORT` | `8077` | Dev only — the port the local API runs on and the web dev server proxies to. Set via the `make` variable of the same name. |
 
@@ -110,6 +111,27 @@ Yandex may still require reauthentication. Leave the optional Yandex login
 blank to select an account in Monori when Yandex offers multiple accounts.
 Enter CAPTCHA answers, SMS codes and the separate Pay PIN only in the sync
 dialog. Disconnect the bank to remove its saved session.
+
+#### Manual period pilot
+
+Only with explicit consent and an isolated database, set
+`MONORI_YANDEX_HISTORY_PILOT=1` on the API and worker before startup. Use
+headless mode without debug captures and link exactly one account. The pilot
+is separate from bodyless sync. Remove the flag and restart to disable it.
+
+The reader checks the Pay card filter before and after each view. It reads
+before scrolling, skips rows newer than the request and follows the lower day
+until a strictly older date appears. It uses matching links only to correlate
+adjacent views in memory, not as persistent transaction IDs. Uncertain years,
+ambiguous overlaps, a stall or a safety budget stop the read. The trailing
+unclosed day is withheld. A card filter or login loss fails the pull.
+
+All pilot results are `partial`, including a blank list. In-range rows can be
+imported; no verified coverage or all-history claim is made. The timezone
+(`Europe/Moscow`), newest-first order, link stability, date controls, year
+labels and empty/end markers still need verification on a real account.
+
+### Browser connector safety
 
 This is automated access to your own account and is a grey area under the bank's
 terms of service — use it on your own account at your own risk. Because it holds

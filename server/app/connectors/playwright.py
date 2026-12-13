@@ -311,6 +311,7 @@ class PlaywrightConnector(Connector):
         self._checkpoint: JsonObject | None = None
         self._worker: threading.Thread | None = None
         self._plan: PullPlan | None = None
+        self.cancelled = threading.Event()
         self.to_worker: queue.Queue[ToWorkerMessage] = queue.Queue()
         self.from_worker: queue.Queue[FromWorkerMessage] = queue.Queue()
 
@@ -371,6 +372,7 @@ class PlaywrightConnector(Connector):
         """
         Stop a parked browser worker.
         """
+        self.cancelled.set()
         if self._worker is not None and self._worker.is_alive():
             self.to_worker.put(("cancel", None))
             self._worker.join(timeout=10)

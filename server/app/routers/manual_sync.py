@@ -60,7 +60,7 @@ def require_enabled() -> None:
         raise HTTPException(409, "manual periods are disabled")
 
 
-def resolve(body: ManualBody, bank: str, kind: str) -> PullPlan:
+def resolve(body: ManualBody, bank: str, kind: str, account_count: int) -> PullPlan:
     """Resolve once, before issuing any account pull."""
     require_enabled()
     try:
@@ -70,6 +70,8 @@ def resolve(body: ManualBody, bank: str, kind: str) -> PullPlan:
     caps = getattr(cls, "capabilities", None)
     if not isinstance(caps, SyncCapabilities):
         raise HTTPException(409, "connector does not support manual periods")
+    if cls.single_source and account_count != 1:
+        raise HTTPException(409, "this connector requires one linked account")
     period = body.period
     try:
         choice = (

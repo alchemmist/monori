@@ -735,7 +735,7 @@ def _claim_manual(
                 del _manual_runs[identity]
                 get_runner().cancel(identity[1])
         if isinstance(choice, manual_sync.ManualBody):
-            plan = manual_sync.resolve(choice, context.row.bank, context.row.kind)
+            plan = manual_sync.resolve(choice, context.row.bank, context.row.kind, len(accounts))
             if owner in _manual_runs:
                 raise HTTPException(409, "manual sync already active")
             run = _ManualRun(

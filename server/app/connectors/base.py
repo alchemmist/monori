@@ -135,6 +135,7 @@ class Connector:
     label = ""
 
     hidden = False
+    single_source = False
 
     connection_params: ClassVar[list[ConnectorParam]] = []
 
