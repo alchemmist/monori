@@ -45,3 +45,27 @@ it("shows the remaining mask without inserting placeholders into the value", asy
     await user.keyboard(".1.20");
     expect(document.querySelector(".tx-edit__hint")).toBeNull();
 });
+
+it("selects a single day in the original month and closes the picker", async () => {
+    const onChange = vi.fn();
+    const { user } = renderUI(<TransactionDateCell value="2025-03-10" onChange={onChange} />);
+    const trigger = screen.getByRole("button", { name: "Choose date" });
+    await user.click(trigger);
+    expect(await screen.findByRole("button", { name: "Choose month" })).toHaveTextContent(
+        "March 2025",
+    );
+    await user.click(screen.getByRole("button", { name: "20 March 2025" }));
+    expect(onChange).toHaveBeenCalledWith("2025-03-20");
+    expect(screen.queryByRole("button", { name: "Choose month" })).toBeNull();
+    await user.click(trigger);
+    await user.click(await screen.findByRole("button", { name: "10 March 2025" }));
+    expect(onChange).toHaveBeenCalledTimes(1);
+});
+
+it("accepts a pasted ISO date", async () => {
+    const { user, onChange } = await edit();
+    await user.paste("2024-02-29");
+    expect(screen.getByRole("textbox")).toHaveValue("29.02.2024");
+    await user.keyboard("{Enter}");
+    expect(onChange).toHaveBeenCalledWith("2024-02-29");
+});

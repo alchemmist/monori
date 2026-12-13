@@ -146,6 +146,10 @@
     font-weight: 600;
 }
 
+.sidebar__item_active .sidebar__label {
+    color: color-mix(in srgb, var(--m-accent) 70%, var(--m-text));
+}
+
 .sidebar__label {
     transition: opacity 0.14s ease;
 }

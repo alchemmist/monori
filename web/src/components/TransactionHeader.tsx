@@ -16,6 +16,7 @@ const columns = [
     { label: "Comment", width: 248, min: 112 },
 ];
 const minimum = columns.reduce((total, column) => total + column.min, 0);
+const fixedWidth = columns.reduce((total, column) => total + (column.width ?? 0), 0);
 const storageKey = "monori.transactions.columnShares.v1";
 
 function loadShares(): number[] | null {
@@ -24,9 +25,7 @@ function loadShares(): number[] | null {
         if (
             Array.isArray(saved) &&
             saved.length === columns.length &&
-            saved.every(
-                (n: unknown): n is number => typeof n === "number" && Number.isFinite(n) && n >= 0,
-            ) &&
+            saved.every((n: unknown): n is number => typeof n === "number" && n >= 0) &&
             Math.abs(saved.reduce((sum: number, n: number) => sum + n, 0) - 1) < 0.00001
         )
             return saved;
@@ -70,6 +69,11 @@ export default function TransactionHeader({
         observer.observe(header);
         return () => observer.disconnect();
     }, []);
+    const tableWidth = minimum + available;
+    const custom = shares && available > 0 ? shares : null;
+    const widths = columns.map((column, i) =>
+        custom ? column.min + available * custom[i]! : (column.width ?? tableWidth - fixedWidth),
+    );
     const measure = () =>
         Array.from(row.current!.cells, (cell) => cell.getBoundingClientRect().width);
     function save(next: number[] | null) {
@@ -84,8 +88,7 @@ export default function TransactionHeader({
     return (
         <thead>
             <tr ref={row}>
-                {columns.map(({ label, width, min }, i) => {
-                    const share = shares?.[i];
+                {columns.map(({ label, width }, i) => {
                     const direction = sort?.column === label ? sort.direction : undefined;
                     const Icon =
                         direction === "ascending"
@@ -99,10 +102,7 @@ export default function TransactionHeader({
                             aria-sort={direction}
                             style={{
                                 textAlign: label === "Amount" ? "right" : "left",
-                                width:
-                                    share == null || available <= 0
-                                        ? width
-                                        : `${((min + available * share) / (minimum + available)) * 100}%`,
+                                width: custom ? `${(widths[i]! / tableWidth) * 100}%` : width,
                             }}
                         >
                             {label}
@@ -137,6 +137,11 @@ export default function TransactionHeader({
                                     className="tx-resizer"
                                     role="separator"
                                     aria-orientation="vertical"
+                                    aria-valuemin={columns[i - 1]!.min}
+                                    aria-valuenow={Math.round(widths[i - 1]!)}
+                                    aria-valuemax={Math.round(
+                                        widths[i - 1]! + widths[i]! - columns[i]!.min,
+                                    )}
                                     aria-label={`Resize ${columns[i - 1]!.label} and ${label}`}
                                     tabIndex={0}
                                     onPointerDown={(e) => {
