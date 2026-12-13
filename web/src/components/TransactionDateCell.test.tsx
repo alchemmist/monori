@@ -24,14 +24,20 @@ it("inserts dots while typing and permits corrections before blur", async () => 
     expect(onChange).toHaveBeenCalledWith("2027-02-01");
 });
 
-it.each(["31.02.2026", "29.2.2025", "1.1.20", "10.3.2025"])(
-    "does not update for %s",
-    async (text) => {
-        const { user, onChange } = await edit();
-        await user.keyboard(text + "{Enter}");
-        expect(onChange).not.toHaveBeenCalled();
-    },
-);
+it.each([
+    "32.13.2026",
+    "00.01.2026",
+    "01.00.2026",
+    "31.04.2026",
+    "31.02.2026",
+    "29.2.2025",
+    "1.1.20",
+    "10.3.2025",
+])("does not update for %s", async (text) => {
+    const { user, onChange } = await edit();
+    await user.keyboard(text + "{Enter}");
+    expect(onChange).not.toHaveBeenCalled();
+});
 
 it("shows the remaining mask without inserting placeholders into the value", async () => {
     const { user } = await edit();

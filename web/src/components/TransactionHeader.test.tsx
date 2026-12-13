@@ -79,6 +79,18 @@ it("previews only adjacent widths, saves the final pointer, restores proportions
     unmount();
     const restored = mount(1200 + free);
     expect(restored.pixels()).toEqual([244, 258, 160, 198, 168, 234, 384]);
+    for (let step = 1; step <= 5; step++) {
+        fireEvent.keyDown(restored.handle, { key: "ArrowRight" });
+        expect(restored.pixels()).toEqual([
+            244 + 8 * step,
+            258 - 8 * step,
+            160,
+            198,
+            168,
+            234,
+            384,
+        ]);
+    }
     fireEvent.doubleClick(restored.last);
     expect(localStorage.getItem(key)).toBeNull();
     expect(restored.cells[0]!.style.width).toBe("128px");
