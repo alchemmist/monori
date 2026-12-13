@@ -103,12 +103,14 @@ def test_otp_flow(client: TestClient) -> None:
     assert r.json() == {
         "status": "awaiting_sms",
         "message": sync_service.SMS_SENT,
+        "checkpoint": None,
         "challenge": {
             "kind": "code",
             "prompt": "Enter the code sent by the bank.",
             "codeLength": None,
             "imageUrl": None,
             "canResend": False,
+            "accounts": [],
         },
     }
     assert 1 in sync_service.PENDING
@@ -134,6 +136,7 @@ def test_connector_error_is_reported(client: TestClient) -> None:
     assert r.json() == {
         "status": "error",
         "message": sync_service.SYNC_FAILED,
+        "checkpoint": None,
         "challenge": None,
     }
 

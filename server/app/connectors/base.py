@@ -70,6 +70,8 @@ class SyncRow:
 class ConnectorError(Exception):
     """A sync failed for a reason the user should see (auth rejected, bank down)."""
 
+    checkpoint: JsonObject | None = None
+
 
 class PublicConnectorError(ConnectorError):
     """A sync failed with a sanitized message safe to return through the API."""
@@ -81,8 +83,9 @@ class ConnectorChallenge:
     Describe user input required to continue a connector run.
     """
 
-    kind: Literal["code", "captcha"]
+    kind: Literal["code", "captcha", "account", "pin"]
     prompt: str
+    accounts: list[str] = Field(default_factory=list)
     code_length: int | None = Field(
         default=None, serialization_alias="codeLength", validation_alias="codeLength"
     )
@@ -100,6 +103,8 @@ class SmsRequiredError(Exception):
 
     and continue the same connector instance via :meth:`Connector.resume_sync`.
     """
+
+    checkpoint: JsonObject | None = None
 
     def __init__(self, challenge: ConnectorChallenge) -> None:
         """

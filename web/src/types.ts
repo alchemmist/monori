@@ -355,7 +355,8 @@ export interface SyncResult {
 }
 
 export interface SyncChallenge {
-    kind: "code" | "captcha";
+    kind: "code" | "captcha" | "account" | "pin";
+    accounts: string[];
     prompt: string;
     codeLength: number | null;
     imageUrl: string | null;

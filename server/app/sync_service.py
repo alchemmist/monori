@@ -77,6 +77,7 @@ class RunStatusResponse:
     status: str
     message: str | None = None
     challenge: connectors.ConnectorChallenge | None = None
+    checkpoint: JsonObject | None = None
 
 
 @pydantic_dataclass(config=ConfigDict(extra="forbid"))
@@ -89,10 +90,13 @@ class RunDoneResponse:
 
 
 def _error(cid: int, error: Exception) -> RunStatusResponse:
-    log.warning("sync run %s failed: %s", cid, error)
+    log.warning("sync run %s failed: %s", cid, type(error).__name__)
+    checkpoint = error.checkpoint if isinstance(error, ConnectorError) else None
     if isinstance(error, PublicConnectorError):
-        return RunStatusResponse(status=connectors.PUBLIC_ERROR_STATUS, message=str(error))
-    return RunStatusResponse(status="error", message=SYNC_FAILED)
+        return RunStatusResponse(
+            status=connectors.PUBLIC_ERROR_STATUS, message=str(error), checkpoint=checkpoint
+        )
+    return RunStatusResponse(status="error", message=SYNC_FAILED, checkpoint=checkpoint)
 
 
 @pydantic_dataclass(config=ConfigDict(populate_by_name=True))
@@ -211,6 +215,7 @@ def start_run(cid: int, body: RunBody) -> RunDoneResponse | RunStatusResponse:
                 status="awaiting_sms",
                 message=SMS_SENT,
                 challenge=error.challenge,
+                checkpoint=error.checkpoint,
             )
         raise HTTPException(409, "login was cancelled or superseded") from None
     except ConnectorError as e:
@@ -247,6 +252,7 @@ def submit_sms(cid: int, body: SmsBody) -> RunDoneResponse | RunStatusResponse:
                 status="awaiting_sms",
                 message=CODE_REJECTED,
                 challenge=error.challenge,
+                checkpoint=error.checkpoint,
             )
         raise HTTPException(409, "login was cancelled or superseded") from None
     except ConnectorError as e:

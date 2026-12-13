@@ -500,6 +500,7 @@ def test_resume_propagates_challenge_from_next_account(
             "codeLength": None,
             "imageUrl": "https://ext.captcha.yandex.net/image?key=next",
             "canResend": False,
+            "accounts": [],
         },
     }
 
@@ -642,3 +643,38 @@ def test_overlapping_feeds_do_not_duplicate_rows_across_accounts(
     txs = api.snapshot().transactions
     assert len(txs) == 2
     assert {transaction.account_id for transaction in txs} == {a1}
+
+
+def test_pin_and_failed_import_sessions_are_private_and_reused(
+    api: Api, client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sessions: list[JsonObject | None] = []
+
+    class CheckpointRunner:
+        def start(self, request: SyncRequest) -> SyncResult:
+            sessions.append(request.session)
+            if request.session == {"profile": "private-profile"}:
+                return SyncResult([])
+            error = SmsRequiredError(
+                ConnectorChallenge(kind="pin", prompt="Enter PIN", code_length=4)
+            )
+            error.checkpoint = {"cookies": ["private-cookie"]}
+            raise error
+
+        def resume(self, _cid: int, _code: str) -> SyncResult:
+            error = PublicConnectorError("History unavailable")
+            error.checkpoint = {"profile": "private-profile"}
+            raise error
+
+    cid = _connect(client, api.default_account()).json()["id"]
+    monkeypatch.setattr(connections, "get_runner", CheckpointRunner)
+    path = f"/api/connections/{cid}"
+    for _ in range(2):
+        response = client.post(f"{path}/sync")
+        assert response.json()["challenge"]["kind"] == "pin"
+        assert "private-cookie" not in response.text
+    failed = client.post(f"{path}/sms", json={"code": "0000"})
+    assert failed.status_code == 502
+    assert "private-profile" not in failed.text
+    assert client.post(f"{path}/sync").json()["status"] == "connected"
+    assert sessions == [None, {"cookies": ["private-cookie"]}, {"profile": "private-profile"}]

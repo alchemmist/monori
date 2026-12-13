@@ -136,6 +136,7 @@ describe("API runtime contracts", () => {
                 prompt: "Enter the 4-digit code sent by Yandex Pay.",
                 codeLength: 4,
                 imageUrl: null,
+                accounts: [],
                 canResend: false,
             },
         };

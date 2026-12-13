@@ -24,6 +24,7 @@ from monori.server.app.connectors.playwright import (
     FrameLocator,
     Page,
     PlaywrightConnector,
+    PlaywrightError,
 )
 
 if TYPE_CHECKING:
@@ -77,9 +78,9 @@ DATE_MISSING = "Yandex Pay transaction date is missing"
 ITEM_INVALID = "Yandex Pay transaction item has an unexpected structure"
 PHONE_MISSING = "Yandex Pay phone is missing"
 LOGIN_CREDENTIAL_MISSING = "Yandex Pay login credential is missing"
-ACCOUNT_CREDENTIAL_MISSING = "Yandex Pay account email or login credential is missing"
 ACCOUNT_NOT_FOUND = "Yandex could not find the requested account"
 AUTH_REJECTED = "Yandex rejected the password — check it and try again"
+PIN_INPUT_FAILED = "Yandex Pay PIN input is unavailable"
 LOGIN_FAILED = "Yandex ID login did not reach payment history"
 NO_TRANSACTIONS = "Yandex Pay returned no transactions"
 FILTER_MISSING = "Yandex Pay Pay card history filter is unavailable"
@@ -273,17 +274,18 @@ class YandexPayConnector(PlaywrightConnector):
     kind = "playwright"
     label = "Yandex Pay (browser sync)"
     debug_name = "yandex-pay"
+    checkpoint_login = True
     connection_params: ClassVar[list[ConnectorParam]] = [
         ConnectorParam(name="phone", label="Phone", required=True),
         ConnectorParam(
             name="yandex_account",
-            label="Yandex account email or login",
-            required=True,
+            label="Yandex account email or login (optional)",
         ),
         ConnectorParam(name="password", label="Password", secret=True, required=True),
     ]
     account_params: ClassVar[list[ConnectorParam]] = []
     HISTORY_URL = "https://bank.yandex.ru/my/history"
+    PIN_PANEL = "[class*='LoginPage-module__pinAuthContent'] section.authUi"
     PAY_CARD_FILTER_LABELS = ("Pay card", "Карта Пэй")
     CODE_METHOD_LABELS = (
         "Let's do SMS instead",
@@ -302,6 +304,9 @@ class YandexPayConnector(PlaywrightConnector):
         page.goto(self.HISTORY_URL, wait_until="domcontentloaded")
         page.wait_for_timeout(1500)
         for _ in range(30):
+            if self.drive_pin_step(page):
+                page.wait_for_timeout(1500)
+                continue
             if "/my/history" in page.url and page.query_selector("main") is not None:
                 return
             if "/auth/suggest" in page.url and self.choose_suggested_account(page):
@@ -315,17 +320,69 @@ class YandexPayConnector(PlaywrightConnector):
             page.wait_for_timeout(1500)
         raise PublicConnectorError(LOGIN_FAILED)
 
+    def drive_pin_step(self, page: Page) -> bool:
+        """
+        Use the bank's visible keypad or send key events to its desktop PIN field.
+        """
+        if not page.url.startswith("https://bank.yandex.ru/"):
+            return False
+        field = page.locator(f"{self.PIN_PANEL} input[inputmode='none']:visible")
+        if field.count() != 1:
+            return False
+        headings = page.locator(f"{self.PIN_PANEL} h1").all_inner_texts()
+        if not headings or not headings[0].strip():
+            return False
+        prompt = headings[0].strip()
+        value = self.ask_sms(ConnectorChallenge(kind="pin", prompt=prompt, code_length=4))
+        if re.fullmatch(r"[0-9]{4}", value) is None:
+            raise PublicConnectorError(LOGIN_FAILED)
+        buttons = page.locator(f"{self.PIN_PANEL} button:visible")
+        labels = buttons.all_inner_texts()
+        keys = [re.sub(r"[^0-9]", "", label) for label in labels]
+        if not page.url.startswith("https://bank.yandex.ru/"):
+            raise PublicConnectorError(PIN_INPUT_FAILED)
+        try:
+            if all(keys.count(key) == 1 for key in "0123456789"):
+                for digit in value:
+                    buttons.nth(keys.index(digit)).click(timeout=5000)
+            else:
+                field.press_sequentially(value, delay=100, timeout=5000)
+        except PlaywrightError:
+            raise PublicConnectorError(PIN_INPUT_FAILED) from None
+        return True
+
     def choose_suggested_account(self, page: Page) -> bool:
         """
         Select the requested account Yandex ID associates with the submitted phone.
         """
         account = self.credentials.get("yandex_account")
-        if not isinstance(account, str) or account.strip() == "":
-            raise ConnectorError(ACCOUNT_CREDENTIAL_MISSING)
-        candidate = page.get_by_text(account.strip(), exact=True)
-        if candidate.count() == 0:
-            raise PublicConnectorError(ACCOUNT_NOT_FOUND)
-        candidate.first.click(timeout=5000)
+        account = account.strip() if isinstance(account, str) else ""
+        login, separator, domain = account.partition("@")
+        if not separator or domain.lower() in {"yandex.ru", "yandex.com", "ya.ru"}:
+            pattern = re.escape(login) + r"(?:@(?:yandex\.ru|yandex\.com|ya\.ru))?"
+        else:
+            pattern = re.escape(account.strip())
+        candidate = page.locator(
+            "button.AccountSuggestList-select-button .UserLogin-loginElement"
+        ).filter(has_text=re.compile(rf"^\s*{pattern}\s*$", re.IGNORECASE))
+        if not login or candidate.count() != 1:
+            cards = page.locator("button.AccountSuggestList-select-button")
+            labels = cards.all_inner_texts()
+            if not labels:
+                raise PublicConnectorError(ACCOUNT_NOT_FOUND)
+            options = [
+                " ".join(label.split()) or f"Account {i}" for i, label in enumerate(labels, 1)
+            ]
+            answer = self.ask_sms(
+                ConnectorChallenge(
+                    kind="account", prompt="Select your Yandex account.", accounts=options
+                )
+            )
+            choices = {str(i + 1): i for i in range(len(labels))}
+            if answer not in choices or cards.all_inner_texts() != labels:
+                raise PublicConnectorError(ACCOUNT_NOT_FOUND)
+            candidate = cards.nth(choices[answer])
+        candidate.click(timeout=5000)
         page.wait_for_timeout(1500)
         return True
 

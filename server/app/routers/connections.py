@@ -313,6 +313,15 @@ def _mark_error(c: dbmod.DatabaseConnection, cid: int, message: str) -> None:
     c.commit()
 
 
+def _save_checkpoint(c: dbmod.DatabaseConnection, cid: int, error: Exception) -> None:
+    if isinstance(error, ConnectorError | SmsRequiredError) and error.checkpoint:
+        c.execute(
+            "UPDATE bank_connections SET session_encrypted=?, updated_at=? WHERE id=?",
+            (crypto.encrypt(error.checkpoint), _now(), cid),
+        )
+        c.commit()
+
+
 def _fail(c: dbmod.DatabaseConnection, cid: int, error: Exception) -> NoReturn:
     """
     Record a failed sync without leaking raw connector details.
@@ -320,6 +329,7 @@ def _fail(c: dbmod.DatabaseConnection, cid: int, error: Exception) -> NoReturn:
     Explicitly sanitized errors remain actionable through the API.
     """
     log.warning("bank connection %s sync failed: %s", cid, error)
+    _save_checkpoint(c, cid, error)
     message = str(error) if isinstance(error, PublicConnectorError) else SYNC_FAILED
     _mark_error(c, cid, message)
     raise HTTPException(502, message) from error
@@ -681,6 +691,7 @@ def sync_connection(
             _mark_connected(c, cid)
             return _aggregate(results, unmapped)
         except SmsRequiredError as error:
+            _save_checkpoint(c, cid, error)
             return SyncStatusResponse(
                 status=ConnectionStatus.AWAITING_SMS,
                 message=SMS_SENT,
@@ -717,6 +728,7 @@ def submit_sms(
         except NoPendingLoginError as e:
             raise HTTPException(409, "no login awaiting a code") from e
         except SmsRequiredError as error:
+            _save_checkpoint(c, cid, error)
             return SyncStatusResponse(
                 status=ConnectionStatus.AWAITING_SMS,
                 message=CODE_REJECTED,
@@ -735,6 +747,7 @@ def submit_sms(
                 remaining,
             )
         except SmsRequiredError as error:
+            _save_checkpoint(c, cid, error)
             return SyncStatusResponse(
                 status=ConnectionStatus.AWAITING_SMS,
                 message=SMS_SENT,

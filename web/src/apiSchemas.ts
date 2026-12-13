@@ -312,7 +312,8 @@ const syncStatusSchema = z.strictObject({
     message: z.string().nullable(),
     challenge: z
         .strictObject({
-            kind: z.enum(["code", "captcha"]),
+            kind: z.enum(["code", "captcha", "account", "pin"]),
+            accounts: z.array(z.string()).default([]),
             prompt: z.string(),
             codeLength: z.number().int().positive().nullable(),
             imageUrl: z.url().nullable(),

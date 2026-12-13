@@ -311,12 +311,16 @@ own batch (`source: "sync"`) and the response summarizes the run:
     "prompt": "Enter the 4-digit code sent by Yandex Pay.",
     "codeLength": 4,
     "imageUrl": null,
+    "accounts": [],
     "canResend": false
   }
 }
 ```
 
-`challenge.kind` is `code` or `captcha`; CAPTCHA challenges carry `imageUrl`,
+`challenge.kind` is `code`, `pin`, `captcha` or `account`. For `pin`, show the bank
+prompt and a masked numeric field without resend controls. For `account`, display the
+`accounts` labels in order and submit the selected one-based index as a string
+through the same `/sms` endpoint. CAPTCHA challenges carry `imageUrl`,
 while code challenges may declare `codeLength` and whether the UI may offer a
 resend action through `canResend`.
 

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Button } from "@mantine/core";
+import { Button, Radio } from "@mantine/core";
 import { useStore } from "../store.js";
 import { api } from "../api.js";
 import { fmtDate } from "../format.js";
@@ -105,15 +105,17 @@ export default function ConnectionDialog({
 
     const connector = connectors.find((c) => `${c.bank}/${c.kind}` === bankKey) ?? null;
     const isYandexPay = (connection?.bank ?? connector?.bank) === "yandex_pay";
+    const isPin = challenge?.kind === "pin";
+    const isAccount = challenge?.kind === "account";
     const isCaptcha = challenge?.kind === "captcha";
     const isCodeChallenge = challenge?.kind === "code";
     const yandexCodeLength = challenge?.codeLength ?? 6;
     const captchaUrl = challenge?.imageUrl ?? "";
-    const submittedCode = isYandexPay && !isCaptcha ? code.replace(/\D/g, "") : code.trim();
-    const codeComplete =
-        isYandexPay && !isCaptcha
-            ? submittedCode.length === yandexCodeLength
-            : submittedCode !== "";
+    const numericCode = isYandexPay && !isCaptcha && !isAccount;
+    const submittedCode = numericCode ? code.replace(/\D/g, "") : code.trim();
+    const codeComplete = numericCode
+        ? submittedCode.length === yandexCodeLength
+        : submittedCode !== "";
     const existingLogins =
         connector != null
             ? connections.filter((c) => c.bank === connector.bank && c.kind === connector.kind)
@@ -136,6 +138,7 @@ export default function ConnectionDialog({
         try {
             const res = await syncConnection(id);
             if (res.status === "awaiting_sms") {
+                setCode("");
                 setChallenge(res.challenge ?? null);
                 setResendSeconds(res.challenge?.canResend === true ? RESEND_DELAY_SECONDS : 0);
                 setStep("sms");
@@ -199,7 +202,7 @@ export default function ConnectionDialog({
                         ? overrideCode === CAPTCHA_REFRESH
                             ? "A new CAPTCHA is shown."
                             : "Yandex issued a new CAPTCHA. This can also happen when automated login is challenged."
-                        : nextChallenge?.kind === "code"
+                        : nextChallenge != null
                           ? ""
                           : res.message == null || res.message === ""
                             ? "The bank rejected the code — try again."
@@ -452,13 +455,26 @@ export default function ConnectionDialog({
             },
             applyProps: { loading: busy, disabled: !accountComplete(readyConnector) },
         };
+    } else if (step === "sms" && isAccount) {
+        body = (
+            <Radio.Group label={challenge.prompt} value={code} onChange={setCode}>
+                {challenge.accounts.map((name, index) => (
+                    <Radio mt="sm" key={index} value={String(index + 1)} label={name} />
+                ))}
+            </Radio.Group>
+        );
+        footer = {
+            apply: "Continue",
+            onApply: () => confirmSms(),
+            applyProps: { loading: busy, disabled: !codeComplete },
+        };
     } else if (step === "sms") {
         body = (
             <>
                 <Txt tone="secondary" caption>
                     {isCaptcha
                         ? "Enter the characters exactly as shown, including hyphens and punctuation."
-                        : isCodeChallenge
+                        : isCodeChallenge || isPin
                           ? challenge.prompt
                           : "Enter the code the bank sent to your phone."}
                 </Txt>
@@ -476,36 +492,36 @@ export default function ConnectionDialog({
                     </Txt>
                 )}
                 <FTextInput
+                    type={isPin ? "password" : "text"}
+                    autoComplete={isPin ? "off" : undefined}
                     label={
-                        isCaptcha
-                            ? "CAPTCHA"
-                            : yandexCodeLength === 4
-                              ? "Yandex Pay code"
-                              : "SMS code"
+                        isPin
+                            ? "Yandex Pay PIN"
+                            : isCaptcha
+                              ? "CAPTCHA"
+                              : yandexCodeLength === 4
+                                ? "Yandex Pay code"
+                                : "SMS code"
                     }
                     value={code}
                     onChange={(e) => {
                         if (isCaptcha) setError("");
                         setCode(
-                            isYandexPay && !isCaptcha
+                            numericCode
                                 ? formatYandexCode(e.target.value, yandexCodeLength)
                                 : e.target.value,
                         );
                     }}
-                    inputMode={isYandexPay && !isCaptcha ? "numeric" : undefined}
+                    inputMode={numericCode ? "numeric" : undefined}
                     placeholder={
-                        isYandexPay && !isCaptcha
+                        numericCode
                             ? yandexCodeLength === 6
                                 ? "000-000"
                                 : "0".repeat(yandexCodeLength)
                             : undefined
                     }
                     maxLength={
-                        isYandexPay && !isCaptcha
-                            ? yandexCodeLength === 6
-                                ? 7
-                                : yandexCodeLength
-                            : undefined
+                        numericCode ? (yandexCodeLength === 6 ? 7 : yandexCodeLength) : undefined
                     }
                     autoFocus
                 />

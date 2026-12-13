@@ -440,3 +440,28 @@ def test_get_runner_selects_by_env(monkeypatch: pytest.MonkeyPatch) -> None:
     assert isinstance(get_runner(), RemoteRunner)
 
     get_runner.cache_clear()
+
+
+def test_checkpoint_survives_runner_boundary(
+    runner: Runner, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class CheckpointConnector(base.Connector):
+        @override
+        def sync(self, since: str | None = None) -> SyncResult:
+            error = SmsRequiredError(ConnectorChallenge(kind="pin", prompt="Enter PIN"))
+            error.checkpoint = {"cookies": ["test"]}
+            raise error
+
+        @override
+        def resume_sync(self, code: str) -> SyncResult:
+            error = PublicConnectorError(PUBLIC_ERROR)
+            error.checkpoint = {"profile": "example"}
+            raise error
+
+    monkeypatch.setitem(base.REGISTRY, ("test", "test"), CheckpointConnector)
+    with pytest.raises(SmsRequiredError) as pin:
+        runner.start(SyncRequest(1, "test", "test", CREDS, None, None))
+    assert pin.value.checkpoint == {"cookies": ["test"]}
+    with pytest.raises(PublicConnectorError) as failed:
+        runner.resume(1, "0000")
+    assert failed.value.checkpoint == {"profile": "example"}

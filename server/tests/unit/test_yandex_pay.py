@@ -41,6 +41,7 @@ class Locator:
         self.frame = frame
         self.filled: str | None = None
         self.clicked = False
+        self.logins: list[str] = []
         self.on_click: Callable[[], None] | None = None
 
     @property
@@ -50,8 +51,16 @@ class Locator:
     def nth(self, _index: int) -> "Locator":
         return self
 
+    def all_inner_texts(self) -> list[str]:
+        return self.logins
+
+    def filter(self, *, has_text: re.Pattern[str]) -> "Locator":
+        self.logins = [login for login in self.logins if has_text.search(login)]
+        self.present = bool(self.logins)
+        return self
+
     def count(self) -> int:
-        return int(self.present)
+        return len(self.logins) or int(self.present)
 
     def click(self, *, timeout: int | None = None) -> None:
         assert timeout is not None
@@ -140,6 +149,19 @@ class Page:
         return "main" if selector == "main" and self.mode == "logged" else None
 
     def locator(self, selector: str) -> Locator:
+        if (
+            selector == "button.AccountSuggestList-select-button .UserLogin-loginElement"
+            and self.mode == "suggest"
+        ):
+            locator = Locator()
+            locator.logins = ["person@example.com"]
+
+            def select_account() -> None:
+                self.mode = "logged"
+                self.url = YandexPayConnector.HISTORY_URL
+
+            locator.on_click = select_account
+            return locator
         if selector == "iframe":
             return Locator(
                 present=self.mode
@@ -179,19 +201,11 @@ class Page:
                 )
                 or (self.mode == "captcha" and exact and text == "Submit")
                 or (self.mode == "captcha" and exact and text == "Another code")
-                or (self.mode == "suggest" and exact and text == "person@example.com")
                 or (self.mode == "filter" and exact and text == "Pay card")
             )
         )
         if self.mode == "filter":
             locator.on_click = lambda: setattr(self, "filter_active", True)
-        if self.mode == "suggest":
-
-            def select_account() -> None:
-                self.mode = "logged"
-                self.url = "https://bank.yandex.ru/my/history"
-
-            locator.on_click = select_account
         return locator
 
     def evaluate(self, expression: str) -> JsonValue:
@@ -348,10 +362,6 @@ def test_connector_auth_steps_and_history() -> None:
         "yandex_account",
         "password",
     }
-    with pytest.raises(ConnectorError, match="account email or login"):
-        ConnectorWithCode({"phone": "+70000000000", "password": "pw"}).choose_suggested_account(
-            Page("suggest")
-        )
     with pytest.raises(PublicConnectorError, match="requested account"):
         connector.choose_suggested_account(Page())
     assert connector.drive_auth_step(Page("phone"))
@@ -398,17 +408,6 @@ def test_connector_handles_suggest_and_captcha_refresh() -> None:
                 if self.mode == "logged"
                 else "https://passport.yandex.ru/pwl-yandex/auth/suggest"
             )
-
-        def locator(self, selector: str) -> Locator:
-            locator = super().locator(selector)
-            if selector == "button":
-
-                def select() -> None:
-                    self.mode = "logged"
-                    self.url = "https://bank.yandex.ru/my/history"
-
-                locator.on_click = select
-            return locator
 
     ConnectorWithCode(
         {"phone": "+70000000000", "password": "pw", "yandex_account": "person@example.com"}
@@ -589,3 +588,111 @@ def test_unparseable_history_date_is_a_safe_public_error(heading: str) -> None:
     page = Page(payload=[{"titles": ["Merchant"], "amount": "-100 ₽", "date": heading}])
     with pytest.raises(PublicConnectorError, match="history format changed"):
         YandexPayConnector({}).download_and_parse(page, None)
+
+
+@pytest.mark.parametrize("account", ["Person", "person@ya.ru", "PERSON@yandex.ru"])
+def test_suggest_matches_only_a_unique_yandex_login(account: str) -> None:
+    class AccountPage(Page):
+        def locator(self, selector: str) -> Locator:
+            locator = super().locator(selector)
+            locator.logins = logins
+            return locator
+
+    connector = ConnectorWithCode({"yandex_account": account})
+    logins = ["person2", "another", " person "]
+    page = AccountPage("suggest")
+    assert connector.choose_suggested_account(page)
+    assert page.mode == "logged"
+    logins = ["person", "person@yandex.ru"]
+    with pytest.raises(PublicConnectorError, match="requested account"):
+        connector.choose_suggested_account(AccountPage("suggest"))
+
+
+def test_select_suggested_account_in_monori() -> None:
+    selected: list[int] = []
+
+    class Cards(Locator):
+        def all_inner_texts(self) -> list[str]:
+            return ["first\nFirst", "Second"]
+
+        def nth(self, index: int) -> Locator:
+            card = Locator(present=True)
+            card.on_click = lambda: selected.append(index)
+            return card
+
+    class Suggestions(Page):
+        def locator(self, selector: str) -> Locator:
+            if selector == "button.AccountSuggestList-select-button":
+                return Cards()
+            return super().locator(selector)
+
+    page = Suggestions("suggest")
+    connector = ConnectorWithAnswer("2")
+    assert connector.choose_suggested_account(page)
+    assert connector.messages == [
+        ConnectorChallenge(
+            kind="account", prompt="Select your Yandex account.", accounts=["first First", "Second"]
+        )
+    ]
+    assert selected == [1]
+    for answer in ("0", "3", "-1", "first"):
+        with pytest.raises(PublicConnectorError, match="requested account"):
+            ConnectorWithAnswer(answer).choose_suggested_account(page)
+    assert selected == [1]
+
+
+def test_pin_uses_bank_keypad_and_preserves_leading_zero() -> None:
+    clicks: list[str] = []
+
+    class Keypad(Locator):
+        def all_inner_texts(self) -> list[str]:
+            return ["1", "2 ABC", *"34567890", "Delete"]
+
+        def nth(self, index: int) -> Locator:
+            digit = "1234567890"[index]
+            key = Locator(present=True)
+            key.on_click = lambda: clicks.append(digit)
+            return key
+
+    class PinPage(Page):
+        def locator(self, selector: str) -> Locator:
+            assert selector.startswith(YandexPayConnector.PIN_PANEL)
+            if selector.endswith("button:visible"):
+                return Keypad()
+            locator = Locator(present=True)
+            locator.logins = ["Enter your PIN"]
+            return locator
+
+    page = PinPage("pin")
+    connector = ConnectorWithAnswer("0212")
+    assert connector.drive_pin_step(page)
+    assert connector.messages == [
+        ConnectorChallenge(kind="pin", prompt="Enter your PIN", code_length=4)
+    ]
+    assert clicks == list("0212")
+    with pytest.raises(PublicConnectorError):
+        ConnectorWithAnswer("abcd").drive_pin_step(page)
+    page.url = "https://example.com/"
+    assert not connector.drive_pin_step(page)
+    assert clicks == list("0212")
+
+
+def test_desktop_pin_uses_keyboard_when_only_help_button_is_visible() -> None:
+    typed: list[str] = []
+
+    class PinField(Locator):
+        def press_sequentially(self, text: str, *, delay: float, timeout: float) -> None:
+            assert delay > 0
+            assert timeout > delay * len(text)
+            typed.append(text)
+
+    class DesktopPage(Page):
+        def locator(self, selector: str) -> Locator:
+            if selector.endswith("input[inputmode='none']:visible"):
+                return PinField(present=True)
+            locator = Locator(present=True)
+            locator.logins = ["Forgot PIN" if selector.endswith("button:visible") else "Enter PIN"]
+            return locator
+
+    assert ConnectorWithAnswer("0212").drive_pin_step(DesktopPage("pin"))
+    assert typed == ["0212"]

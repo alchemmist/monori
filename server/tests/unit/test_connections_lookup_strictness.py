@@ -390,6 +390,7 @@ def test_failed_sync_logs_the_connection_and_the_reason_it_ran_into(
     survives; it is compared whole because nothing else in the suite reads it.
     """
     connection = _db(tmp_path)
+    caplog.clear()
     caplog.set_level("WARNING", logger=LOGGER)
 
     with pytest.raises(HTTPException) as raised:

@@ -19,6 +19,7 @@ const smsChallenge = {
     prompt: "Enter the code sent by Yandex via SMS.",
     codeLength: 6,
     imageUrl: null,
+    accounts: [],
     canResend: true,
 };
 const payChallenge = {
@@ -26,6 +27,7 @@ const payChallenge = {
     prompt: "Enter the 4-digit code sent by Yandex Pay.",
     codeLength: 4,
     imageUrl: null,
+    accounts: [],
     canResend: false,
 };
 const captchaChallenge = (imageUrl: string | null) => ({
@@ -33,6 +35,7 @@ const captchaChallenge = (imageUrl: string | null) => ({
     prompt: "Enter the characters exactly as shown.",
     codeLength: null,
     imageUrl,
+    accounts: [],
     canResend: false,
 });
 
@@ -115,6 +118,43 @@ describe("ConnectionDialog", () => {
         expect(await screen.findByText(/3 new, 1 duplicates skipped/)).toBeInTheDocument();
     });
 
+    it("selects a Yandex account between two code challenges", async () => {
+        const yandexPay = { ...connector, bank: "yandex_pay" };
+        vi.spyOn(api, "connectionsAvailable").mockResolvedValue([yandexPay]);
+        vi.spyOn(useStore.getState(), "createConnection").mockResolvedValue({ id: 7 });
+        vi.spyOn(useStore.getState(), "patchAccount").mockResolvedValue();
+        vi.spyOn(useStore.getState(), "syncConnection").mockResolvedValue({
+            status: "awaiting_sms",
+            challenge: smsChallenge,
+        });
+        const sms = vi
+            .spyOn(useStore.getState(), "submitConnectionSms")
+            .mockResolvedValueOnce({
+                status: "awaiting_sms",
+                challenge: {
+                    ...smsChallenge,
+                    kind: "account",
+                    prompt: "Select your Yandex account.",
+                    accounts: ["First", "Second"],
+                    canResend: false,
+                },
+            })
+            .mockResolvedValueOnce({ status: "awaiting_sms", challenge: payChallenge });
+        const { user } = renderUI(<ConnectionDialog account={account} onClose={vi.fn()} />);
+        await user.type(await screen.findByLabelText("Login"), "alice");
+        await user.clear(screen.getByLabelText("Bank account"));
+        await user.type(screen.getByLabelText("Bank account"), "40817");
+        await user.click(screen.getByRole("button", { name: "Connect & sync" }));
+        await user.type(await screen.findByLabelText("SMS code"), "123456");
+        await user.click(screen.getByRole("button", { name: "Confirm" }));
+        const next = await screen.findByRole("button", { name: "Continue" });
+        expect(next).toBeDisabled();
+        await user.click(screen.getByRole("radio", { name: "Second" }));
+        await user.click(next);
+        expect(sms).toHaveBeenLastCalledWith(7, "2");
+        expect(await screen.findByLabelText("Yandex Pay code")).toHaveValue("");
+    });
+
     it("formats Yandex Pay SMS codes and submits digits only", async () => {
         const yandexPay = { ...connector, bank: "yandex_pay" };
         vi.spyOn(api, "connectionsAvailable").mockResolvedValue([yandexPay]);
@@ -162,7 +202,7 @@ describe("ConnectionDialog", () => {
         });
         const sms = vi.spyOn(useStore.getState(), "submitConnectionSms").mockResolvedValue({
             status: "awaiting_sms",
-            challenge: payChallenge,
+            challenge: { ...payChallenge, kind: "pin", prompt: "Enter your PIN" },
         });
         const { user } = renderUI(<ConnectionDialog account={account} onClose={vi.fn()} />);
         await user.type(await screen.findByLabelText("Login"), "alice");
@@ -183,7 +223,11 @@ describe("ConnectionDialog", () => {
         try {
             await user.click(screen.getByRole("button", { name: "Confirm" }));
             await waitFor(() => expect(sms).toHaveBeenCalledWith(7, "1234"));
-            expect(screen.getByLabelText("Yandex Pay code")).toHaveValue("");
+            expect(await screen.findByText("Enter your PIN")).toBeVisible();
+            const pin = screen.getByLabelText("Yandex Pay PIN");
+            expect(pin).toHaveValue("");
+            expect(pin).toHaveAttribute("type", "password");
+            expect(pin).toHaveAttribute("maxlength", "4");
             expect(
                 timer.mock.calls.filter((call) => String(call[0]).includes("setResendSeconds")),
             ).toHaveLength(0);

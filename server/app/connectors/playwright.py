@@ -64,6 +64,12 @@ class _Locator(Protocol):
 
     def nth(self, index: int) -> Self: ...
 
+    def all_inner_texts(self) -> list[str]: ...
+
+    def press_sequentially(self, text: str, *, delay: float, timeout: float) -> None: ...
+
+    def filter(self, *, has_text: re.Pattern[str]) -> Self: ...
+
     def click(self, *, timeout: int | None = None) -> None: ...
 
     def count(self) -> int: ...
@@ -186,6 +192,10 @@ class _BrowserContext(Protocol):
     @property
     def pages(self) -> list[_Page]: ...
 
+    def cookies(self) -> list[JsonObject]: ...
+
+    def add_cookies(self, cookies: list[JsonObject]) -> None: ...
+
     def new_page(self) -> _Page: ...
 
     def close(self) -> None: ...
@@ -280,6 +290,7 @@ class PlaywrightConnector(Connector):
 
     LOGIN_TIMEOUT_MS = 45_000
     debug_name = "connector"
+    checkpoint_login = False
 
     def __init__(
         self,
@@ -291,6 +302,8 @@ class PlaywrightConnector(Connector):
         Initialize the browser worker queues.
         """
         super().__init__(credentials, session, account_ref)
+        self._context: _BrowserContext | None = None
+        self._checkpoint: JsonObject | None = None
         self._worker: threading.Thread | None = None
         self.to_worker: queue.Queue[ToWorkerMessage] = queue.Queue()
         self.from_worker: queue.Queue[FromWorkerMessage] = queue.Queue()
@@ -332,6 +345,9 @@ class PlaywrightConnector(Connector):
             try:
                 kind, payload = self.from_worker.get_nowait()
                 return self._decode_worker_event(kind, payload)
+            except (ConnectorError, SmsRequiredError) as error:
+                error.checkpoint = self._checkpoint
+                raise
             except queue.Empty:
                 if self._worker is None:
                     msg = "connector worker stopped without a result"
@@ -365,6 +381,8 @@ class PlaywrightConnector(Connector):
         """
         Park the browser worker until the user provides challenge input.
         """
+        if challenge and challenge.kind == "pin":
+            self._checkpoint_cookies()
         self.from_worker.put(
             (
                 "sms_required",
@@ -381,6 +399,17 @@ class PlaywrightConnector(Connector):
             msg = "login aborted"
             raise ConnectorError(msg)
         return code
+
+    def _checkpoint_cookies(self) -> None:
+        if self.checkpoint_login and self._context is not None:
+            cookies = self._context.cookies()
+            if cookies:
+                self._checkpoint = {**(self.session or {}), "cookies": [*cookies]}
+
+    def _restore_cookies(self, context: _BrowserContext) -> None:
+        cookies = self.session.get("cookies") if self.session and self.checkpoint_login else None
+        if isinstance(cookies, list):
+            context.add_cookies([cookie for cookie in cookies if isinstance(cookie, dict)])
 
     def _run(self, since: str | None) -> None:
         try:
@@ -406,14 +435,23 @@ class PlaywrightConnector(Connector):
                 page.set_default_navigation_timeout(self.LOGIN_TIMEOUT_MS)
                 page.set_default_timeout(self.LOGIN_TIMEOUT_MS)
                 try:
+                    self._context = context
+                    self._restore_cookies(context)
                     self.ensure_logged_in(page)
+                    self._checkpoint_cookies()
                     rows = self.download_and_parse(page, since)
+                    self._checkpoint_cookies()
                 except Exception:
                     self._save_debug(page)
                     raise
                 finally:
+                    self._context = None
                     context.close()
-                session: JsonObject = {"profile": self.archive_profile(work_dir)}
+                    if self._checkpoint is not None:
+                        self._checkpoint["profile"] = self.archive_profile(work_dir)
+                session: JsonObject = self._checkpoint or {
+                    "profile": self.archive_profile(work_dir)
+                }
                 self.from_worker.put(("result", SyncResult(rows, session=session)))
         except PublicConnectorError as error:
             self.from_worker.put(("public_error", str(error)))
