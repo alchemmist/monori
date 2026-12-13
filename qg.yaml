@@ -1,0 +1,395 @@
+version: 0
+provider:
+    name: github
+    configuration:
+        default-branch: main
+        runtime:
+            action: alchemmist/quality-graph@58ca63b00c07e55ae4c7de0aac4669327269b2be
+            publisher-action: alchemmist/quality-graph@58ca63b00c07e55ae4c7de0aac4669327269b2be
+administration:
+    roles: [admin, maintain]
+labels:
+    enabled: true
+    failing:
+        name: "quality: failing"
+        color: d73a4a
+        description: Quality Graph has a blocking failure
+        create: true
+profiles:
+    default:
+        runner: ubuntu-latest
+        setup:
+            - uses: actions/checkout@v7
+              with:
+                  fetch-depth: "0"
+                  persist-credentials: "false"
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: "22"
+                  cache: npm
+                  cache-dependency-path: |
+                      web/package.json
+                      tools/frontend-perf/package.json
+            - uses: astral-sh/setup-uv@v7
+              with:
+                  enable-cache: "true"
+                  cache-dependency-glob: |
+                      pyproject.toml
+                      common/pyproject.toml
+                      ci/pyproject.toml
+                      server/pyproject.toml
+            - name: Install project dependencies
+              run: scripts/setup-quality-graph.sh
+    lint:
+        extends: default
+        setup:
+            - name: Install external linters
+              run: scripts/install-ci-linters.sh
+    docs:
+        extends: default
+        setup:
+            - name: Install Lychee
+              run: scripts/install-lychee.sh
+    analyze:
+        extends: default
+        setup:
+            - run: python -m pip install semgrep
+    slow:
+        extends: default
+        setup:
+            - run: npx playwright install --with-deps chromium
+              working-directory: web
+    performance:
+        extends: default
+        setup:
+            - run: npx playwright install --with-deps chromium
+              working-directory: tools/frontend-perf
+    release:
+        runner: ubuntu-latest
+operations:
+    workflow-graph:
+        title: Workflow graph validation
+        run: uv run --locked --group quality-graph qg validate
+    fmt-check:
+        title: Format check
+        run: make fmt-check
+    triple-quotes:
+        title: Triple-quoted string style
+        run: uv run --locked --group quality-graph qg-python-triple-quotes --base "$BASE"
+        env:
+            BASE: ${{ github.event.pull_request.base.sha || 'origin/main' }}
+    suppressions:
+        title: Lint suppression gate
+        run: uv run --locked --group quality-graph qg-python-suppressions --base "$BASE"
+        env:
+            BASE: ${{ github.event.pull_request.base.sha || 'origin/main' }}
+        policy:
+            approvals:
+                files: true
+                findings: true
+    rounded-left-accent:
+        title: Rounded left accent gate
+        run: |
+            node --test ci/tests/rounded-left-accent.test.mjs
+            node ci/quality_graph/checks/rounded-left-accent.mjs "$BASE"
+        env:
+            BASE: ${{ github.event.pull_request.base.sha }}
+    hardcoded-colors:
+        title: Hardcoded color gate
+        run: uv run --locked --group quality-graph python -m monori.ci.quality_graph.checks.hardcoded_colors --base "$BASE"
+        env:
+            BASE: ${{ github.event.pull_request.base.sha || 'origin/main' }}
+            QG_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+            QG_PULL_REQUEST: ${{ github.event.pull_request.number || '0' }}
+        results:
+            native: reports/hardcoded-colors.json
+        policy:
+            approvals:
+                files: true
+                findings: true
+                node: true
+    docs-links:
+        title: Documentation links
+        profile: docs
+        run: make docs-links
+    lint:
+        title: Lint
+        profile: lint
+        run: make lint
+    object-annotations:
+        title: Python object annotation gate
+        run: uv run --locked --group quality-graph qg-python-object-annotations --base "$BASE"
+        env:
+            BASE: ${{ github.event.pull_request.base.sha || 'origin/main' }}
+        policy:
+            approvals:
+                files: true
+                findings: true
+    type-casts:
+        title: Unsafe type cast gate
+        run: make type-casts
+        policy:
+            approvals:
+                files: true
+                findings: true
+    type:
+        title: Type check
+        run: make type
+    analyze:
+        title: Static analysis
+        profile: analyze
+        run: make analyze
+    time-bombs:
+        title: Time bomb guardrail
+        run: uv run --locked --group quality-graph qg-python-time-bombs --base "$BASE"
+        env:
+            BASE: ${{ github.event.pull_request.base.sha || 'origin/main' }}
+    test-fast:
+        title: Fast tests
+        run: make t-fast
+    test-medium:
+        title: Medium tests
+        run: make t-medium
+    test-slow:
+        title: Slow tests
+        profile: slow
+        run: make t-slow
+    flaky-tests:
+        title: Flaky test detection
+        run: scripts/flaky-quality-graph.sh
+        env:
+            BASE: ${{ github.event.pull_request.base.sha || 'origin/main' }}
+        timeout-minutes: 180
+    build:
+        title: Build frontend
+        run: make build
+    coverage:
+        title: Coverage
+        run: make BASE="$BASE" coverage-diff
+        env:
+            BASE: ${{ github.event.pull_request.base.sha || 'origin/main' }}
+    mutation:
+        title: Mutation testing
+        run: make BASE="$BASE" mutation-diff
+        env:
+            BASE: ${{ github.event.pull_request.base.sha || 'origin/main' }}
+        timeout-minutes: 360
+        policy:
+            approvals:
+                node: true
+    bundle-size:
+        title: Frontend bundle size
+        run: scripts/bundle-size-quality-graph.sh
+        env:
+            BASE: ${{ github.event.pull_request.base.sha || 'origin/main' }}
+            PR_NUMBER: ${{ github.event.pull_request.number || '0' }}
+            HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        policy:
+            approvals:
+                node: true
+    frontend-performance:
+        title: Frontend performance regression
+        profile: performance
+        run: make BASE="$BASE" perf-front-diff
+        env:
+            BASE: ${{ github.event.pull_request.base.sha || 'origin/main' }}
+        timeout-minutes: 90
+        policy:
+            approvals:
+                node: true
+    audit:
+        title: Dependency and security audit
+        run: make audit
+    release-accept:
+        profile: release
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+              with:
+                  persist-credentials: "false"
+            - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78
+            - run: make release-acceptance
+    release-build:
+        profile: release
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+              with:
+                  persist-credentials: "false"
+            - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069
+            - run: scripts/release/build-images.sh "$RUNNER_TEMP/images"
+            - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+              with:
+                  name: images-${{ github.sha }}
+                  path: ${{ runner.temp }}/images
+                  if-no-files-found: error
+                  overwrite: "true"
+    release-publish:
+        profile: release
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+              with:
+                  persist-credentials: "false"
+            - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+              with:
+                  name: images-${{ github.sha }}
+                  path: ${{ runner.temp }}/images
+            - run: sudo apt-get update -qq && sudo apt-get install -y skopeo
+            - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550
+              with:
+                  registry: ghcr.io
+                  username: ${{ github.actor }}
+                  password: ${{ secrets.GITHUB_TOKEN }}
+            - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550
+              with:
+                  registry: harbor.socrat.alchemmist.xyz
+                  username: ${{ secrets.HARBOR_USERNAME }}
+                  password: ${{ secrets.HARBOR_PASSWORD }}
+            - run: scripts/release/publish-images.sh "$RUNNER_TEMP/images"
+            - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+              with:
+                  name: release-manifest-${{ github.sha }}
+                  path: ${{ runner.temp }}/images/images.json
+                  if-no-files-found: error
+                  overwrite: "true"
+        permissions:
+            contents: read
+            packages: write
+    release-promote:
+        profile: release
+        steps:
+            - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+              with:
+                  name: release-manifest-${{ github.sha }}
+                  path: ${{ runner.temp }}/release-manifest
+            - run: |
+                  images=$(jq -ce 'select(keys == ["back","front","sync"])' "$RUNNER_TEMP/release-manifest/images.json")
+                  echo "RELEASE_IMAGES=$images" >> "$GITHUB_ENV"
+            - uses: alchemmist/deploy-to-socrat@881b4d9513ed3cd140926201118770c29ed68597
+              with:
+                  images: ${{ env.RELEASE_IMAGES }}
+                  token: ${{ secrets.HOMELAB_DEPLOY_KEY }}
+flows:
+    review:
+        trigger: pull-request
+        presentation: github-pr
+        nodes:
+            workflow-graph: {}
+            fmt-check:
+                needs:
+                    - workflow-graph
+            triple-quotes:
+                needs:
+                    - workflow-graph
+            suppressions:
+                needs:
+                    - workflow-graph
+            rounded-left-accent:
+                needs:
+                    - workflow-graph
+            hardcoded-colors:
+                needs:
+                    - workflow-graph
+            docs-links:
+                needs:
+                    - workflow-graph
+            lint:
+                needs:
+                    - suppressions
+            object-annotations:
+                needs:
+                    - workflow-graph
+            type-casts:
+                needs:
+                    - workflow-graph
+            type:
+                needs:
+                    - object-annotations
+                    - type-casts
+            analyze:
+                needs:
+                    - lint
+            time-bombs:
+                needs:
+                    - analyze
+                    - type
+            test-fast:
+                needs:
+                    - analyze
+            test-medium:
+                needs:
+                    - analyze
+            test-slow:
+                needs:
+                    - test-fast
+                    - test-medium
+            flaky-tests:
+                needs:
+                    - test-slow
+            build:
+                needs:
+                    - test-slow
+            coverage:
+                needs:
+                    - test-slow
+            mutation:
+                needs:
+                    - coverage
+            bundle-size:
+                needs:
+                    - build
+            frontend-performance:
+                needs:
+                    - build
+            audit:
+                needs:
+                    - build
+    main:
+        trigger:
+            push:
+                branches:
+                    - main
+        nodes:
+            workflow-graph: {}
+            fmt-check: {}
+            triple-quotes: {}
+            suppressions: {}
+            hardcoded-colors: {}
+            docs-links: {}
+            lint: {}
+            object-annotations: {}
+            type-casts: {}
+            type: {}
+            analyze: {}
+            time-bombs: {}
+            test-fast: {}
+            test-medium: {}
+            test-slow: {}
+            flaky-tests: {}
+            build: {}
+            coverage: {}
+            mutation: {}
+            bundle-size: {}
+            frontend-performance: {}
+            audit: {}
+    release:
+        trigger:
+            push:
+                branches:
+                    - main
+        execution: github-actions
+        presentation: release
+        concurrency: monori-production
+        nodes:
+            accept:
+                operation: release-accept
+            build:
+                operation: release-build
+                needs:
+                    - accept
+            publish:
+                operation: release-publish
+                needs:
+                    - build
+            promote:
+                operation: release-promote
+                needs:
+                    - publish

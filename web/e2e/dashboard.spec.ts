@@ -1,5 +1,37 @@
 import { test, expect, openApp, gotoSection } from "./fixtures/fixtures.js";
 
+for (const theme of ["light", "dark"]) {
+    test(`chart tooltips show category and group names in ${theme} theme`, async ({
+        page,
+        user,
+    }) => {
+        const accountId = (await user.api.snapshot()).accounts[0]!.id;
+        const { id: expenseGroup } = await user.api.createGroup("Household");
+        const { id: expenseCategory } = await user.api.createCategory("Groceries", expenseGroup);
+        const { id: incomeGroup } = await user.api.createGroup("Earnings", "income");
+        const { id: incomeCategory } = await user.api.createCategory("Wages", incomeGroup);
+        await user.api.addTransaction({ accountId, categoryId: expenseCategory, amount: -1234500 });
+        await user.api.addTransaction({ accountId, categoryId: incomeCategory, amount: 2345600 });
+        await page.addInitScript((value) => localStorage.setItem("theme", value), theme);
+        await openApp(page, user);
+        await gotoSection(page, "Dashboard");
+
+        for (const [title, label, amount] of [
+            ["Expense structure by group", "Household", "12 345 ₽"],
+            ["Categories through the year", "Groceries", "12 345 ₽"],
+            ["Income sources through the year", "Wages", "23 456 ₽"],
+        ] as const) {
+            const card = page.locator(".chart-card", { hasText: title });
+            await card.locator(".recharts-bar-rectangle path:visible").last().hover();
+            const tooltip = card.locator(".mantine-ChartTooltip-tooltip");
+            await expect(tooltip).toBeVisible();
+            await expect(tooltip.getByText(label, { exact: true })).toBeVisible();
+            await expect(tooltip).toContainText(amount);
+            await expect(tooltip).not.toContainText(/cat-\d+|\bg\d+\b/);
+        }
+    });
+}
+
 test("dashboard shows the seeded balances, KPIs and charts", async ({ page, user }) => {
     const snap = await user.api.snapshot();
     const accountId = snap.accounts[0]!.id;
@@ -47,10 +79,13 @@ test("dashboard shows the seeded balances, KPIs and charts", async ({ page, user
     await expect(page.locator(".chart-card").first()).toBeVisible();
     expect(await page.locator(".chart-card").count()).toBeGreaterThan(2);
 
-    const merchantsCard = page.locator(".chart-card", { hasText: "Top merchants" });
-    const longTick = merchantsCard.locator(`.merchant-tick[title="${longMerchant}"]`);
+    const merchantsCard = page.locator(".chart-card", { hasText: "Top merchants ·" });
+    const longTick = merchantsCard.locator(`.merchant-tick[aria-label="${longMerchant}"]`);
     await longTick.scrollIntoViewIfNeeded();
     await expect(longTick).toBeVisible();
+
+    await longTick.hover();
+    await expect(page.getByRole("tooltip")).toHaveText(longMerchant);
 
     // The responsive chart re-mounts its ticks when the viewport changes, so a
     // one-shot boundingBox can land mid-remount and read null. Retry until the

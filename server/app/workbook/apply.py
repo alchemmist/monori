@@ -1,13 +1,15 @@
+# Copyright (c) 2026
 """
 Writes a parsed workbook (see ``importer.parse_workbook``) into the.
 
 database for one user. The caller owns the connection and the commit.
 """
 
-import datetime
-import sqlite3
+import datetime as dt
 from collections.abc import Iterable, Mapping
 
+from monori.server.app.db_records import db_int, db_str
+from monori.server.app.db_types import DatabaseConnection
 from monori.server.app.domain_types import TransactionSource
 from monori.server.app.importer import ImportRow
 from monori.server.app.ingest import commit_rows, dedup_text, historical_day_counts
@@ -24,16 +26,16 @@ from monori.server.app.workbook.parser import account_slot
 
 
 def _now() -> str:
-    return datetime.datetime.now(datetime.UTC).strftime("%Y-%m-%dT%H:%M:%S")
+    return dt.datetime.now(dt.UTC).strftime("%Y-%m-%dT%H:%M:%S")
 
 
 def _upsert_groups(
-    c: sqlite3.Connection,
+    c: DatabaseConnection,
     uid: int,
     groups: Iterable[WorkbookGroup],
 ) -> tuple[dict[str, int], int]:
     existing = {
-        str(r["name"]): int(r["id"])
+        db_str(r["name"], "name"): db_int(r["id"], "id")
         for r in c.execute("SELECT id, name FROM category_groups WHERE user_id=?", (uid,))
     }
     created = 0
@@ -57,13 +59,13 @@ def _upsert_groups(
 
 
 def _upsert_categories(
-    c: sqlite3.Connection,
+    c: DatabaseConnection,
     uid: int,
     categories: Iterable[WorkbookCategory],
     group_ids: Mapping[str, int],
 ) -> tuple[dict[tuple[str, str], int], int]:
     existing = {
-        (int(r["group_id"]), str(r["name"])): int(r["id"])
+        (db_int(r["group_id"], "group_id"), db_str(r["name"], "name")): db_int(r["id"], "id")
         for r in c.execute(
             "SELECT c.id, c.group_id, c.name FROM categories c"
             " JOIN category_groups g ON g.id = c.group_id WHERE g.user_id=?",
@@ -71,7 +73,7 @@ def _upsert_categories(
         )
     }
     max_sort = {
-        int(r["group_id"]): int(r["s"])
+        db_int(r["group_id"], "group_id"): db_int(r["s"], "s")
         for r in c.execute(
             "SELECT c.group_id, MAX(c.sort) s FROM categories c"
             " JOIN category_groups g ON g.id = c.group_id WHERE g.user_id=?"
@@ -104,7 +106,7 @@ def _upsert_categories(
     return ids, created
 
 
-def _category_index(c: sqlite3.Connection, uid: int) -> dict[str, list[int]]:
+def _category_index(c: DatabaseConnection, uid: int) -> dict[str, list[int]]:
     """
     Every category the user owns, keyed by a normalized name, so a workbook cell.
 
@@ -119,7 +121,7 @@ def _category_index(c: sqlite3.Connection, uid: int) -> dict[str, list[int]]:
         " ORDER BY c.sort, c.id",
         (uid,),
     ):
-        index.setdefault(_norm(str(r["name"])), []).append(int(r["id"]))
+        index.setdefault(_norm(db_str(r["name"], "name")), []).append(db_int(r["id"], "id"))
     return index
 
 
@@ -146,7 +148,7 @@ def _drop_already_present(
 
 
 def _import_transactions(
-    c: sqlite3.Connection,
+    c: DatabaseConnection,
     uid: int,
     transactions: Iterable[WorkbookTransaction],
     mapping: Mapping[str, int],
@@ -221,7 +223,7 @@ def _import_transactions(
 
 
 def _import_budgets(
-    c: sqlite3.Connection,
+    c: DatabaseConnection,
     budgets: Iterable[WorkbookBudget],
     category_ids: Mapping[tuple[str, str], int],
     *,
@@ -260,7 +262,7 @@ def _import_budgets(
     return written, skipped
 
 
-def budget_conflicts(c: sqlite3.Connection, uid: int, budgets: Iterable[WorkbookBudget]) -> int:
+def budget_conflicts(c: DatabaseConnection, uid: int, budgets: Iterable[WorkbookBudget]) -> int:
     """
     Count workbook budget cells that collide with the user's existing budgets.
 
@@ -268,7 +270,11 @@ def budget_conflicts(c: sqlite3.Connection, uid: int, budgets: Iterable[Workbook
     overwrite/skip choice makes a difference.
     """
     existing = {
-        (r["name"], r["year"], r["month"])
+        (
+            db_str(r["name"], "name"),
+            db_int(r["year"], "year"),
+            db_int(r["month"], "month"),
+        )
         for r in c.execute(
             "SELECT cat.name AS name, b.year AS year, b.month AS month FROM budgets b"
             " JOIN categories cat ON cat.id = b.category_id"
@@ -280,7 +286,7 @@ def budget_conflicts(c: sqlite3.Connection, uid: int, budgets: Iterable[Workbook
 
 
 def apply_workbook(
-    c: sqlite3.Connection,
+    c: DatabaseConnection,
     uid: int,
     parsed: ParsedWorkbook,
     mapping: Mapping[str, int],

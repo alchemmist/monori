@@ -11,6 +11,7 @@ export default {
         "markdownlint-cli2",
         "oxlint",
         "oxlint-tsgolint",
+        "postcss",
         "prettier",
     ],
 };

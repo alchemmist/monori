@@ -47,10 +47,24 @@ export type TransferTableItem =
           amount: number;
       };
 
+export type LedgerSort = {
+    column: "Date" | "Amount";
+    direction: "ascending" | "descending";
+} | null;
+
+function rowAmount(row: TransferTableItem) {
+    return row.kind === "transfer" ? row.amount : row.tx.amount;
+}
+
+function rowDate(row: TransferTableItem) {
+    return row.kind === "transfer" ? row.out.date : row.tx.date;
+}
+
 export function mergeTransferRows(
     rows: Transaction[],
     all: Transaction[] = rows,
     expanded: Set<string> = new Set(),
+    sort: LedgerSort = null,
 ): TransferTableItem[] {
     const legs = new Map<string, Transaction[]>();
     for (const t of all) {
@@ -61,10 +75,10 @@ export function mergeTransferRows(
     }
 
     const emitted = new Set<string>();
-    const items: TransferTableItem[] = [];
+    const groups: TransferTableItem[][] = [];
     for (const t of rows) {
         if (!isTransfer(t)) {
-            items.push({ kind: "tx", key: `t${t.id}`, tx: t });
+            groups.push([{ kind: "tx", key: `t${t.id}`, tx: t }]);
             continue;
         }
         if (emitted.has(t.transferId)) continue;
@@ -72,24 +86,37 @@ export function mergeTransferRows(
         const out = pair.find((leg) => leg.amount < 0);
         const inLeg = pair.find((leg) => leg.amount > 0);
         if (pair.length !== 2 || !out || !inLeg) {
-            items.push({ kind: "tx", key: `t${t.id}`, tx: t });
+            groups.push([{ kind: "tx", key: `t${t.id}`, tx: t }]);
             continue;
         }
         emitted.add(t.transferId);
-        items.push({
-            kind: "transfer",
-            key: `x${t.transferId}`,
-            transferId: t.transferId,
-            out,
-            in: inLeg,
-            amount: inLeg.amount,
-        });
+        const group: TransferTableItem[] = [
+            {
+                kind: "transfer",
+                key: `x${t.transferId}`,
+                transferId: t.transferId,
+                out,
+                in: inLeg,
+                amount: inLeg.amount,
+            },
+        ];
         if (expanded.has(t.transferId)) {
-            items.push({ kind: "leg", key: `l${out.id}`, tx: out });
-            items.push({ kind: "leg", key: `l${inLeg.id}`, tx: inLeg });
+            group.push({ kind: "leg", key: `l${out.id}`, tx: out });
+            group.push({ kind: "leg", key: `l${inLeg.id}`, tx: inLeg });
         }
+        groups.push(group);
     }
-    return items;
+    // Sort whole groups so expanded legs follow their parent even for tied values.
+    if (sort) {
+        groups.sort((a, b) => {
+            const order =
+                sort.column === "Amount"
+                    ? rowAmount(a[0]!) - rowAmount(b[0]!)
+                    : rowDate(a[0]!).localeCompare(rowDate(b[0]!));
+            return sort.direction === "ascending" ? order : -order;
+        });
+    }
+    return groups.flat();
 }
 
 /** The date a merged row shows: the outgoing leg's, since that is when the

@@ -1,3 +1,4 @@
+# Copyright (c) 2026
 """
 Characterization tests aimed at the parser's least-exercised helpers. The.
 
@@ -6,7 +7,7 @@ functions those imports lean on, so a single flipped offset, dropped default or
 renamed key is caught here instead of slipping through as a survived mutant.
 """
 
-import datetime
+import datetime as dt
 from collections.abc import Sequence
 from dataclasses import dataclass
 from io import BytesIO
@@ -42,8 +43,8 @@ TX_HEADER: list[str | None] = [
 ]
 
 
-def _workbook_datetime(year: int, month: int, day: int) -> datetime.datetime:
-    return datetime.datetime(year, month, day, tzinfo=datetime.UTC).replace(tzinfo=None)
+def _workbook_datetime(year: int, month: int, day: int) -> dt.datetime:
+    return dt.datetime(year, month, day, tzinfo=dt.UTC).replace(tzinfo=None)
 
 
 def _active(wb: Workbook) -> Worksheet:
@@ -276,7 +277,7 @@ def test_parse_year_sheet_reads_russian_available_label() -> None:
 
 @dataclass(frozen=True)
 class PlainTransactionFixture:
-    date: datetime.datetime
+    date: dt.datetime
     amount: float
     category: str
     status: str = "OK"
@@ -496,3 +497,31 @@ def test_parse_workbook_reads_a_stated_category_sheet() -> None:
     ]
     groceries = next(category for category in parsed.categories if category.name == "Groceries")
     assert groceries.keywords == "lenta|okey"
+
+
+def test_year_summaries_read_localized_labels_and_preserve_zero_seeds() -> None:
+    _, ws = _sheet("2026")
+    ws.cell(1, 2, "JAN 2026")
+    ws.cell(8, 1, "Category")
+    for base in (2, 6, 10):
+        for offset, label in enumerate(("Budgeted", "Outflows", "Balance")):
+            ws.cell(8, base + offset, label)
+    ws.cell(6, 4, "Not budgeted in December")
+    ws.cell(6, 3, 0)
+    ws.cell(3, 8, "Not budgeted in January")
+    ws.cell(3, 7, 12.34)
+    ws.cell(2, 8, "Поступления в феврале")
+    ws.cell(2, 7, 123.45)
+    ws.cell(6, 7, "Доступный остаток")
+    ws.cell(5, 7, 67.89)
+    ws.cell(1, 11, 99)
+    layout = _find_layout(ws)
+    assert layout is not None
+
+    parsed = _parse_year_sheet(ws, 2026, layout)
+
+    assert parsed.months == [1, 2, 3]
+    assert parsed.income == {2: 12345}
+    assert parsed.available == {2: 6789}
+    assert parsed.seeds == {1: 0, 2: 1234}
+    assert parsed.seed == 0

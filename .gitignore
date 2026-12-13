@@ -33,3 +33,7 @@ web/playwright-report/
 .issue197/
 node_modules
 mutation.log
+/.local-data/
+
+package-lock.json
+uv.lock

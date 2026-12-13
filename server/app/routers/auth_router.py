@@ -1,3 +1,4 @@
+# Copyright (c) 2026
 """
 In-app authentication: register, obtain a token, and read the current user.
 
@@ -10,7 +11,7 @@ a ``current_user`` dependency other routes can adopt.
 import sqlite3
 from datetime import UTC, datetime
 from enum import StrEnum
-from typing import Annotated, cast
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.security import OAuth2PasswordRequestForm
@@ -19,11 +20,16 @@ from pydantic.dataclasses import dataclass as pydantic_dataclass
 
 from monori.server.app.admin import admin_emails
 from monori.server.app.auth import AuthenticatedUser, current_user
-from monori.server.app.db import begin_write
-from monori.server.app.db_records import UserRecord
+from monori.server.app.db import DatabaseConnection, begin_write
+from monori.server.app.db_records import UserRecord, db_int, row_int, row_str
 from monori.server.app.deps import UserResponse, conn, serialize_user
 from monori.server.app.emails import canonical_email, normalize_email
-from monori.server.app.security import create_access_token, hash_password, verify_password
+from monori.server.app.security import (
+    create_access_token,
+    hash_password,
+    sso_only_users,
+    verify_password,
+)
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -87,7 +93,9 @@ class OAuthTokenType(StrEnum):
     BEARER = "bearer"
 
 
-def create_user(c: sqlite3.Connection, raw_email: str, password: str) -> UserResponse:
+def create_user(
+    c: DatabaseConnection, raw_email: str, password: str, *, commit: bool = True
+) -> UserResponse:
     """
     Validate and insert a user (with a default Cash account), returning the.
 
@@ -98,6 +106,8 @@ def create_user(c: sqlite3.Connection, raw_email: str, password: str) -> UserRes
     real mailbox cannot register several accounts through provider aliasing
     (Gmail dots, ``+tag`` sub-addressing).
     """
+    if sso_only_users() is not None:
+        raise HTTPException(403, "Account creation is disabled")
     email = normalize_email(raw_email)
     if not _valid_email(email):
         raise HTTPException(400, INVALID_EMAIL_DETAIL)
@@ -111,15 +121,20 @@ def create_user(c: sqlite3.Connection, raw_email: str, password: str) -> UserRes
     except sqlite3.IntegrityError:
         c.rollback()
         raise HTTPException(409, DUPLICATE_EMAIL_DETAIL) from None
-    uid = cast("int", cur.lastrowid)
-    if c.execute(USER_COUNT_SQL).fetchone()[0] == 1:
+    uid = db_int(cur.lastrowid, "lastrowid")
+    count_row = c.execute(USER_COUNT_SQL).fetchone()
+    if count_row is not None and db_int(count_row[0], "count") == 1:
         c.execute(ASSIGN_ACCOUNTS_SQL, (uid,))
         c.execute(ASSIGN_GROUPS_SQL, (uid,))
         c.execute(ASSIGN_CONNECTIONS_SQL, (uid,))
     if not c.execute(USER_ACCOUNT_SQL, (uid,)).fetchone():
         c.execute(INSERT_CASH_ACCOUNT_SQL, (uid,))
-    row = cast("sqlite3.Row", c.execute(SELECT_USER_SQL, (uid,)).fetchone())
-    c.commit()
+    row = c.execute(SELECT_USER_SQL, (uid,)).fetchone()
+    if row is None:
+        msg = "created user was not found"
+        raise RuntimeError(msg)
+    if commit:
+        c.commit()
     return serialize_user(UserRecord.from_row(row))
 
 
@@ -133,9 +148,25 @@ def register(body: RegisterBody) -> UserResponse:
         c.close()
 
 
+def record_login(c: DatabaseConnection, user_id: int, email: str) -> None:
+    """Refresh privileges and audit a successful login in the current transaction."""
+    now = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%S")
+    admin_canon = {canonical_email(e) for e in admin_emails()}
+    c.execute(
+        "UPDATE users SET is_admin=?, last_login=? WHERE id=?",
+        (1 if canonical_email(email) in admin_canon else 0, now, user_id),
+    )
+    c.execute(
+        "INSERT INTO activity_events (user_id, kind, created_at) VALUES (?, 'login', ?)",
+        (user_id, now),
+    )
+
+
 @router.post("/token")
 def token(form: Annotated[OAuth2PasswordRequestForm, Depends()]) -> TokenResponse:
     """OAuth2 password grant: ``username`` is the email. Returns a bearer token."""
+    if sso_only_users() is not None:
+        raise HTTPException(403, "Password sign-in is disabled")
     email = normalize_email(form.username)
     c = conn()
     try:
@@ -146,24 +177,12 @@ def token(form: Annotated[OAuth2PasswordRequestForm, Depends()]) -> TokenRespons
 
         if row is None:
             raise HTTPException(401, "no account is registered for this email")
-        password_hash = row["password_hash"]
-        user_id = row["id"]
-        if not isinstance(password_hash, str) or not isinstance(user_id, int):
-            msg = "stored user credentials have invalid types"
-            raise TypeError(msg)
+        password_hash = row_str(row, "password_hash")
+        user_id = row_int(row, "id")
         if not verify_password(password_hash, form.password):
             raise HTTPException(401, "incorrect password")
 
-        now = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%S")
-        admin_canon = {canonical_email(e) for e in admin_emails()}
-        c.execute(
-            "UPDATE users SET is_admin=?, last_login=? WHERE id=?",
-            (1 if canonical_email(email) in admin_canon else 0, now, user_id),
-        )
-        c.execute(
-            "INSERT INTO activity_events (user_id, kind, created_at) VALUES (?, 'login', ?)",
-            (user_id, now),
-        )
+        record_login(c, user_id, email)
         c.commit()
     finally:
         c.close()

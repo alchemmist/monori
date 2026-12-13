@@ -1,3 +1,4 @@
+# Copyright (c) 2026
 import pytest
 from fastapi.testclient import TestClient
 from pydantic import TypeAdapter
@@ -74,6 +75,9 @@ def test_snapshot_serialization_contract(api: Api, client: TestClient) -> None:
             "source": "manual",
             "hidden": False,
             "splits": [],
+            "refund_of_id": None,
+            "refund_ids": [],
+            "refund_amounts": {},
         },
     ]
     assert serialized["budgets"] == [{"category_id": cat, "year": 2026, "month": 3, "amount": 5000}]

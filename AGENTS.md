@@ -4,6 +4,19 @@ Behavioral guidelines to reduce common LLM coding mistakes. Merge with project-s
 
 **Tradeoff:** These guidelines bias toward caution over speed. For trivial tasks, use judgment.
 
+## Language
+
+Use English for committed project content and GitHub communication, regardless
+of the language of the request. This includes commit messages, branch and tag
+names, documentation, issue and PR titles and descriptions, comments, reviews,
+review replies, status updates, labels and release notes.
+
+## Pull requests
+
+Use the [ready-to-merge skill](.agents/skills/ready-to-merge/SKILL.md) when opening
+a PR, preparing it for review or addressing review feedback. Follow its draft,
+CI and review-thread gates before marking ready or requesting reviewers.
+
 ## 1. Think Before Coding
 
 **Don't assume. Don't hide confusion. Surface tradeoffs.**

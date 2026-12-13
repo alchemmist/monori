@@ -83,6 +83,27 @@ export function monthlySeries(snapshot: Snapshot): MonthlySeries {
     return [...map.entries()].sort(([a], [b]) => a.localeCompare(b));
 }
 
+export function categoryMonthlySeries(snapshot: Snapshot, categoryId: Id) {
+    const incomeIds = incomeGroupIdSet(snapshot.groups);
+    const categories = snapshot.categories.filter(
+        (category) => category.id === categoryId && !incomeIds.has(category.groupId),
+    );
+    const monthly = monthlySeries({ ...snapshot, categories });
+    if (monthly.length === 0) return [];
+    const first = monthly[0]![0];
+    const last = monthly[monthly.length - 1]![0];
+    const start = +first.slice(0, 4) * 12 + +first.slice(5, 7) - 1;
+    const end = +last.slice(0, 4) * 12 + +last.slice(5, 7) - 1;
+    const totals = new Map(monthly);
+    return Array.from({ length: end - start + 1 }, (_, index) => {
+        const monthIndex = start + index;
+        const year = Math.floor(monthIndex / 12);
+        const monthNumber = (monthIndex % 12) + 1;
+        const key = `${year}-${String(monthNumber).padStart(2, "0")}`;
+        return { month: key, total: totals.get(key)?.expense ?? 0 };
+    });
+}
+
 /** Per-year totals from a monthlySeries result. Returns sorted
  * [{year, income, expense, net, savingsRate, avgExpense, months}]. */
 export function yearTotals(monthly: MonthlySeries) {
@@ -114,7 +135,12 @@ export function weekdayProfile(snapshot: Snapshot, year: string): number[] {
     const catById = new Map(snapshot.categories.map((c) => [c.id, c]));
     const sums = Array.from({ length: 7 }, (): number => 0);
     for (const t of effectiveTransactions(snapshot.transactions)) {
-        if (!t.date.startsWith(year) || t.categoryId == null || t.amount >= 0) continue;
+        if (
+            !t.date.startsWith(year) ||
+            t.categoryId == null ||
+            (t.amount >= 0 && t.refundOfId == null)
+        )
+            continue;
         if (isTransfer(t)) continue;
         const cat = catById.get(t.categoryId);
         if (!cat || incomeIds.has(cat.groupId)) continue;
@@ -130,7 +156,12 @@ export function dayOfMonthProfile(snapshot: Snapshot, year: string): number[] {
     const catById = new Map(snapshot.categories.map((c) => [c.id, c]));
     const sums = Array.from({ length: 31 }, (): number => 0);
     for (const t of effectiveTransactions(snapshot.transactions)) {
-        if (!t.date.startsWith(year) || t.categoryId == null || t.amount >= 0) continue;
+        if (
+            !t.date.startsWith(year) ||
+            t.categoryId == null ||
+            (t.amount >= 0 && t.refundOfId == null)
+        )
+            continue;
         if (isTransfer(t)) continue;
         const cat = catById.get(t.categoryId);
         if (!cat || incomeIds.has(cat.groupId)) continue;
@@ -154,14 +185,23 @@ export function dayOfMonthProfile(snapshot: Snapshot, year: string): number[] {
  */
 export function categoryYearMatrix(
     snapshot: Snapshot,
-    year: string,
+    year: string | string[],
     { limit = 8, kind = "expense" }: { limit?: number; kind?: "expense" | "income" } = {},
 ): CategoryMatrixRow[] {
+    // A list of years uses one bucket per year, ranked across the entire period.
+    const annual = Array.isArray(year) ? new Map(year.map((y, i) => [y, i])) : null;
+    const length = annual?.size ?? 12;
     const incomeIds = incomeGroupIdSet(snapshot.groups);
-    const catById = new Map(snapshot.categories.map((c) => [c.id, c]));
+    const catById = new Map<Id | null, Category>(snapshot.categories.map((c) => [c.id, c]));
     const rows = new Map<Id, CategoryMatrixRow>();
     for (const t of effectiveTransactions(snapshot.transactions)) {
-        if (!t.date.startsWith(year) || t.transferId != null || t.categoryId == null) continue;
+        if (t.transferId != null) continue;
+        const index = annual
+            ? annual.get(t.date.slice(0, 4))
+            : t.date.startsWith(String(year))
+              ? +t.date.slice(5, 7) - 1
+              : undefined;
+        if (index == null) continue;
         const cat = catById.get(t.categoryId);
         if (!cat || (kind === "income" ? !incomeIds.has(cat.groupId) : incomeIds.has(cat.groupId)))
             continue;
@@ -171,13 +211,13 @@ export function categoryYearMatrix(
                 id: cat.id,
                 groupId: cat.groupId,
                 name: cat.name,
-                monthly: Array.from({ length: 12 }, (): number => 0),
+                monthly: Array.from({ length }, (): number => 0),
                 total: 0,
             };
             rows.set(cat.id, row);
         }
         const v = kind === "income" ? t.amount : -t.amount;
-        row.monthly[+t.date.slice(5, 7) - 1]! += v;
+        row.monthly[index]! += v;
         row.total += v;
     }
     const ranked = [...rows.values()]
@@ -188,11 +228,11 @@ export function categoryYearMatrix(
         id: null,
         groupId: null,
         name: "Other",
-        monthly: Array.from({ length: 12 }, (): number => 0),
+        monthly: Array.from({ length }, (): number => 0),
         total: 0,
     };
     for (const r of ranked.slice(limit)) {
-        for (let m = 0; m < 12; m++) other.monthly[m]! += r.monthly[m]!;
+        for (let m = 0; m < length; m++) other.monthly[m]! += r.monthly[m]!;
         other.total += r.total;
     }
     return [...ranked.slice(0, limit), other];
@@ -239,20 +279,30 @@ export function merchantKey(description: string): string {
 }
 
 /** Top merchants by spend for a year: [{name, fullName, total, count}] desc. */
-export function topMerchants(snapshot: Snapshot, year: string, limit = 10) {
+export function topMerchants(snapshot: Snapshot, year: string, limit = 10, categoryId?: Id) {
     const incomeIds = incomeGroupIdSet(snapshot.groups);
     const catById = new Map(snapshot.categories.map((c) => [c.id, c]));
+    const txById = new Map(
+        snapshot.transactions.map((transaction) => [transaction.id, transaction]),
+    );
     const sums = new Map<string, { fullName: string; total: number; count: number }>();
     for (const t of effectiveTransactions(snapshot.transactions)) {
-        if (!t.date.startsWith(year) || t.categoryId == null || t.amount >= 0) continue;
+        if (!t.date.startsWith(year) || t.categoryId == null) continue;
+        if (categoryId != null && t.categoryId !== categoryId) continue;
         if (isTransfer(t)) continue;
         const cat = catById.get(t.categoryId);
         if (!cat || incomeIds.has(cat.groupId)) continue;
-        const key = merchantKey(t.description) || "(no description)";
+        const original =
+            t.amount > 0 && "refundOfId" in t && t.refundOfId != null
+                ? txById.get(t.refundOfId)
+                : undefined;
+        if (t.amount >= 0 && !original) continue;
+        const description = original?.description ?? t.description;
+        const key = merchantKey(description) || "(no description)";
         let e = sums.get(key);
-        if (!e) sums.set(key, (e = { fullName: t.description || key, total: 0, count: 0 }));
+        if (!e) sums.set(key, (e = { fullName: description || key, total: 0, count: 0 }));
         e.total += -t.amount;
-        e.count += 1;
+        if (t.amount < 0) e.count += 1;
     }
     return [...sums.entries()]
         .map(([name, v]) => ({ name, ...v }))
@@ -325,12 +375,15 @@ export function incomeStats(snapshot: Snapshot, year: string) {
  * totalOverrun (kopecks the envelopes went negative by) and the worst category.
  */
 export function disciplineMatrix(
-    yearResult: BudgetYearResult,
+    yearResult: BudgetYearResult | BudgetYearResult[],
     categories: Array<Pick<Category, "id" | "groupId" | "name">>,
     groups: CategoryGroup[],
     { upToMonth = 11 }: { upToMonth?: number } = {},
 ) {
     const incomeIds = incomeGroupIdSet(groups);
+    // upToMonth applies only to the last year in a chronological range.
+    const results = Array.isArray(yearResult) ? yearResult : [yearResult];
+    const lastMonth = (results.length - 1) * 12 + upToMonth;
     type DisciplineCategory = Pick<Category, "id" | "groupId" | "name">;
     const rows: Array<{ category: DisciplineCategory; cells: DisciplineCell[] }> = [];
     let hits = 0,
@@ -339,16 +392,19 @@ export function disciplineMatrix(
     let worst: { category: DisciplineCategory; overrun: number } | null = null;
     for (const c of categories) {
         if (incomeIds.has(c.groupId)) continue;
-        const months = yearResult.byCategory.get(c.id);
-        if (!months) continue;
+        const months = results.flatMap(
+            (result) =>
+                result.byCategory.get(c.id) ??
+                Array.from({ length: 12 }, () => ({ budgeted: 0, balance: 0, outflows: 0 })),
+        );
         const cells: DisciplineCell[] = [];
         let any = false,
             catOverrun = 0;
-        for (let m = 0; m < 12; m++) {
+        for (let m = 0; m < months.length; m++) {
             const { budgeted, balance } = months[m]!;
             const spent = -months[m]!.outflows;
             const availableThisMonth = balance + spent;
-            if (m > upToMonth) {
+            if (m > lastMonth) {
                 cells.push({ budgeted: 0, available: 0, spent: 0, ratio: null });
                 continue;
             }

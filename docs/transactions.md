@@ -20,7 +20,28 @@ signed amount, the account, the assigned category, and your own comment.
 - **Category** — a specific category, or *uncategorized* to find rows that still
   need a home.
 - **Account** — narrow to one account (shown once you have more than one).
-- **Year** — narrow to a single year.
+- **Date range** — replaces the year selector. Open the calendar and select the
+  first and last day, or type
+  both dates, then choose **Apply dates**. Both endpoints are included; selecting
+  the same day twice filters to that day. Use the calendar heading to jump to a
+  month or year. For a full year, choose January 1 through December 31. With no
+  applied period, the calendar opens at the latest transaction month, or the
+  current month if the ledger is empty. **Reset dates** restores all dates.
+- **Amount** — type signed minimum and maximum amounts in rubles, including
+  kopecks with a comma or decimal point, or adjust the slider. Leave either field
+  empty for no limit on that side. Both endpoints are included. **Positive** sets
+  the range from zero to the largest available amount; **Negative** sets the
+  range from the smallest available amount to zero. Both presets include zero
+  and update the fields and handles together. **All** clears both bounds. Moving
+  a handle or editing a field replaces the preset without a separate sign filter.
+  The slider uses range-aware keyboard increments; the fields remain kopeck-exact.
+  Hold **Shift** while dragging either handle to resize the range symmetrically
+  around its current midpoint. Both handles stop together at a scale limit or
+  when they meet.
+  Invalid or reversed bounds show an error and keep the last valid filter.
+  Closing and reopening the amount panel restores those applied bounds.
+  Explicit limits stay applied when other filters change or more transactions load, even if no rows
+  match.
 
 Filtering happens live over the loaded snapshot; changing a filter resets you to
 the first page.
@@ -61,6 +82,19 @@ quietly wrong until the next reload.
 Rows that belong to a transfer, and hidden rows, are read-only: split the
 transfer or unhide the row first.
 
+### Refunds
+
+Choose **Mark as refund** from an incoming transaction's row menu to link it to
+an original purchase. The dialog shows the refund's date, description and amount
+while you choose the purchase. **Change refund link** opens the same dialog for
+an existing refund.
+
+Purchases with linked refunds show **refunded · amount** below their original
+amount. This is the sum of all linked refunds, including partial refunds and
+refunds hidden or outside the current filters. Click it to navigate to a linked
+refund. Editing a refund or changing, removing or deleting its link updates the
+displayed total.
+
 ### Deleting a row
 
 The **…** menu at the end of a row deletes it, after a confirmation that spells
@@ -97,6 +131,21 @@ The **Transfer** button records one by hand. **Find transfers** scans the ledger
 for pairs the bank delivered as two rows and offers to merge them; monori also
 does this by itself after every import and sync. The row menu splits a transfer
 back into two ordinary transactions, or deletes both.
+
+If only one side is present (for example, an imported incoming bank transfer),
+choose **Convert to transfer** in that transaction's action menu. Select the
+opposite account and confirm **Create transfer**. The original amount and date
+are preserved; monori creates the matching outflow or inflow on the selected
+account and links the pair immediately. Use **Find transfers** instead when
+both sides are already recorded, to avoid creating an extra transaction.
+If you later import the real opposite leg from the other bank, it may be added
+as another transaction because its bank description or timestamp differs from the generated
+**Transfer** leg. To remove the duplicate, split the converted transfer, delete
+only the generated **Transfer** leg, then use **Find transfers** to link the two
+real bank transactions.
+
+Split transactions, balance adjustments, zero amounts and transactions with
+linked refunds cannot be converted.
 
 Transfers are uncategorized on purpose, so they never show up as income or
 expense in the budget or on the dashboard. See [Accounts](accounts.md).

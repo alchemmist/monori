@@ -115,6 +115,10 @@ erDiagram
         TEXT comment "required"
         INTEGER sort "required"
     }
+    refund_links {
+        INTEGER refund_tx_id PK, FK "-> transactions.id"
+        INTEGER original_tx_id FK "-> transactions.id, required"
+    }
     transfers {
         TEXT id PK
         INTEGER user_id FK "-> users.id"
@@ -159,6 +163,21 @@ erDiagram
         TEXT day PK
         INTEGER count "required"
     }
+    oidc_identities {
+        TEXT issuer PK
+        TEXT subject PK
+        INTEGER user_id FK "-> users.id, required"
+    }
+    reconcile_events {
+        INTEGER id PK
+        INTEGER account_id FK "-> accounts.id, required"
+        INTEGER user_id FK "-> users.id, required"
+        TEXT created_at "required"
+        INTEGER actual_balance "required"
+        INTEGER computed_balance "required"
+        INTEGER delta "required"
+        INTEGER adjustment_tx_id FK "-> transactions.id"
+    }
     category_group_types ||--o{ category_groups : "type_id"
     users |o--o{ category_groups : "user_id"
     category_groups ||--o{ categories : "group_id"
@@ -173,6 +192,8 @@ erDiagram
     categories |o--o{ transactions : "category_id"
     categories ||--o{ splits : "category_id"
     transactions ||--o{ splits : "transaction_id"
+    transactions ||--o{ refund_links : "original_tx_id"
+    transactions |o--o{ refund_links : "refund_tx_id"
     transactions ||--o{ transfers : "in_tx_id"
     transactions ||--o{ transfers : "out_tx_id"
     users |o--o{ transfers : "user_id"
@@ -182,6 +203,10 @@ erDiagram
     accounts |o--o{ users : "default_account_id"
     users ||--o{ activity_events : "user_id"
     users ||--o{ feature_usage : "user_id"
+    users ||--o{ oidc_identities : "user_id"
+    transactions |o--o{ reconcile_events : "adjustment_tx_id"
+    users ||--o{ reconcile_events : "user_id"
+    accounts ||--o{ reconcile_events : "account_id"
 ```
 
 <!-- schema-diagram:end -->
@@ -374,6 +399,31 @@ avoid inserting a row that already exists; see [Importing](importing.md).
 
 ## Backups
 
-The database is a single file. To back up, copy `monori.db` (and its `-wal`
-sidecar if present) while the app is stopped, or use SQLite's own online backup.
+Back up `monori.db` with SQLite's online backup API, or stop the application
+before copying the database and any existing WAL sidecar. Keep the matching
+`.encryption_key` and `.auth_secret` files beside the database. If these secrets
+are supplied through `MONORI_ENCRYPTION_KEY` or `MONORI_AUTH_SECRET`, preserve
+the configured values separately. Losing the encryption key makes saved bank
+credentials and sessions unreadable; losing the auth secret invalidates login
+tokens.
+
+Store private migration snapshots in `.local-data/`, which is ignored by Git.
+Keep independent databases in separate subdirectories instead of overwriting
+`server/data/monori.db`. Include historical backups and matching secrets.
+The development data in `server/data/`, root `.env`, and `deploy/.env` are also
+local files: a fresh clone does not restore them. Transfer them separately
+through secure storage, and never commit databases, bank browser profiles,
+debug captures, or secrets.
+
+Before removing a snapshot's old location, verify the copied files and database
+integrity. If Syncthing manages that location, pause the folder, copy and verify
+its contents, update the folder path while paused, then resume synchronization
+and verify its status. Delete the old copy only after Syncthing uses the new
+path, so cleanup does not propagate as deletion to another device.
+
+To restore a snapshot, stop the destination application and preserve its current
+data separately. Restore the selected database and its matching secrets together,
+then verify that the application can open the data. Do not combine unrelated
+databases by replacing individual files.
+
 A backup/restore UI is planned in issue #28.

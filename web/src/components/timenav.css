@@ -6,7 +6,7 @@
 
 .timenav__svg {
     display: block;
-    border: 1px solid var(--m-border);
+    outline: 1px solid var(--m-border);
     border-radius: var(--m-radius-sm);
     background: var(--m-bg);
     cursor: crosshair;
@@ -16,9 +16,9 @@
 
 .timenav__area {
     fill: var(--m-text-faint);
-    fill-opacity: 0.28;
+    fill-opacity: 0.16;
     stroke: var(--m-text-dim);
-    stroke-opacity: 0.7;
+    stroke-opacity: 0.48;
     stroke-width: 1;
     pointer-events: none;
 }
@@ -44,7 +44,7 @@
 
 .timenav__window {
     fill: var(--m-accent);
-    fill-opacity: 0.05;
+    fill-opacity: 0.09;
     stroke: var(--m-accent);
     stroke-opacity: 0.35;
     stroke-width: 1;

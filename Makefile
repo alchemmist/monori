@@ -28,7 +28,7 @@ CLOC_EXCLUDE_DIRS := .git,.worktrees,.claude,node_modules,.venv,__pycache__,.pyt
 install:
 	cd web && npm install --no-audit --no-fund
 	cd tools/frontend-perf && npm install --no-audit --no-fund
-	uv sync --locked --all-groups
+	uv sync --all-groups
 	@if ! command -v cloc >/dev/null 2>&1; then \
 		sudo apt-get update && sudo apt-get install -y cloc; \
 	fi
@@ -160,6 +160,7 @@ fmt-back:
 	@(uv run --locked --group format ruff check server --fix >/dev/null 2>&1 || true)
 	uv run --locked --group format ruff format server
 	$(SQLFLUFF) fix server
+	$(SQLFLUFF) fix --dialect postgres server/postgres
 
 fmt-ci:
 	@files=$$(git ls-files '*.cjs' '*.css' '*.html' '*.json' '*.jsonc' '*.md' '*.mjs' '*.ts' '*.tsx' '*.yaml' '*.yml' | grep -Ev '^(web|server)/'); [ -z "$$files" ] || $(WEBBIN)/prettier --write $$files
@@ -173,6 +174,7 @@ fmt-check:
 	uv run --locked --group format ruff check $(PYTHON_SOURCES)
 	uv run --locked --group format ruff format --check $(PYTHON_SOURCES)
 	$(SQLFLUFF) lint .
+	$(SQLFLUFF) lint --dialect postgres server/postgres
 
 triple-quotes:
 	uv run --locked python -m monori.ci.lib.triple_quotes --base "$(BASE)"
@@ -197,6 +199,7 @@ lint-no-comments:
 
 lint-sql:
 	$(SQLFLUFF) lint .
+	$(SQLFLUFF) lint --dialect postgres server/postgres
 
 lint-yaml:
 	uvx yamllint -c .yamllint.yaml .
@@ -208,7 +211,7 @@ lint-docs:
 	python3 scripts/gen_schema_diagram.py --check
 
 docs-links:
-	@git ls-files '*.md' | lychee --config .lychee.toml --files-from -
+	@git ls-files '*.md' | lychee --config .lychee.toml --root-dir "$(CURDIR)" --files-from -
 
 lint-actions:
 	actionlint -shellcheck=
@@ -235,7 +238,7 @@ type-front:
 	cd web && ./node_modules/.bin/eslint "src/**/*.{ts,tsx}" "e2e/**/*.ts" "*.config.ts" stryker.conf.ts
 
 type-back:
-	uv sync --locked --no-editable --reinstall-package monori-common --reinstall-package monori-ci --reinstall-package monori-server --group type
+	uv sync --no-editable --reinstall-package monori-common --reinstall-package monori-ci --reinstall-package monori-server --group type
 	UV_NO_SYNC=1 uv run --locked --group type mypy
 
 analyze:
@@ -252,15 +255,21 @@ analyze-javascript-dead-code:
 
 audit: audit-deps audit-deps-py audit-secrets
 
-audit-deps:
-	cd web && npm ci --no-audit --no-fund --silent
+# One sync for both audit targets so make -j cannot interleave two uv.lock writes.
+audit-python-env:
+	rm -f uv.lock
+	uv sync --group audit
+
+audit-deps: audit-python-env
+	rm -f web/package-lock.json tools/frontend-perf/package-lock.json
+	cd web && npm install --no-audit --no-fund --silent
 	(cd web && npm audit --audit-level=high --json) | \
 		uv run --locked --group audit python -m monori.ci.lib.npm_audit_gate
-	cd tools/frontend-perf && npm ci --no-audit --no-fund --silent
+	cd tools/frontend-perf && npm install --no-audit --no-fund --silent
 	(cd tools/frontend-perf && npm audit --audit-level=high --json) | \
 		uv run --locked --group audit python -m monori.ci.lib.npm_audit_gate
 
-audit-deps-py:
+audit-deps-py: audit-python-env
 	@req=$$(mktemp); \
 	( uv export --group runtime --no-dev --no-hashes --format requirements-txt -o "$$req" \
 		&& uv run --locked --group audit pip-audit -r "$$req" ); code=$$?; \
@@ -280,7 +289,7 @@ time-bombs:
 test: t-front t-back t-e2e
 
 t-workflow:
-	env -u GITHUB_STEP_SUMMARY -u MUTATION_SUMMARY_PATH uv run --locked pytest -q ci/tests/test_main_workflow.py ci/tests/test_performance_workflow.py ci/tests/test_public_quality_graph.py
+	env -u GITHUB_STEP_SUMMARY -u MUTATION_SUMMARY_PATH uv run --locked --group test pytest -q ci/tests/test_main_workflow.py ci/tests/test_performance_workflow.py ci/tests/test_public_quality_graph.py
 
 t-fast:
 	cd web && npx vitest run --exclude "src/**/*.test.tsx"
@@ -470,3 +479,7 @@ mutation:
 	if [ $$front -ne 0 ] || [ $$back -ne 0 ]; then exit 1; fi
 
 check: fmt-check lint type analyze t-fast
+
+.PHONY: release-acceptance
+release-acceptance:
+	uv run --group test pytest -q server/tests/unit/test_migration.py server/tests/unit/test_serializers.py server/tests/unit/test_serving.py

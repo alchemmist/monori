@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
+    act,
     fireEvent,
     renderUI,
     resetStore,
@@ -10,6 +11,7 @@ import {
     within,
 } from "../test/render.jsx";
 import { useStore } from "../store.js";
+import { money } from "../format.js";
 import TransactionsPage from "./TransactionsPage.jsx";
 
 vi.mock("../api.js");
@@ -37,8 +39,219 @@ const categories = [
 
 describe("TransactionsPage", () => {
     beforeEach(() => {
+        window.history.replaceState({}, "", "/transactions");
         resetStore();
         vi.clearAllMocks();
+    });
+
+    it("edits a row without dropping its timestamp, sign or fractional amount", async () => {
+        seed({
+            accounts,
+            transactions: [
+                tx(7, { date: "2025-03-04T11:12:13", description: "Test", amount: 123450 }),
+            ],
+        });
+        const updateTransaction = vi.fn();
+        useStore.setState({ updateTransaction });
+        const { user, container } = renderUI(<TransactionsPage />);
+        const row = within(container.querySelector<HTMLElement>("[data-transaction-id='7']")!);
+        const edit = async (name: string, text: string) => {
+            await user.click(row.getByRole("button", { name }));
+            await user.keyboard(text);
+        };
+        await user.click(row.getByRole("button", { name: "Choose date" }));
+        expect(await screen.findByRole("button", { name: "4 March 2025" })).toHaveAttribute(
+            "data-selected",
+        );
+        await user.click(screen.getByRole("button", { name: "4 March 2025" }));
+        expect(updateTransaction).not.toHaveBeenCalled();
+        await edit("Date", "9.2.2026{Enter}");
+        expect(updateTransaction).toHaveBeenCalledWith(7, { date: "2026-02-09T11:12:13" });
+        await edit("Description", "New{Enter}");
+        expect(updateTransaction).toHaveBeenCalledWith(7, { description: "New" });
+        expect(row.getByRole("button", { name: "Amount" })).toHaveClass("tx-edit");
+        expect(container.querySelector(".tx-amount")).toHaveClass("money_pos");
+        expect(container.querySelector(".tx-amount")).toHaveTextContent("1 234,5 ₽");
+        await edit("Amount", "-9876,54{Enter}");
+        expect(updateTransaction).toHaveBeenCalledWith(7, { amount: -987654 });
+        for (const text of ["{Backspace}{Enter}", "-{Enter}", "1234.50{Enter}", "2{Escape}"])
+            await edit("Amount", text);
+        expect(updateTransaction).toHaveBeenCalledTimes(3);
+    });
+
+    it.each([0, 1, 2])("enables actions and account filters for %i active accounts", (count) => {
+        seed({ accounts: accounts.slice(0, count), transactions: [tx(1, { amount: 0 })] });
+        const { container } = renderUI(<TransactionsPage />);
+        expect(container.querySelector(".money_pos")).toBeNull();
+        expect(screen.getByRole("button", { name: "Add transaction" })).toHaveProperty(
+            "disabled",
+            count === 0,
+        );
+        for (const name of ["Transfer", "Find transfers"])
+            expect(screen.getByRole("button", { name })).toHaveProperty("disabled", count < 2);
+        expect(Boolean(screen.queryByRole("button", { name: "All accounts" }))).toBe(count > 1);
+    });
+
+    it("opens each toolbar action", async () => {
+        seed({ accounts, transactions: [] });
+        const openTab = vi.fn();
+        useStore.setState({ openTab });
+        const { user } = renderUI(<TransactionsPage />);
+        const click = (name: string) => user.click(screen.getByRole("button", { name }));
+        await click("Add transaction");
+        expect(openTab).toHaveBeenCalledWith("tx-new", {}, "tx-new");
+        await click("Import statement");
+        expect(openTab).toHaveBeenCalledWith("statement-import", {}, "statement-import");
+        await click("Transfer");
+        await user.click(screen.getByText(/Transfer with/));
+        expect(screen.queryByText(/Transfer with/)).toBeNull();
+        await click("Find transfers");
+        expect(await screen.findByText("Possible transfers")).toBeInTheDocument();
+    });
+
+    it("distinguishes hidden actions, the count and empty loading progress", async () => {
+        seed({ accounts, transactions: [tx(1, { amount: -234 })] });
+        const hideTx = vi.fn(),
+            unhideTx = vi.fn();
+        useStore.setState({
+            hideTx,
+            unhideTx,
+            loadHiddenTx: vi.fn(),
+            hiddenTx: [],
+            txProgress: { total: 0, loaded: 0 },
+        });
+        const { user, container } = renderUI(<TransactionsPage />);
+        expect(screen.getByRole("status")).toHaveTextContent("0%");
+        expect(container.querySelector(".money_pos")).toBeNull();
+        const hideButton = screen.getByRole("button", { name: "Hide transaction" });
+        expect(hideButton).toHaveAttribute("title", "Hide transaction");
+        const icon = hideButton.innerHTML;
+        expect(screen.queryByText("adjustment")).toBeNull();
+        expect(screen.queryByText("transfer")).toBeNull();
+        expect(screen.queryByText("hidden", { exact: true })).toBeNull();
+        expect(screen.queryByRole("button", { name: /split ·/ })).toBeNull();
+        await user.click(hideButton);
+        expect(hideTx).toHaveBeenCalledWith(1);
+        await user.click(screen.getByRole("button", { name: "Hidden" }));
+        expect(container.querySelector(".tx-count")).not.toHaveTextContent("hidden");
+        act(() => useStore.setState({ hiddenTx: [tx(2, { hidden: true })] }));
+        expect(container.querySelector(".tx-count")).toHaveTextContent("1 hidden");
+        const unhideButton = screen.getByRole("button", { name: "Unhide transaction" });
+        expect(unhideButton).toHaveAttribute("title", "Unhide transaction");
+        expect(unhideButton.innerHTML).not.toBe(icon);
+        expect(screen.getByText("hidden", { exact: true })).toBeInTheDocument();
+        await user.click(unhideButton);
+        expect(unhideTx).toHaveBeenCalledWith(2);
+    });
+
+    it("cycles numeric and chronological ordering independently and restores the ledger", async () => {
+        seed({
+            accounts,
+            transactions: [
+                tx(1, { date: "2025-01-03", amount: 500 }),
+                tx(2, { date: "2025-02-01", amount: -200 }),
+                tx(3, { date: "2025-03-01", amount: 1200 }),
+            ],
+        });
+        const { user, container } = renderUI(<TransactionsPage />);
+        const order = () =>
+            Array.from(container.querySelectorAll("[data-transaction-id]"), (row) =>
+                Number(row.getAttribute("data-transaction-id")),
+            );
+        const click = (name: string) => user.click(screen.getByRole("button", { name }));
+        expect(order()).toEqual([3, 2, 1]);
+        await click("Sort Date ascending");
+        expect(order()).toEqual([1, 2, 3]);
+        await click("Sort Date descending");
+        expect(order()).toEqual([3, 2, 1]);
+        await click("Sort Amount ascending");
+        expect(order()).toEqual([2, 1, 3]);
+        expect(container.querySelectorAll("th[aria-sort]")).toHaveLength(1);
+        await click("Sort Amount descending");
+        expect(order()).toEqual([3, 1, 2]);
+        await click("Clear Amount sort");
+        expect(order()).toEqual([3, 2, 1]);
+        expect(container.querySelector("th[aria-sort]")).toBeNull();
+    });
+
+    it.each([15000000, -15000000])(
+        "converts an existing %i transaction from its menu",
+        async (amount) => {
+            window.history.replaceState({}, "", "/demo/transactions");
+            seed({ accounts, transactions: [tx(1, { amount, accountId: 1 })] });
+            const { user } = renderUI(<TransactionsPage />);
+            await user.click(screen.getByRole("button", { name: "Transaction actions" }));
+            await user.click(screen.getByText("Convert to transfer"));
+            const dialog = within(screen.getByRole("dialog"));
+            await user.click(
+                dialog.getByRole("button", { name: amount > 0 ? /From account/ : /To account/ }),
+            );
+            await user.click(await screen.findByRole("option", { name: "Savings", hidden: true }));
+            await user.click(dialog.getByRole("button", { name: "Create transfer" }));
+            await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+            expect(useStore.getState().snapshot!.transactions).toHaveLength(2);
+            expect(useStore.getState().snapshot!.transfers).toHaveLength(1);
+        },
+    );
+
+    it.each([
+        { amount: 0 },
+        { source: "adjustment" },
+        { refundOfId: 2 },
+        { amount: -100, refundIds: [2] },
+        {
+            amount: -100,
+            splits: [
+                { id: 11, categoryId: 2, amount: -40, comment: "" },
+                { id: 12, categoryId: 2, amount: -60, comment: "" },
+            ],
+        },
+    ])("does not offer conversion for %j", async (patch) => {
+        seed({ accounts, transactions: [tx(1, patch)] });
+        const { user } = renderUI(<TransactionsPage />);
+        await user.click(screen.getByRole("button", { name: "Transaction actions" }));
+        expect(screen.queryByText("Convert to transfer")).not.toBeInTheDocument();
+    });
+
+    it.each(["x22", "22x"])("ignores malformed receipt ID %s", (value) => {
+        window.history.pushState({}, "", `/transactions?transactionId=${value}`);
+        try {
+            seed({ accounts, transactions: [tx(22, { description: "Visible entry" })] });
+            renderUI(<TransactionsPage />);
+            expect(screen.getByPlaceholderText("Search description or comment")).toHaveValue("");
+            expect(screen.getByText("Visible entry")).toBeInTheDocument();
+        } finally {
+            window.history.replaceState({}, "", "/");
+        }
+    });
+    it.each(["order#22", "#22x"])(
+        "searches %s as a description rather than an exact ID",
+        (term) => {
+            seed({ accounts, transactions: [tx(1, { description: term })] });
+            renderUI(<TransactionsPage />);
+            fireEvent.change(screen.getByPlaceholderText("Search description or comment"), {
+                target: { value: term },
+            });
+            expect(screen.getByText(term)).toBeInTheDocument();
+        },
+    );
+    it("opens only the transaction referenced by the adjustment link", () => {
+        window.history.pushState({}, "", "/transactions?transactionId=22");
+        try {
+            seed({
+                accounts,
+                transactions: [
+                    tx(1, { description: "Other entry" }),
+                    tx(22, { description: "Linked entry" }),
+                ],
+            });
+            renderUI(<TransactionsPage />);
+            expect(document.querySelector('button[aria-pressed="true"]')).not.toBeNull();
+            expect(screen.getByText("Linked entry")).toBeInTheDocument();
+            expect(screen.queryByText("Other entry")).not.toBeInTheDocument();
+        } finally {
+            window.history.replaceState({}, "", "/");
+        }
     });
 
     it("renders transactions, source tags, totals and progressive loading", () => {
@@ -67,7 +280,10 @@ describe("TransactionsPage", () => {
         expect(screen.getByText("Paycheck")).toBeInTheDocument();
         expect(screen.getByText("adjustment")).toBeInTheDocument();
         expect(screen.getByText("transfer")).toBeInTheDocument();
-        expect(screen.getByLabelText("Loading older transactions: 2 of 5")).toBeInTheDocument();
+        expect(screen.getAllByRole("button", { name: "Hide transaction" })).toHaveLength(1);
+        expect(screen.getByLabelText("Loading older transactions: 2 of 5")).toHaveTextContent(
+            "40%",
+        );
         expect(screen.getAllByText("Savings").length).toBeGreaterThan(0);
     });
 
@@ -98,7 +314,28 @@ describe("TransactionsPage", () => {
             const row = screen.getByText(description).closest<HTMLElement>("tr")!;
             expect(within(row).getByText("—")).toBeInTheDocument();
             expect(within(row).queryByText("Split")).not.toBeInTheDocument();
+            expect(within(row).queryByText("transfer")).toBeNull();
+            expect(within(row).queryByRole("button", { name: "Hide transaction" })).toBeNull();
         }
+    });
+
+    it("marks a linked refund only on the parent, not the split details", async () => {
+        seed({
+            accounts,
+            groups,
+            categories,
+            transactions: [
+                tx(1, { amount: -400 }),
+                tx(2, {
+                    amount: 400,
+                    refundOfId: 1,
+                    splits: [{ id: 11, categoryId: 2, amount: 400, comment: "" }],
+                }),
+            ],
+        });
+        const { user } = renderUI(<TransactionsPage />);
+        await user.click(screen.getByRole("button", { name: "split · 1" }));
+        expect(screen.getAllByRole("button", { name: "refund" })).toHaveLength(1);
     });
 
     it("filters by free-text and clears the search", async () => {
@@ -124,7 +361,7 @@ describe("TransactionsPage", () => {
         expect(screen.getByText("Nothing found")).toBeInTheDocument();
     });
 
-    it("filters by year, account, category and uncategorized state", async () => {
+    it("combines a date period with account, category and uncategorized filters", async () => {
         seed({
             accounts,
             groups,
@@ -148,11 +385,15 @@ describe("TransactionsPage", () => {
             await user.click(screen.getByRole("option", { name: option, hidden: true }));
         };
 
-        await pick("All years", "2025");
+        await user.click(screen.getByRole("button", { name: "Date range" }));
+        fireEvent.change(screen.getByLabelText("From date"), { target: { value: "2025-01-01" } });
+        fireEvent.change(screen.getByLabelText("To date"), { target: { value: "2025-12-31" } });
+        await user.click(screen.getByRole("button", { name: "Apply dates" }));
         expect(screen.getByText("Old food")).toBeInTheDocument();
         expect(screen.queryByText("New food")).not.toBeInTheDocument();
 
-        await pick("2025", "All years");
+        await user.click(screen.getByRole("button", { name: "01.01.2025 – 31.12.2025" }));
+        await user.click(screen.getByRole("button", { name: "Reset dates" }));
         await pick("All accounts", "Savings");
         expect(screen.getByText("New uncategorized")).toBeInTheDocument();
         expect(screen.queryByText("New food")).not.toBeInTheDocument();
@@ -196,6 +437,272 @@ describe("TransactionsPage", () => {
         await user.click(selects[1]!);
         fireEvent.click(screen.getByRole("option", { name: "Food", hidden: true }));
         await waitFor(() => expect(setTxCategory).toHaveBeenCalledWith(1, 2));
+    });
+
+    it("offers expense categories for a positive refund", async () => {
+        seed({
+            accounts,
+            groups: [...groups, { id: 4, name: "Income", kind: "income", sort: 2 }],
+            categories: [
+                ...categories,
+                { id: 4, groupId: 4, name: "Salary", archived: false, sort: 1 },
+            ],
+            transactions: [
+                tx(1, { amount: -10000, refundIds: [2] }),
+                tx(2, {
+                    amount: 2400,
+                    categoryId: 2,
+                    accountId: 1,
+                    refundOfId: 1,
+                }),
+            ],
+        });
+        const { user } = renderUI(<TransactionsPage />);
+        const row = screen.getByText("tx 2").closest<HTMLElement>("tr")!;
+        const categorySelect = row.querySelectorAll<HTMLElement>("button.gsel")[1]!;
+
+        await user.click(categorySelect);
+
+        const food = screen.getByRole("option", { name: "Food", hidden: true });
+        const dropdown = food.closest<HTMLElement>(".gsel__drop")!;
+        expect(food).toBeInTheDocument();
+        expect(
+            within(dropdown).queryByRole("option", { name: "Salary", hidden: true }),
+        ).not.toBeInTheDocument();
+        expect(
+            within(dropdown).queryByRole("option", { name: "Leave uncategorized", hidden: true }),
+        ).not.toBeInTheDocument();
+        await user.click(categorySelect);
+        await waitFor(() => expect(food).not.toBeInTheDocument());
+    });
+
+    it("opens and removes refund links from the row menu", async () => {
+        seed({ transactions: [tx(1, { amount: -10000 }), tx(2, { amount: 2400 })] });
+        const { user, unmount } = renderUI(<TransactionsPage />);
+        let row = screen.getByText("tx 2").closest<HTMLElement>("tr")!;
+        await user.click(within(row).getByRole("button", { name: "Transaction actions" }));
+        fireEvent.click(screen.getByText("Mark as refund"));
+        expect(
+            await screen.findByText("Mark as refund", { selector: ".mantine-Modal-title" }),
+        ).toBeInTheDocument();
+        await user.click(screen.getByRole("button", { name: "Cancel" }));
+        unmount();
+
+        seed({
+            transactions: [
+                tx(1, { amount: -10000, refundIds: [2] }),
+                tx(2, { amount: 2400, refundOfId: 1 }),
+            ],
+        });
+        const unlink = vi.spyOn(useStore.getState(), "unlinkRefund").mockResolvedValue();
+        const scrollIntoView = vi.fn();
+        const rendered = renderUI(<TransactionsPage />);
+        vi.spyOn(document, "querySelector").mockImplementation((selector) =>
+            selector.startsWith("[data-transaction-id=")
+                ? ({ scrollIntoView } as unknown as Element)
+                : null,
+        );
+        expect(screen.getByText("refunded · 24 ₽")).toBeInTheDocument();
+        await rendered.user.click(screen.getByRole("button", { name: "refunded · 24 ₽" }));
+        expect(scrollIntoView).toHaveBeenCalled();
+        row = screen.getByText("tx 2").closest<HTMLElement>("tr")!;
+        await rendered.user.click(within(row).getByRole("button", { name: "refund" }));
+        expect(scrollIntoView).toHaveBeenCalledTimes(2);
+        await rendered.user.click(within(row).getByRole("button", { name: "Transaction actions" }));
+        fireEvent.click(screen.getByText("Unlink refund"));
+        expect(unlink).toHaveBeenCalledWith(2);
+    });
+
+    it("totals five refunds across filtered, hidden and unloaded transactions", async () => {
+        seed({
+            transactions: [
+                tx(1, {
+                    amount: -5000000,
+                    description: "Purchase",
+                    refundIds: [2, 3, 4, 5, 6],
+                    refundAmounts: { 2: 1000000, 3: 1000000, 4: 1000000, 5: 1000000, 6: 1000000 },
+                }),
+                tx(2, { amount: 1000000, refundOfId: 1 }),
+                tx(3, { amount: 1000000, refundOfId: 1 }),
+                tx(7, { amount: -5000000, description: "Unrelated purchase" }),
+                tx(8, { amount: 1230000 }),
+            ],
+        });
+        useStore.setState({ hiddenTx: [tx(4, { amount: 1000000, refundOfId: 1, hidden: true })] });
+        const { user } = renderUI(<TransactionsPage />);
+        const refunded = () => screen.getAllByRole("button", { name: /refunded/ });
+        expect(refunded()).toHaveLength(1);
+        expect(refunded()[0]?.textContent).toBe(`refunded · ${money(5000000)}`);
+        await user.type(screen.getByPlaceholderText("Search description or comment"), "Purchase");
+        expect(screen.queryByText("tx 2")).not.toBeInTheDocument();
+        expect(refunded()).toHaveLength(1);
+        expect(refunded()[0]?.textContent).toBe(`refunded · ${money(5000000)}`);
+    });
+
+    it.each([undefined, {}])(
+        "keeps a finite refunded total when an unloaded refund has no amount metadata: %s",
+        (refundAmounts) => {
+            seed({
+                transactions: [
+                    tx(1, {
+                        amount: -10000,
+                        refundIds: [2, 3],
+                        ...(refundAmounts === undefined ? {} : { refundAmounts }),
+                    }),
+                    tx(2, { amount: 2400, refundOfId: 1 }),
+                ],
+            });
+            renderUI(<TransactionsPage />);
+            expect(screen.getByRole("button", { name: "refunded · 24 ₽" })).toBeInTheDocument();
+        },
+    );
+
+    it("updates partial totals after edits, relinking, hiding, unlinking and deletion", async () => {
+        window.history.replaceState({}, "", "/demo/transactions");
+        seed({
+            transactions: [
+                tx(1, { amount: -10000, refundIds: [3, 4], refundAmounts: { 3: 2400, 4: 1000 } }),
+                tx(2, { amount: -10000 }),
+                tx(3, { amount: 2400, refundOfId: 1 }),
+                tx(4, { amount: 1000, refundOfId: 1 }),
+            ],
+        });
+        renderUI(<TransactionsPage />);
+        const purchase = (id: number) =>
+            within(screen.getByText(`tx ${id}`).closest<HTMLElement>("tr")!);
+        expect(purchase(1).getByRole("button", { name: "refunded · 34 ₽" })).toBeInTheDocument();
+        await act(() => useStore.getState().updateTransaction(3, { amount: 3000 }));
+        expect(purchase(1).getByRole("button", { name: "refunded · 40 ₽" })).toBeInTheDocument();
+        await act(() => useStore.getState().linkRefund(3, 2));
+        expect(purchase(1).getByRole("button", { name: "refunded · 10 ₽" })).toBeInTheDocument();
+        expect(purchase(2).getByRole("button", { name: "refunded · 30 ₽" })).toBeInTheDocument();
+        act(() => useStore.getState().hideTx(3));
+        expect(purchase(2).getByRole("button", { name: "refunded · 30 ₽" })).toBeInTheDocument();
+        act(() => useStore.getState().unhideTx(3));
+        await act(() => useStore.getState().unlinkRefund(3));
+        expect(purchase(2).queryByRole("button", { name: /refunded/ })).not.toBeInTheDocument();
+        await act(() => useStore.getState().deleteTransaction(4));
+        expect(screen.queryByRole("button", { name: /refunded/ })).not.toBeInTheDocument();
+    });
+
+    it("reveals an off-screen purchase when its refund badge is clicked", async () => {
+        vi.stubGlobal("scrollY", 0);
+        vi.stubGlobal("innerHeight", 800);
+        vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (
+            this: HTMLElement,
+        ) {
+            if (this.tagName === "TBODY")
+                return DOMRect.fromRect({ y: 100 - window.scrollY, height: 4040 });
+            if (this.matches("tr.cat-row")) return DOMRect.fromRect({ height: 40 });
+            return DOMRect.fromRect({ width: 1200, height: 900 });
+        });
+        seed({
+            transactions: [
+                tx(1, { amount: -10000, refundIds: [101] }),
+                ...Array.from({ length: 99 }, (_, index) => tx(index + 2)),
+                tx(101, { amount: 2400, refundOfId: 1 }),
+            ],
+        });
+        const scrollTo = vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
+        const { user } = renderUI(<TransactionsPage />);
+        expect(screen.queryByText("tx 1")).not.toBeInTheDocument();
+        await user.click(screen.getByRole("button", { name: "refund" }));
+        expect(scrollTo).toHaveBeenCalledWith({ top: 3700, behavior: "smooth" });
+        vi.stubGlobal("scrollY", 3700);
+        fireEvent.scroll(window);
+        expect(await screen.findByText("tx 1")).toBeInTheDocument();
+    });
+
+    it("reveals an off-screen refund when the refunded amount is clicked", async () => {
+        vi.stubGlobal("scrollY", 0);
+        vi.stubGlobal("innerHeight", 800);
+        vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (
+            this: HTMLElement,
+        ) {
+            if (this.tagName === "TBODY")
+                return DOMRect.fromRect({ y: 100 - window.scrollY, height: 4040 });
+            if (this.matches("tr.cat-row")) return DOMRect.fromRect({ height: 40 });
+            return DOMRect.fromRect({ width: 1200, height: 900 });
+        });
+        seed({
+            transactions: [
+                tx(1, { amount: 2400, refundOfId: 101 }),
+                ...Array.from({ length: 99 }, (_, index) => tx(index + 2)),
+                tx(101, { amount: -10000, refundIds: [1] }),
+            ],
+        });
+        const scrollTo = vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
+        const { user } = renderUI(<TransactionsPage />);
+        expect(screen.queryByText("tx 1")).not.toBeInTheDocument();
+        await user.click(screen.getByRole("button", { name: "refunded · 24 ₽" }));
+        expect(scrollTo).toHaveBeenCalledWith({ top: 3700, behavior: "smooth" });
+        vi.stubGlobal("scrollY", 3700);
+        fireEvent.scroll(window);
+        expect(await screen.findByText("tx 1")).toBeInTheDocument();
+    });
+
+    it("keeps hidden refunds excluded until the user shows hidden transactions", async () => {
+        window.history.replaceState({}, "", "/demo/transactions");
+        seed({
+            transactions: [tx(1, { amount: -10000, refundIds: [2], refundAmounts: { 2: 2400 } })],
+        });
+        useStore.setState({ hiddenTx: [tx(2, { amount: 2400, refundOfId: 1, hidden: true })] });
+        const scrollTo = vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
+        const scrollIntoView = vi.spyOn(HTMLElement.prototype, "scrollIntoView");
+        const { user } = renderUI(<TransactionsPage />);
+        await user.click(screen.getByRole("button", { name: "refunded · 24 ₽" }));
+        expect(useStore.getState().toast?.title).toBe(
+            "Linked transaction is hidden by the current filters",
+        );
+        expect(screen.queryByText("tx 2")).not.toBeInTheDocument();
+        expect(scrollTo).not.toHaveBeenCalled();
+        expect(scrollIntoView).not.toHaveBeenCalled();
+        await user.click(screen.getByRole("button", { name: "Hidden" }));
+        const refundRow = screen.getByText("tx 2").closest<HTMLElement>("tr")!;
+        await user.click(screen.getByRole("button", { name: "refunded · 24 ₽" }));
+        expect(scrollIntoView).toHaveBeenCalledWith({ behavior: "smooth", block: "center" });
+        expect(scrollIntoView.mock.contexts.at(-1)).toBe(refundRow);
+    });
+
+    it("explains when a linked purchase is outside the visible ledger", async () => {
+        seed({ transactions: [tx(2, { amount: 2400, refundOfId: 1 })] });
+        const scrollTo = vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
+        const { user } = renderUI(<TransactionsPage />);
+        await user.click(screen.getByRole("button", { name: "refund" }));
+        expect(useStore.getState().toast?.title).toBe(
+            "Linked transaction is hidden by the current filters",
+        );
+        expect(scrollTo).not.toHaveBeenCalled();
+    });
+
+    it("reports a failed unlink and runs the hide action", async () => {
+        seed({ transactions: [tx(1, { amount: 2400, refundOfId: 2 })] });
+        vi.spyOn(useStore.getState(), "unlinkRefund").mockRejectedValue("offline");
+        const hide = vi.spyOn(useStore.getState(), "hideTx").mockResolvedValue();
+        const { user } = renderUI(<TransactionsPage />);
+        const row = screen.getByText("tx 1").closest<HTMLElement>("tr")!;
+
+        await user.click(within(row).getByRole("button", { name: "Transaction actions" }));
+        fireEvent.click(screen.getByText("Unlink refund"));
+        await waitFor(() =>
+            expect(useStore.getState().toast?.title).toBe("Failed to unlink refund"),
+        );
+
+        await user.click(within(row).getByRole("button", { name: "Transaction actions" }));
+        fireEvent.click(screen.getByText("Hide transaction"));
+        expect(hide).toHaveBeenCalledWith(1);
+    });
+
+    it("opens the split editor from the row menu", async () => {
+        seed({ transactions: [tx(1)] });
+        const openTab = vi.spyOn(useStore.getState(), "openTab");
+        const { user } = renderUI(<TransactionsPage />);
+        const row = screen.getByText("tx 1").closest<HTMLElement>("tr")!;
+
+        await user.click(within(row).getByRole("button", { name: "Transaction actions" }));
+        fireEvent.click(screen.getByText("Split transaction"));
+
+        expect(openTab).toHaveBeenCalledWith("tx-split", { transactionId: 1 }, "tx-split-1");
     });
 
     it("offers import and transfer controls and disables transfer with one active account", () => {
@@ -303,6 +810,7 @@ describe("TransactionsPage", () => {
         const parentRow = rows.find((r) => r.classList.contains("tx-row_leg"));
         expect(parentRow).toBeInTheDocument();
         expect(parentRow).toHaveTextContent("Food");
+        expect(within(parentRow!).queryByRole("button", { name: "Hide transaction" })).toBeNull();
     });
 
     it("renders an uncategorized transaction and allows clearing the category", async () => {
@@ -418,7 +926,7 @@ describe("TransactionsPage", () => {
         expect(screen.getByText("0 ₽")).toBeInTheDocument();
     });
 
-    it("offers only income categories for a positive row", async () => {
+    it("offers income and expense categories for a positive row", async () => {
         seed({
             accounts,
             groups: [
@@ -439,16 +947,24 @@ describe("TransactionsPage", () => {
 
         await user.click(selects[1]!);
 
-        expect(screen.getByRole("option", { name: "Salary", hidden: true })).toBeInTheDocument();
+        const salary = screen.getByRole("option", { name: "Salary", hidden: true });
+        const dropdown = salary.closest<HTMLElement>(".gsel__drop")!;
+        expect(salary).toBeInTheDocument();
         expect(
-            screen.queryByRole("option", { name: "Food", hidden: true }),
-        ).not.toBeInTheDocument();
+            within(dropdown).getByRole("option", { name: "Food", hidden: true }),
+        ).toBeInTheDocument();
     });
 
-    it("hides the back-to-top button until the page is scrolled", () => {
+    it("shows the back-to-top button after scrolling", async () => {
         seed({ transactions: [tx(1, { description: "Item", date: "2026-03-01" })] });
-        renderUI(<TransactionsPage />);
+        const scrollTo = vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
+        const { user } = renderUI(<TransactionsPage />);
         expect(screen.queryByRole("button", { name: "Back to top" })).not.toBeInTheDocument();
+        Object.defineProperty(window, "scrollY", { configurable: true, value: 2_000 });
+        fireEvent.scroll(window);
+        const button = await screen.findByRole("button", { name: "Back to top" });
+        await user.click(button);
+        expect(scrollTo).toHaveBeenCalledWith({ top: 0, behavior: "smooth" });
     });
 
     it("renders a transfer as a single merged row with no per-row action menu", () => {

@@ -585,7 +585,7 @@ describe("BudgetPage", () => {
                 .querySelector<HTMLElement>(".cat-progress__fill")!;
             // 30 000 spent of a 10 000 budget is 300%, but the bar stops at 100%
             expect(fill).toHaveStyle({ width: "100%" });
-            expect(fill).toHaveStyle({ background: "var(--m-expense)" });
+            expect(fill.style.background).toBe("var(--m-expense)");
         });
 
         it("fills the spent bar proportionally while the envelope holds", async () => {
@@ -597,7 +597,7 @@ describe("BudgetPage", () => {
                 .closest<HTMLElement>("tr")!
                 .querySelector<HTMLElement>(".cat-progress__fill")!;
             expect(fill).toHaveStyle({ width: "25%" });
-            expect(fill).toHaveStyle({ background: "var(--m-accent)" });
+            expect(fill.style.background).toBe("var(--m-accent)");
         });
 
         it("opens the new-category form from the group's plus button", async () => {
@@ -628,7 +628,7 @@ describe("BudgetPage", () => {
                     "Available to budget",
             );
             const value = avail!.querySelector<HTMLElement>(".hero-card__value")!;
-            expect(value).toHaveStyle({ color: "var(--m-income)" });
+            expect(value.style.color).toBe("var(--m-income)");
             expect(avail).toHaveTextContent("end of March");
         });
 
@@ -642,9 +642,9 @@ describe("BudgetPage", () => {
                     c.querySelector<HTMLElement>(".hero-card__label")!.textContent ===
                     "Available to budget",
             );
-            expect(avail!.querySelector<HTMLElement>(".hero-card__value")!).toHaveStyle({
-                color: "var(--m-expense)",
-            });
+            expect(avail!.querySelector<HTMLElement>(".hero-card__value")!.style.color).toBe(
+                "var(--m-expense)",
+            );
         });
 
         it("colors overspent red only when below zero, faint otherwise", async () => {
@@ -658,7 +658,7 @@ describe("BudgetPage", () => {
                             "Overspent",
                     )!
                     .querySelector<HTMLElement>(".hero-card__value")!;
-            expect(overspent()).toHaveStyle({ color: "var(--m-expense)" });
+            expect(overspent().style.color).toBe("var(--m-expense)");
 
             negative.unmount();
             resetStore();
@@ -667,7 +667,7 @@ describe("BudgetPage", () => {
             res.overspent = Array.from({ length: 12 }, (): number => 0);
             const second = render(res);
             await toMonth(second.user);
-            expect(overspent()).toHaveStyle({ color: "var(--m-text-faint)" });
+            expect(overspent().style.color).toBe("var(--m-text-faint)");
         });
 
         it("skips negative balances when totaling a group's held column", async () => {

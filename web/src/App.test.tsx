@@ -2,7 +2,16 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import App from "./App.jsx";
 import { api } from "./api.js";
-import { renderUI, screen, waitFor, atDemo, setPath, resetStore } from "./test/render.jsx";
+import {
+    renderUI,
+    screen,
+    waitFor,
+    atDemo,
+    setPath,
+    resetStore,
+    seed,
+    tx,
+} from "./test/render.jsx";
 import { useStore } from "./store.js";
 
 vi.mock("./api.js");
@@ -59,25 +68,27 @@ function renderRoute(path: string) {
     );
 }
 
+beforeEach(() => {
+    resetStore();
+    localStorage.clear();
+    vi.resetAllMocks();
+});
+
+afterEach(() => {
+    setPath("/");
+});
+
 describe("App", () => {
-    beforeEach(() => {
-        resetStore();
-        localStorage.clear();
-        vi.clearAllMocks();
-    });
-
-    afterEach(() => {
-        setPath("/");
-    });
-
     it("renders the sidebar, the logo and the demo banner once the data is in", async () => {
-        const { container } = renderDemo();
+        const { container, user } = renderDemo();
         await waitFor(() =>
             expect(container.querySelector<HTMLElement>(".sidebar")!).toBeInTheDocument(),
         );
         expect(screen.getByTitle("monori")).toBeInTheDocument();
         expect(screen.getByText("Demo")).toBeInTheDocument();
         expect(screen.getByText(/Sample data/)).toBeInTheDocument();
+        await user.click(screen.getByRole("button", { name: "hide" }));
+        expect(screen.queryByText("Demo")).not.toBeInTheDocument();
     });
 
     it("shows every navigation destination and marks Budget as the landing page", async () => {
@@ -96,6 +107,7 @@ describe("App", () => {
         const budget = await screen.findByRole("link", { name: "Budget" });
         expect(screen.getByRole("heading", { name: "Budget" })).toBeInTheDocument();
 
+        expect(screen.queryByRole("heading", { name: "Transactions" })).not.toBeInTheDocument();
         const transactions = screen.getByRole("link", { name: "Transactions" });
         await user.click(transactions);
         await waitFor(() =>
@@ -104,6 +116,9 @@ describe("App", () => {
         expect(transactions).toHaveClass("sidebar__item_active");
         expect(budget).not.toHaveClass("sidebar__item_active");
         expect(screen.queryByRole("heading", { name: "Budget" })).not.toBeInTheDocument();
+        await user.click(screen.getByTitle("Filter by amount"));
+        await user.type(screen.getByLabelText("Minimum amount"), "123.45");
+        expect(screen.getByTitle("Filter by amount")).toHaveAttribute("data-variant", "light");
     });
 
     it("marks Settings as active after navigating there", async () => {
@@ -185,6 +200,93 @@ describe("App", () => {
         );
     });
 
+    it("animates the rail and content together and cancels both on reversal", async () => {
+        const { container, user } = renderDemo();
+        await screen.findByRole("link", { name: "Budget" });
+        const nav = container.querySelector<HTMLElement>(".sidebar")!;
+        const main = container.querySelector("main")!;
+        const motion = () => ({ play: vi.fn(), pause: vi.fn(), cancel: vi.fn() });
+        const rail = motion();
+        const page = motion();
+        const animateRail = vi.fn(() => rail);
+        const animatePage = vi.fn(() => page);
+        Object.defineProperty(nav, "animate", { value: animateRail });
+        Object.defineProperty(main, "animate", { value: animatePage });
+        vi.spyOn(nav, "getBoundingClientRect").mockImplementation(
+            () => new DOMRect(0, 0, nav.classList.contains("sidebar_collapsed") ? 60 : 208, 900),
+        );
+        vi.spyOn(main, "getBoundingClientRect").mockReturnValue(new DOMRect(60, 0, 1000, 900));
+        const frames = new Map<number, FrameRequestCallback>();
+        let nextFrame = 0;
+        const request = vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
+            frames.set(++nextFrame, callback);
+            return nextFrame;
+        });
+        const cancel = vi.spyOn(window, "cancelAnimationFrame").mockImplementation((id) => {
+            frames.delete(id);
+        });
+        const advance = () => {
+            const current = [...frames.values()];
+            frames.clear();
+            for (const callback of current) callback(performance.now());
+        };
+        try {
+            await user.click(screen.getByLabelText("Collapse sidebar"));
+            expect(animateRail).toHaveBeenCalledWith(
+                [{ width: "208px" }, { width: "60px" }],
+                expect.objectContaining({ duration: 210 }),
+            );
+            expect(animatePage).toHaveBeenCalledWith(
+                [{ transform: "scaleX(0.852)" }, { transform: "scaleX(1)" }],
+                expect.objectContaining({ duration: 210 }),
+            );
+            expect(rail.pause).toHaveBeenCalledOnce();
+            expect(page.pause).toHaveBeenCalledOnce();
+            advance();
+            advance();
+            expect(page.play).not.toHaveBeenCalled();
+            advance();
+            expect(page.play).toHaveBeenCalledOnce();
+            expect(rail.play).toHaveBeenCalledOnce();
+            await user.click(screen.getByLabelText("Expand sidebar"));
+            expect(rail.cancel).toHaveBeenCalledOnce();
+            expect(page.cancel).toHaveBeenCalledOnce();
+            await user.click(screen.getByLabelText("Collapse sidebar"));
+            advance();
+            advance();
+            advance();
+            expect(page.play).toHaveBeenCalledTimes(2);
+        } finally {
+            request.mockRestore();
+            cancel.mockRestore();
+        }
+    });
+
+    it("changes width without animating when motion is reduced", async () => {
+        const { container, user } = renderDemo();
+        await screen.findByRole("link", { name: "Budget" });
+        const nav = container.querySelector<HTMLElement>(".sidebar")!;
+        const media = window.matchMedia.bind(window);
+        vi.spyOn(window, "matchMedia").mockImplementation((query) =>
+            Object.assign(media(query), { matches: query === "(prefers-reduced-motion: reduce)" }),
+        );
+        vi.spyOn(nav, "getBoundingClientRect")
+            .mockReturnValueOnce(new DOMRect(0, 0, 208, 900))
+            .mockReturnValue(new DOMRect(0, 0, 60, 900));
+        const animate = vi.spyOn(nav, "animate");
+        await user.click(screen.getByLabelText("Collapse sidebar"));
+        expect(nav).toHaveClass("sidebar_collapsed");
+        expect(animate).not.toHaveBeenCalled();
+    });
+
+    it("restores the saved rail without animating it on initial load", async () => {
+        localStorage.setItem("sidebar_collapsed", "1");
+        const { container } = renderDemo();
+        await screen.findByRole("link", { name: "Budget" });
+        expect(container.querySelector(".sidebar")).toHaveClass("sidebar_collapsed");
+        expect(screen.getByRole("button", { name: "Expand sidebar" })).toBeInTheDocument();
+    });
+
     it("collapses the sidebar and remembers the choice", async () => {
         const { container, user } = renderDemo();
         await screen.findByRole("link", { name: "Budget" });
@@ -239,6 +341,7 @@ describe("App", () => {
                 </MemoryRouter>,
             );
             await screen.findByRole("link", { name: "Budget" });
+            expect(screen.queryByText("Demo")).toBeNull();
             return rendered;
         }
 
@@ -246,6 +349,9 @@ describe("App", () => {
             const { user } = await renderSignedIn(true);
             const admin = screen.getByRole("link", { name: "Admin" });
             expect(admin).not.toHaveClass("sidebar__item_active");
+            expect(admin).not.toHaveAttribute("title");
+            await user.click(screen.getByLabelText("Collapse sidebar"));
+            expect(admin).toHaveAttribute("title", "Admin");
 
             await user.click(admin);
 
@@ -273,4 +379,105 @@ describe("App", () => {
             expect(screen.getByRole("link", { name: "Settings" })).toBeInTheDocument();
         });
     });
+});
+
+it.each([false, true])(
+    "keeps committed transfer recovery mounted after a background refresh fails (incomplete=%s)",
+    async (incomplete) => {
+        resetStore();
+        localStorage.setItem("monori_token", "session");
+        const currentUser = { id: 1, email: "test@example.com" };
+        vi.mocked(api.authMe).mockResolvedValue(currentUser);
+        useStore.setState({ user: currentUser, authChecked: true });
+        const before = seed({
+            accounts: [
+                { id: 1, name: "Bank A" },
+                { id: 2, name: "Bank B" },
+            ],
+            transactions: [
+                tx(1, {
+                    amount: 100,
+                    accountId: 1,
+                    date: new Date().toISOString(),
+                    description: "Incoming",
+                }),
+            ],
+        });
+        if (incomplete) before.transactionsTotal = 10;
+        vi.mocked(api.transactions).mockReturnValue(new Promise(() => {}));
+        vi.mocked(api.snapshot)
+            .mockResolvedValueOnce(before)
+            .mockRejectedValueOnce(new Error("offline"))
+            .mockRejectedValueOnce(new Error("still offline"))
+            .mockResolvedValue(before);
+        const convert = vi
+            .spyOn(api, "convertToTransfer")
+            .mockResolvedValue({ transferId: "committed" });
+        const { user } = renderRoute("/transactions");
+        await user.click(await screen.findByRole("button", { name: "Transaction actions" }));
+        await user.click(await screen.findByText("Convert to transfer"));
+        await user.click(screen.getByRole("button", { name: /From account/ }));
+        await user.click(await screen.findByRole("option", { name: "Bank B", hidden: true }));
+        await user.click(screen.getByRole("button", { name: "Create transfer" }));
+        expect(await screen.findByRole("dialog", { name: "Transfer created" })).toBeInTheDocument();
+        expect(screen.getByRole("dialog", { name: "Transfer created" })).toHaveTextContent(
+            "offline",
+        );
+        expect(screen.queryByText(/Failed to load data/)).not.toBeInTheDocument();
+        if (incomplete) {
+            expect(useStore.getState().txProgress).toEqual({ loaded: 1, total: 10 });
+            await user.click(screen.getByRole("button", { name: "Close" }));
+            await user.click(screen.getByRole("link", { name: "Budget" }));
+            expect(
+                await screen.findByRole("progressbar", { name: "Loading transactions" }),
+            ).toBeInTheDocument();
+            expect(convert).toHaveBeenCalledOnce();
+            return;
+        }
+        await user.click(screen.getByRole("button", { name: "Retry refresh" }));
+        await waitFor(() =>
+            expect(screen.getByRole("dialog", { name: "Transfer created" })).toHaveTextContent(
+                "still offline",
+            ),
+        );
+        await user.click(screen.getByRole("button", { name: "Retry refresh" }));
+        await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+        expect(convert).toHaveBeenCalledOnce();
+    },
+);
+
+it("keeps ordinary account refresh failures visible", async () => {
+    resetStore();
+    localStorage.setItem("monori_token", "session");
+    const currentUser = { id: 1, email: "test@example.com" };
+    vi.mocked(api.authMe).mockResolvedValue(currentUser);
+    useStore.setState({ user: currentUser, authChecked: true });
+    const before = seed({ accounts: [{ id: 1 }] });
+    vi.mocked(api.snapshot)
+        .mockResolvedValueOnce(before)
+        .mockRejectedValue(new Error("balance refresh failed"));
+    vi.spyOn(api, "reconcileAccount").mockResolvedValue({ delta: 100 });
+    renderRoute("/accounts");
+    await screen.findByRole("heading", { name: "Accounts" });
+    await useStore.getState().reconcileAccount(1, 100);
+    expect(
+        await screen.findByText(/Failed to load data: Error: balance refresh failed/),
+    ).toBeInTheDocument();
+});
+
+it("does not render a retained previous-user ledger when a new user's load fails", async () => {
+    resetStore();
+    seed({ transactions: [tx(1, { description: "Private previous ledger" })] });
+    useStore.setState({ user: { id: 1, email: "previous@example.com" }, authChecked: true });
+    useStore.getState().logout();
+    const currentUser = { id: 2, email: "next@example.com" };
+    vi.mocked(api.authLogin).mockResolvedValue({ access_token: "next-session" });
+    vi.mocked(api.authMe).mockResolvedValue(currentUser);
+    await useStore.getState().login(currentUser.email, "password");
+    vi.mocked(api.snapshot).mockRejectedValue(new Error("new-user load failed"));
+    renderRoute("/transactions");
+    expect(
+        await screen.findByText(/Failed to load data: Error: new-user load failed/),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Private previous ledger")).not.toBeInTheDocument();
 });

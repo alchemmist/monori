@@ -106,7 +106,8 @@ now). An account's balance is `openingBalance` plus the sum of its transactions.
 | PATCH | `/api/accounts/{id}` | `{name?, type?, icon?, color?, iconImage?, currency?, openingBalance?, openingDate?, archived?}` | Partial update. `iconImage: ""` clears the custom image back to the glyph. |
 | DELETE | `/api/accounts/{id}` | — | Query `?reassignTo=<id>` moves its transactions first. A non-empty account without a target, or the last account, gives `400`. |
 | POST | `/api/accounts/reorder` | `{ids: [...]}` | Must list every account exactly once. |
-| POST | `/api/accounts/{id}/reconcile` | `{actualBalance}` | Posts an `adjustment` transaction for `actualBalance − computed balance`. Returns `{delta}` (`0` when already matching). |
+| POST | `/api/accounts/{id}/reconcile` | `{actualBalance}` | Posts an `adjustment` transaction for `actualBalance − computed balance`. Records a receipt even for an exact match. Returns `{delta}`. |
+| GET | `/api/accounts/{id}/reconciles` | — | Latest 50 receipts, newest first: `id`, `createdAt` (UTC), `actualBalance`, `computedBalance`, `delta`, nullable `adjustmentTxId`. Amounts in integer kopecks. |
 
 ## Transfers
 
@@ -120,6 +121,7 @@ are uncategorized while merged, so transfers never count as income or expense.
 | -------- | ------ | ------ | ------- |
 | GET | `/api/transfers` | — | `{rows: [{id, outTxId, inTxId, origin, note, createdAt}]}`. `origin` is `manual` (created here or by the dialog) or `matched` (found by detection). |
 | POST | `/api/transfers` | `{fromAccountId, toAccountId, amount, date, comment?}` | Creates both legs and merges them. `amount` must be positive; the two accounts must differ. Returns `{transferId}`. |
+| POST | `/api/transfers/from-transaction/{transactionId}` | `{accountId}` | Creates the opposite leg on another owned account and links it to the existing transaction atomically, preserving its ID and import hash. Returns `{transfer_id}`. `404` for an unknown or unowned transaction; `400` for an invalid account, zero amount, adjustment, split, existing transfer or refund link. |
 | POST | `/api/transfers/link` | `{outTxId, inTxId, note?}` | Merges a pair already in the ledger. `400` unless the legs are one outflow and one inflow on two different accounts, neither already in a transfer. The amounts need not match — the caller is the user, who knows about fees. Returns `{transferId}`. |
 | DELETE | `/api/transfers/{transferId}` | — | **Splits** the transfer: both transactions stay and get their pre-merge categories back. Deleting the money means deleting the two rows afterwards. `404` if unknown. |
 | GET | `/api/transfers/suggestions` | `?maxDays=5` | Pairs detection found but would not merge unasked: `{rows: [{outTxId, inTxId, amount, days, hint}], transactions: [...]}`. |
@@ -188,6 +190,9 @@ newest-first (`date DESC, id DESC`).
 | PATCH | `/api/transactions/{id}` | any subset of the create fields (`accountId` moves the row to another account) | Recomputes the dedup hash from the resulting date/amount/description. |
 | DELETE | `/api/transactions/{id}` | — | `404` if missing. |
 | POST | `/api/transactions/bulk` | `{action, ids, categoryId?}` | `action` is `categorize`, `move`, or `delete`. Returns `{affected}`. |
+| GET | `/api/transactions/{id}/refund-suggestions` | — | Suggests eligible purchases for a positive transaction. `?include_all=true` returns all eligible purchases for manual selection, without requiring a merchant or exact-amount match. |
+| PUT | `/api/transactions/{id}/refund` | `{originalId}` | Links a refund to its purchase and copies the purchase category. Several partial refunds may share a purchase, but their sum cannot exceed it. |
+| DELETE | `/api/transactions/{id}/refund` | — | Removes the link while preserving the refund category. |
 
 `categorize` and `move` are equivalent — both set `categoryId` on every id.
 

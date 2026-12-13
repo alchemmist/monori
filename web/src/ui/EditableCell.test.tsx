@@ -125,3 +125,52 @@ describe("EditableCell", () => {
         expect(input).toHaveValue("2026-03-05");
     });
 });
+
+it("keeps the currency visible and groups the signed amount as it is typed", async () => {
+    const onCommit = vi.fn();
+    const { user } = renderUI(
+        <EditableCell
+            currency
+            label="Amount"
+            draft={"1\u00a0234"}
+            display="1 234 ₽"
+            onCommit={onCommit}
+        />,
+    );
+    await user.click(screen.getByRole("button", { name: "Amount" }));
+    const input = screen.getByRole("textbox", { name: "Amount" });
+    expect(input).toHaveValue("1\u00a0234");
+    await user.keyboard("-1234567,89");
+    expect(input).toHaveValue("-1\u00a0234\u00a0567,89");
+    expect(screen.getByText("₽")).toBeVisible();
+    await user.keyboard("{Enter}");
+    expect(onCommit).toHaveBeenCalledWith("-1\u00a0234\u00a0567,89");
+});
+
+it.each([false, true])(
+    "does not leak ledger shortcuts while editing (currency %s)",
+    async (currency) => {
+        const onCommit = vi.fn();
+        const shortcut = vi.fn();
+        const { user } = renderUI(
+            <div onKeyDown={shortcut}>
+                <EditableCell
+                    label="Edit"
+                    display="123"
+                    draft="123"
+                    currency={currency}
+                    onCommit={onCommit}
+                />
+            </div>,
+        );
+        await user.click(screen.getByRole("button", { name: "Edit" }));
+        const input = screen.getByRole<HTMLInputElement>("textbox");
+        expect(input).toHaveFocus();
+        expect(input.selectionStart).toBe(0);
+        expect(input.selectionEnd).toBe(3);
+        await user.keyboard("4{Escape}");
+        expect(shortcut).not.toHaveBeenCalled();
+        expect(onCommit).not.toHaveBeenCalled();
+        expect(screen.queryByRole("textbox")).toBeNull();
+    },
+);

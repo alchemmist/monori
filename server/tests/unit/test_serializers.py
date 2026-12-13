@@ -1,3 +1,4 @@
+# Copyright (c) 2026
 import pathlib
 import sys
 from dataclasses import asdict
@@ -149,6 +150,9 @@ def test_serialize_tx() -> None:
         "source": "import",
         "hidden": False,
         "splits": [],
+        "refund_of_id": None,
+        "refund_ids": [],
+        "refund_amounts": {},
     }
 
 

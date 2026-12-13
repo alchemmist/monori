@@ -4,7 +4,7 @@
 
 **Frontend** (`web/`)
 
-- React 19 + Vite 8, built on [Gravity UI](https://gravity-ui.com/) (UIKit +
+- React 19 + Vite 8, built on [Gravity UI](https://github.com/gravity-ui/uikit) (UIKit +
   charts).
 - [Zustand](https://github.com/pmndrs/zustand) for state, with optimistic updates.
 - The budgeting and analytics math lives in `web/src/engine/` as pure functions,
@@ -208,3 +208,6 @@ points straight at the failing tool.
 - Commit messages are single-line, lowercase, English.
 - Feature work starts from an issue; the branch is named after the issue number;
   changes land through a PR.
+- Follow the [ready-to-merge skill](../.agents/skills/ready-to-merge/SKILL.md)
+  when opening a PR or addressing feedback. Open as a draft; complete its CI
+  and feedback gates before handing it to the code owner for review.

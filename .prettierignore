@@ -9,8 +9,13 @@ docs/
 **/*.png
 **/*.svg
 
+# Golden reports: byte-for-byte renderer output, not hand-written docs.
+ci/tests/fixtures/
+
 # Quality Graph generated files (managed by qg)
 .github/workflows/quality-graph.yml
+.github/workflows/quality-graph-push.yml
+.github/workflows/release.yml
 .github/workflows/quality-graph-publish.yml
 .quality-graph/manifest.json
 # End Quality Graph generated files
