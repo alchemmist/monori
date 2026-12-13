@@ -80,13 +80,15 @@ afterEach(() => {
 
 describe("App", () => {
     it("renders the sidebar, the logo and the demo banner once the data is in", async () => {
-        const { container } = renderDemo();
+        const { container, user } = renderDemo();
         await waitFor(() =>
             expect(container.querySelector<HTMLElement>(".sidebar")!).toBeInTheDocument(),
         );
         expect(screen.getByTitle("monori")).toBeInTheDocument();
         expect(screen.getByText("Demo")).toBeInTheDocument();
         expect(screen.getByText(/Sample data/)).toBeInTheDocument();
+        await user.click(screen.getByRole("button", { name: "hide" }));
+        expect(screen.queryByText("Demo")).not.toBeInTheDocument();
     });
 
     it("shows every navigation destination and marks Budget as the landing page", async () => {
@@ -339,6 +341,7 @@ describe("App", () => {
                 </MemoryRouter>,
             );
             await screen.findByRole("link", { name: "Budget" });
+            expect(screen.queryByText("Demo")).toBeNull();
             return rendered;
         }
 

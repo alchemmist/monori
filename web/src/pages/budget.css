@@ -43,8 +43,105 @@
     font-weight: 600;
 }
 
-.tx-toolbar {
+.budget-toolbar.tx-toolbar {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    align-items: center;
+    gap: 8px 12px;
+    margin-bottom: 10px;
+    container-type: inline-size;
+}
+
+.tx-filters {
+    grid-column: 2;
+    grid-row: 1;
+}
+
+.tx-filters,
+.tx-actions,
+.tx-count {
+    display: flex;
     flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+}
+
+.tx-actions {
+    grid-column: 2;
+    grid-row: 2;
+    justify-content: flex-end;
+}
+
+.tx-count {
+    grid-column: 1 / -1;
+    justify-self: start;
+    flex-wrap: nowrap;
+    white-space: nowrap;
+    grid-row: 2;
+    font-size: 12px;
+    color: var(--m-text-dim);
+    gap: 4px;
+}
+
+@container (width >= 1330px) {
+    .tx-filters {
+        margin-right: 332px;
+    }
+
+    .tx-actions {
+        grid-row: 1 / 3;
+        place-self: start end;
+    }
+}
+
+@container (1330px <= width < 1600px) or (width < 760px) {
+    .tx-actions {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        width: min(312px, 100%);
+        row-gap: 8px;
+    }
+}
+
+@container (width >= 1600px) {
+    .tx-filters {
+        margin-right: 590px;
+    }
+}
+
+@container (width < 760px) {
+    .tx-filters,
+    .tx-actions {
+        grid-column: 1 / -1;
+        grid-row: auto;
+        gap: 8px;
+        justify-content: flex-start;
+    }
+
+    .tx-count {
+        grid-column: 2;
+        grid-row: 1;
+        max-width: 100%;
+        overflow: hidden;
+    }
+}
+
+.tx-search .mi-input__wrap {
+    display: flex;
+    align-items: center;
+}
+
+.tx-search .mi-input__field {
+    flex: 1;
+    min-width: 0;
+    padding-right: 4px;
+}
+
+.tx-search .mi-input__section[data-position="right"] {
+    position: static;
+    flex: none;
+    width: 24px;
+    margin-right: 2px;
 }
 
 /* the range lives in a dropdown so the toolbar keeps one row of equal-height
@@ -289,6 +386,59 @@
     background: var(--m-surface-raised);
 }
 
+.tx-grid th + th,
+.tx-grid td + td {
+    border-left: 1px solid var(--m-border-soft);
+}
+
+.tx-sort {
+    position: absolute;
+    inset-block: 0;
+    display: grid;
+    place-items: center;
+    width: 24px;
+    border: 0;
+    padding: 0;
+    background: transparent;
+    color: var(--m-text-dim);
+    cursor: pointer;
+}
+
+.tx-sort_date {
+    right: 6px;
+}
+
+.tx-sort_amount {
+    left: 6px;
+}
+
+@media (hover: hover) {
+    .tx-grid th:not(:hover, [aria-sort]) .tx-sort:not(:focus-visible) {
+        opacity: 0;
+    }
+}
+
+.tx-grid th[aria-sort] .tx-sort,
+.tx-sort:hover {
+    color: var(--m-accent);
+}
+
+.tx-resizer {
+    position: absolute;
+    inset: 0 auto 0 -6px;
+    width: 11px;
+    cursor: col-resize;
+    touch-action: none;
+    user-select: none;
+}
+
+.tx-resizer:is(:hover, :focus-visible, :active)::before {
+    content: "";
+    position: absolute;
+    inset: 0 5px;
+    background: var(--m-accent);
+}
+
 .tx-grid .money {
     font-weight: 600;
 }
@@ -312,7 +462,6 @@
 
 .tx-grid .tx-comment {
     position: relative;
-    padding-right: 36px;
 }
 
 .tx-comment .cat-row__menu {
@@ -383,14 +532,14 @@
     border-radius: 12px 12px 0 0;
 }
 
-@media (width <= 1220px) {
+@media (width <= 1344px) {
     .tx-table {
         overflow-x: auto;
     }
 
     .tx-table .budget-grid {
-        /* Keep date, description and amount in view before the 586px of detail columns. */
-        min-width: clamp(920px, calc(100vw + 586px), 980px);
+        /* Keep date, description and amount in view before the 710px of detail columns. */
+        min-width: clamp(1100px, calc(100vw + 710px), 1120px);
     }
 }
 
@@ -547,29 +696,139 @@
     color: var(--m-text-faint);
 }
 
-/* click-to-edit ledger cell: reads as plain text until pointed at, so a page of
-   them doesn't look like a form */
-.tx-edit {
+/* The cell owns the focus indicator, including any adjacent row actions. */
+.tx-grid .tx-cell:has(.tx-edit, .tx-edit__input, .gsel) {
+    padding: 0;
+}
+
+.tx-grid
+    .tx-cell:has(
+        .tx-edit__input,
+        .tx-edit:focus-visible,
+        .gsel:focus-visible,
+        .gsel[data-expanded="true"]
+    ) {
+    outline: 1px solid var(--m-accent);
+    outline-offset: -1px;
+}
+
+.tx-edit,
+.tx-edit__input,
+.tx-grid .gsel {
+    box-sizing: border-box;
+    width: 100%;
+    height: 100%;
+    padding: 0 10px;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    outline: none;
+    box-shadow: none;
+}
+
+.tx-grid .gsel {
+    justify-content: space-between;
+}
+
+.tx-edit,
+.tx-edit__input {
+    display: block;
+    min-width: 0;
     cursor: text;
-    display: inline-block;
-    max-width: 100%;
+    font: inherit;
+    color: inherit;
+    font-variant-numeric: tabular-nums;
+}
+
+.tx-edit {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    vertical-align: bottom;
-    border-radius: var(--m-radius-sm);
-    padding: 2px 6px;
-    margin: -2px -6px;
-    transition:
-        background 0.12s ease,
-        box-shadow 0.12s ease;
+    align-content: center;
 }
 
-.tx-edit:hover,
-.tx-edit:focus-visible {
-    background: var(--m-accent-soft);
-    box-shadow: inset 0 0 0 1px var(--m-accent);
-    outline: none;
+.tx-edit__hint {
+    position: absolute;
+    inset: 0 32px 0 10px;
+    align-content: center;
+    pointer-events: none;
+    overflow: hidden;
+    color: var(--m-text-faint);
+    font-variant-numeric: tabular-nums;
+}
+
+.tx-edit__hint > span {
+    visibility: hidden;
+}
+
+.tx-date-cell {
+    position: relative;
+    display: flex;
+    height: 100%;
+}
+
+.tx-date-cell :is(.tx-edit, .tx-edit__input) {
+    flex: 1;
+    padding-right: 0;
+}
+
+.tx-date-button {
+    display: grid;
+    place-items: center;
+    width: 32px;
+    padding: 0;
+    color: var(--m-text-dim);
+    border: 0;
+    background: transparent;
+    cursor: pointer;
+}
+
+.tx-date-button:hover,
+.tx-date-button[aria-expanded="true"] {
+    color: var(--m-accent);
+}
+
+.tx-date-filter.tx-date-single {
+    width: fit-content;
+}
+
+.tx-description {
+    display: flex;
+    align-items: center;
+    height: 100%;
+}
+
+.tx-description:not(:has(.tx-edit, .tx-edit__input)) {
+    display: contents;
+}
+
+.tx-description > :is(.tx-edit, .tx-edit__input) {
+    flex: 1;
+}
+
+.tx-comment :is(.tx-edit, .tx-edit__input) {
+    padding-right: 36px;
+}
+
+.tx-amount:has(.tx-edit, .tx-amount-editor) {
+    display: block;
+    height: 100%;
+}
+
+.tx-amount-editor {
+    display: flex;
+    align-items: center;
+    height: 100%;
+    padding-right: 10px;
+}
+
+.tx-amount-editor .tx-edit__input {
+    text-align: right;
+    padding-right: 0;
+}
+
+.tx-grid .tx-cell:has(.tx-refund-amount) > .tx-amount {
+    height: calc(100% - 16px);
 }
 
 /* an empty comment shows its placeholder only while the row is pointed at, so
@@ -588,19 +847,6 @@
     .tx-edit_empty {
         opacity: 0.55;
     }
-}
-
-.tx-edit__input {
-    background: var(--m-bg);
-    border: 1px solid var(--m-accent);
-    border-radius: var(--m-radius-sm);
-    color: var(--m-text);
-    font: inherit;
-    font-variant-numeric: tabular-nums;
-    max-width: 100%;
-    padding: 2px 6px;
-    outline: none;
-    box-shadow: 0 0 0 3px var(--m-accent-soft);
 }
 
 .budget-cell,
