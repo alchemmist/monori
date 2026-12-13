@@ -65,6 +65,7 @@ FOOD_CATEGORY_ID = 100
 SALARY_CATEGORY_ID = 200
 SHOP_CATEGORY_ID = 300
 DANGLING_CATEGORY_ID = 777
+GHOST_GROUP_ID = 60
 SPLIT_CONTAINER_ID = 700
 FIRST_SPLIT_PART_ID = 701
 CARD_LABEL = "Card"
@@ -80,6 +81,7 @@ RUB_SYMBOL = "₽"
 EUR_SYMBOL = "€"
 FOOD_LABEL = "Food"
 SALARY_LABEL = "Salary"
+GHOST_LABEL = "Numbered nothing"
 SCENARIO_YEAR = 2024
 SCENARIO_YEAR_NAME = "2024"
 JANUARY = 1
@@ -851,3 +853,42 @@ def test_the_summary_row_adds_the_budgets_of_every_category_into_the_hero_row() 
     ]
     assert _cells(year, SUMMARY_ROW, TOTALS_COLUMNS) == [922.0, 76.83]
     assert _cells(year, SUMMARY_ROW, (11, 12, 13)) == [200.0, 0.0, -422.0]
+
+
+def test_a_group_without_categories_prints_no_band_before_the_summary() -> None:
+    """
+    Leave a group that owns no category without a band on the year sheet.
+
+    The fixture prints the food band and its category, then the salary band, then the
+    offices band, and the year sheet ends with the summary row. A group with no category
+    of its own is listed before them all, so a band written for a group with nothing under
+    it would push every band below it one row down and end the sheet with a heading no
+    category of the year sits under; pinning each band at its own row is what reads that
+    stray heading back.
+    """
+    full = _snapshot()
+    orphaned = SnapshotResponse(
+        accounts=full.accounts,
+        groups=[
+            _group(GHOST_GROUP_ID, GHOST_LABEL, CategoryGroupKind.EXPENSE),
+            _group(FOOD_GROUP_ID, FOOD_LABEL, CategoryGroupKind.EXPENSE),
+            _group(SALARY_GROUP_ID, SALARY_LABEL, CategoryGroupKind.INCOME),
+            _group(SHOP_GROUP_ID, OFFICES_LABEL, CategoryGroupKind.EXPENSE),
+        ],
+        categories=full.categories,
+        transactions=full.transactions,
+        transfers=full.transfers,
+        budgets=full.budgets,
+        connections=full.connections,
+        transactions_total=full.transactions_total,
+    )
+
+    year = export.build_workbook(orphaned)[SCENARIO_YEAR_NAME]
+
+    assert year.cell(row=FOOD_BAND_ROW, column=LABEL_COLUMN).value == spec.group_display(
+        FOOD_LABEL, CategoryGroupKind.EXPENSE
+    )
+    assert year.cell(row=FOOD_ROW, column=LABEL_COLUMN).value == GROCERIES_LABEL
+    assert year.cell(row=BLANK_ROW, column=LABEL_COLUMN).value is None
+    assert year.cell(row=SUMMARY_ROW, column=LABEL_COLUMN).value == "Month Summary"
+    assert year.max_row == OFFICES_ROW

@@ -31,6 +31,7 @@ so a row which moved, doubled, vanished or stopped being refused moves a figure 
 and no expectation can quietly drift into agreeing with a broken exporter.
 """
 
+import datetime as dt
 from collections import defaultdict
 from dataclasses import dataclass
 
@@ -52,6 +53,8 @@ from monori.server.app.domain_types import (
 from monori.server.app.workbook import export, spec
 
 CARD_ACCOUNT_ID = 1
+IDENTITY_AMOUNT_COLUMN = 6
+DATE_COLUMN = 2
 CARD_LABEL = "Card"
 SPEND_GROUP_ID = 10
 FUEL_GROUP_ID = 15
@@ -727,3 +730,33 @@ def test_a_refusal_leaves_the_months_below_it_standing() -> None:
         row = _month_row(index)
         assert _money(dash, row, MONTH_INCOME_COLUMN) == income, index
         assert _money(dash, row, MONTH_EXPENSE_COLUMN) == expense, index
+
+
+def test_the_ledger_writes_one_line_for_every_part_and_none_for_the_container() -> None:
+    """
+    Write the ledger line by line out of the parts the two tables were built from.
+
+    Both tables ask a row only about its month, its money and its category, and the parts of
+    one container share its month, so the tables cannot see a wrapper which kept the
+    container beside its parts, dropped a part, or invented a row of its own: every month
+    figure would stay right while the ledger grew or shrank by a line. The sheet is therefore
+    pinned against the very list of rows the tables add up, line for line in the order the
+    ledger was given, with the two legs of the one transfer sharing a month and the parts of
+    a container sharing theirs, which only one line per part and none for the container satisfies.
+    """
+    rows = _sheet(spec.SHEET_TRANSACTIONS)
+    written = [
+        (
+            _text(rows, index, DATE_COLUMN),
+            _money(rows, index, IDENTITY_AMOUNT_COLUMN),
+        )
+        for index in range(2, rows.max_row + 1)
+    ]
+    expected = [
+        (
+            dt.date(row.year, row.month, DAY_OF_MONTH).strftime("%d.%m.%Y"),
+            spec.kop_to_rub(row.amount),
+        )
+        for row in _effective_rows()
+    ]
+    assert written == expected
