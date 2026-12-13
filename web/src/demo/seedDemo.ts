@@ -2,7 +2,7 @@ import { api } from "../api.js";
 import { demoSnapshot } from "./demoData.js";
 import type { Account, Id, Transaction, TransactionPage } from "../types.js";
 
-const seedAccountRef = (id: Id) => `monori-demo:${id}`;
+const seedAccountRef = (id: Id) => `monori-demo:v2:${id}`;
 
 function uniqueDemoName(accounts: Array<Pick<Account, "name">>, name: string) {
     const names = new Set(accounts.map((a) => a.name));
@@ -39,6 +39,13 @@ export async function seedDemoData() {
     // Always start from the server's current state. A previous attempt can
     // have created accounts before failing later in the import.
     const snapshot = await api.snapshot({ light: true });
+    // The original dataset used different amounts and dates, so its import
+    // hashes cannot deduplicate a retry against the expanded dataset.
+    if (snapshot.accounts.some((a) => /^monori-demo:\d+$/.test(a.bankRef ?? ""))) {
+        throw new Error(
+            "An older demo dataset is present. Use /demo to explore the new data without duplicating transactions.",
+        );
+    }
     const accId = new Map<Id, Id>();
     const accBySeedRef = new Map(snapshot.accounts.map((a) => [a.bankRef, a]));
     for (const a of demoSnapshot.accounts) {
