@@ -658,7 +658,7 @@ def test_pin_uses_bank_keypad_and_preserves_leading_zero() -> None:
             return ["1", "2 ABC", *"34567890", "Delete"]
 
         def nth(self, index: int) -> Locator:
-            digit = "1234567890"[index]
+            digit = self.all_inner_texts()[index].split()[0]
             key = Locator(present=True)
             key.on_click = lambda: clicks.append(digit)
             return key
