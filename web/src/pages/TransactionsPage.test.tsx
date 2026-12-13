@@ -44,6 +44,36 @@ describe("TransactionsPage", () => {
         vi.clearAllMocks();
     });
 
+    it("cycles numeric and chronological ordering independently and restores the ledger", async () => {
+        seed({
+            accounts,
+            transactions: [
+                tx(1, { date: "2025-01-03", amount: 500 }),
+                tx(2, { date: "2025-02-01", amount: -200 }),
+                tx(3, { date: "2025-03-01", amount: 1200 }),
+            ],
+        });
+        const { user, container } = renderUI(<TransactionsPage />);
+        const order = () =>
+            Array.from(container.querySelectorAll("[data-transaction-id]"), (row) =>
+                Number(row.getAttribute("data-transaction-id")),
+            );
+        const click = (name: string) => user.click(screen.getByRole("button", { name }));
+        expect(order()).toEqual([3, 2, 1]);
+        await click("Sort Date ascending");
+        expect(order()).toEqual([1, 2, 3]);
+        await click("Sort Date descending");
+        expect(order()).toEqual([3, 2, 1]);
+        await click("Sort Amount ascending");
+        expect(order()).toEqual([2, 1, 3]);
+        expect(container.querySelectorAll("th[aria-sort]")).toHaveLength(1);
+        await click("Sort Amount descending");
+        expect(order()).toEqual([3, 1, 2]);
+        await click("Clear Amount sort");
+        expect(order()).toEqual([3, 2, 1]);
+        expect(container.querySelector("th[aria-sort]")).toBeNull();
+    });
+
     it.each([15000000, -15000000])(
         "converts an existing %i transaction from its menu",
         async (amount) => {

@@ -1,0 +1,47 @@
+import { expect, it, vi } from "vitest";
+import { renderUI, screen } from "../test/render.jsx";
+import { TransactionDateCell } from "./TransactionDateFilter.jsx";
+
+async function edit() {
+    const onChange = vi.fn();
+    const { user } = renderUI(<TransactionDateCell value="2025-03-10" onChange={onChange} />);
+    await user.click(screen.getByRole("button", { name: "Date" }));
+    return { user, onChange };
+}
+
+it.each(["12.01.2026", "12.1.2026", "12012026", "12/1/2026"])("accepts %s", async (text) => {
+    const { user, onChange } = await edit();
+    await user.keyboard(text + "{Enter}");
+    expect(onChange).toHaveBeenCalledWith("2026-01-12");
+});
+
+it("inserts dots while typing and permits corrections before blur", async () => {
+    const { user, onChange } = await edit();
+    await user.keyboard("01022026");
+    expect(screen.getByRole("textbox")).toHaveValue("01.02.2026");
+    await user.keyboard("{Backspace}7");
+    await user.tab();
+    expect(onChange).toHaveBeenCalledWith("2027-02-01");
+});
+
+it.each(["31.02.2026", "29.2.2025", "1.1.20", "10.3.2025"])(
+    "does not update for %s",
+    async (text) => {
+        const { user, onChange } = await edit();
+        await user.keyboard(text + "{Enter}");
+        expect(onChange).not.toHaveBeenCalled();
+    },
+);
+
+it("shows the remaining mask without inserting placeholders into the value", async () => {
+    const { user } = await edit();
+    await user.keyboard("{Backspace}");
+    expect(document.querySelector(".tx-edit__hint")?.textContent).toBe(
+        "\u2007\u2007.\u2007\u2007.",
+    );
+    await user.keyboard("12");
+    expect(document.querySelector(".tx-edit__hint")?.textContent).toBe("12.\u2007\u2007.");
+    expect(screen.getByRole("textbox")).toHaveValue("12");
+    await user.keyboard(".1.20");
+    expect(document.querySelector(".tx-edit__hint")).toBeNull();
+});

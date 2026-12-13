@@ -1,6 +1,6 @@
 import { useId, useRef, useState } from "react";
 import { Button, Group, Popover, RangeSlider, Text, TextInput } from "@mantine/core";
-import { Sliders } from "@gravity-ui/icons";
+import { CircleInfo, Sliders } from "@gravity-ui/icons";
 
 export type AmountRange = [number | null, number | null];
 
@@ -224,7 +224,18 @@ export default function TransactionAmountFilter({
                             <span>{exactAmount(sliderBounds[0])} ₽</span>
                             <span>{exactAmount(sliderBounds[1])} ₽</span>
                         </div>
-                        <Text id={`${errorId}-shift`} size="xs">
+                        <Text
+                            id={`${errorId}-shift`}
+                            size="xs"
+                            c="var(--m-text-faint)"
+                            style={{ display: "flex", alignItems: "flex-start", gap: 6 }}
+                        >
+                            <CircleInfo
+                                width={14}
+                                height={14}
+                                aria-hidden="true"
+                                style={{ flexShrink: 0, marginTop: "calc(0.5lh - 7px)" }}
+                            />
                             Hold Shift while dragging to resize around the midpoint.
                         </Text>
                     </>

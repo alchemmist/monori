@@ -47,10 +47,21 @@ export type TransferTableItem =
           amount: number;
       };
 
+export type LedgerSort = {
+    column: "Date" | "Amount";
+    direction: "ascending" | "descending";
+} | null;
+
+function sortValue(row: TransferTableItem, column: "Date" | "Amount") {
+    if (column === "Amount") return row.kind === "transfer" ? row.amount : row.tx.amount;
+    return row.kind === "transfer" ? row.out.date : row.tx.date;
+}
+
 export function mergeTransferRows(
     rows: Transaction[],
     all: Transaction[] = rows,
     expanded: Set<string> = new Set(),
+    sort: LedgerSort = null,
 ): TransferTableItem[] {
     const legs = new Map<string, Transaction[]>();
     for (const t of all) {
@@ -84,12 +95,26 @@ export function mergeTransferRows(
             in: inLeg,
             amount: inLeg.amount,
         });
-        if (expanded.has(t.transferId)) {
-            items.push({ kind: "leg", key: `l${out.id}`, tx: out });
-            items.push({ kind: "leg", key: `l${inLeg.id}`, tx: inLeg });
+    }
+    // Sort only parent rows. Stable ties retain the original ledger order.
+    if (sort) {
+        const sign = sort.direction === "ascending" ? 1 : -1;
+        items.sort((a, b) => {
+            const left = sortValue(a, sort.column);
+            const right = sortValue(b, sort.column);
+            return left < right ? -sign : left > right ? sign : 0;
+        });
+    }
+    if (!expanded.size) return items;
+    const result: TransferTableItem[] = [];
+    for (const item of items) {
+        result.push(item);
+        if (item.kind === "transfer" && expanded.has(item.transferId)) {
+            result.push({ kind: "leg", key: `l${item.out.id}`, tx: item.out });
+            result.push({ kind: "leg", key: `l${item.in.id}`, tx: item.in });
         }
     }
-    return items;
+    return result;
 }
 
 /** The date a merged row shows: the outgoing leg's, since that is when the

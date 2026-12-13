@@ -40,6 +40,21 @@ describe("isTransfer", () => {
 });
 
 describe("mergeTransferRows", () => {
+    it("sorts a transfer by its displayed value and outgoing date before expanding its legs", () => {
+        const rows = [
+            tx(1, 500, 2, "x", "2026-03-12"),
+            tx(2, -500, 1, "x", "2026-03-08"),
+            tx(3, 200, 1),
+            tx(4, 200, 1),
+        ];
+        const keys = (column: "Date" | "Amount") =>
+            mergeTransferRows(rows, rows, new Set(["x"]), { column, direction: "ascending" }).map(
+                (item) => item.key,
+            );
+        expect(keys("Date")).toEqual(["xx", "l2", "l1", "t3", "t4"]);
+        expect(keys("Amount")).toEqual(["t3", "t4", "xx", "l2", "l1"]);
+    });
+
     it("leaves ordinary rows alone", () => {
         const rows = [tx(1, -100, 1), tx(2, 200, 1)];
         expect(mergeTransferRows(rows).map((i) => [i.kind, transactionItem(i).tx.id])).toEqual([

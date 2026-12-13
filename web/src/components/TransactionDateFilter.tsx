@@ -2,12 +2,13 @@ import { lazy, Suspense, useState } from "react";
 import { Button, Popover, TextInput } from "@mantine/core";
 import dayjs from "dayjs";
 import { Calendar } from "@gravity-ui/icons";
+import EditableCell from "../ui/EditableCell.jsx";
 import { fmtDate } from "../format.js";
 
 function CalendarUnavailable() {
     return (
         <div role="alert">
-            <p>Calendar could not load. You can still enter the dates above.</p>
+            <p>Calendar could not load. You can still enter dates manually.</p>
             <Button variant="default" onClick={() => globalThis.location.reload()}>
                 Reload page
             </Button>
@@ -79,17 +80,12 @@ export default function TransactionDateFilter({ value, onChange, latestDate }: P
                 </div>
                 <Suspense fallback={<div role="status">Loading calendar…</div>}>
                     <TransactionCalendar
+                        type="range"
                         allowSingleDateInRange
                         value={[draft[0] || null, draft[1] || null]}
                         onChange={([start, end]) => setDraft([start ?? "", end ?? ""])}
                         date={month}
                         onDateChange={setMonth}
-                        ariaLabels={{
-                            previousMonth: "Previous month",
-                            nextMonth: "Next month",
-                            monthLevelControl: "Choose month",
-                            yearLevelControl: "Choose year",
-                        }}
                     />
                 </Suspense>
                 {reversed && (
@@ -121,5 +117,84 @@ export default function TransactionDateFilter({ value, onChange, latestDate }: P
                 </div>
             </Popover.Dropdown>
         </Popover>
+    );
+}
+
+function maskDate(text: string) {
+    const raw = text.trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return fmtDate(raw);
+    // Insert a separator only when the next digit arrives so Backspace works naturally.
+    return raw
+        .replace(/[/,-]/g, ".")
+        .replace(/^(\d{2})(?=\d)/, "$1.")
+        .replace(/^(\d{1,2}\.\d{2})(?=\d)/, "$1.");
+}
+
+function dateHint(text: string) {
+    const parts = text.split(".");
+    const index = parts.length - 1;
+    const slots = ["\u2007\u2007", "\u2007\u2007", ""];
+    return slots.slice(index).join(".").slice(parts[index]!.length);
+}
+
+export function TransactionDateCell({
+    value,
+    onChange,
+}: {
+    value: string;
+    onChange: (date: string) => void;
+}) {
+    const [opened, setOpened] = useState(false);
+    const formatted = fmtDate(value);
+    return (
+        <div className="tx-date-cell">
+            <EditableCell
+                label="Date"
+                draft={formatted}
+                display={formatted}
+                mask={maskDate}
+                hint={dateHint}
+                onCommit={(text) => {
+                    const parts = /^(\d{1,2})\.(\d{1,2})\.(\d{4})$/.exec(maskDate(text));
+                    if (!parts) return;
+                    const date = `${parts[3]}-${parts[2]!.padStart(2, "0")}-${parts[1]!.padStart(2, "0")}`;
+                    if (date !== value && dayjs(date).format("YYYY-MM-DD") === date) onChange(date);
+                }}
+            />
+            <Popover
+                position="bottom-start"
+                withinPortal
+                trapFocus
+                returnFocus
+                opened={opened}
+                onChange={setOpened}
+            >
+                <Popover.Target>
+                    <button
+                        type="button"
+                        className="tx-date-button"
+                        aria-label="Choose date"
+                        onClick={() => setOpened(!opened)}
+                    >
+                        <Calendar width={14} height={14} />
+                    </button>
+                </Popover.Target>
+                {opened && (
+                    <Popover.Dropdown className="tx-date-filter tx-date-single">
+                        <Suspense fallback={<div role="status">Loading calendar…</div>}>
+                            <TransactionCalendar
+                                type="default"
+                                defaultDate={value}
+                                value={value}
+                                onChange={(date) => {
+                                    setOpened(false);
+                                    if (date !== null && date !== value) onChange(date);
+                                }}
+                            />
+                        </Suspense>
+                    </Popover.Dropdown>
+                )}
+            </Popover>
+        </div>
     );
 }

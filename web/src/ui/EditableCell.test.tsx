@@ -125,3 +125,24 @@ describe("EditableCell", () => {
         expect(input).toHaveValue("2026-03-05");
     });
 });
+
+it("keeps the currency visible and groups the signed amount as it is typed", async () => {
+    const onCommit = vi.fn();
+    const { user } = renderUI(
+        <EditableCell
+            currency
+            label="Amount"
+            draft={"1\u00a0234"}
+            display="1 234 ₽"
+            onCommit={onCommit}
+        />,
+    );
+    await user.click(screen.getByRole("button", { name: "Amount" }));
+    const input = screen.getByRole("textbox", { name: "Amount" });
+    expect(input).toHaveValue("1\u00a0234");
+    await user.keyboard("-1234567,89");
+    expect(input).toHaveValue("-1\u00a0234\u00a0567,89");
+    expect(screen.getByText("₽")).toBeVisible();
+    await user.keyboard("{Enter}");
+    expect(onCommit).toHaveBeenCalledWith("-1\u00a0234\u00a0567,89");
+});

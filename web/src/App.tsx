@@ -117,6 +117,7 @@ export default function App({
         openTab,
     } = useStore();
     const demo = isDemo();
+    const [bannerHidden, setBannerHidden] = useState(false);
     const basePath = demo ? "/demo" : "";
     const page = pageFromPath(location.pathname);
     useEffect(() => {
@@ -197,10 +198,17 @@ export default function App({
         <div className="layout">
             <Sidebar page={page} basePath={basePath} />
             <main className="content">
-                {isDemo() && (
+                {demo && !bannerHidden && (
                     <div className="demo-banner">
                         <span className="demo-banner__badge">Demo</span>
                         <span>Sample data — changes aren’t saved.</span>
+                        <button
+                            type="button"
+                            className="demo-banner__hide"
+                            onClick={() => setBannerHidden(true)}
+                        >
+                            hide
+                        </button>
                         <a
                             className="demo-banner__link"
                             href="https://github.com/alchemmist/monori"

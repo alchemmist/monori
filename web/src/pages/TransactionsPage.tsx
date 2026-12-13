@@ -1,3 +1,4 @@
+import TransactionHeader from "../components/TransactionHeader.jsx";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Dispatch, SetStateAction } from "react";
 import { ActionIcon, Button, CloseButton } from "@mantine/core";
@@ -10,6 +11,7 @@ import ProgressRing from "../ui/ProgressRing.jsx";
 import {
     ArrowDownToLine,
     ArrowRightArrowLeft,
+    Binoculars,
     ArrowUpToLine,
     Eye,
     EyeSlash,
@@ -18,20 +20,23 @@ import {
 } from "@gravity-ui/icons";
 import { useStore } from "../store.js";
 import { orderedGroups, categoriesByGroup } from "../categoryOrder.js";
-import { money, fmtDate, parseRub } from "../format.js";
+import { amountInput, money, fmtDate, parseRub } from "../format.js";
 import { useWindowedRows } from "../useWindowedRows.js";
 import { compareTx } from "../mergeTransactions.js";
 import TransactionAmountFilter, {
     type AmountRange,
 } from "../components/TransactionAmountFilter.jsx";
-import TransactionDateFilter, { type DateRange } from "../components/TransactionDateFilter.jsx";
+import TransactionDateFilter, {
+    TransactionDateCell,
+    type DateRange,
+} from "../components/TransactionDateFilter.jsx";
 import DeleteTxDialog from "../components/DeleteTxDialog.jsx";
 import ConvertTransferDialog from "../components/ConvertTransferDialog.jsx";
 import TransferDialog from "../components/TransferDialog.jsx";
 import TransferRow from "../components/TransferRow.jsx";
 import TransferSuggestions from "../components/TransferSuggestions.jsx";
 import RefundDialog from "../components/RefundDialog.jsx";
-import { mergeTransferRows, type TransferTableItem } from "../engine/transfers.js";
+import { mergeTransferRows, type LedgerSort, type TransferTableItem } from "../engine/transfers.js";
 import { splitPartTransaction, type EffectiveTransaction } from "../engine/splits.js";
 import "./budget.css";
 import "./transfers.css";
@@ -70,6 +75,7 @@ export default function TransactionsPage() {
     if (!snapshot) throw new Error("transactions page requires a loaded snapshot");
     const linkedId = String(new URLSearchParams(window.location.search).get("transactionId"));
     const [query, setQuery] = useState(/^\d+$/.test(linkedId) ? `#${linkedId}` : "");
+    const [sort, setSort] = useState<LedgerSort>(null);
     const [catFilter, setCatFilter] = useState("all");
     const [dateRange, setDateRange] = useState<DateRange>(null);
     const [acctFilter, setAcctFilter] = useState("all");
@@ -271,7 +277,7 @@ export default function TransactionsPage() {
     // the two legs of a transfer are one row here; every item is still exactly
     // one row tall, so the windowing math below stays on a fixed row height
     const items = useMemo<LedgerItem[]>(() => {
-        const merged = mergeTransferRows(filtered, snapshot.transactions, expanded);
+        const merged = mergeTransferRows(filtered, snapshot.transactions, expanded, sort);
         const result: LedgerItem[] = [];
         for (const item of merged) {
             result.push(item);
@@ -291,7 +297,7 @@ export default function TransactionsPage() {
             );
         }
         return result;
-    }, [filtered, snapshot.transactions, expanded]);
+    }, [filtered, snapshot.transactions, expanded, sort]);
 
     const toggleTransfer = (transferId: string) =>
         setExpanded((prev) => {
@@ -381,6 +387,7 @@ export default function TransactionsPage() {
         const transactionId =
             typeof t.id === "number" ? t.id : "parentId" in t ? t.parentId : undefined;
         if (transactionId == null) return null;
+        const amount = amountInput(t.amount) || "0";
         const editable = !splitPart && isEditable(t, leg);
         const splits = t.splits ?? [];
         const sourceTransaction = snapshot.transactions.find(
@@ -394,19 +401,13 @@ export default function TransactionsPage() {
             >
                 <td style={{ textAlign: "left" }} className="num">
                     {editable ? (
-                        <EditableCell
-                            label="Date"
-                            type="date"
-                            width={112}
-                            draft={t.date.slice(0, 10)}
-                            display={fmtDate(t.date)}
-                            onCommit={(v) => {
-                                if (v)
-                                    void updateTransaction(transactionId, {
-                                        // keep whatever time the row carried, so a row
-                                        // edited by hand still sorts where it did
-                                        date: t.date.length > 10 ? v + t.date.slice(10) : v,
-                                    });
+                        <TransactionDateCell
+                            value={t.date.slice(0, 10)}
+                            onChange={(date) => {
+                                // Keep the original time when changing only the day.
+                                void updateTransaction(transactionId, {
+                                    date: date + t.date.slice(10),
+                                });
                             }}
                         />
                     ) : (
@@ -421,99 +422,100 @@ export default function TransactionsPage() {
                         textOverflow: "ellipsis",
                     }}
                 >
-                    {editable ? (
-                        <EditableCell
-                            label="Description"
-                            width={220}
-                            placeholder="No description"
-                            draft={t.description}
-                            display={t.description}
-                            onCommit={(v) =>
-                                void updateTransaction(transactionId, { description: v })
-                            }
-                        />
-                    ) : (
-                        t.description
-                    )}
-                    {t.source === "adjustment" && (
-                        <Tag theme="warning" style={{ marginLeft: 8 }}>
-                            adjustment
-                        </Tag>
-                    )}
-                    {t.transferId != null && !leg && (
-                        <Tag theme="info" style={{ marginLeft: 8 }}>
-                            transfer
-                        </Tag>
-                    )}
-                    {!leg && "refundOfId" in t && t.refundOfId != null && (
-                        <Button
-                            variant="subtle"
-                            size="compact-xs"
-                            style={{ marginLeft: 8 }}
-                            onClick={() => jumpToTransaction(t.refundOfId!)}
-                        >
-                            refund
-                        </Button>
-                    )}
-                    {splits.length > 0 && !leg && (
-                        <Button
-                            variant="subtle"
-                            size="compact-xs"
-                            style={{ marginLeft: 8 }}
-                            onClick={() => toggleSplit(transactionId)}
-                        >
-                            split · {splits.length}
-                        </Button>
-                    )}
-                    {t.hidden === true && <Tag style={{ marginLeft: 8 }}>hidden</Tag>}
-                    {t.transferId == null && !leg && (
-                        <ActionIcon
-                            className="tx-row-action"
-                            size={24}
-                            variant="subtle"
-                            aria-label={
-                                t.hidden === true ? "Unhide transaction" : "Hide transaction"
-                            }
-                            title={t.hidden === true ? "Unhide transaction" : "Hide transaction"}
-                            onClick={() =>
-                                t.hidden === true ? unhideTx(transactionId) : hideTx(transactionId)
-                            }
-                        >
-                            {t.hidden === true ? (
-                                <Eye width={14} height={14} />
-                            ) : (
-                                <EyeSlash width={14} height={14} />
-                            )}
-                        </ActionIcon>
-                    )}
+                    <div className="tx-description">
+                        {editable ? (
+                            <EditableCell
+                                label="Description"
+                                placeholder="No description"
+                                draft={t.description}
+                                display={t.description}
+                                onCommit={(v) =>
+                                    void updateTransaction(transactionId, { description: v })
+                                }
+                            />
+                        ) : (
+                            t.description
+                        )}
+                        {t.source === "adjustment" && (
+                            <Tag theme="warning" style={{ marginLeft: 8 }}>
+                                adjustment
+                            </Tag>
+                        )}
+                        {t.transferId != null && !leg && (
+                            <Tag theme="info" style={{ marginLeft: 8 }}>
+                                transfer
+                            </Tag>
+                        )}
+                        {!leg && "refundOfId" in t && t.refundOfId != null && (
+                            <Button
+                                variant="subtle"
+                                size="compact-xs"
+                                style={{ marginLeft: 8 }}
+                                onClick={() => jumpToTransaction(t.refundOfId!)}
+                            >
+                                refund
+                            </Button>
+                        )}
+                        {splits.length > 0 && !leg && (
+                            <Button
+                                variant="subtle"
+                                size="compact-xs"
+                                style={{ marginLeft: 8 }}
+                                onClick={() => toggleSplit(transactionId)}
+                            >
+                                split · {splits.length}
+                            </Button>
+                        )}
+                        {t.hidden === true && <Tag style={{ marginLeft: 8 }}>hidden</Tag>}
+                        {t.transferId == null && !leg && (
+                            <ActionIcon
+                                className="tx-row-action"
+                                size={24}
+                                variant="subtle"
+                                aria-label={
+                                    t.hidden === true ? "Unhide transaction" : "Hide transaction"
+                                }
+                                title={
+                                    t.hidden === true ? "Unhide transaction" : "Hide transaction"
+                                }
+                                onClick={() =>
+                                    t.hidden === true
+                                        ? unhideTx(transactionId)
+                                        : hideTx(transactionId)
+                                }
+                            >
+                                {t.hidden === true ? (
+                                    <Eye width={14} height={14} />
+                                ) : (
+                                    <EyeSlash width={14} height={14} />
+                                )}
+                            </ActionIcon>
+                        )}
+                    </div>
                 </td>
                 <td>
-                    {editable ? (
-                        <EditableCell
-                            label="Amount"
-                            align="right"
-                            width={96}
-                            draft={String(t.amount / 100)}
-                            display={
-                                <span className={`money num ${t.amount > 0 ? "money_pos" : ""}`}>
-                                    {money(t.amount)}
-                                </span>
-                            }
-                            onCommit={(v) => {
-                                // typed in rubles, stored in kopecks; the sign is
-                                // part of what you type, so an expense keeps its
-                                // minus and a refund can be flipped to income
-                                if (!v.trim()) return;
-                                const kop = parseRub(v);
-                                if (kop != null && kop !== t.amount)
-                                    void updateTransaction(transactionId, { amount: kop });
-                            }}
-                        />
-                    ) : (
-                        <span className={`money num ${t.amount > 0 ? "money_pos" : ""}`}>
-                            {money(t.amount)}
-                        </span>
-                    )}
+                    <span className={`tx-amount money num ${t.amount > 0 ? "money_pos" : ""}`}>
+                        {editable ? (
+                            <EditableCell
+                                currency
+                                label="Amount"
+                                align="right"
+                                draft={amount}
+                                display={`${amount} ₽`}
+                                onCommit={(v) => {
+                                    // typed in rubles, stored in kopecks; the sign is
+                                    // part of what you type, so an expense keeps its
+                                    // minus and a refund can be flipped to income
+                                    if (!v.trim()) return;
+                                    const kop = parseRub(v);
+                                    if (kop != null && kop !== t.amount)
+                                        void updateTransaction(transactionId, { amount: kop });
+                                }}
+                            />
+                        ) : (
+                            `${amount} ₽`
+                        )}
+                    </span>
                     {!leg && t.refundIds != null && t.refundIds.length > 0 && (
                         <Button
                             variant="subtle"
@@ -592,7 +594,6 @@ export default function TransactionsPage() {
                     {editable ? (
                         <EditableCell
                             label="Comment"
-                            width="100%"
                             placeholder="Add a comment"
                             draft={t.comment}
                             display={t.comment}
@@ -718,138 +719,125 @@ export default function TransactionsPage() {
                 <h1 className="page-title" style={{ margin: 0 }}>
                     Transactions
                 </h1>
-                <FTextInput
-                    value={query}
-                    onChange={(e) => resetScroll(setQuery)(e.target.value)}
-                    placeholder="Search description or comment"
-                    label={<Magnifier style={{ marginInline: 6 }} width={14} height={14} />}
-                    aria-label="Search description or comment"
-                    rightSectionPointerEvents="all"
-                    rightSection={
-                        query ? (
-                            <CloseButton
-                                size="sm"
-                                aria-label="Clear search"
-                                onClick={() => resetScroll(setQuery)("")}
-                            />
-                        ) : null
-                    }
-                    style={{ width: 260 }}
-                />
-                <InlineSelect
-                    value={catFilter}
-                    onChange={resetScroll(setCatFilter)}
-                    data={[
-                        { value: "all", label: "All categories" },
-                        { value: "none", label: "Uncategorized" },
-                        ...catOptions,
-                    ]}
-                    searchable
-                />
-                <TransactionDateFilter
-                    value={dateRange}
-                    onChange={resetScroll(setDateRange)}
-                    latestDate={latestDate}
-                />
-                {activeAccounts.length > 1 && (
+                <div className="tx-filters">
+                    <FTextInput
+                        value={query}
+                        onChange={(e) => resetScroll(setQuery)(e.target.value)}
+                        placeholder="Search description or comment"
+                        className="tx-search"
+                        label={<Magnifier width={14} height={14} />}
+                        aria-label="Search description or comment"
+                        rightSectionPointerEvents="all"
+                        rightSection={
+                            query ? (
+                                <CloseButton
+                                    size="sm"
+                                    aria-label="Clear search"
+                                    onClick={() => resetScroll(setQuery)("")}
+                                />
+                            ) : null
+                        }
+                        style={{ width: 260 }}
+                    />
                     <InlineSelect
-                        value={acctFilter}
-                        onChange={resetScroll(setAcctFilter)}
-                        data={[{ value: "all", label: "All accounts" }, ...acctOptions]}
+                        value={catFilter}
+                        onChange={resetScroll(setCatFilter)}
+                        data={[
+                            { value: "all", label: "All categories" },
+                            { value: "none", label: "Uncategorized" },
+                            ...catOptions,
+                        ]}
+                        searchable
                     />
-                )}
-                <Button
-                    variant={showHidden ? "light" : "default"}
-                    size="m"
-                    aria-pressed={showHidden}
-                    onClick={() => setShowHidden((v) => !v)}
-                    leftSection={
-                        showHidden ? (
-                            <Eye width={14} height={14} />
-                        ) : (
-                            <EyeSlash width={14} height={14} />
-                        )
-                    }
-                >
-                    Hidden
-                </Button>
-                <TransactionAmountFilter
-                    bounds={amountBounds}
-                    range={amountRange}
-                    onRangeChange={resetScroll(setAmountRange)}
-                    count={filtered.length}
-                    total={amountSourceRows.length}
-                />
-                <div style={{ flex: 1 }} />
-                <Button
-                    variant="default"
-                    size="m"
-                    onClick={() => openTab("tx-new", {}, "tx-new")}
-                    disabled={!activeAccounts.length}
-                    leftSection={<Plus width={14} height={14} />}
-                >
-                    Add transaction
-                </Button>
-                <Button
-                    variant="default"
-                    size="m"
-                    onClick={() => setTransferring(true)}
-                    disabled={activeAccounts.length < 2}
-                    leftSection={<ArrowRightArrowLeft width={14} height={14} />}
-                >
-                    Transfer
-                </Button>
-                <Button
-                    variant="default"
-                    size="m"
-                    onClick={() => setSuggesting(true)}
-                    disabled={activeAccounts.length < 2}
-                >
-                    Find transfers
-                </Button>
-                <Button
-                    variant="filled"
-                    size="m"
-                    onClick={() => openTab("statement-import", {}, "statement-import")}
-                    leftSection={<ArrowDownToLine width={14} height={14} />}
-                >
-                    Import statement
-                </Button>
-            </div>
-
-            <div
-                style={{
-                    marginBottom: 10,
-                    color: "var(--m-text-dim)",
-                    fontSize: 12,
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 10,
-                }}
-            >
-                <span>{filtered.length} transactions</span>
-                {showHidden && hiddenTx && <span>{hiddenTx.length} hidden shown</span>}
-                {txProgress && (
-                    <ProgressRing
-                        value={txProgress.total ? txProgress.loaded / txProgress.total : 0}
-                        label={`Loading older transactions: ${txProgress.loaded} of ${txProgress.total}`}
+                    <TransactionDateFilter
+                        value={dateRange}
+                        onChange={resetScroll(setDateRange)}
+                        latestDate={latestDate}
                     />
-                )}
+                    {activeAccounts.length > 1 && (
+                        <InlineSelect
+                            value={acctFilter}
+                            onChange={resetScroll(setAcctFilter)}
+                            data={[{ value: "all", label: "All accounts" }, ...acctOptions]}
+                        />
+                    )}
+                    <TransactionAmountFilter
+                        bounds={amountBounds}
+                        range={amountRange}
+                        onRangeChange={resetScroll(setAmountRange)}
+                        count={filtered.length}
+                        total={amountSourceRows.length}
+                    />
+                    <Button
+                        variant={showHidden ? "light" : "default"}
+                        size="m"
+                        aria-pressed={showHidden}
+                        onClick={() => setShowHidden((v) => !v)}
+                        leftSection={
+                            showHidden ? (
+                                <Eye width={14} height={14} />
+                            ) : (
+                                <EyeSlash width={14} height={14} />
+                            )
+                        }
+                    >
+                        Hidden
+                    </Button>
+                </div>
+                <div className="tx-actions">
+                    <Button
+                        variant="default"
+                        size="m"
+                        onClick={() => openTab("tx-new", {}, "tx-new")}
+                        disabled={!activeAccounts.length}
+                        leftSection={<Plus width={14} height={14} />}
+                    >
+                        Add transaction
+                    </Button>
+                    <Button
+                        variant="default"
+                        size="m"
+                        onClick={() => setTransferring(true)}
+                        disabled={activeAccounts.length < 2}
+                        leftSection={<ArrowRightArrowLeft width={14} height={14} />}
+                    >
+                        Transfer
+                    </Button>
+                    <Button
+                        variant="default"
+                        size="m"
+                        onClick={() => setSuggesting(true)}
+                        leftSection={<Binoculars width={14} height={14} />}
+                        disabled={activeAccounts.length < 2}
+                    >
+                        Find transfers
+                    </Button>
+                    <Button
+                        variant="default"
+                        size="m"
+                        onClick={() => openTab("statement-import", {}, "statement-import")}
+                        leftSection={<ArrowDownToLine width={14} height={14} />}
+                    >
+                        Import statement
+                    </Button>
+                </div>
+                <div className="tx-count">
+                    <span>{filtered.length} transactions</span>
+                    {showHidden && hiddenTx && hiddenTx.length > 0 && (
+                        <span>· {hiddenTx.length} hidden</span>
+                    )}
+                    {txProgress && (
+                        <ProgressRing
+                            value={txProgress.total ? txProgress.loaded / txProgress.total : 0}
+                            label={`Loading older transactions: ${txProgress.loaded} of ${txProgress.total}`}
+                        />
+                    )}
+                </div>
             </div>
 
             <div className="card tx-table">
                 <table className="budget-grid tx-grid">
-                    <thead>
-                        <tr>
-                            <th style={{ textAlign: "left", width: 104 }}>Date</th>
-                            <th style={{ textAlign: "left" }}>Description</th>
-                            <th style={{ width: 128 }}>Amount</th>
-                            <th style={{ textAlign: "left", width: 140 }}>Bank category</th>
-                            <th style={{ textAlign: "left", width: 132 }}>Account</th>
-                            <th style={{ textAlign: "left", width: 166 }}>Category</th>
-                            <th style={{ textAlign: "left", width: 148 }}>Comment</th>
-                        </tr>
-                    </thead>
+                    <TransactionHeader sort={sort} onSort={resetScroll(setSort)} />
                     <tbody ref={bodyRef}>
                         {padTop > 0 && (
                             <tr aria-hidden="true">
