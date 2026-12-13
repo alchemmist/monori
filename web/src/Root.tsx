@@ -3,6 +3,7 @@ import { Suspense, lazy, useEffect, useLayoutEffect, useState } from "react";
 import { Loader, MantineProvider } from "@mantine/core";
 import { Notifications } from "@mantine/notifications";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
+import { useColorScheme } from "@mantine/hooks";
 import App from "./App.jsx";
 import Shell from "./components/Shell.jsx";
 import LoginPage from "./pages/LoginPage.jsx";
@@ -10,7 +11,7 @@ import LogoutPage from "./pages/LogoutPage.jsx";
 import NotFound from "./components/NotFound.jsx";
 import { useStore } from "./store.js";
 import { theme as mantineTheme } from "./ui/theme.js";
-import type { ThemeMode } from "./types.js";
+import type { ThemePreference } from "./types.js";
 
 // the marketing/docs bundle (react-markdown and friends) is not needed inside
 // the app itself, so it loads on demand
@@ -38,15 +39,16 @@ function LoginRoute() {
 
 // one theme for the whole site (landing, docs, auth, app), persisted under a
 // single localStorage key so it never diverges between routes
-function readTheme(): ThemeMode {
+function readTheme(): ThemePreference {
     try {
-        return localStorage.getItem("theme") === "dark" ? "dark" : "light";
+        const saved = localStorage.getItem("theme");
+        return saved === "dark" || saved === "system" ? saved : "light";
     } catch {
         return "light";
     }
 }
 
-function storeTheme(value: ThemeMode) {
+function storeTheme(value: ThemePreference) {
     try {
         localStorage.setItem("theme", value);
     } catch {
@@ -55,13 +57,14 @@ function storeTheme(value: ThemeMode) {
 }
 
 export default function Root() {
-    const [theme, setTheme] = useState(readTheme);
-    const toggleTheme = () =>
-        setTheme((t) => {
-            const next = t === "light" ? "dark" : "light";
-            storeTheme(next);
-            return next;
-        });
+    const [preference, setPreference] = useState(readTheme);
+    const systemTheme = useColorScheme(undefined, { getInitialValueInEffect: false });
+    const theme = preference === "system" ? systemTheme : preference;
+    function changeTheme(value: ThemePreference) {
+        setPreference(value);
+        storeTheme(value);
+    }
+    const toggleTheme = () => changeTheme(theme === "light" ? "dark" : "light");
 
     // the whole app keys its dark variant off body.theme-dark; keep that class in
     // sync with the theme state (an inline script in index.html sets it pre-paint)
@@ -70,7 +73,7 @@ export default function Root() {
     }, [theme]);
 
     // MantineProvider drives its own dark styles via data-mantine-color-scheme
-    const app = <App theme={theme} onToggleTheme={toggleTheme} />;
+    const app = <App theme={preference} onThemeChange={changeTheme} />;
 
     return (
         <MantineProvider theme={mantineTheme} forceColorScheme={theme}>
