@@ -295,6 +295,27 @@ cached session.
 Removes the connection and unlinks its accounts (they stay, as manual
 accounts). Returns `{deleted: id}`.
 
+### Private sync worker protocol (not a public endpoint)
+
+Deploy the worker before enabling period requests. Public no-body sync still
+uses the legacy protocol. A scoped runner checks `GET /v2/capabilities` for
+`{"protocol":2}` and uses only `POST /v2/runs/{cid}`. An old or incompatible
+worker must fail, never silently interpret the request as an unbounded pull.
+
+The private start body adds `scope` (user ID, linked account ID, attempt UUID
+and resolved plan) to the bank, kind, credentials, session and account reference.
+`since` must be null. A single supported window is required. The worker keeps
+the plan on the original connector through account, CAPTCHA, code and PIN
+questions. `POST /v2/runs/{cid}/sms` accepts only `code` and the current `key`
+(attempt and challenge UUIDs). A replaced or consumed key returns 409. This is
+not a substitute for checking ownership in the public router.
+
+`done` carries a batch, not a guarantee of completeness. Check its evidence.
+The initial transport accepts at most 10,000 rows and 8 MiB of serialized batch
+data; exceeding either returns an empty **partial** batch without coverage.
+The application must not expose private sessions, checkpoints or worker payloads.
+Multi-window delivery and durable acknowledgements are not implemented here.
+
 ### `POST /api/connections/{id}/sync`
 
 Runs a sync now over every linked account (`400` if none are linked). If login

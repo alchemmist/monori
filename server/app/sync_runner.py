@@ -15,8 +15,10 @@ when an OTP code arrives with no login waiting for it.
 
 import contextlib
 import os
+import threading
 from dataclasses import dataclass
 from functools import lru_cache
+from uuid import UUID
 
 import httpx
 from pydantic import ValidationError
@@ -32,6 +34,16 @@ from monori.server.app.connectors.base import (
     PublicConnectorError,
     SmsRequiredError,
     SyncResult,
+)
+from monori.server.app.sync_protocol import (
+    ANSWER,
+    REPLY,
+    SCOPE,
+    AnswerKey,
+    PeriodAttempt,
+    PeriodChallengeError,
+    PeriodResult,
+    Scope,
 )
 
 HTTP_CONFLICT = 409
@@ -52,47 +64,91 @@ class SyncRequest:
     session: JsonObject | None
     since: str | None
     account_ref: str | None = None
+    scope: Scope | None = None
+
+    def __post_init__(self) -> None:
+        """Keep legacy and typed selection mutually exclusive."""
+        if self.scope is not None and self.since is not None:
+            msg = "Cannot combine since and a period"
+            raise ValueError(msg)
+
+
+@dataclass(slots=True)
+class _LocalRun:
+    connector: connectors.Connector
+    parked: bool = False
+
+    def close(self) -> None:
+        """Do not mask the run outcome with browser cleanup failures."""
+        with contextlib.suppress(Exception):
+            self.connector.close()
 
 
 class LocalRunner:
-    """Represent LocalRunner."""
+    """Use instance identity to reject late results from replaced runs."""
 
     def __init__(self) -> None:
-        """Initialize the instance."""
-        self._pending: dict[int, connectors.Connector] = {}
+        """Protect ownership transitions, not browser execution."""
+        self._lock = threading.Lock()
+        self._pending: dict[int, _LocalRun] = {}
 
     def start(self, request: SyncRequest) -> SyncResult:
-        """Handle start."""
-        self.cancel(request.connection_id)
+        """Register a new owner before opening a browser."""
         cls = connectors.get_connector_class(request.bank, request.kind)
         connector = cls(request.credentials, request.session, account_ref=request.account_ref)
-        try:
-            return connector.sync(request.since)
-        except SmsRequiredError:
-            self._pending[request.connection_id] = connector
-            raise
+        if request.scope is not None:
+            connector = PeriodAttempt(connector, request.scope)
+        run = _LocalRun(connector)
+        with self._lock:
+            old = self._pending.get(request.connection_id)
+            self._pending[request.connection_id] = run
+        if old is not None:
+            old.close()
+        return self._advance(request.connection_id, run, since=request.since)
 
-    def resume(self, cid: int, code: str) -> SyncResult:
-        """Handle resume."""
-        connector = self._pending.pop(cid, None)
-        if connector is None:
-            raise NoPendingLoginError
+    def resume(self, cid: int, code: str, key: AnswerKey | None = None) -> SyncResult:
+        """Claim the parked challenge exactly once."""
+        with self._lock:
+            run = self._pending.get(cid)
+            if run is None or not run.parked:
+                raise NoPendingLoginError
+            expected = run.connector.key if isinstance(run.connector, PeriodAttempt) else None
+            if key != expected:
+                raise NoPendingLoginError
+            run.parked = False
+        return self._advance(cid, run, code=code)
+
+    def _advance(
+        self, cid: int, run: _LocalRun, *, since: str | None = None, code: str | None = None
+    ) -> SyncResult:
+        parked = False
         try:
-            return connector.resume_sync(code)
+            if isinstance(run.connector, PeriodAttempt):
+                return run.connector.advance(code)
+            if code is None:
+                return run.connector.sync(since)
+            return run.connector.resume_sync(code)
         except SmsRequiredError:
-            self._pending[cid] = connector
+            parked = True
             raise
-        except ConnectorError:
-            with contextlib.suppress(Exception):
-                connector.close()
-            raise
+        finally:
+            with self._lock:
+                if self._pending.get(cid) is not run:
+                    msg = "Sync attempt superseded"
+                    raise ConnectorError(msg)
+                if parked:
+                    run.parked = True
+                else:
+                    del self._pending[cid]
+            if not parked:
+                run.close()
 
     def cancel(self, cid: int) -> None:
-        """Handle cancel."""
-        old = self._pending.pop(cid, None)
+        """Invalidate the owner before closing a pending browser."""
+        with self._lock:
+            old = self._pending.pop(cid, None)
         if old is not None:
-            with contextlib.suppress(Exception):
-                old.close()
+            old.close()
 
 
 class RemoteRunner:
@@ -136,37 +192,81 @@ class RemoteRunner:
             error.checkpoint = JSON_OBJECT_ADAPTER.validate_python(payload["checkpoint"])
         raise error
 
-    def start(self, request: SyncRequest) -> SyncResult:
-        """Handle start."""
+    @staticmethod
+    def _period_reply(response: httpx.Response, attempt: UUID) -> PeriodResult:
+        msg = "Invalid period sync response"
         try:
-            r = self._client.post(
-                f"/runs/{request.connection_id}",
-                json={
-                    "bank": request.bank,
-                    "kind": request.kind,
-                    "credentials": request.credentials,
-                    "session": request.session,
-                    "since": request.since,
-                    "accountRef": request.account_ref,
-                },
-            )
+            reply = REPLY.validate_json(response.content)
+        except ValidationError:
+            raise ConnectorError(msg) from None
+        if reply.attempt != attempt:
+            raise ConnectorError(msg)
+        if reply.status == "done" and reply.batch is not None:
+            return PeriodResult(reply.batch, reply.session)
+        if (
+            reply.status == "awaiting_sms"
+            and reply.challenge
+            and reply.key
+            and reply.key.attempt_id == attempt
+        ):
+            challenge = PeriodChallengeError(SmsRequiredError(reply.challenge), reply.key)
+            challenge.checkpoint = reply.checkpoint
+            raise challenge
+        if reply.status not in (PUBLIC_ERROR_STATUS, "error"):
+            raise ConnectorError(msg)
+        error = PublicConnectorError if reply.status == PUBLIC_ERROR_STATUS else ConnectorError
+        failure = error(reply.message or "sync failed")
+        failure.checkpoint = reply.checkpoint
+        raise failure
+
+    def start(self, request: SyncRequest) -> SyncResult:
+        """Never send a scoped request to a legacy route, even on mixed deployments."""
+        body: JsonObject = {
+            "bank": request.bank,
+            "kind": request.kind,
+            "credentials": request.credentials,
+            "session": request.session,
+            "since": request.since,
+            "accountRef": request.account_ref,
+        }
+        path = f"/runs/{request.connection_id}"
+        try:
+            if request.scope is not None:
+                version = self._client.get("/v2/capabilities")
+                if version.status_code != httpx.codes.OK or version.json() != {"protocol": 2}:
+                    msg = "Period sync requires worker protocol v2"
+                    raise ConnectorError(msg)
+                path = "/v2" + path
+                body["scope"] = JSON_OBJECT_ADAPTER.validate_json(SCOPE.dump_json(request.scope))
+            r = self._client.post(path, json=body)
             r.raise_for_status()
-        except httpx.HTTPError as e:
+        except (httpx.HTTPError, ValueError) as e:
             msg = f"sync service unavailable: {e}"
             raise ConnectorError(msg) from e
-        return self._unpack(r)
+        if request.scope is None:
+            return self._unpack(r)
+        result = self._period_reply(r, request.scope.attempt_id)
+        if result.batch.window != request.scope.plan.period:
+            msg = "Unexpected sync window"
+            raise ConnectorError(msg)
+        return result
 
-    def resume(self, cid: int, code: str) -> SyncResult:
-        """Handle resume."""
+    def resume(self, cid: int, code: str, key: AnswerKey | None = None) -> SyncResult:
+        """Route scoped answers only to a worker that checks their identity."""
+        path = f"/runs/{cid}/sms"
+        body: JsonObject = {"code": code}
+        if key is not None:
+            path = "/v2" + path
+            body["key"] = JSON_OBJECT_ADAPTER.validate_json(ANSWER.dump_json(key))
         try:
-            r = self._client.post(f"/runs/{cid}/sms", json={"code": code})
+            r = self._client.post(path, json=body)
             if r.status_code == HTTP_CONFLICT:
                 raise NoPendingLoginError
             r.raise_for_status()
         except httpx.HTTPError as e:
             msg = f"sync service unavailable: {e}"
             raise ConnectorError(msg) from e
-        return self._unpack(r)
+        return self._unpack(r) if key is None else self._period_reply(r, key.attempt_id)
 
     def cancel(self, cid: int) -> None:
         """Handle cancel."""

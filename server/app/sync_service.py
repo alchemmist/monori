@@ -31,6 +31,14 @@ from monori.server.app.connectors.base import (
     SmsRequiredError,
     SyncResult,
 )
+from monori.server.app.connectors.periods import UnsupportedPeriodError
+from monori.server.app.sync_protocol import (
+    SCOPE,
+    AnswerKey,
+    PeriodAttempt,
+    PeriodChallengeError,
+    PeriodReply,
+)
 
 
 @asynccontextmanager
@@ -99,7 +107,7 @@ def _error(cid: int, error: Exception) -> RunStatusResponse:
     return RunStatusResponse(status="error", message=SYNC_FAILED, checkpoint=checkpoint)
 
 
-@pydantic_dataclass(config=ConfigDict(populate_by_name=True))
+@pydantic_dataclass(config=ConfigDict(populate_by_name=True, extra="forbid"))
 class RunBody:
     """Represent RunBody."""
 
@@ -111,7 +119,7 @@ class RunBody:
     account_ref: str | None = Field(default=None, alias="accountRef")
 
 
-@pydantic_dataclass(config=ConfigDict(populate_by_name=True))
+@pydantic_dataclass(config=ConfigDict(populate_by_name=True, extra="forbid"))
 class SmsBody:
     """Represent SmsBody."""
 
@@ -234,14 +242,13 @@ def submit_sms(cid: int, body: SmsBody) -> RunDoneResponse | RunStatusResponse:
     """Handle submit sms."""
     with PENDING_LOCK:
         expired = _expire_pending()
-        pending = PENDING.pop(cid, None)
-        if pending is None:
-            raise HTTPException(409, "no login awaiting a code")
-        token = pending.token
-        connector = pending.connector
-        PENDING[cid] = pending
+        pending = PENDING.get(cid)
     for old in expired:
         _close_connector(old)
+    if pending is None or isinstance(pending.connector, PeriodAttempt):
+        raise HTTPException(409, "no login awaiting a code")
+    token = pending.token
+    connector = pending.connector
     try:
         result = _done(connector.resume_sync(body.code))
     except SmsRequiredError as error:
@@ -277,3 +284,104 @@ def cancel_run(cid: int) -> dict[str, int]:
     if pending is not None:
         _close_connector(pending.connector)
     return {"cancelled": cid}
+
+
+@pydantic_dataclass(config=ConfigDict(extra="forbid"), kw_only=True)
+class PeriodBody(RunBody):
+    """The nested JSON preserves strict calendar and timezone validation."""
+
+    scope: JsonObject
+
+
+@pydantic_dataclass(config=ConfigDict(extra="forbid"))
+class PeriodAnswer:
+    """No plan overrides are accepted while a challenge is parked."""
+
+    code: str
+    key: AnswerKey
+
+
+@app.get("/v2/capabilities")
+def capabilities() -> dict[str, int]:
+    """Advertise support separately from legacy health probes."""
+    return {"protocol": 2}
+
+
+def _advance_period(
+    cid: int, token: RunToken, attempt: PeriodAttempt, code: str | None
+) -> PeriodReply:
+    identity = attempt.scope.attempt_id
+    parked = False
+    try:
+        result = attempt.advance(code)
+        return PeriodReply(identity, "done", batch=result.batch, session=result.session)
+    except PeriodChallengeError as error:
+        with PENDING_LOCK:
+            parked = _park_if_owned(cid, token, attempt)
+        return PeriodReply(
+            identity,
+            "awaiting_sms",
+            challenge=error.challenge,
+            checkpoint=error.checkpoint,
+            key=error.key,
+        )
+    except ConnectorError as error:
+        status = _error(cid, error)
+        return PeriodReply(
+            identity, status.status, message=status.message, checkpoint=status.checkpoint
+        )
+    finally:
+        if not parked:
+            if not _release_if_owned(cid, token):
+                raise HTTPException(409, "login was cancelled or superseded")
+            _close_connector(attempt)
+
+
+@app.post("/v2/runs/{cid}")
+def start_period(cid: int, body: PeriodBody) -> PeriodReply:
+    """Reserve one typed run using the legacy worker's capacity and ownership lock."""
+    if body.since is not None:
+        raise HTTPException(422, "ambiguous period")
+    try:
+        scope = SCOPE.validate_json(connectors.JSON_OBJECT_ADAPTER.dump_json(body.scope))
+    except (ValueError, UnsupportedPeriodError):
+        raise HTTPException(422, "invalid sync plan") from None
+    try:
+        cls = connectors.get_connector_class(body.bank, body.kind)
+        attempt = PeriodAttempt(
+            cls(body.credentials, body.session, account_ref=body.account_ref), scope
+        )
+    except ConnectorError as error:
+        status = _error(cid, error)
+        return PeriodReply(scope.attempt_id, status.status, message=status.message)
+    try:
+        with PENDING_LOCK:
+            token, stale = _reserve(cid, attempt)
+    except HTTPException:
+        _close_connector(attempt)
+        raise
+    for old in stale:
+        _close_connector(old)
+    return _advance_period(cid, token, attempt, None)
+
+
+@app.post("/v2/runs/{cid}/sms")
+def answer_period(cid: int, body: PeriodAnswer) -> PeriodReply:
+    """Consume exactly the challenge for this attempt before forwarding a code."""
+    with PENDING_LOCK:
+        expired = _expire_pending()
+        pending = PENDING.get(cid)
+        if (
+            pending is not None
+            and isinstance(pending.connector, PeriodAttempt)
+            and pending.connector.key == body.key
+        ):
+            attempt = pending.connector
+            attempt.key = None
+        else:
+            attempt = None
+    for old in expired:
+        _close_connector(old)
+    if pending is None or attempt is None:
+        raise HTTPException(409, "no matching challenge")
+    return _advance_period(cid, pending.token, attempt, body.code)
