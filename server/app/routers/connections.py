@@ -569,7 +569,10 @@ def _sync_accounts(
 @router.get("/available")
 def available(_user: Annotated[AuthenticatedUser, Depends(current_user)]) -> list[ConnectorInfo]:
     """Handle available."""
-    return connectors.available_connectors()
+    offered = connectors.available_connectors()
+    for info in offered:
+        manual_sync.advertise(info)
+    return offered
 
 
 @router.post("")

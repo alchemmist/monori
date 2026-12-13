@@ -1,0 +1,98 @@
+import { NativeSelect, TextInput } from "@mantine/core";
+import type { PeriodCalendar } from "../types.js";
+import Txt from "../ui/Txt.jsx";
+
+import { selectedRange, type Choice, type Selection } from "./syncPeriod.js";
+const labels: Record<Choice, string> = {
+    standard: "Standard sync",
+    last_7_days: "Last 7 days",
+    last_30_days: "Last 30 days",
+    this_month: "This month",
+    last_month: "Last month",
+    last_3_months: "Last 3 calendar months",
+    this_year: "This year",
+    custom: "Custom dates",
+};
+
+function isChoice(value: string): value is Choice {
+    return Object.hasOwn(labels, value);
+}
+
+export function SyncPeriodPicker({
+    calendar,
+    selection,
+    onChange,
+    disabled,
+}: {
+    calendar: PeriodCalendar;
+    selection: Selection;
+    onChange: (value: Selection) => void;
+    disabled: boolean;
+}) {
+    const range = selectedRange(calendar, selection);
+    return (
+        <>
+            <NativeSelect
+                label="Sync period"
+                disabled={disabled}
+                value={selection.choice}
+                onChange={(e) => {
+                    const choice = e.currentTarget.value;
+                    if (isChoice(choice)) onChange({ ...selection, choice });
+                }}
+            >
+                {Object.entries(labels).map(([key, label]) => (
+                    <option key={key} value={key}>
+                        {label}
+                    </option>
+                ))}
+                <option disabled>Incremental — no verified baseline</option>
+                <option disabled>All available — not supported yet</option>
+            </NativeSelect>
+            {selection.choice === "custom" && (
+                <div
+                    style={{
+                        display: "grid",
+                        gridTemplateColumns: "repeat(auto-fit, minmax(min(150px, 100%), 1fr))",
+                        gap: 8,
+                    }}
+                >
+                    <TextInput
+                        disabled={disabled}
+                        type="date"
+                        label="From"
+                        value={selection.start}
+                        max={calendar.today}
+                        onChange={(e) => onChange({ ...selection, start: e.currentTarget.value })}
+                    />
+                    <TextInput
+                        disabled={disabled}
+                        type="date"
+                        label="Through"
+                        value={selection.end}
+                        min={selection.start}
+                        max={calendar.today}
+                        onChange={(e) => onChange({ ...selection, end: e.currentTarget.value })}
+                    />
+                </div>
+            )}
+            <div aria-live="polite">
+                {range === null ? (
+                    <Txt tone="danger">
+                        Choose both dates in order, through {calendar.today} at the latest.
+                    </Txt>
+                ) : (
+                    range && (
+                        <Txt block>
+                            {range.start} — {range.end} inclusive ({calendar.timezone})
+                        </Txt>
+                    )
+                )}
+            </div>
+            <Txt caption tone="secondary">
+                Applies to all linked accounts. The bank may limit history. Standard sync does not
+                guarantee a specific range.
+            </Txt>
+        </>
+    );
+}

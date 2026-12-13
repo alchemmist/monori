@@ -705,3 +705,99 @@ describe("ConnectionDialog", () => {
         expect(screen.getByRole("button", { name: "Retry" })).toBeEnabled();
     });
 });
+
+const manualPeriods = {
+    today: "2024-03-06",
+    timezone: "Europe/Moscow",
+    last_7_days: "2024-02-29",
+    last_30_days: "2024-02-06",
+    this_month: "2024-03-01",
+    last_month: "2024-02-01",
+    last_month_end: "2024-02-29",
+    last_3_months: "2024-01-01",
+    this_year: "2024-01-01",
+};
+
+describe("Manual sync", () => {
+    beforeEach(() => {
+        resetStore();
+        seed({ accounts: [account] });
+        vi.clearAllMocks();
+    });
+    it("freezes an initial T-Bank week through rotating questions", async () => {
+        vi.spyOn(api, "connectionsAvailable").mockResolvedValue([
+            { ...connector, bank: "tbank", manualPeriods },
+        ]);
+        vi.spyOn(useStore.getState(), "createConnection").mockResolvedValue({ id: 7 });
+        vi.spyOn(useStore.getState(), "patchAccount").mockResolvedValue();
+        const sync = vi
+            .spyOn(useStore.getState(), "syncConnection")
+            .mockResolvedValue({ status: "awaiting_sms", challengeId: "first" });
+        const requested = { start: "2024-02-29", end: "2024-03-06" };
+        const sms = vi
+            .spyOn(useStore.getState(), "submitConnectionSms")
+            .mockResolvedValueOnce({ status: "awaiting_sms", challengeId: "second" })
+            .mockResolvedValueOnce({
+                status: "connected",
+                inserted: 0,
+                skipped: 0,
+                periods: [
+                    { accountId: 1, requested, outcome: "partial" },
+                    { accountId: 2, requested, outcome: "empty" },
+                ],
+            });
+        const { user } = renderUI(<ConnectionDialog account={account} onClose={vi.fn()} />);
+        await user.type(await screen.findByLabelText("Login"), "test");
+        await user.selectOptions(screen.getByLabelText("Sync period"), "last_7_days");
+        expect(screen.getByText(/2024-02-29 — 2024-03-06 inclusive/)).toBeVisible();
+        await user.click(screen.getByRole("button", { name: "Connect & sync" }));
+        expect(sync).toHaveBeenCalledWith(7, { kind: "custom", ...requested });
+        for (const id of ["first", "second"]) {
+            await user.type(await screen.findByLabelText("SMS code"), "1234");
+            expect(screen.getByText(/Requested: 2024-02-29/)).toBeVisible();
+            await user.click(screen.getByRole("button", { name: "Confirm" }));
+            expect(sms).toHaveBeenLastCalledWith(7, "1234", id);
+        }
+        expect(await screen.findByText(/Partial —/)).toBeVisible();
+        expect(screen.getByText(/No transactions in this period/)).toBeVisible();
+    });
+    it("validates custom Yandex dates and retries the same day", async () => {
+        const bank = "yandex_pay";
+        vi.spyOn(api, "connectionsAvailable").mockResolvedValue([
+            { ...connector, bank, manualPeriods },
+        ]);
+        const sync = vi
+            .spyOn(useStore.getState(), "syncConnection")
+            .mockRejectedValueOnce(new Error("Bank unavailable"))
+            .mockResolvedValueOnce({ status: "connected", inserted: 0, skipped: 0 });
+        const { user } = renderUI(
+            <ConnectionDialog
+                account={account}
+                connection={{ id: 7, bank, kind: "web", status: "connected", lastSync: null }}
+                onClose={vi.fn()}
+            />,
+        );
+        const picker = await screen.findByLabelText("Sync period");
+        expect(picker).toHaveValue("standard");
+        await user.selectOptions(picker, "last_month");
+        expect(screen.getByText(/2024-02-01 — 2024-02-29 inclusive/)).toBeVisible();
+        await user.selectOptions(picker, "custom");
+        const submit = screen.getByRole("button", { name: "Sync now" });
+        expect(submit).toBeDisabled();
+        fireEvent.change(screen.getByLabelText("From"), { target: { value: "2024-02-29" } });
+        for (const value of ["2024-02-28", "2024-03-07"]) {
+            fireEvent.change(screen.getByLabelText("Through"), { target: { value } });
+            expect(submit).toBeDisabled();
+        }
+        fireEvent.change(screen.getByLabelText("Through"), { target: { value: "2024-02-29" } });
+        await user.click(submit);
+        expect(await screen.findByText(/Bank unavailable/)).toBeVisible();
+        await user.click(screen.getByRole("button", { name: "Retry" }));
+        expect(sync).toHaveBeenCalledTimes(2);
+        expect(sync).toHaveBeenLastCalledWith(7, {
+            kind: "custom",
+            start: "2024-02-29",
+            end: "2024-02-29",
+        });
+    });
+});

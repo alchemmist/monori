@@ -1,6 +1,8 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Button, Radio } from "@mantine/core";
 import { useStore } from "../store.js";
+import { standard, selectedRange } from "./syncPeriod.js";
+import { SyncPeriodPicker } from "./SyncPeriodPicker.jsx";
 import { api } from "../api.js";
 import { fmtDate } from "../format.js";
 import AppDialog from "../ui/AppDialog.jsx";
@@ -84,7 +86,7 @@ export default function ConnectionDialog({
     const [busy, setBusy] = useState(false);
     const [result, setResult] = useState<SyncResult | null>(null);
     const [error, setError] = useState("");
-    const connId = useRef<Id | null>(connection?.id ?? null);
+    const [connId, setConnId] = useState<Id | null>(connection?.id ?? null);
 
     useEffect(() => {
         api.connectionsAvailable()
@@ -132,11 +134,25 @@ export default function ConnectionDialog({
             (p) => !p.required || String(accountFields[p.name] ?? "").trim() !== "",
         );
 
+    // the connector of an existing connection (the credentials-step `connector`
+    // is keyed on the bank picker, which is untouched in the ready step)
+    const readyConnector =
+        connection != null
+            ? (connectors.find((c) => c.bank === connection.bank && c.kind === connection.kind) ??
+              null)
+            : null;
+    const calendar = (connection == null ? connector : readyConnector)?.manualPeriods;
+    const [selection, setSelection] = useState(standard);
+    const range = selectedRange(calendar, selection);
+    const [challengeId, setChallengeId] = useState<string>();
+
     const runSync = async (id: Id) => {
         setError("");
         setStep("syncing");
         try {
-            const res = await syncConnection(id);
+            if (range === null) throw new Error("Invalid sync period");
+            const res = range ? await syncConnection(id, range) : await syncConnection(id);
+            setChallengeId(res.challengeId);
             if (res.status === "awaiting_sms") {
                 setCode("");
                 setChallenge(res.challenge ?? null);
@@ -175,7 +191,7 @@ export default function ConnectionDialog({
             } else {
                 id = Number(loginChoice);
             }
-            connId.current = id;
+            setConnId(id);
             const ref = (accountFields["account"] ?? "").trim();
             await patchAccount(account.id, { connectionId: id, bankRef: ref });
             await runSync(id);
@@ -191,7 +207,11 @@ export default function ConnectionDialog({
         setError("");
         setStep("syncing");
         try {
-            const res = await submitConnectionSms(connId.current!, value);
+            const res =
+                challengeId === undefined
+                    ? await submitConnectionSms(connId!, value)
+                    : await submitConnectionSms(connId!, value, challengeId);
+            setChallengeId(res.challengeId);
             if (res.status === "awaiting_sms") {
                 setCode("");
                 const nextChallenge = res.challenge ?? null;
@@ -221,13 +241,6 @@ export default function ConnectionDialog({
         }
     };
 
-    // the connector of an existing connection (the credentials-step `connector`
-    // is keyed on the bank picker, which is untouched in the ready step)
-    const readyConnector =
-        connection != null
-            ? (connectors.find((c) => c.bank === connection.bank && c.kind === connection.kind) ??
-              null)
-            : null;
     const refDirty =
         String(accountFields["account"] ?? "").trim() !==
         (liveAccount.bankRef == null ? "" : liveAccount.bankRef);
@@ -275,8 +288,8 @@ export default function ConnectionDialog({
     // closing mid-OTP abandons the parked login on the server so its browser
     // session doesn't leak
     const handleClose = () => {
-        if (step === "sms" && connId.current != null) {
-            cancelConnectionSync(connId.current).catch(() => {});
+        if (step === "sms" && connId != null) {
+            cancelConnectionSync(connId).catch(() => {});
         }
         onClose();
     };
@@ -302,7 +315,10 @@ export default function ConnectionDialog({
                     label="Bank"
                     placeholder="Pick a bank"
                     value={bankKey}
-                    onChange={setBankKey}
+                    onChange={(key) => {
+                        setBankKey(key);
+                        setSelection(standard);
+                    }}
                     data={connectors.map((c) => ({
                         value: `${c.bank}/${c.kind}`,
                         label: c.label,
@@ -570,11 +586,26 @@ export default function ConnectionDialog({
                         : ""}
                     .
                 </Txt>
+                {result.periods?.map(({ accountId, requested, outcome }) => (
+                    <Txt
+                        block
+                        key={accountId}
+                        tone={outcome === "partial" ? "warning" : "secondary"}
+                    >
+                        Source #{accountId} · {requested.start} — {requested.end}:{" "}
+                        {outcome === "partial"
+                            ? "Partial — some transactions may be missing"
+                            : outcome === "empty"
+                              ? "No transactions in this period"
+                              : "Complete"}
+                    </Txt>
+                ))}
                 {result.dateFrom != null &&
                     result.dateFrom !== "" &&
                     result.dateTo != null &&
                     result.dateTo !== "" && (
                         <Txt tone="secondary" caption>
+                            {result.periods && "Transaction dates: "}
                             {fmtDate(result.dateFrom)} — {fmtDate(result.dateTo)}
                         </Txt>
                     )}
@@ -596,8 +627,7 @@ export default function ConnectionDialog({
         );
         footer = {
             apply: "Retry",
-            onApply: () =>
-                connId.current == null ? setStep("credentials") : runSync(connId.current),
+            onApply: () => (connId == null ? setStep("credentials") : runSync(connId)),
             applyProps: { loading: busy },
         };
     }
@@ -609,11 +639,24 @@ export default function ConnectionDialog({
             applyText={footer.apply}
             onApply={() => void footer.onApply()}
             applyLoading={footer.applyProps.loading ?? false}
-            applyDisabled={footer.applyProps.disabled ?? false}
+            applyDisabled={footer.applyProps.disabled === true || range === null}
             onCancel={handleClose}
         >
             <div style={{ display: "flex", flexDirection: "column", gap: 12, paddingTop: 4 }}>
                 {body}
+                {calendar && (step === "credentials" || step === "ready") && (
+                    <SyncPeriodPicker
+                        calendar={calendar}
+                        selection={selection}
+                        onChange={setSelection}
+                        disabled={busy}
+                    />
+                )}
+                {range && step !== "credentials" && step !== "ready" && step !== "done" && (
+                    <Txt caption>
+                        Requested: {range.start} — {range.end}
+                    </Txt>
+                )}
             </div>
         </AppDialog>
     );

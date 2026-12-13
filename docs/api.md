@@ -278,6 +278,14 @@ The connectors offered in the bank picker, each with its declared form fields:
 `connectionParams` describe the per-login credentials; `accountParams` describe
 the per-account locator stored as the account's `bankRef`.
 
+With manual periods and a compatible pilot enabled, `manualPeriods` adds a
+bank-local calendar to that connector. It contains `timezone`, `today`, the
+inclusive start date for each finite preset (keyed by preset name), and
+`last_month_end`. All other presets end today. The picker sends the displayed
+bounds as a custom range so that crossing midnight does not shift them.
+Without this field the UI sends only bodyless sync requests. Standard sync
+remains the default and does not imply verified incremental coverage.
+
 ### `POST /api/connections`
 
 Body `{bank, kind, credentials: {…}}` — the credential keys are the connector's

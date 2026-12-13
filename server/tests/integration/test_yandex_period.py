@@ -84,3 +84,19 @@ def test_ambiguous_pay_card_target_is_rejected(
     response = client.post(f"/api/connections/{cid}/sync", json=WEEK)
     assert response.status_code == 409
     worker.start.assert_not_called()
+
+
+@pytest.mark.usefixtures("cid")
+def test_calendar_requires_both_flags(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    def bank() -> dict[str, dict[str, str]]:
+        options = client.get("/api/connections/available").json()
+        return next(item for item in options if item["bank"] == "yandex_pay")
+
+    dates = bank()["manualPeriods"]
+    assert dates["timezone"] == "Europe/Moscow"
+    assert dates["last_month"] <= dates["last_month_end"] < dates["this_month"] <= dates["today"]
+    monkeypatch.delenv("MONORI_MANUAL_PERIODS")
+    assert "manualPeriods" not in bank()
+    monkeypatch.setenv("MONORI_MANUAL_PERIODS", "1")
+    monkeypatch.setattr(YandexPayConnector, "capabilities", None)
+    assert "manualPeriods" not in bank()

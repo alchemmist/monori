@@ -285,6 +285,19 @@ export const availableConnectorsSchema = z.array(
         label: z.string(),
         connectionParams: z.array(connectorParameterSchema),
         accountParams: z.array(connectorParameterSchema),
+        manualPeriods: z
+            .strictObject({
+                timezone: z.string(),
+                today: z.iso.date(),
+                last_month_end: z.iso.date(),
+                last_7_days: z.iso.date(),
+                last_30_days: z.iso.date(),
+                this_month: z.iso.date(),
+                last_month: z.iso.date(),
+                last_3_months: z.iso.date(),
+                this_year: z.iso.date(),
+            })
+            .exactOptional(),
     }),
 );
 

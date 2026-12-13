@@ -42,6 +42,10 @@ class ConnectorInfo:
     connection_params: list[ConnectorParam] = Field(serialization_alias="connectionParams")
     account_params: list[ConnectorParam] = Field(serialization_alias="accountParams")
 
+    manual_periods: dict[str, str] | None = Field(
+        default=None, serialization_alias="manualPeriods", exclude_if=lambda value: value is None
+    )
+
     def __getattr__(self, name: str) -> list[ConnectorParam]:
         """Provide camelCase compatibility aliases for serialized connector params."""
         if name == "connectionParams":

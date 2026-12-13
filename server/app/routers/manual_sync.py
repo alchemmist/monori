@@ -54,6 +54,35 @@ async def selection(request: Request) -> ManualBody | None:
         raise HTTPException(422, "invalid sync period") from None
 
 
+def advertise(info: base.ConnectorInfo) -> None:
+    """Offer only finite single-window pilots, with dates from the bank calendar."""
+    if os.getenv("MONORI_MANUAL_PERIODS") != "1":
+        return
+    cls = base.get_connector_class(info.bank, info.kind)
+    caps = getattr(cls, "capabilities", None)
+    if not isinstance(caps, SyncCapabilities) or caps.max_window_days is not None:
+        return
+    now = datetime.now(UTC)
+    dates = {
+        "timezone": caps.timezone.key,
+        "today": now.astimezone(caps.timezone).date().isoformat(),
+    }
+    for value in (
+        "last_7_days",
+        "last_30_days",
+        "this_month",
+        "last_month",
+        "last_3_months",
+        "this_year",
+    ):
+        period = PullPlan.resolve(value, now, caps).period
+        if period.start is not None:
+            dates[value] = period.start.isoformat()
+        if value == "last_month":
+            dates["last_month_end"] = period.end.isoformat()
+    info.manual_periods = dates
+
+
 def require_enabled() -> None:
     """Gate both new requests and continuations on the API server."""
     if os.getenv("MONORI_MANUAL_PERIODS") != "1":

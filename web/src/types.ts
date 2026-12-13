@@ -328,7 +328,16 @@ interface ConnectorParameter {
     help?: string;
 }
 
+export type PeriodCalendar = Record<
+    | Extract<ManualSyncPeriod, { kind: "preset" }>["value"]
+    | "today"
+    | "timezone"
+    | "last_month_end",
+    string
+>;
+
 export interface AvailableConnector {
+    manualPeriods?: PeriodCalendar;
     bank: string;
     kind: string;
     label: string;
