@@ -1,3 +1,8 @@
+import {
+    ArrowUpArrowDown,
+    BarsAscendingAlignLeftArrowUp,
+    BarsDescendingAlignLeftArrowDown,
+} from "@gravity-ui/icons";
 import { afterEach, expect, it, vi } from "vitest";
 import { fireEvent, renderUI } from "../test/render.jsx";
 import TransactionHeader from "./TransactionHeader.jsx";
@@ -171,12 +176,18 @@ it("shows distinct directional icons on the active column only", () => {
     const { container, rerender } = renderUI(view());
     const date = container.querySelector(".tx-sort_date")!;
     const amount = container.querySelector(".tx-sort_amount")!;
-    const neutral = date.innerHTML;
+    const icons = renderUI(
+        <>
+            <ArrowUpArrowDown />
+            <BarsAscendingAlignLeftArrowUp />
+            <BarsDescendingAlignLeftArrowDown />
+        </>,
+    ).container.querySelectorAll("svg");
+    const icon = (button: Element) => button.querySelector("svg")!.innerHTML;
+    expect(icon(date)).toBe(icons[0]!.innerHTML);
     rerender(view("ascending"));
-    const up = date.innerHTML;
-    expect(up).not.toBe(neutral);
+    expect(icon(date)).toBe(icons[1]!.innerHTML);
     rerender(view("descending"));
-    expect(date.innerHTML).not.toBe(up);
-    expect(date.innerHTML).not.toBe(neutral);
-    expect(amount.innerHTML).toBe(neutral);
+    expect(icon(date)).toBe(icons[2]!.innerHTML);
+    expect(icon(amount)).toBe(icons[0]!.innerHTML);
 });
