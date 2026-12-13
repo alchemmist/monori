@@ -20,44 +20,48 @@ test("the sidebar's former inset accent is rejected even when only the modifier 
 
 test("matches visible left borders and sharp inset stripes", () => {
     for (const stripe of [
-        "border-left: 2px solid orange",
+        "border-left: 2px solid var(--m-accent)",
         "border-inline-start: solid 0.25rem currentColor",
-        "box-shadow: 0 1px 3px black, inset 4px 0 0 0 var(--accent, orange)",
-        "box-shadow: red 3px 0 inset",
+        "box-shadow: 0 1px 3px var(--m-text), inset 4px 0 0 0 var(--accent, var(--m-accent))",
+        "box-shadow: var(--m-accent) 3px 0 inset",
     ]) {
         assert.equal(check(`.card { border-radius: 6px; ${stripe} }`).length, 1, stripe);
     }
     assert.equal(
-        check(`.card {border-radius:4px} .card.active {border-left: 3px solid red}`).length,
+        check(`.card {border-radius:4px} .card.active {border-left: 3px solid var(--m-accent)}`)
+            .length,
         1,
     );
-    assert.equal(check(`.a {border-radius:4px;box-shadow:\n inset 3px 0 red;}`, [2]).length, 1);
+    assert.equal(
+        check(`.a {border-radius:4px;box-shadow:\n inset 3px 0 var(--m-accent);}`, [2]).length,
+        1,
+    );
 });
 
 test("allows separators, full borders, square edges, other sides and shadows", () => {
     for (const style of [
-        "border-left: 3px solid red",
-        "border-radius:0 6px 6px 0; border-left:3px solid red",
-        "border-radius:0; border-left:3px solid red",
+        "border-left: 3px solid var(--m-accent)",
+        "border-radius:0 6px 6px 0; border-left:3px solid var(--m-accent)",
+        "border-radius:0; border-left:3px solid var(--m-accent)",
     ])
         assert.deepEqual(check(`.a {${style}}`), []);
     for (const style of [
-        "border: 3px solid orange",
-        "border-left: 1px solid red",
+        "border: 3px solid var(--m-accent)",
+        "border-left: 1px solid var(--m-accent)",
         "border-left: 4px solid transparent",
-        "border-right: 3px solid orange",
-        "box-shadow: inset -3px 0 red",
-        "box-shadow: inset 0 3px red",
-        "box-shadow: 3px 0 0 red",
-        "box-shadow: inset 3px 0 5px red",
-        "/* border-left: 4px solid orange */",
+        "border-right: 3px solid var(--m-accent)",
+        "box-shadow: inset -3px 0 var(--m-accent)",
+        "box-shadow: inset 0 3px var(--m-accent)",
+        "box-shadow: 3px 0 0 var(--m-accent)",
+        "box-shadow: inset 3px 0 5px var(--m-accent)",
+        "/* border-left: 4px solid var(--m-accent) */",
     ])
         assert.deepEqual(check(`.card {border-radius:8px; ${style}}`), [], style);
 });
 
 test("parses literal TSX style declarations without executing code or matching strings", () => {
-    const source = `const label = 'borderLeft: 3px solid red';
-const card = <div style={{borderRadius: 6, borderLeft: '3px solid orange'}} />;
+    const source = `const label = 'borderLeft: 3px solid var(--m-accent)';
+const card = <div style={{borderRadius: 6, borderLeft: '3px solid var(--m-accent)'}} />;
 const other = {borderTopLeftRadius: '4px', boxShadow: 'inset 4px 0 var(--accent)'};`;
     assert.equal(scan("page.tsx", source, new Set([1, 2, 3])).length, 2);
     assert.deepEqual(scan("page.tsx", source, new Set([1])), []);
@@ -71,7 +75,7 @@ test("split border declarations need a visible style and color", () => {
         [],
     );
     assert.equal(
-        check(`${base} border-left-style:solid;\n border-left-color:orange}`, [2]).length,
+        check(`${base} border-left-style:solid;\n border-left-color:var(--m-accent)}`, [2]).length,
         1,
     );
 });
