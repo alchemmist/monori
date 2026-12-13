@@ -697,12 +697,12 @@
 }
 
 /* The cell owns the focus indicator, including any adjacent row actions. */
-.tx-grid td:has(.tx-edit, .tx-edit__input, .gsel) {
+.tx-grid .tx-cell:has(.tx-edit, .tx-edit__input, .gsel) {
     padding: 0;
 }
 
 .tx-grid
-    td:has(
+    .tx-cell:has(
         .tx-edit__input,
         .tx-edit:focus-visible,
         .gsel:focus-visible,
@@ -827,7 +827,7 @@
     padding-right: 0;
 }
 
-.tx-grid td:has(.tx-refund-amount) > .tx-amount {
+.tx-grid .tx-cell:has(.tx-refund-amount) > .tx-amount {
     height: calc(100% - 16px);
 }
 

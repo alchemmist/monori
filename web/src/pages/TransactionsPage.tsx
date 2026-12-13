@@ -401,7 +401,7 @@ export default function TransactionsPage() {
                 data-transaction-id={transactionId}
                 className={`cat-row${leg ? " tx-row_leg" : ""}${splitPart ? " tx-row_leg" : ""}${t.hidden === true ? " tx-hidden-row" : ""}`}
             >
-                <td style={{ textAlign: "left" }} className="num">
+                <td style={{ textAlign: "left" }} className="tx-cell num">
                     {editable ? (
                         <TransactionDateCell
                             value={t.date.slice(0, 10)}
@@ -417,6 +417,7 @@ export default function TransactionsPage() {
                     )}
                 </td>
                 <td
+                    className="tx-cell"
                     style={{
                         textAlign: "left",
                         maxWidth: 380,
@@ -491,7 +492,7 @@ export default function TransactionsPage() {
                         )}
                     </div>
                 </td>
-                <td>
+                <td className="tx-cell">
                     <span className={`tx-amount money num ${t.amount > 0 ? "money_pos" : ""}`}>
                         {editable ? (
                             <EditableCell
@@ -534,7 +535,7 @@ export default function TransactionsPage() {
                     )}
                 </td>
                 <td style={{ textAlign: "left", color: "var(--m-text-dim)" }}>{t.bankCategory}</td>
-                <td style={{ textAlign: "left" }}>
+                <td className="tx-cell" style={{ textAlign: "left" }}>
                     {t.transferId != null || t.hidden === true || splitPart ? (
                         <span style={{ color: "var(--m-text-dim)", paddingLeft: 4 }}>
                             {acctName.get(t.accountId) ?? "—"}
@@ -551,7 +552,7 @@ export default function TransactionsPage() {
                         />
                     )}
                 </td>
-                <td style={{ textAlign: "left" }}>
+                <td className="tx-cell" style={{ textAlign: "left" }}>
                     {splitPart ? (
                         <InlineSelect
                             small
@@ -588,7 +589,7 @@ export default function TransactionsPage() {
                         />
                     )}
                 </td>
-                <td className="tx-comment" style={{ textAlign: "left" }}>
+                <td className="tx-cell tx-comment" style={{ textAlign: "left" }}>
                     {editable ? (
                         <EditableCell
                             label="Comment"
