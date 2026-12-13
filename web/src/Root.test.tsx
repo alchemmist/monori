@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { act } from "@testing-library/react";
-import type { ThemePreference } from "./types.js";
+import type { ComponentProps } from "react";
+import type App from "./App.jsx";
 import Root from "./Root.jsx";
 import { useStore } from "./store.js";
 import { renderUI, screen, waitFor, resetStore } from "./test/render.jsx";
@@ -9,20 +10,14 @@ interface ThemeProps {
     onToggleTheme: () => void;
 }
 
-vi.mock("./App.jsx", () => ({
-    default: ({
-        theme,
-        onThemeChange,
-    }: {
-        theme: ThemePreference;
-        onThemeChange: (value: ThemePreference) => void;
-    }) => (
-        <div>
-            <span>App: {theme}</span>
-            <button onClick={() => onThemeChange("light")}>Toggle application theme</button>
-        </div>
-    ),
-}));
+vi.mock("./App.jsx", async () => {
+    const { default: SettingsPage } = await import("./pages/SettingsPage.jsx");
+    return {
+        default: (props: ComponentProps<typeof App>) => (
+            <SettingsPage {...props} onMigrate={() => {}} />
+        ),
+    };
+});
 
 vi.mock("./components/Shell.jsx", async () => {
     const { Outlet } = await import("react-router-dom");
@@ -88,10 +83,17 @@ describe("Root", () => {
         const spy = vi
             .spyOn(window, "matchMedia")
             .mockImplementation((q) => (q === query ? media : original(q)));
+        const toggle = vi.spyOn(document.body.classList, "toggle");
         try {
             localStorage.setItem("theme", "system");
             const { user } = renderUI(<Root />);
             expect(document.body).toHaveClass("theme-dark");
+            expect(toggle.mock.calls.find(([name]) => name === "theme-dark")).toEqual([
+                "theme-dark",
+                true,
+            ]);
+            const system = await screen.findByRole("radio", { name: "System" });
+            expect(system).toBeChecked();
             function change(matches: boolean) {
                 media.matches = matches;
                 act(() => {
@@ -101,10 +103,17 @@ describe("Root", () => {
             change(false);
             expect(document.body).not.toHaveClass("theme-dark");
             expect(localStorage.getItem("theme")).toBe("system");
-            await user.click(await screen.findByText("Toggle application theme"));
+            expect(system).toBeChecked();
+            await user.click(screen.getByText("Light"));
+            expect(localStorage.getItem("theme")).toBe("light");
             change(true);
             expect(document.body).not.toHaveClass("theme-dark");
+            await user.click(screen.getByText("System"));
+            expect(system).toBeChecked();
+            expect(localStorage.getItem("theme")).toBe("system");
+            expect(document.body).toHaveClass("theme-dark");
         } finally {
+            toggle.mockRestore();
             spy.mockRestore();
         }
     });
@@ -193,8 +202,26 @@ describe("Root", () => {
 
         renderUI(<Root />);
 
-        expect(await screen.findByText("App: light")).toBeInTheDocument();
+        expect(await screen.findByRole("radio", { name: "Light" })).toBeChecked();
         expect(window.location.pathname).toBe("/budget");
+    });
+
+    it("overrides a dark system preference with light from the shell", async () => {
+        window.history.replaceState({}, "", "/welcome");
+        localStorage.setItem("theme", "system");
+        const media = window.matchMedia("(prefers-color-scheme: dark)");
+        const spy = vi
+            .spyOn(window, "matchMedia")
+            .mockReturnValue(Object.assign(media, { matches: true }));
+        try {
+            const { user } = renderUI(<Root />);
+            expect(await screen.findByText("Shell: dark")).toBeInTheDocument();
+            await user.click(screen.getByRole("button", { name: "Toggle shell theme" }));
+            expect(localStorage.getItem("theme")).toBe("light");
+            expect(document.body).not.toHaveClass("theme-dark");
+        } finally {
+            spy.mockRestore();
+        }
     });
 
     it("toggles and persists theme from both route shells", async () => {
@@ -207,7 +234,7 @@ describe("Root", () => {
 
         window.history.replaceState({}, "", "/");
         window.dispatchEvent(new PopStateEvent("popstate"));
-        await user.click(await screen.findByRole("button", { name: "Toggle application theme" }));
+        await user.click(await screen.findByText("Light"));
         await waitFor(() => expect(document.body).not.toHaveClass("theme-dark"));
         expect(localStorage.getItem("theme")).toBe("light");
     });
