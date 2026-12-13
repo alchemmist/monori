@@ -198,6 +198,93 @@ describe("App", () => {
         );
     });
 
+    it("animates the rail and content together and cancels both on reversal", async () => {
+        const { container, user } = renderDemo();
+        await screen.findByRole("link", { name: "Budget" });
+        const nav = container.querySelector<HTMLElement>(".sidebar")!;
+        const main = container.querySelector("main")!;
+        const motion = () => ({ play: vi.fn(), pause: vi.fn(), cancel: vi.fn() });
+        const rail = motion();
+        const page = motion();
+        const animateRail = vi.fn(() => rail);
+        const animatePage = vi.fn(() => page);
+        Object.defineProperty(nav, "animate", { value: animateRail });
+        Object.defineProperty(main, "animate", { value: animatePage });
+        vi.spyOn(nav, "getBoundingClientRect").mockImplementation(
+            () => new DOMRect(0, 0, nav.classList.contains("sidebar_collapsed") ? 60 : 208, 900),
+        );
+        vi.spyOn(main, "getBoundingClientRect").mockReturnValue(new DOMRect(60, 0, 1000, 900));
+        const frames = new Map<number, FrameRequestCallback>();
+        let nextFrame = 0;
+        const request = vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
+            frames.set(++nextFrame, callback);
+            return nextFrame;
+        });
+        const cancel = vi.spyOn(window, "cancelAnimationFrame").mockImplementation((id) => {
+            frames.delete(id);
+        });
+        const advance = () => {
+            const current = [...frames.values()];
+            frames.clear();
+            for (const callback of current) callback(performance.now());
+        };
+        try {
+            await user.click(screen.getByLabelText("Collapse sidebar"));
+            expect(animateRail).toHaveBeenCalledWith(
+                [{ width: "208px" }, { width: "60px" }],
+                expect.objectContaining({ duration: 210 }),
+            );
+            expect(animatePage).toHaveBeenCalledWith(
+                [{ transform: "scaleX(0.852)" }, { transform: "scaleX(1)" }],
+                expect.objectContaining({ duration: 210 }),
+            );
+            expect(rail.pause).toHaveBeenCalledOnce();
+            expect(page.pause).toHaveBeenCalledOnce();
+            advance();
+            advance();
+            expect(page.play).not.toHaveBeenCalled();
+            advance();
+            expect(page.play).toHaveBeenCalledOnce();
+            expect(rail.play).toHaveBeenCalledOnce();
+            await user.click(screen.getByLabelText("Expand sidebar"));
+            expect(rail.cancel).toHaveBeenCalledOnce();
+            expect(page.cancel).toHaveBeenCalledOnce();
+            await user.click(screen.getByLabelText("Collapse sidebar"));
+            advance();
+            advance();
+            advance();
+            expect(page.play).toHaveBeenCalledTimes(2);
+        } finally {
+            request.mockRestore();
+            cancel.mockRestore();
+        }
+    });
+
+    it("changes width without animating when motion is reduced", async () => {
+        const { container, user } = renderDemo();
+        await screen.findByRole("link", { name: "Budget" });
+        const nav = container.querySelector<HTMLElement>(".sidebar")!;
+        const media = window.matchMedia.bind(window);
+        vi.spyOn(window, "matchMedia").mockImplementation((query) =>
+            Object.assign(media(query), { matches: query === "(prefers-reduced-motion: reduce)" }),
+        );
+        vi.spyOn(nav, "getBoundingClientRect")
+            .mockReturnValueOnce(new DOMRect(0, 0, 208, 900))
+            .mockReturnValue(new DOMRect(0, 0, 60, 900));
+        const animate = vi.spyOn(nav, "animate");
+        await user.click(screen.getByLabelText("Collapse sidebar"));
+        expect(nav).toHaveClass("sidebar_collapsed");
+        expect(animate).not.toHaveBeenCalled();
+    });
+
+    it("restores the saved rail without animating it on initial load", async () => {
+        localStorage.setItem("sidebar_collapsed", "1");
+        const { container } = renderDemo();
+        await screen.findByRole("link", { name: "Budget" });
+        expect(container.querySelector(".sidebar")).toHaveClass("sidebar_collapsed");
+        expect(screen.getByRole("button", { name: "Expand sidebar" })).toBeInTheDocument();
+    });
+
     it("collapses the sidebar and remembers the choice", async () => {
         const { container, user } = renderDemo();
         await screen.findByRole("link", { name: "Budget" });
@@ -259,6 +346,9 @@ describe("App", () => {
             const { user } = await renderSignedIn(true);
             const admin = screen.getByRole("link", { name: "Admin" });
             expect(admin).not.toHaveClass("sidebar__item_active");
+            expect(admin).not.toHaveAttribute("title");
+            await user.click(screen.getByLabelText("Collapse sidebar"));
+            expect(admin).toHaveAttribute("title", "Admin");
 
             await user.click(admin);
 

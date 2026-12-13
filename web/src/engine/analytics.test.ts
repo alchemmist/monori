@@ -165,6 +165,22 @@ describe("topMerchants", () => {
 });
 
 describe("categoryYearMatrix", () => {
+    it("excludes categorized transfers and limits Other to the selected years", () => {
+        const ledger = buildSnapshot({
+            groups: snapshot.groups,
+            categories: snapshot.categories,
+            transactions: [
+                { id: 1, categoryId: 20, amount: -500, date: "2023-02-01" },
+                { id: 2, categoryId: 21, amount: -100, date: "2024-01-02" },
+                { id: 3, categoryId: 21, amount: -900, date: "2024-03-04", transferId: "pair" },
+            ],
+        });
+        expect(categoryYearMatrix(ledger, ["2023", "2024"], { limit: 1 })).toMatchObject([
+            { id: 20, monthly: [500, 0], total: 500 },
+            { id: null, monthly: [0, 100], total: 100 },
+        ]);
+    });
+
     it("spreads each expense category across the twelve months of the year", () => {
         const rows = categoryYearMatrix(snapshot, "2024");
         expect(rows.map((r) => r.name)).toEqual(["Groceries", "Fun"]);

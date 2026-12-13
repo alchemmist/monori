@@ -298,15 +298,19 @@ textarea.mi-input__field {
     color: var(--m-text-faint);
 }
 
-/* ---- dropdown surfaces: ONE look everywhere — frosted glass over the page
-   (the approved category-picker recipe; --glass-* tokens live in theme.css) ---- */
+/* Surface shared with chart tooltips and .glass in theme.css. */
+.mantine-Tooltip-tooltip {
+    color: var(--m-text);
+    font-size: 12px;
+    padding: 5px 8px;
+    max-width: min(360px, calc(100vw - 24px));
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
 .mantine-Combobox-dropdown,
 .mantine-Menu-dropdown {
-    background: var(--glass-fill);
-    backdrop-filter: blur(var(--glass-blur));
-    border: 1px solid var(--glass-border);
     border-radius: 8px;
-    box-shadow: var(--glass-shadow);
     padding: 4px;
 }
 
@@ -327,6 +331,11 @@ textarea.mi-input__field {
 
 .mantine-Combobox-option[data-selected] {
     background: var(--g-color-base-selection);
+    color: var(--m-text);
+}
+
+.mantine-Combobox-option[data-combobox-selected] {
+    background: var(--m-accent-soft);
     color: var(--m-text);
 }
 
