@@ -298,9 +298,32 @@ accounts). Returns `{deleted: id}`.
 ### `POST /api/connections/{id}/sync`
 
 Runs a sync now over every linked account (`400` if none are linked). If login
-needs an OTP the response is `{"status": "awaiting_sms"}` and the connection
+needs user input the response includes a typed `challenge` and the connection
 moves to `awaiting_sms`; otherwise each account's rows are committed as their
 own batch (`source: "sync"`) and the response summarizes the run:
+
+```json
+{
+  "status": "awaiting_sms",
+  "message": "A confirmation code was sent to your phone.",
+  "challenge": {
+    "kind": "code",
+    "prompt": "Enter the 4-digit code sent by Yandex Pay.",
+    "codeLength": 4,
+    "imageUrl": null,
+    "accounts": [],
+    "canResend": false
+  }
+}
+```
+
+All four challenges (`code`, `pin`, `captcha`, `account`) use the same
+`awaiting_sms` status. Read `challenge.kind` to choose the UI. For `pin`, show the bank
+prompt and a masked numeric field without resend controls. For `account`, display the
+`accounts` labels in order and submit the selected one-based index as a string
+through the same `/sms` endpoint. CAPTCHA challenges carry `imageUrl`,
+while code challenges may declare `codeLength` and whether the UI may offer a
+resend action through `canResend`.
 
 ```json
 { "status": "connected", "inserted": 12, "skipped": 3,
@@ -311,8 +334,8 @@ own batch (`source: "sync"`) and the response summarizes the run:
 
 ### `POST /api/connections/{id}/sms`
 
-Body `{code}` — supplies the OTP for a sync that returned `awaiting_sms`. The
-code completes the parked account's pull and the remaining linked accounts
+Body `{code}` — answers the current challenge. The response may request another
+challenge. Once verification completes, the remaining linked accounts
 follow on the now-cached session; returns the same summary as `/sync`. Returns
 `409` if no login is awaiting a code.
 

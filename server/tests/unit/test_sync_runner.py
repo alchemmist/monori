@@ -12,6 +12,7 @@ from monori.common import JsonObject
 from monori.server.app import sync_service
 from monori.server.app.connectors import base
 from monori.server.app.connectors.base import (
+    ConnectorChallenge,
     ConnectorError,
     PublicConnectorError,
     SmsRequiredError,
@@ -133,6 +134,17 @@ def test_remote_maps_transport_failure_to_connector_error() -> None:
         r.start(SyncRequest(1, "fake", "fake", CREDS, None, None))
 
 
+@pytest.mark.parametrize("challenge", [None, {"kind": "missing", "prompt": "sensitive"}])
+def test_invalid_remote_challenge_is_a_sanitized_failure(challenge: JsonObject | None) -> None:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"status": "awaiting_sms", "challenge": challenge})
+
+    client = httpx.Client(transport=httpx.MockTransport(handler), base_url="http://sync")
+    runner = RemoteRunner("http://sync", client=client)
+    with pytest.raises(ConnectorError, match=r"^sync service returned an invalid challenge$"):
+        runner.start(SyncRequest(1, "fake", "fake", CREDS, None, None))
+
+
 @pytest.mark.parametrize("content", [b"not json", b"[1, 2]"])
 def test_remote_maps_malformed_response_to_connector_error(content: bytes) -> None:
     def handler(request: httpx.Request) -> httpx.Response:
@@ -165,7 +177,7 @@ class ClosableConnector(base.Connector):
     @override
     def sync(self, since: str | None = None) -> SyncResult:
         msg = "code sent"
-        raise SmsRequiredError(msg)
+        raise SmsRequiredError(ConnectorChallenge(kind="code", prompt=msg))
 
     @override
     def resume_sync(self, code: str) -> SyncResult:
@@ -252,13 +264,13 @@ class RetryOtpConnector(base.Connector):
     @override
     def sync(self, since: str | None = None) -> SyncResult:
         msg = "code sent"
-        raise SmsRequiredError(msg)
+        raise SmsRequiredError(ConnectorChallenge(kind="code", prompt=msg))
 
     @override
     def resume_sync(self, code: str) -> SyncResult:
         if code != "4242":
             msg = "the bank rejected the code — check it and try again"
-            raise SmsRequiredError(msg)
+            raise SmsRequiredError(ConnectorChallenge(kind="code", prompt=msg))
         return SyncResult([], session=None)
 
     @override
@@ -329,12 +341,7 @@ def test_rejected_code_keeps_login_alive(runner: Runner, monkeypatch: pytest.Mon
         runner.start(SyncRequest(1, "retryotp", "retryotp", CREDS, None, None))
     with pytest.raises(SmsRequiredError) as ei:
         runner.resume(1, "0000")
-    expected = (
-        sync_service.CODE_REJECTED
-        if isinstance(runner, RemoteRunner)
-        else "the bank rejected the code — check it and try again"
-    )
-    assert str(ei.value) == expected
+    assert str(ei.value) == "the bank rejected the code — check it and try again"
     assert RetryOtpConnector.closed == 0
     result = runner.resume(1, "4242")
     assert result.rows == []
@@ -364,13 +371,27 @@ def test_remote_awaiting_sms_message() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         assert request.method == "POST"
         assert request.url.path == "/runs/1"
-        return httpx.Response(200, json={"status": "awaiting_sms"})
+        return httpx.Response(
+            200,
+            json={
+                "status": "awaiting_sms",
+                "challenge": {
+                    "kind": "code",
+                    "prompt": "Enter the code sent by the bank.",
+                    "codeLength": None,
+                    "imageUrl": None,
+                    "canResend": True,
+                },
+            },
+        )
 
     client = httpx.Client(transport=httpx.MockTransport(handler), base_url="http://sync")
     r = RemoteRunner("http://sync", client=client)
     with pytest.raises(SmsRequiredError) as ei:
         r.start(SyncRequest(1, "fake", "fake", CREDS, None, None))
-    assert str(ei.value) == "code sent"
+    assert ei.value.challenge == ConnectorChallenge(
+        kind="code", prompt="Enter the code sent by the bank.", can_resend=True
+    )
 
 
 def test_remote_resume_transport_failure() -> None:
@@ -430,3 +451,28 @@ def test_get_runner_selects_by_env(monkeypatch: pytest.MonkeyPatch) -> None:
     assert isinstance(get_runner(), RemoteRunner)
 
     get_runner.cache_clear()
+
+
+def test_checkpoint_survives_runner_boundary(
+    runner: Runner, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class CheckpointConnector(base.Connector):
+        @override
+        def sync(self, since: str | None = None) -> SyncResult:
+            error = SmsRequiredError(ConnectorChallenge(kind="pin", prompt="Enter PIN"))
+            error.checkpoint = {"cookies": ["test"]}
+            raise error
+
+        @override
+        def resume_sync(self, code: str) -> SyncResult:
+            error = PublicConnectorError(PUBLIC_ERROR)
+            error.checkpoint = {"profile": "example"}
+            raise error
+
+    monkeypatch.setitem(base.REGISTRY, ("test", "test"), CheckpointConnector)
+    with pytest.raises(SmsRequiredError) as pin:
+        runner.start(SyncRequest(1, "test", "test", CREDS, None, None))
+    assert pin.value.checkpoint == {"cookies": ["test"]}
+    with pytest.raises(PublicConnectorError) as failed:
+        runner.resume(1, "0000")
+    assert failed.value.checkpoint == {"profile": "example"}

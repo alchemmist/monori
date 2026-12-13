@@ -14,6 +14,7 @@ import pytest
 from monori.common import JsonObject
 from monori.server.app.connectors import tbank_playwright as tbmod
 from monori.server.app.connectors.base import (
+    ConnectorChallenge,
     ConnectorError,
     PublicConnectorError,
     SmsRequiredError,
@@ -257,7 +258,7 @@ def test_await_worker_sms_required_maps_to_sms_error() -> None:
     a mutant that drops this branch breaks the OTP handshake silently.
     """
     c = _connector()
-    c.from_worker.put(("sms_required", "code please"))
+    c.from_worker.put(("sms_required", ConnectorChallenge(kind="code", prompt="code please")))
     with pytest.raises(SmsRequiredError):
         c.await_worker()
 
@@ -468,7 +469,7 @@ def test_await_worker_sms_required_carries_prompt_verbatim() -> None:
     An sms_required payload is relayed unchanged inside SmsRequiredError.
     """
     c = _connector()
-    c.from_worker.put(("sms_required", "code please"))
+    c.from_worker.put(("sms_required", ConnectorChallenge(kind="code", prompt="code please")))
     with pytest.raises(SmsRequiredError) as exc:
         c.await_worker()
     assert str(exc.value) == "code please"

@@ -1,0 +1,865 @@
+# Copyright (c) 2026
+
+import re
+from datetime import UTC, date, datetime, timedelta, tzinfo
+from pathlib import Path
+from typing import TYPE_CHECKING
+from unittest.mock import Mock, call
+
+import pytest
+
+import monori.server.app.connectors.yandex_pay as yandex_pay_module
+from monori.common import JsonValue
+from monori.server.app.connectors.base import (
+    ConnectorChallenge,
+    ConnectorError,
+    PublicConnectorError,
+)
+from monori.server.app.connectors.playwright import PlaywrightConnector
+from monori.server.app.connectors.tbank_playwright import (
+    PlaywrightTimeoutError,
+    TBankPlaywrightConnector,
+)
+from monori.server.app.connectors.yandex_pay import (
+    AUTH_REJECTED,
+    CAPTCHA_REFRESH,
+    CODE_RESEND,
+    YandexPayConnector,
+    history_years,
+    parse_amount,
+    parse_date,
+    parse_history_html,
+    parse_payment_item,
+)
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+
+class Locator:
+    def __init__(self, *, present: bool = False, frame: "Frame | None" = None) -> None:
+        self.present = present
+        self.frame = frame
+        self.filled: str | None = None
+        self.clicked = False
+        self.logins: list[str] = []
+        self.on_click: Callable[[], None] | None = None
+
+    @property
+    def first(self) -> "Locator":
+        return self
+
+    def nth(self, _index: int) -> "Locator":
+        return self
+
+    def all_inner_texts(self) -> list[str]:
+        return self.logins
+
+    def filter(self, *, has_text: re.Pattern[str]) -> "Locator":
+        self.logins = [login for login in self.logins if has_text.search(login)]
+        self.present = bool(self.logins)
+        return self
+
+    def count(self) -> int:
+        return len(self.logins) or int(self.present)
+
+    def click(self, *, timeout: int | None = None) -> None:
+        assert timeout is not None
+        if not self.present:
+            raise PlaywrightTimeoutError
+        self.clicked = True
+        if self.on_click is not None:
+            self.on_click()
+
+    def fill(self, value: str, *, timeout: int | None = None) -> None:
+        assert timeout is not None
+        self.filled = value
+
+    @property
+    def content_frame(self) -> "Frame":
+        assert self.frame is not None
+        return self.frame
+
+
+class Frame:
+    def __init__(self, mode: str) -> None:
+        self.mode = mode
+
+    def locator(self, selector: str) -> Locator:
+        return Locator(
+            present=(
+                (self.mode == "phone" and "tel" in selector)
+                or (
+                    self.mode == "password"
+                    and "password" in selector
+                    and "aria-invalid" not in selector
+                )
+                or (
+                    self.mode == "password_error"
+                    and "current-password" in selector
+                    and "aria-invalid" in selector
+                )
+                or (self.mode == "code" and "inputmode" in selector)
+            )
+        )
+
+
+class Page:
+    def __init__(
+        self,
+        mode: str = "logged",
+        *,
+        payload: list[dict[str, JsonValue]] | None = None,
+        filter_active: bool = True,
+    ) -> None:
+        self.mode = mode
+        self.payload = (
+            [{"titles": ["Merchant"], "amount": "-100 ₽", "date": "August 23"}]
+            if payload is None
+            else payload
+        )
+        self.filter_active = filter_active
+        self.goto_calls = 0
+        self.url = (
+            "https://bank.yandex.ru/my/history"
+            if mode == "logged"
+            else (
+                "https://passport.yandex.ru/pwl-yandex/auth/code"
+                if mode == "code"
+                else "https://bank.yandex.ru/_pay/login"
+            )
+        )
+        self.keyboard = type(
+            "Keyboard", (), {"press": lambda *_args: None, "type": lambda *_args: None}
+        )()
+        self.counts = [1, 1]
+
+    def goto(self, url: str, *, wait_until: str | None = None) -> None:
+        del wait_until
+        self.goto_calls += 1
+        self.url = (
+            "https://bank.yandex.ru/_pay/login"
+            if self.mode == "retry" and self.goto_calls == 1
+            else url
+        )
+
+    def wait_for_timeout(self, _timeout: int) -> None:
+        return
+
+    def query_selector(self, selector: str) -> str | None:
+        return "main" if selector == "main" and self.mode == "logged" else None
+
+    def locator(self, selector: str) -> Locator:
+        if (
+            selector == "button.AccountSuggestList-select-button .UserLogin-loginElement"
+            and self.mode == "suggest"
+        ):
+            locator = Locator()
+            locator.logins = ["person@example.com"]
+
+            def select_account() -> None:
+                self.mode = "logged"
+                self.url = YandexPayConnector.HISTORY_URL
+
+            locator.on_click = select_account
+            return locator
+        if selector == "iframe":
+            return Locator(
+                present=self.mode
+                in {
+                    "phone",
+                    "password",
+                    "password_error",
+                    "code",
+                    "chooser",
+                    "ypay_code_with_iframe",
+                },
+                frame=Frame(self.mode),
+            )
+        if selector == "main a[aria-haspopup='true']":
+            return Locator(present=True)
+        if selector == "button":
+            return Locator(present=self.mode in {"suggest", "code"})
+        present = (
+            (selector == "input[placeholder='Enter the characters']" and self.mode == "captcha")
+            or (
+                "type='tel'" in selector
+                and self.mode in {"ypay_code", "ypay_code_with_iframe"}
+                and ":not" not in selector
+            )
+            or ("one-time-code" in selector and self.mode in {"ypay_code", "ypay_code_with_iframe"})
+        )
+        return Locator(present=present)
+
+    def get_by_text(self, text: str, *, exact: bool = False) -> Locator:
+        locator = Locator(
+            present=(
+                (self.mode == "chooser" and exact and text == "Get code via push")
+                or (
+                    self.mode == "chooser_ru"
+                    and exact
+                    and text == "Получить код по \u0421\u041c\u0421"
+                )
+                or (self.mode == "captcha" and exact and text == "Submit")
+                or (self.mode == "captcha" and exact and text == "Another code")
+                or (self.mode == "filter" and exact and text == "Pay card")
+            )
+        )
+        if self.mode == "filter":
+            locator.on_click = lambda: setattr(self, "filter_active", True)
+        return locator
+
+    def evaluate(self, expression: str) -> JsonValue:
+        if "some(button" in expression:
+            return self.filter_active
+        if "window.scrollTo" in expression:
+            return None
+        if "Captcha-img" in expression:
+            return "https://ext.captcha.yandex.net/image?key=test"
+        return self.payload
+
+    def content(self) -> str:
+        parts = ["<main>"]
+        for item in self.payload:
+            parts.append(f"<h3>{item.get('date', '')}</h3><a aria-haspopup='true'>")
+            parts.extend(f"<p>{title}</p>" for title in item.get("titles", []))
+            parts.append(f"<p>{item.get('amount', '')}</p></a>")
+        parts.append("</main>")
+        return "".join(parts)
+
+
+def test_parse_amount() -> None:
+    assert parse_amount("\N{MINUS SIGN}1 234,50 ₽") == -123450
+    assert parse_amount("+99,9 ₽") == 9990
+    assert parse_amount("1 ₽") == 100
+    assert parse_amount("1,2 ₽") == 120
+    assert parse_amount("-0,5 ₽") == -50
+    assert parse_amount("\N{MINUS SIGN}1\u00a0234,50 ₽") == -123450
+    with pytest.raises(ConnectorError, match="amount is missing"):
+        parse_amount("not an amount")
+
+
+def test_browser_connectors_share_only_the_neutral_lifecycle() -> None:
+    assert issubclass(YandexPayConnector, PlaywrightConnector)
+    assert issubclass(TBankPlaywrightConnector, PlaywrightConnector)
+    assert not issubclass(YandexPayConnector, TBankPlaywrightConnector)
+
+
+class ConnectorWithCode(YandexPayConnector):
+    def ask_sms(self, _challenge: ConnectorChallenge | None = None) -> str:
+        return "123456"
+
+
+class ConnectorWithAnswer(YandexPayConnector):
+    def __init__(self, answer: str) -> None:
+        super().__init__({"phone": "+70000000000", "password": "pw"})
+        self.answer = answer
+        self.messages: list[ConnectorChallenge] = []
+
+    def ask_sms(self, challenge: ConnectorChallenge | None = None) -> str:
+        assert challenge is not None
+        self.messages.append(challenge)
+        return self.answer
+
+
+def test_parse_date() -> None:
+    assert parse_date("25 августа 2026", year=2020) == "2026-08-25T00:00:00"
+    assert parse_date("авг. •• 2026", year=2020) == "2026-08-01T00:00:00"
+    assert parse_date("August 23", year=2026) == "2026-08-23T00:00:00"
+    now = datetime.now(UTC).date()
+    assert parse_date("today", year=2026) == f"{now.isoformat()}T00:00:00"
+    assert parse_date("yesterday", year=2026) == f"{(now - timedelta(days=1)).isoformat()}T00:00:00"
+    assert parse_date("сегодня", year=2026).startswith(f"{now.year}-")
+    assert parse_date("вчера", year=2026) == f"{(now - timedelta(days=1)).isoformat()}T00:00:00"
+    with pytest.raises(ConnectorError, match="date is missing"):
+        parse_date("not a date", year=2026)
+
+
+def test_history_years_handles_new_year_without_explicit_year() -> None:
+    reference = date(2026, 9, 1)
+    reference_year = reference.year
+    assert history_years(
+        ["January 2", "December 31"], year=reference_year, reference_date=reference
+    ) == [
+        reference_year,
+        reference_year - 1,
+    ]
+    assert history_years(["25 августа 2025"], year=reference_year) == [2025]
+    assert history_years(
+        ["2 января", "31 декабря"], year=reference_year, reference_date=reference
+    ) == [
+        reference_year,
+        reference_year - 1,
+    ]
+    assert history_years(["today", "yesterday"], year=reference_year, reference_date=reference) == [
+        reference_year,
+        reference_year,
+    ]
+    assert history_years(["August 23, 2026", "December 31, 2025"], year=2020) == [2026, 2025]
+    assert history_years(
+        ["today", "yesterday", "August 23"], year=2026, reference_date=reference
+    ) == [2026, 2026, 2026]
+
+
+def test_history_years_uses_relative_year_across_new_year() -> None:
+    assert history_years(
+        ["Yesterday", "December 30"],
+        year=2026,
+        reference_date=date(2026, 1, 1),
+    ) == [2025, 2025]
+
+
+@pytest.mark.parametrize(
+    ("heading", "expected"),
+    [("сегодня", 2026), ("today", 2026), ("вчера", 2025), ("yesterday", 2025)],
+)
+def test_history_years_anchors_each_relative_heading(heading: str, expected: int) -> None:
+    assert history_years([heading], year=1999, reference_date=date(2026, 1, 1)) == [expected]
+
+
+def test_history_years_tracks_relative_and_unknown_boundaries() -> None:
+    assert history_years(
+        ["вчера", "yesterday"],
+        year=1999,
+        reference_date=date(2026, 1, 2),
+    ) == [2026, 2026]
+    assert history_years(
+        ["today", "December 31"],
+        year=1999,
+        reference_date=date(2026, 1, 2),
+    ) == [2026, 2025]
+    assert history_years(["unknown", "January 1"], year=2026) == [2026, 2026]
+    assert history_years(["January 1", "January 1"], year=2026) == [2026, 2026]
+
+
+def test_relative_dates_use_utc(monkeypatch: pytest.MonkeyPatch) -> None:
+    class Clock:
+        @staticmethod
+        def now(timezone: tzinfo | None) -> datetime:
+            assert timezone is UTC
+            return datetime(2026, 1, 2, tzinfo=UTC)
+
+    monkeypatch.setattr(yandex_pay_module, "datetime", Clock)
+    assert parse_date("today", year=1999) == "2026-01-02T00:00:00"
+    assert history_years(["today"], year=1999) == [2026]
+
+
+def test_connector_auth_steps_and_history() -> None:
+    connector = ConnectorWithCode(
+        {"phone": "+70000000000", "password": "pw", "yandex_account": "person@example.com"}
+    )
+    connector.ensure_logged_in(Page())
+    assert connector.choose_code_method(Page("chooser"))
+    assert connector.choose_code_method(Page("chooser_ru"))
+    assert YandexPayConnector.CODE_METHOD_LABELS.index("Let's do SMS instead") < (
+        YandexPayConnector.CODE_METHOD_LABELS.index("Get code via push")
+    )
+    suggest = Page("suggest")
+    suggest.url = "https://passport.yandex.ru/pwl-yandex/auth/suggest"
+    assert connector.choose_suggested_account(suggest)
+    assert suggest.mode == "logged"
+    assert {param.name for param in connector.connection_params} == {
+        "phone",
+        "yandex_account",
+        "password",
+    }
+    with pytest.raises(PublicConnectorError, match="requested account"):
+        connector.choose_suggested_account(Page())
+    assert connector.drive_auth_step(Page("phone"))
+    assert connector.drive_auth_step(Page("password"))
+    assert connector.drive_auth_step(Page("code"))
+    pay_code = ConnectorWithAnswer("1234")
+    assert pay_code.drive_auth_step(Page("ypay_code"))
+    assert pay_code.messages == [
+        ConnectorChallenge(
+            kind="code",
+            prompt="Enter the 4-digit code sent by Yandex Pay.",
+            code_length=4,
+        )
+    ]
+    pay_code_with_iframe = ConnectorWithAnswer("1234")
+    assert pay_code_with_iframe.drive_auth_step(Page("ypay_code_with_iframe"))
+    assert pay_code_with_iframe.messages == pay_code.messages
+    assert connector.drive_auth_step(Page("captcha"))
+    rows = connector.download_and_parse(Page(), None)
+    assert len(rows) == 1
+    assert not connector.choose_code_method(Page())
+    with pytest.raises(ConnectorError, match="phone is missing"):
+        YandexPayConnector({}).drive_auth_step(Page("phone"))
+    with pytest.raises(ConnectorError, match="credential is missing"):
+        YandexPayConnector({}).drive_auth_step(Page("password"))
+    with pytest.raises(PublicConnectorError, match=AUTH_REJECTED):
+        connector.drive_auth_step(Page("password_error"))
+    with pytest.raises(ConnectorError, match="login did not reach"):
+        connector.ensure_logged_in(Page("retry"))
+    with pytest.raises(PublicConnectorError, match="login did not reach"):
+        connector.ensure_logged_in(Page("chooser"))
+
+
+def test_connector_handles_suggest_and_captcha_refresh() -> None:
+    class SuggestPage(Page):
+        def __init__(self) -> None:
+            super().__init__("suggest")
+            self.url = "https://passport.yandex.ru/pwl-yandex/auth/suggest"
+
+        def goto(self, url: str, *, wait_until: str | None = None) -> None:
+            del wait_until
+            self.url = (
+                url
+                if self.mode == "logged"
+                else "https://passport.yandex.ru/pwl-yandex/auth/suggest"
+            )
+
+    ConnectorWithCode(
+        {"phone": "+70000000000", "password": "pw", "yandex_account": "person@example.com"}
+    ).ensure_logged_in(SuggestPage())
+
+    assert ConnectorWithAnswer(CAPTCHA_REFRESH).drive_auth_step(Page("captcha"))
+
+    class InvalidCaptchaPage(Page):
+        def evaluate(self, expression: str) -> JsonValue:
+            if "Captcha-img" in expression:
+                return "https://example.com/not-yandex"
+            return super().evaluate(expression)
+
+    captcha = ConnectorWithAnswer("answer")
+    assert captcha.drive_auth_step(InvalidCaptchaPage("captcha"))
+    assert captcha.messages == [
+        ConnectorChallenge(kind="captcha", prompt="Enter the characters exactly as shown.")
+    ]
+
+
+def test_resend_clicks_the_control_inside_the_code_frame() -> None:
+    class ResendFrame(Frame):
+        def get_by_role(self, role: str, *, name: re.Pattern[str]) -> Locator:
+            assert role == "button"
+            assert name.search("Send code again")
+            assert name.search("Отправить код повторно")
+            return resend
+
+    class ResendPage(Page):
+        def locator(self, selector: str) -> Locator:
+            if selector == "iframe":
+                return Locator(present=True, frame=ResendFrame("code"))
+            return super().locator(selector)
+
+    resend = Locator(present=True)
+    assert ConnectorWithAnswer(CODE_RESEND).drive_auth_step(ResendPage("code"))
+    assert resend.clicked
+
+
+def test_connector_waits_for_auth_dom_transition() -> None:
+    class TransitionPage(Page):
+        def __init__(self) -> None:
+            super().__init__("phone")
+            self.pending = False
+            self.keyboard = type(
+                "Keyboard",
+                (),
+                {
+                    "press": lambda _keyboard, _key: setattr(self, "pending", True),
+                    "type": lambda *_args: None,
+                },
+            )()
+
+        def wait_for_timeout(self, _timeout: int) -> None:
+            if self.pending:
+                self.mode = "logged"
+                self.url = YandexPayConnector.HISTORY_URL
+
+    ConnectorWithCode({"phone": "+70000000000"}).ensure_logged_in(TransitionPage())
+
+
+def test_connector_waits_for_delayed_yandex_pay_code() -> None:
+    class DelayedPayCodePage(Page):
+        def __init__(self) -> None:
+            super().__init__("empty")
+            self.url = "https://bank.yandex.ru/_pay/login"
+            self.waits = 0
+            self.code_typed = False
+            self.keyboard = type(
+                "Keyboard",
+                (),
+                {
+                    "press": lambda *_args: None,
+                    "type": lambda _keyboard, _value: setattr(self, "code_typed", True),
+                },
+            )()
+
+        def goto(self, _url: str, *, wait_until: str | None = None) -> None:
+            del wait_until
+            if self.code_typed:
+                self.mode = "logged"
+                self.url = YandexPayConnector.HISTORY_URL
+            else:
+                self.url = "https://bank.yandex.ru/_pay/login"
+
+        def wait_for_timeout(self, _timeout: int) -> None:
+            self.waits += 1
+            if self.code_typed:
+                self.mode = "logged"
+                self.url = YandexPayConnector.HISTORY_URL
+            elif self.waits >= 2:
+                self.mode = "ypay_code"
+
+    connector = ConnectorWithAnswer("1234")
+    connector.ensure_logged_in(DelayedPayCodePage())
+    assert connector.messages == [
+        ConnectorChallenge(
+            kind="code",
+            prompt="Enter the 4-digit code sent by Yandex Pay.",
+            code_length=4,
+        )
+    ]
+
+
+def test_yandex_pay_connector_preserves_browser_profile(tmp_path: Path) -> None:
+    source = tmp_path / "source"
+    cookies = source / "Default" / "Cookies"
+    cookies.parent.mkdir(parents=True)
+    cookies.write_text("authenticated")
+    archived = YandexPayConnector({}).archive_profile(str(source))
+
+    restored = tmp_path / "restored"
+    restored.mkdir()
+    YandexPayConnector({}, session={"profile": archived}).restore_profile(str(restored))
+
+    assert (restored / "Default" / "Cookies").read_text() == "authenticated"
+
+
+def test_connector_filter_requires_active_selection() -> None:
+    page = Page()
+    assert YandexPayConnector.pay_card_filter_active(page)
+    YandexPayConnector.select_pay_card_filter(Page("filter", filter_active=False))
+    with pytest.raises(PublicConnectorError, match="filter is unavailable"):
+        YandexPayConnector.select_pay_card_filter(Page("empty", filter_active=False))
+
+
+def test_connector_rejects_empty_or_incomplete_history() -> None:
+    connector = YandexPayConnector({})
+    with pytest.raises(PublicConnectorError, match="history format changed"):
+        connector.download_and_parse(
+            Page(payload=[{"titles": ["Merchant"], "amount": "", "date": ""}]), None
+        )
+    with pytest.raises(PublicConnectorError, match="no transactions"):
+        connector.download_and_parse(Page(payload=[]), None)
+
+
+def test_parse_payment_item() -> None:
+    row = parse_payment_item(
+        ["Merchant", "\N{MINUS SIGN}1 234,50 ₽"], ["25 августа 2026"], year=2026
+    )
+    assert row.date == "2026-08-25T00:00:00"
+    assert row.amount == -123450
+    assert row.description == "Merchant"
+    assert row.bank_category == ""
+    assert row.mcc == ""
+    assert row.card == ""
+
+
+def test_parse_redacted_history_fixture() -> None:
+    fixture = Path(__file__).parents[1] / "fixtures" / "yandex_pay_history.html"
+    assert parse_history_html(fixture.read_text()) == [
+        {
+            "titles": ["Redacted merchant"],
+            "amount": "\N{MINUS SIGN}1 234,50 ₽",
+            "date": "August 25, 2026",
+        }
+    ]
+
+
+def test_parse_payment_item_rejects_missing_fields() -> None:
+    with pytest.raises(ConnectorError, match="unexpected structure"):
+        parse_payment_item(["Merchant"], ["25 августа 2026"], year=2026)
+
+
+def test_first_yearless_payment_cannot_be_in_the_future() -> None:
+    assert history_years(["December 31"], year=2026, reference_date=date(2026, 1, 2)) == [2025]
+
+
+@pytest.mark.parametrize("merchant", ["Store 24", "Airport 3,5", "Taxi +100"])
+@pytest.mark.parametrize(
+    ("amount", "expected"), [("\N{MINUS SIGN} 1 234,50 ₽", -123450), ("+100 ₽", 10000)]
+)
+def test_merchant_digits_are_not_an_amount(merchant: str, amount: str, expected: int) -> None:
+    page = Page(payload=[{"titles": [merchant], "amount": amount, "date": "August 23, 2025"}])
+    (row,) = YandexPayConnector({}).download_and_parse(page, None)
+    assert row.description == merchant
+    assert row.amount == expected
+
+
+@pytest.mark.parametrize("heading", ["February 31", "unknown"])
+def test_unparseable_history_date_is_a_safe_public_error(heading: str) -> None:
+    page = Page(payload=[{"titles": ["Merchant"], "amount": "-100 ₽", "date": heading}])
+    with pytest.raises(PublicConnectorError, match="history format changed"):
+        YandexPayConnector({}).download_and_parse(page, None)
+
+
+@pytest.mark.parametrize(
+    "account", ["Person", "person@ya.ru", "PERSON@yandex.ru", "PERSON@YANDEX.COM"]
+)
+def test_suggest_matches_only_a_unique_yandex_login(account: str) -> None:
+    class AccountPage(Page):
+        def locator(self, selector: str) -> Locator:
+            locator = super().locator(selector)
+            locator.logins = logins
+            return locator
+
+    connector = ConnectorWithCode({"yandex_account": account})
+    logins = ["person2", "another", " person "]
+    page = AccountPage("suggest")
+    assert connector.choose_suggested_account(page)
+    assert page.mode == "logged"
+    logins = ["person", "person@yandex.ru"]
+    with pytest.raises(PublicConnectorError, match="requested account"):
+        connector.choose_suggested_account(AccountPage("suggest"))
+
+
+def test_select_suggested_account_in_monori() -> None:
+    selected: list[int] = []
+
+    class Cards(Locator):
+        def all_inner_texts(self) -> list[str]:
+            return ["first\nFirst", "Second", ""]
+
+        def nth(self, index: int) -> Locator:
+            card = Locator(present=True)
+            card.on_click = lambda: selected.append(index)
+            return card
+
+    class Suggestions(Page):
+        def locator(self, selector: str) -> Locator:
+            if selector == "button.AccountSuggestList-select-button":
+                return Cards()
+            return super().locator(selector)
+
+    page = Suggestions("suggest")
+    connector = ConnectorWithAnswer("2")
+    assert connector.choose_suggested_account(page)
+    assert connector.messages == [
+        ConnectorChallenge(
+            kind="account",
+            prompt="Select your Yandex account.",
+            accounts=["first First", "Second", "Account 3"],
+        )
+    ]
+    assert selected == [1]
+    for answer in ("0", "4", "-1", "first"):
+        with pytest.raises(PublicConnectorError, match="requested account"):
+            ConnectorWithAnswer(answer).choose_suggested_account(page)
+    assert selected == [1]
+
+
+def test_pin_uses_bank_keypad_and_preserves_leading_zero() -> None:
+    clicks: list[str] = []
+
+    class Keypad(Locator):
+        def all_inner_texts(self) -> list[str]:
+            return ["1", "2 ABC", *"34567890", "Delete"]
+
+        def nth(self, index: int) -> Locator:
+            digit = self.all_inner_texts()[index].split()[0]
+            key = Locator(present=True)
+            key.on_click = lambda: clicks.append(digit)
+            return key
+
+    class PinPage(Page):
+        def locator(self, selector: str) -> Locator:
+            assert selector.startswith(YandexPayConnector.PIN_PANEL)
+            if selector.endswith("button:visible"):
+                return Keypad()
+            locator = Locator(present=True)
+            locator.logins = ["Enter your PIN"]
+            return locator
+
+    page = PinPage("pin")
+    connector = ConnectorWithAnswer("0212")
+    assert connector.drive_pin_step(page)
+    assert connector.messages == [
+        ConnectorChallenge(kind="pin", prompt="Enter your PIN", code_length=4)
+    ]
+    assert clicks == list("0212")
+    with pytest.raises(PublicConnectorError, match="PIN must contain exactly four digits"):
+        ConnectorWithAnswer("abcd").drive_pin_step(page)
+    page.url = "https://example.com/"
+    assert not connector.drive_pin_step(page)
+    assert clicks == list("0212")
+
+
+def test_desktop_pin_uses_keyboard_when_only_help_button_is_visible() -> None:
+    typed: list[str] = []
+
+    class PinField(Locator):
+        def press_sequentially(self, text: str, *, delay: float, timeout: float) -> None:
+            assert delay == 100
+            assert timeout == 5000
+            typed.append(text)
+
+    class DesktopPage(Page):
+        def locator(self, selector: str) -> Locator:
+            if selector.endswith("input[inputmode='none']:visible"):
+                return PinField(present=True)
+            locator = Locator(present=True)
+            locator.logins = ["Forgot PIN" if selector.endswith("button:visible") else "Enter PIN"]
+            return locator
+
+    assert ConnectorWithAnswer("0212").drive_pin_step(DesktopPage("pin"))
+    assert typed == ["0212"]
+
+
+@pytest.mark.parametrize(
+    ("mode", "selector", "value"),
+    [
+        (
+            "phone",
+            "input[type='tel']:not([autocomplete='one-time-code']), input[name='login']",
+            "+70000000000",
+        ),
+        ("password", "input[type='password'], input[autocomplete='current-password']", "pw"),
+    ],
+)
+def test_yandex_id_fills_only_the_requested_frame_field(
+    mode: str, selector: str, value: str
+) -> None:
+    page = Page(mode)
+    page.keyboard = Mock()
+    frame = Frame(mode)
+    field = Mock()
+    frame.locator = Mock(side_effect=lambda query: field if query == selector else Locator())
+    original = page.locator
+    page.locator = Mock(
+        side_effect=lambda query: (
+            Locator(present=True, frame=frame) if query == "iframe" else original(query)
+        )
+    )
+    assert ConnectorWithAnswer("unused").drive_auth_step(page)
+    frame.locator.assert_any_call("input[autocomplete='current-password'][aria-invalid='true']")
+    field.first.fill.assert_called_once_with(value, timeout=5000)
+    page.keyboard.press.assert_called_once_with("Enter")
+
+
+def test_sms_challenge_types_into_frame_and_confirms_with_enter() -> None:
+    page = Page("code")
+    page.keyboard = Mock()
+    connector = ConnectorWithAnswer("023456")
+    connector.shot = Mock()
+    field = Mock()
+    frame = Frame("code")
+    frame.locator = Mock(return_value=field)
+    assert connector.drive_code_step(page, frame)
+    frame.locator.assert_called_once_with(
+        "input[inputmode='numeric'], input[type='number'], input[autocomplete='one-time-code']"
+    )
+    assert connector.messages == [
+        ConnectorChallenge(
+            kind="code",
+            prompt="Enter the code sent by Yandex via SMS.",
+            code_length=6,
+            can_resend=True,
+        )
+    ]
+    connector.shot.assert_called_once_with(page, "code")
+    field.first.click.assert_called_once_with(timeout=5000)
+    assert page.keyboard.method_calls == [call.type("023456"), call.press("Enter")]
+
+
+@pytest.mark.parametrize("answer", [CAPTCHA_REFRESH, "a-32"])
+def test_captcha_shows_the_image_and_refresh_never_submits(answer: str) -> None:
+    page = Page("captcha")
+    page.evaluate = Mock(wraps=page.evaluate)
+    page.wait_for_timeout = Mock()
+    field = Mock()
+    original = page.locator
+    page.locator = Mock(
+        side_effect=lambda selector: (
+            field if selector == "input[placeholder='Enter the characters']" else original(selector)
+        )
+    )
+    page.get_by_text = Mock()
+    connector = ConnectorWithAnswer(answer)
+    connector.shot = Mock()
+    assert connector.drive_auth_step(page)
+    page.evaluate.assert_called_once_with("document.querySelector('img.Captcha-img')?.src || ''")
+    assert connector.messages == [
+        ConnectorChallenge(
+            kind="captcha",
+            prompt="Enter the characters exactly as shown.",
+            image_url="https://ext.captcha.yandex.net/image?key=test",
+        )
+    ]
+    page.get_by_text.return_value.first.click.assert_called_once_with(timeout=5000)
+    if answer == CAPTCHA_REFRESH:
+        page.get_by_text.assert_called_once_with("Another code", exact=True)
+        field.first.fill.assert_not_called()
+        connector.shot.assert_not_called()
+        page.wait_for_timeout.assert_called_once_with(1000)
+    else:
+        page.get_by_text.assert_called_once_with("Submit", exact=True)
+        field.first.fill.assert_called_once_with(answer, timeout=5000)
+        assert connector.shot.call_args_list == [
+            call(page, "captcha-before"),
+            call(page, "captcha-after"),
+        ]
+        page.wait_for_timeout.assert_called_once_with(1500)
+
+
+def test_relative_payment_uses_the_sync_date_not_the_wall_clock() -> None:
+    row = parse_payment_item(
+        ["Shop", "-1 ₽"], ["Yesterday"], year=2025, reference_date=date(2026, 1, 1)
+    )
+    assert row.date == "2025-12-31T00:00:00"
+    assert history_years(["December 31"], year=2024, reference_date=date(2026, 1, 1)) == [2024]
+
+
+def test_pin_dialog_must_finish_before_reading_history() -> None:
+    page = Page()
+    page.wait_for_timeout = Mock()
+    connector = YandexPayConnector({})
+    connector.drive_pin_step = Mock(side_effect=[True, False])
+    connector.ensure_logged_in(page)
+    assert connector.drive_pin_step.call_args_list == [call(page), call(page)]
+    assert page.wait_for_timeout.call_args_list == [call(1500), call(1500)]
+
+
+def test_pin_requires_a_prompt_and_a_trusted_origin_after_user_input() -> None:
+    page = Page("pin")
+    field = Mock()
+    field.count.return_value = 1
+    field.all_inner_texts.return_value = [" "]
+    page.locator = Mock(return_value=field)
+    connector = ConnectorWithAnswer("0212")
+    assert not connector.drive_pin_step(page)
+    assert not connector.messages
+    field.all_inner_texts.return_value = ["Confirm PIN"]
+
+    def redirect(_challenge: ConnectorChallenge) -> str:
+        page.url = "https://example.com/"
+        return "0212"
+
+    connector.ask_sms = Mock(side_effect=redirect)
+    with pytest.raises(PublicConnectorError, match="PIN input is unavailable"):
+        connector.drive_pin_step(page)
+    field.press_sequentially.assert_not_called()
+
+
+def test_pin_timeout_does_not_expose_playwright_input() -> None:
+    page = Page("pin")
+    field = Mock()
+    field.count.return_value = 1
+    field.all_inner_texts.return_value = ["Enter PIN"]
+    field.press_sequentially.side_effect = yandex_pay_module.PlaywrightError("sensitive input")
+    page.locator = Mock(return_value=field)
+    with pytest.raises(PublicConnectorError, match="PIN input is unavailable") as exc:
+        ConnectorWithAnswer("0212").drive_pin_step(page)
+    assert "sensitive input" not in str(exc.value)
+
+
+@pytest.mark.parametrize("disappeared", [True, False])
+def test_stale_pin_is_not_entered_into_a_different_step(*, disappeared: bool) -> None:
+    page = Page("pin")
+    field = Mock()
+    field.count.side_effect = [1, 0 if disappeared else 1]
+    field.all_inner_texts.side_effect = [["Enter PIN"], ["Confirm PIN"]]
+    page.locator = Mock(return_value=field)
+    assert not ConnectorWithAnswer("0212").drive_pin_step(page)
+    field.press_sequentially.assert_not_called()

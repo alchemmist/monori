@@ -31,6 +31,7 @@ from monori.server.app import db as dbmod
 from monori.server.app.auth import AuthenticatedUser, current_user
 from monori.server.app.connectors import base as connectors
 from monori.server.app.connectors.base import (
+    ConnectorChallenge,
     ConnectorError,
     ConnectorInfo,
     PublicConnectorError,
@@ -164,6 +165,7 @@ class SyncStatusResponse:
 
     status: ConnectionStatus
     message: str | None = None
+    challenge: ConnectorChallenge | None = None
 
 
 @pydantic_dataclass(config=ConfigDict(extra="forbid", populate_by_name=True))
@@ -311,6 +313,15 @@ def _mark_error(c: dbmod.DatabaseConnection, cid: int, message: str) -> None:
     c.commit()
 
 
+def _save_checkpoint(c: dbmod.DatabaseConnection, cid: int, error: Exception) -> None:
+    if isinstance(error, ConnectorError | SmsRequiredError) and error.checkpoint:
+        c.execute(
+            "UPDATE bank_connections SET session_encrypted=?, updated_at=? WHERE id=?",
+            (crypto.encrypt(error.checkpoint), _now(), cid),
+        )
+        c.commit()
+
+
 def _fail(c: dbmod.DatabaseConnection, cid: int, error: Exception) -> NoReturn:
     """
     Record a failed sync without leaking raw connector details.
@@ -318,6 +329,7 @@ def _fail(c: dbmod.DatabaseConnection, cid: int, error: Exception) -> NoReturn:
     Explicitly sanitized errors remain actionable through the API.
     """
     log.warning("bank connection %s sync failed: %s", cid, error)
+    _save_checkpoint(c, cid, error)
     message = str(error) if isinstance(error, PublicConnectorError) else SYNC_FAILED
     _mark_error(c, cid, message)
     raise HTTPException(502, message) from error
@@ -678,8 +690,13 @@ def sync_connection(
             )
             _mark_connected(c, cid)
             return _aggregate(results, unmapped)
-        except SmsRequiredError:
-            return SyncStatusResponse(status=ConnectionStatus.AWAITING_SMS, message=SMS_SENT)
+        except SmsRequiredError as error:
+            _save_checkpoint(c, cid, error)
+            return SyncStatusResponse(
+                status=ConnectionStatus.AWAITING_SMS,
+                message=SMS_SENT,
+                challenge=error.challenge,
+            )
         except ConnectorError as e:
             _fail(c, cid, e)
     finally:
@@ -710,8 +727,13 @@ def submit_sms(
             result = get_runner().resume(cid, body.code)
         except NoPendingLoginError as e:
             raise HTTPException(409, "no login awaiting a code") from e
-        except SmsRequiredError:
-            return SyncStatusResponse(status=ConnectionStatus.AWAITING_SMS, message=CODE_REJECTED)
+        except SmsRequiredError as error:
+            _save_checkpoint(c, cid, error)
+            return SyncStatusResponse(
+                status=ConnectionStatus.AWAITING_SMS,
+                message=CODE_REJECTED,
+                challenge=error.challenge,
+            )
         except ConnectorError as e:
             _fail(c, cid, e)
         results, unmapped = _finish_account(c, row, pending_id, result, uid)
@@ -724,8 +746,13 @@ def submit_sms(
                 SyncContext(c, row, _creds(row), session, uid),
                 remaining,
             )
-        except SmsRequiredError:
-            return SyncStatusResponse(status=ConnectionStatus.AWAITING_SMS, message=SMS_SENT)
+        except SmsRequiredError as error:
+            _save_checkpoint(c, cid, error)
+            return SyncStatusResponse(
+                status=ConnectionStatus.AWAITING_SMS,
+                message=SMS_SENT,
+                challenge=error.challenge,
+            )
         except ConnectorError as e:
             _fail(c, cid, e)
         results.extend(more)
