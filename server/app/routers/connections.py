@@ -25,7 +25,7 @@ from typing import Annotated, NoReturn
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import ConfigDict, Field
+from pydantic import ConfigDict, Field, TypeAdapter
 from pydantic.dataclasses import dataclass as pydantic_dataclass
 
 from monori.common import JsonObject
@@ -60,6 +60,7 @@ from monori.server.app.ingest import (
     commit_rows,
     drop_already_present,
     historical_day_counts,
+    period_deltas,
 )
 from monori.server.app.routers import manual_sync
 from monori.server.app.sync_protocol import AnswerKey, PeriodChallengeError, PeriodResult, Scope
@@ -425,10 +426,13 @@ def _finish_account(
     rules = _load_user_rules(c, uid)
     categorize_rows(result.rows, rules)
 
-    rows, redelivered = drop_already_present(result.rows, historical_day_counts(c, uid))
+    rows, redelivered = result.rows, 0
+    manual = isinstance(result, PeriodResult)
+    if not manual:
+        rows, redelivered = drop_already_present(rows, historical_day_counts(c, uid))
     routed, unmapped = _route_rows(c, uid, account_id, rows)
-
     routed.setdefault(account_id, [])
+    deltas = period_deltas(c, routed, uid=uid, cid=row.id, source_id=account_id) if manual else {}
     summaries: list[AccountSyncSummary] = []
     for target_id, rows in sorted(routed.items(), key=lambda kv: kv[0] != account_id):
         cur = c.execute(
@@ -437,13 +441,17 @@ def _finish_account(
             (
                 target_id,
                 row.id,
-                "manual_period" if isinstance(result, PeriodResult) else "sync",
+                "manual_period" if manual else "sync",
                 _now(),
             ),
         )
         batch_id = cur.lastrowid
         inserted, skipped = commit_rows(
-            c, target_id, rows, source=TransactionSource.SYNC, batch_id=batch_id
+            c,
+            target_id,
+            deltas[target_id] if manual else rows,
+            source=TransactionSource.SYNC,
+            batch_id=batch_id,
         )
         if target_id == account_id:
             skipped += redelivered
@@ -709,6 +717,7 @@ class _ManualRun:
     results: list[AccountSyncSummary] = field(default_factory=list)
     unmapped: dict[str, int] = field(default_factory=dict)
     periods: list[manual_sync.SourceResult] = field(default_factory=list)
+    attempts: dict[int, UUID] = field(default_factory=dict)
     key: AnswerKey | None = None
     deadline: float | None = None
 
@@ -777,7 +786,12 @@ def _manual_pull(
         key = run.key
         run.key = None
         return get_runner().resume(row.id, choice.code, key)
-    scope = Scope(user_id=context.user_id, account_id=account.id, attempt_id=uuid4(), plan=run.plan)
+    scope = Scope(
+        user_id=context.user_id,
+        account_id=account.id,
+        attempt_id=run.attempts.setdefault(account.id, uuid4()),
+        plan=run.plan,
+    )
     return get_runner().start(
         SyncRequest(
             row.id,
@@ -792,39 +806,85 @@ def _manual_pull(
     )
 
 
+@pydantic_dataclass
+class _Receipt:
+    """Public counters and batch identifiers only, never raw operations or sessions."""
+
+    outcome: manual_sync.SourceResult
+    summaries: list[AccountSyncSummary]
+    missed: dict[str, int]
+
+
+_RECEIPT = TypeAdapter(_Receipt)
+
+
+def _stage_delivery(
+    context: SyncContext, run: _ManualRun, account_id: int, result: SyncResult
+) -> _Receipt:
+    """Replay or stage one window. The first batch always belongs to the source."""
+    c, row, uid = context.connection, context.row, context.user_id
+    attempt = str(run.attempts[account_id])
+    snapshot = run.plan.snapshot_at.isoformat()
+    saved = c.execute(
+        "SELECT summary FROM sync_receipts WHERE attempt_id=? AND user_id=?"
+        " AND connection_id=? AND account_id=? AND snapshot_at=?",
+        (attempt, uid, row.id, account_id, snapshot),
+    ).fetchone()
+    if saved is not None:
+        receipt = _RECEIPT.validate_json(row_str(saved, "summary"))
+        if receipt.outcome.requested != run.plan.period:
+            raise HTTPException(409, "delivery period changed")
+        return receipt
+    outcome = manual_sync.checked_result(result, run.plan, account_id)
+    summaries, missed = _finish_account(c, row, account_id, result, uid)
+    receipt = _Receipt(outcome, summaries, missed)
+    c.execute(
+        "INSERT INTO sync_receipts (attempt_id,user_id,connection_id,account_id,"
+        "snapshot_at,summary)"
+        " VALUES (?,?,?,?,?,?)",
+        (attempt, uid, row.id, account_id, snapshot, _RECEIPT.dump_json(receipt).decode()),
+    )
+    for summary in summaries:
+        c.execute(
+            "INSERT INTO sync_receipt_batches (batch_id,attempt_id) VALUES (?,?)",
+            (summary.batch_id, attempt),
+        )
+    if isinstance(result, PeriodResult) and outcome.outcome != "partial":
+        c.execute(
+            "INSERT INTO sync_coverage (batch_id,user_id,connection_id,account_id,"
+            "start_day,end_day,snapshot_at,evidence) VALUES (?,?,?,?,?,?,?,?)",
+            (
+                summaries[0].batch_id,
+                uid,
+                row.id,
+                account_id,
+                str(outcome.requested.start),
+                outcome.requested.end.isoformat(),
+                snapshot,
+                result.batch.evidence,
+            ),
+        )
+    return receipt
+
+
 def _apply_manual(
     context: SyncContext, run: _ManualRun, account_id: int, result: SyncResult
 ) -> None:
     """Commit all destinations and the source observation together, after browser I/O."""
-    c, row, uid = context.connection, context.row, context.user_id
-    outcome = manual_sync.checked_result(result, run.plan, account_id)
+    c = context.connection
     dbmod.begin_write(c)
     try:
         _check_current(context, run)
-        summaries, missed = _finish_account(c, row, account_id, result, uid)
-        if isinstance(result, PeriodResult) and outcome.outcome != "partial":
-            # The source batch is first even when every operation was routed elsewhere.
-            c.execute(
-                "INSERT INTO sync_coverage (batch_id,user_id,connection_id,account_id,"
-                "start_day,end_day,snapshot_at,evidence) VALUES (?,?,?,?,?,?,?,?)",
-                (
-                    summaries[0].batch_id,
-                    uid,
-                    row.id,
-                    account_id,
-                    str(outcome.requested.start),
-                    outcome.requested.end.isoformat(),
-                    run.plan.snapshot_at.isoformat(),
-                    result.batch.evidence,
-                ),
-            )
+        receipt = _stage_delivery(context, run, account_id, result)
         c.commit()
     except Exception:
         c.rollback()
         raise
-    run.periods.append(outcome)
-    run.results.extend(summaries)
-    for tail, count in missed.items():
+    if any(item.account_id == account_id for item in run.periods):
+        return
+    run.periods.append(receipt.outcome)
+    run.results.extend(receipt.summaries)
+    for tail, count in receipt.missed.items():
         run.unmapped[tail] = run.unmapped.get(tail, 0) + count
     context.session = result.session or context.session
 

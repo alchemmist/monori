@@ -2,15 +2,14 @@
 """
 Shared ingestion pipeline: turn parsed statement rows into transactions.
 
-Both the manual paste import (``/api/import/commit``) and automated connector
-syncs funnel through :func:`commit_rows`, so dedup and insertion behave
-identically no matter where the rows came from. The hash is always recomputed
-here and never trusted from the caller, so a re-submit or a re-sync can never
-create duplicates.
+Legacy imports use exact hash counts. Manual bank windows compare statement
+multiplicity once, after routing. Both paths recompute hashes locally.
 """
 
 import json
+from collections import Counter
 from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
 
 from monori.server.app.connectors.base import SyncRow
 from monori.server.app.db_records import db_int, db_optional_str, db_str
@@ -144,23 +143,96 @@ def drop_already_present(
     return kept, dropped
 
 
+@dataclass(slots=True)
+class PeriodDelta:
+    """A routed slice whose previous occurrences have already been discounted."""
+
+    rows: list[SyncRow]
+    skipped: int
+
+
+type _Occurrence = tuple[int, bool, str, int, str]
+type _Routed = list[tuple[int, SyncRow]]
+
+
+def _match_destination(
+    pending: _Routed, counts: Counter[_Occurrence], *, normalized: bool
+) -> _Routed:
+    """Consume matches on the same destination before considering changed card bindings."""
+    unmatched = []
+    for target, row in pending:
+        stamp = row.date[:10] if normalized else row.date
+        text = dedup_text(row.description) if normalized else row.description
+        for known in (True, False):
+            key = (target, known, stamp, row.amount, text)
+            if counts[key]:
+                counts[key] -= 1
+                break
+        else:
+            unmatched.append((target, row))
+    return unmatched
+
+
+def period_deltas(
+    c: DatabaseConnection, routed: dict[int, list[SyncRow]], *, uid: int, cid: int, source_id: int
+) -> dict[int, PeriodDelta]:
+    """Reserve exact matches first. Known source rows follow changes in card routing."""
+    pending = [(target, row) for target, rows in routed.items() for row in rows]
+    deltas = {target: PeriodDelta([], len(rows)) for target, rows in routed.items()}
+    if not pending:
+        return deltas
+    days = [row.date[:10] for _, row in pending]
+    exact: Counter[_Occurrence] = Counter()
+    for r in c.execute(
+        "SELECT t.account_id,t.date,t.amount,t.description,s.account_id AS origin,COUNT(*) AS n"
+        " FROM transactions t JOIN accounts a ON a.id=t.account_id"
+        " LEFT JOIN sync_receipt_batches b ON b.batch_id=t.batch_id"
+        " LEFT JOIN sync_receipts s ON s.attempt_id=b.attempt_id"
+        " WHERE a.user_id=? AND substr(t.date,1,10) BETWEEN ? AND ?"
+        " AND t.source IN ('sync','import','workbook','sheets')"
+        " AND (s.attempt_id IS NULL OR (s.user_id=? AND s.connection_id=? AND s.account_id=?))"
+        " GROUP BY t.account_id,t.date,t.amount,t.description,s.account_id",
+        (uid, min(days), max(days), uid, cid, source_id),
+    ):
+        target = db_int(r["account_id"])
+        stamp, amount, text = db_str(r["date"]), db_int(r["amount"]), db_str(r["description"])
+        exact[target, r["origin"] is not None, stamp, amount, text] += db_int(r["n"])
+    pending = _match_destination(pending, exact, normalized=False)
+    normalized: Counter[_Occurrence] = Counter()
+    for (target, known, stamp, amount, text), n in exact.items():
+        normalized[target, known, stamp[:10], amount, dedup_text(text)] += n
+    pending = _match_destination(pending, normalized, normalized=True)
+    remaining: Counter[tuple[str, int, str]] = Counter()
+    for (_, known, day, amount, text), n in normalized.items():
+        if known:
+            remaining[day, amount, text] += n
+    for target, row in pending:
+        fingerprint = (row.date[:10], row.amount, dedup_text(row.description))
+        if remaining[fingerprint]:
+            remaining[fingerprint] -= 1
+        else:
+            deltas[target].rows.append(row)
+            deltas[target].skipped -= 1
+    return deltas
+
+
 def commit_rows(
     c: DatabaseConnection,
     account_id: int,
-    rows: Iterable[SyncRow],
+    rows: Iterable[SyncRow] | PeriodDelta,
     source: TransactionSource,
     batch_id: int | None = None,
 ) -> tuple[int, int]:
-    """
-    Insert ``rows`` (dicts with date/amount/description/bank_category/mcc and.
-
-    an optional category_id) onto ``account_id``, skipping any whose hash is.
-    already present on that account or repeats within this batch. Does not commit
-    — the caller owns the transaction. Returns ``(inserted, skipped)``.
-    """
-    existing = existing_hash_counts(c, account_id)
+    """Apply one multiplicity discount. The caller owns the transaction."""
+    if isinstance(rows, PeriodDelta):
+        skipped = rows.skipped
+        rows = rows.rows
+        existing: dict[str, int] = {}
+    else:
+        skipped = 0
+        existing = existing_hash_counts(c, account_id)
     seen: dict[str, int] = {}
-    inserted = skipped = 0
+    inserted = 0
     for r in rows:
         h = tx_hash(account_id, r.date, r.amount, r.description)
         n_batch = seen.get(h, 0)

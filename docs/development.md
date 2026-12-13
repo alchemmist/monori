@@ -253,5 +253,26 @@ stored observations and transactions intact.
 starts from its continuous prefix with a positive safety overlap, not the latest
 isolated observation. With no verified prefix it returns no automatic plan.
 These are planning functions only: no scheduler, default refresh horizon or
-incremental UI is enabled. Until durable delivery receipts and source-scoped
-multiplicity are implemented, do not commit independent pages of a day.
+incremental UI is enabled.
+
+### Manual delivery receipts (revision 0025)
+
+The private protocol delivers one window per source attempt. The attempt UUID
+is stable through challenges and identifies one `sync_receipts` entry. Its
+summary and `sync_receipt_batches` links commit with the ledger and coverage.
+Redelivery to the same active attempt returns the saved counters and batch IDs.
+The receipt does not contain raw statement rows, credentials or session data.
+A new HTTP sync request starts a new attempt: it re-reads the source rather than
+replaying an old response. Restart recovery and public retry keys are separate.
+
+Manual windows route before comparing multiplicity. On each destination match
+exact rows first, then normalized same-day rows. Only prior deliveries of the
+same source can match across a changed card route. Unattributed legacy rows
+can match on their own destination only. Each stored occurrence discounts at
+most one incoming row; the ledger hash is still computed but not discounted a
+second time. Legacy imports keep their previous behavior and hash index.
+
+Without a stable transaction ID, one copy in each of two incomplete pages is
+ambiguous. Never commit such pages independently: re-read the entire day.
+Source identity here is the owner, connection and linked account, not yet a
+durable binding generation. Do not reuse attempts across rebinding or restart.

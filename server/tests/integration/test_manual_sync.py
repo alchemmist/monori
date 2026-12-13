@@ -14,6 +14,7 @@ from monori.server.app.connectors import base
 from monori.server.app.connectors.base import ConnectorChallenge, SmsRequiredError, SyncRow
 from monori.server.app.connectors.periods import PullPlan, SyncBatch, SyncCapabilities, SyncPeriod
 from monori.server.app.routers import connections
+from monori.server.app.routers.connections import _apply_manual
 from monori.server.app.sync_coverage import covered
 from monori.server.app.sync_protocol import PeriodResult
 from monori.server.app.sync_runner import LocalRunner, SyncRequest
@@ -304,6 +305,8 @@ def test_coverage_failure_rolls_back_import(cid: int, client: TestClient, api: A
         with pytest.raises(sqlite3.IntegrityError, match="reject coverage"):
             client.post(f"/api/connections/{cid}/sync", json=CUSTOM)
         assert c.execute("SELECT COUNT(*) FROM import_batches").fetchone()[0] == 0
+        assert c.execute("SELECT COUNT(*) FROM sync_receipts").fetchone()[0] == 0
+        assert c.execute("SELECT COUNT(*) FROM sync_receipt_batches").fetchone()[0] == 0
         assert not api.snapshot().transactions
 
 
@@ -331,3 +334,139 @@ def test_coverage_belongs_to_source_not_card_target(
         assert [tuple(r) for r in records] == [(source, source, 0)]
         c.execute("DELETE FROM import_batches WHERE account_id=?", (source,))
         assert c.execute("SELECT COUNT(*) FROM sync_coverage").fetchone()[0] == 0
+
+
+def test_period_late_identical_purchase_is_not_discounted_twice(
+    cid: int, client: TestClient, api: Api, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sizes = iter([1, 2, 2, 1])
+
+    class Runner:
+        def start(self, request: SyncRequest) -> PeriodResult:
+            assert request.scope is not None
+            rows = tuple(
+                SyncRow("2024-03-01", -100, "Cafe", "", "", "") for _ in range(next(sizes))
+            )
+            return PeriodResult(
+                SyncBatch(window=request.scope.plan.period, rows=rows, evidence="export"), None
+            )
+
+    monkeypatch.setattr(connections, "get_runner", Runner)
+    for end, expected in [(1, (1, 0)), (2, (1, 1)), (2, (0, 2)), (1, (0, 1))]:
+        data = {"period": {"kind": "custom", "start": "2024-03-01", "end": f"2024-03-{end:02}"}}
+        body = client.post(f"/api/connections/{cid}/sync", json=data).json()
+        assert (body["inserted"], body["skipped"]) == expected
+    assert len(api.snapshot().transactions) == 2
+
+
+def test_identical_sources_do_not_shadow_each_other(cid: int, client: TestClient, api: Api) -> None:
+    _link(client, cid, api.account("Other"), "second")
+    for expected in [(2, 0), (0, 2)]:
+        body = client.post(f"/api/connections/{cid}/sync", json=CUSTOM).json()
+        assert (body["inserted"], body["skipped"]) == expected
+    assert len(api.snapshot().transactions) == 2
+
+
+def test_two_sources_routed_to_one_target_keep_both_purchases(
+    cid: int, client: TestClient, api: Api, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class Runner:
+        def start(self, request: SyncRequest) -> PeriodResult:
+            assert request.scope is not None
+            window = request.scope.plan.period
+            row = SyncRow(window.end.isoformat(), -100, "Cafe", "", "", "1234")
+            return PeriodResult(SyncBatch(window=window, rows=(row,), evidence="export"), None)
+
+    monkeypatch.setattr(connections, "get_runner", Runner)
+    _link(client, cid, api.account("Other"), "second")
+    target = api.account("Target", AccountOptions(card_tails=["1234"]))
+    for expected in [(2, 0), (0, 2)]:
+        body = client.post(f"/api/connections/{cid}/sync", json=CUSTOM).json()
+        assert (body["inserted"], body["skipped"]) == expected
+    assert [tx.account_id for tx in api.snapshot().transactions] == [target, target]
+    assert client.patch(f"/api/accounts/{target}", json={"cardTails": []}).status_code == 200
+    body = client.post(f"/api/connections/{cid}/sync", json=CUSTOM).json()
+    assert (body["inserted"], body["skipped"]) == (0, 2)
+
+
+def test_exact_purchase_reserved_before_normalized_match(
+    cid: int, client: TestClient, api: Api, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    deliveries = iter([[12], [11, 12], [11, 12]])
+
+    class Runner:
+        def start(self, request: SyncRequest) -> PeriodResult:
+            assert request.scope is not None
+            window = request.scope.plan.period
+            rows = tuple(
+                SyncRow(f"2024-03-01T{hour}:00:00", -100, "Cafe", "", "", "")
+                for hour in next(deliveries)
+            )
+            return PeriodResult(SyncBatch(window=window, rows=rows, evidence="export"), None)
+
+    monkeypatch.setattr(connections, "get_runner", Runner)
+    for expected in [1, 1, 0]:
+        assert (
+            client.post(f"/api/connections/{cid}/sync", json=CUSTOM).json()["inserted"] == expected
+        )
+    assert sorted(tx.date for tx in api.snapshot().transactions) == [
+        "2024-03-01T11:00:00",
+        "2024-03-01T12:00:00",
+    ]
+
+
+def test_repeated_delivery_recovers_committed_summary(
+    cid: int, client: TestClient, api: Api, monkeypatch: pytest.MonkeyPatch
+) -> None:
+
+    def lose_ack(
+        context: connections.SyncContext,
+        run: connections._ManualRun,
+        account_id: int,
+        result: base.SyncResult,
+    ) -> None:
+        _apply_manual(context, run, account_id, result)
+        original = list(run.results)
+        run.periods.clear()
+        run.results.clear()
+        _apply_manual(context, run, account_id, result)
+        assert run.results == original
+        _apply_manual(context, run, account_id, result)
+        assert run.results == original
+
+    monkeypatch.setattr(connections, "_apply_manual", lose_ack)
+    response = client.post(f"/api/connections/{cid}/sync", json=CUSTOM)
+    assert response.json()["inserted"] == 1
+    assert len(response.json()["periods"]) == 1
+    with closing(db.connect()) as c:
+        stored = c.execute("SELECT summary FROM sync_receipts").fetchall()
+        assert len(stored) == 1
+        assert "Cafe" not in stored[0][0]
+        assert c.execute("SELECT COUNT(*) FROM sync_receipt_batches").fetchone()[0] == 1
+        assert c.execute("SELECT COUNT(*) FROM import_batches").fetchone()[0] == 1
+        assert c.execute("SELECT COUNT(*) FROM sync_coverage").fetchone()[0] == 1
+    assert len(api.snapshot().transactions) == 1
+
+
+def test_equal_payments_keep_original_card_when_new_card_is_first(
+    cid: int, client: TestClient, api: Api, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    deliveries = iter([["1234"], ["5678", "1234"], ["1234", "5678"]])
+
+    class Runner:
+        def start(self, request: SyncRequest) -> PeriodResult:
+            assert request.scope is not None
+            window = request.scope.plan.period
+            rows = tuple(
+                SyncRow(window.end.isoformat(), -100, "Cafe", "", "", tail)
+                for tail in next(deliveries)
+            )
+            return PeriodResult(SyncBatch(window=window, rows=rows, evidence="export"), None)
+
+    monkeypatch.setattr(connections, "get_runner", Runner)
+    targets = [api.account(tail, AccountOptions(card_tails=[tail])) for tail in ("1234", "5678")]
+    for expected in [1, 1, 0]:
+        assert (
+            client.post(f"/api/connections/{cid}/sync", json=CUSTOM).json()["inserted"] == expected
+        )
+    assert sorted(tx.account_id for tx in api.snapshot().transactions) == targets

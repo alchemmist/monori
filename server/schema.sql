@@ -264,3 +264,20 @@ BEGIN
 DELETE FROM sync_coverage
 WHERE connection_id = old.id;
 END;
+
+CREATE TABLE IF NOT EXISTS sync_receipts (
+  attempt_id TEXT PRIMARY KEY NOT NULL,
+  user_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  connection_id INTEGER NOT NULL REFERENCES bank_connections (id) ON DELETE CASCADE,
+  account_id INTEGER NOT NULL REFERENCES accounts (id) ON DELETE CASCADE,
+  snapshot_at TEXT NOT NULL,
+  summary TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_sync_receipts_source ON sync_receipts (
+  user_id, connection_id, account_id
+);
+CREATE TABLE IF NOT EXISTS sync_receipt_batches (
+  batch_id INTEGER PRIMARY KEY REFERENCES import_batches (id) ON DELETE CASCADE,
+  attempt_id TEXT NOT NULL REFERENCES sync_receipts (attempt_id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_sync_receipt_batches_attempt ON sync_receipt_batches (attempt_id);
