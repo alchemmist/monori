@@ -391,31 +391,7 @@
     opacity: 1;
 }
 
-/* dark: the frozen chrome is one flat opaque surface a step lighter than the
-   #221d22 canvas — no backdrop-filter glass (blur on the sticky header + frozen
-   column breaks Chrome's compositing and paints gray blocks over the body) */
-.theme-dark .yg-corner,
-.theme-dark .yg-name {
-    background: var(--m-surface-raised);
-}
-
-.theme-dark .yg-corner_year {
-    background: var(--m-surface-raised);
-}
-
-.theme-dark .yg-group td {
-    background: rgb(255 255 255 / 5%);
-}
-
-.theme-dark .yg-group .yg-name {
-    background: var(--m-surface-hover);
-}
-
-.theme-dark .year-grid thead .yg-msum_now {
-    background: color-mix(in srgb, var(--m-accent) 14%, var(--m-surface-raised));
-}
-
-.theme-dark .yg-row:hover .yg-name {
+.theme-dark .yg-row:hover td {
     background: var(--m-surface-hover);
 }
 
