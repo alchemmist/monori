@@ -35,6 +35,7 @@ from monori.server.app import ingest
 from monori.server.app.connectors import base as connectors
 from monori.server.app.connectors.base import (
     Connector,
+    ConnectorChallenge,
     ConnectorParam,
     PublicConnectorError,
     SmsRequiredError,
@@ -701,7 +702,13 @@ def test_sync_accounts_parks_the_login_on_the_account_that_asked_for_a_code(
     """
     c = _db(tmp_path)
     _link_account(c, 3, "second", 2)
-    runner = _install_runner(monkeypatch, [([_sync_row("4321")], None), SmsRequiredError()])
+    runner = _install_runner(
+        monkeypatch,
+        [
+            ([_sync_row("4321")], None),
+            SmsRequiredError(ConnectorChallenge(kind="code", prompt="Enter code")),
+        ],
+    )
     accounts = [
         LinkedAccount(id=2, name="main", bank_ref=None),
         LinkedAccount(id=3, name="second", bank_ref=None),

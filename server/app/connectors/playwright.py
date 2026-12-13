@@ -351,9 +351,14 @@ class PlaywrightConnector(Connector):
             raise ConnectorError(payload)
         if kind == "public_error" and isinstance(payload, str):
             raise PublicConnectorError(payload)
-        if kind == "result" and isinstance(payload, SyncResult):
-            return payload
-        msg = f"unexpected worker event: {kind}"
+        if kind == "result":
+            if isinstance(payload, SyncResult):
+                return payload
+            msg = "worker returned an invalid result"
+        elif isinstance(payload, SyncResult):
+            msg = "unexpected worker payload"
+        else:
+            msg = f"unexpected worker message: {kind}"
         raise ConnectorError(msg)
 
     def ask_sms(self, challenge: ConnectorChallenge | None = None) -> str:

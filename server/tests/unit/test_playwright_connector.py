@@ -70,7 +70,7 @@ def test_worker_lifecycle_handles_wait_close_and_invalid_events() -> None:
     with pytest.raises(PublicConnectorError, match="safe"):
         connector.await_worker()
     connector.from_worker.put(("result", "invalid"))
-    with pytest.raises(ConnectorError, match="unexpected worker event"):
+    with pytest.raises(ConnectorError, match="worker returned an invalid result"):
         connector.await_worker()
 
 

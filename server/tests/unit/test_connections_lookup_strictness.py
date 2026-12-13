@@ -30,7 +30,12 @@ from fastapi import HTTPException
 
 import monori.server.app.db as dbmod
 import monori.server.app.routers.connections as conns
-from monori.server.app.connectors.base import SmsRequiredError, SyncResult, SyncRow
+from monori.server.app.connectors.base import (
+    ConnectorChallenge,
+    SmsRequiredError,
+    SyncResult,
+    SyncRow,
+)
 from monori.server.app.db_records import RowValueError
 from monori.server.app.domain_types import ConnectionStatus
 from monori.server.app.routers.connections import (
@@ -190,7 +195,7 @@ class _OtpRunner:
 
     def start(self, _request: SyncRequest) -> SyncResult:
         """Park the login by reporting that the bank wants a code."""
-        raise SmsRequiredError(OTP_REASON)
+        raise SmsRequiredError(ConnectorChallenge(kind="code", prompt=OTP_REASON))
 
     def cancel(self, _cid: int) -> None:
         """Nothing is parked in this runner, so cancelling is a no-op."""
@@ -388,7 +393,9 @@ def test_failed_sync_logs_the_connection_and_the_reason_it_ran_into(
     caplog.set_level("WARNING", logger=LOGGER)
 
     with pytest.raises(HTTPException) as raised:
-        _fail(connection, 7, SmsRequiredError(FAILING_REASON))
+        _fail(
+            connection, 7, SmsRequiredError(ConnectorChallenge(kind="code", prompt=FAILING_REASON))
+        )
 
     assert raised.value.status_code == 502
     assert raised.value.detail == SANITIZED_REASON
