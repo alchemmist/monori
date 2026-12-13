@@ -59,6 +59,12 @@ describe("TransactionsPage", () => {
             await user.click(row.getByRole("button", { name }));
             await user.keyboard(text);
         };
+        await user.click(row.getByRole("button", { name: "Choose date" }));
+        expect(await screen.findByRole("button", { name: "4 March 2025" })).toHaveAttribute(
+            "data-selected",
+        );
+        await user.click(screen.getByRole("button", { name: "4 March 2025" }));
+        expect(updateTransaction).not.toHaveBeenCalled();
         await edit("Date", "9.2.2026{Enter}");
         expect(updateTransaction).toHaveBeenCalledWith(7, { date: "2026-02-09T11:12:13" });
         await edit("Description", "New{Enter}");

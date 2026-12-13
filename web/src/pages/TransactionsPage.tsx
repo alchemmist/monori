@@ -388,7 +388,8 @@ export default function TransactionsPage() {
             typeof t.id === "number" ? t.id : "parentId" in t ? t.parentId : undefined;
         if (transactionId == null) return null;
         const amount = amountInput(t.amount) || "0";
-        const visibilityLabel = t.hidden === true ? "Unhide transaction" : "Hide transaction";
+        const hidden = t.hidden === true;
+        const visibilityLabel = hidden ? "Unhide transaction" : "Hide transaction";
         const editable = !splitPart && isEditable(t, leg);
         const splits = t.splits ?? [];
         const sourceTransaction = snapshot.transactions.find(
@@ -481,7 +482,7 @@ export default function TransactionsPage() {
                                         : hideTx(transactionId)
                                 }
                             >
-                                {t.hidden === true ? (
+                                {hidden ? (
                                     <Eye width={14} height={14} />
                                 ) : (
                                     <EyeSlash width={14} height={14} />

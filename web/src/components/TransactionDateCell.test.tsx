@@ -75,6 +75,7 @@ it.each(["x2024-02-29", "2024-02-29x", "x29.02.2024", "29.02.2024x"])(
     async (text) => {
         const { user, onChange } = await edit();
         await user.paste(text);
+        expect(screen.getByRole<HTMLInputElement>("textbox").value).toContain("x");
         await user.keyboard("{Enter}");
         expect(onChange).not.toHaveBeenCalled();
     },
