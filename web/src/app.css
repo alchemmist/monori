@@ -440,7 +440,8 @@
     align-items: center;
     gap: 10px;
     padding: 14px 0;
-    background: linear-gradient(var(--m-accent-soft), transparent 180px);
+    background-color: inherit;
+    background-image: linear-gradient(var(--m-accent-soft), transparent 180px);
     border: none;
     cursor: pointer;
     color: var(--m-text-dim);

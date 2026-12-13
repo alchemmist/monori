@@ -93,10 +93,13 @@ describe("YearGrid", () => {
     it("hides category rows on collapse without changing the group subtotal", async () => {
         const { user, props, rerender } = renderGrid();
 
-        await user.click(screen.getByText("Home"));
+        const toggle = screen.getByRole("button", { name: "Home", expanded: true });
+        toggle.focus();
+        await user.keyboard("{Enter}");
 
         expect(props.setCollapsed).toHaveBeenCalledWith({ 7: true });
         rerender(<YearGrid {...props} collapsed={{ 7: true }} />);
+        expect(screen.getByRole("button", { name: "Home", expanded: false })).toBeInTheDocument();
         expect(screen.getByText("Home").closest<HTMLElement>("tr")!).toHaveTextContent("-800");
         expect(screen.queryByText("Groceries")).not.toBeInTheDocument();
     });

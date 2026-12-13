@@ -315,7 +315,22 @@
     user-select: none;
 }
 
+.yg-group-label:focus,
+.yg-group-label:active,
+.yg-name:focus-within .yg-group-label {
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
 .yg-group-label {
+    background: none;
+    border: 0;
+    padding: 0;
+    font: inherit;
+    color: inherit;
+    cursor: pointer;
+    text-align: left;
+    white-space: nowrap;
     display: inline-block;
     vertical-align: middle;
     max-width: calc(100% - 76px);

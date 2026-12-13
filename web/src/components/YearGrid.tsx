@@ -264,9 +264,13 @@ export default function YearGrid({
                                     >
                                         <ChevronDown width={13} height={13} />
                                     </span>
-                                    <span className="yg-group-label" title={g.name}>
+                                    <button
+                                        type="button"
+                                        className="yg-group-label"
+                                        aria-expanded={isCollapsed !== true}
+                                    >
                                         {g.name}
-                                    </span>
+                                    </button>
                                     <span className="yg-count">{cats.length}</span>
                                     <ActionIcon
                                         size={20}
