@@ -260,7 +260,7 @@ describe("ConnectionDialog", () => {
         await user.type(screen.getByLabelText("Bank account"), "40817");
         await user.click(screen.getByRole("button", { name: "Connect & sync" }));
         await user.type(await screen.findByLabelText("CAPTCHA"), "answer");
-        vi.useFakeTimers();
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
         try {
             const clearTimer = vi.spyOn(window, "clearTimeout");
             await act(async () => fireEvent.click(screen.getByRole("button", { name: "Confirm" })));
