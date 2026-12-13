@@ -269,3 +269,47 @@
     font-size: 13px;
     color: var(--m-text-dim);
 }
+
+.login__callback {
+    width: min(360px, 90vw);
+    text-align: center;
+    color: var(--m-text);
+}
+
+.login__callback .login__brand {
+    margin-bottom: 12px;
+    font-size: 32px;
+}
+
+.login__callback a {
+    color: inherit;
+    text-underline-offset: 3px;
+}
+
+.login__callback [role="status"] {
+    margin: 0;
+    font-size: 15px;
+}
+
+.login__callback [role="status"]::after {
+    content: "";
+    display: block;
+    width: 28px;
+    height: 3px;
+    margin: 20px auto 0;
+    border-radius: 3px;
+    background: var(--m-accent);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .login__callback [role="status"]::after {
+        animation: sign-in-pulse 1s ease-in-out infinite alternate;
+    }
+}
+
+@keyframes sign-in-pulse {
+    to {
+        transform: scaleX(2);
+        opacity: 0.55;
+    }
+}

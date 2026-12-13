@@ -105,12 +105,21 @@ export function SsoCallback() {
             setError(e instanceof Error ? e.message : "Sign-in failed."),
         );
     }, []);
-    return error ? (
-        <main>
-            <p role="alert">{error}</p>
-            <a href="/login">Return to sign in</a>
+    return (
+        <main className="login">
+            <div className="login__callback">
+                <div className="login__brand" role="img" aria-label="Monori">
+                    もの<span>り</span>
+                </div>
+                {error ? (
+                    <>
+                        <p role="alert">{error}</p>
+                        <a href="/login">Return to sign in</a>
+                    </>
+                ) : (
+                    <p role="status">Completing sign-in…</p>
+                )}
+            </div>
         </main>
-    ) : (
-        <main>Finishing SSO…</main>
     );
 }
