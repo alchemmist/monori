@@ -108,13 +108,18 @@ it("resizes with arrows even when storage is unavailable", () => {
     expect(pixels()).toEqual(initial);
 });
 
-it.each(["{", "{}", "[1]", "[1,0,0,0,0,0,1]", "[2,-1,0,0,0,0,0]", '[1,"0",0,0,0,0,0]'])(
-    "ignores invalid storage %s",
-    (data) => {
-        localStorage.setItem(key, data);
-        expect(mount().cells[0]!.style.width).toBe("128px");
-    },
-);
+it.each([
+    "{",
+    "{}",
+    "[1]",
+    "[1,null,0,0,0,0,0]",
+    "[1,0,0,0,0,0,1]",
+    "[2,-1,0,0,0,0,0]",
+    '[1,"0",0,0,0,0,0]',
+])("ignores invalid storage %s", (data) => {
+    localStorage.setItem(key, data);
+    expect(mount().cells[0]!.style.width).toBe("128px");
+});
 
 it("reports the flexible description width and updates after a resize", () => {
     const { cells, handle } = mount();

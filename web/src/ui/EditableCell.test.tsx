@@ -146,3 +146,31 @@ it("keeps the currency visible and groups the signed amount as it is typed", asy
     await user.keyboard("{Enter}");
     expect(onCommit).toHaveBeenCalledWith("-1\u00a0234\u00a0567,89");
 });
+
+it.each([false, true])(
+    "does not leak ledger shortcuts while editing (currency %s)",
+    async (currency) => {
+        const onCommit = vi.fn();
+        const shortcut = vi.fn();
+        const { user } = renderUI(
+            <div onKeyDown={shortcut}>
+                <EditableCell
+                    label="Edit"
+                    display="123"
+                    draft="123"
+                    currency={currency}
+                    onCommit={onCommit}
+                />
+            </div>,
+        );
+        await user.click(screen.getByRole("button", { name: "Edit" }));
+        const input = screen.getByRole<HTMLInputElement>("textbox");
+        expect(input).toHaveFocus();
+        expect(input.selectionStart).toBe(0);
+        expect(input.selectionEnd).toBe(3);
+        await user.keyboard("4{Escape}");
+        expect(shortcut).not.toHaveBeenCalled();
+        expect(onCommit).not.toHaveBeenCalled();
+        expect(screen.queryByRole("textbox")).toBeNull();
+    },
+);

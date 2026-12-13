@@ -81,7 +81,6 @@ export default function TransactionDateFilter({ value, onChange, latestDate }: P
                 <Suspense fallback={<div role="status">Loading calendar…</div>}>
                     <TransactionCalendar
                         type="range"
-                        allowSingleDateInRange
                         value={[draft[0] || null, draft[1] || null]}
                         onChange={([start, end]) => setDraft([start ?? "", end ?? ""])}
                         date={month}
@@ -188,7 +187,7 @@ export function TransactionDateCell({
                                 value={value}
                                 onChange={(date) => {
                                     setOpened(false);
-                                    if (date !== null && date !== value) onChange(date);
+                                    if (date !== value && date != null) onChange(date);
                                 }}
                             />
                         </Suspense>

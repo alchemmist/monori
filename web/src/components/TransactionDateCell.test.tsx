@@ -69,3 +69,25 @@ it("accepts a pasted ISO date", async () => {
     await user.keyboard("{Enter}");
     expect(onChange).toHaveBeenCalledWith("2024-02-29");
 });
+
+it.each(["x2024-02-29", "2024-02-29x", "x29.02.2024", "29.02.2024x"])(
+    "rejects partial matches in %s",
+    async (text) => {
+        const { user, onChange } = await edit();
+        await user.paste(text);
+        await user.keyboard("{Enter}");
+        expect(onChange).not.toHaveBeenCalled();
+    },
+);
+
+it("trims a pasted date and leaves the middle segment editable", async () => {
+    const { user, onChange } = await edit();
+    await user.paste(" 2024-02-29 ");
+    const input = screen.getByRole<HTMLInputElement>("textbox");
+    expect(input).toHaveValue("29.02.2024");
+    input.setSelectionRange(2, 3);
+    await user.keyboard("-");
+    expect(input).toHaveValue("29-02.2024");
+    await user.keyboard("{Enter}");
+    expect(onChange).toHaveBeenCalledWith("2024-02-29");
+});

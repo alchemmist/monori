@@ -388,6 +388,7 @@ export default function TransactionsPage() {
             typeof t.id === "number" ? t.id : "parentId" in t ? t.parentId : undefined;
         if (transactionId == null) return null;
         const amount = amountInput(t.amount) || "0";
+        const visibilityLabel = t.hidden === true ? "Unhide transaction" : "Hide transaction";
         const editable = !splitPart && isEditable(t, leg);
         const splits = t.splits ?? [];
         const sourceTransaction = snapshot.transactions.find(
@@ -446,7 +447,7 @@ export default function TransactionsPage() {
                                 transfer
                             </Tag>
                         )}
-                        {!leg && "refundOfId" in t && t.refundOfId != null && (
+                        {!leg && t.refundOfId != null && (
                             <Button
                                 variant="subtle"
                                 size="compact-xs"
@@ -456,7 +457,7 @@ export default function TransactionsPage() {
                                 refund
                             </Button>
                         )}
-                        {splits.length > 0 && !leg && (
+                        {splits.length > 0 && (
                             <Button
                                 variant="subtle"
                                 size="compact-xs"
@@ -472,12 +473,8 @@ export default function TransactionsPage() {
                                 className="tx-row-action"
                                 size={24}
                                 variant="subtle"
-                                aria-label={
-                                    t.hidden === true ? "Unhide transaction" : "Hide transaction"
-                                }
-                                title={
-                                    t.hidden === true ? "Unhide transaction" : "Hide transaction"
-                                }
+                                aria-label={visibilityLabel}
+                                title={visibilityLabel}
                                 onClick={() =>
                                     t.hidden === true
                                         ? unhideTx(transactionId)
@@ -506,7 +503,7 @@ export default function TransactionsPage() {
                                     // typed in rubles, stored in kopecks; the sign is
                                     // part of what you type, so an expense keeps its
                                     // minus and a refund can be flipped to income
-                                    if (!v.trim()) return;
+                                    if (v === "") return;
                                     const kop = parseRub(v);
                                     if (kop != null && kop !== t.amount)
                                         void updateTransaction(transactionId, { amount: kop });

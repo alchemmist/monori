@@ -341,6 +341,7 @@ describe("App", () => {
                 </MemoryRouter>,
             );
             await screen.findByRole("link", { name: "Budget" });
+            expect(screen.queryByText("Demo")).toBeNull();
             return rendered;
         }
 

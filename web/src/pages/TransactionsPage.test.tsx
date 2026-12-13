@@ -73,6 +73,19 @@ describe("TransactionsPage", () => {
         expect(updateTransaction).toHaveBeenCalledTimes(3);
     });
 
+    it.each([0, 1, 2])("enables actions and account filters for %i active accounts", (count) => {
+        seed({ accounts: accounts.slice(0, count), transactions: [tx(1, { amount: 0 })] });
+        const { container } = renderUI(<TransactionsPage />);
+        expect(container.querySelector(".money_pos")).toBeNull();
+        expect(screen.getByRole("button", { name: "Add transaction" })).toHaveProperty(
+            "disabled",
+            count === 0,
+        );
+        for (const name of ["Transfer", "Find transfers"])
+            expect(screen.getByRole("button", { name })).toHaveProperty("disabled", count < 2);
+        expect(Boolean(screen.queryByRole("button", { name: "All accounts" }))).toBe(count > 1);
+    });
+
     it("opens each toolbar action", async () => {
         seed({ accounts, transactions: [] });
         const openTab = vi.fn();
@@ -104,13 +117,24 @@ describe("TransactionsPage", () => {
         const { user, container } = renderUI(<TransactionsPage />);
         expect(screen.getByRole("status")).toHaveTextContent("0%");
         expect(container.querySelector(".money_pos")).toBeNull();
-        await user.click(screen.getByRole("button", { name: "Hide transaction" }));
+        const hideButton = screen.getByRole("button", { name: "Hide transaction" });
+        expect(hideButton).toHaveAttribute("title", "Hide transaction");
+        const icon = hideButton.innerHTML;
+        expect(screen.queryByText("adjustment")).toBeNull();
+        expect(screen.queryByText("transfer")).toBeNull();
+        expect(screen.queryByText("hidden", { exact: true })).toBeNull();
+        expect(screen.queryByRole("button", { name: /split ·/ })).toBeNull();
+        await user.click(hideButton);
         expect(hideTx).toHaveBeenCalledWith(1);
         await user.click(screen.getByRole("button", { name: "Hidden" }));
         expect(container.querySelector(".tx-count")).not.toHaveTextContent("hidden");
         act(() => useStore.setState({ hiddenTx: [tx(2, { hidden: true })] }));
         expect(container.querySelector(".tx-count")).toHaveTextContent("1 hidden");
-        await user.click(screen.getByRole("button", { name: "Unhide transaction" }));
+        const unhideButton = screen.getByRole("button", { name: "Unhide transaction" });
+        expect(unhideButton).toHaveAttribute("title", "Unhide transaction");
+        expect(unhideButton.innerHTML).not.toBe(icon);
+        expect(screen.getByText("hidden", { exact: true })).toBeInTheDocument();
+        await user.click(unhideButton);
         expect(unhideTx).toHaveBeenCalledWith(2);
     });
 
@@ -283,6 +307,8 @@ describe("TransactionsPage", () => {
             const row = screen.getByText(description).closest<HTMLElement>("tr")!;
             expect(within(row).getByText("—")).toBeInTheDocument();
             expect(within(row).queryByText("Split")).not.toBeInTheDocument();
+            expect(within(row).queryByText("transfer")).toBeNull();
+            expect(within(row).queryByRole("button", { name: "Hide transaction" })).toBeNull();
         }
     });
 
@@ -758,6 +784,7 @@ describe("TransactionsPage", () => {
         const parentRow = rows.find((r) => r.classList.contains("tx-row_leg"));
         expect(parentRow).toBeInTheDocument();
         expect(parentRow).toHaveTextContent("Food");
+        expect(within(parentRow!).queryByRole("button", { name: "Hide transaction" })).toBeNull();
     });
 
     it("renders an uncategorized transaction and allows clearing the category", async () => {

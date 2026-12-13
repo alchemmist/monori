@@ -26,7 +26,7 @@ function loadShares(): number[] | null {
             Array.isArray(saved) &&
             saved.length === columns.length &&
             saved.every((n: unknown): n is number => typeof n === "number" && n >= 0) &&
-            Math.abs(saved.reduce((sum: number, n: number) => sum + n, 0) - 1) < 0.00001
+            saved.reduce((sum: number, n: number) => sum + n, 0).toFixed(5) === "1.00000"
         )
             return saved;
     } catch {

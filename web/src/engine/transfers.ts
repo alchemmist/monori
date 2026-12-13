@@ -102,10 +102,9 @@ export function mergeTransferRows(
         items.sort((a, b) => {
             const left = sortValue(a, sort.column);
             const right = sortValue(b, sort.column);
-            return left < right ? -sign : left > right ? sign : 0;
+            return sign * (Number(left > right) - Number(left < right));
         });
     }
-    if (!expanded.size) return items;
     const result: TransferTableItem[] = [];
     for (const item of items) {
         result.push(item);

@@ -143,8 +143,8 @@ function AmountEditor({
     const field = useAmountField(setValue);
     const { ref } = field;
     useEffect(() => {
-        ref.current?.focus();
-        ref.current?.select();
+        ref.current!.focus();
+        ref.current!.select();
     }, [ref]);
     return (
         <span className="tx-amount-editor">

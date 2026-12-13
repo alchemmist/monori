@@ -13,6 +13,9 @@ export default function TransactionCalendar(props: Props) {
         monthLevelControl: "Choose month",
         yearLevelControl: "Choose year",
     };
-    if (props.type === "range") return <DatePicker<"range"> {...props} ariaLabels={ariaLabels} />;
-    return <DatePicker {...props} ariaLabels={ariaLabels} />;
+    if (props.type === "range")
+        return (
+            <DatePicker {...props} type="range" allowSingleDateInRange ariaLabels={ariaLabels} />
+        );
+    return <DatePicker {...props} type="default" ariaLabels={ariaLabels} />;
 }
