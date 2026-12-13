@@ -943,6 +943,11 @@
     padding-inline: 14px;
 }
 
+.budget-cell:hover {
+    background: var(--m-surface-hover);
+    box-shadow: inset 0 0 0 1px var(--m-border);
+}
+
 .budget-cell__input::placeholder {
     color: var(--m-text-faint);
     opacity: 1;
