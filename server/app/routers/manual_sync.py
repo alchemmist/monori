@@ -5,12 +5,13 @@ import os
 from dataclasses import field
 from datetime import UTC, date, datetime
 from typing import Annotated, Literal
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import HTTPException, Request
 from pydantic import ConfigDict, Field, TypeAdapter, ValidationError
 from pydantic.dataclasses import dataclass
 
+from monori.server.app import sync_coverage
 from monori.server.app.connectors import base
 from monori.server.app.connectors.periods import PullPlan, SyncCapabilities, SyncPeriod
 from monori.server.app.db_records import row_str
@@ -38,10 +39,29 @@ class Preset:
 
 
 @dataclass(config=ConfigDict(extra="forbid", strict=True))
+class Incremental:
+    """Revisit the tail of verified current history."""
+
+    kind: Literal["incremental"]
+
+
+@dataclass(config=ConfigDict(extra="forbid", strict=True))
+class NextGap:
+    """Request the earliest missing window per account within a finite horizon."""
+
+    kind: Literal["next_gap"]
+    start: date
+    end: date
+
+
+type Selection = Annotated[Custom | Preset | Incremental | NextGap, Field(discriminator="kind")]
+
+
+@dataclass(config=ConfigDict(extra="forbid", strict=True))
 class ManualBody:
     """Accept intent, never a caller-provided snapshot or coverage claim."""
 
-    period: Annotated[Custom | Preset, Field(discriminator="kind")]
+    period: Selection
     key: UUID | None = field(default=None, init=False)
 
 
@@ -75,20 +95,43 @@ async def selection(request: Request) -> ManualBody | None:
 class RequestPlan:
     """Bind the original calendar and per-source attempts to one HTTP intent."""
 
-    period: Custom | Preset
+    period: Selection
     plan: PullPlan
     bindings: str
     attempts: list[UUID]
+    windows: list[SyncPeriod | None] | None = None
+
+    def plans(self, ids: list[int]) -> dict[int, PullPlan]:
+        """Expand a frozen request, including revision 0027 shared-window records."""
+        if self.windows is None:
+            return dict.fromkeys(ids, self.plan)
+        return {
+            account: PullPlan.resolve(window, self.plan.snapshot_at, self.plan.capabilities)
+            for account, window in zip(ids, self.windows, strict=True)
+            if window is not None
+        }
 
 
 _REQUEST = TypeAdapter(RequestPlan)
 
 
-def remember(
-    c: DatabaseConnection, uid: int, cid: int, key: UUID, request: RequestPlan
+@dataclass
+class Sources:
+    """The owner and ordered accounts checked under the writer lock."""
+
+    uid: int
+    cid: int
+    ids: list[int]
+    bindings: str
+
+
+def resolve(
+    c: DatabaseConnection, sources: Sources, body: ManualBody, caps: SyncCapabilities
 ) -> RequestPlan:
-    """Resolve a key under the writer lock. Never overwrite an earlier request."""
-    identity = (uid, cid, str(key))
+    """Replay before planning: a successful read can itself change the next window."""
+    if body.key is None:
+        return _plan(c, sources, body.period, caps)
+    identity = (sources.uid, sources.cid, str(body.key))
     saved = c.execute(
         "SELECT request_plan FROM sync_requests WHERE user_id=? AND connection_id=?"
         " AND request_key=?",
@@ -97,12 +140,13 @@ def remember(
     if saved is not None:
         original = _REQUEST.validate_json(row_str(saved, "request_plan"))
         if (
-            original.period != request.period
-            or original.bindings != request.bindings
-            or original.plan.capabilities != request.plan.capabilities
+            original.period != body.period
+            or original.bindings != sources.bindings
+            or original.plan.capabilities != caps
         ):
             raise HTTPException(409, "sync request no longer matches the original scope")
         return original
+    request = _plan(c, sources, body.period, caps)
     c.execute(
         "INSERT INTO sync_requests (user_id,connection_id,request_key,request_plan)"
         " VALUES (?,?,?,?)",
@@ -140,15 +184,17 @@ def advertise(info: base.ConnectorInfo) -> None:
     info.manual_periods = dates
 
 
-def require_enabled() -> None:
+def require_enabled(period: Selection | None = None) -> None:
     """Gate both new requests and continuations on the API server."""
     if os.getenv("MONORI_MANUAL_PERIODS") != "1":
         raise HTTPException(409, "manual periods are disabled")
+    if isinstance(period, (Incremental, NextGap)) and os.getenv("MONORI_VERIFIED_REFRESH") != "1":
+        raise HTTPException(409, "verified refresh is disabled")
 
 
-def resolve(body: ManualBody, bank: str, kind: str, account_count: int) -> PullPlan:
-    """Resolve once, before issuing any account pull."""
-    require_enabled()
+def capabilities(body: ManualBody, bank: str, kind: str, account_count: int) -> SyncCapabilities:
+    """Validate the requested mode and connector before preparing a run."""
+    require_enabled(body.period)
     try:
         cls = base.get_connector_class(bank, kind)
     except base.ConnectorError:
@@ -158,19 +204,88 @@ def resolve(body: ManualBody, bank: str, kind: str, account_count: int) -> PullP
         raise HTTPException(409, "connector does not support manual periods")
     if cls.single_source and account_count != 1:
         raise HTTPException(409, "this connector requires one linked account")
-    period = body.period
+    return caps
+
+
+def _overlap() -> int:
     try:
-        choice = (
-            period.value
-            if isinstance(period, Preset)
-            else SyncPeriod(start=period.start, end=period.end)
-        )
-        plan = PullPlan.resolve(choice, datetime.now(UTC), caps)
+        days = int(os.getenv("MONORI_SYNC_OVERLAP_DAYS", "3"))
     except ValueError:
-        raise HTTPException(422, "invalid sync period") from None
-    if next(plan.windows()) != plan.period:
-        raise HTTPException(422, "period exceeds the source window limit")
-    return plan
+        days = 0
+    if days < 1:
+        raise HTTPException(409, "invalid refresh overlap configuration")
+    return days
+
+
+def _plan(
+    c: DatabaseConnection, sources: Sources, period: Selection, caps: SyncCapabilities
+) -> RequestPlan:
+    snapshot = datetime.now(UTC)
+    attempts = [uuid4() for _ in sources.ids]
+    if isinstance(period, (Custom, Preset)):
+        try:
+            choice = (
+                period.value
+                if isinstance(period, Preset)
+                else SyncPeriod(start=period.start, end=period.end)
+            )
+            plan = PullPlan.resolve(choice, snapshot, caps)
+        except ValueError:
+            raise HTTPException(422, "invalid sync period") from None
+        if next(plan.windows()) != plan.period:
+            raise HTTPException(422, "period exceeds the source window limit")
+        return RequestPlan(period, plan, sources.bindings, attempts)
+    windows = _verified_windows(c, sources, period, caps, snapshot)
+    first = next((w for w in windows if w is not None), None)
+    if first is None:
+        raise HTTPException(409, "no unverified days in the requested period")
+    return RequestPlan(
+        period, PullPlan.resolve(first, snapshot, caps), sources.bindings, attempts, windows
+    )
+
+
+def _verified_windows(
+    c: DatabaseConnection,
+    sources: Sources,
+    period: Incremental | NextGap,
+    caps: SyncCapabilities,
+    snapshot: datetime,
+) -> list[SyncPeriod | None]:
+    today = snapshot.astimezone(caps.timezone).date()
+    if isinstance(period, NextGap) and (period.start > period.end or period.end > today):
+        raise HTTPException(422, "invalid gap horizon")
+    overlap = _overlap() if isinstance(period, Incremental) else 0
+    windows: list[SyncPeriod | None] = []
+    missing = []
+    for account_id in sources.ids:
+        source = sync_coverage.history(c, sources.uid, sources.cid, account_id, caps.timezone)
+        if isinstance(period, NextGap):
+            horizon = SyncPeriod(start=period.start, end=period.end)
+            gaps = sync_coverage.gaps(horizon, source.intervals)
+            windows.append(
+                next(PullPlan.resolve(gaps[0], snapshot, caps).windows()) if gaps else None
+            )
+        elif source.baseline is None or source.baseline > today:
+            missing.append(account_id)
+        else:
+            horizon = SyncPeriod(start=source.baseline, end=today)
+            window = sync_coverage.refresh(horizon, source.intervals, overlap_days=overlap)
+            if window is None:
+                missing.append(account_id)
+            elif next(PullPlan.resolve(window, snapshot, caps).windows()) != window:
+                raise HTTPException(422, "refresh exceeds the source window limit; fill gaps first")
+            windows.append(window)
+    if missing:
+        raise HTTPException(409, {"reason": "missing_baseline", "accountIds": missing})
+    return windows
+
+
+@dataclass
+class Preview:
+    """A null window means this source needs no gap fill."""
+
+    account_id: int = Field(serialization_alias="accountId")
+    requested: SyncPeriod | None = None
 
 
 @dataclass(config=ConfigDict(populate_by_name=True))

@@ -377,8 +377,8 @@ and a period-aware connector, send one explicit finite selection instead:
 Allowed presets: `last_7_days`, `last_30_days`, `this_month`, `last_month`,
 `last_3_months` (this month to date and the previous two), and `this_year`.
 The server fixes both inclusive dates in the source timezone at start. Invalid,
-future, reversed or oversized windows, extra fields, explicit `null`, incremental
-and open-history requests return `422`. Disabled or incompatible connectors
+future, reversed or oversized windows, extra fields, explicit `null` and
+open-history requests return `422`. Disabled or incompatible connectors
 return `409`. No real bank is enabled by the flag alone.
 
 For a retryable manual sync, send one `Idempotency-Key` header containing a
@@ -414,6 +414,38 @@ Check every source outcome: `complete`, verified `empty`, or `partial`.
 include in-range imports. `dateFrom` and `dateTo` describe rows, not coverage.
 The manual batch is tagged `manual_period` while transactions retain source
 `sync`; it neither advances `lastSync` nor establishes a legacy incremental baseline.
+
+#### Verified refresh pilot
+
+With `MONORI_VERIFIED_REFRESH=1` and manual periods enabled, `/sync` also accepts:
+
+```json
+{ "period": { "kind": "incremental" } }
+```
+
+```json
+{ "period": { "kind": "next_gap", "start": "2024-03-01", "end": "2024-03-14" } }
+```
+
+`incremental` revisits the last three continuously verified days by default
+and reads through today. A missing baseline on any linked source stops the
+whole request before browser access with `409` and
+`{"detail":{"reason":"missing_baseline","accountIds":[7]}}`. Choose an
+explicit period ending today first. Only confirmed results qualify. If the
+refresh exceeds the connector limit, fill gaps first (`422`).
+
+`next_gap` reads at most the earliest missing window per account inside the
+inclusive dates. Covered accounts are skipped. A fully covered horizon returns
+`409`. Use a new key for the next gap; reusing the key replays the original
+request. A `custom` request always rechecks its full interval with a new key.
+
+### `POST /api/connections/{id}/sync/preview`
+
+Send a manual `/sync` body without an idempotency key. Returns a list of
+`{accountId, requested: {start, end} | null}` without writing state or contacting
+the bank. `null` means that account has no remaining gap. This is a preview,
+not a reservation: the bank day or coverage may change before a fresh `/sync`.
+The response to `/sync` reports the dates actually requested.
 
 ### `POST /api/connections/{id}/sms`
 

@@ -100,7 +100,7 @@ def _link(client: TestClient, cid: int, account: int, ref: str) -> None:
         {"kind": "custom", "end": "2024-02-29"},
         {"kind": "preset", "value": "last_7_days", "verified": "private"},
         {"kind": "preset", "value": "all_available"},
-        {"kind": "incremental"},
+        {"kind": "incremental", "start": "2024-01-01"},
         {"kind": "all_available"},
         {"kind": "private"},
     ],
@@ -711,4 +711,201 @@ def test_http_retry_partial_is_not_a_new_read(cid: int, client: TestClient, api:
     assert client.post(path, json=CUSTOM, headers=KEY).status_code == 409
     other = login_as(client, "another@example.com")
     assert client.post(path, json=CUSTOM, headers={**KEY, **other}).status_code == 404
+    assert len(Source.calls) == 1
+
+
+INCREMENTAL = {"period": {"kind": "incremental"}}
+
+
+def _march(start: int, end: int, kind: str = "custom") -> dict[str, dict[str, str]]:
+    return {"period": {"kind": kind, "start": f"2024-03-{start:02}", "end": f"2024-03-{end:02}"}}
+
+
+@pytest.fixture
+def refresh_clock(monkeypatch: pytest.MonkeyPatch) -> Mock:
+    monkeypatch.setenv("MONORI_VERIFIED_REFRESH", "1")
+    monkeypatch.delenv("MONORI_SYNC_OVERLAP_DAYS", raising=False)
+    clock = Mock()
+    clock.now.return_value = datetime(2024, 3, 6, 21, 30, tzinfo=UTC)
+    monkeypatch.setattr(manual_sync, "datetime", clock)
+    return clock
+
+
+def test_refresh_opt_in_and_no_legacy_baseline(
+    cid: int, client: TestClient, api: Api, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = f"/api/connections/{cid}/sync"
+    monkeypatch.delenv("MONORI_VERIFIED_REFRESH", raising=False)
+    assert client.post(path, json=INCREMENTAL).status_code == 409
+    monkeypatch.setenv("MONORI_VERIFIED_REFRESH", "1")
+    with closing(db.connect()) as c:
+        c.execute("UPDATE bank_connections SET last_sync='2024-03-07' WHERE id=?", (cid,))
+        c.commit()
+    assert client.post(path, json=CUSTOM).json()["inserted"] == 1
+    assert client.post(path, json=INCREMENTAL).json()["detail"] == {
+        "reason": "missing_baseline",
+        "accountIds": [api.default_account()],
+    }
+    assert len(Source.calls) == 1
+
+
+@pytest.mark.parametrize("mode", ["local", "remote"])
+def test_verified_refresh_overlap_and_keyed_replay(
+    cid: int, client: TestClient, refresh_clock: Mock, mode: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    if mode == "remote":
+        runner = remote_runner()
+        monkeypatch.setattr(connections, "get_runner", lambda: runner)
+    path = f"/api/connections/{cid}/sync"
+    assert client.post(path, json=_march(1, 7)).status_code == 200
+    refresh_clock.now.return_value = datetime(2024, 3, 14, 9, tzinfo=UTC)
+    assert client.post(path, json=_march(11, 14)).status_code == 200
+    assert client.post(path, json=CUSTOM).status_code == 200
+    preview = client.post(path + "/preview", json=INCREMENTAL).json()
+    assert preview[0]["requested"] == {"start": "2024-03-05", "end": "2024-03-14"}
+    assert len(Source.calls) == 3
+    done = client.post(path, json=INCREMENTAL, headers=KEY).json()
+    assert done["periods"][0]["requested"] == preview[0]["requested"]
+    assert Source.calls[-1][1].period.start == date(2024, 3, 5)
+    refresh_clock.now.return_value = datetime(2024, 3, 15, 9, tzinfo=UTC)
+    assert client.post(path, json=INCREMENTAL, headers=KEY).json() == done
+    assert len(Source.calls) == 4
+    assert client.post(path, json=INCREMENTAL).json()["periods"][0]["requested"] == {
+        "start": "2024-03-12",
+        "end": "2024-03-15",
+    }
+    monkeypatch.setenv("MONORI_SYNC_OVERLAP_DAYS", "1")
+    assert (
+        client.post(path, json=INCREMENTAL).json()["periods"][0]["requested"]["start"]
+        == "2024-03-15"
+    )
+    for value in ("0", "-1", "oops"):
+        monkeypatch.setenv("MONORI_SYNC_OVERLAP_DAYS", value)
+        assert client.post(path, json=INCREMENTAL).status_code == 409
+    assert len(Source.calls) == 6
+
+
+def test_gaps_skip_covered_account_and_resume_challenge(
+    cid: int, client: TestClient, api: Api, refresh_clock: Mock
+) -> None:
+    path = f"/api/connections/{cid}/sync"
+    assert client.post(path, json=_march(1, 7)).status_code == 200
+    second = api.account("Other")
+    _link(client, cid, second, "ask")
+    assert client.post(path, json=INCREMENTAL).json()["detail"]["accountIds"] == [second]
+    gap = _march(7, 7, "next_gap")
+    preview = client.post(path + "/preview", json=gap).json()
+    assert preview[0]["requested"] is None
+    assert preview[1]["requested"] == {"start": "2024-03-07", "end": "2024-03-07"}
+    assert len(Source.calls) == 1
+    ask = client.post(path, json=gap, headers=KEY).json()
+    answer = {"code": "0000", "challengeId": ask["challengeId"]}
+    done = client.post(f"/api/connections/{cid}/sms", json=answer).json()
+    assert [p["accountId"] for p in done["periods"]] == [second]
+    assert client.post(path, json=gap, headers=KEY).json() == done
+    assert client.post(path, json=gap).status_code == 409
+    refresh_clock.now.return_value = datetime(2024, 3, 9, 9, tzinfo=UTC)
+    preview = client.post(path + "/preview", json=INCREMENTAL).json()
+    assert [r["requested"]["start"] for r in preview] == ["2024-03-05", "2024-03-07"]
+    assert len(Source.calls) == 3
+    ask = client.post(path, json=INCREMENTAL).json()
+    refresh_clock.now.return_value = datetime(2024, 3, 10, 9, tzinfo=UTC)
+    answer = {"code": "0000", "challengeId": ask["challengeId"]}
+    done = client.post(f"/api/connections/{cid}/sms", json=answer).json()
+    assert [r["requested"] for r in done["periods"]] == [r["requested"] for r in preview]
+    assert [plan.period.start for _, plan in Source.calls[-3:]] == [
+        date(2024, 3, 5),
+        date(2024, 3, 7),
+        date(2024, 3, 7),
+    ]
+
+
+def test_empty_gap_bridge_and_partial_stall(
+    cid: int, client: TestClient, api: Api, refresh_clock: Mock
+) -> None:
+    path = f"/api/connections/{cid}/sync"
+    _link(client, cid, api.default_account(), "empty")
+    assert client.post(path, json=_march(1, 7)).json()["periods"][0]["outcome"] == "empty"
+    refresh_clock.now.return_value = datetime(2024, 3, 14, 9, tzinfo=UTC)
+    assert client.post(path, json=_march(11, 14)).status_code == 200
+    gap = _march(1, 14, "next_gap")
+    assert client.post(path, json=gap).json()["periods"][0]["requested"] == {
+        "start": "2024-03-08",
+        "end": "2024-03-10",
+    }
+    assert client.post(path, json=gap).status_code == 409
+    assert (
+        client.post(path, json=INCREMENTAL).json()["periods"][0]["requested"]["start"]
+        == "2024-03-12"
+    )
+    _link(client, cid, api.default_account(), "partial")
+    for _ in range(2):
+        assert client.post(path, json=gap).json()["periods"][0]["outcome"] == "partial"
+        assert Source.calls[-1][1].period.start == date(2024, 3, 1)
+    assert client.post(path, json=INCREMENTAL).status_code == 409
+
+
+def test_late_posting_on_overlap_boundary_and_partial_refresh(
+    cid: int, client: TestClient, refresh_clock: Mock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = f"/api/connections/{cid}/sync"
+    assert client.post(path, json=_march(1, 7)).status_code == 200
+    refresh_clock.now.return_value = datetime(2024, 3, 12, 10, tzinfo=UTC)
+    windows = []
+
+    def late(_self: Source, _plan: PullPlan, window: SyncPeriod) -> SyncBatch:
+        windows.append(window)
+        row = SyncRow("2024-03-05T00:00:00", -500, "Late", "", "", "")
+        return SyncBatch(
+            window=window, rows=(row,), evidence=None if len(windows) == 1 else "export"
+        )
+
+    monkeypatch.setattr(Source, "pull", late)
+    first = client.post(path, json=INCREMENTAL).json()
+    assert first["inserted"] == 1
+    assert first["periods"][0]["outcome"] == "partial"
+    second = client.post(path, json=INCREMENTAL).json()
+    assert (second["inserted"], second["skipped"]) == (0, 1)
+    assert windows == [SyncPeriod(start=date(2024, 3, 5), end=date(2024, 3, 12))] * 2
+    assert (
+        client.post(path + "/preview", json=INCREMENTAL).json()[0]["requested"]["start"]
+        == "2024-03-10"
+    )
+
+
+def test_window_limit_and_preview_no_side_effects(
+    cid: int, client: TestClient, refresh_clock: Mock
+) -> None:
+    path = f"/api/connections/{cid}/sync"
+    horizon = {"period": {"kind": "next_gap", "start": "2024-01-01", "end": "2024-03-07"}}
+    preview = path + "/preview"
+    assert client.post(preview, json=horizon).json()[0]["requested"] == {
+        "start": "2024-01-01",
+        "end": "2024-01-31",
+    }
+    assert client.post(preview, json=horizon, headers=KEY).status_code == 422
+    assert client.post(preview).status_code == 422
+    assert client.post(path, json=_march(6, 5, "next_gap")).status_code == 422
+    assert client.post(path, json=_march(6, 8, "next_gap")).status_code == 422
+    with closing(db.connect()) as c:
+        assert c.execute("SELECT COUNT(*) FROM sync_sources").fetchone()[0] == 0
+        assert c.execute("SELECT COUNT(*) FROM sync_requests").fetchone()[0] == 0
+    assert not Source.calls
+    assert client.post(path, json=_march(1, 7)).status_code == 200
+    refresh_clock.now.return_value = datetime(2024, 4, 30, 12, tzinfo=UTC)
+    assert client.post(path, json=INCREMENTAL).status_code == 422
+    assert len(Source.calls) == 1
+
+
+@pytest.mark.usefixtures("refresh_clock")
+def test_refresh_flag_required_through_challenge(
+    cid: int, client: TestClient, api: Api, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _link(client, cid, api.default_account(), "ask")
+    path = f"/api/connections/{cid}"
+    question = client.post(path + "/sync", json=_march(1, 7, "next_gap")).json()
+    monkeypatch.delenv("MONORI_VERIFIED_REFRESH")
+    answer = {"code": "0000", "challengeId": question["challengeId"]}
+    assert client.post(path + "/sms", json=answer).status_code == 409
+    assert client.post(path + "/cancel").status_code == 200
     assert len(Source.calls) == 1

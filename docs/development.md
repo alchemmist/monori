@@ -252,8 +252,8 @@ stored observations and transactions intact.
 `sync_coverage.gaps` subtracts observations from a finite horizon. `refresh`
 starts from its continuous prefix with a positive safety overlap, not the latest
 isolated observation. With no verified prefix it returns no automatic plan.
-These are planning functions only: no scheduler, default refresh horizon or
-incremental UI is enabled.
+The opt-in refresh API uses both functions. It does not enable a scheduler
+or change the default sync action.
 
 ### Manual delivery receipts (revision 0025)
 
@@ -304,3 +304,20 @@ pruning or automatic background retry is enabled. Keys are not credentials.
 The pilot recovers whole source windows only. An explicit retry with the same
 key can reopen an unfinished source after interruption or cancellation; a
 new key always starts a new read. No active browser or OTP survives a restart.
+
+### Coverage-based planning
+
+`MONORI_VERIFIED_REFRESH=1` permits explicit refresh and gap requests under
+the manual period gate. `sync_coverage.history` joins observations to source
+receipts on the current generation. It anchors refresh at the start of the
+first committed verified window ending on its bank-local snapshot day. Neither
+an isolated historical import nor a newer disconnected interval changes the
+anchor. A verified empty statement counts. Pre-generation observations do not
+establish a baseline. No real pilot currently certifies completeness.
+
+Each request freezes one UTC snapshot and resolves a separate window per
+linked account. Keyed requests load the saved plan before looking up new
+coverage. Revision 0027 records without per-account windows keep their shared
+window. Each source gets at most one window per request; the earliest gap is
+bounded by the source limit. After a partial result inspect the source before
+retrying: a new request may select the same gap. Never loop automatically.

@@ -2,7 +2,9 @@
 """Verified calendar observations. A union is for planning, never a freshness claim."""
 
 from collections.abc import Iterable
-from datetime import date
+from dataclasses import dataclass
+from datetime import date, datetime
+from zoneinfo import ZoneInfo
 
 from monori.server.app.connectors.periods import DAY, SyncPeriod
 from monori.server.app.db_records import row_str
@@ -75,3 +77,36 @@ def refresh(
             rewind = min((end - start).days, overlap_days - 1)
             return SyncPeriod(start=end - rewind * DAY, end=horizon.end)
     return None
+
+
+@dataclass(frozen=True, slots=True)
+class SourceHistory:
+    """Keep the chosen refresh horizon separate from isolated historical reads."""
+
+    baseline: date | None
+    intervals: list[SyncPeriod]
+
+
+def history(
+    c: DatabaseConnection, uid: int, cid: int, account_id: int, zone: ZoneInfo
+) -> SourceHistory:
+    """Anchor at the first verified read through its snapshot day on this binding."""
+    rows = c.execute(
+        "SELECT v.start_day,v.end_day,v.snapshot_at FROM sync_coverage v"
+        " JOIN sync_sources s ON s.user_id=v.user_id AND s.connection_id=v.connection_id"
+        " AND s.account_id=v.account_id"
+        " JOIN sync_receipt_batches b ON b.batch_id=v.batch_id"
+        " JOIN sync_receipts r ON r.attempt_id=b.attempt_id AND r.generation=s.generation"
+        " WHERE v.user_id=? AND v.connection_id=? AND v.account_id=? ORDER BY v.batch_id",
+        (uid, cid, account_id),
+    )
+    baseline = None
+    intervals = []
+    for row in rows:
+        start = date.fromisoformat(row_str(row, "start_day"))
+        end = date.fromisoformat(row_str(row, "end_day"))
+        snapshot = datetime.fromisoformat(row_str(row, "snapshot_at"))
+        if baseline is None and end == snapshot.astimezone(zone).date():
+            baseline = start
+        intervals.append(SyncPeriod(start=start, end=end))
+    return SourceHistory(baseline, intervals)

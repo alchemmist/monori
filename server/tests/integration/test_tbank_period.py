@@ -80,6 +80,10 @@ def test_tbank_scoped_replay(
         assert (body["inserted"], body["skipped"]) == counts
         assert body["periods"][0]["outcome"] == "partial"
         assert "fixture" not in response.text
+    monkeypatch.setenv("MONORI_VERIFIED_REFRESH", "1")
+    refresh = client.post(path, json={"period": {"kind": "incremental"}})
+    assert refresh.status_code == 409
+    assert refresh.json()["detail"]["accountIds"] == [account]
     assert page.expect_download.call_count == 2
     snapshot = api.snapshot()
     assert sorted(tx.amount for tx in snapshot.transactions) == [-200, -200, 500]

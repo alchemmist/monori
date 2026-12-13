@@ -69,6 +69,10 @@ def test_week_replay_across_recycled_views(
         assert body["periods"][0]["outcome"] == "partial"
         assert "#edge" not in response.text
         assert "profile" not in response.text
+    monkeypatch.setenv("MONORI_VERIFIED_REFRESH", "1")
+    refresh = client.post(f"/api/connections/{cid}/sync", json={"period": {"kind": "incremental"}})
+    assert refresh.status_code == 409
+    assert refresh.json()["detail"]["accountIds"] == [api.default_account()]
     assert page.content.call_count == 4
     assert sorted(tx.amount for tx in api.snapshot().transactions) == [-200, -200, 500]
     assert api.snapshot().connections[0].last_sync is None
