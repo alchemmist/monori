@@ -127,6 +127,32 @@ describe("API runtime contracts", () => {
         });
     });
 
+    it("keeps requested periods distinct from returned transaction dates", () => {
+        const source = {
+            accountId: 1,
+            requested: { start: "2024-02-29", end: "2024-03-01" },
+            outcome: "partial",
+        };
+        const result = {
+            status: "connected",
+            inserted: 0,
+            skipped: 0,
+            dateFrom: null,
+            dateTo: null,
+            accounts: [],
+            unmappedTails: [],
+            periods: [source],
+        };
+        expect(syncResultSchema.parse(result)).toEqual(result);
+        for (const invalid of [
+            { ...source, outcome: "unknown" },
+            { ...source, checkpoint: "private" },
+            { ...source, requested: { start: "2024-03-02", end: "2024-03-01" } },
+        ]) {
+            expect(() => syncResultSchema.parse({ ...result, periods: [invalid] })).toThrow();
+        }
+    });
+
     it("validates structured connector challenges", () => {
         const challenge = {
             status: "awaiting_sms",
@@ -141,6 +167,8 @@ describe("API runtime contracts", () => {
             },
         };
         expect(syncResultSchema.parse(challenge)).toEqual(challenge);
+        const scoped = { ...challenge, challengeId: "03fb6377-ac7c-4068-b048-56e7cd31244a" };
+        expect(syncResultSchema.parse(scoped)).toEqual(scoped);
         expect(() =>
             syncResultSchema.parse({ status: "awaiting_sms", message: "code:4:legacy" }),
         ).toThrow();

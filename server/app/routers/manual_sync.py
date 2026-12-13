@@ -1,0 +1,113 @@
+# Copyright (c) 2026
+"""Public finite-period selection and the final pre-import boundary."""
+
+import os
+from datetime import UTC, date, datetime
+from typing import Annotated, Literal
+
+from fastapi import HTTPException, Request
+from pydantic import ConfigDict, Field, TypeAdapter, ValidationError
+from pydantic.dataclasses import dataclass
+
+from monori.server.app.connectors import base
+from monori.server.app.connectors.periods import PullPlan, SyncCapabilities, SyncPeriod
+from monori.server.app.sync_protocol import PeriodResult
+
+
+@dataclass(config=ConfigDict(extra="forbid", strict=True))
+class Custom:
+    """Both bounds are mandatory, calendar-only dates."""
+
+    kind: Literal["custom"]
+    start: date
+    end: date
+
+
+@dataclass(config=ConfigDict(extra="forbid", strict=True))
+class Preset:
+    """Only finite presets are available before coverage and resume support."""
+
+    kind: Literal["preset"]
+    value: Literal[
+        "last_7_days", "last_30_days", "this_month", "last_month", "last_3_months", "this_year"
+    ]
+
+
+@dataclass(config=ConfigDict(extra="forbid", strict=True))
+class ManualBody:
+    """Accept intent, never a caller-provided snapshot or coverage claim."""
+
+    period: Annotated[Custom | Preset, Field(discriminator="kind")]
+
+
+_BODY = TypeAdapter(ManualBody)
+
+
+async def selection(request: Request) -> ManualBody | None:
+    """Only an absent body selects legacy behavior; never echo invalid input."""
+    raw = await request.body()
+    if not raw:
+        return None
+    try:
+        return _BODY.validate_json(raw)
+    except ValidationError:
+        raise HTTPException(422, "invalid sync period") from None
+
+
+def require_enabled() -> None:
+    """Gate both new requests and continuations on the API server."""
+    if os.getenv("MONORI_MANUAL_PERIODS") != "1":
+        raise HTTPException(409, "manual periods are disabled")
+
+
+def resolve(body: ManualBody, bank: str, kind: str) -> PullPlan:
+    """Resolve once, before issuing any account pull."""
+    require_enabled()
+    try:
+        cls = base.get_connector_class(bank, kind)
+    except base.ConnectorError:
+        raise HTTPException(409, "connector unavailable") from None
+    caps = getattr(cls, "capabilities", None)
+    if not isinstance(caps, SyncCapabilities):
+        raise HTTPException(409, "connector does not support manual periods")
+    period = body.period
+    try:
+        choice = (
+            period.value
+            if isinstance(period, Preset)
+            else SyncPeriod(start=period.start, end=period.end)
+        )
+        plan = PullPlan.resolve(choice, datetime.now(UTC), caps)
+    except ValueError:
+        raise HTTPException(422, "invalid sync period") from None
+    if next(plan.windows()) != plan.period:
+        raise HTTPException(422, "period exceeds the source window limit")
+    return plan
+
+
+@dataclass(config=ConfigDict(populate_by_name=True))
+class SourceResult:
+    """Report source completeness separately from routed transaction dates."""
+
+    requested: SyncPeriod
+    outcome: Literal["complete", "empty", "partial"]
+    account_id: int = Field(serialization_alias="accountId")
+
+
+def checked_result(result: base.SyncResult, plan: PullPlan, account_id: int) -> SourceResult:
+    """Recheck the mutable import view, including after a remote challenge."""
+    if not isinstance(result, PeriodResult) or result.batch.window != plan.period:
+        msg = "Unexpected period result"
+        raise base.ConnectorError(msg)
+    try:
+        selected = [
+            row for row in result.rows if plan.period.contains(date.fromisoformat(row.date[:10]))
+        ]
+    except ValueError:
+        msg = "Invalid operation date"
+        raise base.ConnectorError(msg) from None
+    outcome = result.batch.status
+    if len(selected) != len(result.rows):
+        result.rows = selected
+        outcome = "partial"
+    return SourceResult(requested=plan.period, outcome=outcome, account_id=account_id)

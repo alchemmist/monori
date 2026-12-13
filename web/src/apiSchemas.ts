@@ -297,6 +297,18 @@ const syncAccountSchema = z.strictObject({
     dateTo: z.string().nullable(),
 });
 const syncCompleteSchema = z.strictObject({
+    periods: z
+        .array(
+            z.strictObject({
+                accountId: id,
+                requested: z
+                    .strictObject({ start: z.iso.date(), end: z.iso.date() })
+                    .refine(({ start, end }) => start <= end),
+                outcome: z.enum(["complete", "empty", "partial"]),
+            }),
+        )
+        .min(1)
+        .exactOptional(),
     status: connectionStatusSchema,
     inserted: z.number().int().nonnegative(),
     skipped: z.number().int().nonnegative(),
@@ -308,6 +320,7 @@ const syncCompleteSchema = z.strictObject({
     ),
 });
 const syncStatusSchema = z.strictObject({
+    challengeId: z.uuid().exactOptional(),
     status: connectionStatusSchema,
     message: z.string().nullable(),
     challenge: z

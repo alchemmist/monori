@@ -353,12 +353,59 @@ resend action through `canResend`.
   "dateFrom": "2026-02-01T09:00:00", "dateTo": "2026-02-14T18:20:00" }
 ```
 
+#### Manual period pilot
+
+Omit the body for legacy behavior. With `MONORI_MANUAL_PERIODS=1` on the API
+and a period-aware connector, send one explicit finite selection instead:
+
+```json
+{ "period": { "kind": "preset", "value": "last_7_days" } }
+```
+
+```json
+{ "period": { "kind": "custom", "start": "2024-02-29", "end": "2024-03-01" } }
+```
+
+Allowed presets: `last_7_days`, `last_30_days`, `this_month`, `last_month`,
+`last_3_months` (this month to date and the previous two), and `this_year`.
+The server fixes both inclusive dates in the source timezone at start. Invalid,
+future, reversed or oversized windows, extra fields, explicit `null`, incremental
+and open-history requests return `422`. Disabled or incompatible connectors
+return `409`. No real bank is enabled by the flag alone.
+
+A completed request adds `periods` to the normal summary, for example:
+
+```json
+{
+  "periods": [
+    {
+      "accountId": 7,
+      "requested": { "start": "2024-02-29", "end": "2024-03-01" },
+      "outcome": "partial"
+    }
+  ]
+}
+```
+
+Check every source outcome: `complete`, verified `empty`, or `partial`.
+`connected` describes authentication, not completeness. Partial results may
+include in-range imports. `dateFrom` and `dateTo` describe rows, not coverage.
+The manual batch is tagged `manual_period` while transactions retain source
+`sync`; it neither advances `lastSync` nor establishes a legacy incremental baseline.
+
 ### `POST /api/connections/{id}/sms`
 
 Body `{code}` — answers the current challenge. The response may request another
 challenge. Once verification completes, the remaining linked accounts
 follow on the now-cached session; returns the same summary as `/sync`. Returns
 `409` if no login is awaiting a code.
+
+For a manual period, send `{code, challengeId}` using the latest `challengeId`
+from the `awaiting_sms` response. Every new question replaces that identifier.
+The API keeps the plan and account order in memory for up to ten minutes per
+question. A stale answer, changed account or card mapping, or lost process
+state requires cancelling and restarting (`409`). Earlier account commits
+survive; this pilot requires one API process and does not provide durable resume.
 
 ### `POST /api/connections/{id}/cancel`
 

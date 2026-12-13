@@ -16,6 +16,7 @@ import type {
     ImportResult,
     ImportRow,
     Snapshot,
+    ManualSyncPeriod,
     SyncResult,
     TabDescriptor,
     ToastMessage,
@@ -121,8 +122,8 @@ interface StoreState {
         credentials: Record<string, string>;
     }) => Promise<{ id: Id }>;
     deleteConnection: (id: Id) => Promise<void>;
-    syncConnection: (id: Id) => Promise<SyncResult>;
-    submitConnectionSms: (id: Id, code: string) => Promise<SyncResult>;
+    syncConnection: (id: Id, period?: ManualSyncPeriod) => Promise<SyncResult>;
+    submitConnectionSms: (id: Id, code: string, challengeId?: string) => Promise<SyncResult>;
     cancelConnectionSync: (id: Id) => Promise<void>;
 }
 
@@ -1893,16 +1894,16 @@ export const useStore = create<StoreState>((set, get) => ({
         await get().load();
     },
 
-    async syncConnection(id) {
+    async syncConnection(...args) {
         if (isDemo()) throw new Error("Bank sync is not available in the demo");
-        const res = await api.syncConnection(id);
+        const res = await api.syncConnection(...args);
         await get().load();
         return res;
     },
 
-    async submitConnectionSms(id, code) {
+    async submitConnectionSms(...args) {
         if (isDemo()) throw new Error("Bank sync is not available in the demo");
-        const res = await api.submitConnectionSms(id, code);
+        const res = await api.submitConnectionSms(...args);
         await get().load();
         return res;
     },

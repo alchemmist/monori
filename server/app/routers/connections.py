@@ -16,10 +16,13 @@ now-cached session.
 
 import logging
 import secrets
+import threading
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from time import monotonic
 from typing import Annotated, NoReturn
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import ConfigDict, Field
@@ -39,6 +42,7 @@ from monori.server.app.connectors.base import (
     SyncResult,
     SyncRow,
 )
+from monori.server.app.connectors.periods import PullPlan
 from monori.server.app.db_records import (
     RowTypeError,
     row_enum,
@@ -57,6 +61,8 @@ from monori.server.app.ingest import (
     drop_already_present,
     historical_day_counts,
 )
+from monori.server.app.routers import manual_sync
+from monori.server.app.sync_protocol import AnswerKey, PeriodChallengeError, PeriodResult, Scope
 from monori.server.app.sync_runner import NoPendingLoginError, SyncRequest, get_runner
 from monori.server.app.transfer_service import detect
 
@@ -87,6 +93,7 @@ class SmsBody:
     """Represent SmsBody."""
 
     code: str
+    challenge_id: UUID | None = Field(default=None, alias="challengeId")
 
 
 @dataclass(slots=True)
@@ -328,7 +335,13 @@ def _fail(c: dbmod.DatabaseConnection, cid: int, error: Exception) -> NoReturn:
 
     Explicitly sanitized errors remain actionable through the API.
     """
-    log.warning("bank connection %s sync failed: %s", cid, error)
+    log.warning(
+        "bank connection %s sync failed: %s",
+        cid,
+        error
+        if isinstance(error, PublicConnectorError | SmsRequiredError)
+        else type(error).__name__,
+    )
     _save_checkpoint(c, cid, error)
     message = str(error) if isinstance(error, PublicConnectorError) else SYNC_FAILED
     _mark_error(c, cid, message)
@@ -350,6 +363,15 @@ def _match_tail(bound: Mapping[str, set[int]], digits: str) -> str | None:
     return max(matches, key=len) if matches else None
 
 
+def _card_bindings(c: dbmod.DatabaseConnection, uid: int) -> dict[str, set[int]]:
+    bound: dict[str, set[int]] = {}
+    for r in c.execute("SELECT id, card_tails FROM accounts WHERE user_id=? ORDER BY id", (uid,)):
+        for t in (row_optional_str(r, "card_tails") or "").split(","):
+            if t:
+                bound.setdefault(t, set()).add(row_int(r, "id"))
+    return bound
+
+
 def _route_rows(
     c: dbmod.DatabaseConnection,
     uid: int,
@@ -364,11 +386,7 @@ def _route_rows(
     synced account; when the feed mixes several cards, those tails are
     reported back so the user can fix the bindings instead of silently merging.
     """
-    bound: dict[str, set[int]] = {}
-    for r in c.execute("SELECT id, card_tails FROM accounts WHERE user_id=? ORDER BY id", (uid,)):
-        for t in (row_optional_str(r, "card_tails") or "").split(","):
-            if t:
-                bound.setdefault(t, set()).add(row_int(r, "id"))
+    bound = _card_bindings(c, uid)
     routed: dict[int, list[SyncRow]] = {}
     unmapped: dict[str, int] = {}
     seen_tails = set()
@@ -415,8 +433,13 @@ def _finish_account(
     for target_id, rows in sorted(routed.items(), key=lambda kv: kv[0] != account_id):
         cur = c.execute(
             "INSERT INTO import_batches (account_id, connection_id, source, created_at)"
-            " VALUES (?, ?, 'sync', ?)",
-            (target_id, row.id, _now()),
+            " VALUES (?, ?, ?, ?)",
+            (
+                target_id,
+                row.id,
+                "manual_period" if isinstance(result, PeriodResult) else "sync",
+                _now(),
+            ),
         )
         batch_id = cur.lastrowid
         inserted, skipped = commit_rows(
@@ -599,6 +622,8 @@ def update_credentials(
     try:
         row = _load(c, cid, uid)
         _validate_credentials(row.bank, row.kind, body.credentials)
+        _forget(uid, cid)
+        get_runner().cancel(cid)
         creds_dict = dict(body.credentials)
         creds_dict["code"] = f"{secrets.randbelow(10000):04d}"
         c.execute(
@@ -622,6 +647,7 @@ def delete_connection(
     c = conn()
     try:
         _load(c, cid, uid)
+        _forget(uid, cid)
         get_runner().cancel(cid)
         c.execute("UPDATE accounts SET connection_id=NULL WHERE connection_id=?", (cid,))
         c.execute("DELETE FROM bank_connections WHERE id=?", (cid,))
@@ -645,6 +671,7 @@ def cancel_sync(
     c = conn()
     try:
         _load(c, cid, uid)
+        _forget(uid, cid)
         get_runner().cancel(cid)
         c.execute(
             "UPDATE bank_connections SET status='disconnected', pending_account_id=NULL,"
@@ -657,11 +684,197 @@ def cancel_sync(
         c.close()
 
 
+@pydantic_dataclass(kw_only=True)
+class ManualResponse(SyncResponse):
+    """Include a separate outcome for each requested source."""
+
+    periods: list[manual_sync.SourceResult]
+
+
+@pydantic_dataclass(kw_only=True, config=ConfigDict(populate_by_name=True))
+class ManualQuestion(SyncStatusResponse):
+    """Expose only a rotating public challenge identifier."""
+
+    challenge_id: UUID = Field(serialization_alias="challengeId")
+
+
+@dataclass(slots=True)
+class _ManualRun:
+    plan: PullPlan
+    bindings: tuple[tuple[int, str | None], ...]
+    cards: dict[str, set[int]]
+    results: list[AccountSyncSummary] = field(default_factory=list)
+    unmapped: dict[str, int] = field(default_factory=dict)
+    periods: list[manual_sync.SourceResult] = field(default_factory=list)
+    key: AnswerKey | None = None
+    deadline: float | None = None
+
+
+# Like the local runner, this pilot requires one API process. No credentials or OTPs.
+_manual_runs: dict[tuple[int, int], _ManualRun] = {}
+_manual_lock = threading.RLock()
+
+
+def _bindings(accounts: list[LinkedAccount]) -> tuple[tuple[int, str | None], ...]:
+    return tuple((account.id, account.bank_ref) for account in accounts)
+
+
+def _forget(uid: int, cid: int) -> None:
+    with _manual_lock:
+        _manual_runs.pop((uid, cid), None)
+
+
+def _claim_manual(
+    context: SyncContext, accounts: list[LinkedAccount], choice: manual_sync.ManualBody | SmsBody
+) -> _ManualRun:
+    owner = (context.user_id, context.row.id)
+    with _manual_lock:
+        now = monotonic()
+        for identity, old in list(_manual_runs.items()):
+            if old.deadline is not None and old.deadline <= now:
+                del _manual_runs[identity]
+                get_runner().cancel(identity[1])
+        if isinstance(choice, manual_sync.ManualBody):
+            plan = manual_sync.resolve(choice, context.row.bank, context.row.kind)
+            if owner in _manual_runs:
+                raise HTTPException(409, "manual sync already active")
+            run = _ManualRun(
+                plan, _bindings(accounts), _card_bindings(context.connection, context.user_id)
+            )
+            _manual_runs[owner] = run
+            return run
+        manual_sync.require_enabled()
+        current = _manual_runs.get(owner)
+        if (
+            current is None
+            or current.key is None
+            or current.deadline is None
+            or current.key.challenge_id != choice.challenge_id
+        ):
+            raise HTTPException(409, "no matching challenge")
+        if (
+            current.bindings != _bindings(accounts)
+            or current.cards != _card_bindings(context.connection, context.user_id)
+            or context.row.pending_account_id != accounts[len(current.periods)].id
+            or context.row.status != ConnectionStatus.AWAITING_SMS
+        ):
+            raise HTTPException(409, "account mapping changed; cancel and restart")
+        current.deadline = None
+        return current
+
+
+def _manual_pull(
+    context: SyncContext,
+    account: LinkedAccount,
+    run: _ManualRun,
+    choice: manual_sync.ManualBody | SmsBody,
+) -> SyncResult:
+    row = context.row
+    if isinstance(choice, SmsBody) and run.key is not None:
+        key = run.key
+        run.key = None
+        return get_runner().resume(row.id, choice.code, key)
+    scope = Scope(user_id=context.user_id, account_id=account.id, attempt_id=uuid4(), plan=run.plan)
+    return get_runner().start(
+        SyncRequest(
+            row.id,
+            row.bank,
+            row.kind,
+            context.credentials,
+            context.session,
+            None,
+            account.bank_ref,
+            scope,
+        )
+    )
+
+
+def _manual_sync(
+    context: SyncContext, accounts: list[LinkedAccount], choice: manual_sync.ManualBody | SmsBody
+) -> ManualResponse | ManualQuestion:
+    c, row, uid = context.connection, context.row, context.user_id
+    cid = row.id
+    run = _claim_manual(context, accounts, choice)
+    try:
+        for account in accounts[len(run.periods) :]:
+            with _manual_lock:
+                _check_current(context, run)
+            try:
+                result = _manual_pull(context, account, run, choice)
+            except PeriodChallengeError as error:
+                with _manual_lock:
+                    _check_current(context, run)
+                    c.execute(
+                        "UPDATE bank_connections SET status='awaiting_sms',"
+                        " pending_account_id=?, updated_at=? WHERE id=?",
+                        (account.id, _now(), cid),
+                    )
+                    _save_checkpoint(c, cid, error)
+                    c.commit()
+                    run.key = error.key
+                    run.deadline = monotonic() + 600
+                    return ManualQuestion(
+                        status=ConnectionStatus.AWAITING_SMS,
+                        message=SMS_SENT,
+                        challenge=error.challenge,
+                        challenge_id=error.key.challenge_id,
+                    )
+            with _manual_lock:
+                _check_current(context, run)
+                outcome = manual_sync.checked_result(result, run.plan, account.id)
+                summaries, missed = _finish_account(c, row, account.id, result, uid)
+                run.periods.append(outcome)
+                run.results.extend(summaries)
+                for tail, count in missed.items():
+                    run.unmapped[tail] = run.unmapped.get(tail, 0) + count
+                context.session = result.session or context.session
+        with _manual_lock:
+            _check_current(context, run)
+            c.execute(
+                "UPDATE bank_connections SET status='connected', last_error=NULL,"
+                " pending_account_id=NULL, updated_at=? WHERE id=?",
+                (_now(), cid),
+            )
+            c.commit()
+            summary = _aggregate(run.results, run.unmapped)
+            return ManualResponse(
+                status=summary.status,
+                inserted=summary.inserted,
+                skipped=summary.skipped,
+                accounts=summary.accounts,
+                date_from=summary.date_from,
+                date_to=summary.date_to,
+                unmapped_tails=summary.unmapped_tails,
+                periods=run.periods,
+            )
+    except NoPendingLoginError:
+        raise HTTPException(409, "no matching challenge") from None
+    except ConnectorError as error:
+        with _manual_lock:
+            _check_current(context, run)
+            _fail(c, cid, error)
+    finally:
+        with _manual_lock:
+            if run.deadline is None and _manual_runs.get((uid, cid)) is run:
+                _forget(uid, cid)
+
+
+def _check_current(context: SyncContext, run: _ManualRun) -> None:
+    uid, cid = context.user_id, context.row.id
+    if (
+        _manual_runs.get((uid, cid)) is not run
+        or _bindings(_linked_accounts(context.connection, cid, uid)) != run.bindings
+        or run.cards != _card_bindings(context.connection, uid)
+    ):
+        raise HTTPException(409, "sync cancelled or account mapping changed")
+
+
 @router.post("/{cid}/sync")
 def sync_connection(
     cid: int,
     user: Annotated[AuthenticatedUser, Depends(current_user)],
-) -> SyncResponse | SyncStatusResponse:
+    body: Annotated[manual_sync.ManualBody | None, Depends(manual_sync.selection)],
+) -> ManualResponse | ManualQuestion | SyncResponse | SyncStatusResponse:
     """Handle sync connection."""
     _require_crypto()
     uid = user.id
@@ -683,6 +896,9 @@ def sync_connection(
             )
             c.commit()
         session = crypto.decrypt(row.session_encrypted)
+        if body is not None:
+            return _manual_sync(SyncContext(c, row, creds, session, uid), accounts, body)
+        _forget(uid, cid)
         try:
             results, unmapped = _sync_accounts(
                 SyncContext(c, row, creds, session, uid),
@@ -708,7 +924,7 @@ def submit_sms(
     cid: int,
     body: SmsBody,
     user: Annotated[AuthenticatedUser, Depends(current_user)],
-) -> SyncResponse | SyncStatusResponse:
+) -> ManualResponse | ManualQuestion | SyncResponse | SyncStatusResponse:
     """Handle submit sms."""
     _require_crypto()
     uid = user.id
@@ -716,6 +932,15 @@ def submit_sms(
     try:
         row = _load(c, cid, uid)
         accounts = _linked_accounts(c, cid, uid)
+        if body.challenge_id is not None:
+            return _manual_sync(
+                SyncContext(c, row, _creds(row), crypto.decrypt(row.session_encrypted), uid),
+                accounts,
+                body,
+            )
+        with _manual_lock:
+            if (uid, cid) in _manual_runs:
+                raise HTTPException(409, "challenge identifier required")
         pending_id = (
             row.pending_account_id
             if row.pending_account_id is not None

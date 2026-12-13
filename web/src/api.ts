@@ -10,6 +10,7 @@ import type {
     ImportResult,
     ImportRow,
     Snapshot,
+    ManualSyncPeriod,
     SyncResult,
     Transaction,
     TransactionCreate,
@@ -393,13 +394,21 @@ export const api = {
         }).then(json(connectionSchema)),
     deleteConnection: (id: Id): Promise<{ deleted: Id }> =>
         apiFetch(`/api/connections/${id}`, { method: "DELETE" }).then(json(deletedResponseSchema)),
-    syncConnection: (id: Id): Promise<SyncResult> =>
-        apiFetch(`/api/connections/${id}/sync`, { method: "POST" }).then(json(syncResultSchema)),
-    submitConnectionSms: (id: Id, code: string): Promise<SyncResult> =>
+    syncConnection: (id: Id, period?: ManualSyncPeriod): Promise<SyncResult> =>
+        apiFetch(`/api/connections/${id}/sync`, {
+            method: "POST",
+            ...(period === undefined
+                ? {}
+                : {
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({ period }),
+                  }),
+        }).then(json(syncResultSchema)),
+    submitConnectionSms: (id: Id, code: string, challengeId?: string): Promise<SyncResult> =>
         apiFetch(`/api/connections/${id}/sms`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ code }),
+            body: JSON.stringify({ code, challengeId }),
         }).then(json(syncResultSchema)),
     cancelConnectionSync: (id: Id): Promise<{ cancelled: Id }> =>
         apiFetch(`/api/connections/${id}/cancel`, { method: "POST" }).then(

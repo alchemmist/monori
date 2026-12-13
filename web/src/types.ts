@@ -336,7 +336,26 @@ export interface AvailableConnector {
     accountParams: ConnectorParameter[];
 }
 
+export type ManualSyncPeriod =
+    | { kind: "custom"; start: string; end: string }
+    | {
+          kind: "preset";
+          value:
+              | "last_7_days"
+              | "last_30_days"
+              | "this_month"
+              | "last_month"
+              | "last_3_months"
+              | "this_year";
+      };
+
 export interface SyncResult {
+    challengeId?: string;
+    periods?: Array<{
+        accountId: Id;
+        requested: { start: string; end: string };
+        outcome: "complete" | "empty" | "partial";
+    }>;
     status: string;
     message?: string | null;
     challenge?: SyncChallenge | null;

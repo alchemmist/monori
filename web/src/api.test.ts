@@ -418,6 +418,20 @@ const ENDPOINTS: Endpoint[] = [
         { bank: "bank", kind: "browser", credentials: {} },
     ],
     ["deleteConnection", () => api.deleteConnection(1), "/api/connections/1", "DELETE", undefined],
+    [
+        "syncConnection period",
+        () => api.syncConnection(1, { kind: "custom", start: "2024-02-29", end: "2024-03-01" }),
+        "/api/connections/1/sync",
+        "POST",
+        { period: { kind: "custom", start: "2024-02-29", end: "2024-03-01" } },
+    ],
+    [
+        "answer scoped challenge",
+        () => api.submitConnectionSms(1, "1234", "question"),
+        "/api/connections/1/sms",
+        "POST",
+        { code: "1234", challengeId: "question" },
+    ],
     ["syncConnection", () => api.syncConnection(1), "/api/connections/1/sync", "POST", undefined],
     [
         "submitConnectionSms",

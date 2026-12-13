@@ -30,26 +30,11 @@ from monori.server.app.sync_runner import (
     SyncRequest,
     get_runner,
 )
+from monori.server.tests.sync_worker import remote_runner
 
 CREDS: JsonObject = {"phone": "+70000000000", "password": "pw"}
 PUBLIC_ERROR = "Start bank sync again."
 type Runner = LocalRunner | RemoteRunner
-
-
-def remote_runner() -> RemoteRunner:
-    service = TestClient(sync_service.app)
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        resp = service.request(
-            request.method,
-            request.url.path,
-            content=request.content,
-            headers={"content-type": "application/json"},
-        )
-        return httpx.Response(resp.status_code, content=resp.content)
-
-    client = httpx.Client(transport=httpx.MockTransport(handler), base_url="http://sync")
-    return RemoteRunner("http://sync", client=client)
 
 
 @pytest.fixture(params=["local", "remote"])
