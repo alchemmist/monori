@@ -34,7 +34,7 @@ import CategoriesPage from "./pages/CategoriesPage.jsx";
 import SettingsPage from "./pages/SettingsPage.jsx";
 import TabHost from "./components/TabHost.jsx";
 import NotFound from "./components/NotFound.jsx";
-import type { ThemeMode } from "./types.js";
+import type { ThemePreference } from "./types.js";
 
 type Page =
     "budget" | "dashboard" | "transactions" | "accounts" | "categories" | "settings" | "admin";
@@ -98,10 +98,10 @@ function pageFromPath(pathname: string): Page | null {
 
 export default function App({
     theme,
-    onToggleTheme,
+    onThemeChange,
 }: {
-    theme: ThemeMode;
-    onToggleTheme: () => void;
+    theme: ThemePreference;
+    onThemeChange: (value: ThemePreference) => void;
 }) {
     const location = useLocation();
     const {
@@ -265,7 +265,7 @@ export default function App({
                 {page === "settings" && (
                     <SettingsPage
                         theme={theme}
-                        onToggleTheme={onToggleTheme}
+                        onThemeChange={onThemeChange}
                         onMigrate={() => openTab("migrate", {}, "migrate")}
                     />
                 )}

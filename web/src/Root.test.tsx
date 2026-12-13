@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { act } from "@testing-library/react";
+import type { ThemePreference } from "./types.js";
 import Root from "./Root.jsx";
 import { useStore } from "./store.js";
 import { renderUI, screen, waitFor, resetStore } from "./test/render.jsx";
@@ -9,10 +10,16 @@ interface ThemeProps {
 }
 
 vi.mock("./App.jsx", () => ({
-    default: ({ theme, onToggleTheme }: ThemeProps) => (
+    default: ({
+        theme,
+        onThemeChange,
+    }: {
+        theme: ThemePreference;
+        onThemeChange: (value: ThemePreference) => void;
+    }) => (
         <div>
             <span>App: {theme}</span>
-            <button onClick={onToggleTheme}>Toggle application theme</button>
+            <button onClick={() => onThemeChange("light")}>Toggle application theme</button>
         </div>
     ),
 }));
@@ -67,6 +74,39 @@ describe("Root", () => {
         resetStore();
         localStorage.clear();
         window.history.replaceState({}, "", "/");
+    });
+
+    it("follows live device changes for a saved system preference", async () => {
+        const query = "(prefers-color-scheme: dark)";
+        const original = window.matchMedia.bind(window);
+        const events = new EventTarget();
+        const media = Object.assign(original(query), {
+            matches: true,
+            addEventListener: events.addEventListener.bind(events),
+            removeEventListener: events.removeEventListener.bind(events),
+        });
+        const spy = vi
+            .spyOn(window, "matchMedia")
+            .mockImplementation((q) => (q === query ? media : original(q)));
+        try {
+            localStorage.setItem("theme", "system");
+            const { user } = renderUI(<Root />);
+            expect(document.body).toHaveClass("theme-dark");
+            function change(matches: boolean) {
+                media.matches = matches;
+                act(() => {
+                    events.dispatchEvent(Object.assign(new Event("change"), { matches }));
+                });
+            }
+            change(false);
+            expect(document.body).not.toHaveClass("theme-dark");
+            expect(localStorage.getItem("theme")).toBe("system");
+            await user.click(await screen.findByText("Toggle application theme"));
+            change(true);
+            expect(document.body).not.toHaveClass("theme-dark");
+        } finally {
+            spy.mockRestore();
+        }
     });
 
     it("reads theme from localStorage on mount", () => {

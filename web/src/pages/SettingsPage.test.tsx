@@ -23,7 +23,7 @@ describe("SettingsPage", () => {
             user: { id: 1, email: "me@example.com", createdAt: "2026-01-02", isAdmin: true },
         });
         const toggle = vi.fn();
-        renderSettings(<SettingsPage theme="light" onToggleTheme={toggle} onMigrate={vi.fn()} />);
+        renderSettings(<SettingsPage theme="light" onThemeChange={toggle} onMigrate={vi.fn()} />);
         expect(screen.getByText("me@example.com")).toBeInTheDocument();
         expect(screen.getByText("Joined 02.01.2026")).toBeInTheDocument();
         expect(screen.getByText("Admin")).toBeInTheDocument();
@@ -36,7 +36,7 @@ describe("SettingsPage", () => {
         useStore.setState({ user: { id: 1, email: "me@example.com" } });
         const migrate = vi.fn();
         const { user } = renderSettings(
-            <SettingsPage theme="light" onToggleTheme={vi.fn()} onMigrate={migrate} />,
+            <SettingsPage theme="light" onThemeChange={vi.fn()} onMigrate={migrate} />,
         );
         await user.click(screen.getByRole("button", { name: /migrate from spreadsheet/i }));
         expect(migrate).toHaveBeenCalledOnce();
@@ -46,7 +46,7 @@ describe("SettingsPage", () => {
         useStore.setState({ user: { id: 1, email: "me@example.com" } });
         const toggle = vi.fn();
         const { user } = renderSettings(
-            <SettingsPage theme="light" onToggleTheme={toggle} onMigrate={vi.fn()} />,
+            <SettingsPage theme="light" onThemeChange={toggle} onMigrate={vi.fn()} />,
         );
         expect(screen.getByRole("radio", { name: "Light" })).toBeChecked();
 
@@ -57,12 +57,14 @@ describe("SettingsPage", () => {
         expect(toggle).not.toHaveBeenCalled();
 
         await user.click(screen.getByText("Dark"));
-        expect(toggle).toHaveBeenCalledOnce();
+        expect(toggle).toHaveBeenCalledWith("dark");
+        await user.click(screen.getByText("System"));
+        expect(toggle).toHaveBeenLastCalledWith("system");
     });
 
     it("shows no join date or admin badge for a plain account", () => {
         useStore.setState({ user: { id: 1, email: "plain@example.com" } });
-        renderSettings(<SettingsPage theme="light" onToggleTheme={vi.fn()} onMigrate={vi.fn()} />);
+        renderSettings(<SettingsPage theme="light" onThemeChange={vi.fn()} onMigrate={vi.fn()} />);
         expect(screen.getByText("plain@example.com")).toBeInTheDocument();
         expect(screen.queryByText("Admin")).not.toBeInTheDocument();
         expect(screen.queryByText(/^Joined/)).not.toBeInTheDocument();
@@ -77,7 +79,7 @@ describe("SettingsPage", () => {
         const blob = new Blob(["xlsx"]);
         vi.mocked(api.exportXlsx).mockResolvedValueOnce(blob);
         const { user } = renderSettings(
-            <SettingsPage theme="light" onToggleTheme={vi.fn()} onMigrate={vi.fn()} />,
+            <SettingsPage theme="light" onThemeChange={vi.fn()} onMigrate={vi.fn()} />,
         );
         await user.click(screen.getByRole("button", { name: /export to excel/i }));
         await waitFor(() => expect(click).toHaveBeenCalledOnce());
@@ -100,7 +102,7 @@ describe("SettingsPage", () => {
 
     it("hides identity on the public demo", () => {
         setPath("/demo");
-        renderSettings(<SettingsPage theme="dark" onToggleTheme={vi.fn()} onMigrate={vi.fn()} />);
+        renderSettings(<SettingsPage theme="dark" onThemeChange={vi.fn()} onMigrate={vi.fn()} />);
         expect(screen.queryByText("Account")).not.toBeInTheDocument();
         expect(screen.getByText("Appearance")).toBeInTheDocument();
     });

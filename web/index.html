@@ -11,7 +11,12 @@
         <script>
             // set the theme class before paint so dark users never see a light flash
             try {
-                if ((localStorage.getItem("theme") || "light") === "dark") {
+                const theme = localStorage.getItem("theme");
+                if (
+                    theme === "dark" ||
+                    (theme === "system" &&
+                        window.matchMedia("(prefers-color-scheme: dark)").matches)
+                ) {
                     document.body.classList.add("theme-dark");
                 }
             } catch (e) {

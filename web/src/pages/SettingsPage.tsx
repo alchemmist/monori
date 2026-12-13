@@ -2,7 +2,7 @@ import SsoButton from "../components/SsoButton.jsx";
 import { Button, SegmentedControl } from "@mantine/core";
 import { useState, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
-import type { ThemeMode } from "../types.js";
+import type { ThemePreference } from "../types.js";
 
 import { FSelect } from "../ui/fields.jsx";
 
@@ -49,11 +49,11 @@ function Row({
 
 export default function SettingsPage({
     theme,
-    onToggleTheme,
+    onThemeChange,
     onMigrate,
 }: {
-    theme: ThemeMode;
-    onToggleTheme: () => void;
+    theme: ThemePreference;
+    onThemeChange: (value: ThemePreference) => void;
     onMigrate: () => void;
 }) {
     const user = useStore((s) => s.user);
@@ -148,16 +148,17 @@ export default function SettingsPage({
                 )}
 
                 <Section title="Appearance">
-                    <Row label="Theme" hint="Light or dark appearance">
-                        <SegmentedControl
+                    <Row label="Theme" hint="System follows your device">
+                        <SegmentedControl<ThemePreference>
                             className="seg-l"
                             value={theme}
                             onChange={(v) => {
-                                if (v !== theme) onToggleTheme();
+                                if (v !== theme) onThemeChange(v);
                             }}
                             data={[
                                 { value: "light", label: "Light" },
                                 { value: "dark", label: "Dark" },
+                                { value: "system", label: "System" },
                             ]}
                         />
                     </Row>

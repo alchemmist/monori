@@ -35,6 +35,7 @@ export type SnapshotResponse = z.infer<typeof snapshotSchema>;
 export type TransactionPageResponse = z.infer<typeof transactionPageSchema>;
 export type UserResponse = z.infer<typeof userSchema>;
 export type ThemeMode = "light" | "dark";
+export type ThemePreference = ThemeMode | "system";
 
 export interface Account {
     id: Id;

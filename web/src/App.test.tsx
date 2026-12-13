@@ -44,7 +44,7 @@ function renderDemo() {
     atDemo();
     return renderUI(
         <MemoryRouter>
-            <App theme="light" onToggleTheme={() => {}} />
+            <App theme="light" onThemeChange={() => {}} />
         </MemoryRouter>,
     );
 }
@@ -62,7 +62,7 @@ function renderRoute(path: string) {
                 <Route path="/welcome" element={<LocationPage />} />
                 <Route path="/login" element={<LocationPage />} />
                 <Route path="/demo/budget" element={<LocationPage />} />
-                <Route path="*" element={<App theme="light" onToggleTheme={() => {}} />} />
+                <Route path="*" element={<App theme="light" onThemeChange={() => {}} />} />
             </Routes>
         </MemoryRouter>,
     );
@@ -337,7 +337,7 @@ describe("App", () => {
             });
             const rendered = renderUI(
                 <MemoryRouter>
-                    <App theme="light" onToggleTheme={() => {}} />
+                    <App theme="light" onThemeChange={() => {}} />
                 </MemoryRouter>,
             );
             await screen.findByRole("link", { name: "Budget" });
