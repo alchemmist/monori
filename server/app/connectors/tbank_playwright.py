@@ -80,7 +80,9 @@ def decode_statement(raw: bytes) -> str:
 
 
 def statement_header(text: str) -> tuple[str, ...]:
-    """Return normalized statement columns when the first row looks like a header."""
+    """
+    Return normalized statement columns when the first row looks like a header.
+    """
     first = next((line for line in text.splitlines() if line.strip()), "")
     delim = "\t" if "\t" in first else ";" if ";" in first else ","
     fields = tuple(" ".join(field.split()) for field in next(csv.reader([first], delimiter=delim)))
@@ -130,7 +132,6 @@ class TBankPlaywrightConnector(PlaywrightConnector):
 
     SEL_EXPORT_TRIGGER = "[data-qa-type='molecule-export-dropdown-operations-button']"
     SEL_EXPORT_CSV = "[data-qa-type~='molecule-export-dropdown-operations-menuItem-csv']"
-    SEL_PERIOD_TWO_MONTHS = "[data-qa-type='period-tab-2 месяца']"
 
     EXPORT_FORMAT_LABELS = (
         "Download CSV",
@@ -139,7 +140,6 @@ class TBankPlaywrightConnector(PlaywrightConnector):
         "CSV-файл",
         "CSV",
     )
-    PERIOD_LABELS = ("За 2 месяца", "2 месяца", "Последние 2 месяца", "60 дней")
 
     TITLE_SET_CODE = "Придумайте код"
 
@@ -335,7 +335,6 @@ class TBankPlaywrightConnector(PlaywrightConnector):
         with contextlib.suppress(Exception):
             page.wait_for_load_state("networkidle", timeout=self.LOGIN_TIMEOUT_MS)
         page.wait_for_timeout(2_500)
-        self.select_period(page)
         self.shot(page, "08-operations")
 
         page.locator(self.SEL_EXPORT_TRIGGER).first.click(timeout=self.LOGIN_TIMEOUT_MS)
@@ -362,20 +361,6 @@ class TBankPlaywrightConnector(PlaywrightConnector):
         if not rows:
             raise PublicConnectorError(STATEMENT_EMPTY)
         return [row.to_sync_dict() for row in rows]
-
-    def select_period(self, page: _Page) -> None:
-        """
-        Select a two-month operation window when the cabinet exposes it.
-        """
-        with contextlib.suppress(Exception):
-            page.locator(self.SEL_PERIOD_TWO_MONTHS).first.click(timeout=5_000)
-            page.wait_for_timeout(1_000)
-            return
-        for label in self.PERIOD_LABELS:
-            with contextlib.suppress(Exception):
-                page.get_by_text(label, exact=True).first.click(timeout=2_500)
-                page.wait_for_timeout(1_000)
-                return
 
     def click_export_format(self, page: _Page) -> bool:
         """Try to choose CSV export in dropdown and report whether it was found."""

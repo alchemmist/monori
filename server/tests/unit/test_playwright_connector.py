@@ -1,3 +1,5 @@
+# Copyright (c) 2026
+
 import base64
 import builtins
 import importlib

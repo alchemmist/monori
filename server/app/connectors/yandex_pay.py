@@ -92,7 +92,9 @@ NO_BREAK_SPACE = chr(0xA0)
 
 
 class _HistoryHtmlParser(HTMLParser):
-    """Extract visible transaction fields from a Yandex Pay history document."""
+    """
+    Extract visible transaction fields from a Yandex Pay history document.
+    """
 
     def __init__(self) -> None:
         super().__init__()
@@ -129,7 +131,7 @@ class _HistoryHtmlParser(HTMLParser):
             self.paragraphs.append(" ".join(self.text.split()))
             self.in_paragraph = False
         elif tag == "a" and self.in_item:
-            amount = next((value for value in self.paragraphs if AMOUNT_RE.search(value)), "")
+            amount = next((value for value in self.paragraphs[1:] if AMOUNT_RE.search(value)), "")
             self.items.append(
                 {
                     "titles": cast("list[JsonValue]", self.paragraphs[:1]),
@@ -148,7 +150,9 @@ class _HistoryHtmlParser(HTMLParser):
 
 
 def parse_history_html(value: str) -> list[dict[str, JsonValue]]:
-    """Extract deterministic transaction records from saved Yandex Pay HTML."""
+    """
+    Extract deterministic transaction records from saved Yandex Pay HTML.
+    """
     parser = _HistoryHtmlParser()
     parser.feed(value)
     return parser.items
@@ -168,12 +172,12 @@ def parse_amount(value: str) -> int:
     return sign * (int(whole) * 100 + int((fraction + "00")[:2]))
 
 
-def parse_date(value: str, *, year: int) -> str:
+def parse_date(value: str, *, year: int, reference_date: date | None = None) -> str:
     """
     Parse a localized Yandex Pay date into an ISO timestamp.
     """
     normalized = value.strip().lower()
-    today = datetime.now(UTC).date()
+    today = reference_date or datetime.now(UTC).date()
     if normalized in {"сегодня", "today"}:
         result = today
     elif normalized in {"вчера", "yesterday"}:
@@ -202,14 +206,16 @@ def parse_date(value: str, *, year: int) -> str:
     return f"{result.isoformat()}T00:00:00"
 
 
-def parse_payment_item(titles: list[str], descriptions: list[str], *, year: int) -> SyncRow:
+def parse_payment_item(
+    titles: list[str], descriptions: list[str], *, year: int, reference_date: date | None = None
+) -> SyncRow:
     """
     Convert one Yandex Pay history item into a sync row.
     """
     if len(titles) < MIN_TITLES or not descriptions:
         raise ConnectorError(ITEM_INVALID)
     return SyncRow(
-        date=parse_date(descriptions[0], year=year),
+        date=parse_date(descriptions[0], year=year, reference_date=reference_date),
         amount=parse_amount(titles[1]),
         description=titles[0].strip(),
         bank_category="",
@@ -226,8 +232,8 @@ def history_years(
     """
     result: list[int] = []
     current_year = year
-    previous: tuple[int, int] | None = None
     today = reference_date or datetime.now(UTC).date()
+    previous = (today.month, today.day) if year == today.year else None
     for heading in headings:
         normalized = heading.strip().lower()
         date_match = DATE_RE.search(normalized)
@@ -242,11 +248,11 @@ def history_years(
         else:
             relative = today - timedelta(days=1 if normalized in {"вчера", "yesterday"} else 0)
             if normalized in {"сегодня", "today", "вчера", "yesterday"}:
-                current_year = relative.year
+                explicit_year = str(relative.year)
                 month_day = (relative.month, relative.day)
             else:
                 month_day = None
-            explicit_year = None
+                explicit_year = None
         if explicit_year is not None:
             current_year = int(explicit_year)
         elif month_day is not None and previous is not None and month_day > previous:
@@ -398,7 +404,9 @@ class YandexPayConnector(PlaywrightConnector):
         return bool(iframe.count() and self.drive_code_step(page, iframe.first.content_frame))
 
     def drive_code_step(self, page: Page, scope: Page | FrameLocator) -> bool:
-        """Submit the OTP format belonging to the current Yandex authentication surface."""
+        """
+        Submit the OTP format belonging to the current Yandex authentication surface.
+        """
         code = scope.locator(
             "input[inputmode='numeric'], input[type='number'], input[autocomplete='one-time-code']"
         )
@@ -452,19 +460,22 @@ class YandexPayConnector(PlaywrightConnector):
                 break
             previous = current
         payload = parse_history_html(page.content())
-        year = datetime.now(UTC).year
+        today = datetime.now(UTC).date()
         date_texts = [str(item.get("date", "")) for item in payload]
-        years = history_years(date_texts, year=year)
+        years = history_years(date_texts, year=today.year, reference_date=today)
         rows: list[SyncRow] = []
         for item, item_year in zip(payload, years, strict=True):
             titles = [str(value) for value in cast("list[JsonValue]", item.get("titles", []))]
             amount = str(item.get("amount", ""))
             date_text = str(item.get("date", ""))
-            if not amount or not date_text:
+            if not titles or not titles[0] or not amount or not date_text:
                 raise PublicConnectorError(HISTORY_FORMAT_CHANGED)
             titles.append(amount)
-            descriptions = [date_text]
-            rows.append(parse_payment_item(titles, descriptions, year=item_year))
+            try:
+                row = parse_payment_item(titles, [date_text], year=item_year, reference_date=today)
+            except (ConnectorError, ValueError) as error:
+                raise PublicConnectorError(HISTORY_FORMAT_CHANGED) from error
+            rows.append(row)
         if not rows:
             raise PublicConnectorError(NO_TRANSACTIONS)
         return rows

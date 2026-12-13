@@ -77,7 +77,9 @@ class PublicConnectorError(ConnectorError):
 
 @pydantic_dataclass(config=ConfigDict(extra="forbid", populate_by_name=True))
 class ConnectorChallenge:
-    """Describe user input required to continue a connector run."""
+    """
+    Describe user input required to continue a connector run.
+    """
 
     kind: Literal["code", "captcha"]
     prompt: str
@@ -100,7 +102,9 @@ class SmsRequiredError(Exception):
     """
 
     def __init__(self, challenge: ConnectorChallenge) -> None:
-        """Attach a typed challenge to the control-flow exception."""
+        """
+        Attach a typed challenge to the control-flow exception.
+        """
         super().__init__(challenge.prompt)
         self.challenge = challenge
 

@@ -1,4 +1,8 @@
-"""Shared _Playwright connector lifecycle and browser interfaces."""
+# Copyright (c) 2026
+
+"""
+Shared Playwright connector lifecycle and browser interfaces.
+"""
 
 import base64
 import contextlib
@@ -7,6 +11,7 @@ import io
 import os
 import pathlib
 import queue
+import re
 import shutil
 import tarfile
 import tempfile
@@ -27,11 +32,15 @@ from monori.server.app.connectors.base import (
 
 
 class MissingPlaywrightError(Exception):
-    """Stand in for _Playwright errors when the optional dependency is absent."""
+    """
+    Stand in for Playwright errors when the optional dependency is absent.
+    """
 
 
 class MissingPlaywrightTimeoutError(MissingPlaywrightError):
-    """Stand in for _Playwright timeout errors when the dependency is absent."""
+    """
+    Stand in for Playwright timeout errors when the dependency is absent.
+    """
 
 
 PlaywrightError: type[Exception]
@@ -46,7 +55,9 @@ except ImportError:
 
 
 class _Locator(Protocol):
-    """_Locator operations used by browser connectors."""
+    """
+    Locator operations used by browser connectors.
+    """
 
     @property
     def first(self) -> Self: ...
@@ -64,13 +75,19 @@ class _Locator(Protocol):
 
 
 class _FrameLocator(Protocol):
-    """Frame operations used by browser connectors."""
+    """
+    Frame operations used by browser connectors.
+    """
+
+    def get_by_role(self, role: str, *, name: re.Pattern[str]) -> _Locator: ...
 
     def locator(self, selector: str) -> _Locator: ...
 
 
 class _Keyboard(Protocol):
-    """_Keyboard operations used by browser connectors."""
+    """
+    Keyboard operations used by browser connectors.
+    """
 
     def type(self, text: str) -> None: ...
 
@@ -78,19 +95,25 @@ class _Keyboard(Protocol):
 
 
 class _Element(Protocol):
-    """_Element operations used by browser connectors."""
+    """
+    Element operations used by browser connectors.
+    """
 
     def inner_text(self) -> str: ...
 
 
 class _Download(Protocol):
-    """Downloaded file exposed by _Playwright."""
+    """
+    Downloaded file exposed by Playwright.
+    """
 
     def save_as(self, path: str) -> None: ...
 
 
 class _DownloadExpectation(Protocol):
-    """Context manager exposing a completed download."""
+    """
+    Context manager exposing a completed download.
+    """
 
     def __enter__(self) -> Self: ...
 
@@ -106,7 +129,9 @@ class _DownloadExpectation(Protocol):
 
 
 class _Page(Protocol):
-    """Browser page interface shared by bank adapters."""
+    """
+    Browser page interface shared by bank adapters.
+    """
 
     @property
     def url(self) -> str: ...
@@ -140,6 +165,8 @@ class _Page(Protocol):
 
     def get_by_text(self, text: str, *, exact: bool = False) -> _Locator: ...
 
+    def get_by_role(self, role: str, *, name: re.Pattern[str]) -> _Locator: ...
+
     def locator(self, selector: str) -> _Locator: ...
 
     def expect_download(self, *, timeout: int | None = None) -> _DownloadExpectation: ...
@@ -152,7 +179,9 @@ class _Page(Protocol):
 
 
 class _BrowserContext(Protocol):
-    """Persistent browser context used by the lifecycle."""
+    """
+    Persistent browser context used by the lifecycle.
+    """
 
     @property
     def pages(self) -> list[_Page]: ...
@@ -163,7 +192,9 @@ class _BrowserContext(Protocol):
 
 
 class _Chromium(Protocol):
-    """_Chromium launcher used by the lifecycle."""
+    """
+    Chromium launcher used by the lifecycle.
+    """
 
     def launch_persistent_context(
         self,
@@ -177,14 +208,18 @@ class _Chromium(Protocol):
 
 
 class _Playwright(Protocol):
-    """_Playwright entry point used by the lifecycle."""
+    """
+    Playwright entry point used by the lifecycle.
+    """
 
     @property
     def chromium(self) -> _Chromium: ...
 
 
 class _PlaywrightContextManager(Protocol):
-    """Context manager returned by sync_playwright."""
+    """
+    Context manager returned by sync_playwright.
+    """
 
     def __enter__(self) -> _Playwright: ...
 
@@ -198,7 +233,9 @@ class _PlaywrightContextManager(Protocol):
 
 @runtime_checkable
 class _SyncPlaywright(Protocol):
-    """Factory interface returned by the optional _Playwright package."""
+    """
+    Factory interface returned by the optional Playwright package.
+    """
 
     def __call__(self) -> _PlaywrightContextManager: ...
 
@@ -209,7 +246,9 @@ type Locator = _Locator
 
 
 def load_sync_playwright() -> _SyncPlaywright:
-    """Load _Playwright lazily so non-browser installations can import connectors."""
+    """
+    Load Playwright lazily so non-browser installations can import connectors.
+    """
     try:
         module = importlib.import_module("playwright.sync_api")
     except ImportError as error:
@@ -235,7 +274,9 @@ USER_AGENT = (
 
 
 class PlaywrightConnector(Connector):
-    """Run a bank adapter with browser lifecycle and profile persistence."""
+    """
+    Run a bank adapter with browser lifecycle and profile persistence.
+    """
 
     LOGIN_TIMEOUT_MS = 45_000
     debug_name = "connector"
@@ -246,7 +287,9 @@ class PlaywrightConnector(Connector):
         session: JsonObject | None = None,
         account_ref: str | None = None,
     ) -> None:
-        """Initialize the browser worker queues."""
+        """
+        Initialize the browser worker queues.
+        """
         super().__init__(credentials, session, account_ref)
         self._worker: threading.Thread | None = None
         self.to_worker: queue.Queue[ToWorkerMessage] = queue.Queue()
@@ -254,14 +297,18 @@ class PlaywrightConnector(Connector):
 
     @override
     def sync(self, since: str | None = None) -> SyncResult:
-        """Start a browser sync and wait for a result or challenge."""
+        """
+        Start a browser sync and wait for a result or challenge.
+        """
         self._worker = threading.Thread(target=self._run, args=(since,), daemon=True)
         self._worker.start()
         return self.await_worker()
 
     @override
     def resume_sync(self, code: str) -> SyncResult:
-        """Resume the parked browser worker with user input."""
+        """
+        Resume the parked browser worker with user input.
+        """
         if self._worker is None or not self._worker.is_alive():
             msg = "no login in progress"
             raise ConnectorError(msg)
@@ -270,13 +317,17 @@ class PlaywrightConnector(Connector):
 
     @override
     def close(self) -> None:
-        """Stop a parked browser worker."""
+        """
+        Stop a parked browser worker.
+        """
         if self._worker is not None and self._worker.is_alive():
             self.to_worker.put(("cancel", None))
             self._worker.join(timeout=10)
 
     def await_worker(self) -> SyncResult:
-        """Wait for the next browser worker event."""
+        """
+        Wait for the next browser worker event.
+        """
         while True:
             try:
                 kind, payload = self.from_worker.get_nowait()
@@ -306,7 +357,9 @@ class PlaywrightConnector(Connector):
         raise ConnectorError(msg)
 
     def ask_sms(self, challenge: ConnectorChallenge | None = None) -> str:
-        """Park the browser worker until the user provides challenge input."""
+        """
+        Park the browser worker until the user provides challenge input.
+        """
         self.from_worker.put(
             (
                 "sms_required",
@@ -372,7 +425,9 @@ class PlaywrightConnector(Connector):
             shutil.rmtree(work_dir, ignore_errors=True)
 
     def restore_profile(self, work_dir: str) -> None:
-        """Restore the saved _Chromium profile."""
+        """
+        Restore the saved Chromium profile.
+        """
         blob = self.session.get("profile") if self.session else None
         if not isinstance(blob, str) or not blob:
             return
@@ -382,7 +437,9 @@ class PlaywrightConnector(Connector):
                 archive.extractall(work_dir, filter="data")
 
     def archive_profile(self, work_dir: str) -> str:
-        """Archive the _Chromium profile for encrypted session storage."""
+        """
+        Archive the Chromium profile for encrypted session storage.
+        """
         self.prune_cache(work_dir)
         buffer = io.BytesIO()
         with tarfile.open(fileobj=buffer, mode="w:gz") as archive:
@@ -391,7 +448,9 @@ class PlaywrightConnector(Connector):
 
     @staticmethod
     def prune_cache(work_dir: str) -> None:
-        """Remove disposable _Chromium caches before archiving a profile."""
+        """
+        Remove disposable Chromium caches before archiving a profile.
+        """
         junk = {
             "Cache",
             "Code Cache",
@@ -410,17 +469,23 @@ class PlaywrightConnector(Connector):
 
     @staticmethod
     def headless() -> bool:
-        """Return whether _Chromium should run without a visible window."""
+        """
+        Return whether Chromium should run without a visible window.
+        """
         return os.environ.get("MONORI_CONNECTOR_HEADED") not in ("1", "true")
 
     @staticmethod
     def debug_on() -> bool:
-        """Return whether browser snapshots are enabled."""
+        """
+        Return whether browser snapshots are enabled.
+        """
         return bool(os.environ.get("MONORI_CONNECTOR_DEBUG"))
 
     @classmethod
     def shot(cls, page: _Page, name: str) -> None:
-        """Save a browser snapshot when connector debugging is enabled."""
+        """
+        Save a browser snapshot when connector debugging is enabled.
+        """
         if not cls.debug_on():
             return
         output = pathlib.Path("data")
@@ -435,9 +500,13 @@ class PlaywrightConnector(Connector):
         self.shot(page, "error")
 
     def ensure_logged_in(self, page: _Page) -> None:
-        """Drive the bank-specific login flow."""
+        """
+        Drive the bank-specific login flow.
+        """
         raise NotImplementedError
 
     def download_and_parse(self, page: _Page, since: str | None) -> list[SyncRow]:
-        """_Download and parse bank-specific transactions."""
+        """
+        Download and parse bank-specific transactions.
+        """
         raise NotImplementedError

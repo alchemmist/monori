@@ -255,28 +255,35 @@ def test_parse_date() -> None:
     assert parse_date("today", year=2026) == f"{now.isoformat()}T00:00:00"
     assert parse_date("yesterday", year=2026) == f"{(now - timedelta(days=1)).isoformat()}T00:00:00"
     assert parse_date("сегодня", year=2026).startswith(f"{now.year}-")
-    assert parse_date("вчера", year=2026).startswith(f"{now.year}-")
+    assert parse_date("вчера", year=2026) == f"{(now - timedelta(days=1)).isoformat()}T00:00:00"
     with pytest.raises(ConnectorError, match="date is missing"):
         parse_date("not a date", year=2026)
 
 
 def test_history_years_handles_new_year_without_explicit_year() -> None:
-    reference_year = datetime.now(UTC).year
-    assert history_years(["January 2", "December 31"], year=reference_year) == [
+    reference = date(2026, 9, 1)
+    reference_year = reference.year
+    assert history_years(
+        ["January 2", "December 31"], year=reference_year, reference_date=reference
+    ) == [
         reference_year,
         reference_year - 1,
     ]
     assert history_years(["25 августа 2025"], year=reference_year) == [2025]
-    assert history_years(["2 января", "31 декабря"], year=reference_year) == [
+    assert history_years(
+        ["2 января", "31 декабря"], year=reference_year, reference_date=reference
+    ) == [
         reference_year,
         reference_year - 1,
     ]
-    assert history_years(["today", "yesterday"], year=reference_year) == [
+    assert history_years(["today", "yesterday"], year=reference_year, reference_date=reference) == [
         reference_year,
         reference_year,
     ]
     assert history_years(["August 23, 2026", "December 31, 2025"], year=2020) == [2026, 2025]
-    assert history_years(["today", "yesterday", "August 23"], year=2026) == [2026, 2026, 2026]
+    assert history_years(
+        ["today", "yesterday", "August 23"], year=2026, reference_date=reference
+    ) == [2026, 2026, 2026]
 
 
 def test_history_years_uses_relative_year_across_new_year() -> None:
@@ -528,34 +535,6 @@ def test_connector_filter_requires_active_selection() -> None:
         YandexPayConnector.select_pay_card_filter(Page("empty", filter_active=False))
 
 
-def test_tbank_period_selection() -> None:
-    class PeriodPage(Page):
-        def __init__(self, *, qa_present: bool) -> None:
-            super().__init__()
-            self.qa_present = qa_present
-            self.clicked: str | None = None
-
-        def locator(self, selector: str) -> Locator:
-            if selector == TBankPlaywrightConnector.SEL_PERIOD_TWO_MONTHS:
-                locator = Locator(present=self.qa_present)
-                locator.on_click = lambda: setattr(self, "clicked", selector)
-                return locator
-            return super().locator(selector)
-
-        def get_by_text(self, text: str, *, exact: bool = False) -> Locator:
-            locator = Locator(present=exact and text == "2 месяца")
-            locator.on_click = lambda: setattr(self, "clicked", text)
-            return locator
-
-    qa_page = PeriodPage(qa_present=True)
-    TBankPlaywrightConnector({}).select_period(qa_page)
-    assert qa_page.clicked == TBankPlaywrightConnector.SEL_PERIOD_TWO_MONTHS
-
-    fallback_page = PeriodPage(qa_present=False)
-    TBankPlaywrightConnector({}).select_period(fallback_page)
-    assert fallback_page.clicked == "2 месяца"
-
-
 def test_connector_rejects_empty_or_incomplete_history() -> None:
     connector = YandexPayConnector({})
     with pytest.raises(PublicConnectorError, match="history format changed"):
@@ -592,3 +571,21 @@ def test_parse_redacted_history_fixture() -> None:
 def test_parse_payment_item_rejects_missing_fields() -> None:
     with pytest.raises(ConnectorError, match="unexpected structure"):
         parse_payment_item(["Merchant"], ["25 августа 2026"], year=2026)
+
+
+def test_first_yearless_payment_cannot_be_in_the_future() -> None:
+    assert history_years(["December 31"], year=2026, reference_date=date(2026, 1, 2)) == [2025]
+
+
+def test_merchant_digits_are_not_an_amount() -> None:
+    page = Page(payload=[{"titles": ["Store 24"], "amount": "-100 ₽", "date": "August 23, 2025"}])
+    (row,) = YandexPayConnector({}).download_and_parse(page, None)
+    assert row.description == "Store 24"
+    assert row.amount == -10000
+
+
+@pytest.mark.parametrize("heading", ["February 31", "unknown"])
+def test_unparseable_history_date_is_a_safe_public_error(heading: str) -> None:
+    page = Page(payload=[{"titles": ["Merchant"], "amount": "-100 ₽", "date": heading}])
+    with pytest.raises(PublicConnectorError, match="history format changed"):
+        YandexPayConnector({}).download_and_parse(page, None)

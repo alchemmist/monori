@@ -20,6 +20,7 @@ from monori.server.app.connectors.base import (
 )
 from monori.server.app.routers import connections
 from monori.server.app.routers.connections import ConnectionResponse
+from monori.server.app.sync_runner import SyncRequest
 from monori.server.tests.conftest import AccountOptions, Api
 
 
@@ -137,7 +138,7 @@ def test_public_connector_error_is_returned_to_client(
     message = "Start bank sync again."
 
     class PublicFailureRunner:
-        def start(self, _request: object) -> SyncResult:
+        def start(self, _request: SyncRequest) -> SyncResult:
             raise PublicConnectorError(message)
 
     cid = _connect(client, api.default_account()).json()["id"]
