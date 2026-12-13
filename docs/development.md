@@ -211,3 +211,28 @@ points straight at the failing tool.
 - Follow the [ready-to-merge skill](../.agents/skills/ready-to-merge/SKILL.md)
   when opening a PR or addressing feedback. Open as a draft; complete its CI
   and feedback gates before handing it to the code owner for review.
+
+## Offline period connector contract
+
+`server/app/connectors/periods.py` defines the typed `pull(plan, window)` path
+alongside legacy `sync(since)`. The REST API and runners still use the legacy
+path. No live credentials are needed to run the reference adapters:
+
+```sh
+.venv/bin/pytest -q server/tests/unit/test_sync_periods.py
+```
+
+Pass an aware snapshot and source capabilities to `PullPlan.resolve` once.
+Custom `SyncPeriod` dates are inclusive in the bank zone. `last_3_months`
+means the current month through the snapshot date plus two preceding calendar
+months. Only `all_available` opens the start; unsupported sources raise
+`UnsupportedPeriodError` rather than silently truncating history. Incremental
+planning requires a separate verified baseline, not a calendar preset.
+
+Read `plan.windows()` in order. Range adapters can seek to each bounded window;
+newest-first feeds must read through all ties on the first requested day.
+Return a `SyncBatch` for the requested window. A private cursor signals unfinished
+work and is excluded from serialization. Missing evidence and retention limits
+are partial results. A complete open pull needs `history_end`; it does not invent
+a finite coverage start. `FixtureConnector` exercises overlapping pages with
+synthetic source IDs, not database deduplication or real bank capabilities.
