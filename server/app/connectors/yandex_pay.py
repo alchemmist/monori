@@ -303,11 +303,11 @@ class _UncertainHistoryError(Exception):
 
 
 def _dated_heading(heading: str, today: date) -> date:
+    """Reject yearless dates because an inactive year may have been skipped."""
     label = heading.lower()
     if label not in {"today", "yesterday", "сегодня", "вчера"}:
         match = DATE_RE.fullmatch(label) or EN_DATE_RE.fullmatch(label)
         if match is None or not match.group(3):
-            # A yearless jump across January could skip any number of inactive years.
             raise _UncertainHistoryError
     return date.fromisoformat(parse_date(label, year=today.year, reference_date=today)[:10])
 
@@ -351,12 +351,11 @@ def _viewport(html: str, today: date, previous: list[_Payment]) -> list[_Payment
 
 
 def _new_payments(previous: list[_Payment], current: list[_Payment]) -> list[_Payment]:
+    """Require a unique shared tail link as an in-memory anchor, not a transaction ID."""
     if not previous:
         return current
     if not current or previous == current:
         return []
-    # Only a shared, unique tail can connect two recycled views. A link is
-    # an in-memory anchor, never a durable transaction ID or a dedup key.
     tail = previous[-1].anchor
     matches = [i for i, item in enumerate(current) if item.anchor == tail]
     if (
@@ -405,8 +404,7 @@ class _Feed:
         return "scroll"
 
     def result(self) -> SyncBatch:
-        # Never import a trailing day that might continue on the next page.
-        # The site has not yet been verified to be ordered or gap-free.
+        """Withhold the trailing day because it may continue on the next page."""
         return SyncBatch(window=self.window, rows=tuple(self.rows[: self.closed]))
 
 

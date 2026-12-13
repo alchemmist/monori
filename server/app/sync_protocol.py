@@ -122,7 +122,7 @@ class PeriodAttempt(Connector):
         self.adapter.close()
 
     def advance(self, code: str | None = None) -> PeriodResult:
-        """Keep retries on one plan; rotate the key after every challenge."""
+        """Rotate challenge keys on a frozen plan. Reject oversize batches without truncation."""
         plan = self.scope.plan
         try:
             if code is None:
@@ -142,6 +142,5 @@ class PeriodAttempt(Connector):
             msg = "Unexpected sync window"
             raise ConnectorError(msg)
         if len(batch.rows) > MAX_BATCH_ROWS or len(BATCH.dump_json(batch)) > MAX_BATCH_BYTES:
-            # Never truncate a day or certify an interval whose rows were not delivered.
             batch = SyncBatch(window=plan.period, rows=())
         return PeriodResult(batch, self.adapter.session)

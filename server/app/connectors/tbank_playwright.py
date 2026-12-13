@@ -149,6 +149,7 @@ def _validate_export(text: str) -> None:
 
 
 def _range_statement(text: str, plan: PullPlan) -> SyncBatch:
+    """Filter dates without claiming that the CSV was not clipped."""
     try:
         _validate_export(text)
         rows, errors = parse_statement(text)
@@ -163,7 +164,6 @@ def _range_statement(text: str, plan: PullPlan) -> SyncBatch:
     )
     if len(selected) != len(rows):
         logging.getLogger(__name__).warning("T-Bank returned rows outside the requested period")
-    # A matching URL and in-range rows cannot prove that the CSV was not clipped.
     return SyncBatch(window=plan.period, rows=selected)
 
 

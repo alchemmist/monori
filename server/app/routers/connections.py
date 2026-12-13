@@ -711,6 +711,8 @@ class ManualQuestion(SyncStatusResponse):
 
 @dataclass(slots=True)
 class _ManualRun:
+    """Single-process pilot state without credentials or challenge answers."""
+
     plan: PullPlan
     bindings: tuple[tuple[int, str | None], ...]
     cards: dict[str, set[int]]
@@ -722,7 +724,6 @@ class _ManualRun:
     deadline: float | None = None
 
 
-# Like the local runner, this pilot requires one API process. No credentials or OTPs.
 _manual_runs: dict[tuple[int, int], _ManualRun] = {}
 _manual_lock = threading.RLock()
 

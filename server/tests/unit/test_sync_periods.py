@@ -118,7 +118,8 @@ def _row(day: str) -> SyncRow:
 
 
 class FixtureConnector(PeriodConnector):
-    # Synthetic source IDs distinguish overlap from two otherwise identical purchases.
+    """Synthetic IDs distinguish page overlap from identical purchases."""
+
     pages = (
         ((1, "2024-03-01"), (2, "2024-02-29")),
         ((2, "2024-02-29"), (3, "2024-02-29"), (4, "2024-02-28")),
