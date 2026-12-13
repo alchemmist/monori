@@ -155,6 +155,36 @@ describe("ConnectionDialog", () => {
         expect(await screen.findByLabelText("Yandex Pay code")).toHaveValue("");
     });
 
+    it("returns to an empty code field when retrying a failed account selection", async () => {
+        const yandexPay = { ...connector, bank: "yandex_pay" };
+        vi.spyOn(api, "connectionsAvailable").mockResolvedValue([yandexPay]);
+        vi.spyOn(useStore.getState(), "syncConnection")
+            .mockResolvedValueOnce({
+                status: "awaiting_sms",
+                challenge: {
+                    ...smsChallenge,
+                    kind: "account",
+                    prompt: "Select your Yandex account.",
+                    accounts: ["First", "Second"],
+                    canResend: false,
+                },
+            })
+            .mockResolvedValueOnce({ status: "awaiting_sms", challenge: smsChallenge });
+        vi.spyOn(useStore.getState(), "submitConnectionSms").mockRejectedValue(
+            new Error("Account list changed"),
+        );
+        const connection = { id: 7, bank: "yandex_pay", kind: "web", status: "connected" as const };
+        const { user } = renderUI(
+            <ConnectionDialog account={account} connection={connection} onClose={vi.fn()} />,
+        );
+        await user.click(await screen.findByRole("button", { name: "Sync now" }));
+        await user.click(await screen.findByRole("radio", { name: "Second" }));
+        await user.click(screen.getByRole("button", { name: "Continue" }));
+        expect(await screen.findByText(/Account list changed/)).toBeVisible();
+        await user.click(screen.getByRole("button", { name: "Retry" }));
+        expect(await screen.findByLabelText("SMS code")).toHaveValue("");
+    });
+
     it("formats Yandex Pay SMS codes and submits digits only", async () => {
         const yandexPay = { ...connector, bank: "yandex_pay" };
         vi.spyOn(api, "connectionsAvailable").mockResolvedValue([yandexPay]);

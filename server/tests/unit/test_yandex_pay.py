@@ -4,6 +4,7 @@ import re
 from datetime import UTC, date, datetime, timedelta, tzinfo
 from pathlib import Path
 from typing import TYPE_CHECKING
+from unittest.mock import Mock, call
 
 import pytest
 
@@ -590,7 +591,9 @@ def test_unparseable_history_date_is_a_safe_public_error(heading: str) -> None:
         YandexPayConnector({}).download_and_parse(page, None)
 
 
-@pytest.mark.parametrize("account", ["Person", "person@ya.ru", "PERSON@yandex.ru"])
+@pytest.mark.parametrize(
+    "account", ["Person", "person@ya.ru", "PERSON@yandex.ru", "PERSON@YANDEX.COM"]
+)
 def test_suggest_matches_only_a_unique_yandex_login(account: str) -> None:
     class AccountPage(Page):
         def locator(self, selector: str) -> Locator:
@@ -613,7 +616,7 @@ def test_select_suggested_account_in_monori() -> None:
 
     class Cards(Locator):
         def all_inner_texts(self) -> list[str]:
-            return ["first\nFirst", "Second"]
+            return ["first\nFirst", "Second", ""]
 
         def nth(self, index: int) -> Locator:
             card = Locator(present=True)
@@ -631,11 +634,13 @@ def test_select_suggested_account_in_monori() -> None:
     assert connector.choose_suggested_account(page)
     assert connector.messages == [
         ConnectorChallenge(
-            kind="account", prompt="Select your Yandex account.", accounts=["first First", "Second"]
+            kind="account",
+            prompt="Select your Yandex account.",
+            accounts=["first First", "Second", "Account 3"],
         )
     ]
     assert selected == [1]
-    for answer in ("0", "3", "-1", "first"):
+    for answer in ("0", "4", "-1", "first"):
         with pytest.raises(PublicConnectorError, match="requested account"):
             ConnectorWithAnswer(answer).choose_suggested_account(page)
     assert selected == [1]
@@ -682,8 +687,8 @@ def test_desktop_pin_uses_keyboard_when_only_help_button_is_visible() -> None:
 
     class PinField(Locator):
         def press_sequentially(self, text: str, *, delay: float, timeout: float) -> None:
-            assert delay > 0
-            assert timeout > delay * len(text)
+            assert delay == 100
+            assert timeout == 5000
             typed.append(text)
 
     class DesktopPage(Page):
@@ -696,3 +701,150 @@ def test_desktop_pin_uses_keyboard_when_only_help_button_is_visible() -> None:
 
     assert ConnectorWithAnswer("0212").drive_pin_step(DesktopPage("pin"))
     assert typed == ["0212"]
+
+
+@pytest.mark.parametrize(
+    ("mode", "selector", "value"),
+    [
+        (
+            "phone",
+            "input[type='tel']:not([autocomplete='one-time-code']), input[name='login']",
+            "+70000000000",
+        ),
+        ("password", "input[type='password'], input[autocomplete='current-password']", "pw"),
+    ],
+)
+def test_yandex_id_fills_only_the_requested_frame_field(
+    mode: str, selector: str, value: str
+) -> None:
+    page = Page(mode)
+    page.keyboard = Mock()
+    frame = Frame(mode)
+    field = Mock()
+    frame.locator = Mock(side_effect=lambda query: field if query == selector else Locator())
+    original = page.locator
+    page.locator = Mock(
+        side_effect=lambda query: (
+            Locator(present=True, frame=frame) if query == "iframe" else original(query)
+        )
+    )
+    assert ConnectorWithAnswer("unused").drive_auth_step(page)
+    frame.locator.assert_any_call("input[autocomplete='current-password'][aria-invalid='true']")
+    field.first.fill.assert_called_once_with(value, timeout=5000)
+    page.keyboard.press.assert_called_once_with("Enter")
+
+
+def test_sms_challenge_types_into_frame_and_confirms_with_enter() -> None:
+    page = Page("code")
+    page.keyboard = Mock()
+    connector = ConnectorWithAnswer("023456")
+    connector.shot = Mock()
+    field = Mock()
+    frame = Frame("code")
+    frame.locator = Mock(return_value=field)
+    assert connector.drive_code_step(page, frame)
+    frame.locator.assert_called_once_with(
+        "input[inputmode='numeric'], input[type='number'], input[autocomplete='one-time-code']"
+    )
+    assert connector.messages == [
+        ConnectorChallenge(
+            kind="code",
+            prompt="Enter the code sent by Yandex via SMS.",
+            code_length=6,
+            can_resend=True,
+        )
+    ]
+    connector.shot.assert_called_once_with(page, "code")
+    field.first.click.assert_called_once_with(timeout=5000)
+    assert page.keyboard.method_calls == [call.type("023456"), call.press("Enter")]
+
+
+@pytest.mark.parametrize("answer", [CAPTCHA_REFRESH, "a-32"])
+def test_captcha_shows_the_image_and_refresh_never_submits(answer: str) -> None:
+    page = Page("captcha")
+    page.evaluate = Mock(wraps=page.evaluate)
+    page.wait_for_timeout = Mock()
+    field = Mock()
+    original = page.locator
+    page.locator = Mock(
+        side_effect=lambda selector: (
+            field if selector == "input[placeholder='Enter the characters']" else original(selector)
+        )
+    )
+    page.get_by_text = Mock()
+    connector = ConnectorWithAnswer(answer)
+    connector.shot = Mock()
+    assert connector.drive_auth_step(page)
+    page.evaluate.assert_called_once_with("document.querySelector('img.Captcha-img')?.src || ''")
+    assert connector.messages == [
+        ConnectorChallenge(
+            kind="captcha",
+            prompt="Enter the characters exactly as shown.",
+            image_url="https://ext.captcha.yandex.net/image?key=test",
+        )
+    ]
+    page.get_by_text.return_value.first.click.assert_called_once_with(timeout=5000)
+    if answer == CAPTCHA_REFRESH:
+        page.get_by_text.assert_called_once_with("Another code", exact=True)
+        field.first.fill.assert_not_called()
+        connector.shot.assert_not_called()
+        page.wait_for_timeout.assert_called_once_with(1000)
+    else:
+        page.get_by_text.assert_called_once_with("Submit", exact=True)
+        field.first.fill.assert_called_once_with(answer, timeout=5000)
+        assert connector.shot.call_args_list == [
+            call(page, "captcha-before"),
+            call(page, "captcha-after"),
+        ]
+        page.wait_for_timeout.assert_called_once_with(1500)
+
+
+def test_relative_payment_uses_the_sync_date_not_the_wall_clock() -> None:
+    row = parse_payment_item(
+        ["Shop", "-1 ₽"], ["Yesterday"], year=2025, reference_date=date(2026, 1, 1)
+    )
+    assert row.date == "2025-12-31T00:00:00"
+    assert history_years(["December 31"], year=2024, reference_date=date(2026, 1, 1)) == [2024]
+
+
+def test_pin_dialog_must_finish_before_reading_history() -> None:
+    page = Page()
+    page.wait_for_timeout = Mock()
+    connector = YandexPayConnector({})
+    connector.drive_pin_step = Mock(side_effect=[True, False])
+    connector.ensure_logged_in(page)
+    assert connector.drive_pin_step.call_args_list == [call(page), call(page)]
+    assert page.wait_for_timeout.call_args_list == [call(1500), call(1500)]
+
+
+def test_pin_requires_a_prompt_and_a_trusted_origin_after_user_input() -> None:
+    page = Page("pin")
+    field = Mock()
+    field.count.return_value = 1
+    field.all_inner_texts.return_value = [" "]
+    page.locator = Mock(return_value=field)
+    connector = ConnectorWithAnswer("0212")
+    assert not connector.drive_pin_step(page)
+    assert not connector.messages
+    field.all_inner_texts.return_value = ["Confirm PIN"]
+
+    def redirect(_challenge: ConnectorChallenge) -> str:
+        page.url = "https://example.com/"
+        return "0212"
+
+    connector.ask_sms = Mock(side_effect=redirect)
+    with pytest.raises(PublicConnectorError, match="PIN input is unavailable"):
+        connector.drive_pin_step(page)
+    field.press_sequentially.assert_not_called()
+
+
+def test_pin_timeout_does_not_expose_playwright_input() -> None:
+    page = Page("pin")
+    field = Mock()
+    field.count.return_value = 1
+    field.all_inner_texts.return_value = ["Enter PIN"]
+    field.press_sequentially.side_effect = yandex_pay_module.PlaywrightError("sensitive input")
+    page.locator = Mock(return_value=field)
+    with pytest.raises(PublicConnectorError, match="PIN input is unavailable") as exc:
+        ConnectorWithAnswer("0212").drive_pin_step(page)
+    assert "sensitive input" not in str(exc.value)

@@ -19,6 +19,7 @@ from monori.server.app.connectors.base import (
     ConnectorChallenge,
     ConnectorError,
     PublicConnectorError,
+    SmsRequiredError,
     SyncResult,
 )
 from monori.server.app.connectors.playwright import PlaywrightConnector, ToWorkerMessage
@@ -259,3 +260,37 @@ def test_optional_playwright_import_fallback(monkeypatch: pytest.MonkeyPatch) ->
     assert playwright_module.PlaywrightError is playwright_module.MissingPlaywrightError
     monkeypatch.setattr(builtins, "__import__", original_import)
     importlib.reload(playwright_module)
+
+
+def test_pin_checkpoint_is_reusable_when_history_fails(monkeypatch: pytest.MonkeyPatch) -> None:
+    page = Mock()
+    context = Mock(pages=[])
+    context.new_page.return_value = page
+    original = {"name": "session", "value": "previous"}
+    signed_in = {"name": "session", "value": "current"}
+    context.cookies.side_effect = [[original], [signed_in]]
+    runtime = SimpleNamespace(chromium=Mock())
+    runtime.chromium.launch_persistent_context.return_value = context
+    manager = Mock()
+    manager.__enter__ = Mock(return_value=runtime)
+    manager.__exit__ = Mock(return_value=None)
+    monkeypatch.setattr(playwright_module, "load_sync_playwright", lambda: lambda: manager)
+    connector = PlaywrightConnector({}, session={"cookies": [original], "profile": "previous"})
+    connector.checkpoint_login = True
+    connector.restore_profile = Mock()
+    connector.archive_profile = Mock(return_value="updated")
+    challenge = ConnectorChallenge(kind="pin", prompt="Confirm", code_length=4)
+    connector.ensure_logged_in = Mock(side_effect=lambda _page: connector.ask_sms(challenge))
+    connector.download_and_parse = Mock(side_effect=PublicConnectorError("History unavailable"))
+    with pytest.raises(SmsRequiredError) as pin:
+        connector.sync()
+    assert pin.value.challenge == challenge
+    assert pin.value.checkpoint == {"cookies": [original], "profile": "previous"}
+    context.add_cookies.assert_called_once_with([original])
+    with pytest.raises(PublicConnectorError, match="History unavailable") as failed:
+        connector.resume_sync("0123")
+    assert failed.value.checkpoint == {"cookies": [signed_in], "profile": "updated"}
+    connector.download_and_parse.assert_called_once_with(page, None)
+    context.close.assert_called_once_with()
+    work_dir = runtime.chromium.launch_persistent_context.call_args.args[0]
+    connector.archive_profile.assert_called_once_with(work_dir)
