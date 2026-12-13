@@ -167,7 +167,7 @@ def test_manual_multi_account_retry_and_replay(
     assert api.snapshot().connections[0].last_sync is None
 
 
-@pytest.mark.parametrize("change", ["card", "source"])
+@pytest.mark.parametrize("change", ["card", "source", "relink", "restore"])
 def test_changed_mapping_and_cancel_reject_answers(
     cid: int, client: TestClient, api: Api, change: str
 ) -> None:
@@ -176,8 +176,13 @@ def test_changed_mapping_and_cancel_reject_answers(
     path = f"/api/connections/{cid}"
     start = client.post(path + "/sync", json=CUSTOM)
     body = {"challengeId": start.json()["challengeId"], "code": "0000"}
-    if change == "source":
+    if change == "relink":
+        _link(client, 0, account, "ask")
+        _link(client, cid, account, "ask")
+    elif change in {"source", "restore"}:
         _link(client, cid, account, "changed")
+        if change == "restore":
+            _link(client, cid, account, "ask")
     else:
         api.account("Routed", AccountOptions(card_tails=["1234"]))
     assert client.post(path + "/sms", json=body).status_code == 409
@@ -470,3 +475,86 @@ def test_equal_payments_keep_original_card_when_new_card_is_first(
             client.post(f"/api/connections/{cid}/sync", json=CUSTOM).json()["inserted"] == expected
         )
     assert sorted(tx.account_id for tx in api.snapshot().transactions) == targets
+
+
+@pytest.mark.parametrize("mode", ["local", "remote"])
+@pytest.mark.parametrize("event", ["success", "error", "question"])
+def test_rebinding_during_browser_io_fences_all_writes(
+    cid: int, client: TestClient, monkeypatch: pytest.MonkeyPatch, mode: str, event: str
+) -> None:
+    runner = remote_runner() if mode == "remote" else LocalRunner()
+    monkeypatch.setattr(connections, "get_runner", lambda: runner)
+    original = Source.pull
+
+    def rebind(self: Source, plan: PullPlan, window: SyncPeriod) -> SyncBatch:
+        with closing(db.connect()) as other:
+            for ref in ("another", "first"):
+                other.execute("UPDATE accounts SET bank_ref=? WHERE connection_id=?", (ref, cid))
+            other.commit()
+        self.session = {"token": "stale"}
+        if event == "error":
+            error = base.ConnectorError("stale")
+            error.checkpoint = self.session
+            raise error
+        if event == "question":
+            question = SmsRequiredError(ConnectorChallenge(kind="code", prompt="Enter code"))
+            question.checkpoint = self.session
+            raise question
+        return original(self, plan, window)
+
+    monkeypatch.setattr(Source, "pull", rebind)
+    path = f"/api/connections/{cid}/sync"
+    response = client.post(path, json=CUSTOM)
+    assert response.status_code == 409, response.text
+    with closing(db.connect()) as c:
+        state = c.execute(
+            "SELECT status,session_encrypted,last_error,pending_account_id"
+            " FROM bank_connections WHERE id=?",
+            (cid,),
+        ).fetchone()
+        assert tuple(state) == ("disconnected", None, None, None)
+        assert c.execute("SELECT COUNT(*) FROM sync_sources").fetchone()[0] == 0
+        assert c.execute("SELECT COUNT(*) FROM sync_receipts").fetchone()[0] == 0
+        assert c.execute("SELECT COUNT(*) FROM sync_coverage").fetchone()[0] == 0
+        assert c.execute("SELECT COUNT(*) FROM import_batches").fetchone()[0] == 0
+        assert c.execute("SELECT COUNT(*) FROM transactions").fetchone()[0] == 0
+    monkeypatch.setattr(Source, "pull", original)
+    assert client.post(path, json=CUSTOM).json()["inserted"] == 1
+
+
+def test_generations_survive_noop_and_rotate_on_relink(
+    cid: int, client: TestClient, api: Api
+) -> None:
+    account = api.default_account()
+    path = f"/api/connections/{cid}/sync"
+    with closing(db.connect()) as c:
+
+        def generation() -> str:
+            response = client.post(path, json=CUSTOM)
+            assert response.status_code == 200
+            row = c.execute(
+                "SELECT generation FROM sync_sources WHERE account_id=?", (account,)
+            ).fetchone()
+            assert row is not None
+            assert row[0] not in response.text
+            return str(row[0])
+
+        initial = generation()
+        _link(client, cid, account, "first")
+        assert generation() == initial
+        _link(client, 0, account, "first")
+        _link(client, cid, account, "first")
+        replacement = generation()
+        assert initial != replacement
+        assert {r[0] for r in c.execute("SELECT generation FROM sync_receipts")} == {
+            initial,
+            replacement,
+        }
+        assert len(api.snapshot().transactions) == 1
+        assert (
+            client.patch(
+                f"/api/connections/{cid}", json={"credentials": {"phone": "+8"}}
+            ).status_code
+            == 200
+        )
+        assert generation() not in {initial, replacement}

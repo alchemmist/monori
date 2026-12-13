@@ -321,13 +321,12 @@ def _mark_error(c: dbmod.DatabaseConnection, cid: int, message: str) -> None:
     c.commit()
 
 
-def _save_checkpoint(c: dbmod.DatabaseConnection, cid: int, error: Exception) -> None:
+def _stage_checkpoint(c: dbmod.DatabaseConnection, cid: int, error: Exception) -> None:
     if isinstance(error, ConnectorError | SmsRequiredError) and error.checkpoint:
         c.execute(
             "UPDATE bank_connections SET session_encrypted=?, updated_at=? WHERE id=?",
             (crypto.encrypt(error.checkpoint), _now(), cid),
         )
-        c.commit()
 
 
 def _fail(c: dbmod.DatabaseConnection, cid: int, error: Exception) -> NoReturn:
@@ -343,7 +342,7 @@ def _fail(c: dbmod.DatabaseConnection, cid: int, error: Exception) -> NoReturn:
         if isinstance(error, PublicConnectorError | SmsRequiredError)
         else type(error).__name__,
     )
-    _save_checkpoint(c, cid, error)
+    _stage_checkpoint(c, cid, error)
     message = str(error) if isinstance(error, PublicConnectorError) else SYNC_FAILED
     _mark_error(c, cid, message)
     raise HTTPException(502, message) from error
@@ -716,6 +715,7 @@ class _ManualRun:
     plan: PullPlan
     bindings: tuple[tuple[int, str | None], ...]
     cards: dict[str, set[int]]
+    generations: dict[int, str]
     results: list[AccountSyncSummary] = field(default_factory=list)
     unmapped: dict[str, int] = field(default_factory=dict)
     periods: list[manual_sync.SourceResult] = field(default_factory=list)
@@ -737,6 +737,45 @@ def _forget(uid: int, cid: int) -> None:
         _manual_runs.pop((uid, cid), None)
 
 
+def _generations(context: SyncContext) -> dict[int, str]:
+    """Read active binding versions, excluding any invalidated since the claim."""
+    return {
+        row_int(item, "account_id"): row_str(item, "generation")
+        for item in context.connection.execute(
+            "SELECT account_id,generation FROM sync_sources WHERE user_id=? AND connection_id=?",
+            (context.user_id, context.row.id),
+        )
+    }
+
+
+def _freeze_sources(
+    context: SyncContext, accounts: list[LinkedAccount], plan: PullPlan
+) -> _ManualRun:
+    """Allocate generations under the write lock, then release it before browser I/O."""
+    c, uid, cid = context.connection, context.user_id, context.row.id
+    dbmod.begin_write(c)
+    current = _load(c, cid, uid)
+    if (
+        current.credentials_encrypted != context.row.credentials_encrypted
+        or current.bank != context.row.bank
+        or current.kind != context.row.kind
+        or _bindings(_linked_accounts(c, cid, uid)) != _bindings(accounts)
+    ):
+        raise HTTPException(409, "connection changed; restart sync")
+    generations = _generations(context)
+    for account in accounts:
+        if account.id not in generations:
+            generations[account.id] = str(uuid4())
+            c.execute(
+                "INSERT INTO sync_sources (account_id,user_id,connection_id,generation)"
+                " VALUES (?,?,?,?)",
+                (account.id, uid, cid, generations[account.id]),
+            )
+    run = _ManualRun(plan, _bindings(accounts), _card_bindings(c, uid), generations)
+    c.commit()
+    return run
+
+
 def _claim_manual(
     context: SyncContext, accounts: list[LinkedAccount], choice: manual_sync.ManualBody | SmsBody
 ) -> _ManualRun:
@@ -751,9 +790,7 @@ def _claim_manual(
             plan = manual_sync.resolve(choice, context.row.bank, context.row.kind, len(accounts))
             if owner in _manual_runs:
                 raise HTTPException(409, "manual sync already active")
-            run = _ManualRun(
-                plan, _bindings(accounts), _card_bindings(context.connection, context.user_id)
-            )
+            run = _freeze_sources(context, accounts, plan)
             _manual_runs[owner] = run
             return run
         manual_sync.require_enabled()
@@ -767,11 +804,14 @@ def _claim_manual(
             raise HTTPException(409, "no matching challenge")
         if (
             current.bindings != _bindings(accounts)
+            or current.generations != _generations(context)
             or current.cards != _card_bindings(context.connection, context.user_id)
             or context.row.pending_account_id != accounts[len(current.periods)].id
             or context.row.status != ConnectionStatus.AWAITING_SMS
         ):
-            raise HTTPException(409, "account mapping changed; cancel and restart")
+            del _manual_runs[owner]
+            get_runner().cancel(context.row.id)
+            raise HTTPException(409, "account mapping changed; restart sync")
         current.deadline = None
         return current
 
@@ -826,10 +866,11 @@ def _stage_delivery(
     c, row, uid = context.connection, context.row, context.user_id
     attempt = str(run.attempts[account_id])
     snapshot = run.plan.snapshot_at.isoformat()
+    generation = run.generations[account_id]
     saved = c.execute(
         "SELECT summary FROM sync_receipts WHERE attempt_id=? AND user_id=?"
-        " AND connection_id=? AND account_id=? AND snapshot_at=?",
-        (attempt, uid, row.id, account_id, snapshot),
+        " AND connection_id=? AND account_id=? AND snapshot_at=? AND generation=?",
+        (attempt, uid, row.id, account_id, snapshot, generation),
     ).fetchone()
     if saved is not None:
         receipt = _RECEIPT.validate_json(row_str(saved, "summary"))
@@ -841,9 +882,17 @@ def _stage_delivery(
     receipt = _Receipt(outcome, summaries, missed)
     c.execute(
         "INSERT INTO sync_receipts (attempt_id,user_id,connection_id,account_id,"
-        "snapshot_at,summary)"
-        " VALUES (?,?,?,?,?,?)",
-        (attempt, uid, row.id, account_id, snapshot, _RECEIPT.dump_json(receipt).decode()),
+        "snapshot_at,summary,generation)"
+        " VALUES (?,?,?,?,?,?,?)",
+        (
+            attempt,
+            uid,
+            row.id,
+            account_id,
+            snapshot,
+            _RECEIPT.dump_json(receipt).decode(),
+            generation,
+        ),
     )
     for summary in summaries:
         c.execute(
@@ -904,13 +953,20 @@ def _manual_sync(
                 result = _manual_pull(context, account, run, choice)
             except PeriodChallengeError as error:
                 with _manual_lock:
-                    _check_current(context, run)
+                    dbmod.begin_write(c)
+                    try:
+                        _check_current(context, run)
+                    except HTTPException:
+                        c.rollback()
+                        if _manual_runs.get((uid, cid)) is run:
+                            get_runner().cancel(cid)
+                        raise
                     c.execute(
                         "UPDATE bank_connections SET status='awaiting_sms',"
                         " pending_account_id=?, updated_at=? WHERE id=?",
                         (account.id, _now(), cid),
                     )
-                    _save_checkpoint(c, cid, error)
+                    _stage_checkpoint(c, cid, error)
                     c.commit()
                     run.key = error.key
                     run.deadline = monotonic() + 600
@@ -923,6 +979,7 @@ def _manual_sync(
             with _manual_lock:
                 _apply_manual(context, run, account.id, result)
         with _manual_lock:
+            dbmod.begin_write(c)
             _check_current(context, run)
             c.execute(
                 "UPDATE bank_connections SET status='connected', last_error=NULL,"
@@ -945,6 +1002,7 @@ def _manual_sync(
         raise HTTPException(409, "no matching challenge") from None
     except ConnectorError as error:
         with _manual_lock:
+            dbmod.begin_write(c)
             _check_current(context, run)
             _fail(c, cid, error)
     finally:
@@ -957,6 +1015,7 @@ def _check_current(context: SyncContext, run: _ManualRun) -> None:
     uid, cid = context.user_id, context.row.id
     if (
         _manual_runs.get((uid, cid)) is not run
+        or run.generations != _generations(context)
         or _bindings(_linked_accounts(context.connection, cid, uid)) != run.bindings
         or run.cards != _card_bindings(context.connection, uid)
     ):
@@ -984,10 +1043,14 @@ def sync_connection(
             raise HTTPException(400, "connection has no credentials")
         if not creds.get("code"):
             creds["code"] = f"{secrets.randbelow(10000):04d}"
-            c.execute(
-                "UPDATE bank_connections SET credentials_encrypted=? WHERE id=?",
-                (crypto.encrypt(creds), cid),
+            updated = c.execute(
+                "UPDATE bank_connections SET credentials_encrypted=? WHERE id=?"
+                " AND user_id=? AND credentials_encrypted=?",
+                (crypto.encrypt(creds), cid, uid, row.credentials_encrypted),
             )
+            if updated.rowcount != 1:
+                raise HTTPException(409, "credentials changed; restart sync")
+            row = _load(c, cid, uid)
             c.commit()
         session = crypto.decrypt(row.session_encrypted)
         if body is not None:
@@ -1001,7 +1064,8 @@ def sync_connection(
             _mark_connected(c, cid)
             return _aggregate(results, unmapped)
         except SmsRequiredError as error:
-            _save_checkpoint(c, cid, error)
+            _stage_checkpoint(c, cid, error)
+            c.commit()
             return SyncStatusResponse(
                 status=ConnectionStatus.AWAITING_SMS,
                 message=SMS_SENT,
@@ -1047,7 +1111,8 @@ def submit_sms(
         except NoPendingLoginError as e:
             raise HTTPException(409, "no login awaiting a code") from e
         except SmsRequiredError as error:
-            _save_checkpoint(c, cid, error)
+            _stage_checkpoint(c, cid, error)
+            c.commit()
             return SyncStatusResponse(
                 status=ConnectionStatus.AWAITING_SMS,
                 message=CODE_REJECTED,
@@ -1067,7 +1132,8 @@ def submit_sms(
                 remaining,
             )
         except SmsRequiredError as error:
-            _save_checkpoint(c, cid, error)
+            _stage_checkpoint(c, cid, error)
+            c.commit()
             return SyncStatusResponse(
                 status=ConnectionStatus.AWAITING_SMS,
                 message=SMS_SENT,

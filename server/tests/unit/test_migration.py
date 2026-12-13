@@ -17,7 +17,7 @@ from monori.server.app.importer import tx_hash
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-HEAD = "0025"
+HEAD = "0026"
 assert LEGACY_REVISIONS[-1] == "0006"
 
 OLD_SCHEMA = """
@@ -700,4 +700,30 @@ def test_0024_does_not_infer_coverage_from_legacy_sync(tmp_path: pathlib.Path) -
     finally:
         c.close()
     command.downgrade(cfg, "0023")
+    command.upgrade(cfg, "head")
+
+
+def test_0026_preserves_unversioned_receipts(tmp_path: pathlib.Path) -> None:
+    path = tmp_path / "receipts.db"
+    cfg = _alembic_config(path)
+    command.upgrade(cfg, "0025")
+    with sqlite3.connect(path) as old:
+        old.executescript("""
+INSERT INTO users (email,email_canonical,password_hash,created_at)
+VALUES ('a@b.c','a@b.c','h','t');
+INSERT INTO bank_connections(user_id,bank,kind,created_at,updated_at)
+VALUES (1,'bank','fake','t','t');
+INSERT INTO accounts(user_id,name,connection_id) VALUES(1,'Card',1);
+INSERT INTO sync_receipts VALUES('attempt',1,1,1,'t','{}');
+""")
+    old.close()
+    command.upgrade(cfg, "head")
+    c = connect(path)
+    try:
+        assert _int_scalar(c, "SELECT COUNT(*) FROM sync_sources") == 0
+        assert _int_scalar(c, "SELECT COUNT(*) FROM sync_receipts WHERE generation IS NULL") == 1
+        assert _str_scalar(c, "SELECT attempt_id FROM sync_receipts") == "attempt"
+    finally:
+        c.close()
+    command.downgrade(cfg, "0025")
     command.upgrade(cfg, "head")

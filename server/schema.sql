@@ -271,7 +271,8 @@ CREATE TABLE IF NOT EXISTS sync_receipts (
   connection_id INTEGER NOT NULL REFERENCES bank_connections (id) ON DELETE CASCADE,
   account_id INTEGER NOT NULL REFERENCES accounts (id) ON DELETE CASCADE,
   snapshot_at TEXT NOT NULL,
-  summary TEXT NOT NULL
+  summary TEXT NOT NULL,
+  generation TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_sync_receipts_source ON sync_receipts (
   user_id, connection_id, account_id
@@ -281,3 +282,30 @@ CREATE TABLE IF NOT EXISTS sync_receipt_batches (
   attempt_id TEXT NOT NULL REFERENCES sync_receipts (attempt_id) ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS idx_sync_receipt_batches_attempt ON sync_receipt_batches (attempt_id);
+
+CREATE TABLE IF NOT EXISTS sync_sources (
+  account_id INTEGER PRIMARY KEY REFERENCES accounts (id) ON DELETE CASCADE,
+  connection_id INTEGER NOT NULL REFERENCES bank_connections (id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  generation TEXT NOT NULL UNIQUE
+);
+CREATE INDEX IF NOT EXISTS idx_sync_sources_connection ON sync_sources (connection_id, user_id);
+CREATE TRIGGER IF NOT EXISTS invalidate_account_id_source
+AFTER UPDATE OF user_id, connection_id, bank_ref ON accounts
+WHEN old.user_id IS NOT new.user_id
+OR old.connection_id IS NOT new.connection_id
+OR old.bank_ref IS NOT new.bank_ref
+BEGIN
+DELETE FROM sync_sources
+WHERE account_id = old.id;
+END;
+CREATE TRIGGER IF NOT EXISTS invalidate_connection_id_source
+AFTER UPDATE OF user_id, bank, kind, credentials_encrypted ON bank_connections
+WHEN old.user_id IS NOT new.user_id
+OR old.bank IS NOT new.bank
+OR old.kind IS NOT new.kind
+OR old.credentials_encrypted IS NOT new.credentials_encrypted
+BEGIN
+DELETE FROM sync_sources
+WHERE connection_id = old.id;
+END;

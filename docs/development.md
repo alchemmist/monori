@@ -274,5 +274,19 @@ second time. Legacy imports keep their previous behavior and hash index.
 
 Without a stable transaction ID, one copy in each of two incomplete pages is
 ambiguous. Never commit such pages independently: re-read the entire day.
-Source identity here is the owner, connection and linked account, not yet a
-durable binding generation. Do not reuse attempts across rebinding or restart.
+
+### Source binding generations (revision 0026)
+
+Before a manual pull the API assigns each linked source an opaque generation
+in `sync_sources` under the database write lock, then releases the lock before
+browser work. Changing a source account reference, owner, connection or
+credentials invalidates its generation even if the original values are later
+restored. No-op edits preserve it. Manual challenges and writes must still
+match the frozen generations, account list and card routing. A stale delivery
+gets HTTP 409; start a fresh sync instead of resubmitting its challenge.
+
+New receipts include the generation for internal delivery replay. Pre-0026
+receipts retain their counts but have no generation. Generations fence active
+attempts, not ledger identity: relinking the same source does not by itself
+cause previously imported purchases to be inserted again. This is not a
+cross-process lease or a restart checkpoint. Keep the single-API pilot limit.
