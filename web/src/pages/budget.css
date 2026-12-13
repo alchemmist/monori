@@ -966,21 +966,22 @@
     }
 }
 
-/* dark: the grid lives inside a frosted card — its sticky header, group rows and
-   hover become translucent glass lifts instead of opaque near-black bars over it.
-   the header stays opaque enough to hide rows scrolling under it without a
-   backdrop blur (which would escape the card's overflow clip and square its top
-   corners) */
-.theme-dark .budget-grid th {
-    background: rgb(255 255 255 / 6%);
+.theme-dark .card.tx-table,
+.theme-dark .card.budget-month-card {
+    background: var(--m-canvas);
+    backdrop-filter: none;
 }
 
-.theme-dark .group-row td {
-    background: rgb(255 255 255 / 6%);
+.theme-dark .ledger-grid {
+    --m-surface: var(--m-canvas);
+    --m-surface-raised: color-mix(in srgb, var(--mantine-color-white) 6%, var(--m-canvas));
+    --m-surface-hover: color-mix(in srgb, var(--mantine-color-white) 9%, var(--m-canvas));
+
+    background: var(--m-canvas);
 }
 
-.theme-dark .cat-row:hover {
-    background: rgb(255 255 255 / 9%);
+.theme-dark .budget-grid:not(.ledger-grid) th {
+    background: color-mix(in srgb, var(--mantine-color-white) 6%, transparent);
 }
 
 /* floating "back to top" for the long transactions ledger — fixed to the
