@@ -1440,6 +1440,38 @@ def test_heartbeat_budget_and_takeover(cid: int, monkeypatch: pytest.MonkeyPatch
         assert sync_lease.owner(c, cid) == successor
 
 
+def test_background_reuses_current_session_without_logging_it(
+    cid: int,
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    background: Event,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    sessions: list[JsonObject | None] = []
+    credentials: list[JsonObject] = []
+    pull = Source.pull
+
+    def record(self: Source, plan: PullPlan, window: SyncPeriod) -> SyncBatch:
+        sessions.append(self.session)
+        credentials.append(self.credentials)
+        self.session = {"token": "private-session"}
+        return pull(self, plan, window)
+
+    monkeypatch.setattr(Source, "pull", record)
+    path = f"/api/connections/{cid}/sync"
+    client.post(path, json=CUSTOM).raise_for_status()
+    accepted = client.post(path + "?background=true", json=CUSTOM)
+    assert accepted.status_code == 202
+    assert background.wait(5)
+    assert sessions == [None, {"token": "private-session"}]
+    assert credentials[0]["phone"] == "+7"
+    assert credentials[1] == credentials[0]
+    assert "private-session" not in caplog.text
+    progress = client.get(path + "/progress")
+    assert progress.json()["stage"] == "completed"
+    assert "private-session" not in progress.text
+
+
 def test_background_crash_is_resumable(
     cid: int,
     client: TestClient,
@@ -1455,6 +1487,8 @@ def test_background_crash_is_resumable(
         accepted = client.post(path + "?background=true", json=CUSTOM)
         assert accepted.status_code == 202
         assert background.wait(5)
+    assert "Background sync interrupted" in caplog.messages
+    assert "Worker error redacted" in caplog.text
     assert "private payload" not in caplog.text
     saved = client.get(path + "/progress").json()
     assert saved["stage"] == "interrupted"
