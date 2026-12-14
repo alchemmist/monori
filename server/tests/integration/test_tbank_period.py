@@ -1,6 +1,7 @@
 # Copyright (c) 2026
 """Exercise the T-Bank worker and import boundary without launching Chromium."""
 
+from datetime import UTC, datetime
 from pathlib import Path
 from unittest.mock import MagicMock
 from urllib.parse import parse_qs, urlsplit
@@ -45,10 +46,12 @@ def test_tbank_scoped_replay(
     page.goto.side_effect = navigate
 
     def download(path: str) -> None:
+        midnight = datetime(2024, 2, 28, 21, tzinfo=UTC)
+        following = datetime(2024, 2, 29, 21, tzinfo=UTC)
         assert parse_qs(urlsplit(page.url).query) == {
             "account": ["fixture"],
-            "rangeStart": ["1709154000000"],
-            "rangeEnd": ["1709240399999"],
+            "rangeStart": [str(int(midnight.timestamp()) * 1000)],
+            "rangeEnd": [str(int(following.timestamp()) * 1000 - 1)],
         }
         fixture = Path(__file__).parents[1] / "fixtures" / "tbank_period.csv"
         Path(path).write_bytes(fixture.read_bytes())

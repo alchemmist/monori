@@ -921,10 +921,11 @@ def test_range_url_includes_whole_local_day_and_only_selected_account(
 ) -> None:
     connector = TBankConnector({**CREDS, "account": "other"}, account_ref="a b&x")
     plan = PullPlan.resolve(LEAP_DAY, SNAPSHOT, pilot)
+    start = int(datetime(2024, 2, 28, 21, tzinfo=UTC).timestamp()) * 1000
+    end = int(datetime(2024, 2, 29, 21, tzinfo=UTC).timestamp()) * 1000 - 1
     assert (
         connector.operations_url(plan)
-        == TBankConnector.URL_OPERATIONS
-        + "?account=a%20b%26x&rangeStart=1709154000000&rangeEnd=1709240399999"
+        == TBankConnector.URL_OPERATIONS + f"?account=a%20b%26x&rangeStart={start}&rangeEnd={end}"
     )
     with pytest.raises(ConnectorError, match="requires an account"):
         _connector({**CREDS, "account": "legacy"}).operations_url(plan)
@@ -962,8 +963,8 @@ def test_period_survives_otp_and_clips_today_at_snapshot(
     assert "profile" in connector.session
     assert parse_qs(urlsplit(page.url).query) == {
         "account": ["test"],
-        "rangeStart": ["1708722000000"],
-        "rangeEnd": ["1709288183456"],
+        "rangeStart": [str(int(datetime(2024, 2, 23, 21, tzinfo=UTC).timestamp()) * 1000)],
+        "rangeEnd": [str(int(SNAPSHOT.timestamp()) * 1000 + 456)],
     }
     assert page.log[-1] == PageEvent("ready", TBankConnector.LOGIN_TIMEOUT_MS, "visible")
     assert page.download_triggered
