@@ -469,6 +469,7 @@ def test_checkpoint_survives_runner_boundary(
 
 
 class WindowConnector(base.Connector):
+    selection = "unselected"
     capabilities = SyncCapabilities(
         timezone=ZoneInfo("Europe/Moscow"), selection="range", history="unknown", resume="window"
     )
@@ -483,13 +484,17 @@ class WindowConnector(base.Connector):
             return SyncBatch(
                 window=SyncPeriod(start=window.end, end=window.end), rows=(), evidence="empty"
             )
-        error = SmsRequiredError(ConnectorChallenge(kind="account", prompt="Choose"))
+        error = SmsRequiredError(
+            ConnectorChallenge(kind="account", prompt="Choose", accounts=["first", "second"])
+        )
         error.checkpoint = {"profile": "private"}
         raise error
 
     def resume_pull(self, plan: PullPlan, code: str) -> SyncBatch:
         self.seen.append((plan, code))
-        if code == "account":
+        if code in {"first", "second"}:
+            self.selection = code
+        if code in {"first", "second", "incorrect"}:
             raise SmsRequiredError(ConnectorChallenge(kind="captcha", prompt="Captcha"))
         if code == "captcha":
             raise SmsRequiredError(ConnectorChallenge(kind="code", prompt="Code"))
@@ -499,7 +504,7 @@ class WindowConnector(base.Connector):
             msg = "private adapter failure"
             raise ConnectorError(msg)
         self.session = {"token": "updated"}
-        row = base.SyncRow(plan.period.end.isoformat(), -100, "Cafe", "", "", "")
+        row = base.SyncRow(plan.period.end.isoformat(), -100, self.selection, "", "", "")
         return SyncBatch(window=plan.period, rows=(row,), evidence="export")
 
 
@@ -522,10 +527,21 @@ def test_scoped_challenges_freeze_plan_and_rotate_keys(runner: Runner, scoped: S
     key = first.value.key
     with pytest.raises(NoPendingLoginError):
         runner.resume(7, "legacy")
-    for answer, kind in [("account", "captcha"), ("captcha", "code"), ("code", "pin")]:
+    assert scoped.scope is not None
+    assert first.value.challenge.accounts == ["first", "second"]
+    seen = {key.challenge_id}
+    for answer, kind in [
+        ("second", "captcha"),
+        ("incorrect", "captcha"),
+        ("captcha", "code"),
+        ("code", "pin"),
+    ]:
         with pytest.raises(PeriodChallengeError) as retry:
             runner.resume(7, answer, key)
         assert retry.value.challenge.kind == kind
+        assert retry.value.key.attempt_id == scoped.scope.attempt_id
+        assert retry.value.key.challenge_id not in seen
+        seen.add(retry.value.key.challenge_id)
         runner.discard_question(7, key)
         with pytest.raises(NoPendingLoginError):
             runner.resume(7, "stale", key)
@@ -535,9 +551,10 @@ def test_scoped_challenges_freeze_plan_and_rotate_keys(runner: Runner, scoped: S
     assert result.session == {"token": "updated"}
     assert result.batch.status == "complete"
     assert result.rows[0].date == "2024-03-01"
-    assert scoped.scope is not None
+    assert result.rows[0].description == "second"
     assert WindowConnector.seen == [
-        (scoped.scope.plan, value) for value in ("start", "account", "captcha", "code", "pin")
+        (scoped.scope.plan, value)
+        for value in ("start", "second", "incorrect", "captcha", "code", "pin")
     ]
     with pytest.raises(NoPendingLoginError):
         runner.resume(7, "again", key)
