@@ -732,7 +732,12 @@ describe("Manual sync", () => {
         const { user } = renderUI(<ConnectionDialog account={account} onClose={vi.fn()} />);
         await user.click(await screen.findByText("Pick a bank"));
         await user.click(await screen.findByRole("option", { name: "Demo Bank" }));
-        await user.selectOptions(await screen.findByLabelText("Sync period"), "last_month");
+        const picker = await screen.findByLabelText("Sync period");
+        await user.selectOptions(picker, "last_month");
+        expect(screen.queryByLabelText("From")).toBeNull();
+        expect(screen.queryByText(/Find the first gap/)).toBeNull();
+        fireEvent.change(picker, { target: { value: "" } });
+        expect(picker).toHaveValue("last_month");
         await user.click(screen.getByRole("button", { name: /Bank.*Demo Bank/ }));
         await user.click(await screen.findByRole("option", { name: "Other Bank" }));
         expect(screen.getByLabelText("Sync period")).toHaveValue("standard");
@@ -1133,7 +1138,8 @@ describe("Background manual sync", () => {
         const { user } = renderUI(
             <ConnectionDialog account={account} connection={connection} onClose={close} />,
         );
-        await user.click(await screen.findByText("Continue sign-in"));
+        expect(await screen.findByText(/Closing this dialog does not stop/)).toBeVisible();
+        await user.click(screen.getByText("Continue sign-in"));
         expect(send).toHaveBeenCalledWith(7, { runId: "saved" });
         await user.type(await screen.findByLabelText("SMS code"), "1234");
         await user.click(screen.getByRole("button", { name: "Confirm" }));
@@ -1141,6 +1147,23 @@ describe("Background manual sync", () => {
         await user.click(await screen.findByText("Close"));
         expect(close).toHaveBeenCalled();
         expect(cancel).not.toHaveBeenCalled();
+    });
+    it("offers a new sync rather than resume for a completed single-window request", async () => {
+        vi.spyOn(api, "syncProgress").mockResolvedValue({
+            runId: "completed",
+            stage: "completed",
+            sourceCount: 1,
+            committedSources: 1,
+            inserted: 5,
+            skipped: 0,
+        });
+        renderUI(<ConnectionDialog account={account} connection={connection} onClose={vi.fn()} />);
+        expect(await screen.findByText("Sync finished")).toBeVisible();
+        expect(screen.getByText("Sources finished: 1 of 1")).toBeVisible();
+        expect(screen.queryByText(/Windows saved/)).toBeNull();
+        expect(screen.queryByText(/Closing this dialog/)).toBeNull();
+        expect(screen.queryByText("Resume sync")).toBeNull();
+        expect(screen.getByRole("button", { name: "Sync now" })).toBeEnabled();
     });
     it("does not replace a tracked run with a different tab's counters", async () => {
         vi.spyOn(api, "syncProgress")
