@@ -166,3 +166,20 @@ This is a checklist for a separately authorized pilot, not part of CI.
    limitations. Never publish account identifiers, personal dates, amounts,
    URLs, codes, cookies, HTML, screenshots, traces, HAR files or database copies.
    Stop the pilot, disable its flags and follow the agreed retention plan.
+
+## Check a recycled browser view
+
+The default test suite does not require an installed browser. With the test
+dependencies above and Playwright Chromium installed, run the additional
+browser contract explicitly:
+
+```sh
+.venv/bin/pytest -q server/tests/sync_dom.py
+```
+
+This test uses an offline `about:blank` document, blocks service workers and
+aborts network requests. It replaces three links with three different nodes
+on the first scroll. The reader must keep the first view's credit, count both
+identical debits on the lower day and stop before the older payment. A busy
+or stalled view must not close that day; losing the card filter must fail.
+This verifies browser parsing and navigation logic, not the live bank's DOM.

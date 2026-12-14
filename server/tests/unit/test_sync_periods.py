@@ -278,3 +278,21 @@ def test_archive_dates_require_an_open_terminal_batch() -> None:
 def test_archive_capability_rejects_unsupported_source(caps: SyncCapabilities) -> None:
     with pytest.raises(ValueError, match="single verified history pull"):
         replace(caps, archive_boundary=True)
+
+
+def test_calendar_partitions_preserve_dates_in_both_directions() -> None:
+    """Compare forward and newest-first plans with an independent list of calendar days."""
+    for size in range(1, 33):
+        days = [NOW.date() - timedelta(days=i) for i in reversed(range(size))]
+        period = SyncPeriod(start=days[0], end=days[-1])
+        for limit in range(1, size + 2):
+            plan = PullPlan.resolve(period, NOW, replace(RANGE, max_window_days=limit))
+            feed = PullPlan.resolve(period, NOW, replace(FEED, stream_days=limit))
+            for windows in (list(plan.windows()), list(reversed(list(feed.stream_windows())))):
+                observed = []
+                for window in windows:
+                    assert window.start is not None
+                    length = (window.end - window.start).days + 1
+                    assert 1 <= length <= limit
+                    observed.extend(window.start + timedelta(days=i) for i in range(length))
+                assert observed == days
