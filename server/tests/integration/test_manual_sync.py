@@ -19,7 +19,7 @@ from monori.server.app.connectors.periods import PullPlan, SyncBatch, SyncCapabi
 from monori.server.app.routers import connections, manual_sync
 from monori.server.app.routers.connections import _apply_manual
 from monori.server.app.sync_coverage import covered
-from monori.server.app.sync_protocol import PeriodResult
+from monori.server.app.sync_protocol import PeriodResult, Scope
 from monori.server.app.sync_runner import LocalRunner, SyncRequest
 from monori.server.tests.conftest import AccountOptions, Api, login_as
 from monori.server.tests.sync_worker import remote_runner
@@ -430,16 +430,16 @@ def test_repeated_delivery_recovers_committed_summary(
     def lose_ack(
         context: connections.SyncContext,
         run: connections._ManualRun,
-        account_id: int,
+        delivery: Scope,
         result: base.SyncResult,
     ) -> None:
-        _apply_manual(context, run, account_id, result)
+        _apply_manual(context, run, delivery, result)
         original = list(run.results)
         run.periods.clear()
         run.results.clear()
-        _apply_manual(context, run, account_id, result)
+        _apply_manual(context, run, delivery, result)
         assert run.results == original
-        _apply_manual(context, run, account_id, result)
+        _apply_manual(context, run, delivery, result)
         assert run.results == original
 
     monkeypatch.setattr(connections, "_apply_manual", lose_ack)
@@ -1120,3 +1120,159 @@ def test_cancel_records_progress_before_runner_cleanup(
             release.set()
         assert first.result().status_code == 200
     assert client.post(path + "/sync", json=CUSTOM).status_code == 200
+
+
+RANGE = {"period": {"kind": "custom", "start": "2024-01-30", "end": "2024-04-01"}}
+WINDOWS = [
+    {"start": "2024-01-30", "end": "2024-02-29"},
+    {"start": "2024-03-01", "end": "2024-03-31"},
+    {"start": "2024-04-01", "end": "2024-04-01"},
+]
+
+
+@pytest.mark.parametrize("mode", ["local", "remote"])
+@pytest.mark.parametrize("fault", ["before", "after"])
+def test_resume_disjoint_windows_at_commit_boundary(
+    cid: int, client: TestClient, monkeypatch: pytest.MonkeyPatch, mode: str, fault: str
+) -> None:
+    monkeypatch.setenv("MONORI_SYNC_WINDOWS", "1")
+    runner = remote_runner() if mode == "remote" else LocalRunner()
+    monkeypatch.setattr(connections, "get_runner", lambda: runner)
+    path = f"/api/connections/{cid}/sync"
+    with closing(db.connect()) as c, monkeypatch.context() as crash:
+        if fault == "before":
+            c.execute(
+                "CREATE TRIGGER stop_second BEFORE INSERT ON sync_receipts"
+                " WHEN (SELECT count(*) FROM sync_receipts)=1"
+                " BEGIN SELECT RAISE(ABORT,'crash'); END"
+            )
+            c.commit()
+            with pytest.raises(sqlite3.IntegrityError, match="crash"):
+                client.post(path, json=RANGE, headers=KEY)
+            c.execute("DROP TRIGGER stop_second")
+            c.commit()
+        else:
+            crash.setattr(connections, "_record_receipt", Mock(side_effect=RuntimeError("crash")))
+            with pytest.raises(RuntimeError, match="crash"):
+                client.post(path, json=RANGE, headers=KEY)
+        assert c.execute("SELECT COUNT(*) FROM sync_receipts").fetchone()[0] == 1
+        assert c.execute("SELECT COUNT(*) FROM sync_coverage").fetchone()[0] == 1
+        assert c.execute("SELECT COUNT(*) FROM transactions").fetchone()[0] == 1
+        account = c.execute("SELECT account_id FROM sync_receipts").fetchone()[0]
+    saved = client.get(path + "/progress").json()
+    assert saved["stage"] == "interrupted"
+    assert saved["sourceCount"] == 1
+    assert saved["committedSources"] == 0
+    assert saved["windows"] == {
+        "total": 3,
+        "committed": 1,
+        "last": {
+            "accountId": account,
+            "requested": WINDOWS[0],
+            "outcome": "complete",
+        },
+    }
+    resume = f"{path}/{saved['runId']}/resume"
+    monkeypatch.delenv("MONORI_SYNC_WINDOWS")
+    assert client.post(resume).status_code == 409
+    monkeypatch.setenv("MONORI_SYNC_WINDOWS", "1")
+    replacement = remote_runner() if mode == "remote" else LocalRunner()
+    monkeypatch.setattr(connections, "get_runner", lambda: replacement)
+    done = client.post(resume).json()
+    assert [item["requested"] for item in done["periods"]] == WINDOWS
+    assert done["inserted"] == 3
+    assert done["skipped"] == 0
+    assert client.post(path, json=RANGE, headers=KEY).json() == done
+    with closing(db.connect()) as c:
+        assert c.execute("SELECT COUNT(*) FROM transactions").fetchone()[0] == 3
+    assert [plan.period.end.isoformat() for _, plan in Source.calls] == (
+        ["2024-02-29"]
+        + (["2024-03-31"] if fault == "before" else [])
+        + ["2024-03-31", "2024-04-01"]
+    )
+    assert len({plan.snapshot_at for _, plan in Source.calls}) == 1
+    final = client.get(path + "/progress").json()
+    assert final["stage"] == "completed"
+    assert final["committedSources"] == 1
+    assert final["windows"]["committed"] == 3
+
+
+@pytest.mark.parametrize("mode", ["local", "remote"])
+def test_multiple_window_questions_and_partial_source(
+    cid: int, client: TestClient, api: Api, monkeypatch: pytest.MonkeyPatch, mode: str
+) -> None:
+    monkeypatch.setenv("MONORI_SYNC_WINDOWS", "1")
+    runner = remote_runner() if mode == "remote" else LocalRunner()
+    monkeypatch.setattr(connections, "get_runner", lambda: runner)
+    _link(client, cid, api.default_account(), "partial")
+    _link(client, cid, api.account("Second"), "ask")
+    path = f"/api/connections/{cid}"
+    response = client.post(path + "/sync", json=RANGE, headers=KEY).json()
+    for index in range(3):
+        saved = client.get(path + "/sync/progress").json()
+        assert saved["stage"] == "awaiting_user"
+        assert saved["committedSources"] == 1
+        assert saved["windows"]["committed"] == index + 3
+        answer = {"challengeId": response["challengeId"], "code": "0000"}
+        monkeypatch.delenv("MONORI_SYNC_WINDOWS")
+        assert client.post(path + "/sms", json=answer).status_code == 409
+        assert client.post(path + "/sync", json=RANGE, headers=KEY).status_code == 409
+        monkeypatch.setenv("MONORI_SYNC_WINDOWS", "1")
+        response = client.post(path + "/sms", json=answer).json()
+        assert client.post(path + "/sms", json=answer).status_code == 409
+    assert response["inserted"] == 3
+    assert [item["outcome"] for item in response["periods"]] == ["partial"] * 3 + ["complete"] * 3
+    assert client.get(path + "/sync/progress").json()["stage"] == "partial"
+    with closing(db.connect()) as c:
+        assert c.execute("SELECT COUNT(*) FROM sync_coverage").fetchone()[0] == 3
+        assert c.execute("SELECT COUNT(*) FROM sync_receipts").fetchone()[0] == 6
+
+
+def test_window_budget_checks_before_dispatch(
+    cid: int, client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = f"/api/connections/{cid}/sync"
+    monkeypatch.setenv("MONORI_SYNC_WINDOWS", "1")
+    large = {"period": {"kind": "custom", "start": "0001-01-01", "end": "2024-01-01"}}
+    for endpoint in (path, path + "/preview"):
+        assert client.post(endpoint, json=large).status_code == 422
+    assert not Source.calls
+    assert client.get(path + "/progress").json() is None
+
+
+def test_cancel_during_second_window_preserves_first_receipt(
+    cid: int, client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("MONORI_SYNC_WINDOWS", "1")
+    path = f"/api/connections/{cid}"
+    started = Event()
+    release = Event()
+    original = Source.pull
+
+    def pause(self: Source, plan: PullPlan, window: SyncPeriod) -> SyncBatch:
+        if window.end == date(2024, 3, 31):
+            started.set()
+            assert release.wait(10)
+        return original(self, plan, window)
+
+    monkeypatch.setattr(Source, "pull", pause)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        pending = pool.submit(client.post, path + "/sync", json=RANGE, headers=KEY)
+        try:
+            assert started.wait(10)
+            client.post(path + "/cancel").raise_for_status()
+        finally:
+            release.set()
+        assert pending.result().status_code == 409
+    saved = client.get(path + "/sync/progress").json()
+    assert saved["stage"] == "cancelled"
+    assert saved["inserted"] == 1
+    assert saved["windows"]["committed"] == 1
+    done = client.post(f"{path}/sync/{saved['runId']}/resume").json()
+    assert done["inserted"] == 3
+    assert [plan.period.end.isoformat() for _, plan in Source.calls] == [
+        "2024-02-29",
+        "2024-03-31",
+        "2024-03-31",
+        "2024-04-01",
+    ]

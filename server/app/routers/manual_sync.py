@@ -4,6 +4,7 @@
 import os
 from dataclasses import field
 from datetime import UTC, date, datetime
+from itertools import islice
 from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
@@ -16,7 +17,7 @@ from monori.server.app.connectors import base
 from monori.server.app.connectors.periods import PullPlan, SyncCapabilities, SyncPeriod
 from monori.server.app.db_records import row_str
 from monori.server.app.db_types import DatabaseConnection
-from monori.server.app.sync_protocol import PeriodResult
+from monori.server.app.sync_protocol import PeriodResult, Scope
 
 
 @dataclass(config=ConfigDict(extra="forbid", strict=True))
@@ -100,6 +101,29 @@ class RequestPlan:
     bindings: str
     attempts: list[UUID]
     windows: list[SyncPeriod | None] | None = None
+    parts: list[SyncPeriod] | None = Field(default=None, exclude_if=lambda value: value is None)
+
+    def deliveries(self, sources: "Sources") -> list[Scope]:
+        """Expand persisted attempts without re-splitting dates after a restart."""
+        plans = self.plans(sources.ids)
+        if self.parts is None:
+            return [
+                Scope(
+                    user_id=sources.uid, account_id=account, attempt_id=attempt, plan=plans[account]
+                )
+                for account, attempt in zip(sources.ids, self.attempts, strict=True)
+                if account in plans
+            ]
+        require_windows()
+        windows = [
+            PullPlan.resolve(part, self.plan.snapshot_at, self.plan.capabilities)
+            for part in self.parts
+        ]
+        selected = ((account, window) for account in plans for window in windows)
+        return [
+            Scope(user_id=sources.uid, account_id=account, attempt_id=attempt, plan=window)
+            for (account, window), attempt in zip(selected, self.attempts, strict=True)
+        ]
 
     def plans(self, ids: list[int]) -> dict[int, PullPlan]:
         """Expand a frozen request, including revision 0027 shared-window records."""
@@ -185,6 +209,12 @@ def advertise(info: base.ConnectorInfo) -> None:
     info.verified_refresh = os.getenv("MONORI_VERIFIED_REFRESH") == "1"
 
 
+def require_windows() -> None:
+    """Gate both resumed attempts and subsequent windows."""
+    if os.getenv("MONORI_SYNC_WINDOWS") != "1":
+        raise HTTPException(409, "multi-window sync is disabled")
+
+
 def require_enabled(period: Selection | None = None) -> None:
     """Gate both new requests and continuations on the API server."""
     if os.getenv("MONORI_MANUAL_PERIODS") != "1":
@@ -218,6 +248,9 @@ def _overlap() -> int:
     return days
 
 
+_MAX_DELIVERIES = 32
+
+
 def _plan(
     c: DatabaseConnection, sources: Sources, period: Selection, caps: SyncCapabilities
 ) -> RequestPlan:
@@ -233,9 +266,17 @@ def _plan(
             plan = PullPlan.resolve(choice, snapshot, caps)
         except ValueError:
             raise HTTPException(422, "invalid sync period") from None
-        if next(plan.windows()) != plan.period:
+        if next(plan.windows()) == plan.period:
+            return RequestPlan(period, plan, sources.bindings, attempts)
+        if os.getenv("MONORI_SYNC_WINDOWS") != "1" or caps.resume != "window":
             raise HTTPException(422, "period exceeds the source window limit")
-        return RequestPlan(period, plan, sources.bindings, attempts)
+        parts = list(islice(plan.windows(), _MAX_DELIVERIES + 1))
+        count = len(parts) * len(sources.ids)
+        if count > _MAX_DELIVERIES:
+            raise HTTPException(422, "too many sync windows")
+        return RequestPlan(
+            period, plan, sources.bindings, [uuid4() for _ in range(count)], parts=parts
+        )
     windows = _verified_windows(c, sources, period, caps, snapshot)
     first = next((w for w in windows if w is not None), None)
     if first is None:

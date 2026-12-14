@@ -8,9 +8,21 @@ from pydantic import Field, TypeAdapter
 from pydantic.dataclasses import dataclass
 
 from monori.server.app import sync_lease
-from monori.server.app.db_records import row_int, row_str
+from monori.server.app.db_records import row_int, row_optional_str, row_str
 from monori.server.app.db_types import DatabaseConnection
-from monori.server.app.routers.manual_sync import ManualBody, RequestPlan, Sources
+from monori.server.app.routers.manual_sync import ManualBody, RequestPlan, SourceResult, Sources
+
+
+@dataclass(kw_only=True)
+class WindowProgress:
+    """Track committed windows separately from source completion and verified coverage."""
+
+    total: int
+    committed: int
+    last: SourceResult | None
+
+
+_WINDOWS = TypeAdapter(WindowProgress)
 
 
 @dataclass(kw_only=True)
@@ -22,6 +34,11 @@ class Counters:
     committed_sources: int = Field(serialization_alias="committedSources")
     inserted: int
     skipped: int
+    windows: WindowProgress | None = Field(default=None, exclude_if=lambda value: value is None)
+
+    def checkpoint(self) -> str | None:
+        """Encode only the last committed range and counters."""
+        return _WINDOWS.dump_json(self.windows).decode() if self.windows is not None else None
 
 
 @dataclass(kw_only=True)
@@ -38,13 +55,13 @@ def start(
     uid, cid = sources.uid, sources.cid
     c.execute(
         "INSERT INTO sync_runs (run_id,user_id,connection_id,request_key,lease_token,"
-        " stage,source_count,committed_sources,inserted,skipped,ordinal)"
-        " VALUES (?,?,?,?,?,?,?,?,?,?,(SELECT COALESCE(MAX(ordinal),0)+1 FROM sync_runs"
+        " stage,source_count,committed_sources,inserted,skipped,window_progress,ordinal)"
+        " VALUES (?,?,?,?,?,?,?,?,?,?,?,(SELECT COALESCE(MAX(ordinal),0)+1 FROM sync_runs"
         " WHERE user_id=? AND connection_id=?))"
         " ON CONFLICT (user_id,connection_id,request_key) DO UPDATE SET"
         " lease_token=excluded.lease_token,stage=excluded.stage,ordinal=excluded.ordinal,"
         " committed_sources=excluded.committed_sources,inserted=excluded.inserted,"
-        " skipped=excluded.skipped",
+        " skipped=excluded.skipped,window_progress=excluded.window_progress",
         (
             str(uuid4()),
             uid,
@@ -56,6 +73,7 @@ def start(
             progress.committed_sources,
             progress.inserted,
             progress.skipped,
+            progress.checkpoint(),
             uid,
             cid,
         ),
@@ -73,8 +91,16 @@ def stage(c: DatabaseConnection, token: str, state: str) -> None:
 def checkpoint(c: DatabaseConnection, token: str, progress: Counters) -> None:
     """Use absolute totals so a lost acknowledgement cannot double the counters."""
     result = c.execute(
-        "UPDATE sync_runs SET stage=?,committed_sources=?,inserted=?,skipped=? WHERE lease_token=?",
-        (progress.stage, progress.committed_sources, progress.inserted, progress.skipped, token),
+        "UPDATE sync_runs SET stage=?,committed_sources=?,inserted=?,skipped=?,"
+        " window_progress=? WHERE lease_token=?",
+        (
+            progress.stage,
+            progress.committed_sources,
+            progress.inserted,
+            progress.skipped,
+            progress.checkpoint(),
+            token,
+        ),
     )
     if result.rowcount != 1:
         raise HTTPException(409, "sync journal no longer matches the attempt")
@@ -93,7 +119,9 @@ def latest(c: DatabaseConnection, uid: int, cid: int) -> Progress | None:
     state = row_str(row, "stage")
     if state in {"running", "awaiting_user"} and row["live_token"] is None:
         state = "interrupted"
+    windows = row_optional_str(row, "window_progress")
     return Progress(
+        windows=_WINDOWS.validate_json(windows) if windows is not None else None,
         run_id=UUID(row_str(row, "run_id")),
         stage=state,
         source_count=row_int(row, "source_count"),

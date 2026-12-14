@@ -393,6 +393,15 @@ future, reversed or oversized windows, extra fields, explicit `null` and
 open-history requests return `422`. Disabled or incompatible connectors
 return `409`. No real bank is enabled by the flag alone.
 
+With `MONORI_SYNC_WINDOWS=1`, a range connector declaring both a finite
+window limit and window resume can split a longer custom period or preset.
+The API freezes disjoint, inclusive windows in chronological order per source,
+with at most 32 deliveries across all sources for a split request. The preview
+still shows the full requested range. Each delivery uses a separate v2 request
+and attempt ID. The next request waits for the previous receipt to commit.
+This is not a streaming cursor protocol. Incremental refresh and `next_gap`
+keep their existing limits. No feed is divided into arbitrary pages.
+
 For a retryable manual sync, send one `Idempotency-Key` header containing a
 random UUIDv4. Repeat the same `/sync` body and key after a lost response.
 The key is scoped to the signed-in user and connection. A new key or no key
@@ -421,6 +430,8 @@ A completed request adds `periods` to the normal summary, for example:
 }
 ```
 
+For split requests, `periods` contains one outcome per delivered window;
+`accounts` contains destination batch summaries. Account IDs may repeat.
 Check every source outcome: `complete`, verified `empty`, or `partial`.
 `connected` describes authentication, not completeness. Partial results may
 include in-range imports. `dateFrom` and `dateTo` describe rows, not coverage.
@@ -477,17 +488,20 @@ any journaled run. Bodyless sync and previews never create runs.
 
 Stages are `running`, `awaiting_user`, `interrupted`, `failed`, `cancelled`,
 `partial` and `completed`. A missing or expired lease makes a nonterminal run
-appear interrupted on read. Counts are committed source windows and routed
-transaction totals, not a percentage of bank history. A partial window is a
-committed source, not evidence that the full period was read. The journal
-survives API restarts but does not restore a browser, prompt or OTP.
+appear interrupted on read. `committedSources` counts sources with all planned
+windows committed. Split requests also return `windows` with `total`,
+`committed` and `last` (the latest committed `periods` entry or `null`).
+These counters and dates describe delivery, not verified coverage. Partial
+windows count as delivered but cannot certify coverage. Independent windows
+can still proceed; any partial result keeps the final stage `partial`.
+The journal survives API restarts but does not restore a browser, prompt or OTP.
 
 ### `POST /api/connections/{id}/sync/{runId}/resume`
 
 No body. Reuses the frozen manual request, even if the original client did not
 supply an idempotency key. A new unkeyed `/sync` still starts a fresh read.
 Resume validates the owner, connection, source generations, routing, connector
-capabilities and committed batches. It skips the committed prefix and may ask
+capabilities and committed batches. It skips the committed window prefix, even within a source, and may ask
 for a new login. A live question on this API process can be returned again;
 an active worker elsewhere returns `409` until cancellation or lease expiry.
 A fully delivered request replays its summary without changing the latest run.

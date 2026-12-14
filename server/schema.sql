@@ -336,6 +336,7 @@ CREATE TABLE IF NOT EXISTS sync_runs (
   inserted INTEGER NOT NULL,
   skipped INTEGER NOT NULL,
   ordinal INTEGER NOT NULL,
+  window_progress TEXT,
   UNIQUE (user_id, connection_id, request_key),
   FOREIGN KEY (user_id, connection_id, request_key)
   REFERENCES sync_requests (user_id, connection_id, request_key) ON DELETE CASCADE
