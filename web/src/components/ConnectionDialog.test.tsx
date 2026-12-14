@@ -1490,7 +1490,13 @@ describe("Background manual sync", () => {
         },
     );
     it("only polls in the ready and progress views, not while signing in", async () => {
-        const poll = vi.spyOn(api, "syncProgress").mockResolvedValue(null);
+        let fail!: () => void;
+        const poll = vi.spyOn(api, "syncProgress").mockImplementation(
+            () =>
+                new Promise((_, reject) => {
+                    fail = () => reject(new Error("Offline"));
+                }),
+        );
         const send = vi
             .spyOn(useStore.getState(), "backgroundSync")
             .mockResolvedValue({ status: "awaiting_sms", challengeId: "otp" });
@@ -1509,6 +1515,8 @@ describe("Background manual sync", () => {
         expect(screen.getByText("Syncing…")).toBeVisible();
         await act(async () => settle());
         await screen.findByLabelText("SMS code");
+        await act(async () => fail());
+        expect(screen.queryByRole("alert")).toBeNull();
         expect(poll).toHaveBeenCalledOnce();
         expect(send).not.toHaveBeenCalled();
     });

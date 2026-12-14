@@ -49,7 +49,7 @@ type SignIn = { connectionId: Id } & (
 type DialogStep = "credentials" | "ready" | "syncing" | "progress" | SignIn | "done" | "error";
 interface DialogFooter {
     apply: string;
-    onApply: () => void | Promise<void>;
+    onApply: (() => void | Promise<void>) | null;
     applyProps: { loading?: boolean; disabled?: boolean };
 }
 
@@ -374,10 +374,10 @@ export default function ConnectionDialog({
     };
 
     // Background questions survive closing; legacy logins must release the browser.
-    const parkedQuestion = typeof step === "object" && step.background;
+    const signIn = typeof step === "object" ? step : null;
     const handleClose = () => {
-        if (typeof step === "object" && !parkedQuestion) {
-            cancelConnectionSync(step.connectionId).catch(() => {});
+        if (signIn && !signIn.background) {
+            cancelConnectionSync(signIn.connectionId).catch(() => {});
         }
         onClose();
     };
@@ -572,24 +572,25 @@ export default function ConnectionDialog({
             needsPreview && !preview
                 ? {
                       apply: "Preview dates",
-                      onApply: async () => {
-                          if (!request) return;
-                          setError("");
-                          setBusy(true);
-                          try {
-                              setPreview({
-                                  timezone: request.timezone,
-                                  rows: await api.previewSync(connection.id, request.period),
-                              });
-                          } catch (e) {
-                              setError(String(e));
-                          } finally {
-                              setBusy(false);
-                          }
-                      },
+                      onApply:
+                          request &&
+                          (async () => {
+                              setError("");
+                              setBusy(true);
+                              try {
+                                  setPreview({
+                                      timezone: request.timezone,
+                                      rows: await api.previewSync(connection.id, request.period),
+                                  });
+                              } catch (e) {
+                                  setError(String(e));
+                              } finally {
+                                  setBusy(false);
+                              }
+                          }),
                       applyProps: {
                           loading: busy,
-                          disabled: !request || !accountComplete(readyConnector),
+                          disabled: !accountComplete(readyConnector),
                       },
                   }
                 : {
@@ -606,7 +607,7 @@ export default function ConnectionDialog({
                               !accountComplete(readyConnector),
                       },
                   };
-    } else if (typeof step === "object" && isAccount) {
+    } else if (signIn && isAccount) {
         body = (
             <Radio.Group label={challenge.prompt} value={code} onChange={setCode}>
                 {challenge.accounts.map((name, index) => (
@@ -616,10 +617,10 @@ export default function ConnectionDialog({
         );
         footer = {
             apply: "Continue",
-            onApply: () => confirmSms(step),
+            onApply: () => confirmSms(signIn),
             applyProps: { loading: busy, disabled: !codeComplete },
         };
-    } else if (typeof step === "object") {
+    } else if (signIn) {
         body = (
             <>
                 <Txt tone="secondary" caption>
@@ -681,7 +682,7 @@ export default function ConnectionDialog({
                         variant="subtle"
                         size="s"
                         loading={busy}
-                        onClick={() => void confirmSms(step, CAPTCHA_REFRESH)}
+                        onClick={() => void confirmSms(signIn, CAPTCHA_REFRESH)}
                     >
                         Show another CAPTCHA
                     </Button>
@@ -692,7 +693,7 @@ export default function ConnectionDialog({
                         size="s"
                         loading={busy}
                         disabled={resendSeconds > 0}
-                        onClick={() => void confirmSms(step, CODE_RESEND)}
+                        onClick={() => void confirmSms(signIn, CODE_RESEND)}
                     >
                         {resendSeconds > 0
                             ? `Resend SMS (${formatCountdown(resendSeconds)})`
@@ -703,7 +704,7 @@ export default function ConnectionDialog({
         );
         footer = {
             apply: "Confirm",
-            onApply: () => confirmSms(step),
+            onApply: () => confirmSms(signIn),
             applyProps: { loading: busy, disabled: !codeComplete },
         };
     } else if (step === "syncing") {
@@ -767,15 +768,20 @@ export default function ConnectionDialog({
         };
     }
 
+    const apply = footer.onApply;
     return (
         <AppDialog
             title={<span style={{ overflowWrap: "anywhere" }}>Bank sync — {account.name}</span>}
             onClose={handleClose}
             applyText={footer.apply}
-            onApply={() => void footer.onApply()}
+            {...(apply
+                ? {
+                      onApply: () => void apply(),
+                      applyDisabled: footer.applyProps.disabled === true,
+                  }
+                : { applyDisabled: true })}
             applyLoading={footer.applyProps.loading ?? false}
-            applyDisabled={footer.applyProps.disabled === true}
-            cancelText={active || parkedQuestion ? "Close" : "Cancel"}
+            cancelText={active || Boolean(signIn?.background) ? "Close" : "Cancel"}
             applyDanger={active && tracking}
             onCancel={handleClose}
         >
