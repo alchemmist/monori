@@ -341,6 +341,13 @@ def _advance_period(
             key=error.key,
         )
     except ConnectorError as error:
+        if (
+            isinstance(error, connectors.TemporaryReadError)
+            and error.checkpoint is None
+            and code is None
+            and attempt.scope.stream_id is None
+        ):
+            return PeriodReply(identity, "temporary_read", retry_after=error.retry_after)
         status = _error(cid, error)
         return PeriodReply(
             identity, status.status, message=status.message, checkpoint=status.checkpoint

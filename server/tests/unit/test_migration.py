@@ -17,7 +17,7 @@ from monori.server.app.importer import tx_hash
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-HEAD = "0031"
+HEAD = "0032"
 assert LEGACY_REVISIONS[-1] == "0006"
 
 OLD_SCHEMA = """
@@ -727,3 +727,33 @@ INSERT INTO sync_receipts VALUES('attempt',1,1,1,'t','{}');
         c.close()
     command.downgrade(cfg, "0025")
     command.upgrade(cfg, "head")
+
+
+def test_0032_downgrade_disarms_pending_retry(tmp_path: pathlib.Path) -> None:
+    path = tmp_path / "schedules.db"
+    cfg = _alembic_config(path)
+    command.upgrade(cfg, "0031")
+    with sqlite3.connect(path) as old:
+        old.executescript("""
+INSERT INTO users (email,email_canonical,password_hash,created_at)
+VALUES ('a@b.c','a@b.c','h','t');
+INSERT INTO bank_connections(user_id,bank,kind,created_at,updated_at)
+VALUES (1,'bank','fake','t','t');
+INSERT INTO sync_schedules VALUES (1,1,'scope','UTC',6,100,'key','scheduled',1);
+""")
+    old.close()
+    command.upgrade(cfg, "0032")
+    with sqlite3.connect(path) as current:
+        assert current.execute("SELECT retry_count,enabled FROM sync_schedules").fetchone() == (
+            0,
+            1,
+        )
+        current.execute("UPDATE sync_schedules SET retry_count=1,outcome='retry_wait'")
+    current.close()
+    command.downgrade(cfg, "0031")
+    with sqlite3.connect(path) as prior:
+        assert prior.execute("SELECT outcome,enabled FROM sync_schedules").fetchone() == (
+            "failed",
+            0,
+        )
+    prior.close()

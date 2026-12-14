@@ -762,7 +762,7 @@ export default function ConnectionDialog({
                 {body}
                 {step === "ready" && connection && readyConnector?.scheduleSync !== undefined && (
                     <SyncSchedule
-                        key={`${connection.id}:${progress?.stage === "running" ? "running" : "idle"}`}
+                        key={`${connection.id}:${progress?.stage ?? "idle"}`}
                         id={connection.id}
                         available={readyConnector.scheduleSync}
                         disabled={busy || refDirty || active}

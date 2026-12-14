@@ -332,6 +332,7 @@ export const syncScheduleSchema = z
         enabled: z.boolean(),
         outcome: z.enum([
             "scheduled",
+            "retry_wait",
             "running",
             "completed",
             "confirmation_required",
@@ -348,6 +349,7 @@ export const syncProgressSchema = z
         stage: z.enum([
             "running",
             "awaiting_user",
+            "retry_wait",
             "completed",
             "partial",
             "failed",

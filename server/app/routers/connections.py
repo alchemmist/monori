@@ -841,6 +841,16 @@ def _freeze_sources(
             raise HTTPException(409, "confirmation required")
         _require_schedule(current)
         sync_schedule.reserve(c, sources, choice.key, caps.timezone.key)
+    elif (
+        choice.key is not None
+        and c.execute(
+            "SELECT 1 FROM sync_schedules WHERE connection_id=? AND slot_key=?"
+            " AND outcome='retry_wait'",
+            (cid, str(choice.key)),
+        ).fetchone()
+        is not None
+    ):
+        raise HTTPException(409, "scheduled retry pending")
     choice.key = choice.key or uuid4()
     saved = manual_sync.resolve(c, sources, choice, caps)
     run = _ManualRun(
@@ -1304,6 +1314,17 @@ def _execute_manual(
             dbmod.begin_write(c)
             _check_current(context, run)
             sync_progress.stage(c, run.token, "failed")
+            if (
+                context.scheduled
+                and isinstance(error, connectors.TemporaryReadError)
+                and error.checkpoint is None
+                and run.live_stream is None
+                and run.intent.key is not None
+                and all(item.outcome != "partial" for item in run.periods)
+                and sync_schedule.defer(c, run.intent.key, error.retry_after)
+            ):
+                c.commit()
+                raise sync_schedule.DeferredError from None
             _fail(c, cid, error)
     finally:
         with _manual_lock:
@@ -1651,7 +1672,7 @@ def _scheduled_pull(c: dbmod.DatabaseConnection, uid: int, cid: int, key: UUID) 
             outcome = "partial"
         else:
             outcome = "completed"
-    except sync_schedule.BusyError:
+    except (sync_schedule.BusyError, sync_schedule.DeferredError):
         return
     except (HTTPException, ConnectorError):
         if not claimed:

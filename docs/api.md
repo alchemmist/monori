@@ -500,12 +500,22 @@ The API polls once per minute and starts at most one scheduled pull at a
 time across workers. An active manual lease blocks the same connection.
 The scheduler sends a cached session and **no login credentials**. The
 persisted slot UUID is the incremental request key. Missed intervals coalesce.
-Only `completed` rearms the timer, measured from completion. `scheduled` and
+Only `completed` starts a fresh interval, measured from completion. `scheduled` and
 `running` indicate a pending or active slot. `confirmation_required`, `partial`,
 `failed` and `interrupted` suspend scheduling. Check progress to continue a
-live question or run a manual refresh, then opt in again. There is no automatic
-retry of provider errors. Disabling the operator flag suspends polling but
-does not erase consent. Keep a single API worker when using legacy sync.
+live question or run a manual refresh, then opt in again. Disabling the
+operator flag suspends polling but does not erase consent. Keep a single
+API worker when using legacy sync.
+
+`retry_wait` means the same scheduled read can safely be retried. The schedule
+reports `nextAt` in UTC while enabled. The API waits at least 5, 10 and 20
+minutes respectively, or the provider's longer minimum, plus random jitter of
+up to 25% of the base delay. After three retries the schedule stops. The slot,
+run ID, snapshot and committed receipts survive restarts. Explicit resume of
+the pending slot returns `409`; deleting the schedule cancels future attempts.
+Only an adapter-classified temporary read failure qualifies, not a transport
+timeout, login challenge, partial result or uncertain session change. Deploy
+the updated strict-schema client before enabling scheduled retries.
 
 #### Verified archive pilot
 
@@ -605,7 +615,7 @@ any journaled run. Bodyless sync and previews never create runs.
 ```
 
 Stages are `running`, `awaiting_user`, `interrupted`, `failed`, `cancelled`,
-`partial` and `completed`. A missing or expired lease makes a nonterminal run
+`partial`, `completed` and (scheduled only) `retry_wait`. A missing or expired lease makes a nonterminal run
 appear interrupted on read. `committedSources` counts sources with all planned
 windows committed. Split requests also return `windows` with `total`,
 `committed` and `last` (the latest committed `periods` entry or `null`).

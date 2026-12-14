@@ -724,3 +724,36 @@ def test_no_legacy_resume_fallback(
         runner.start(scoped)
     with pytest.raises(ConnectorError):
         runner.resume(7, "answer", first.value.key)
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {},
+        {"retry_after": -1},
+        {"retry_after": 86401},
+        {"retry_after": True},
+        {"retry_after": "5"},
+        {"retry_after": 0, "checkpoint": {}},
+        {"retry_after": 30, "message": "unexpected"},
+    ],
+)
+def test_invalid_temporary_reply(extra: dict[str, object], scoped: SyncRequest) -> None:
+    assert scoped.scope is not None
+    attempt = scoped.scope.attempt_id
+    reply = httpx.Response(200, json={"status": "temporary_read", "attempt": str(attempt), **extra})
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"protocol": 2}) if request.method == "GET" else reply
+
+    with (
+        httpx.Client(base_url="http://sync", transport=httpx.MockTransport(respond)) as client,
+        pytest.raises(ConnectorError, match="Invalid period sync response"),
+    ):
+        RemoteRunner("http://sync", client).start(scoped)
+
+
+@pytest.mark.parametrize("delay", [-1, 86401, True])
+def test_invalid_provider_delay(delay: int) -> None:
+    with pytest.raises(ValueError, match="Invalid retry delay"):
+        base.TemporaryReadError(retry_after=delay)

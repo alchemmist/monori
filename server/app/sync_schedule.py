@@ -2,6 +2,7 @@
 """One persisted slot per connection. Never replay a login after an uncertain exit."""
 
 import os
+import secrets
 from datetime import UTC, datetime
 from typing import Literal
 from uuid import UUID, uuid4
@@ -130,16 +131,41 @@ class BusyError(Exception):
     """Another sync owns the single global slot."""
 
 
+class DeferredError(Exception):
+    """The journal and the retry were committed; skip normal terminal cleanup."""
+
+
+def defer(c: DatabaseConnection, key: UUID, minimum: int) -> bool:
+    """Rearm the same slot under the claim lock, never an edited or revoked schedule."""
+    row = c.execute(
+        "SELECT retry_count FROM sync_schedules WHERE slot_key=? AND enabled=0"
+        " AND outcome='interrupted' AND retry_count<3",
+        (str(key),),
+    ).fetchone()
+    if row is None:
+        return False
+    delay = 300 * 2 ** row_int(row, "retry_count")
+    next_at = sync_lease.database_time(c) + max(delay, minimum) + secrets.randbelow(delay // 4 + 1)
+    c.execute(
+        "UPDATE sync_schedules SET enabled=1,outcome='retry_wait',next_at=?,"
+        "retry_count=retry_count+1 WHERE slot_key=?",
+        (next_at, str(key)),
+    )
+    return True
+
+
 def finish(c: DatabaseConnection, key: UUID, outcome: str, *, claimed: bool) -> None:
     """Only complete success can arm another slot. A stale completion is a no-op."""
     if outcome == "completed":
         c.execute(
-            "UPDATE sync_schedules SET enabled=1,outcome=?,slot_key=?,next_at=?+hours*3600"
+            "UPDATE sync_schedules SET enabled=1,retry_count=0,outcome=?,slot_key=?,"
+            "next_at=?+hours*3600"
             " WHERE slot_key=? AND enabled=0",
             (outcome, str(uuid4()), sync_lease.database_time(c), str(key)),
         )
     else:
         c.execute(
-            "UPDATE sync_schedules SET enabled=0,outcome=? WHERE slot_key=? AND enabled=?",
-            (outcome, str(key), int(not claimed)),
+            "UPDATE sync_schedules SET enabled=0,outcome=? WHERE slot_key=? AND enabled=?"
+            " AND (enabled=0 OR next_at<=?)",
+            (outcome, str(key), int(not claimed), sync_lease.database_time(c)),
         )

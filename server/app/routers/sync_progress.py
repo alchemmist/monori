@@ -109,7 +109,10 @@ def checkpoint(c: DatabaseConnection, token: str, progress: Counters) -> None:
 def latest(c: DatabaseConnection, uid: int, cid: int) -> Progress | None:
     """Derive interruption from the same snapshot as the journal without a watchdog."""
     row = c.execute(
-        "SELECT r.*,l.token AS live_token FROM sync_runs r LEFT JOIN sync_leases l"
+        "SELECT r.*,l.token AS live_token,s.outcome AS scheduled FROM sync_runs r"
+        " LEFT JOIN sync_schedules s ON s.connection_id=r.connection_id"
+        " AND s.user_id=r.user_id AND s.slot_key=r.request_key"
+        " LEFT JOIN sync_leases l"
         " ON l.connection_id=r.connection_id AND l.token=r.lease_token AND l.expires_at>?"
         " WHERE r.user_id=? AND r.connection_id=? ORDER BY r.ordinal DESC LIMIT 1",
         (sync_lease.database_time(c), uid, cid),
@@ -117,6 +120,8 @@ def latest(c: DatabaseConnection, uid: int, cid: int) -> Progress | None:
     if row is None:
         return None
     state = row_str(row, "stage")
+    if state == "failed" and row_optional_str(row, "scheduled") == "retry_wait":
+        state = "retry_wait"
     if state in {"running", "awaiting_user"} and row["live_token"] is None:
         state = "interrupted"
     windows = row_optional_str(row, "window_progress")

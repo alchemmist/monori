@@ -10,6 +10,7 @@ from pydantic.dataclasses import dataclass
 
 from monori.common import JsonObject
 from monori.server.app.connectors.base import (
+    MAX_RETRY_AFTER,
     Connector,
     ConnectorChallenge,
     ConnectorError,
@@ -164,6 +165,9 @@ class PeriodReply:
     checkpoint: JsonObject | None = None
     key: AnswerKey | None = None
     message: str | None = None
+    retry_after: int | None = Field(
+        default=None, strict=True, ge=0, le=MAX_RETRY_AFTER, exclude_if=lambda value: value is None
+    )
 
 
 MAX_BATCH_ROWS = 10_000

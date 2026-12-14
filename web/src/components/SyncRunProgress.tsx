@@ -4,6 +4,7 @@ import Txt from "../ui/Txt.jsx";
 
 const labels = {
     running: "Sync in progress",
+    retry_wait: "Temporary read failure. Check the automatic sync schedule for retry details.",
     awaiting_user: "Bank confirmation required",
     cancelled: "Sync stopped. Saved transactions were kept.",
     interrupted: "Sync interrupted",
@@ -50,11 +51,14 @@ export function SyncRunProgress({
                     </Txt>
                 )}
             </div>
-            {run.stage !== "running" && run.stage !== "completed" && run.stage !== "partial" && (
-                <Button size="s" disabled={busy} onClick={onResume}>
-                    {run.stage === "awaiting_user" ? "Continue sign-in" : "Resume sync"}
-                </Button>
-            )}
+            {run.stage !== "retry_wait" &&
+                run.stage !== "running" &&
+                run.stage !== "completed" &&
+                run.stage !== "partial" && (
+                    <Button size="s" disabled={busy} onClick={onResume}>
+                        {run.stage === "awaiting_user" ? "Continue sign-in" : "Resume sync"}
+                    </Button>
+                )}
         </div>
     );
 }

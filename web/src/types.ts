@@ -375,6 +375,7 @@ export interface SyncProgress {
     stage:
         | "running"
         | "awaiting_user"
+        | "retry_wait"
         | "completed"
         | "partial"
         | "failed"

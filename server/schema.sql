@@ -351,5 +351,6 @@ CREATE TABLE IF NOT EXISTS sync_schedules (
   next_at INTEGER NOT NULL,
   slot_key TEXT NOT NULL UNIQUE,
   outcome TEXT NOT NULL,
-  enabled INTEGER NOT NULL CHECK (enabled IN (0, 1))
+  enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
+  retry_count INTEGER NOT NULL DEFAULT 0 CHECK (retry_count BETWEEN 0 AND 3)
 );

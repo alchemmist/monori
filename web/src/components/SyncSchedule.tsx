@@ -14,7 +14,18 @@ const paused = {
     running: "Automatic sync is running. Removing the schedule only stops future runs.",
     completed: "Automatic sync is paused by the server.",
     scheduled: "Automatic sync is paused by the server.",
+    retry_wait: "Automatic retry is paused by the server.",
 };
+
+function scheduleStatus(schedule: Schedule | null): string {
+    if (!schedule) return "Automatic sync is off.";
+    if (schedule.nextAt === null) return paused[schedule.outcome];
+    const label =
+        schedule.outcome === "retry_wait"
+            ? "Temporary read failure · Retry"
+            : `Every ${schedule.hours} hours · Next`;
+    return `${label}: ${new Date(schedule.nextAt).toLocaleString()} (local time)`;
+}
 
 export function SyncSchedule({
     id,
@@ -46,6 +57,31 @@ export function SyncSchedule({
             current = false;
         };
     }, [id]);
+    useEffect(() => {
+        if (saving || error || schedule?.outcome !== "retry_wait" || schedule.nextAt === null)
+            return;
+        let current = true;
+        const timer = window.setTimeout(
+            () => {
+                void api.syncSchedule(id).then(
+                    (value) => {
+                        if (current) setSchedule(value);
+                    },
+                    () => {
+                        if (current)
+                            setError(
+                                "Could not check the retry. Reopen this dialog to check the schedule.",
+                            );
+                    },
+                );
+            },
+            Math.max(30000, Date.parse(schedule.nextAt) - Date.now()),
+        );
+        return () => {
+            current = false;
+            window.clearTimeout(timer);
+        };
+    }, [id, schedule, saving, error]);
     async function save(remove: boolean) {
         setSaving(true);
         try {
@@ -70,13 +106,7 @@ export function SyncSchedule({
     return (
         <section aria-label="Automatic sync" style={{ display: "grid", gap: 6, minWidth: 0 }}>
             <Txt block role="status">
-                {error
-                    ? "Automatic sync status unknown."
-                    : !schedule
-                      ? "Automatic sync is off."
-                      : schedule.nextAt !== null
-                        ? `Every ${schedule.hours} hours · Next: ${new Date(schedule.nextAt).toLocaleString()} (local time)`
-                        : paused[schedule.outcome]}
+                {error ? "Automatic sync status unknown." : scheduleStatus(schedule)}
             </Txt>
             {available && (
                 <>

@@ -393,3 +393,21 @@ needs consent and scope review, revocation handling, encrypted token storage
 and recovery when a rotated token becomes invalid before local commit.
 Browser pilots do not establish official API support. Scheduling alone does
 not satisfy the live-provider milestone of #38.
+
+
+### Temporary provider failures
+
+Use `TemporaryReadError(retry_after=seconds)` only for an idempotent read
+that the provider explicitly rejected without changing login, token or
+cursor state. A documented rate limit on such an endpoint is an example.
+Use an integer minimum from 0 to 86400 seconds; if the provider requires
+more time, stop instead of shortening its delay. Do not classify by error
+text or treat every HTTP 429 or 503 as safe. Never use this signal for
+sign-in, token rotation, challenge answers or ambiguous network failures.
+
+The private v2 `temporary_read` reply includes the attempt ID and a strict
+`retry_after`, with no checkpoint, session, rows, message or challenge.
+An incompatible worker or invalid payload fails closed. Manual calls still
+fail once. Scheduled retries reuse the frozen plan and skip already committed
+sources. The failure journal and retry budget commit together under the
+current lease. A partial source, stream or checkpoint prevents rearming.

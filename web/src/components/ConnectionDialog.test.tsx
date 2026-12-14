@@ -960,6 +960,24 @@ describe("Background manual sync", () => {
         expect(update).toBeDisabled();
         expect(screen.getByLabelText("Sync period")).toHaveValue("standard");
     });
+    it("shows a deferred slot without offering a second login", async () => {
+        vi.spyOn(api, "connectionsAvailable").mockResolvedValue([
+            { ...connector, manualPeriods, scheduleSync: true, backgroundSync: true },
+        ]);
+        vi.spyOn(api, "syncSchedule").mockResolvedValue({
+            hours: 12,
+            timezone: "UTC",
+            enabled: true,
+            outcome: "retry_wait",
+            nextAt: "2026-03-01T12:00:00Z",
+        });
+        vi.spyOn(api, "syncProgress").mockResolvedValue({ ...run, stage: "retry_wait" });
+        renderUI(<ConnectionDialog account={account} connection={connection} onClose={vi.fn()} />);
+        expect(await screen.findByText(/Check the automatic sync schedule/)).toBeVisible();
+        expect(await screen.findByText(/Temporary read failure · Retry/)).toBeVisible();
+        expect(screen.queryByRole("button", { name: "Resume sync" })).toBeNull();
+        expect(screen.getByRole("button", { name: "Remove schedule" })).toBeEnabled();
+    });
     it("does not claim scheduling is off after a lost response", async () => {
         vi.spyOn(api, "connectionsAvailable").mockResolvedValue([
             { ...connector, scheduleSync: true },

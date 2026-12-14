@@ -279,6 +279,25 @@ class RemoteRunner:
             raise ConnectorError(msg) from None
         if reply.attempt != attempt:
             raise ConnectorError(msg)
+        if reply.retry_after is not None:
+            if (
+                stream_id is not None
+                or reply.status != "temporary_read"
+                or any(
+                    value is not None
+                    for value in (
+                        reply.stream_id,
+                        reply.key,
+                        reply.batch,
+                        reply.session,
+                        reply.challenge,
+                        reply.checkpoint,
+                        reply.message,
+                    )
+                )
+            ):
+                raise ConnectorError(msg)
+            raise connectors.TemporaryReadError(retry_after=reply.retry_after)
         if (
             reply.status == ("done" if stream_id is None else "batch")
             and reply.batch is not None

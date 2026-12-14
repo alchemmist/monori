@@ -11,10 +11,10 @@ export function useSyncProgress(connId: Id | null) {
     const stage = progress?.stage;
     const active = stage === "running" || stage === "awaiting_user";
     useEffect(() => {
-        if (connId == null || (stage !== undefined && !active)) return;
+        if (connId == null || (stage !== undefined && !active && stage !== "retry_wait")) return;
         let disposed = false;
         let timer: number;
-        let delay = 1000;
+        let delay = stage === "retry_wait" ? 30000 : 1000;
         const poll = async () => {
             try {
                 const next = await api.syncProgress(connId);
@@ -28,8 +28,10 @@ export function useSyncProgress(connId: Id | null) {
                 setProgress(next);
                 if (next.stage !== stage && next.stage !== "running")
                     void load({ preserveView: true });
-                if (next.stage !== "running" && next.stage !== "awaiting_user") return;
-                delay = next.stage === "running" ? 1000 : 5000;
+                if (next.stage === "running") delay = 1000;
+                else if (next.stage === "awaiting_user") delay = 5000;
+                else if (next.stage === "retry_wait") delay = 30000;
+                else return;
             } catch {
                 if (disposed) return;
                 setPollError("Could not check sync progress. Retrying…");
@@ -41,7 +43,11 @@ export function useSyncProgress(connId: Id | null) {
             );
         };
         if (stage === undefined) void poll();
-        else timer = window.setTimeout(() => void poll(), document.hidden ? 15000 : 1000);
+        else
+            timer = window.setTimeout(
+                () => void poll(),
+                document.hidden ? Math.max(delay, 15000) : delay,
+            );
         return () => {
             disposed = true;
             window.clearTimeout(timer);

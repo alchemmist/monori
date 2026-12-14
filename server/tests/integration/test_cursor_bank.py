@@ -12,7 +12,7 @@ from uuid import uuid4
 import pytest
 from fastapi.testclient import TestClient
 
-from monori.server.app import db, sync_lease
+from monori.server.app import db, sync_lease, sync_schedule
 from monori.server.app.connectors import base
 from monori.server.app.connectors.periods import PullPlan, SyncBatch, SyncPeriod
 from monori.server.app.main import app
@@ -388,3 +388,152 @@ def test_other_connection_occupies_global_slot(
         c.commit()
     connections.schedule_tick()
     assert client.get(scheduled).json()["outcome"] == "completed"
+
+
+def _advance_retry(key: str, count: int, delay: int) -> None:
+    with closing(db.connect()) as c:
+        row = c.execute(
+            "SELECT next_at,retry_count FROM sync_schedules WHERE slot_key=?", (key,)
+        ).fetchone()
+        assert row["retry_count"] == count
+        assert row["next_at"] == delay
+        c.execute("UPDATE sync_schedules SET next_at=1")
+        c.commit()
+
+
+def test_schedule_transient_budget(
+    client: TestClient, scheduled: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    key = _due(client, scheduled)
+    monkeypatch.setattr(sync_lease, "database_time", lambda _c: 10000)
+    monkeypatch.setattr(sync_schedule.secrets, "randbelow", lambda bound: bound - 1)
+    pull = Mock(side_effect=base.TemporaryReadError())
+    monkeypatch.setattr(CursorBank, "pull", pull)
+    path = scheduled.removesuffix("/schedule")
+    for count, delay in enumerate((375, 750, 1500), 1):
+        connections.schedule_tick()
+        connections.schedule_tick()
+        assert pull.call_count == count
+        retry = client.get(scheduled).json()
+        assert retry["enabled"]
+        assert retry["outcome"] == "retry_wait"
+        journal = client.get(path + "/progress").json()
+        assert journal["stage"] == "retry_wait"
+        resume = client.post(f"{path}/{journal['runId']}/resume")
+        assert resume.status_code == 409
+        assert resume.json()["detail"] == "scheduled retry pending"
+        _advance_retry(key, count, 10000 + delay)
+    connections.schedule_tick()
+    connections.schedule_tick()
+    assert pull.call_count == 4
+    assert client.get(scheduled).json()["outcome"] == "failed"
+    assert client.get(path + "/progress").json()["stage"] == "failed"
+
+
+@pytest.mark.parametrize("partial", [False, True])
+def test_retry_preserves_receipts(
+    client: TestClient, scheduled: str, api: Api, monkeypatch: pytest.MonkeyPatch, *, partial: bool
+) -> None:
+    path = scheduled.removesuffix("/schedule")
+    cid = int(path.split("/")[3])
+    account = api.account("Another")
+    client.patch(
+        f"/api/accounts/{account}", json={"connectionId": cid, "bankRef": "other"}
+    ).raise_for_status()
+    client.post(
+        path, json={"period": {"kind": "preset", "value": "last_7_days"}}
+    ).raise_for_status()
+    key = _due(client, scheduled)
+    monkeypatch.setattr(sync_lease, "database_time", lambda _c: 10000)
+    monkeypatch.setattr(sync_schedule.secrets, "randbelow", lambda _bound: 0)
+    original = CursorBank.pull
+    calls = []
+
+    def temporary(self: CursorBank, plan: PullPlan, window: SyncPeriod) -> SyncBatch:
+        assert not self.credentials
+        calls.append((self.account_ref, plan))
+        if len(calls) == 2:
+            raise base.TemporaryReadError(retry_after=900)
+        if partial:
+            return SyncBatch(window=window, rows=())
+        return original(self, plan, window)
+
+    monkeypatch.setattr(CursorBank, "pull", temporary)
+    connections.schedule_tick()
+    journal = client.get(path + "/progress").json()
+    assert journal["committedSources"] == 1
+    if partial:
+        assert journal["stage"] == "failed"
+        assert not client.get(scheduled).json()["enabled"]
+        return
+    _advance_retry(key, 1, 10900)
+    clock = Mock()
+    clock.now.return_value = datetime(2024, 3, 2, tzinfo=UTC)
+    monkeypatch.setattr(manual_sync, "datetime", clock)
+    connections.schedule_tick()
+    done = client.get(path + "/progress").json()
+    assert done["stage"] == "completed"
+    assert done["runId"] == journal["runId"]
+    assert done["committedSources"] == 2
+    assert len(calls) == 3
+    assert calls[1] == calls[2]
+    assert calls[0][0] != calls[1][0]
+    assert len(api.snapshot().transactions) == 4
+    with closing(db.connect()) as c:
+        assert c.execute("SELECT retry_count FROM sync_schedules").fetchone()[0] == 0
+
+
+def test_retry_revocation(
+    client: TestClient, scheduled: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _due(client, scheduled)
+    pull = Mock(side_effect=base.TemporaryReadError())
+    monkeypatch.setattr(CursorBank, "pull", pull)
+    connections.schedule_tick()
+    assert client.get(scheduled).json()["outcome"] == "retry_wait"
+    client.delete(scheduled).raise_for_status()
+    connections.schedule_tick()
+    pull.assert_called_once()
+    assert client.get(scheduled).json() is None
+
+
+def test_temporary_checkpoint_fails_closed(
+    client: TestClient, scheduled: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _due(client, scheduled)
+    error = base.TemporaryReadError()
+    error.checkpoint = {"token": "sensitive"}
+    monkeypatch.setattr(CursorBank, "pull", Mock(side_effect=error))
+    connections.schedule_tick()
+    status = client.get(scheduled)
+    assert status.json()["outcome"] == "failed"
+    assert "sensitive" not in status.text
+
+
+def test_revoked_during_temporary_failure(
+    client: TestClient, scheduled: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _due(client, scheduled)
+
+    def revoke(_plan: PullPlan, _window: SyncPeriod) -> SyncBatch:
+        client.delete(scheduled).raise_for_status()
+        raise base.TemporaryReadError
+
+    pull = Mock(side_effect=revoke)
+    monkeypatch.setattr(CursorBank, "pull", pull)
+    connections.schedule_tick()
+    connections.schedule_tick()
+    pull.assert_called_once()
+    assert client.get(scheduled).json() is None
+
+
+def test_temporary_manual_read_does_not_schedule(
+    client: TestClient, path: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pull = Mock(side_effect=base.TemporaryReadError(retry_after=60))
+    monkeypatch.setattr(CursorBank, "pull", pull)
+    result = client.post(path, json={"period": {"kind": "preset", "value": "last_7_days"}})
+    assert result.status_code == 502
+    assert client.get(path + "/schedule").json() is None
+    assert client.get(path + "/progress").json()["stage"] == "failed"
+    pull.assert_called_once()

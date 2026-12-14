@@ -18,6 +18,7 @@ from pydantic.dataclasses import dataclass as pydantic_dataclass
 
 from monori.common import JsonObject
 
+MAX_RETRY_AFTER = 86_400
 PUBLIC_ERROR_STATUS = "public_error"
 
 
@@ -87,6 +88,18 @@ class ConnectorError(Exception):
     """A sync failed for a reason the user should see (auth rejected, bank down)."""
 
     checkpoint: JsonObject | None = None
+
+
+class TemporaryReadError(ConnectorError):
+    """An idempotent read failed without changing authentication or provider state."""
+
+    def __init__(self, *, retry_after: int = 0) -> None:
+        """Use a provider minimum in seconds, never a raw message or response body."""
+        if type(retry_after) is not int or not 0 <= retry_after <= MAX_RETRY_AFTER:
+            msg = "Invalid retry delay"
+            raise ValueError(msg)
+        super().__init__("Temporary read failure")
+        self.retry_after = retry_after
 
 
 class PublicConnectorError(ConnectorError):
