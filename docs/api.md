@@ -329,6 +329,10 @@ not a substitute for checking ownership in the public router.
 `done` carries a batch, not a guarantee of completeness. Check its evidence.
 The initial transport accepts at most 10,000 rows and 8 MiB of serialized batch
 data; exceeding either returns an empty **partial** batch without coverage.
+`POST /v2/runs/{cid}/discard` accepts the challenge key itself and discards
+only a matching parked question. Cleanup is best effort. Never fall back to
+connection-wide cancellation if an older worker lacks this endpoint.
+
 The application must not expose private sessions, checkpoints or worker payloads.
 Multi-window delivery and durable acknowledgements are not implemented here.
 
@@ -467,14 +471,22 @@ from the `awaiting_sms` response. Every new question replaces that identifier.
 A live question expires after ten minutes. Never replay a code after a lost
 response: repeat the keyed `/sync` request instead. After process loss a stale
 answer returns `409`. The dialog reuses a key on Retry where `crypto.randomUUID`
-is available, but does not persist it after closing or reloading. The pilot still
-requires one API process and does not resume within an account.
+is available, but does not persist it after closing or reloading. A finite manual request holds a database lease per connection. A competing
+process receives `409` while the lease is live, including retries with the same
+key. Route answers to the original API process. After process loss, wait for
+expiry (up to ten minutes since the last renewal) or explicitly cancel before
+retrying. The lease renews on a committed source, a new question and a valid
+answer, not during a blocking bank call. Late results cannot write after expiry.
+There is no within-account resume. Legacy sync does not acquire a lease, so
+keep a single API worker when mixing legacy and manual requests.
 
 ### `POST /api/connections/{id}/cancel`
 
 Abandons a login parked at the OTP step: closes the connector (releasing its
 browser session) and drops the connection out of `awaiting_sms`. Called when the
-user closes the dialog mid-verification.
+user closes the dialog mid-verification. Cancellation also revokes the manual
+lease across processes. This fences further writes, not necessarily the browser
+in another process. Already committed source imports are not rolled back.
 
 ## Interactive docs
 

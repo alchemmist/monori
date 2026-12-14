@@ -31,7 +31,7 @@ from pydantic import ConfigDict, Field, TypeAdapter
 from pydantic.dataclasses import dataclass as pydantic_dataclass
 
 from monori.common import JsonObject
-from monori.server.app import crypto
+from monori.server.app import crypto, sync_lease
 from monori.server.app import db as dbmod
 from monori.server.app.auth import AuthenticatedUser, current_user
 from monori.server.app.connectors import base as connectors
@@ -636,6 +636,7 @@ def update_credentials(
         _validate_credentials(row.bank, row.kind, body.credentials)
         _forget(uid, cid)
         get_runner().cancel(cid)
+        c.execute("DELETE FROM sync_leases WHERE connection_id=?", (cid,))
         creds_dict = dict(body.credentials)
         creds_dict["code"] = f"{secrets.randbelow(10000):04d}"
         c.execute(
@@ -685,6 +686,7 @@ def cancel_sync(
         _load(c, cid, uid)
         _forget(uid, cid)
         get_runner().cancel(cid)
+        c.execute("DELETE FROM sync_leases WHERE connection_id=?", (cid,))
         c.execute(
             "UPDATE bank_connections SET status='disconnected', pending_account_id=NULL,"
             " updated_at=? WHERE id=? AND status='awaiting_sms'",
@@ -712,8 +714,9 @@ class ManualQuestion(SyncStatusResponse):
 
 @dataclass(slots=True)
 class _ManualRun:
-    """Single-process pilot state without credentials or challenge answers."""
+    """Local continuation of a database-fenced manual attempt."""
 
+    token: str = field(repr=False)
     plans: dict[int, PullPlan]
     bindings: tuple[tuple[int, str | None], ...]
     cards: dict[str, set[int]]
@@ -769,6 +772,8 @@ def _freeze_sources(
         or _bindings(_linked_accounts(c, cid, uid)) != _bindings(accounts)
     ):
         raise HTTPException(409, "connection changed; restart sync")
+    token = sync_lease.claim(c, cid)
+    context.session = crypto.decrypt(current.session_encrypted)
     generations = _generations(context)
     for account in accounts:
         if account.id not in generations:
@@ -788,6 +793,7 @@ def _freeze_sources(
     sources = manual_sync.Sources(uid, cid, ids, fingerprint)
     saved = manual_sync.resolve(c, sources, choice, caps)
     run = _ManualRun(
+        token=token,
         plans=saved.plans(ids),
         bindings=_bindings(accounts),
         cards=cards,
@@ -815,16 +821,19 @@ def _claim_manual(
 ) -> _ManualRun | ManualQuestion:
     owner = (context.user_id, context.row.id)
     with _manual_lock:
+        c, cid = context.connection, context.row.id
         now = monotonic()
         for identity, old in list(_manual_runs.items()):
-            if old.deadline is not None and old.deadline <= now:
+            expired = old.deadline is not None and old.deadline <= now
+            if expired or (identity == owner and sync_lease.owner(c, cid) != old.token):
                 del _manual_runs[identity]
-                get_runner().cancel(identity[1])
+                if old.deadline is not None and old.key is not None:
+                    get_runner().discard_question(identity[1], old.key)
+        active = _manual_runs.get(owner)
         if isinstance(choice, manual_sync.ManualBody):
             caps = manual_sync.capabilities(
                 choice, context.row.bank, context.row.kind, len(accounts)
             )
-            active = _manual_runs.get(owner)
             if active is not None:
                 if (
                     choice.key is not None
@@ -856,8 +865,13 @@ def _claim_manual(
             or context.row.status != ConnectionStatus.AWAITING_SMS
         ):
             del _manual_runs[owner]
-            get_runner().cancel(context.row.id)
+            sync_lease.release(c, cid, current.token)
+            c.commit()
+            get_runner().discard_question(cid, current.key)
             raise HTTPException(409, "account mapping changed; restart sync")
+        dbmod.begin_write(c)
+        sync_lease.renew(c, cid, current.token)
+        c.commit()
         current.question = None
         current.deadline = None
         return current
@@ -988,6 +1002,7 @@ def _apply_manual(
     try:
         _check_current(context, run)
         receipt = _stage_delivery(context, run, account_id, result)
+        sync_lease.renew(c, context.row.id, run.token)
         if account_id == next(reversed(run.plans)):
             c.execute(
                 "UPDATE bank_connections SET status='connected', last_error=NULL,"
@@ -1033,8 +1048,7 @@ def _manual_sync(
                         _check_current(context, run)
                     except HTTPException:
                         c.rollback()
-                        if _manual_runs.get((uid, cid)) is run:
-                            get_runner().cancel(cid)
+                        get_runner().discard_question(cid, error.key)
                         raise
                     c.execute(
                         "UPDATE bank_connections SET status='awaiting_sms',"
@@ -1042,9 +1056,10 @@ def _manual_sync(
                         (account.id, _now(), cid),
                     )
                     _stage_checkpoint(c, cid, error)
+                    sync_lease.renew(c, cid, run.token)
                     c.commit()
                     run.key = error.key
-                    run.deadline = monotonic() + 600
+                    run.deadline = monotonic() + sync_lease.TTL
                     run.question = ManualQuestion(
                         status=ConnectionStatus.AWAITING_SMS,
                         message=SMS_SENT,
@@ -1076,14 +1091,19 @@ def _manual_sync(
             _fail(c, cid, error)
     finally:
         with _manual_lock:
-            if run.deadline is None and _manual_runs.get((uid, cid)) is run:
-                _forget(uid, cid)
+            if run.deadline is None:
+                if _manual_runs.get((uid, cid)) is run:
+                    _forget(uid, cid)
+                c.rollback()
+                sync_lease.release(c, cid, run.token)
+                c.commit()
 
 
 def _check_current(context: SyncContext, run: _ManualRun) -> None:
     uid, cid = context.user_id, context.row.id
     if (
         _manual_runs.get((uid, cid)) is not run
+        or sync_lease.owner(context.connection, cid) != run.token
         or run.generations != _generations(context)
         or _bindings(_linked_accounts(context.connection, cid, uid)) != run.bindings
         or run.cards != _card_bindings(context.connection, uid)
@@ -1152,6 +1172,8 @@ def sync_connection(
         session = crypto.decrypt(row.session_encrypted)
         if body is not None:
             return _manual_sync(SyncContext(c, row, creds, session, uid), accounts, body)
+        if sync_lease.owner(c, cid) is not None:
+            raise HTTPException(409, "manual sync already active")
         _forget(uid, cid)
         try:
             results, unmapped = _sync_accounts(
@@ -1194,7 +1216,7 @@ def submit_sms(
                 body,
             )
         with _manual_lock:
-            if (uid, cid) in _manual_runs:
+            if sync_lease.owner(c, cid) is not None:
                 raise HTTPException(409, "challenge identifier required")
         pending_id = (
             row.pending_account_id

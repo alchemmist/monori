@@ -526,6 +526,7 @@ def test_scoped_challenges_freeze_plan_and_rotate_keys(runner: Runner, scoped: S
         with pytest.raises(PeriodChallengeError) as retry:
             runner.resume(7, answer, key)
         assert retry.value.challenge.kind == kind
+        runner.discard_question(7, key)
         with pytest.raises(NoPendingLoginError):
             runner.resume(7, "stale", key)
         key = retry.value.key
@@ -540,6 +541,15 @@ def test_scoped_challenges_freeze_plan_and_rotate_keys(runner: Runner, scoped: S
     ]
     with pytest.raises(NoPendingLoginError):
         runner.resume(7, "again", key)
+
+
+def test_discard_only_matching_question(runner: Runner, scoped: SyncRequest) -> None:
+    with pytest.raises(PeriodChallengeError) as first:
+        runner.start(scoped)
+    runner.discard_question(7, first.value.key)
+    runner.discard_question(7, first.value.key)
+    with pytest.raises(NoPendingLoginError):
+        runner.resume(7, "account", first.value.key)
 
 
 def test_new_attempt_rejects_old_answer_and_cancel(runner: Runner, scoped: SyncRequest) -> None:

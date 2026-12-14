@@ -143,6 +143,20 @@ class LocalRunner:
             if not parked:
                 run.close()
 
+    def discard_question(self, cid: int, key: AnswerKey) -> None:
+        """Close only this parked question, never a successor on the same connection."""
+        with self._lock:
+            run = self._pending.get(cid)
+            if (
+                run is None
+                or not run.parked
+                or not isinstance(run.connector, PeriodAttempt)
+                or run.connector.key != key
+            ):
+                return
+            del self._pending[cid]
+        run.close()
+
     def cancel(self, cid: int) -> None:
         """Invalidate the owner before closing a pending browser."""
         with self._lock:
@@ -267,6 +281,15 @@ class RemoteRunner:
             msg = f"sync service unavailable: {e}"
             raise ConnectorError(msg) from e
         return self._unpack(r) if key is None else self._period_reply(r, key.attempt_id)
+
+    def discard_question(self, cid: int, key: AnswerKey) -> None:
+        """Never fall back to connection-wide cancellation on older workers."""
+        with contextlib.suppress(httpx.HTTPError):
+            self._client.post(
+                f"/v2/runs/{cid}/discard",
+                json=JSON_OBJECT_ADAPTER.validate_json(ANSWER.dump_json(key)),
+                timeout=httpx.Timeout(5, connect=2),
+            )
 
     def cancel(self, cid: int) -> None:
         """Handle cancel."""

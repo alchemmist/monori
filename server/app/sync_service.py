@@ -385,3 +385,19 @@ def answer_period(cid: int, body: PeriodAnswer) -> PeriodReply:
     if pending is None or attempt is None:
         raise HTTPException(409, "no matching challenge")
     return _advance_period(cid, pending.token, attempt, body.code)
+
+
+@app.post("/v2/runs/{cid}/discard")
+def discard_question(cid: int, key: AnswerKey) -> dict[str, bool]:
+    """Discard an obsolete parked question without cancelling a newer owner."""
+    with PENDING_LOCK:
+        pending = PENDING.get(cid)
+        if (
+            pending is None
+            or not isinstance(pending.connector, PeriodAttempt)
+            or pending.connector.key != key
+        ):
+            return {"discarded": False}
+        del PENDING[cid]
+    _close_connector(pending.connector)
+    return {"discarded": True}

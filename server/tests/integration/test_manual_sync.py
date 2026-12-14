@@ -12,7 +12,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from monori.common import JsonObject
-from monori.server.app import db
+from monori.server.app import db, sync_lease
 from monori.server.app.connectors import base
 from monori.server.app.connectors.base import ConnectorChallenge, SmsRequiredError, SyncRow
 from monori.server.app.connectors.periods import PullPlan, SyncBatch, SyncCapabilities, SyncPeriod
@@ -616,6 +616,12 @@ def test_http_retry_skips_first_account_after_lost_challenge(
     monkeypatch.setattr(connections, "_manual_runs", {})
     runner = LocalRunner()
     monkeypatch.setattr(connections, "get_runner", lambda: runner)
+    assert client.post(path + "/sync", json=preset, headers=KEY).status_code == 409
+    assert client.post(path + "/sync").status_code == 409
+    assert client.post(path + "/sms", json={"code": "0000"}).status_code == 409
+    with closing(db.connect()) as other_db:
+        other_db.execute("UPDATE sync_leases SET expires_at=0")
+        other_db.commit()
     retry = client.post(path + "/sync", json=preset, headers=KEY).json()
     assert retry["challengeId"] != first["challengeId"]
     assert (
@@ -693,6 +699,10 @@ def test_concurrent_http_retry_does_not_open_another_pull(
         first = pool.submit(client.post, path, json=CUSTOM, headers=KEY)
         try:
             assert started.wait(10)
+            with monkeypatch.context() as second_api:
+                second_api.setattr(connections, "_manual_runs", {})
+                assert client.post(path, json=CUSTOM, headers=KEY).status_code == 409
+                assert client.post(path, json=CUSTOM).status_code == 409
             assert client.post(path, json=CUSTOM, headers=KEY).status_code == 409
         finally:
             release.set()
@@ -909,3 +919,58 @@ def test_refresh_flag_required_through_challenge(
     assert client.post(path + "/sms", json=answer).status_code == 409
     assert client.post(path + "/cancel").status_code == 200
     assert len(Source.calls) == 1
+
+
+@pytest.mark.parametrize("mode", ["local", "remote"])
+@pytest.mark.parametrize("event", ["success", "error", "question"])
+def test_lease_takeover_fences_old_worker_and_cleanup(
+    cid: int, client: TestClient, monkeypatch: pytest.MonkeyPatch, mode: str, event: str
+) -> None:
+    runner = remote_runner() if mode == "remote" else LocalRunner()
+    monkeypatch.setattr(connections, "get_runner", lambda: runner)
+    original = Source.pull
+    successor = []
+
+    def takeover(self: Source, plan: PullPlan, window: SyncPeriod) -> SyncBatch:
+        with closing(db.connect()) as other:
+            other.execute("UPDATE sync_leases SET expires_at=0 WHERE connection_id=?", (cid,))
+            successor.append(sync_lease.claim(other, cid))
+            other.commit()
+        self.session = {"token": "obsolete"}
+        if event == "question":
+            raise SmsRequiredError(ConnectorChallenge(kind="code", prompt="Enter code"))
+        if event == "error":
+            msg = "obsolete"
+            raise base.ConnectorError(msg)
+        return original(self, plan, window)
+
+    monkeypatch.setattr(Source, "pull", takeover)
+    path = f"/api/connections/{cid}/sync"
+    assert client.post(path, json=CUSTOM).status_code == 409
+    with closing(db.connect()) as c:
+        assert sync_lease.owner(c, cid) == successor[0]
+        state = c.execute(
+            "SELECT status,session_encrypted,last_error,pending_account_id"
+            " FROM bank_connections WHERE id=?",
+            (cid,),
+        ).fetchone()
+        assert tuple(state) == ("disconnected", None, None, None)
+        assert not c.execute("SELECT 1 FROM sync_receipts").fetchall()
+        assert not c.execute("SELECT 1 FROM transactions").fetchall()
+    assert client.post(path, json=CUSTOM).status_code == 409
+
+
+def test_another_api_cancels_parked_run(
+    cid: int, client: TestClient, api: Api, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _link(client, cid, api.default_account(), "ask")
+    path = f"/api/connections/{cid}"
+    first = client.post(path + "/sync", json=CUSTOM).json()
+    with monkeypatch.context() as other:
+        other.setattr(connections, "_manual_runs", {})
+        other.setattr(connections, "get_runner", LocalRunner)
+        assert client.post(path + "/cancel").status_code == 200
+    answer = {"code": "0000", "challengeId": first["challengeId"]}
+    assert client.post(path + "/sms", json=answer).status_code == 409
+    assert len(Source.calls) == 1
+    assert client.post(path + "/sync", json=CUSTOM).json()["challengeId"] != first["challengeId"]

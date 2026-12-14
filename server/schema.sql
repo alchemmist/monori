@@ -317,3 +317,9 @@ CREATE TABLE IF NOT EXISTS sync_requests (
   request_plan TEXT NOT NULL,
   PRIMARY KEY (user_id, connection_id, request_key)
 );
+
+CREATE TABLE IF NOT EXISTS sync_leases (
+  connection_id INTEGER PRIMARY KEY REFERENCES bank_connections (id) ON DELETE CASCADE,
+  token TEXT NOT NULL,
+  expires_at INTEGER NOT NULL
+);
