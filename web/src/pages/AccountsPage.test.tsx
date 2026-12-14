@@ -1,4 +1,4 @@
-import { waitFor } from "@testing-library/react";
+import { act, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import TabHost from "../components/TabHost.jsx";
 import AccountsPage from "./AccountsPage.jsx";
@@ -710,6 +710,46 @@ describe("AccountsPage", () => {
             await waitFor(() =>
                 expect(row("Card").querySelector(".account-row__actions button")).toHaveFocus(),
             );
+        });
+
+        it("returns focus to the originating menu even when opened without prior focus", async () => {
+            seed({ accounts: [account(1), account(2)] });
+            const { user } = renderUI(<AccountsPage />);
+            const trigger = row("Account 1").querySelector<HTMLButtonElement>(
+                ".account-row__actions button",
+            )!;
+            fireEvent.click(trigger);
+            await user.click(await screen.findByRole("menuitem", { name: "Connect bank" }));
+            await user.click(await screen.findByRole("button", { name: "Close dialog" }));
+            await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+            await act(
+                async () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())),
+            );
+            expect(trigger).toHaveFocus();
+        });
+
+        it("closes without focusing another account when the current row disappears", async () => {
+            seed({ accounts: [account(1), account(2)] });
+            const { user } = renderUI(<AccountsPage />);
+            await openMenu(user, "Account 1");
+            await user.click(await screen.findByRole("menuitem", { name: "Connect bank" }));
+            await screen.findByRole("dialog");
+            act(() => {
+                seed({ accounts: [account(2)] });
+            });
+            vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame"] });
+            try {
+                await user.keyboard("{Escape}");
+                act(() => {
+                    vi.advanceTimersToNextFrame();
+                });
+                expect(screen.queryByRole("dialog")).toBeNull();
+            } finally {
+                vi.useRealTimers();
+            }
+            expect(
+                row("Account 2").querySelector(".account-row__actions button"),
+            ).not.toHaveFocus();
         });
 
         it("opens a new blank account tab with its own key", async () => {
