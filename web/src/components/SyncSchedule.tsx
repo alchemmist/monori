@@ -37,16 +37,15 @@ export function SyncSchedule({
     disabled: boolean;
 }) {
     const [schedule, setSchedule] = useState<Schedule | null>();
-    const [hours, setHours] = useState<Schedule["hours"]>(24);
+    const [draft, setDraft] = useState<Schedule["hours"]>();
+    const hours = draft ?? schedule?.hours ?? 24;
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState("");
     useEffect(() => {
         let current = true;
         void api.syncSchedule(id).then(
             (value) => {
-                if (!current) return;
-                setSchedule(value);
-                if (value) setHours(value.hours);
+                if (current) setSchedule(value);
             },
             () => {
                 if (current)
@@ -89,6 +88,7 @@ export function SyncSchedule({
                 await api.deleteSyncSchedule(id);
                 setSchedule(null);
             } else setSchedule(await api.setSyncSchedule(id, hours));
+            setDraft(undefined);
             setError("");
         } catch {
             setError(
@@ -116,7 +116,8 @@ export function SyncSchedule({
                         disabled={locked}
                         onChange={(e) => {
                             const next = Number(e.currentTarget.value);
-                            if (next === 6 || next === 12 || next === 24) setHours(next);
+                            if (next === 6 || next === 12 || next === 24)
+                                setDraft(next === schedule?.hours ? undefined : next);
                         }}
                     >
                         {[6, 12, 24].map((h) => (
