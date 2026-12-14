@@ -1,0 +1,83 @@
+import AxeBuilder from "@axe-core/playwright";
+import { test, expect, openApp, gotoSection, reloadCurrentPage } from "./fixtures/fixtures.js";
+
+test.skip(
+    process.env["OFFLINE_SYNC_BROWSER"] !== "1" ||
+        process.env["E2E_BASE_URL"] !== "http://127.0.0.1:18079",
+    "Requires the isolated offline connector",
+);
+test("keeps a background question across reload and completes by keyboard", async ({
+    page,
+    user,
+}) => {
+    const name = "LongAccountName".repeat(4);
+    const account = await user.api.createAccount({ name });
+    await openApp(page, user);
+    await gotoSection(page, "Accounts");
+    const actions = page
+        .locator(".account-row")
+        .filter({ hasText: name })
+        .getByRole("button", { name: "Actions" });
+    const dialog = page.getByRole("dialog");
+    const checkWidth = async () => {
+        await expect(dialog).toBeVisible();
+        const { width, scroll } = await dialog.evaluate((el) => ({
+            width: el.clientWidth,
+            scroll: el.scrollWidth,
+        }));
+        expect(scroll).toBeLessThanOrEqual(width + 1);
+    };
+    const checkAccessibility = async () => {
+        const report = await new AxeBuilder({ page }).include('[role="dialog"]').analyze();
+        expect(
+            report.violations.filter((v) => v.impact === "critical" || v.impact === "serious"),
+        ).toEqual([]);
+    };
+    await actions.press("Enter");
+    await page.getByRole("menuitem", { name: "Connect bank" }).press("Enter");
+    await expect(dialog.getByText(/Connects to Offline Bank/)).toBeVisible();
+    await page.setViewportSize({ width: 320, height: 680 });
+    const period = dialog.getByLabel("Sync period");
+    await period.press("c");
+    await expect(period).toHaveValue("custom");
+    await expect(dialog.getByRole("button", { name: "Connect & sync" })).toBeDisabled();
+    await checkWidth();
+    await checkAccessibility();
+    await period.press("Tab");
+    const from = dialog.getByLabel("From");
+    await expect(from).toBeFocused();
+    // Chromium tabs through each segment of a native date input.
+    for (let i = 0; i < 5 && (await from.evaluate((el) => el === document.activeElement)); i++) {
+        await page.keyboard.press("Tab");
+    }
+    await expect(dialog.getByLabel("Through")).toBeFocused();
+    await page.setViewportSize({ width: 360, height: 720 });
+    await checkWidth();
+    await page.clock.fastForward(1000);
+    await period.press("l");
+    await expect(period).toHaveValue("last_7_days");
+    await period.press("Tab");
+    await page.keyboard.press("Tab");
+    const submit = dialog.getByRole("button", { name: "Connect & sync" });
+    await expect(submit).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(dialog.getByText("Bank confirmation required")).toBeVisible();
+    await checkWidth();
+    await checkAccessibility();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    await expect(actions).toBeFocused();
+    await reloadCurrentPage(page);
+    await actions.press("Enter");
+    await page.getByRole("menuitem", { name: "Bank sync" }).press("Enter");
+    await dialog.getByRole("button", { name: "Continue sign-in" }).press("Enter");
+    const code = dialog.getByLabel("SMS code");
+    await expect(code).toBeFocused();
+    await page.keyboard.type("123456");
+    await dialog.getByRole("button", { name: "Confirm" }).press("Enter");
+    await expect(dialog.getByText("Sync finished")).toBeVisible();
+    await expect(dialog.getByText(/1 saved/)).toBeVisible();
+    await checkWidth();
+    const saved = await user.api.snapshot();
+    expect(saved.transactions.filter((t) => t.accountId === account.id)).toHaveLength(1);
+});

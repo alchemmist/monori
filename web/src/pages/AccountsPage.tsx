@@ -40,6 +40,7 @@ export default function AccountsPage() {
     if (!snapshot) throw new Error("accounts page requires a loaded snapshot");
     const [dialog, setDialog] = useState<AccountDialog | null>(null);
 
+    const syncActions = useRef<HTMLDivElement>(null);
     const accounts = snapshot.accounts;
     const connByAccount = useMemo(() => {
         const connections = snapshot.connections === undefined ? [] : snapshot.connections;
@@ -191,7 +192,10 @@ export default function AccountsPage() {
                             <span className="account-row__balance num">
                                 {money(balances.get(a.id) ?? 0)}
                             </span>
-                            <div className="account-row__actions">
+                            <div
+                                className="account-row__actions"
+                                ref={dialog?.account.id === a.id ? syncActions : null}
+                            >
                                 <RowMenu
                                     size="s"
                                     items={[
@@ -267,7 +271,11 @@ export default function AccountsPage() {
                 <ConnectionDialog
                     account={dialog.account}
                     connection={connByAccount.get(dialog.account.id) ?? null}
-                    onClose={() => setDialog(null)}
+                    onClose={() => {
+                        const trigger = syncActions.current?.querySelector("button");
+                        setDialog(null);
+                        requestAnimationFrame(() => trigger?.focus());
+                    }}
                 />
             )}
         </div>

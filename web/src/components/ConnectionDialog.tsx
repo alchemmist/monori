@@ -728,7 +728,7 @@ export default function ConnectionDialog({
 
     return (
         <AppDialog
-            title={`Bank sync — ${account.name}`}
+            title={<span style={{ overflowWrap: "anywhere" }}>Bank sync — {account.name}</span>}
             onClose={handleClose}
             applyText={footer.apply}
             onApply={() => void footer.onApply()}
