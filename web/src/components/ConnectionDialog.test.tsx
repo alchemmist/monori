@@ -1106,6 +1106,8 @@ describe("Background manual sync", () => {
         expect(screen.getByText(/Last window: 2024-02-01 — 2024-02-29/)).toBeVisible();
     });
     it("starts a frozen period and polls until the terminal counters arrive", async () => {
+        const key = "b50a9f15-b073-4142-8ab5-02dcb81aae9e";
+        vi.spyOn(crypto, "randomUUID").mockReturnValueOnce(key);
         const poll = vi
             .spyOn(api, "syncProgress")
             .mockResolvedValueOnce(null)
@@ -1118,7 +1120,7 @@ describe("Background manual sync", () => {
         await user.click(screen.getByRole("button", { name: "Sync now" }));
         expect(send).toHaveBeenCalledWith(7, {
             period: { kind: "custom", start: "2024-02-29", end: "2024-03-06" },
-            key: expect.any(String) as string,
+            key,
         });
         expect(await screen.findByText("Windows saved: 1 of 3")).toBeVisible();
         expect(screen.queryByText("Sync now")).toBeNull();
@@ -1215,6 +1217,8 @@ describe("Background manual sync", () => {
         expect(poll).not.toHaveBeenCalled();
     });
     it("starts the first linked period in the background without enabling verified refresh", async () => {
+        const key = "b50a9f15-b073-4142-8ab5-02dcb81aae9e";
+        vi.spyOn(crypto, "randomUUID").mockReturnValueOnce(key);
         vi.spyOn(api, "connectionsAvailable").mockResolvedValue([
             {
                 ...connector,
@@ -1237,7 +1241,7 @@ describe("Background manual sync", () => {
         expect(await screen.findByText("Sync in progress")).toBeVisible();
         expect(send).toHaveBeenCalledWith(7, {
             period: { kind: "custom", start: "2024-02-01", end: "2024-02-29" },
-            key: expect.any(String) as string,
+            key,
         });
         expect(screen.getByText(/Requested: 2024-02-01/)).toBeVisible();
         expect(screen.getByText(/Closing this dialog/)).toBeVisible();
