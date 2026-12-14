@@ -367,3 +367,29 @@ coverage. Revision 0027 records without per-account windows keep their shared
 window. Each refresh or gap request gets at most one window per source; the earliest gap is
 bounded by the source limit. After a partial result inspect the source before
 retrying: a new request may select the same gap. Never loop automatically.
+
+### Offline cursor API example
+
+`server/tests/cursor_bank.py` implements a finite period adapter without
+browser automation or network access. Only the test fixture registers it.
+Run `server/tests/integration/test_cursor_bank.py` to exercise the real
+manual import and incremental refresh through local and HTTP workers.
+
+- `selection="cursor"` describes how the adapter reads a statement.
+  `resume="replay"` means a failed attempt restarts at page one. Neither
+  the UI nor the journal needs a provider cursor.
+- The synthetic provider ties pages to one account, period and export ID.
+  Overlapping event IDs must agree; different IDs with identical purchases
+  both count. This is page reconciliation, not permanent ledger identity.
+- Only explicit completion without a successor yields a `SyncBatch`.
+  A repeated cursor, missing proof, changed scope or more than 32 pages of
+  up to 250 events fails the whole attempt. No prefix becomes coverage.
+- The example rotates a synthetic session counter on each page. The next
+  incremental request receives the committed session. A loop on page two
+  saves neither a session nor a receipt. A keyed replay reads no pages.
+
+This is not OAuth or a production API integration. A real provider still
+needs consent and scope review, revocation handling, encrypted token storage
+and recovery when a rotated token becomes invalid before local commit.
+Browser pilots do not establish official API support. Scheduling alone does
+not satisfy the live-provider milestone of #38.
