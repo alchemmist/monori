@@ -164,6 +164,7 @@ export default function ConnectionDialog({
     );
     const tracking = step === "progress" || (step === "ready" && active);
     const showResult = (res: SyncResult) => {
+        setError("");
         setCode("");
         setChallengeId(res.challengeId);
         if (res.status === "awaiting_sms") {
@@ -182,7 +183,6 @@ export default function ConnectionDialog({
     const dispatch = async (id: Id, command: SyncCommand) => {
         setBusy(true);
         if ("runId" in command && step === "ready") discardDraft();
-        setError("");
         setPollError("");
         setCode("");
         try {
@@ -228,7 +228,6 @@ export default function ConnectionDialog({
             setProgress(undefined);
             return dispatch(id, { period: range, key: requestKey });
         }
-        setError("");
         setStep("syncing");
         try {
             if (range === null) throw new Error("Invalid sync period");
@@ -464,6 +463,7 @@ export default function ConnectionDialog({
             applyProps: {
                 loading: busy,
                 disabled:
+                    range === null ||
                     connector == null ||
                     (needsCredentials && !credentialsComplete) ||
                     !accountComplete(connector),
@@ -526,6 +526,10 @@ export default function ConnectionDialog({
                         </Button>
                     </div>
                 )}
+                {needsPreview && refDirty && (
+                    <Txt>Save the bank account before previewing dates.</Txt>
+                )}
+                {error && <div role="alert">{error}</div>}
                 {connection.lastError != null && connection.lastError !== "" && (
                     <Txt tone="danger" caption>
                         {connection.lastError}
@@ -565,7 +569,7 @@ export default function ConnectionDialog({
                       },
                       applyProps: {
                           loading: busy,
-                          disabled: refDirty || !accountComplete(readyConnector),
+                          disabled: !range || refDirty || !accountComplete(readyConnector),
                       },
                   }
                 : {
@@ -574,7 +578,13 @@ export default function ConnectionDialog({
                           if (refDirty && !(await saveRef())) return;
                           await runSync(connection.id);
                       },
-                      applyProps: { loading: busy, disabled: !accountComplete(readyConnector) },
+                      applyProps: {
+                          loading: busy,
+                          disabled:
+                              range === null ||
+                              (needsPreview && refDirty) ||
+                              !accountComplete(readyConnector),
+                      },
                   };
     } else if (step === "sms" && isAccount) {
         body = (
@@ -744,11 +754,7 @@ export default function ConnectionDialog({
             applyText={footer.apply}
             onApply={() => void footer.onApply()}
             applyLoading={footer.applyProps.loading ?? false}
-            applyDisabled={
-                footer.applyProps.disabled === true ||
-                (!active && step !== "progress" && range === null) ||
-                (!active && step === "ready" && needsPreview && refDirty)
-            }
+            applyDisabled={footer.applyProps.disabled === true}
             cancelText={active || parkedQuestion ? "Close" : "Cancel"}
             applyDanger={active && tracking}
             onCancel={handleClose}
@@ -778,9 +784,7 @@ export default function ConnectionDialog({
                         calendar={calendar}
                         selection={selection}
                         archiveSync={archiveSync}
-                        verifiedRefresh={
-                            step === "ready" && readyConnector?.verifiedRefresh === true
-                        }
+                        verifiedRefresh={Boolean(readyConnector?.verifiedRefresh)}
                         onChange={(value) => {
                             setSelection(value);
                             setPreview(undefined);
@@ -788,12 +792,6 @@ export default function ConnectionDialog({
                         }}
                         disabled={busy}
                     />
-                )}
-                {!active && needsPreview && step === "ready" && refDirty && (
-                    <Txt>Save the bank account before previewing dates.</Txt>
-                )}
-                {!active && needsPreview && step === "ready" && error && (
-                    <div role="alert">{error}</div>
                 )}
                 {!active && preview && step !== "done" && !refDirty && (
                     <div aria-live="polite">

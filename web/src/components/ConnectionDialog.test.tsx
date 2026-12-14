@@ -702,7 +702,8 @@ describe("ConnectionDialog", () => {
         await user.click(screen.getByRole("button", { name: "Connect & sync" }));
 
         expect(await screen.findByText("Error: credentials rejected")).toBeVisible();
-        expect(screen.getByRole("button", { name: "Retry" })).toBeEnabled();
+        await user.click(screen.getByRole("button", { name: "Retry" }));
+        expect(await screen.findByLabelText("Login")).toHaveValue("alice");
     });
 });
 
@@ -1358,6 +1359,109 @@ describe("Background manual sync", () => {
         await user.click(screen.getByText("Stop sync"));
         expect(await screen.findByText(/Sync stopped/)).toBeVisible();
         expect(screen.queryByText(/Requested:/)).toBeNull();
+    });
+    it("keeps submitted dates while stopping the current run, even if progress vanishes", async () => {
+        vi.spyOn(api, "syncProgress").mockResolvedValue(null);
+        vi.spyOn(useStore.getState(), "backgroundSync").mockResolvedValue(run);
+        vi.spyOn(useStore.getState(), "cancelConnectionSync").mockResolvedValue();
+        const { user } = renderUI(
+            <ConnectionDialog account={account} connection={connection} onClose={vi.fn()} />,
+        );
+        await user.selectOptions(await screen.findByLabelText("Sync period"), "last_month");
+        await user.click(screen.getByText("Sync now"));
+        await user.click(await screen.findByText("Stop sync"));
+        expect(await screen.findByRole("alert")).toHaveTextContent("Sync changed");
+        expect(screen.getByText(/Requested: 2024-02-01/)).toBeVisible();
+    });
+    it("clears a previous run before starting a new request and retries only the new request", async () => {
+        vi.spyOn(api, "syncProgress").mockResolvedValue({ ...run, stage: "failed" });
+        let rejectStart!: () => void;
+        const send = vi
+            .spyOn(useStore.getState(), "backgroundSync")
+            .mockImplementationOnce(
+                () =>
+                    new Promise((_, reject) => {
+                        rejectStart = () => reject(new Error("No capacity"));
+                    }),
+            )
+            .mockResolvedValue({ ...run, runId: "new", inserted: 9 });
+        const { user } = renderUI(
+            <ConnectionDialog account={account} connection={connection} onClose={vi.fn()} />,
+        );
+        await screen.findByText("Resume sync");
+        await user.selectOptions(screen.getByLabelText("Sync period"), "last_month");
+        await user.click(screen.getByText("Sync now"));
+        expect(screen.queryByText("Resume sync")).toBeNull();
+        expect(screen.queryByText(/3 saved/)).toBeNull();
+        await act(async () => rejectStart());
+        await user.click(await screen.findByText("Retry"));
+        expect(send.mock.calls[1]).toEqual(send.mock.calls[0]);
+        expect(await screen.findByText(/9 saved/)).toBeVisible();
+    });
+    it("clears the submitted code while the background answer is pending", async () => {
+        vi.spyOn(api, "syncProgress").mockResolvedValue(null);
+        let finish!: () => void;
+        vi.spyOn(useStore.getState(), "backgroundSync")
+            .mockResolvedValueOnce({ status: "awaiting_sms", challengeId: "otp" })
+            .mockImplementationOnce(
+                () =>
+                    new Promise((resolve) => {
+                        finish = () => resolve(run);
+                    }),
+            );
+        const { user } = renderUI(
+            <ConnectionDialog account={account} connection={connection} onClose={vi.fn()} />,
+        );
+        await user.selectOptions(await screen.findByLabelText("Sync period"), "last_month");
+        await user.click(screen.getByText("Sync now"));
+        const code = await screen.findByLabelText("SMS code");
+        await user.type(code, "1234");
+        await user.click(screen.getByText("Confirm"));
+        expect(code).toHaveValue("");
+        await act(async () => finish());
+        expect(await screen.findByText(/Requested: 2024-02-01/)).toBeVisible();
+    });
+    it("clears failed preview guidance on saving a new reference", async () => {
+        vi.spyOn(api, "connectionsAvailable").mockResolvedValue([
+            { ...connector, manualPeriods, verifiedRefresh: true },
+        ]);
+        vi.spyOn(api, "previewSync").mockRejectedValue(new Error("No baseline"));
+        vi.spyOn(useStore.getState(), "patchAccount").mockResolvedValue();
+        const { user } = renderUI(
+            <ConnectionDialog account={account} connection={connection} onClose={vi.fn()} />,
+        );
+        await user.selectOptions(await screen.findByLabelText("Sync period"), "incremental");
+        await user.click(screen.getByText("Preview dates"));
+        expect(await screen.findByRole("alert")).toHaveTextContent("No baseline");
+        await user.type(screen.getByLabelText("Bank account"), "2");
+        await user.click(screen.getByText("Save bank account"));
+        expect(screen.queryByRole("alert")).toBeNull();
+    });
+    it("suspends progress reads while an initial request is pending", async () => {
+        let discovered!: () => void;
+        const poll = vi.spyOn(api, "syncProgress").mockImplementation(
+            () =>
+                new Promise((resolve) => {
+                    discovered = () => resolve({ ...run, runId: "previous", inserted: 99 });
+                }),
+        );
+        let finish!: () => void;
+        vi.spyOn(useStore.getState(), "backgroundSync").mockImplementation(
+            () =>
+                new Promise((resolve) => {
+                    finish = () => resolve(run);
+                }),
+        );
+        const { user } = renderUI(
+            <ConnectionDialog account={account} connection={connection} onClose={vi.fn()} />,
+        );
+        await user.selectOptions(await screen.findByLabelText("Sync period"), "last_month");
+        await user.click(screen.getByText("Sync now"));
+        await act(async () => discovered());
+        expect(screen.queryByText(/99 saved/)).toBeNull();
+        expect(poll).toHaveBeenCalledOnce();
+        await act(async () => finish());
+        expect(await screen.findByText("Sync in progress")).toBeVisible();
     });
     it("locks resume and scheduling during edits and an outstanding resume", async () => {
         vi.spyOn(api, "connectionsAvailable").mockResolvedValue([
