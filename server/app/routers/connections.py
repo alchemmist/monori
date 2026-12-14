@@ -20,8 +20,8 @@ import logging
 import os
 import secrets
 import threading
-from collections.abc import Mapping
-from contextlib import closing
+from collections.abc import Iterator, Mapping
+from contextlib import ExitStack, closing, contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from time import monotonic
@@ -770,6 +770,34 @@ class _ManualRun:
 
 _manual_runs: dict[tuple[int, int], _ManualRun] = {}
 _manual_lock = threading.RLock()
+_legacy_active: set[tuple[int, int]] = set()
+
+
+def _require_legacy_idle(identity: tuple[int, int], *, scheduled: bool = False) -> None:
+    """Check under the registry lock; leave a busy schedule due for its next poll."""
+    if identity in _legacy_active:
+        if scheduled:
+            raise sync_schedule.BusyError
+        raise HTTPException(409, "legacy sync already active")
+
+
+@contextmanager
+def _legacy_dispatch(
+    c: dbmod.DatabaseConnection, uid: int, cid: int, *, answer: bool
+) -> Iterator[None]:
+    """Reserve one legacy HTTP call without holding the registry lock across bank I/O."""
+    identity = (uid, cid)
+    with _manual_lock:
+        _require_legacy_idle(identity)
+        if sync_lease.owner(c, cid) is not None:
+            detail = "challenge identifier required" if answer else "manual sync already active"
+            raise HTTPException(409, detail)
+        _legacy_active.add(identity)
+    try:
+        yield
+    finally:
+        with _manual_lock:
+            _legacy_active.remove(identity)
 
 
 def _bindings(accounts: list[LinkedAccount]) -> tuple[tuple[int, str | None], ...]:
@@ -884,6 +912,7 @@ def _claim_manual(
     owner = (context.user_id, context.row.id)
     with _manual_lock:
         c, cid = context.connection, context.row.id
+        _require_legacy_idle(owner, scheduled=context.scheduled)
         now = monotonic()
         for identity, old in list(_manual_runs.items()):
             expired = old.deadline is not None and old.deadline <= now
@@ -1436,8 +1465,7 @@ def sync_connection(
     _require_manual(background=background, legacy=body is None)
     _require_crypto()
     uid = user.id
-    c = conn()
-    try:
+    with closing(conn()) as c, ExitStack() as dispatch:
         row = _load(c, cid, uid)
         accounts = _linked_accounts(c, cid, uid)
         if not accounts:
@@ -1466,8 +1494,7 @@ def sync_connection(
                 response,
                 background=background,
             )
-        if sync_lease.owner(c, cid) is not None:
-            raise HTTPException(409, "manual sync already active")
+        dispatch.enter_context(_legacy_dispatch(c, uid, cid, answer=False))
         _forget(uid, cid)
         try:
             results, unmapped = _sync_accounts(
@@ -1486,8 +1513,6 @@ def sync_connection(
             )
         except ConnectorError as e:
             _fail(c, cid, e)
-    finally:
-        c.close()
 
 
 @router.post("/{cid}/sms", responses={202: {"model": sync_progress.Progress}})
@@ -1503,8 +1528,7 @@ def submit_sms(
     _require_manual(background=background, legacy=body.challenge_id is None)
     _require_crypto()
     uid = user.id
-    c = conn()
-    try:
+    with closing(conn()) as c, ExitStack() as dispatch:
         row = _load(c, cid, uid)
         accounts = _linked_accounts(c, cid, uid)
         if body.challenge_id is not None:
@@ -1515,9 +1539,7 @@ def submit_sms(
                 response,
                 background=background,
             )
-        with _manual_lock:
-            if sync_lease.owner(c, cid) is not None:
-                raise HTTPException(409, "challenge identifier required")
+        dispatch.enter_context(_legacy_dispatch(c, uid, cid, answer=True))
         pending_id = (
             row.pending_account_id
             if row.pending_account_id is not None
@@ -1565,8 +1587,6 @@ def submit_sms(
             unmapped[t] = unmapped.get(t, 0) + n
         _mark_connected(c, cid)
         return _aggregate(results, unmapped)
-    finally:
-        c.close()
 
 
 def _creds(row: ConnectionRow) -> JsonObject:

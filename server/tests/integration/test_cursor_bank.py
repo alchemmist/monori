@@ -589,3 +589,47 @@ def test_manual_question_between_selection_and_claim(
         assert client.post(path, json=intent, headers=headers).json() == question
         pull.assert_called_once()
     client.post(path.removesuffix("/sync") + "/cancel").raise_for_status()
+
+
+@pytest.mark.parametrize("answer", [False, True])
+def test_legacy_io_excludes_other_starts(
+    client: TestClient, scheduled: str, monkeypatch: pytest.MonkeyPatch, *, answer: bool
+) -> None:
+    path = scheduled.removesuffix("/schedule")
+    sms = path.removesuffix("/sync") + "/sms"
+    _due(client, scheduled)
+    entered = Event()
+    release = Event()
+
+    def wait() -> base.SyncResult:
+        entered.set()
+        assert release.wait(10)
+        return base.SyncResult([])
+
+    def legacy(_self: CursorBank, _since: str | None = None) -> base.SyncResult:
+        if answer:
+            raise base.SmsRequiredError(base.ConnectorChallenge(kind="code", prompt="Enter code"))
+        return wait()
+
+    monkeypatch.setattr(CursorBank, "sync", legacy)
+    monkeypatch.setattr(CursorBank, "resume_sync", lambda _self, _code: wait())
+    if answer:
+        assert client.post(path).json()["challenge"]["kind"] == "code"
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        worker = (
+            pool.submit(client.post, sms, json={"code": "0000"})
+            if answer
+            else pool.submit(client.post, path)
+        )
+        try:
+            assert entered.wait(5)
+            connections.schedule_tick()
+            assert client.get(scheduled).json()["outcome"] == "scheduled"
+            assert client.post(path, json={"period": {"kind": "incremental"}}).status_code == 409
+            assert client.post(path).status_code == 409
+            assert client.post(sms, json={"code": "0000"}).status_code == 409
+        finally:
+            release.set()
+        worker.result().raise_for_status()
+    connections.schedule_tick()
+    assert client.get(scheduled).json()["outcome"] == "completed"

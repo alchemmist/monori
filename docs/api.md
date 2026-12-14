@@ -661,8 +661,12 @@ answer. During each manual runner call the API also attempts renewal every
 200 seconds, at most six times, using a separate database connection. This
 bounds renewal for a hung call, not the lifetime of the browser thread.
 Waiting for an answer does not extend the question deadline. Late results
-cannot write after expiry. Legacy sync does not acquire a lease, so
-keep a single API worker when mixing legacy and manual requests.
+cannot write after expiry. A bodyless sync or legacy answer reserves its
+connection for the duration of that HTTP call. Concurrent starts and answers
+on the same API process return `409`; a due schedule waits for a later poll.
+The reservation ends when the call returns, including when it asks for a code.
+It is not a database lease. Keep a single API worker when mixing legacy and
+manual requests.
 
 ### `POST /api/connections/{id}/cancel`
 
