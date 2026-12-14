@@ -927,7 +927,9 @@ def test_range_url_includes_whole_local_day_and_only_selected_account(
         connector.operations_url(plan)
         == TBankConnector.URL_OPERATIONS + f"?account=a%20b%26x&rangeStart={start}&rangeEnd={end}"
     )
-    with pytest.raises(ConnectorError, match="requires an account"):
+    with pytest.raises(
+        ConnectorError, match=r"^T-Bank period export requires an account and a finite start$"
+    ):
         _connector({**CREDS, "account": "legacy"}).operations_url(plan)
 
 
@@ -970,6 +972,22 @@ def test_period_survives_otp_and_clips_today_at_snapshot(
     assert page.download_triggered
 
 
+@pytest.mark.parametrize("delimiter", ["\t", ",", ";"])
+def test_range_export_delimiters_preserve_amounts_and_descriptions(
+    pilot: SyncCapabilities, delimiter: str
+) -> None:
+    text = (RANGE_HEADER + DEBIT + CREDIT).replace(",00", ".00").replace(";", delimiter)
+    page = FakePage(scenario="logged_in", csv=text)
+    batch = TBankConnector(CREDS, account_ref="test").download_period(
+        page, PullPlan.resolve(LEAP_DAY, SNAPSHOT, pilot)
+    )
+    assert [(row.amount, row.description) for row in batch.rows] == [
+        (-200, "Cafe"),
+        (500, "Refund"),
+    ]
+    assert batch.status == "partial"
+
+
 def test_range_filters_by_operation_day_without_collapsing_ties(
     pilot: SyncCapabilities, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -986,7 +1004,7 @@ def test_range_filters_by_operation_day_without_collapsing_ties(
     batch = connector.download_period(page, PullPlan.resolve(LEAP_DAY, SNAPSHOT, pilot))
     assert [row.amount for row in batch.rows] == [-200, -200, 500]
     assert batch.status == "partial"
-    assert "outside the requested period" in caplog.text
+    assert "T-Bank returned rows outside the requested period" in caplog.messages
     assert "private-ref" not in caplog.text
     assert "Cafe" not in caplog.text
     assert not any(event.kind == "wait" for event in page.log)
@@ -1029,7 +1047,9 @@ def test_changed_account_aborts_before_download(pilot: SyncCapabilities) -> None
             super().goto(url.replace("private-ref", "other"), wait_until)
 
     page = Redirect(scenario="logged_in", csv=RANGE_HEADER + DEBIT)
-    with pytest.raises(ConnectorError, match="did not retain") as error:
+    with pytest.raises(
+        ConnectorError, match=r"^T-Bank did not retain the requested account and dates\.$"
+    ) as error:
         TBankConnector(CREDS, account_ref="private-ref").download_period(
             page, PullPlan.resolve(LEAP_DAY, SNAPSHOT, pilot)
         )
@@ -1090,7 +1110,9 @@ def test_redirect_after_download_discards_csv(
         page.url = TBankConnector.URL_OPERATIONS
 
     monkeypatch.setattr(FakeDownload, "save_as", redirected)
-    with pytest.raises(ConnectorError, match="did not retain"):
+    with pytest.raises(
+        ConnectorError, match=r"^T-Bank did not retain the requested account and dates\.$"
+    ):
         TBankConnector(CREDS, account_ref="test").download_period(
             page, PullPlan.resolve(LEAP_DAY, SNAPSHOT, pilot)
         )
