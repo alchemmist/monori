@@ -92,5 +92,17 @@ for (const archive of [false, true]) {
         const rows = saved.transactions.filter((t) => t.accountId === account.id);
         expect(rows).toHaveLength(archive ? 2 : 1);
         expect(rows.some((t) => t.date.startsWith("2019-01-31"))).toBe(archive);
+        if (archive) {
+            await page.keyboard.press("Escape");
+            await actions.press("Enter");
+            await page.getByRole("menuitem", { name: "Bank sync" }).press("Enter");
+            await dialog.getByLabel("Automatic sync interval").selectOption("12");
+            await dialog.getByRole("button", { name: "Enable schedule" }).press("Enter");
+            await expect(dialog.getByText(/Every 12 hours · Next/)).toBeVisible();
+            await checkWidth();
+            await checkAccessibility();
+            await dialog.getByRole("button", { name: "Remove schedule" }).press("Enter");
+            await expect(dialog.getByText("Automatic sync is off.")).toBeVisible();
+        }
     });
 }

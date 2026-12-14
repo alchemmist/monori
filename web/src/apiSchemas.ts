@@ -285,6 +285,7 @@ export const availableConnectorsSchema = z.array(
         label: z.string(),
         connectionParams: z.array(connectorParameterSchema),
         accountParams: z.array(connectorParameterSchema),
+        scheduleSync: z.boolean().exactOptional(),
         backgroundSync: z.boolean().exactOptional(),
         archiveSync: z.boolean().exactOptional(),
         verifiedRefresh: z.boolean().exactOptional(),
@@ -324,6 +325,23 @@ const sourceResult = z.strictObject({
     outcome: z.enum(["complete", "empty", "partial"]),
 });
 const count = z.int().nonnegative();
+export const syncScheduleSchema = z
+    .strictObject({
+        hours: z.literal([6, 12, 24]),
+        timezone: z.string().min(1),
+        enabled: z.boolean(),
+        outcome: z.enum([
+            "scheduled",
+            "running",
+            "completed",
+            "confirmation_required",
+            "partial",
+            "failed",
+            "interrupted",
+        ]),
+        nextAt: z.iso.datetime().nullable(),
+    })
+    .refine((value) => value.enabled === (value.nextAt !== null));
 export const syncProgressSchema = z
     .strictObject({
         runId: z.uuid(),

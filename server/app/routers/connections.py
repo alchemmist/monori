@@ -591,6 +591,8 @@ def available(_user: Annotated[AuthenticatedUser, Depends(current_user)]) -> lis
     offered = connectors.available_connectors()
     for info in offered:
         manual_sync.advertise(info)
+        if connectors.get_connector_class(info.bank, info.kind).scheduled_session:
+            info.schedule_sync = sync_schedule.enabled()
     return offered
 
 

@@ -169,7 +169,14 @@ def test_schedule_consent(
 ) -> None:
     for invalid in ({"hours": 1}, {"hours": 6, "enabled": True}, {"hours": "6"}):
         assert client.put(scheduled, json=invalid).status_code == 422
+
+    def option() -> dict[str, object]:
+        options = client.get("/api/connections/available").json()
+        return next(item for item in options if item["bank"] == CursorBank.bank)
+
+    assert option()["scheduleSync"] is True
     monkeypatch.setattr(CursorBank, "scheduled_session", False)
+    assert "scheduleSync" not in option()
     assert client.put(scheduled, json={"hours": 6}).status_code == 409
     monkeypatch.setattr(CursorBank, "scheduled_session", True)
     _due(client, scheduled)
@@ -178,6 +185,7 @@ def test_schedule_consent(
     assert client.delete(scheduled, headers=other).status_code == 404
     assert client.put(scheduled, headers=other, json={"hours": 12}).status_code == 404
     monkeypatch.delenv("MONORI_SYNC_SCHEDULES")
+    assert option()["scheduleSync"] is False
     connections.schedule_tick()
     assert client.put(scheduled, json={"hours": 6}).status_code == 409
     assert not client.get(scheduled).json()["enabled"]

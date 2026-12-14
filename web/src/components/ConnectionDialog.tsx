@@ -3,6 +3,7 @@ import { Button, Radio } from "@mantine/core";
 import { useStore } from "../store.js";
 import { standard, selectedRange } from "./syncPeriod.js";
 import { useSyncProgress } from "./useSyncProgress.js";
+import { SyncSchedule } from "./SyncSchedule.jsx";
 import { SyncRunProgress } from "./SyncRunProgress.jsx";
 import { SyncPeriodPicker } from "./SyncPeriodPicker.jsx";
 import { api } from "../api.js";
@@ -469,7 +470,10 @@ export default function ConnectionDialog({
             <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
                 <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                     <Txt tone="secondary">Status</Txt>
-                    <Tag theme={STATUS_THEME[connection.status] ?? "unknown"}>
+                    <Tag
+                        style={{ color: "inherit" }}
+                        theme={STATUS_THEME[connection.status] ?? "unknown"}
+                    >
                         {connection.status}
                     </Tag>
                 </div>
@@ -756,6 +760,14 @@ export default function ConnectionDialog({
                 )}
                 {pollError && step !== "error" && <div role="alert">{pollError}</div>}
                 {body}
+                {step === "ready" && connection && readyConnector?.scheduleSync !== undefined && (
+                    <SyncSchedule
+                        key={`${connection.id}:${progress?.stage === "running" ? "running" : "idle"}`}
+                        id={connection.id}
+                        available={readyConnector.scheduleSync}
+                        disabled={busy || refDirty || active}
+                    />
+                )}
                 {!active && calendar && (step === "credentials" || step === "ready") && (
                     <SyncPeriodPicker
                         calendar={calendar}

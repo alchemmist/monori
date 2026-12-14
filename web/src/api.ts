@@ -62,6 +62,7 @@ import {
     splitsResponseSchema,
     syncResultSchema,
     syncProgressSchema,
+    syncScheduleSchema,
     syncPreviewSchema,
     transactionPageSchema,
     transactionCreateSchema,
@@ -408,6 +409,20 @@ export const api = {
         }).then(json(connectionSchema)),
     deleteConnection: (id: Id): Promise<{ deleted: Id }> =>
         apiFetch(`/api/connections/${id}`, { method: "DELETE" }).then(json(deletedResponseSchema)),
+    syncSchedule: (id: Id) =>
+        apiFetch(`/api/connections/${id}/sync/schedule`).then(json(syncScheduleSchema.nullable())),
+    setSyncSchedule: (id: Id, hours: 6 | 12 | 24) =>
+        apiFetch(`/api/connections/${id}/sync/schedule`, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ hours }),
+        }).then(json(syncScheduleSchema)),
+    deleteSyncSchedule: async (id: Id): Promise<void> => {
+        const response = await apiFetch(`/api/connections/${id}/sync/schedule`, {
+            method: "DELETE",
+        });
+        if (response.status !== 204) await json(z.never())(response);
+    },
     syncProgress: (id: Id): Promise<SyncProgress | null> =>
         apiFetch(`/api/connections/${id}/sync/progress`).then(json(syncProgressSchema.nullable())),
     backgroundSync: (id: Id, command: SyncCommand): Promise<SyncResult | SyncProgress> => {

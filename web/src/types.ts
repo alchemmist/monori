@@ -337,6 +337,7 @@ export type PeriodCalendar = Record<
 >;
 
 export interface AvailableConnector {
+    scheduleSync?: boolean;
     backgroundSync?: boolean;
     archiveSync?: boolean;
     verifiedRefresh?: boolean;

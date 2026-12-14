@@ -540,6 +540,35 @@ describe("api", () => {
         fetch.mockResolvedValueOnce(ok([{ accountId: 1, requested: null }]));
         await expect(api.previewSync(7, period)).rejects.toThrow();
     });
+    it("validates schedule status and sends only the selected interval", async () => {
+        const path = "/api/connections/7/sync/schedule";
+        const status = {
+            hours: 12,
+            timezone: "UTC",
+            enabled: true,
+            outcome: "scheduled",
+            nextAt: "2026-03-01T10:00:00Z",
+        };
+        fetch
+            .mockResolvedValueOnce(ok(null))
+            .mockResolvedValueOnce(ok(status))
+            .mockResolvedValueOnce({ status: 204, ok: true })
+            .mockResolvedValueOnce(ok({ ...status, nextAt: null }))
+            .mockResolvedValueOnce(ok({ ...status, hours: 3 }))
+            .mockResolvedValueOnce({ ...ok({ detail: "not found" }), ok: false, status: 404 });
+        expect(await api.syncSchedule(7)).toBeNull();
+        expect(await api.setSyncSchedule(7, 12)).toEqual(status);
+        expect(fetch).toHaveBeenLastCalledWith(path, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: '{"hours":12}',
+        });
+        await api.deleteSyncSchedule(7);
+        expect(fetch).toHaveBeenLastCalledWith(path, { method: "DELETE", headers: {} });
+        await expect(api.syncSchedule(7)).rejects.toThrow();
+        await expect(api.syncSchedule(7)).rejects.toThrow();
+        await expect(api.deleteSyncSchedule(7)).rejects.toThrow(/not found/);
+    });
     it("validates background snapshots and scopes resume and cancellation", async () => {
         const runId = "a0000000-1234-4abc-8123-123456789abc";
         const progress = {

@@ -73,4 +73,6 @@ Stop the launcher with Ctrl+C. The journey checks narrow desktop Chromium
 viewports, keyboard focus, serious and critical axe violations in the picker
 and progress dialog, and a reload while the synthetic code prompt is parked.
 The weekly and full archive journeys both import today’s purchase. Only
-the archive imports the 2019 purchase. This does not establish real mobile browser or bank compatibility.
+the archive imports the 2019 purchase. The archive journey then enables a
+12-hour schedule, checks the dialog with axe and removes the schedule before
+it runs. This does not establish real mobile browser or bank compatibility.

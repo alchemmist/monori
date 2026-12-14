@@ -927,6 +927,85 @@ describe("Background manual sync", () => {
         ]);
         vi.spyOn(useStore.getState(), "load").mockResolvedValue(null);
     });
+    it("requires explicit consent and keeps interval changes separate from manual sync", async () => {
+        vi.spyOn(api, "connectionsAvailable").mockResolvedValue([
+            { ...connector, manualPeriods, scheduleSync: true },
+        ]);
+        vi.spyOn(api, "syncSchedule").mockResolvedValue(null);
+        const set = vi.spyOn(api, "setSyncSchedule").mockResolvedValue({
+            hours: 6,
+            timezone: "UTC",
+            enabled: true,
+            outcome: "scheduled",
+            nextAt: "2026-03-01T12:00:00Z",
+        });
+        const { user } = renderUI(
+            <ConnectionDialog account={account} connection={connection} onClose={vi.fn()} />,
+        );
+        const interval = await screen.findByLabelText("Automatic sync interval");
+        await user.selectOptions(interval, "6");
+        expect(set).not.toHaveBeenCalled();
+        await user.click(screen.getByRole("button", { name: "Enable schedule" }));
+        expect(set).toHaveBeenCalledWith(7, 6);
+        expect(await screen.findByText(/Every 6 hours · Next/)).toBeVisible();
+        const update = screen.getByRole("button", { name: "Update interval" });
+        expect(update).toBeDisabled();
+        await user.selectOptions(interval, "24");
+        expect(update).toBeEnabled();
+        set.mockRejectedValueOnce(new Error("private provider detail"));
+        await user.click(update);
+        expect(await screen.findByRole("alert")).toHaveTextContent("Schedule not confirmed");
+        expect(screen.queryByText(/private provider/)).toBeNull();
+        expect(screen.queryByText(/Every 6 hours · Next/)).toBeNull();
+        expect(update).toBeDisabled();
+        expect(screen.getByLabelText("Sync period")).toHaveValue("standard");
+    });
+    it("does not claim scheduling is off after a lost response", async () => {
+        vi.spyOn(api, "connectionsAvailable").mockResolvedValue([
+            { ...connector, scheduleSync: true },
+        ]);
+        vi.spyOn(api, "syncSchedule").mockResolvedValue(null);
+        vi.spyOn(api, "setSyncSchedule").mockRejectedValue(new Error("timeout"));
+        const remove = vi.spyOn(api, "deleteSyncSchedule").mockResolvedValue();
+        const { user } = renderUI(
+            <ConnectionDialog account={account} connection={connection} onClose={vi.fn()} />,
+        );
+        await user.click(await screen.findByRole("button", { name: "Enable schedule" }));
+        expect(await screen.findByText("Automatic sync status unknown.")).toBeVisible();
+        expect(screen.queryByText("Automatic sync is off.")).toBeNull();
+        await user.click(screen.getByRole("button", { name: "Remove schedule" }));
+        expect(remove).toHaveBeenCalledWith(7);
+        expect(await screen.findByText("Automatic sync is off.")).toBeVisible();
+    });
+    it("keeps paused consent revocable even with scheduling disabled", async () => {
+        vi.spyOn(api, "connectionsAvailable").mockResolvedValue([
+            { ...connector, scheduleSync: false },
+        ]);
+        vi.spyOn(api, "syncSchedule").mockResolvedValue({
+            hours: 12,
+            timezone: "UTC",
+            enabled: false,
+            outcome: "confirmation_required",
+            nextAt: null,
+        });
+        const remove = vi
+            .spyOn(api, "deleteSyncSchedule")
+            .mockRejectedValueOnce(new Error("private"))
+            .mockResolvedValue();
+        const { user } = renderUI(
+            <ConnectionDialog account={account} connection={connection} onClose={vi.fn()} />,
+        );
+        expect(await screen.findByText(/Confirm access in Monori/)).toBeVisible();
+        expect(screen.queryByLabelText("Automatic sync interval")).toBeNull();
+        const button = screen.getByRole("button", { name: "Remove schedule" });
+        await user.click(button);
+        expect(await screen.findByRole("alert")).toHaveTextContent("Removal not confirmed");
+        await user.click(button);
+        expect(remove).toHaveBeenCalledWith(7);
+        await waitFor(() =>
+            expect(screen.queryByRole("region", { name: "Automatic sync" })).toBeNull(),
+        );
+    });
     it("starts a frozen period and polls until the terminal counters arrive", async () => {
         const poll = vi
             .spyOn(api, "syncProgress")

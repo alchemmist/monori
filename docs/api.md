@@ -473,6 +473,16 @@ The manual batch is tagged `manual_period` while transactions retain source
 `/api/connections/{cid}/sync/schedule` is owner-only. No connection is
 scheduled by default. See `MONORI_SYNC_SCHEDULES` in configuration.
 
+For eligible adapters, `/api/connections/available` includes `scheduleSync`.
+`true` allows a linked connection to request a schedule; it does not certify
+its baseline or session. `false` lets owners inspect and remove existing
+schedules while the operator has paused scheduling. The field is absent for
+unsupported adapters. Deploy the strict-schema web client before registering
+an eligible adapter. The dialog displays the next run in the device timezone,
+not the bank calendar zone. It never schedules a run just by selecting an
+interval. After a lost response, reopen the dialog to check the stored state
+or remove the schedule explicitly.
+
 - `GET` returns `null` or `{hours, timezone, enabled, nextAt, outcome}`.
   `nextAt` is UTC, or `null` while inactive. `timezone` is the bank calendar
   zone. Intervals count elapsed hours, even across daylight-saving changes.

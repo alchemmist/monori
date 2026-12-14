@@ -14,6 +14,7 @@ from monori.server.app.connectors.periods import PullPlan, SyncBatch, SyncCapabi
 
 
 class OfflineBank(base.Connector):
+    scheduled_session = True
     bank = "offline"
     kind = "fixture"
     label = "Offline Bank"
@@ -31,6 +32,7 @@ class OfflineBank(base.Connector):
 
     def resume_pull(self, plan: PullPlan, code: str) -> SyncBatch:
         assert code == "123456"
+        self.session = {"offline": True}
         row = base.SyncRow(plan.period.end.isoformat(), -100, "Offline purchase", "", "", "")
         if plan.period.start is None:
             old = base.SyncRow("2019-01-31", -200, "Archived purchase", "", "", "")
@@ -53,6 +55,8 @@ def serve() -> None:
             MONORI_DB=str(Path(root) / "browser.db"),
             MONORI_STATIC_DIR="web/dist",
             MONORI_MANUAL_PERIODS="1",
+            MONORI_SYNC_SCHEDULES="1",
+            MONORI_VERIFIED_REFRESH="1",
             MONORI_SYNC_ARCHIVE="1",
             MONORI_SYNC_BACKGROUND="1",
         )
