@@ -1126,3 +1126,24 @@ def test_period_rejects_non_payment_number(week: PullPlan) -> None:
     page = FeedPage(_view(("one", "March 4, 2024")).replace("-100 ₽", "Card 1234"))
     with pytest.raises(PublicConnectorError, match="history format changed"):
         YandexPayConnector({}).download_period(page, week)
+
+
+def test_legacy_recycled_feed_only_reads_last_viewport(monkeypatch: pytest.MonkeyPatch) -> None:
+    newest: dict[str, JsonValue] = {"titles": ["New"], "amount": "-100 ₽", "date": "March 3, 2025"}
+    boundary: dict[str, JsonValue] = {
+        "titles": ["Edge"],
+        "amount": "-200 ₽",
+        "date": "March 2, 2025",
+    }
+    oldest: dict[str, JsonValue] = {"titles": ["Old"], "amount": "-300 ₽", "date": "March 1, 2025"}
+    page = Page(payload=[newest, boundary])
+    evaluate = page.evaluate
+
+    def recycle(expression: str) -> JsonValue:
+        if "window.scrollTo" in expression:
+            page.payload = [boundary, oldest]
+        return evaluate(expression)
+
+    monkeypatch.setattr(page, "evaluate", recycle)
+    rows = YandexPayConnector({}).download_and_parse(page, "2025-03-02T00:00:00")
+    assert [row.description for row in rows] == ["Edge", "Old"]

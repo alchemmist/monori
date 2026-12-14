@@ -1115,3 +1115,10 @@ def test_period_rejects_visible_browser(
     plan = PullPlan.resolve(LEAP_DAY, SNAPSHOT, pilot)
     with pytest.raises(ConnectorError, match="headless"):
         TBankConnector(CREDS, account_ref="test").pull(plan, plan.period)
+
+
+def test_legacy_export_keeps_both_dates_across_since() -> None:
+    page = FakePage(scenario="logged_in", csv=STATEMENT)
+    page.stage = "in"
+    rows = _connector().download_and_parse(page, "2026-01-06T00:00:00")
+    assert [row.date[:10] for row in rows] == ["2026-01-05", "2026-01-06"]
