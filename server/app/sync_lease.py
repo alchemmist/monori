@@ -1,11 +1,17 @@
 # Copyright (c) 2026
 """Short manual sync ownership transactions; never lock the DB during browser I/O."""
 
+import logging
 import sqlite3
+import threading
+from collections.abc import Iterator
+from contextlib import closing, contextmanager
 from uuid import uuid4
 
+import psycopg
 from fastapi import HTTPException
 
+from monori.server.app import db
 from monori.server.app.db_records import row_int, row_str
 from monori.server.app.db_types import DatabaseConnection
 
@@ -77,3 +83,38 @@ def renew(c: DatabaseConnection, cid: int, token: str) -> None:
 def release(c: DatabaseConnection, cid: int, token: str) -> None:
     """Release only this token, never its successor."""
     c.execute("DELETE FROM sync_leases WHERE connection_id=? AND token=?", (cid, token))
+
+
+HEARTBEAT_SECONDS = TTL // 3
+
+
+def _pulse(stop: threading.Event, cid: int, token: str) -> None:
+    """Stop renewing a stuck invocation after twenty minutes or on ownership loss."""
+    for _ in range(6):
+        if stop.wait(HEARTBEAT_SECONDS):
+            return
+        try:
+            with closing(db.connect()) as c:
+                db.begin_write(c)
+                if stop.is_set():
+                    return
+                renew(c, cid, token)
+                c.commit()
+        except HTTPException:
+            return
+        except (sqlite3.Error, psycopg.Error, RuntimeError, OSError):
+            logging.getLogger(__name__).warning("Sync lease renewal failed")
+            return
+
+
+@contextmanager
+def heartbeat(cid: int, token: str) -> Iterator[None]:
+    """Use a separate connection only while the API is waiting on the runner."""
+    stop = threading.Event()
+    worker = threading.Thread(target=_pulse, args=(stop, cid, token), daemon=True)
+    worker.start()
+    try:
+        yield
+    finally:
+        stop.set()
+        worker.join(timeout=1)

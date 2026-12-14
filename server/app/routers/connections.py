@@ -17,16 +17,18 @@ now-cached session.
 import hashlib
 import json
 import logging
+import os
 import secrets
 import threading
 from collections.abc import Mapping
+from contextlib import closing
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from time import monotonic
 from typing import Annotated, NoReturn
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import ConfigDict, Field, TypeAdapter
 from pydantic.dataclasses import dataclass as pydantic_dataclass
 
@@ -1135,14 +1137,93 @@ def _commit_window(
         run.live_stream = None
 
 
+_slots = threading.BoundedSemaphore(4)
+
+
+def _background(
+    row: ConnectionRow,
+    session: JsonObject | None,
+    accounts: list[LinkedAccount],
+    run: _ManualRun,
+    choice: manual_sync.ManualBody | SmsBody,
+) -> None:
+    """Never transfer the request's database connection to another thread."""
+    try:
+        with closing(conn()) as c:
+            context = SyncContext(c, row, _creds(row), session, run.deliveries[0].user_id)
+            _execute_manual(context, accounts, choice, run)
+    except HTTPException:
+        return
+    except Exception:
+        log.exception("Background sync interrupted", exc_info=RuntimeError("Worker error redacted"))
+    finally:
+        _slots.release()
+
+
+def _accepted(context: SyncContext, run: _ManualRun) -> sync_progress.Progress:
+    c, cid = context.connection, context.row.id
+    progress = sync_progress.latest(c, context.user_id, cid)
+    if progress is None or sync_lease.owner(c, cid) != run.token:
+        raise HTTPException(409, "sync interrupted")
+    return progress
+
+
+def _require_manual(*, background: bool, legacy: bool) -> None:
+    if background and legacy:
+        raise HTTPException(422, "background sync requires a manual period")
+    if background and os.getenv("MONORI_SYNC_BACKGROUND") != "1":
+        raise HTTPException(409, "background sync is disabled")
+
+
 def _manual_sync(
-    context: SyncContext, accounts: list[LinkedAccount], choice: manual_sync.ManualBody | SmsBody
+    context: SyncContext,
+    accounts: list[LinkedAccount],
+    choice: manual_sync.ManualBody | SmsBody,
+    response: Response,
+    *,
+    background: bool,
+) -> ManualResponse | ManualQuestion | sync_progress.Progress:
+    if background and not _slots.acquire(blocking=False):
+        raise HTTPException(503, "background sync capacity exhausted")
+    dispatched = False
+    try:
+        run = _claim_manual(context, accounts, choice)
+        if isinstance(run, ManualQuestion):
+            return run
+        if not background or len(run.periods) == len(run.deliveries):
+            return _execute_manual(context, accounts, choice, run)
+        c, uid, cid = context.connection, context.user_id, context.row.id
+        try:
+            progress = _accepted(context, run)
+            threading.Thread(
+                target=_background,
+                args=(context.row, context.session, accounts, run, choice),
+                daemon=True,
+            ).start()
+        except Exception:
+            with _manual_lock:
+                if _manual_runs.get((uid, cid)) is run:
+                    _forget(uid, cid)
+                sync_lease.release(c, cid, run.token)
+                c.commit()
+            raise
+        dispatched = True
+        response.status_code = 202
+        return progress
+    finally:
+        if background and not dispatched:
+            _slots.release()
+
+
+def _execute_manual(
+    context: SyncContext,
+    accounts: list[LinkedAccount],
+    choice: manual_sync.ManualBody | SmsBody,
+    run: _ManualRun,
 ) -> ManualResponse | ManualQuestion:
     c, row, uid = context.connection, context.row, context.user_id
     cid = row.id
-    run = _claim_manual(context, accounts, choice)
-    if isinstance(run, ManualQuestion):
-        return run
+    parked = False
     try:
         linked = {account.id: account for account in accounts}
         for delivery in run.deliveries[len(run.periods) :]:
@@ -1150,9 +1231,12 @@ def _manual_sync(
             with _manual_lock:
                 _check_current(context, run)
             try:
-                result = _manual_pull(context, account, run, choice, delivery)
+                with sync_lease.heartbeat(cid, run.token):
+                    result = _manual_pull(context, account, run, choice, delivery)
             except PeriodChallengeError as error:
-                return _park_question(context, run, account, error)
+                question = _park_question(context, run, account, error)
+                parked = True
+                return question
             _commit_window(context, run, delivery, result)
         with _manual_lock:
             _check_current(context, run)
@@ -1179,8 +1263,8 @@ def _manual_sync(
             _fail(c, cid, error)
     finally:
         with _manual_lock:
-            abandoned = run.live_stream if run.deadline is None else None
-            if run.deadline is None:
+            abandoned = None if parked else run.live_stream
+            if not parked:
                 if _manual_runs.get((uid, cid)) is run:
                     _forget(uid, cid)
                 c.rollback()
@@ -1215,11 +1299,17 @@ def sync_status(
         c.close()
 
 
-@router.post("/{cid}/sync/{run_id}/resume")
+@router.post("/{cid}/sync/{run_id}/resume", responses={202: {"model": sync_progress.Progress}})
 def resume_sync(
-    cid: int, run_id: UUID, user: Annotated[AuthenticatedUser, Depends(current_user)]
-) -> ManualResponse | ManualQuestion:
+    cid: int,
+    run_id: UUID,
+    user: Annotated[AuthenticatedUser, Depends(current_user)],
+    response: Response,
+    *,
+    background: bool = False,
+) -> ManualResponse | ManualQuestion | sync_progress.Progress:
     """Resume the frozen request from the first source without a receipt."""
+    _require_manual(background=background, legacy=False)
     _require_crypto()
     c = conn()
     try:
@@ -1231,6 +1321,8 @@ def resume_sync(
             SyncContext(c, row, _creds(row), crypto.decrypt(row.session_encrypted), user.id),
             accounts,
             body,
+            response,
+            background=background,
         )
     finally:
         c.close()
@@ -1264,13 +1356,17 @@ def preview_sync(
         c.close()
 
 
-@router.post("/{cid}/sync")
+@router.post("/{cid}/sync", responses={202: {"model": sync_progress.Progress}})
 def sync_connection(
     cid: int,
     user: Annotated[AuthenticatedUser, Depends(current_user)],
     body: Annotated[manual_sync.ManualBody | None, Depends(manual_sync.selection)],
-) -> ManualResponse | ManualQuestion | SyncResponse | SyncStatusResponse:
+    response: Response,
+    *,
+    background: bool = False,
+) -> ManualResponse | ManualQuestion | SyncResponse | SyncStatusResponse | sync_progress.Progress:
     """Handle sync connection."""
+    _require_manual(background=background, legacy=body is None)
     _require_crypto()
     uid = user.id
     c = conn()
@@ -1296,7 +1392,13 @@ def sync_connection(
             c.commit()
         session = crypto.decrypt(row.session_encrypted)
         if body is not None:
-            return _manual_sync(SyncContext(c, row, creds, session, uid), accounts, body)
+            return _manual_sync(
+                SyncContext(c, row, creds, session, uid),
+                accounts,
+                body,
+                response,
+                background=background,
+            )
         if sync_lease.owner(c, cid) is not None:
             raise HTTPException(409, "manual sync already active")
         _forget(uid, cid)
@@ -1321,13 +1423,17 @@ def sync_connection(
         c.close()
 
 
-@router.post("/{cid}/sms")
+@router.post("/{cid}/sms", responses={202: {"model": sync_progress.Progress}})
 def submit_sms(
     cid: int,
     body: SmsBody,
     user: Annotated[AuthenticatedUser, Depends(current_user)],
-) -> ManualResponse | ManualQuestion | SyncResponse | SyncStatusResponse:
+    response: Response,
+    *,
+    background: bool = False,
+) -> ManualResponse | ManualQuestion | SyncResponse | SyncStatusResponse | sync_progress.Progress:
     """Handle submit sms."""
+    _require_manual(background=background, legacy=body.challenge_id is None)
     _require_crypto()
     uid = user.id
     c = conn()
@@ -1339,6 +1445,8 @@ def submit_sms(
                 SyncContext(c, row, _creds(row), crypto.decrypt(row.session_encrypted), uid),
                 accounts,
                 body,
+                response,
+                background=background,
             )
         with _manual_lock:
             if sync_lease.owner(c, cid) is not None:

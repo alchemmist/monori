@@ -494,6 +494,24 @@ the bank. `null` means that account has no remaining gap. This is a preview,
 not a reservation: the bank day or coverage may change before a fresh `/sync`.
 The response to `/sync` reports the dates actually requested.
 
+### Background manual sync
+
+With `MONORI_SYNC_BACKGROUND=1`, append `?background=true` to a manual
+`POST /sync`, `POST /sync/{runId}/resume` or `POST /sms` with `challengeId`
+under the connection. The default remains synchronous. A new dispatch returns
+`202 Accepted` with a progress snapshot including `runId` after the API has
+committed the frozen request and claimed ownership. This is not a completion
+receipt. A completed replay or a live question instead returns the usual `200`.
+Bodyless starts and legacy answers reject background mode (`422`); a disabled
+flag returns `409`. Capacity is four simultaneous background calls per API
+process; `503` means no slot was available. There is no waiting queue.
+
+Poll `/sync/progress` and check `runId` before displaying updates. On
+`awaiting_user`, resume on the same API process to retrieve the live question,
+then submit the answer once. Stop polling on terminal stages. Browser state
+and answers are not durable. After process loss, wait for `interrupted` or
+cancel, then explicitly resume. Already committed windows remain imported.
+
 ### `GET /api/connections/{id}/sync/progress`
 
 Returns the latest manual run for the authenticated owner, or `null` before
@@ -548,8 +566,11 @@ process receives `409` while the lease is live, including retries with the same
 key. Route answers to the original API process. After process loss, wait for
 expiry (up to ten minutes since the last renewal) or explicitly cancel before
 retrying. The lease renews on a committed source, a new question and a valid
-answer, not during a blocking bank call. Late results cannot write after expiry.
-There is no within-account resume. Legacy sync does not acquire a lease, so
+answer. During each manual runner call the API also attempts renewal every
+200 seconds, at most six times, using a separate database connection. This
+bounds renewal for a hung call, not the lifetime of the browser thread.
+Waiting for an answer does not extend the question deadline. Late results
+cannot write after expiry. Legacy sync does not acquire a lease, so
 keep a single API worker when mixing legacy and manual requests.
 
 ### `POST /api/connections/{id}/cancel`

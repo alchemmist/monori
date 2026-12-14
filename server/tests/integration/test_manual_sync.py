@@ -3,7 +3,7 @@ import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from datetime import UTC, date, datetime
-from threading import Event
+from threading import BoundedSemaphore, Event
 from typing import ClassVar
 from unittest.mock import Mock
 from zoneinfo import ZoneInfo
@@ -19,6 +19,7 @@ from monori.server.app.connectors.periods import PullPlan, SyncBatch, SyncCapabi
 from monori.server.app.routers import connections, manual_sync
 from monori.server.app.routers.connections import _apply_manual
 from monori.server.app.sync_coverage import covered
+from monori.server.app.sync_lease import _pulse
 from monori.server.app.sync_protocol import PeriodResult, Scope
 from monori.server.app.sync_runner import LocalRunner, SyncRequest
 from monori.server.tests.conftest import AccountOptions, Api, login_as
@@ -1276,3 +1277,142 @@ def test_cancel_during_second_window_preserves_first_receipt(
         "2024-03-31",
         "2024-04-01",
     ]
+
+
+@pytest.fixture
+def background(monkeypatch: pytest.MonkeyPatch) -> Event:
+    monkeypatch.setenv("MONORI_SYNC_BACKGROUND", "1")
+    finished = Event()
+    slots = BoundedSemaphore(4)
+    release = slots.release
+
+    def tracked() -> None:
+        release()
+        finished.set()
+
+    monkeypatch.setattr(slots, "release", tracked)
+    monkeypatch.setattr(connections, "_slots", slots)
+    return finished
+
+
+@pytest.mark.parametrize("cancel", [False, True])
+def test_background_returns_before_pull_and_renews(
+    cid: int,
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    background: Event,
+    *,
+    cancel: bool,
+) -> None:
+    path = f"/api/connections/{cid}/sync"
+    release = Event()
+    renewed = Event()
+    pull = Source.pull
+    renew = sync_lease.renew
+
+    def pause(self: Source, plan: PullPlan, window: SyncPeriod) -> SyncBatch:
+        assert release.wait(10)
+        return pull(self, plan, window)
+
+    def pulse(c: db.DatabaseConnection, identity: int, token: str) -> None:
+        renew(c, identity, token)
+        renewed.set()
+
+    monkeypatch.setattr(Source, "pull", pause)
+    monkeypatch.setattr(sync_lease, "HEARTBEAT_SECONDS", 0.05)
+    monkeypatch.setattr(sync_lease, "renew", pulse)
+    try:
+        accepted = client.post(path + "?background=true", json=CUSTOM, headers=KEY)
+        assert accepted.status_code == 202
+        assert accepted.json()["stage"] == "running"
+        assert renewed.wait(5)
+        assert client.get(path + "/progress").json() == accepted.json()
+        assert client.post(path, json=CUSTOM).status_code == 409
+        if cancel:
+            client.post(f"/api/connections/{cid}/cancel").raise_for_status()
+    finally:
+        release.set()
+        assert background.wait(5)
+    done = client.get(path + "/progress").json()
+    assert done["stage"] == ("cancelled" if cancel else "completed")
+    assert done["inserted"] == (0 if cancel else 1)
+    resume = f"{path}/{done['runId']}/resume?background=true"
+    background.clear()
+    retry = client.post(resume)
+    if cancel:
+        assert retry.status_code == 202
+        assert retry.json()["runId"] == done["runId"]
+        assert background.wait(5)
+    else:
+        assert retry.status_code == 200
+        assert retry.json()["inserted"] == 1
+    assert client.get(path + "/progress").json()["stage"] == "completed"
+
+
+def test_background_question(cid: int, client: TestClient, api: Api, background: Event) -> None:
+    _link(client, cid, api.account("Second"), "ask")
+    path = f"/api/connections/{cid}"
+    accepted = client.post(path + "/sync?background=true", json=CUSTOM)
+    assert accepted.status_code == 202
+    assert background.wait(5)
+    saved = client.get(path + "/sync/progress").json()
+    assert saved["stage"] == "awaiting_user"
+    resume = f"{path}/sync/{saved['runId']}/resume?background=true"
+    question = client.post(resume)
+    assert question.status_code == 200
+    background.clear()
+    answer = {"code": "1234", "challengeId": question.json()["challengeId"]}
+    assert client.post(path + "/sms?background=true", json=answer).status_code == 202
+    assert background.wait(5)
+    assert client.get(path + "/sync/progress").json()["inserted"] == 2
+
+
+def test_background_gates(cid: int, client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    path = f"/api/connections/{cid}/sync?background=true"
+    assert client.post(path).status_code == 422
+    monkeypatch.delenv("MONORI_SYNC_BACKGROUND", raising=False)
+    assert client.post(path, json=CUSTOM).status_code == 409
+    monkeypatch.setenv("MONORI_SYNC_BACKGROUND", "1")
+    monkeypatch.setattr(connections, "_slots", BoundedSemaphore(0))
+    assert client.post(path, json=CUSTOM).status_code == 503
+    assert client.get(f"/api/connections/{cid}/sync/progress").json() is None
+    assert not Source.calls
+
+
+def test_heartbeat_budget_and_takeover(cid: int, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sync_lease, "HEARTBEAT_SECONDS", 0)
+    observed = Mock(wraps=sync_lease.renew)
+    monkeypatch.setattr(sync_lease, "renew", observed)
+    with closing(db.connect()) as c:
+        token = sync_lease.claim(c, cid)
+        c.commit()
+        _pulse(Event(), cid, token)
+        assert observed.call_count == 6
+        sync_lease.release(c, cid, token)
+        successor = sync_lease.claim(c, cid)
+        c.commit()
+        _pulse(Event(), cid, token)
+        assert observed.call_count == 7
+        assert sync_lease.owner(c, cid) == successor
+
+
+def test_background_crash_is_resumable(
+    cid: int,
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    background: Event,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    path = f"/api/connections/{cid}/sync"
+    with monkeypatch.context() as failed:
+        failed.setattr(
+            connections, "_apply_manual", Mock(side_effect=RuntimeError("private payload"))
+        )
+        accepted = client.post(path + "?background=true", json=CUSTOM)
+        assert accepted.status_code == 202
+        assert background.wait(5)
+    assert "private payload" not in caplog.text
+    saved = client.get(path + "/progress").json()
+    assert saved["stage"] == "interrupted"
+    assert saved["inserted"] == 0
+    assert client.post(f"{path}/{saved['runId']}/resume").json()["inserted"] == 1
