@@ -761,6 +761,58 @@ describe("Manual sync", () => {
         expect(await screen.findByText(/Partial —/)).toBeVisible();
         expect(screen.getByText(/No transactions in this period/)).toBeVisible();
     });
+    it("previews linked sources before sync and invalidates dates on edits", async () => {
+        vi.spyOn(api, "connectionsAvailable").mockResolvedValue([
+            { ...connector, manualPeriods, verifiedRefresh: true },
+        ]);
+        const preview = vi
+            .spyOn(api, "previewSync")
+            .mockRejectedValueOnce(new Error("No verified baseline for #2"))
+            .mockResolvedValue([
+                { accountId: 1, requested: null },
+                { accountId: 2, requested: { start: "2024-03-02", end: "2024-03-04" } },
+            ]);
+        const sync = vi
+            .spyOn(useStore.getState(), "syncConnection")
+            .mockResolvedValue({ status: "connected", inserted: 0, skipped: 0 });
+        const { user } = renderUI(
+            <ConnectionDialog
+                account={account}
+                connection={{
+                    id: 7,
+                    bank: "demo",
+                    kind: "web",
+                    status: "connected",
+                    lastSync: null,
+                }}
+                onClose={vi.fn()}
+            />,
+        );
+        const picker = await screen.findByLabelText("Sync period");
+        await user.selectOptions(picker, "incremental");
+        const show = () => screen.getByRole("button", { name: "Preview dates" });
+        await user.click(show());
+        expect(preview).toHaveBeenCalledWith(7, { kind: "incremental" });
+        expect(await screen.findByRole("alert")).toHaveTextContent("No verified baseline for #2");
+        await user.selectOptions(picker, "next_gap");
+        expect(screen.queryByRole("alert")).toBeNull();
+        expect(show()).toBeDisabled();
+        fireEvent.change(screen.getByLabelText("From"), { target: { value: "2024-03-01" } });
+        fireEvent.change(screen.getByLabelText("Through"), { target: { value: "2024-03-06" } });
+        await user.click(show());
+        expect(await screen.findByText(/Source #1: Already covered/)).toBeVisible();
+        expect(screen.getByText(/Source #2: 2024-03-02 — 2024-03-04/)).toBeVisible();
+        fireEvent.change(screen.getByLabelText("Through"), { target: { value: "2024-03-05" } });
+        expect(screen.queryByText(/Already covered/)).toBeNull();
+        await user.click(show());
+        expect(sync).not.toHaveBeenCalled();
+        await user.click(await screen.findByRole("button", { name: "Sync now" }));
+        expect(sync).toHaveBeenCalledWith(
+            7,
+            { kind: "next_gap", start: "2024-03-01", end: "2024-03-05" },
+            expect.any(String),
+        );
+    });
     it("validates custom Yandex dates and retries the same day", async () => {
         const bank = "yandex_pay";
         vi.spyOn(api, "connectionsAvailable").mockResolvedValue([
@@ -779,6 +831,7 @@ describe("Manual sync", () => {
         );
         const picker = await screen.findByLabelText("Sync period");
         expect(picker).toHaveValue("standard");
+        expect(screen.queryByText("Incremental refresh")).toBeNull();
         await user.selectOptions(picker, "last_month");
         expect(screen.getByText(/2024-02-01 — 2024-02-29 inclusive/)).toBeVisible();
         await user.selectOptions(picker, "custom");

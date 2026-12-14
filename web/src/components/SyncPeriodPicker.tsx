@@ -12,6 +12,8 @@ const labels: Record<Choice, string> = {
     last_3_months: "Last 3 calendar months",
     this_year: "This year",
     custom: "Custom dates",
+    incremental: "Incremental refresh",
+    next_gap: "Fill next gap",
 };
 
 function isChoice(value: string): value is Choice {
@@ -23,11 +25,13 @@ export function SyncPeriodPicker({
     selection,
     onChange,
     disabled,
+    verifiedRefresh,
 }: {
     calendar: PeriodCalendar;
     selection: Selection;
     onChange: (value: Selection) => void;
     disabled: boolean;
+    verifiedRefresh: boolean;
 }) {
     const range = selectedRange(calendar, selection);
     return (
@@ -41,15 +45,19 @@ export function SyncPeriodPicker({
                     if (isChoice(choice)) onChange({ ...selection, choice });
                 }}
             >
-                {Object.entries(labels).map(([key, label]) => (
-                    <option key={key} value={key}>
-                        {label}
-                    </option>
-                ))}
-                <option disabled>Incremental — no verified baseline</option>
+                {Object.entries(labels)
+                    .filter(
+                        ([key]) => verifiedRefresh || (key !== "incremental" && key !== "next_gap"),
+                    )
+                    .map(([key, label]) => (
+                        <option key={key} value={key}>
+                            {label}
+                        </option>
+                    ))}
+
                 <option disabled>All available — not supported yet</option>
             </NativeSelect>
-            {selection.choice === "custom" && (
+            {(selection.choice === "custom" || selection.choice === "next_gap") && (
                 <div
                     style={{
                         display: "grid",
@@ -81,9 +89,14 @@ export function SyncPeriodPicker({
                     <Txt tone="danger">
                         Choose both dates in order, through {calendar.today} at the latest.
                     </Txt>
+                ) : range?.kind === "incremental" ? (
+                    <Txt block>
+                        Recheck recent verified days and read through today ({calendar.timezone}).
+                    </Txt>
                 ) : (
                     range && (
                         <Txt block>
+                            {range.kind === "next_gap" && "Find the first gap within "}
                             {range.start} — {range.end} inclusive ({calendar.timezone})
                         </Txt>
                     )

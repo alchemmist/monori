@@ -286,6 +286,14 @@ bounds as a custom range so that crossing midnight does not shift them.
 Without this field the UI sends only bodyless sync requests. Standard sync
 remains the default and does not imply verified incremental coverage.
 
+When the verified refresh pilot is also enabled, `verifiedRefresh: true`
+allows existing connections to preview incremental refresh or the next gap.
+This flag indicates API support, not a verified baseline for a given account.
+The dialog requires a successful preview before offering **Sync now** for
+these modes. Changing the period or saving a bank account clears the preview.
+First-time linking still offers only standard sync and explicit finite periods.
+Deploy the updated client before enabling this flag on the API.
+
 ### `POST /api/connections`
 
 Body `{bank, kind, credentials: {…}}` — the credential keys are the connector's

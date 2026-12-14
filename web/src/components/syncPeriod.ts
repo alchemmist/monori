@@ -1,6 +1,7 @@
 import type { ManualSyncPeriod, PeriodCalendar } from "../types.js";
-type Range = Extract<ManualSyncPeriod, { kind: "custom" }>;
-export type Choice = Extract<ManualSyncPeriod, { kind: "preset" }>["value"] | "custom" | "standard";
+type Range = Exclude<ManualSyncPeriod, { kind: "preset" }>;
+export type Choice =
+    Extract<ManualSyncPeriod, { kind: "preset" }>["value"] | Range["kind"] | "standard";
 export interface Selection {
     choice: Choice;
     start: string;
@@ -14,13 +15,14 @@ export function selectedRange(
     const { choice } = selection;
     if (choice === "standard") return undefined;
     if (!calendar) return null;
-    const start = choice === "custom" ? selection.start : calendar[choice];
-    const end =
-        choice === "custom"
-            ? selection.end
-            : choice === "last_month"
-              ? calendar.last_month_end
-              : calendar.today;
+    if (choice === "incremental") return { kind: choice };
+    const explicit = choice === "custom" || choice === "next_gap";
+    const start = explicit ? selection.start : calendar[choice];
+    const end = explicit
+        ? selection.end
+        : choice === "last_month"
+          ? calendar.last_month_end
+          : calendar.today;
     if (
         !/^\d{4}-\d{2}-\d{2}$/.test(start) ||
         !/^\d{4}-\d{2}-\d{2}$/.test(end) ||
@@ -29,5 +31,5 @@ export function selectedRange(
         end > calendar.today
     )
         return null;
-    return { kind: "custom", start, end };
+    return { kind: choice === "next_gap" ? choice : "custom", start, end };
 }

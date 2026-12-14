@@ -285,6 +285,7 @@ export const availableConnectorsSchema = z.array(
         label: z.string(),
         connectionParams: z.array(connectorParameterSchema),
         accountParams: z.array(connectorParameterSchema),
+        verifiedRefresh: z.boolean().exactOptional(),
         manualPeriods: z
             .strictObject({
                 timezone: z.string(),
@@ -301,6 +302,12 @@ export const availableConnectorsSchema = z.array(
     }),
 );
 
+const requestedDates = z
+    .strictObject({ start: z.iso.date(), end: z.iso.date() })
+    .refine(({ start, end }) => start <= end);
+export const syncPreviewSchema = z
+    .array(z.strictObject({ accountId: id, requested: requestedDates.nullable() }))
+    .refine((rows) => rows.some((row) => row.requested !== null));
 const syncAccountSchema = z.strictObject({
     accountId: id,
     inserted: z.number().int().nonnegative(),
@@ -314,9 +321,7 @@ const syncCompleteSchema = z.strictObject({
         .array(
             z.strictObject({
                 accountId: id,
-                requested: z
-                    .strictObject({ start: z.iso.date(), end: z.iso.date() })
-                    .refine(({ start, end }) => start <= end),
+                requested: requestedDates,
                 outcome: z.enum(["complete", "empty", "partial"]),
             }),
         )

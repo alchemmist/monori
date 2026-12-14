@@ -96,11 +96,16 @@ def test_calendar_requires_both_flags(client: TestClient, monkeypatch: pytest.Mo
         options = client.get("/api/connections/available").json()
         return next(item for item in options if item["bank"] == "yandex_pay")
 
+    monkeypatch.delenv("MONORI_VERIFIED_REFRESH", raising=False)
+    assert "verifiedRefresh" not in bank()
+    monkeypatch.setenv("MONORI_VERIFIED_REFRESH", "1")
+    assert bank()["verifiedRefresh"] is True
     dates = bank()["manualPeriods"]
     assert dates["timezone"] == "Europe/Moscow"
     assert dates["last_month"] <= dates["last_month_end"] < dates["this_month"] <= dates["today"]
     monkeypatch.delenv("MONORI_MANUAL_PERIODS")
     assert "manualPeriods" not in bank()
+    assert "verifiedRefresh" not in bank()
     monkeypatch.setenv("MONORI_MANUAL_PERIODS", "1")
     monkeypatch.setattr(YandexPayConnector, "capabilities", None)
     assert "manualPeriods" not in bank()

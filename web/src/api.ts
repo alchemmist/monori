@@ -59,6 +59,7 @@ import {
     snapshotSchema,
     splitsResponseSchema,
     syncResultSchema,
+    syncPreviewSchema,
     transactionPageSchema,
     transactionCreateSchema,
     transferDetectionResponseSchema,
@@ -102,6 +103,16 @@ const json =
             let detail = `${response.status} ${response.statusText}`;
             try {
                 const body: unknown = await response.json();
+                const missing = z
+                    .object({
+                        detail: z.object({
+                            reason: z.literal("missing_baseline"),
+                            accountIds: z.array(z.number().int()),
+                        }),
+                    })
+                    .safeParse(body);
+                if (missing.success)
+                    detail = `No verified baseline for ${missing.data.detail.accountIds.map((id) => `#${id}`).join(", ")}. Choose a period ending today first. Only complete or confirmed empty results count.`;
                 if (
                     typeof body === "object" &&
                     body !== null &&
@@ -394,6 +405,12 @@ export const api = {
         }).then(json(connectionSchema)),
     deleteConnection: (id: Id): Promise<{ deleted: Id }> =>
         apiFetch(`/api/connections/${id}`, { method: "DELETE" }).then(json(deletedResponseSchema)),
+    previewSync: (id: Id, period: ManualSyncPeriod) =>
+        apiFetch(`/api/connections/${id}/sync/preview`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ period }),
+        }).then(json(syncPreviewSchema)),
     syncConnection: (id: Id, period?: ManualSyncPeriod, requestKey?: string): Promise<SyncResult> =>
         apiFetch(`/api/connections/${id}/sync`, {
             method: "POST",

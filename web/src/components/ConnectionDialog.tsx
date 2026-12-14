@@ -144,6 +144,8 @@ export default function ConnectionDialog({
     const calendar = (connection == null ? connector : readyConnector)?.manualPeriods;
     const [selection, setSelection] = useState(standard);
     const range = selectedRange(calendar, selection);
+    const [preview, setPreview] = useState<Awaited<ReturnType<typeof api.previewSync>>>();
+    const needsPreview = selection.choice === "incremental" || selection.choice === "next_gap";
     const [requestKey] = useState(() =>
         typeof crypto.randomUUID === "function" ? crypto.randomUUID() : undefined,
     );
@@ -253,6 +255,8 @@ export default function ConnectionDialog({
     const saveRef = async () => {
         setBusy(true);
         try {
+            setPreview(undefined);
+            setError("");
             await patchAccount(account.id, {
                 bankRef: String(accountFields["account"] ?? "").trim(),
             });
@@ -468,14 +472,35 @@ export default function ConnectionDialog({
                 </div>
             </div>
         );
-        footer = {
-            apply: "Sync now",
-            onApply: async () => {
-                if (refDirty && !(await saveRef())) return;
-                await runSync(connection.id);
-            },
-            applyProps: { loading: busy, disabled: !accountComplete(readyConnector) },
-        };
+        footer =
+            needsPreview && !preview
+                ? {
+                      apply: "Preview dates",
+                      onApply: async () => {
+                          if (refDirty || !range) return;
+                          setError("");
+                          setBusy(true);
+                          try {
+                              setPreview(await api.previewSync(connection.id, range));
+                          } catch (e) {
+                              setError(String(e));
+                          } finally {
+                              setBusy(false);
+                          }
+                      },
+                      applyProps: {
+                          loading: busy,
+                          disabled: refDirty || !accountComplete(readyConnector),
+                      },
+                  }
+                : {
+                      apply: "Sync now",
+                      onApply: async () => {
+                          if (refDirty && !(await saveRef())) return;
+                          await runSync(connection.id);
+                      },
+                      applyProps: { loading: busy, disabled: !accountComplete(readyConnector) },
+                  };
     } else if (step === "sms" && isAccount) {
         body = (
             <Radio.Group label={challenge.prompt} value={code} onChange={setCode}>
@@ -644,7 +669,11 @@ export default function ConnectionDialog({
             applyText={footer.apply}
             onApply={() => void footer.onApply()}
             applyLoading={footer.applyProps.loading ?? false}
-            applyDisabled={footer.applyProps.disabled === true || range === null}
+            applyDisabled={
+                footer.applyProps.disabled === true ||
+                range === null ||
+                (step === "ready" && needsPreview && refDirty)
+            }
             onCancel={handleClose}
         >
             <div style={{ display: "flex", flexDirection: "column", gap: 12, paddingTop: 4 }}>
@@ -653,15 +682,44 @@ export default function ConnectionDialog({
                     <SyncPeriodPicker
                         calendar={calendar}
                         selection={selection}
-                        onChange={setSelection}
+                        verifiedRefresh={
+                            step === "ready" && readyConnector?.verifiedRefresh === true
+                        }
+                        onChange={(value) => {
+                            setSelection(value);
+                            setPreview(undefined);
+                            setError("");
+                        }}
                         disabled={busy}
                     />
                 )}
-                {range && step !== "credentials" && step !== "ready" && step !== "done" && (
-                    <Txt caption>
-                        Requested: {range.start} — {range.end}
-                    </Txt>
+                {needsPreview && step === "ready" && refDirty && (
+                    <Txt>Save the bank account before previewing dates.</Txt>
                 )}
+                {needsPreview && step === "ready" && error && <div role="alert">{error}</div>}
+                {preview && step !== "done" && !refDirty && (
+                    <div aria-live="polite">
+                        <Txt block>
+                            Preview ({calendar?.timezone}). Dates may change before sync starts.
+                        </Txt>
+                        {preview.map(({ accountId, requested }) => (
+                            <Txt block key={accountId}>
+                                Source #{accountId}:{" "}
+                                {requested
+                                    ? `${requested.start} — ${requested.end}`
+                                    : "Already covered — skipped"}
+                            </Txt>
+                        ))}
+                    </div>
+                )}
+                {range?.kind === "custom" &&
+                    step !== "credentials" &&
+                    step !== "ready" &&
+                    step !== "done" && (
+                        <Txt caption>
+                            Requested: {range.start} — {range.end}
+                        </Txt>
+                    )}
             </div>
         </AppDialog>
     );

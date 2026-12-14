@@ -521,6 +521,25 @@ describe("api", () => {
         vi.unstubAllGlobals();
     });
 
+    it("previews dates without reserving a request and reports missing sources", async () => {
+        const period = { kind: "incremental" } as const;
+        const rows = [{ accountId: 1, requested: { start: "2024-02-29", end: "2024-03-01" } }];
+        fetch.mockResolvedValueOnce(ok(rows));
+        expect(await api.previewSync(7, period)).toEqual(rows);
+        expect(fetch).toHaveBeenCalledWith("/api/connections/7/sync/preview", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ period }),
+        });
+        fetch.mockResolvedValueOnce({
+            ...ok({ detail: { reason: "missing_baseline", accountIds: [1, 3] } }),
+            ok: false,
+            status: 409,
+        });
+        await expect(api.previewSync(7, period)).rejects.toThrow(/#1, #3/);
+        fetch.mockResolvedValueOnce(ok([{ accountId: 1, requested: null }]));
+        await expect(api.previewSync(7, period)).rejects.toThrow();
+    });
     it("sends retry identity only for a finite window", async () => {
         const key = "a0000000-1234-4abc-8123-123456789abc";
         await api.syncConnection(1, { kind: "preset", value: "last_7_days" }, key);

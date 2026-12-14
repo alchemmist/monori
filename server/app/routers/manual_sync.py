@@ -182,6 +182,7 @@ def advertise(info: base.ConnectorInfo) -> None:
         if value == "last_month":
             dates["last_month_end"] = period.end.isoformat()
     info.manual_periods = dates
+    info.verified_refresh = os.getenv("MONORI_VERIFIED_REFRESH") == "1"
 
 
 def require_enabled(period: Selection | None = None) -> None:

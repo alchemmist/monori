@@ -337,6 +337,7 @@ export type PeriodCalendar = Record<
 >;
 
 export interface AvailableConnector {
+    verifiedRefresh?: boolean;
     manualPeriods?: PeriodCalendar;
     bank: string;
     kind: string;
@@ -346,6 +347,8 @@ export interface AvailableConnector {
 }
 
 export type ManualSyncPeriod =
+    | { kind: "incremental" }
+    | { kind: "next_gap"; start: string; end: string }
     | { kind: "custom"; start: string; end: string }
     | {
           kind: "preset";
