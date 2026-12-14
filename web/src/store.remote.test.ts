@@ -37,6 +37,32 @@ afterEach(() => {
     vi.restoreAllMocks();
 });
 
+it("reloads only when background dispatch returns an immediate result", async () => {
+    const run = {
+        runId: "saved",
+        stage: "running",
+        sourceCount: 1,
+        committedSources: 0,
+        inserted: 0,
+        skipped: 0,
+    } as const;
+    const done = { status: "connected", inserted: 2, skipped: 0 } as const;
+    const send = vi
+        .spyOn(api, "backgroundSync")
+        .mockResolvedValueOnce(run)
+        .mockResolvedValueOnce(done);
+    const { backgroundSync, load } = useStore.getState();
+    const request = { runId: run.runId };
+    expect(await backgroundSync(7, request)).toEqual(run);
+    expect(load).not.toHaveBeenCalled();
+    expect(send).toHaveBeenCalledWith(7, request);
+    expect(await backgroundSync(7, request)).toEqual(done);
+    expect(load).toHaveBeenCalledOnce();
+    window.history.replaceState({}, "", "/demo");
+    await expect(backgroundSync(7, request)).rejects.toThrow(/not available/);
+    expect(send).toHaveBeenCalledTimes(2);
+});
+
 describe("optimistic edits outside the demo", () => {
     it("persists a budget cell with its exact coordinates", async () => {
         const put = vi.spyOn(api, "putBudget").mockResolvedValue({});

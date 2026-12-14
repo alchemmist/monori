@@ -1,3 +1,4 @@
+import { waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import TabHost from "../components/TabHost.jsx";
 import AccountsPage from "./AccountsPage.jsx";
@@ -705,6 +706,10 @@ describe("AccountsPage", () => {
             const dialog = await screen.findByRole("dialog");
             expect(dialog).toHaveTextContent("Last sync");
             expect(dialog).not.toHaveTextContent("Connect & sync");
+            await user.keyboard("{Escape}");
+            await waitFor(() =>
+                expect(row("Card").querySelector(".account-row__actions button")).toHaveFocus(),
+            );
         });
 
         it("opens a new blank account tab with its own key", async () => {

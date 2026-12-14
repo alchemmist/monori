@@ -724,6 +724,19 @@ describe("Manual sync", () => {
         seed({ accounts: [account] });
         vi.clearAllMocks();
     });
+    it("resets manual dates when the user changes banks", async () => {
+        vi.spyOn(api, "connectionsAvailable").mockResolvedValue([
+            { ...connector, manualPeriods },
+            { ...connector, manualPeriods, bank: "other", label: "Other Bank" },
+        ]);
+        const { user } = renderUI(<ConnectionDialog account={account} onClose={vi.fn()} />);
+        await user.click(await screen.findByText("Pick a bank"));
+        await user.click(await screen.findByRole("option", { name: "Demo Bank" }));
+        await user.selectOptions(await screen.findByLabelText("Sync period"), "last_month");
+        await user.click(screen.getByRole("button", { name: /Bank.*Demo Bank/ }));
+        await user.click(await screen.findByRole("option", { name: "Other Bank" }));
+        expect(screen.getByLabelText("Sync period")).toHaveValue("standard");
+    });
     it("sends an archive intent without dates or preview on repeat sync", async () => {
         vi.spyOn(api, "connectionsAvailable").mockResolvedValue([
             { ...connector, manualPeriods, archiveSync: true },
@@ -733,6 +746,8 @@ describe("Manual sync", () => {
             status: "connected",
             inserted: 1,
             skipped: 0,
+            dateFrom: "2024-01-31",
+            dateTo: "2024-01-31",
             periods: [
                 {
                     accountId: 1,
@@ -762,6 +777,7 @@ describe("Manual sync", () => {
         expect(sync).toHaveBeenCalledWith(7, { kind: "all_available" }, expect.any(String));
         expect(preview).not.toHaveBeenCalled();
         expect(await screen.findByText(/2018-01-01/)).toBeVisible();
+        expect(screen.getByText(/Transaction dates:/)).toBeVisible();
     });
     it("freezes an initial T-Bank week through rotating questions", async () => {
         vi.spyOn(api, "connectionsAvailable").mockResolvedValue([
@@ -830,6 +846,10 @@ describe("Manual sync", () => {
         );
         const picker = await screen.findByLabelText("Sync period");
         await user.selectOptions(picker, "incremental");
+        await user.type(screen.getByLabelText("Bank account"), "1");
+        expect(screen.getByText(/Save the bank account before previewing dates/)).toBeVisible();
+        expect(screen.getByRole("button", { name: "Preview dates" })).toBeDisabled();
+        await user.type(screen.getByLabelText("Bank account"), "{Backspace}");
         const show = () => screen.getByRole("button", { name: "Preview dates" });
         await user.click(show());
         expect(preview).toHaveBeenCalledWith(7, { kind: "incremental" });
@@ -1023,6 +1043,50 @@ describe("Background manual sync", () => {
         await waitFor(() =>
             expect(screen.queryByRole("region", { name: "Automatic sync" })).toBeNull(),
         );
+    });
+    it("reports a schedule load failure without assuming the timer is disabled", async () => {
+        vi.spyOn(api, "connectionsAvailable").mockResolvedValue([
+            { ...connector, scheduleSync: true },
+        ]);
+        vi.spyOn(api, "syncSchedule").mockRejectedValue(new Error("internal failure"));
+        renderUI(
+            <ConnectionDialog
+                account={account}
+                connection={{ ...connection, status: "unrecognized" }}
+                onClose={vi.fn()}
+            />,
+        );
+        expect(await screen.findByRole("alert")).toHaveTextContent(
+            "Could not check automatic sync",
+        );
+        expect(screen.getByText("unrecognized")).toHaveClass("tag_unknown");
+        expect(screen.queryByText("Enable schedule")).toBeNull();
+    });
+    it("preserves saved windows on resume and stop failures", async () => {
+        const last = {
+            accountId: 1,
+            requested: { start: "2024-02-01", end: "2024-02-29" },
+            outcome: "complete",
+        } as const;
+        vi.spyOn(api, "syncProgress").mockResolvedValue({
+            ...run,
+            stage: "awaiting_user",
+            windows: { ...run.windows, last },
+        });
+        vi.spyOn(useStore.getState(), "backgroundSync").mockRejectedValue(
+            new Error("Resume unavailable"),
+        );
+        vi.spyOn(useStore.getState(), "cancelConnectionSync").mockRejectedValue(
+            new Error("Cannot stop"),
+        );
+        const { user } = renderUI(
+            <ConnectionDialog account={account} connection={connection} onClose={vi.fn()} />,
+        );
+        await user.click(await screen.findByText("Continue sign-in"));
+        expect(await screen.findByText(/Resume unavailable/)).toBeVisible();
+        await user.click(screen.getByText("Stop sync"));
+        expect(await screen.findByText(/Cannot stop/)).toBeVisible();
+        expect(screen.getByText(/Last window: 2024-02-01 — 2024-02-29/)).toBeVisible();
     });
     it("starts a frozen period and polls until the terminal counters arrive", async () => {
         const poll = vi

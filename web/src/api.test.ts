@@ -569,6 +569,38 @@ describe("api", () => {
         await expect(api.syncSchedule(7)).rejects.toThrow();
         await expect(api.deleteSyncSchedule(7)).rejects.toThrow(/not found/);
     });
+    it("binds a background key only to the initial request and rejects impossible window counts", async () => {
+        const runId = "a0000000-1234-4abc-8123-123456789abc";
+        const windows = { total: 2, committed: 1, last: null };
+        const result = {
+            runId,
+            stage: "running",
+            sourceCount: 1,
+            committedSources: 0,
+            inserted: 1,
+            skipped: 0,
+            windows,
+        };
+        const period = { kind: "incremental" } as const;
+        const answer = { code: "1234", challengeId: "otp" };
+        fetch
+            .mockResolvedValueOnce(ok(result))
+            .mockResolvedValueOnce(ok(result))
+            .mockResolvedValueOnce(ok({ ...result, windows: { ...windows, committed: 3 } }));
+        expect(await api.backgroundSync(7, { period, key: runId })).toEqual(result);
+        expect(fetch).toHaveBeenLastCalledWith("/api/connections/7/sync?background=true", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "Idempotency-Key": runId },
+            body: JSON.stringify({ period }),
+        });
+        await api.backgroundSync(7, answer);
+        expect(fetch).toHaveBeenLastCalledWith("/api/connections/7/sms?background=true", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(answer),
+        });
+        await expect(api.syncProgress(7)).rejects.toThrow();
+    });
     it("validates background snapshots and scopes resume and cancellation", async () => {
         const runId = "a0000000-1234-4abc-8123-123456789abc";
         const progress = {
