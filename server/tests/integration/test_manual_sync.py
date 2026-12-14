@@ -399,6 +399,49 @@ def test_two_sources_routed_to_one_target_keep_both_purchases(
     assert (body["inserted"], body["skipped"]) == (0, 2)
 
 
+@pytest.mark.parametrize("reroute", [False, True])
+def test_normalized_occurrences_follow_card_routes_once(
+    cid: int, client: TestClient, api: Api, monkeypatch: pytest.MonkeyPatch, *, reroute: bool
+) -> None:
+    """Reserve destination matches before consuming a shared source's remaining copies."""
+    first = api.account("First card", AccountOptions(card_tails=["1234"]))
+    second = api.account("Second card", AccountOptions(card_tails=["5678"]))
+    source = api.default_account()
+    initial = tuple(
+        SyncRow(f"2024-03-01T{hour}:00:00", -100, "Cafe!", "", "", tail)
+        for hour, tail in [(10, "1234"), (11, "1234"), (12, "5678")]
+    )
+    posted = tuple(
+        SyncRow("2024-03-01", -100, "CAFE", "", "", tail) for tail in ["", "1234", "1234", "5678"]
+    )
+    deliveries = iter([initial, posted, posted])
+
+    class Runner:
+        def start(self, request: SyncRequest) -> PeriodResult:
+            assert request.scope is not None
+            batch = SyncBatch(
+                window=request.scope.plan.period, rows=next(deliveries), evidence="export"
+            )
+            return PeriodResult(batch, None)
+
+    monkeypatch.setattr(connections, "get_runner", Runner)
+    path = f"/api/connections/{cid}/sync"
+    assert client.post(path, json=CUSTOM).json()["inserted"] == 3
+    if reroute:
+        for target in (first, second):
+            assert (
+                client.patch(f"/api/accounts/{target}", json={"cardTails": []}).status_code == 200
+            )
+    for expected in [(1, 3), (0, 4)]:
+        body = client.post(path, json=CUSTOM).json()
+        assert (body["inserted"], body["skipped"]) == expected
+        transactions = api.snapshot().transactions
+        assert sorted(tx.account_id for tx in transactions) == sorted(
+            [source, first, first, second]
+        )
+        assert [tx.date for tx in transactions if tx.account_id == source] == ["2024-03-01"]
+
+
 def test_exact_purchase_reserved_before_normalized_match(
     cid: int, client: TestClient, api: Api, monkeypatch: pytest.MonkeyPatch
 ) -> None:
