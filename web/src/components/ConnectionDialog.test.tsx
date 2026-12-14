@@ -1107,7 +1107,7 @@ describe("Background manual sync", () => {
         expect(screen.getByText(/Last window: 2024-02-01 — 2024-02-29/)).toBeVisible();
     });
     it("starts a frozen period and polls until the terminal counters arrive", async () => {
-        const key = "b50a9f15-b073-4142-8ab5-02dcb81aae9e";
+        const key = crypto.randomUUID();
         vi.spyOn(crypto, "randomUUID").mockReturnValueOnce(key);
         const poll = vi
             .spyOn(api, "syncProgress")
@@ -1218,7 +1218,7 @@ describe("Background manual sync", () => {
         expect(poll).not.toHaveBeenCalled();
     });
     it("starts the first linked period in the background without enabling verified refresh", async () => {
-        const key = "b50a9f15-b073-4142-8ab5-02dcb81aae9e";
+        const key = crypto.randomUUID();
         vi.spyOn(crypto, "randomUUID").mockReturnValueOnce(key);
         vi.spyOn(api, "connectionsAvailable").mockResolvedValue([
             {

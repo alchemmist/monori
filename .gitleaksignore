@@ -1,0 +1,4 @@
+# Historical UUIDv4 idempotency fixtures, not authentication secrets. New tests generate UUIDs.
+ed1be7c5868528aa0e090857c5513d5c04d4c13b:web/src/components/ConnectionDialog.test.tsx:generic-api-key:1109
+ed1be7c5868528aa0e090857c5513d5c04d4c13b:web/src/components/ConnectionDialog.test.tsx:generic-api-key:1220
+46f5bcba0df46f9c966a329d807411fc4ccb9347:server/tests/integration/test_history_contract.py:generic-api-key:296

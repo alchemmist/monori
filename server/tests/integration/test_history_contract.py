@@ -326,7 +326,6 @@ def test_stall_and_fresh_read(page: MagicMock, path: str, client: TestClient, ap
 
 
 ALL = {"period": {"kind": "all_available"}}
-KEY = {"Idempotency-Key": "1eaa6b91-5f2d-4c54-9c60-5314c189589e"}
 
 
 class BoundedArchive(Archive):
@@ -369,7 +368,8 @@ def test_archive_import_and_replay(
     forged = {"period": {"kind": "all_available", "archive_start": "2010-01-01"}}
     assert client.post(archive, json=forged).status_code == 422
     assert not Archive.calls
-    response = client.post(archive, json=ALL, headers=KEY)
+    headers = {"Idempotency-Key": str(uuid4())}
+    response = client.post(archive, json=ALL, headers=headers)
     assert response.status_code == 200, response.text
     result = response.json()
     assert result["inserted"] == len(EVENTS)
@@ -378,7 +378,7 @@ def test_archive_import_and_replay(
     assert result["periods"][0]["requested"] == {"start": "2018-01-01", "end": end}
     assert Archive.calls[0].start is None
     assert api.snapshot().connections[0].last_sync is None
-    assert client.post(archive, json=ALL, headers=KEY).json() == result
+    assert client.post(archive, json=ALL, headers=headers).json() == result
     saved = client.get(archive + "/progress").json()
     resume = f"{archive}/{saved['runId']}/resume"
     assert client.post(resume).json() == result
