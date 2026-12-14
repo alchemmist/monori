@@ -1,4 +1,5 @@
 # Copyright (c) 2026
+import json
 import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
@@ -1429,3 +1430,169 @@ def test_scoped_cancel_cannot_stop_new_run(cid: int, client: TestClient, api: Ap
     assert client.get(path + "/sync/progress").json() == current
     client.post(f"{path}/cancel?run_id={current['runId']}").raise_for_status()
     assert client.get(path + "/sync/progress").json()["stage"] == "cancelled"
+
+
+def test_invalid_manual_scope_never_dispatches(
+    cid: int, api: Api, client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = f"/api/connections/{cid}/sync"
+    bad = {"Idempotency-Key": "a0000000-1234-1abc-8123-123456789abc"}
+    assert client.post(path, json=CUSTOM, headers=bad).status_code == 422
+    assert client.post(path, json=CUSTOM, headers=[*KEY.items(), *KEY.items()]).status_code == 422
+    assert client.post(path + "/00000000-0000-4000-8000-000000000001/resume").status_code == 404
+    monkeypatch.delitem(base.REGISTRY, ("period", "fake"))
+    assert client.post(path + "/preview", json=CUSTOM).status_code == 409
+    _link(client, 0, api.default_account(), "first")
+    assert client.post(path + "/preview", json=CUSTOM).status_code == 400
+    assert not Source.calls
+
+
+@pytest.mark.parametrize(("field", "changed"), [("start", "2024-02-28"), ("end", "2024-03-02")])
+def test_replay_checks_both_receipt_bounds(
+    cid: int, client: TestClient, field: str, changed: str
+) -> None:
+    path = f"/api/connections/{cid}/sync"
+    client.post(path, json=CUSTOM, headers=KEY).raise_for_status()
+    with closing(db.connect()) as c:
+        summary = json.loads(c.execute("SELECT summary FROM sync_receipts").fetchone()[0])
+        summary["outcome"]["requested"][field] = changed
+        c.execute("UPDATE sync_receipts SET summary=?", (json.dumps(summary),))
+        c.commit()
+    replay = client.post(path, json=CUSTOM, headers=KEY)
+    assert replay.status_code == 409
+    assert replay.json()["detail"] == "delivery period changed"
+    assert len(Source.calls) == 1
+
+
+def test_unknown_cards_preserved_on_replay(
+    cid: int, client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def pull(_self: Source, _plan: PullPlan, window: SyncPeriod) -> SyncBatch:
+        rows = tuple(
+            SyncRow(window.end.isoformat(), -100, "Cafe", "", "", tail)
+            for tail in ("1234", "5678", "5678")
+        )
+        return SyncBatch(window=window, rows=rows, evidence="export")
+
+    monkeypatch.setattr(Source, "pull", pull)
+    path = f"/api/connections/{cid}/sync"
+    result = client.post(path, json=CUSTOM, headers=KEY).json()
+    assert result["unmappedTails"] == [{"tail": "1234", "rows": 1}, {"tail": "5678", "rows": 2}]
+    assert client.post(path, json=CUSTOM, headers=KEY).json() == result
+
+
+def test_background_lost_journal_releases_claim(
+    cid: int, client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = f"/api/connections/{cid}/sync"
+    monkeypatch.setenv("MONORI_SYNC_BACKGROUND", "1")
+    monkeypatch.setattr(connections, "_slots", BoundedSemaphore(1))
+    with monkeypatch.context() as missing:
+        missing.setattr(connections.sync_progress, "latest", Mock(return_value=None))
+        result = client.post(path + "?background=true", json=CUSTOM)
+        assert result.status_code == 409
+        assert result.json()["detail"] == "sync interrupted"
+    assert not Source.calls
+    progress = client.get(path + "/progress").json()
+    assert progress["stage"] == "interrupted"
+    assert client.post(f"{path}/{progress['runId']}/resume").json()["inserted"] == 1
+
+
+def test_stale_journal_cannot_commit(cid: int, client: TestClient, api: Api) -> None:
+    with closing(db.connect()) as c:
+        c.execute(
+            "CREATE TRIGGER lose_journal BEFORE UPDATE OF committed_sources ON sync_runs"
+            " BEGIN SELECT RAISE(IGNORE); END"
+        )
+        c.commit()
+        response = client.post(f"/api/connections/{cid}/sync", json=CUSTOM)
+        assert response.status_code == 409
+        assert response.json()["detail"] == "sync journal no longer matches the attempt"
+        assert not c.execute("SELECT 1 FROM sync_receipts").fetchall()
+    assert not api.snapshot().transactions
+
+
+def test_heartbeat_shutdown_and_db_failure(
+    cid: int, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setattr(sync_lease, "HEARTBEAT_SECONDS", 0)
+    stop = Event()
+    with monkeypatch.context() as shutting_down:
+        shutting_down.setattr(db, "begin_write", lambda _c: stop.set())
+        renew = Mock()
+        shutting_down.setattr(sync_lease, "renew", renew)
+        _pulse(stop, cid, "expired")
+        renew.assert_not_called()
+    broken = Mock(side_effect=sqlite3.OperationalError("private database details"))
+    monkeypatch.setattr(db, "connect", broken)
+    _pulse(Event(), cid, "expired")
+    broken.assert_called_once()
+    assert "Sync lease renewal failed" in caplog.text
+    assert "private database details" not in caplog.text
+    c = Mock()
+    c.execute.return_value.fetchone.return_value = None
+    with pytest.raises(RuntimeError, match="Database clock unavailable"):
+        sync_lease.database_time(c)
+
+
+def test_lost_worker_question_does_not_restart(cid: int, client: TestClient, api: Api) -> None:
+    _link(client, cid, api.default_account(), "ask")
+    path = f"/api/connections/{cid}"
+    question = client.post(path + "/sync", json=CUSTOM).json()
+    connections.get_runner().cancel(cid)
+    answer = client.post(
+        path + "/sms", json={"challengeId": question["challengeId"], "code": "0000"}
+    )
+    assert answer.status_code == 409
+    assert answer.json()["detail"] == "no matching challenge"
+    assert len(Source.calls) == 1
+
+
+@pytest.mark.usefixtures("refresh_clock")
+def test_disconnected_baseline_requires_reverification(
+    cid: int, client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    coverage = manual_sync.sync_coverage
+    orphan = coverage.SourceHistory(date(2024, 3, 1), [])
+    monkeypatch.setattr(coverage, "history", Mock(return_value=orphan))
+    response = client.post(
+        f"/api/connections/{cid}/sync/preview", json={"period": {"kind": "incremental"}}
+    )
+    assert response.status_code == 409
+    assert response.json()["detail"]["reason"] == "missing_baseline"
+    assert not Source.calls
+
+
+@pytest.mark.parametrize("race", ["none", "before_code", "before_claim"])
+def test_legacy_credentials_upgrade_is_guarded(cid: int, client: TestClient, race: str) -> None:
+    crypto = connections.crypto
+    with closing(db.connect()) as c:
+        c.execute(
+            "UPDATE bank_connections SET credentials_encrypted=? WHERE id=?",
+            (crypto.encrypt({"phone": "+7"}), cid),
+        )
+        if race == "before_code":
+            c.execute(
+                "CREATE TRIGGER skip_code BEFORE UPDATE OF credentials_encrypted"
+                " ON bank_connections BEGIN SELECT RAISE(IGNORE); END"
+            )
+        if race == "before_claim":
+            c.execute(
+                "CREATE TRIGGER change_link AFTER UPDATE OF credentials_encrypted"
+                " ON bank_connections BEGIN UPDATE accounts SET bank_ref='other'"
+                " WHERE connection_id=NEW.id; END"
+            )
+        c.commit()
+        result = client.post(f"/api/connections/{cid}/sync", json=CUSTOM)
+        if race == "none":
+            assert result.status_code == 200
+            encrypted = c.execute("SELECT credentials_encrypted FROM bank_connections").fetchone()[
+                0
+            ]
+            saved = crypto.decrypt(encrypted)
+            assert saved
+            assert len(str(saved["code"])) == 4
+        else:
+            assert result.status_code == 409
+            assert "restart sync" in result.json()["detail"]
+            assert not Source.calls

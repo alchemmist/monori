@@ -537,3 +537,55 @@ def test_temporary_manual_read_does_not_schedule(
     assert client.get(path + "/schedule").json() is None
     assert client.get(path + "/progress").json()["stage"] == "failed"
     pull.assert_called_once()
+
+
+def test_schedule_disabled_at_startup(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("MONORI_SYNC_SCHEDULES", raising=False)
+    worker = Mock()
+    monkeypatch.setattr(connections, "schedule_loop", worker)
+    with TestClient(app):
+        pass
+    worker.assert_not_called()
+
+
+def test_session_required_for_dispatch_and_consent(
+    client: TestClient, scheduled: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _due(client, scheduled)
+    with closing(db.connect()) as c:
+        c.execute("UPDATE bank_connections SET session_encrypted=NULL")
+        c.commit()
+    pull = Mock()
+    monkeypatch.setattr(CursorBank, "pull", pull)
+    connections.schedule_tick()
+    status = client.get(scheduled).json()
+    assert not status["enabled"]
+    assert status["outcome"] == "confirmation_required"
+    denied = client.put(scheduled, json={"hours": 6})
+    assert denied.status_code == 409
+    assert denied.json()["detail"] == "confirmation required"
+    pull.assert_not_called()
+
+
+@pytest.mark.parametrize("same_key", [True, False])
+def test_manual_question_between_selection_and_claim(
+    client: TestClient, scheduled: str, monkeypatch: pytest.MonkeyPatch, *, same_key: bool
+) -> None:
+    key = _due(client, scheduled)
+    challenge = base.SmsRequiredError(base.ConnectorChallenge(kind="code", prompt="Enter code"))
+    pull = Mock(side_effect=challenge)
+    monkeypatch.setattr(CursorBank, "pull", pull)
+    path = scheduled.removesuffix("/schedule")
+    with closing(db.connect()) as c:
+        due = sync_schedule.due(c)
+        assert due is not None
+        headers = {"Idempotency-Key": key if same_key else str(uuid4())}
+        intent = {"period": {"kind": "incremental"}}
+        question = client.post(path, json=intent, headers=headers).json()
+        assert "challengeId" in question
+        monkeypatch.setattr(sync_schedule, "due", Mock(return_value=due))
+        connections.schedule_tick()
+        assert client.get(scheduled).json()["outcome"] == "scheduled"
+        assert client.post(path, json=intent, headers=headers).json() == question
+        pull.assert_called_once()
+    client.post(path.removesuffix("/sync") + "/cancel").raise_for_status()

@@ -30,7 +30,7 @@ from monori.server.app.connectors.tbank_playwright import (
     range_pilot_capabilities,
 )
 from monori.server.app.connectors.yandex_pay import YandexPayConnector, history_pilot_capabilities
-from monori.server.app.routers import connections
+from monori.server.app.routers import connections, manual_sync
 from monori.server.app.sync_protocol import MAX_BATCH_ROWS, PeriodResult, Scope
 from monori.server.app.sync_runner import LocalRunner, RemoteRunner, SyncRequest
 from monori.server.tests.conftest import Api
@@ -469,3 +469,18 @@ def test_archive_advertisement(client: TestClient, monkeypatch: pytest.MonkeyPat
     monkeypatch.setenv("MONORI_SYNC_ARCHIVE", "1")
     monkeypatch.delenv("MONORI_MANUAL_PERIODS")
     assert not advertised()
+
+
+@pytest.mark.parametrize(
+    ("day", "message"),
+    [("invalid", "Invalid operation date"), ("2017-12-31", "Inconsistent archive rows")],
+)
+def test_corrupt_archive_view_cannot_be_filtered_into_completeness(day: str, message: str) -> None:
+    plan = PullPlan.resolve("all_available", SNAPSHOT, BoundedArchive.capabilities)
+    batch = SyncBatch(
+        window=plan.period, rows=(), archive_start=date(2018, 1, 1), evidence="history_end"
+    )
+    result = PeriodResult(batch, None)
+    result.rows.append(base.SyncRow(day, -100, "Cafe", "", "", ""))
+    with pytest.raises(base.ConnectorError, match=message):
+        manual_sync.checked_result(result, plan, 1)

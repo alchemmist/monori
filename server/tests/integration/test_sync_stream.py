@@ -19,7 +19,7 @@ from monori.server.app import db, sync_runner, sync_service
 from monori.server.app.connectors import base
 from monori.server.app.connectors.periods import PullPlan, SyncBatch, SyncCapabilities, SyncPeriod
 from monori.server.app.routers import connections, manual_sync
-from monori.server.app.sync_protocol import BatchAck, Scope, StreamClose
+from monori.server.app.sync_protocol import BatchAck, Scope, StaleAckError, StreamClose
 from monori.server.app.sync_runner import (
     LocalRunner,
     NoPendingLoginError,
@@ -310,3 +310,85 @@ def test_late_stream_response_cannot_replace_newer_generation(
             runner.next_batch(7, first.ack(), second)
     runner.next_batch(7, replace(first.ack(), stream_id=newer), replace(second, stream_id=newer))
     runner.cancel(7)
+
+
+def test_ack_requires_a_stream_and_matching_successor(scopes: list[Scope], runner: Runner) -> None:
+    first, second, third, _ = scopes
+    ordinary = replace(
+        first,
+        stream_id=None,
+        following=(),
+        plan=replace(first.plan, capabilities=replace(Feed.capabilities, stream_days=None)),
+    )
+    with pytest.raises(StaleAckError):
+        ordinary.ack()
+    assert not replace(first, plan=ordinary.plan).valid_stream()
+    with pytest.raises(base.ConnectorError):
+        start(runner, replace(first, plan=ordinary.plan))
+    start(runner, first)
+    with pytest.raises((NoPendingLoginError, base.ConnectorError)):
+        runner.next_batch(7, first.ack(), third)
+    if isinstance(runner, LocalRunner):
+        assert len(Feed.calls) == 1
+    runner.next_batch(7, first.ack(), second)
+    with pytest.raises((NoPendingLoginError, base.ConnectorError)):
+        runner.next_batch(7, first.ack(), third)
+    assert len(Feed.calls) == 2
+    assert first.stream_id is not None
+    runner.close_stream(7, StreamClose(stream_id=first.stream_id))
+
+
+@pytest.mark.parametrize("bad_status", [True, False])
+def test_stream_unavailable_or_wrong_window(scopes: list[Scope], *, bad_status: bool) -> None:
+    first, second, *_ = scopes
+
+    def reply(_request: httpx.Request) -> httpx.Response:
+        if bad_status:
+            return httpx.Response(503, text="private")
+        return httpx.Response(
+            200,
+            json={
+                "attempt": str(second.attempt_id),
+                "stream_id": str(second.stream_id),
+                "status": "batch",
+                "batch": {
+                    "window": {"start": "2024-01-01", "end": "2024-01-01"},
+                    "rows": [],
+                    "evidence": "empty",
+                },
+            },
+        )
+
+    message = "Stream continuation unavailable" if bad_status else "Unexpected sync window"
+    with (
+        httpx.Client(base_url="http://sync", transport=httpx.MockTransport(reply)) as client,
+        pytest.raises(base.ConnectorError, match=message),
+    ):
+        RemoteRunner("http://sync", client).next_batch(7, first.ack(), second)
+
+
+def test_stream_refuses_incremental(
+    path: str, client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("MONORI_VERIFIED_REFRESH", "1")
+    result = client.post(path + "/sync", json={"period": {"kind": "incremental"}})
+    assert result.status_code == 409
+    assert "explicit finite period" in result.json()["detail"]
+    assert not Feed.calls
+
+
+def test_stream_mutated_after_worker_rejected(
+    path: str, client: TestClient, api: Api, runner: Runner, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    original = runner.start
+
+    def mutate(request: SyncRequest) -> base.SyncResult:
+        result = original(request)
+        result.rows.clear()
+        return result
+
+    monkeypatch.setattr(runner, "start", mutate)
+    assert client.post(path + "/sync", json=BODY).status_code == 502
+    assert not api.snapshot().transactions
+    assert client.get(path + "/sync/progress").json()["windows"]["committed"] == 0
+    assert len(Feed.calls) == 1

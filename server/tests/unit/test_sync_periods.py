@@ -296,3 +296,11 @@ def test_calendar_partitions_preserve_dates_in_both_directions() -> None:
                     assert 1 <= length <= limit
                     observed.extend(window.start + timedelta(days=i) for i in range(length))
                 assert observed == days
+
+
+def test_stream_partition_requires_replayable_feed_with_step() -> None:
+    with pytest.raises(ValueError, match="replayable newest-first"):
+        replace(RANGE, stream_days=2)
+    plan = PullPlan.resolve("last_7_days", NOW, FEED)
+    with pytest.raises(UnsupportedPeriodError, match="finite calendar period"):
+        list(plan.stream_windows())
