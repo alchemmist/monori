@@ -145,9 +145,11 @@ export default function ConnectionDialog({
             ? (connectors.find((c) => c.bank === connection.bank && c.kind === connection.kind) ??
               null)
             : null;
-    const calendar = (connection == null ? connector : readyConnector)?.manualPeriods;
+    const source = connection == null ? connector : readyConnector;
+    const calendar = source?.manualPeriods;
+    const archiveSync = source?.archiveSync === true;
     const [selection, setSelection] = useState(standard);
-    const range = selectedRange(calendar, selection);
+    const range = selectedRange(calendar, selection, archiveSync);
     const [preview, setPreview] = useState<Awaited<ReturnType<typeof api.previewSync>>>();
     const needsPreview = selection.choice === "incremental" || selection.choice === "next_gap";
     const [requestKey] = useState(() =>
@@ -758,6 +760,7 @@ export default function ConnectionDialog({
                     <SyncPeriodPicker
                         calendar={calendar}
                         selection={selection}
+                        archiveSync={archiveSync}
                         verifiedRefresh={
                             step === "ready" && readyConnector?.verifiedRefresh === true
                         }

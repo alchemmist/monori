@@ -724,6 +724,45 @@ describe("Manual sync", () => {
         seed({ accounts: [account] });
         vi.clearAllMocks();
     });
+    it("sends an archive intent without dates or preview on repeat sync", async () => {
+        vi.spyOn(api, "connectionsAvailable").mockResolvedValue([
+            { ...connector, manualPeriods, archiveSync: true },
+        ]);
+        const preview = vi.spyOn(api, "previewSync");
+        const sync = vi.spyOn(useStore.getState(), "syncConnection").mockResolvedValue({
+            status: "connected",
+            inserted: 1,
+            skipped: 0,
+            periods: [
+                {
+                    accountId: 1,
+                    requested: { start: "2018-01-01", end: "2024-03-06" },
+                    outcome: "complete",
+                },
+            ],
+        });
+        const { user } = renderUI(
+            <ConnectionDialog
+                account={account}
+                connection={{
+                    id: 7,
+                    bank: "demo",
+                    kind: "web",
+                    status: "connected",
+                    lastSync: null,
+                }}
+                onClose={vi.fn()}
+            />,
+        );
+        const picker = await screen.findByLabelText("Sync period");
+        expect(picker).toHaveValue("standard");
+        await user.selectOptions(picker, "all_available");
+        expect(screen.getByText(/confirm the start/)).toBeVisible();
+        await user.click(screen.getByRole("button", { name: "Sync now" }));
+        expect(sync).toHaveBeenCalledWith(7, { kind: "all_available" }, expect.any(String));
+        expect(preview).not.toHaveBeenCalled();
+        expect(await screen.findByText(/2018-01-01/)).toBeVisible();
+    });
     it("freezes an initial T-Bank week through rotating questions", async () => {
         vi.spyOn(api, "connectionsAvailable").mockResolvedValue([
             { ...connector, bank: "tbank", manualPeriods },
@@ -748,6 +787,7 @@ describe("Manual sync", () => {
             });
         const { user } = renderUI(<ConnectionDialog account={account} onClose={vi.fn()} />);
         await user.type(await screen.findByLabelText("Login"), "test");
+        expect(screen.queryByRole("option", { name: "All available history" })).toBeNull();
         await user.selectOptions(screen.getByLabelText("Sync period"), "last_7_days");
         expect(screen.getByText(/2024-02-29 — 2024-03-06 inclusive/)).toBeVisible();
         await user.click(screen.getByRole("button", { name: "Connect & sync" }));

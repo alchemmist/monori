@@ -97,6 +97,8 @@ def test_calendar_requires_both_flags(client: TestClient, monkeypatch: pytest.Mo
         return next(item for item in options if item["bank"] == "yandex_pay")
 
     monkeypatch.delenv("MONORI_VERIFIED_REFRESH", raising=False)
+    monkeypatch.setenv("MONORI_SYNC_ARCHIVE", "1")
+    assert "archiveSync" not in bank()
     assert "verifiedRefresh" not in bank()
     monkeypatch.setenv("MONORI_VERIFIED_REFRESH", "1")
     assert bank()["verifiedRefresh"] is True

@@ -72,4 +72,5 @@ OFFLINE_SYNC_BROWSER=1 E2E_BASE_URL=http://127.0.0.1:18079 npx playwright test s
 Stop the launcher with Ctrl+C. The journey checks narrow desktop Chromium
 viewports, keyboard focus, serious and critical axe violations in the picker
 and progress dialog, and a reload while the synthetic code prompt is parked.
-It does not establish real mobile browser or bank compatibility.
+The weekly and full archive journeys both import today’s purchase. Only
+the archive imports the 2019 purchase. This does not establish real mobile browser or bank compatibility.

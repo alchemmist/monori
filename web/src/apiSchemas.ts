@@ -286,6 +286,7 @@ export const availableConnectorsSchema = z.array(
         connectionParams: z.array(connectorParameterSchema),
         accountParams: z.array(connectorParameterSchema),
         backgroundSync: z.boolean().exactOptional(),
+        archiveSync: z.boolean().exactOptional(),
         verifiedRefresh: z.boolean().exactOptional(),
         manualPeriods: z
             .strictObject({

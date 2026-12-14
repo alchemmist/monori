@@ -12,6 +12,7 @@ const labels: Record<Choice, string> = {
     last_3_months: "Last 3 calendar months",
     this_year: "This year",
     custom: "Custom dates",
+    all_available: "All available history",
     incremental: "Incremental refresh",
     next_gap: "Fill next gap",
 };
@@ -25,15 +26,17 @@ export function SyncPeriodPicker({
     selection,
     onChange,
     disabled,
+    archiveSync,
     verifiedRefresh,
 }: {
     calendar: PeriodCalendar;
     selection: Selection;
     onChange: (value: Selection) => void;
     disabled: boolean;
+    archiveSync: boolean;
     verifiedRefresh: boolean;
 }) {
-    const range = selectedRange(calendar, selection);
+    const range = selectedRange(calendar, selection, archiveSync);
     return (
         <>
             <NativeSelect
@@ -46,6 +49,7 @@ export function SyncPeriodPicker({
                 }}
             >
                 {Object.entries(labels)
+                    .filter(([key]) => archiveSync || key !== "all_available")
                     .filter(
                         ([key]) => verifiedRefresh || (key !== "incremental" && key !== "next_gap"),
                     )
@@ -54,8 +58,6 @@ export function SyncPeriodPicker({
                             {label}
                         </option>
                     ))}
-
-                <option disabled>All available — not supported yet</option>
             </NativeSelect>
             {(selection.choice === "custom" || selection.choice === "next_gap") && (
                 <div
@@ -88,6 +90,11 @@ export function SyncPeriodPicker({
                 {range === null ? (
                     <Txt tone="danger">
                         Choose both dates in order, through {calendar.today} at the latest.
+                    </Txt>
+                ) : range?.kind === "all_available" ? (
+                    <Txt block>
+                        The bank must confirm the start of each account’s archive after sign-in.
+                        This may take longer. If the archive is too large, choose a shorter period.
                     </Txt>
                 ) : range?.kind === "incremental" ? (
                     <Txt block>

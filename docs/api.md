@@ -286,6 +286,12 @@ bounds as a custom range so that crossing midnight does not shift them.
 Without this field the UI sends only bodyless sync requests. Standard sync
 remains the default and does not imply verified incremental coverage.
 
+An optional `archiveSync: true` alongside `manualPeriods` enables **All
+available history** on first and repeat sync. This advertises the ability to
+request an archive, not proof of its coverage. The dialog submits the intent
+without dates or a preview. Deploy the updated web client before enabling
+`MONORI_SYNC_ARCHIVE` because older clients validate connector fields strictly.
+
 When the verified refresh pilot is also enabled, `verifiedRefresh: true`
 allows existing connections to preview incremental refresh or the next gap.
 This flag indicates API support, not a verified baseline for a given account.
@@ -462,7 +468,7 @@ include in-range imports. `dateFrom` and `dateTo` describe rows, not coverage.
 The manual batch is tagged `manual_period` while transactions retain source
 `sync`; it neither advances `lastSync` nor establishes a legacy incremental baseline.
 
-#### Verified archive pilot (API only)
+#### Verified archive pilot
 
 With `MONORI_MANUAL_PERIODS=1` and `MONORI_SYNC_ARCHIVE=1`, an adapter that
 explicitly supports a verified archive boundary can accept:

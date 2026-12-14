@@ -2,6 +2,7 @@
 """Serve the built web app with an isolated, offline bank for the browser journey."""
 
 import os
+from datetime import date
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from zoneinfo import ZoneInfo
@@ -17,7 +18,11 @@ class OfflineBank(base.Connector):
     kind = "fixture"
     label = "Offline Bank"
     capabilities = SyncCapabilities(
-        timezone=ZoneInfo("Europe/Moscow"), selection="range", history="unknown", resume="window"
+        timezone=ZoneInfo("Europe/Moscow"),
+        selection="range",
+        history="verified_end",
+        resume="window",
+        archive_boundary=True,
     )
 
     def pull(self, plan: PullPlan, window: SyncPeriod) -> SyncBatch:
@@ -27,6 +32,14 @@ class OfflineBank(base.Connector):
     def resume_pull(self, plan: PullPlan, code: str) -> SyncBatch:
         assert code == "123456"
         row = base.SyncRow(plan.period.end.isoformat(), -100, "Offline purchase", "", "", "")
+        if plan.period.start is None:
+            old = base.SyncRow("2019-01-31", -200, "Archived purchase", "", "", "")
+            return SyncBatch(
+                window=plan.period,
+                rows=(old, row),
+                evidence="history_end",
+                archive_start=date(2018, 1, 1),
+            )
         return SyncBatch(window=plan.period, rows=(row,), evidence="export")
 
 
@@ -40,6 +53,7 @@ def serve() -> None:
             MONORI_DB=str(Path(root) / "browser.db"),
             MONORI_STATIC_DIR="web/dist",
             MONORI_MANUAL_PERIODS="1",
+            MONORI_SYNC_ARCHIVE="1",
             MONORI_SYNC_BACKGROUND="1",
         )
         base.available_connectors()

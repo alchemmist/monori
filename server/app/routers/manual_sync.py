@@ -215,7 +215,7 @@ def resolve(
 
 
 def advertise(info: base.ConnectorInfo) -> None:
-    """Offer only finite single-window pilots, with dates from the bank calendar."""
+    """Offer single-batch pilots with bank-local presets and opt-in modes."""
     if os.getenv("MONORI_MANUAL_PERIODS") != "1":
         return
     cls = base.get_connector_class(info.bank, info.kind)
@@ -245,6 +245,7 @@ def advertise(info: base.ConnectorInfo) -> None:
         if value == "last_month":
             dates["last_month_end"] = period.end.isoformat()
     info.manual_periods = dates
+    info.archive_sync = caps.archive_boundary and os.getenv("MONORI_SYNC_ARCHIVE") == "1"
     info.background_sync = os.getenv("MONORI_SYNC_BACKGROUND") == "1"
     info.verified_refresh = os.getenv("MONORI_VERIFIED_REFRESH") == "1"
 

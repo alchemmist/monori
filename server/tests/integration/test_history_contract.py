@@ -420,3 +420,19 @@ def test_archive_gate_requires_capability(
     worker.start.assert_not_called()
     assert client.get(path + "/progress").json() is None
     assert not Archive.calls
+
+
+@pytest.mark.parametrize("adapter", [Archive], indirect=True)
+@pytest.mark.usefixtures("archive")
+def test_archive_advertisement(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    def advertised() -> bool:
+        options = client.get("/api/connections/available").json()
+        item = next(option for option in options if option["bank"] == Archive.bank)
+        return item.get("archiveSync") is True
+
+    assert advertised()
+    monkeypatch.delenv("MONORI_SYNC_ARCHIVE")
+    assert not advertised()
+    monkeypatch.setenv("MONORI_SYNC_ARCHIVE", "1")
+    monkeypatch.delenv("MONORI_MANUAL_PERIODS")
+    assert not advertised()
