@@ -1236,6 +1236,8 @@ describe("Background manual sync", () => {
         const { user } = renderUI(<ConnectionDialog account={account} onClose={vi.fn()} />);
         await user.type(await screen.findByLabelText("Login"), "test");
         expect(screen.queryByRole("option", { name: "Incremental refresh" })).toBeNull();
+        await user.selectOptions(screen.getByLabelText("Sync period"), "custom");
+        expect(screen.getByRole("button", { name: "Connect & sync" })).toBeDisabled();
         await user.selectOptions(screen.getByLabelText("Sync period"), "last_month");
         expect(screen.queryByText(/Requested:/)).toBeNull();
         await user.click(screen.getByRole("button", { name: "Connect & sync" }));
@@ -1462,6 +1464,126 @@ describe("Background manual sync", () => {
         expect(poll).toHaveBeenCalledOnce();
         await act(async () => finish());
         expect(await screen.findByText("Sync in progress")).toBeVisible();
+    });
+    it.each([{}, { challengeId: "" }])(
+        "rejects an unscoped background question %o instead of a legacy prompt",
+        async (fields) => {
+            vi.spyOn(api, "syncProgress").mockResolvedValue(null);
+            vi.spyOn(useStore.getState(), "backgroundSync").mockResolvedValue({
+                status: "awaiting_sms",
+                ...fields,
+            });
+            const cancel = vi
+                .spyOn(useStore.getState(), "cancelConnectionSync")
+                .mockResolvedValue();
+            const { user } = renderUI(
+                <ConnectionDialog account={account} connection={connection} onClose={vi.fn()} />,
+            );
+            await user.selectOptions(await screen.findByLabelText("Sync period"), "last_month");
+            await user.click(screen.getByText("Sync now"));
+            expect(
+                await screen.findByText(/Missing background challenge identifier/),
+            ).toBeVisible();
+            expect(screen.queryByLabelText("SMS code")).toBeNull();
+            await user.click(screen.getByRole("button", { name: "Close dialog" }));
+            expect(cancel).not.toHaveBeenCalled();
+        },
+    );
+    it("only polls in the ready and progress views, not while signing in", async () => {
+        const poll = vi.spyOn(api, "syncProgress").mockResolvedValue(null);
+        const send = vi
+            .spyOn(useStore.getState(), "backgroundSync")
+            .mockResolvedValue({ status: "awaiting_sms", challengeId: "otp" });
+        let settle!: () => void;
+        vi.spyOn(useStore.getState(), "syncConnection").mockImplementation(
+            () =>
+                new Promise((resolve) => {
+                    settle = () => resolve({ status: "awaiting_sms" });
+                }),
+        );
+        const { user } = renderUI(
+            <ConnectionDialog account={account} connection={connection} onClose={vi.fn()} />,
+        );
+        await screen.findByLabelText("Sync period");
+        await user.click(screen.getByText("Sync now"));
+        expect(screen.getByText("Syncing…")).toBeVisible();
+        await act(async () => settle());
+        await screen.findByLabelText("SMS code");
+        expect(poll).toHaveBeenCalledOnce();
+        expect(send).not.toHaveBeenCalled();
+    });
+    it("retains the submitted window through another sign-in after a stop", async () => {
+        vi.spyOn(api, "syncProgress")
+            .mockResolvedValueOnce(null)
+            .mockResolvedValue({ ...run, stage: "cancelled" });
+        vi.spyOn(useStore.getState(), "backgroundSync")
+            .mockResolvedValueOnce(run)
+            .mockResolvedValueOnce({ status: "awaiting_sms", challengeId: "otp" })
+            .mockResolvedValueOnce({ ...run, stage: "completed" });
+        vi.spyOn(useStore.getState(), "cancelConnectionSync").mockResolvedValue();
+        const { user } = renderUI(
+            <ConnectionDialog account={account} connection={connection} onClose={vi.fn()} />,
+        );
+        await user.selectOptions(await screen.findByLabelText("Sync period"), "last_month");
+        await user.click(screen.getByText("Sync now"));
+        await user.click(await screen.findByText("Stop sync"));
+        await user.click(await screen.findByText("Resume sync"));
+        await user.type(await screen.findByLabelText("SMS code"), "1234");
+        expect(screen.getByText(/Requested: 2024-02-01/)).toBeVisible();
+        await user.click(screen.getByText("Confirm"));
+        await screen.findByText("Sync finished");
+        expect(screen.getByRole("button", { name: "Close" })).toBeEnabled();
+    });
+    it("drops an unsent preview before resuming the journaled run", async () => {
+        vi.spyOn(api, "connectionsAvailable").mockResolvedValue([
+            { ...connector, manualPeriods, verifiedRefresh: true, backgroundSync: true },
+        ]);
+        vi.spyOn(api, "syncProgress").mockResolvedValue({ ...run, stage: "interrupted" });
+        vi.spyOn(api, "previewSync").mockResolvedValue([
+            { accountId: 1, requested: { start: "2024-03-05", end: "2024-03-06" } },
+        ]);
+        vi.spyOn(useStore.getState(), "backgroundSync").mockResolvedValue({
+            status: "awaiting_sms",
+            challengeId: "otp",
+        });
+        const { user } = renderUI(
+            <ConnectionDialog account={account} connection={connection} onClose={vi.fn()} />,
+        );
+        await user.selectOptions(await screen.findByLabelText("Sync period"), "incremental");
+        await user.click(screen.getByText("Preview dates"));
+        expect(await screen.findByText(/Source #1: 2024/)).toBeVisible();
+        await user.click(screen.getByText("Resume sync"));
+        await screen.findByLabelText("SMS code");
+        expect(screen.queryByText(/Source #1: 2024/)).toBeNull();
+    });
+    it("refreshes the saved schedule when a running slot finishes in the open dialog", async () => {
+        vi.spyOn(api, "connectionsAvailable").mockResolvedValue([
+            { ...connector, manualPeriods, backgroundSync: true, scheduleSync: true },
+        ]);
+        vi.spyOn(api, "syncProgress")
+            .mockResolvedValueOnce(run)
+            .mockResolvedValue({ ...run, stage: "completed" });
+        const check = vi.spyOn(api, "syncSchedule").mockResolvedValue({
+            hours: 6,
+            timezone: "UTC",
+            enabled: false,
+            outcome: "running",
+            nextAt: null,
+        });
+        renderUI(<ConnectionDialog account={account} connection={connection} onClose={vi.fn()} />);
+        await screen.findByText("Sync in progress");
+        await screen.findByText(/Automatic sync is running/);
+        check.mockResolvedValue({
+            hours: 12,
+            timezone: "UTC",
+            enabled: true,
+            outcome: "completed",
+            nextAt: "2026-03-01T10:00:00Z",
+        });
+        expect(
+            await screen.findByText(/Every 12 hours · Next/, {}, { timeout: 3000 }),
+        ).toBeVisible();
+        expect(screen.getByLabelText("Automatic sync interval")).toHaveValue("12");
     });
     it("locks resume and scheduling during edits and an outstanding resume", async () => {
         vi.spyOn(api, "connectionsAvailable").mockResolvedValue([

@@ -35,3 +35,19 @@ export function selectedRange(
         return null;
     return { kind: choice === "next_gap" ? choice : "custom", start, end };
 }
+
+// Invalid manual selections must never fall back to a bodyless request.
+export function submission(range: ReturnType<typeof selectedRange>) {
+    if (range === null) throw new Error("Invalid sync period");
+    return range;
+}
+
+export function previewRequest(
+    range: ReturnType<typeof selectedRange>,
+    calendar: PeriodCalendar | undefined,
+    refDirty: boolean,
+) {
+    if (refDirty || !calendar || (range?.kind !== "incremental" && range?.kind !== "next_gap"))
+        return null;
+    return { period: range, timezone: calendar.timezone };
+}

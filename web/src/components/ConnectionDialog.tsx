@@ -1,8 +1,8 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Button, Radio } from "@mantine/core";
 import { useStore } from "../store.js";
-import { standard, selectedRange } from "./syncPeriod.js";
-import { RUN_CHANGED, useSyncProgress } from "./useSyncProgress.js";
+import { previewRequest, standard, selectedRange, submission } from "./syncPeriod.js";
+import { RUN_CHANGED, useSyncProgress, type TrackedRun } from "./useSyncProgress.js";
 import { SyncSchedule } from "./SyncSchedule.jsx";
 import { SyncRunProgress } from "./SyncRunProgress.jsx";
 import { SyncPeriodPicker } from "./SyncPeriodPicker.jsx";
@@ -42,7 +42,11 @@ const formatYandexCode = (value: string, length: number) => {
 const formatCountdown = (seconds: number) =>
     `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
 
-type DialogStep = "credentials" | "ready" | "syncing" | "progress" | "sms" | "done" | "error";
+type SignIn = { connectionId: Id } & (
+    | { background: true; challengeId: string }
+    | { background: false; challengeId: string | undefined }
+);
+type DialogStep = "credentials" | "ready" | "syncing" | "progress" | SignIn | "done" | "error";
 interface DialogFooter {
     apply: string;
     onApply: () => void | Promise<void>;
@@ -151,26 +155,33 @@ export default function ConnectionDialog({
     const archiveSync = source?.archiveSync === true;
     const [selection, setSelection] = useState(standard);
     const range = selectedRange(calendar, selection, archiveSync);
-    const [preview, setPreview] = useState<Awaited<ReturnType<typeof api.previewSync>>>();
+    const [preview, setPreview] = useState<{
+        timezone: string;
+        rows: Awaited<ReturnType<typeof api.previewSync>>;
+    }>();
     const needsPreview = selection.choice === "incremental" || selection.choice === "next_gap";
     const [requestKey] = useState(() =>
         typeof crypto.randomUUID === "function" ? crypto.randomUUID() : undefined,
     );
-    const [challengeId, setChallengeId] = useState<string>();
 
     const background = source?.backgroundSync === true;
-    const { progress, setProgress, active, pollError, setPollError } = useSyncProgress(
+    const { progress, setProgress, activeRun, pollError, setPollError } = useSyncProgress(
         background && !busy && (step === "ready" || step === "progress") ? connId : null,
     );
+    const active = activeRun !== undefined;
     const tracking = step === "progress" || (step === "ready" && active);
-    const showResult = (res: SyncResult) => {
+    const showResult = (res: SyncResult, id: Id, mode: "background" | "foreground") => {
         setError("");
         setCode("");
-        setChallengeId(res.challengeId);
         if (res.status === "awaiting_sms") {
             setChallenge(res.challenge ?? null);
             setResendSeconds(res.challenge?.canResend === true ? RESEND_DELAY_SECONDS : 0);
-            setStep("sms");
+            const { challengeId } = res;
+            if (mode === "background") {
+                if (challengeId === undefined || challengeId === "")
+                    throw new Error("Missing background challenge identifier");
+                setStep({ connectionId: id, challengeId, background: true });
+            } else setStep({ connectionId: id, challengeId, background: false });
         } else {
             setResult(res);
             setStep("done");
@@ -188,11 +199,11 @@ export default function ConnectionDialog({
         try {
             const res = await backgroundSync(id, command);
             if ("runId" in res) {
-                setProgress(res);
+                setProgress({ ...res, connectionId: id });
                 setStep("progress");
                 return;
             }
-            showResult(res);
+            showResult(res, id, "background");
         } catch (e) {
             setPollError(String(e));
             setStep(progress && !("period" in command) ? "progress" : "error");
@@ -202,15 +213,14 @@ export default function ConnectionDialog({
         }
     };
 
-    const stop = async () => {
-        if (!progress || connId == null) return;
+    const stop = async ({ connectionId, runId }: TrackedRun) => {
         if (step === "ready") discardDraft();
         setBusy(true);
         try {
-            await cancelConnectionSync(connId, progress.runId);
-            const latest = await api.syncProgress(connId);
-            if (latest?.runId === progress.runId) {
-                setProgress(latest);
+            await cancelConnectionSync(connectionId, runId);
+            const latest = await api.syncProgress(connectionId);
+            if (latest?.runId === runId) {
+                setProgress({ ...latest, connectionId });
                 setPollError("");
             } else {
                 setPollError(RUN_CHANGED);
@@ -230,11 +240,11 @@ export default function ConnectionDialog({
         }
         setStep("syncing");
         try {
-            if (range === null) throw new Error("Invalid sync period");
-            const res = range
-                ? await syncConnection(id, range, requestKey)
+            const period = submission(range);
+            const res = period
+                ? await syncConnection(id, period, requestKey)
                 : await syncConnection(id);
-            showResult(res);
+            showResult(res, id, "foreground");
         } catch (e) {
             setError(String(e));
             setStep("error");
@@ -275,18 +285,19 @@ export default function ConnectionDialog({
         }
     };
 
-    const confirmSms = async (overrideCode?: string) => {
+    const confirmSms = async (
+        { connectionId, challengeId, background: parked }: SignIn,
+        overrideCode?: string,
+    ) => {
         const value = overrideCode ?? submittedCode;
-        if (background && challengeId !== undefined && connId != null)
-            return dispatch(connId, { challengeId, code: value });
+        if (parked) return dispatch(connectionId, { challengeId, code: value });
         setError("");
         setStep("syncing");
         try {
             const res =
                 challengeId === undefined
-                    ? await submitConnectionSms(connId!, value)
-                    : await submitConnectionSms(connId!, value, challengeId);
-            setChallengeId(res.challengeId);
+                    ? await submitConnectionSms(connectionId, value)
+                    : await submitConnectionSms(connectionId, value, challengeId);
             if (res.status === "awaiting_sms") {
                 setCode("");
                 const nextChallenge = res.challenge ?? null;
@@ -303,7 +314,7 @@ export default function ConnectionDialog({
                             ? "The bank rejected the code — try again."
                             : res.message,
                 );
-                setStep("sms");
+                setStep({ connectionId, challengeId: res.challengeId, background: false });
             } else {
                 setResult(res);
                 setStep("done");
@@ -363,10 +374,10 @@ export default function ConnectionDialog({
     };
 
     // Background questions survive closing; legacy logins must release the browser.
-    const parkedQuestion = step === "sms" && background && challengeId !== undefined;
+    const parkedQuestion = typeof step === "object" && step.background;
     const handleClose = () => {
-        if (step === "sms" && connId != null && !parkedQuestion) {
-            cancelConnectionSync(connId).catch(() => {});
+        if (typeof step === "object" && !parkedQuestion) {
+            cancelConnectionSync(step.connectionId).catch(() => {});
         }
         onClose();
     };
@@ -387,7 +398,12 @@ export default function ConnectionDialog({
 
     if (tracking) {
         body = null;
-        if (active) footer = { apply: "Stop sync", onApply: stop, applyProps: { loading: busy } };
+        if (active)
+            footer = {
+                apply: "Stop sync",
+                onApply: () => stop(activeRun),
+                applyProps: { loading: busy },
+            };
     } else if (step === "credentials") {
         body = (
             <>
@@ -551,16 +567,20 @@ export default function ConnectionDialog({
                 </div>
             </div>
         );
+        const request = previewRequest(range, calendar, refDirty);
         footer =
             needsPreview && !preview
                 ? {
                       apply: "Preview dates",
                       onApply: async () => {
-                          if (refDirty || !range) return;
+                          if (!request) return;
                           setError("");
                           setBusy(true);
                           try {
-                              setPreview(await api.previewSync(connection.id, range));
+                              setPreview({
+                                  timezone: request.timezone,
+                                  rows: await api.previewSync(connection.id, request.period),
+                              });
                           } catch (e) {
                               setError(String(e));
                           } finally {
@@ -569,7 +589,7 @@ export default function ConnectionDialog({
                       },
                       applyProps: {
                           loading: busy,
-                          disabled: !range || refDirty || !accountComplete(readyConnector),
+                          disabled: !request || !accountComplete(readyConnector),
                       },
                   }
                 : {
@@ -586,7 +606,7 @@ export default function ConnectionDialog({
                               !accountComplete(readyConnector),
                       },
                   };
-    } else if (step === "sms" && isAccount) {
+    } else if (typeof step === "object" && isAccount) {
         body = (
             <Radio.Group label={challenge.prompt} value={code} onChange={setCode}>
                 {challenge.accounts.map((name, index) => (
@@ -596,10 +616,10 @@ export default function ConnectionDialog({
         );
         footer = {
             apply: "Continue",
-            onApply: () => confirmSms(),
+            onApply: () => confirmSms(step),
             applyProps: { loading: busy, disabled: !codeComplete },
         };
-    } else if (step === "sms") {
+    } else if (typeof step === "object") {
         body = (
             <>
                 <Txt tone="secondary" caption>
@@ -661,7 +681,7 @@ export default function ConnectionDialog({
                         variant="subtle"
                         size="s"
                         loading={busy}
-                        onClick={() => void confirmSms(CAPTCHA_REFRESH)}
+                        onClick={() => void confirmSms(step, CAPTCHA_REFRESH)}
                     >
                         Show another CAPTCHA
                     </Button>
@@ -672,7 +692,7 @@ export default function ConnectionDialog({
                         size="s"
                         loading={busy}
                         disabled={resendSeconds > 0}
-                        onClick={() => void confirmSms(CODE_RESEND)}
+                        onClick={() => void confirmSms(step, CODE_RESEND)}
                     >
                         {resendSeconds > 0
                             ? `Resend SMS (${formatCountdown(resendSeconds)})`
@@ -683,7 +703,7 @@ export default function ConnectionDialog({
         );
         footer = {
             apply: "Confirm",
-            onApply: () => confirmSms(),
+            onApply: () => confirmSms(step),
             applyProps: { loading: busy, disabled: !codeComplete },
         };
     } else if (step === "syncing") {
@@ -765,7 +785,7 @@ export default function ConnectionDialog({
                         run={progress}
                         busy={busy || (step === "ready" && !active && refDirty)}
                         onResume={() => {
-                            if (connId != null) void dispatch(connId, { runId: progress.runId });
+                            void dispatch(progress.connectionId, { runId: progress.runId });
                         }}
                     />
                 )}
@@ -796,9 +816,9 @@ export default function ConnectionDialog({
                 {!active && preview && step !== "done" && !refDirty && (
                     <div aria-live="polite">
                         <Txt block>
-                            Preview ({calendar?.timezone}). Dates may change before sync starts.
+                            Preview ({preview.timezone}). Dates may change before sync starts.
                         </Txt>
-                        {preview.map(({ accountId, requested }) => (
+                        {preview.rows.map(({ accountId, requested }) => (
                             <Txt block key={accountId}>
                                 Source #{accountId}:{" "}
                                 {requested

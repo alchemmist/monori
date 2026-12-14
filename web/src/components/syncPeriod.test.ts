@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { selectedRange, standard } from "./syncPeriod.js";
+import { previewRequest, selectedRange, standard, submission } from "./syncPeriod.js";
 
 const calendar = {
     today: "2024-03-06",
@@ -60,5 +60,30 @@ it("uses the bank calendar for presets and only forwards custom dates for explic
         kind: "custom",
         start: "2024-02-29",
         end: "2024-03-06",
+    });
+});
+
+describe("sync submission", () => {
+    it("distinguishes a stale selection from deliberate standard sync", () => {
+        expect(() => submission(null)).toThrow("Invalid sync period");
+        expect(submission(undefined)).toBeUndefined();
+        const archive = { kind: "all_available" } as const;
+        expect(submission(archive)).toEqual(archive);
+    });
+    it("only previews verified refresh modes with a saved reference and calendar", () => {
+        const incremental = { kind: "incremental" } as const;
+        const gap = { kind: "next_gap", start: calendar.this_month, end: calendar.today } as const;
+        for (const period of [incremental, gap]) {
+            expect(previewRequest(period, calendar, false)).toEqual({
+                period,
+                timezone: calendar.timezone,
+            });
+            expect(previewRequest(period, calendar, true)).toBeNull();
+            expect(previewRequest(period, undefined, false)).toBeNull();
+        }
+        expect(previewRequest(null, calendar, false)).toBeNull();
+        expect(previewRequest(undefined, calendar, false)).toBeNull();
+        expect(previewRequest({ ...gap, kind: "custom" }, calendar, false)).toBeNull();
+        expect(previewRequest({ kind: "all_available" }, calendar, false)).toBeNull();
     });
 });

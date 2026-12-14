@@ -16,13 +16,15 @@ const intervals: Record<SyncProgress["stage"], number | null> = {
     interrupted: null,
 };
 
+export type TrackedRun = SyncProgress & { connectionId: Id };
+
 export function useSyncProgress(connId: Id | null) {
     const load = useStore((s) => s.load);
-    const [progress, setProgress] = useState<SyncProgress>();
+    const [progress, setProgress] = useState<TrackedRun>();
     const [pollError, setPollError] = useState("");
     const runId = progress?.runId;
     const stage = progress?.stage;
-    const active = stage === "running" || stage === "awaiting_user";
+    const activeRun = stage === "running" || stage === "awaiting_user" ? progress : undefined;
     useEffect(() => {
         const interval = intervals[stage ?? "running"];
         if (connId == null || interval === null) return;
@@ -45,7 +47,7 @@ export function useSyncProgress(connId: Id | null) {
                 }
                 setPollError("");
                 if (!next) return;
-                setProgress(next);
+                setProgress({ ...next, connectionId: connId });
                 if (next.stage !== stage) {
                     if (next.stage !== "running") void load({ preserveView: true });
                     return;
@@ -66,5 +68,5 @@ export function useSyncProgress(connId: Id | null) {
         };
     }, [connId, stage, runId, load]);
 
-    return { progress, setProgress, active, pollError, setPollError };
+    return { progress, setProgress, activeRun, pollError, setPollError };
 }

@@ -598,7 +598,9 @@ the dialog keeps the displayed counters and asks the user to reopen it.
 It does not treat the other run as cancelled. Closing the dialog does not
 cancel a background question. A standard sign-in still shows **Cancel** and
 releases the login on dismissal, even if the connector also supports
-background requests.
+background requests. The dialog binds answers and progress actions to the
+connection that issued the question or run. A background question without
+a challenge identifier is an error, never a request for a legacy answer.
 
 To request background execution, append `?background=true` to a manual
 `POST /sync`, `POST /sync/{runId}/resume` or `POST /sms` with `challengeId`

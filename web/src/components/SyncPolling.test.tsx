@@ -38,7 +38,7 @@ describe("Background sync timers", () => {
         await advance(1999);
         expect(poll).toHaveBeenCalledOnce();
         await advance(1);
-        expect(result.current.active).toBe(true);
+        expect(result.current.activeRun?.connectionId).toBe(7);
         expect(result.current.pollError).toBe("");
         await advance(1000);
         expect(result.current.progress?.stage).toBe("completed");
@@ -118,8 +118,8 @@ describe("Background sync timers", () => {
             const load = useStore.getState().load;
             const { result } = renderHook(() => useSyncProgress(7));
             await advance(0);
-            expect(result.current.progress).toEqual(run);
-            expect(result.current.active).toBe(stage !== "retry_wait");
+            expect(result.current.progress).toEqual({ ...run, connectionId: 7 });
+            expect(result.current.activeRun !== undefined).toBe(stage !== "retry_wait");
             await advance(delay - 1);
             expect(poll).toHaveBeenCalledOnce();
             await advance(1);
@@ -153,7 +153,7 @@ describe("Background sync timers", () => {
         expect(result.current.progress?.stage).toBe("running");
         expect(load).toHaveBeenCalledOnce();
         await advance(1000);
-        expect(result.current.active).toBe(false);
+        expect(result.current.activeRun).toBeUndefined();
         expect(load).toHaveBeenCalledTimes(2);
         await advance(60000);
         expect(poll).toHaveBeenCalledTimes(5);
@@ -191,10 +191,10 @@ describe("Background sync timers", () => {
         await advance(60000);
         expect(poll).toHaveBeenCalledOnce();
         expect(result.current.pollError).toBe("");
-        act(() => result.current.setProgress(running));
+        act(() => result.current.setProgress({ ...running, connectionId: 7 }));
         await advance(1000);
         expect(result.current.pollError).toContain("Sync changed");
-        expect(result.current.progress).toEqual(running);
+        expect(result.current.progress).toEqual({ ...running, connectionId: 7 });
         await advance(60000);
         expect(poll).toHaveBeenCalledTimes(2);
     });
