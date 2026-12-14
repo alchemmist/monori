@@ -97,10 +97,13 @@ def due(c: DatabaseConnection) -> tuple[int, int, UUID] | None:
     """Do not queue behind a manual owner or displace its parked question."""
     now = sync_lease.database_time(c)
     row = c.execute(
-        "SELECT user_id,connection_id,slot_key FROM sync_schedules s WHERE enabled=1 AND "
-        "next_at<=? AND NOT EXISTS (SELECT 1 FROM sync_leases l WHERE "
-        "l.connection_id=s.connection_id AND l.expires_at>?)"
-        " ORDER BY next_at,connection_id LIMIT 1",
+        """
+        SELECT user_id, connection_id, slot_key FROM sync_schedules s
+        WHERE enabled=1 AND next_at<=? AND NOT EXISTS (
+            SELECT 1 FROM sync_leases l WHERE l.connection_id=s.connection_id AND l.expires_at>?
+        )
+        ORDER BY next_at, connection_id LIMIT 1
+        """,
         (now, now),
     ).fetchone()
     if row is None:

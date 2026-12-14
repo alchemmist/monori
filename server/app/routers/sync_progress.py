@@ -54,14 +54,18 @@ def start(
     """Order attempts under the claim lock, preserving the public ID across retries."""
     uid, cid = sources.uid, sources.cid
     c.execute(
-        "INSERT INTO sync_runs (run_id,user_id,connection_id,request_key,lease_token,"
-        " stage,source_count,committed_sources,inserted,skipped,window_progress,ordinal)"
-        " VALUES (?,?,?,?,?,?,?,?,?,?,?,(SELECT COALESCE(MAX(ordinal),0)+1 FROM sync_runs"
-        " WHERE user_id=? AND connection_id=?))"
-        " ON CONFLICT (user_id,connection_id,request_key) DO UPDATE SET"
-        " lease_token=excluded.lease_token,stage=excluded.stage,ordinal=excluded.ordinal,"
-        " committed_sources=excluded.committed_sources,inserted=excluded.inserted,"
-        " skipped=excluded.skipped,window_progress=excluded.window_progress",
+        """
+        INSERT INTO sync_runs (
+            run_id, user_id, connection_id, request_key, lease_token, stage, source_count,
+            committed_sources, inserted, skipped, window_progress, ordinal
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (
+            SELECT COALESCE(MAX(ordinal),0)+1 FROM sync_runs WHERE user_id=? AND connection_id=?
+        ))
+        ON CONFLICT (user_id, connection_id, request_key) DO UPDATE SET
+            lease_token=excluded.lease_token, stage=excluded.stage, ordinal=excluded.ordinal,
+            committed_sources=excluded.committed_sources, inserted=excluded.inserted,
+            skipped=excluded.skipped, window_progress=excluded.window_progress
+        """,
         (
             str(uuid4()),
             uid,
@@ -109,12 +113,16 @@ def checkpoint(c: DatabaseConnection, token: str, progress: Counters) -> None:
 def latest(c: DatabaseConnection, uid: int, cid: int) -> Progress | None:
     """Derive interruption from the same snapshot as the journal without a watchdog."""
     row = c.execute(
-        "SELECT r.*,l.token AS live_token,s.outcome AS scheduled FROM sync_runs r"
-        " LEFT JOIN sync_schedules s ON s.connection_id=r.connection_id"
-        " AND s.user_id=r.user_id AND s.slot_key=r.request_key"
-        " LEFT JOIN sync_leases l"
-        " ON l.connection_id=r.connection_id AND l.token=r.lease_token AND l.expires_at>?"
-        " WHERE r.user_id=? AND r.connection_id=? ORDER BY r.ordinal DESC LIMIT 1",
+        """
+        SELECT r.*, l.token AS live_token, s.outcome AS scheduled
+        FROM sync_runs r
+        LEFT JOIN sync_schedules s ON s.connection_id=r.connection_id
+            AND s.user_id=r.user_id AND s.slot_key=r.request_key
+        LEFT JOIN sync_leases l ON l.connection_id=r.connection_id
+            AND l.token=r.lease_token AND l.expires_at>?
+        WHERE r.user_id=? AND r.connection_id=?
+        ORDER BY r.ordinal DESC LIMIT 1
+        """,
         (sync_lease.database_time(c), uid, cid),
     ).fetchone()
     if row is None:
@@ -139,9 +147,11 @@ def latest(c: DatabaseConnection, uid: int, cid: int) -> Progress | None:
 def intent(c: DatabaseConnection, uid: int, cid: int, run_id: UUID) -> ManualBody:
     """Recover original intent; normal sync revalidates scope and all receipts."""
     row = c.execute(
-        "SELECT r.request_key,q.request_plan FROM sync_runs r JOIN sync_requests q"
-        " USING (user_id,connection_id,request_key)"
-        " WHERE r.user_id=? AND r.connection_id=? AND r.run_id=?",
+        """
+        SELECT r.request_key, q.request_plan
+        FROM sync_runs r JOIN sync_requests q USING (user_id, connection_id, request_key)
+        WHERE r.user_id=? AND r.connection_id=? AND r.run_id=?
+        """,
         (uid, cid, str(run_id)),
     ).fetchone()
     if row is None:

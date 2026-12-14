@@ -1046,10 +1046,14 @@ def _read_receipt(context: SyncContext, run: _ManualRun, delivery: Scope) -> _Re
     snapshot = delivery.plan.snapshot_at.isoformat()
     generation = run.generations[account_id]
     saved = c.execute(
-        "SELECT summary,(SELECT COUNT(*) FROM sync_receipt_batches b"
-        " WHERE b.attempt_id=s.attempt_id) AS batch_count FROM sync_receipts s"
-        " WHERE attempt_id=? AND user_id=?"
-        " AND connection_id=? AND account_id=? AND snapshot_at=? AND generation=?",
+        """
+        SELECT summary, (
+            SELECT COUNT(*) FROM sync_receipt_batches b WHERE b.attempt_id=s.attempt_id
+        ) AS batch_count
+        FROM sync_receipts s
+        WHERE attempt_id=? AND user_id=? AND connection_id=? AND account_id=?
+          AND snapshot_at=? AND generation=?
+        """,
         (attempt, uid, row.id, account_id, snapshot, generation),
     ).fetchone()
     if saved is not None:
@@ -1061,10 +1065,12 @@ def _read_receipt(context: SyncContext, run: _ManualRun, delivery: Scope) -> _Re
             raise HTTPException(409, "delivery period changed")
         if delivery.plan.period.start is None:
             observation = c.execute(
-                "SELECT 1 FROM sync_coverage v JOIN sync_receipt_batches b"
-                " ON b.batch_id=v.batch_id WHERE b.attempt_id=? AND v.user_id=?"
-                " AND v.connection_id=? AND v.account_id=? AND v.start_day=?"
-                " AND v.end_day=? AND v.evidence='history_end' AND v.snapshot_at=?",
+                """
+                SELECT 1 FROM sync_coverage v
+                JOIN sync_receipt_batches b ON b.batch_id=v.batch_id
+                WHERE b.attempt_id=? AND v.user_id=? AND v.connection_id=? AND v.account_id=?
+                  AND v.start_day=? AND v.end_day=? AND v.evidence='history_end' AND v.snapshot_at=?
+                """,
                 (
                     attempt,
                     uid,

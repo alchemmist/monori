@@ -184,14 +184,17 @@ def period_deltas(
     days = [row.date[:10] for _, row in pending]
     exact: Counter[_Occurrence] = Counter()
     for r in c.execute(
-        "SELECT t.account_id,t.date,t.amount,t.description,s.account_id AS origin,COUNT(*) AS n"
-        " FROM transactions t JOIN accounts a ON a.id=t.account_id"
-        " LEFT JOIN sync_receipt_batches b ON b.batch_id=t.batch_id"
-        " LEFT JOIN sync_receipts s ON s.attempt_id=b.attempt_id"
-        " WHERE a.user_id=? AND substr(t.date,1,10) BETWEEN ? AND ?"
-        " AND t.source IN ('sync','import','workbook','sheets')"
-        " AND (s.attempt_id IS NULL OR (s.user_id=? AND s.connection_id=? AND s.account_id=?))"
-        " GROUP BY t.account_id,t.date,t.amount,t.description,s.account_id",
+        """
+        SELECT t.account_id, t.date, t.amount, t.description, s.account_id AS origin, COUNT(*) AS n
+        FROM transactions t
+        JOIN accounts a ON a.id=t.account_id
+        LEFT JOIN sync_receipt_batches b ON b.batch_id=t.batch_id
+        LEFT JOIN sync_receipts s ON s.attempt_id=b.attempt_id
+        WHERE a.user_id=? AND substr(t.date,1,10) BETWEEN ? AND ?
+          AND t.source IN ('sync','import','workbook','sheets')
+          AND (s.attempt_id IS NULL OR (s.user_id=? AND s.connection_id=? AND s.account_id=?))
+        GROUP BY t.account_id, t.date, t.amount, t.description, s.account_id
+        """,
         (uid, min(days), max(days), uid, cid, source_id),
     ):
         target = db_int(r["account_id"])

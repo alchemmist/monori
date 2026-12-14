@@ -92,12 +92,16 @@ def history(
 ) -> SourceHistory:
     """Anchor at the first verified read through its snapshot day on this binding."""
     rows = c.execute(
-        "SELECT v.start_day,v.end_day,v.snapshot_at FROM sync_coverage v"
-        " JOIN sync_sources s ON s.user_id=v.user_id AND s.connection_id=v.connection_id"
-        " AND s.account_id=v.account_id"
-        " JOIN sync_receipt_batches b ON b.batch_id=v.batch_id"
-        " JOIN sync_receipts r ON r.attempt_id=b.attempt_id AND r.generation=s.generation"
-        " WHERE v.user_id=? AND v.connection_id=? AND v.account_id=? ORDER BY v.batch_id",
+        """
+        SELECT v.start_day, v.end_day, v.snapshot_at
+        FROM sync_coverage v
+        JOIN sync_sources s ON s.user_id=v.user_id AND s.connection_id=v.connection_id
+            AND s.account_id=v.account_id
+        JOIN sync_receipt_batches b ON b.batch_id=v.batch_id
+        JOIN sync_receipts r ON r.attempt_id=b.attempt_id AND r.generation=s.generation
+        WHERE v.user_id=? AND v.connection_id=? AND v.account_id=?
+        ORDER BY v.batch_id
+        """,
         (uid, cid, account_id),
     )
     baseline = None
