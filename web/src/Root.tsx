@@ -5,7 +5,6 @@ import { Notifications } from "@mantine/notifications";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { useColorScheme } from "@mantine/hooks";
 import App from "./App.jsx";
-import Shell from "./components/Shell.jsx";
 import LoginPage from "./pages/LoginPage.jsx";
 import LogoutPage from "./pages/LogoutPage.jsx";
 import NotFound from "./components/NotFound.jsx";
@@ -15,6 +14,7 @@ import type { ThemePreference } from "./types.js";
 
 // the marketing/docs bundle (react-markdown and friends) is not needed inside
 // the app itself, so it loads on demand
+const Shell = lazy(() => import("./components/Shell.jsx"));
 const Landing = lazy(() => import("./components/Landing.jsx"));
 const MarkdownPage = lazy(() => import("./components/MarkdownPage.jsx"));
 const DiagramPage = lazy(() => import("./components/DiagramPage.jsx"));
