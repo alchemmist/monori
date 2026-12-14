@@ -48,15 +48,17 @@ def week(monkeypatch: pytest.MonkeyPatch) -> PullPlan:
 def _recycle(page: Page, html: str) -> None:
     """Replace the viewport on scroll without depending on CPU or animation speed."""
     page.evaluate(
-        """html => {
-        const main = document.querySelector('main');
-        const replacement = new DOMParser().parseFromString(html, 'text/html');
-        window.scrollTo = () => {
-            if (main.dataset.scrolled) throw new Error('Scrolled past the fixture');
-            main.dataset.scrolled = 'yes';
-            main.replaceChildren(...replacement.querySelector('main').children);
-        };
-    }""",
+        """
+        html => {
+            const main = document.querySelector('main');
+            const replacement = new DOMParser().parseFromString(html, 'text/html');
+            window.scrollTo = () => {
+                if (main.dataset.scrolled) throw new Error('Scrolled past the fixture');
+                main.dataset.scrolled = 'yes';
+                main.replaceChildren(...replacement.querySelector('main').children);
+            };
+        }
+        """,
         html,
     )
 

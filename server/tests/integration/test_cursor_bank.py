@@ -12,6 +12,7 @@ from uuid import uuid4
 import pytest
 from fastapi.testclient import TestClient
 
+from monori.common import JsonObject
 from monori.server.app import db, sync_lease, sync_schedule
 from monori.server.app.connectors import base
 from monori.server.app.connectors.periods import PullPlan, SyncBatch, SyncPeriod
@@ -170,7 +171,7 @@ def test_schedule_consent(
     for invalid in ({"hours": 1}, {"hours": 6, "enabled": True}, {"hours": "6"}):
         assert client.put(scheduled, json=invalid).status_code == 422
 
-    def option() -> dict[str, object]:
+    def option() -> JsonObject:
         options = client.get("/api/connections/available").json()
         return next(item for item in options if item["bank"] == CursorBank.bank)
 

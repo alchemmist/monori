@@ -755,7 +755,7 @@ def test_no_legacy_resume_fallback(
         {"retry_after": 30, "message": "unexpected"},
     ],
 )
-def test_invalid_temporary_reply(extra: dict[str, object], scoped: SyncRequest) -> None:
+def test_invalid_temporary_reply(extra: JsonObject, scoped: SyncRequest) -> None:
     assert scoped.scope is not None
     attempt = scoped.scope.attempt_id
     reply = httpx.Response(200, json={"status": "temporary_read", "attempt": str(attempt), **extra})
