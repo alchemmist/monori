@@ -8,7 +8,7 @@ from dataclasses import replace
 from datetime import UTC, date, datetime
 from threading import Event
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import Mock, call
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
@@ -246,7 +246,9 @@ def test_schedule_consent(
     assert option()["scheduleSync"] is True
     monkeypatch.setattr(CursorBank, "scheduled_session", False)
     assert "scheduleSync" not in option()
-    assert client.put(scheduled, json={"hours": 6}).status_code == 409
+    denied = client.put(scheduled, json={"hours": 6})
+    assert denied.status_code == 409
+    assert denied.json()["detail"] == "connector requires manual sync"
     monkeypatch.setattr(CursorBank, "scheduled_session", True)
     _due(client, scheduled)
     other = login_as(client, "other@example.org")
@@ -256,7 +258,9 @@ def test_schedule_consent(
     monkeypatch.delenv("MONORI_SYNC_SCHEDULES")
     assert option()["scheduleSync"] is False
     connections.schedule_tick()
-    assert client.put(scheduled, json={"hours": 6}).status_code == 409
+    denied = client.put(scheduled, json={"hours": 6})
+    assert denied.status_code == 409
+    assert denied.json()["detail"] == "scheduled sync disabled"
     assert not client.get(scheduled).json()["enabled"]
     assert client.delete(scheduled).status_code == 204
     assert client.get(scheduled).json() is None
@@ -392,6 +396,22 @@ def test_schedule_defers_to_manual_owner(client: TestClient, scheduled: str) -> 
         )
 
 
+def test_full_background_pool_leaves_scheduled_slot_due(
+    client: TestClient, scheduled: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    key = _due(client, scheduled)
+    slots = Mock()
+    slots.acquire.return_value = False
+    monkeypatch.setattr(connections, "_slots", slots)
+    connections.schedule_tick()
+    slots.acquire.assert_called_once_with(blocking=False)
+    slots.release.assert_not_called()
+    with closing(db.connect()) as c:
+        due = sync_schedule.due(c)
+        assert due is not None
+        assert due[2] == UUID(key)
+
+
 def test_schedule_loop_redacts_and_continues(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -401,6 +421,8 @@ def test_schedule_loop_redacts_and_continues(
     monkeypatch.setattr(connections, "schedule_tick", tick)
     connections.schedule_loop(stop)
     assert tick.call_count == 2
+    assert stop.wait.call_args_list == [call(60)] * 3
+    assert "Worker error redacted" in caplog.text
     assert "private token" not in caplog.text
     assert "Scheduled sync interrupted" in caplog.text
 

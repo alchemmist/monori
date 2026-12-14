@@ -1541,8 +1541,22 @@ def test_replay_checks_both_receipt_bounds(
     assert len(Source.calls) == 1
 
 
+def test_receipt_from_another_source_cannot_be_replayed(cid: int, client: TestClient) -> None:
+    path = f"/api/connections/{cid}/sync"
+    client.post(path, json=CUSTOM, headers=KEY).raise_for_status()
+    with closing(db.connect()) as c:
+        summary = json.loads(c.execute("SELECT summary FROM sync_receipts").fetchone()[0])
+        summary["outcome"]["account_id"] += 1
+        c.execute("UPDATE sync_receipts SET summary=?", (json.dumps(summary),))
+        c.commit()
+    replay = client.post(path, json=CUSTOM, headers=KEY)
+    assert replay.status_code == 409
+    assert replay.json()["detail"] == "delivery period changed"
+    assert len(Source.calls) == 1
+
+
 def test_unknown_cards_preserved_on_replay(
-    cid: int, client: TestClient, monkeypatch: pytest.MonkeyPatch
+    cid: int, client: TestClient, api: Api, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     def pull(_self: Source, _plan: PullPlan, window: SyncPeriod) -> SyncBatch:
         rows = tuple(
@@ -1551,10 +1565,11 @@ def test_unknown_cards_preserved_on_replay(
         )
         return SyncBatch(window=window, rows=rows, evidence="export")
 
+    _link(client, cid, api.account("Second"), "second")
     monkeypatch.setattr(Source, "pull", pull)
     path = f"/api/connections/{cid}/sync"
     result = client.post(path, json=CUSTOM, headers=KEY).json()
-    assert result["unmappedTails"] == [{"tail": "1234", "rows": 1}, {"tail": "5678", "rows": 2}]
+    assert result["unmappedTails"] == [{"tail": "1234", "rows": 2}, {"tail": "5678", "rows": 4}]
     assert client.post(path, json=CUSTOM, headers=KEY).json() == result
 
 
