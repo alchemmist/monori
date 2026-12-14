@@ -1,23 +1,28 @@
 # Copyright (c) 2026
 """Offline API connector through the standard import path and private worker."""
 
+import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from dataclasses import replace
 from datetime import UTC, date, datetime
 from threading import Event
+from types import SimpleNamespace
 from unittest.mock import Mock
-from uuid import uuid4
+from uuid import UUID, uuid4
+from zoneinfo import ZoneInfo
 
 import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 from monori.common import JsonObject
-from monori.server.app import db, sync_lease, sync_schedule
+from monori.server.app import db, sync_coverage, sync_lease, sync_schedule
 from monori.server.app.connectors import base
 from monori.server.app.connectors.periods import PullPlan, SyncBatch, SyncPeriod
 from monori.server.app.main import app
-from monori.server.app.routers import connections, manual_sync
+from monori.server.app.pg_runtime import Record, record_factory
+from monori.server.app.routers import connections, manual_sync, sync_progress
 from monori.server.app.sync_runner import LocalRunner
 from monori.server.tests.conftest import Api, login_as
 from monori.server.tests.cursor_bank import CursorBank, Page
@@ -163,6 +168,69 @@ def _due(client: TestClient, endpoint: str) -> str:
         key = c.execute("SELECT slot_key FROM sync_schedules").fetchone()[0]
         c.commit()
     return str(key)
+
+
+def test_scheduler_with_case_sensitive_postgres_records(
+    client: TestClient, scheduled: str, api: Api, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Use PostgreSQL record semantics with offline SQLite queries, not a live PostgreSQL server."""
+    connect = db.connect
+    now = datetime(2024, 3, 1, 23, 55, tzinfo=UTC)
+    monkeypatch.setattr(sync_lease, "database_time", lambda _c: int(now.timestamp()))
+
+    def record(
+        cursor: sqlite3.Cursor, values: tuple[int | float | str | bytes | None, ...]
+    ) -> Record:
+        description = [SimpleNamespace(name=column[0].lower()) for column in cursor.description]
+        return record_factory(Mock(description=description))(values)
+
+    def strict_connection() -> sqlite3.Connection:
+        c = connect()
+        assert isinstance(c, sqlite3.Connection)
+        c.row_factory = record
+        return c
+
+    monkeypatch.setattr(db, "connect", strict_connection)
+    created = client.put(scheduled, json={"hours": 12})
+    assert created.json()["nextAt"] == "2024-03-02T11:55:00Z"
+    with closing(db.connect()) as c:
+        uid, cid, bindings, key = c.execute(
+            "SELECT user_id,connection_id,bindings,slot_key FROM sync_schedules"
+        ).fetchone()
+        account = api.default_account()
+        assert sync_coverage.covered(c, uid, cid, account) == [WINDOW]
+        assert sync_coverage.history(c, uid, cid, account, ZoneInfo("UTC")).baseline == WINDOW.start
+        assert (
+            sync_coverage.history(c, uid, cid, account, ZoneInfo("America/New_York")).baseline
+            is None
+        )
+        assert sync_schedule.due(c) is None
+        c.execute("UPDATE sync_schedules SET next_at=?", (int(now.timestamp()),))
+        c.commit()
+        assert sync_schedule.due(c) == (uid, cid, UUID(key))
+        sources = manual_sync.Sources(uid, cid, [account], bindings)
+        with pytest.raises(HTTPException) as stale:
+            sync_schedule.reserve(c, sources, uuid4(), "UTC")
+        assert (stale.value.status_code, stale.value.detail) == (409, "schedule changed")
+        c.rollback()
+    connections.schedule_tick()
+    with closing(db.connect()) as c:
+        new_key = c.execute("SELECT slot_key FROM sync_schedules").fetchone()[0]
+        assert UUID(new_key).version == 4
+        assert new_key != key
+        progress = sync_progress.latest(c, uid, cid)
+        assert progress is not None
+        assert progress.stage == "completed"
+        assert (progress.inserted, progress.skipped) == (0, 2)
+        assert sync_progress.intent(c, uid, cid, progress.run_id).key == UUID(key)
+        with pytest.raises(HTTPException) as missing:
+            sync_progress.intent(c, uid, cid, uuid4())
+        assert (missing.value.status_code, missing.value.detail) == (404, "sync run not found")
+        token = sync_lease.claim(c, cid)
+        with pytest.raises(HTTPException) as lost:
+            sync_lease.renew(c, cid, str(uuid4()))
+        assert (lost.value.status_code, lost.value.detail) == (409, "manual sync lease lost")
+        assert sync_lease.owner(c, cid) == token
 
 
 def test_schedule_consent(
