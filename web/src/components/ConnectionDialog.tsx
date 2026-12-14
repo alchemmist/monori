@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Button, Radio } from "@mantine/core";
 import { useStore } from "../store.js";
 import { standard, selectedRange } from "./syncPeriod.js";
-import { useSyncProgress } from "./useSyncProgress.js";
+import { RUN_CHANGED, useSyncProgress } from "./useSyncProgress.js";
 import { SyncSchedule } from "./SyncSchedule.jsx";
 import { SyncRunProgress } from "./SyncRunProgress.jsx";
 import { SyncPeriodPicker } from "./SyncPeriodPicker.jsx";
@@ -158,7 +158,7 @@ export default function ConnectionDialog({
     );
     const [challengeId, setChallengeId] = useState<string>();
 
-    const background = (connection == null ? connector : readyConnector)?.backgroundSync === true;
+    const background = source?.backgroundSync === true;
     const { progress, setProgress, active, pollError, setPollError } = useSyncProgress(
         background && !busy && (step === "ready" || step === "progress") ? connId : null,
     );
@@ -210,6 +210,8 @@ export default function ConnectionDialog({
             if (latest?.runId === progress.runId) {
                 setProgress(latest);
                 setPollError("");
+            } else {
+                setPollError(RUN_CHANGED);
             }
             setStep("progress");
         } catch (e) {

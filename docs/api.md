@@ -584,8 +584,16 @@ When `MONORI_SYNC_BACKGROUND=1`, eligible manual calendars also advertise
 `backgroundSync: true`. Deploy the updated web client before enabling this
 flag because older clients validate connector fields strictly. The dialog
 uses this mode only for explicit manual periods, never for standard sync.
-It checks the latest run on reopening, slows polling in hidden tabs and
-stops at terminal stages. Closing does not cancel a background question.
+The dialog checks the latest run on reopening. While showing progress, it
+waits one second between reads for `running`, five seconds for `awaiting_user`
+and thirty seconds for `retry_wait`. Hidden tabs wait at least fifteen seconds.
+Failed reads double the delay up to thirty seconds. A successful read restores
+the interval for the reported stage. Polling stops at terminal stages.
+
+If a progress read after **Stop sync** returns a different run or no run,
+the dialog keeps the displayed counters and asks the user to reopen it.
+It does not treat the other run as cancelled. Closing the dialog does not
+cancel a background question.
 
 To request background execution, append `?background=true` to a manual
 `POST /sync`, `POST /sync/{runId}/resume` or `POST /sms` with `challengeId`

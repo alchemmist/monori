@@ -776,7 +776,9 @@ describe("Manual sync", () => {
         await user.click(screen.getByRole("button", { name: "Sync now" }));
         expect(sync).toHaveBeenCalledWith(7, { kind: "all_available" }, expect.any(String));
         expect(preview).not.toHaveBeenCalled();
-        expect(await screen.findByText(/2018-01-01/)).toBeVisible();
+        expect(await screen.findByText(/2018-01-01 — 2024-03-06: Complete/)).toHaveClass(
+            "t-secondary",
+        );
         expect(screen.getByText(/Transaction dates:/)).toBeVisible();
     });
     it("freezes an initial T-Bank week through rotating questions", async () => {
@@ -814,8 +816,9 @@ describe("Manual sync", () => {
             await user.click(screen.getByRole("button", { name: "Confirm" }));
             expect(sms).toHaveBeenLastCalledWith(7, "1234", id);
         }
-        expect(await screen.findByText(/Partial —/)).toBeVisible();
-        expect(screen.getByText(/No transactions in this period/)).toBeVisible();
+        expect(await screen.findByText(/Partial —/)).toHaveClass("t-warning");
+        expect(screen.queryByText(/Requested:/)).toBeNull();
+        expect(screen.getByText(/No transactions in this period/)).toHaveClass("t-secondary");
     });
     it("previews linked sources before sync and invalidates dates on edits", async () => {
         vi.spyOn(api, "connectionsAvailable").mockResolvedValue([
@@ -846,6 +849,7 @@ describe("Manual sync", () => {
         );
         const picker = await screen.findByLabelText("Sync period");
         await user.selectOptions(picker, "incremental");
+        expect(screen.getByText(/Recheck recent verified days/)).toBeVisible();
         await user.type(screen.getByLabelText("Bank account"), "1");
         expect(screen.getByText(/Save the bank account before previewing dates/)).toBeVisible();
         expect(screen.getByRole("button", { name: "Preview dates" })).toBeDisabled();
@@ -857,16 +861,24 @@ describe("Manual sync", () => {
         await user.selectOptions(picker, "next_gap");
         expect(screen.queryByRole("alert")).toBeNull();
         expect(show()).toBeDisabled();
-        fireEvent.change(screen.getByLabelText("From"), { target: { value: "2024-03-01" } });
-        fireEvent.change(screen.getByLabelText("Through"), { target: { value: "2024-03-06" } });
+        expect(screen.getByText(/Choose both dates/)).toBeVisible();
+        fireEvent.change(screen.getByLabelText("From"), {
+            target: { value: "2024-03-01" },
+        });
+        fireEvent.change(screen.getByLabelText("Through"), {
+            target: { value: "2024-03-06" },
+        });
+        expect(screen.getByText(/Find the first gap within/)).toBeVisible();
         await user.click(show());
         expect(await screen.findByText(/Source #1: Already covered/)).toBeVisible();
+        expect(screen.getByText(/Preview \(Europe\/Moscow\)/)).toBeVisible();
         expect(screen.getByText(/Source #2: 2024-03-02 — 2024-03-04/)).toBeVisible();
         fireEvent.change(screen.getByLabelText("Through"), { target: { value: "2024-03-05" } });
         expect(screen.queryByText(/Already covered/)).toBeNull();
         await user.click(show());
         expect(sync).not.toHaveBeenCalled();
         await user.click(await screen.findByRole("button", { name: "Sync now" }));
+        expect(screen.queryByText(/Already covered/)).toBeNull();
         expect(sync).toHaveBeenCalledWith(
             7,
             { kind: "next_gap", start: "2024-03-01", end: "2024-03-05" },
@@ -1151,5 +1163,261 @@ describe("Background manual sync", () => {
         expect(await screen.findByText(/Sync stopped/)).toBeVisible();
         expect(screen.getByText(/3 saved/)).toBeVisible();
         expect(screen.getByText("Resume sync")).toBeVisible();
+    });
+    it("only uses capabilities of the exact bank and connector kind", async () => {
+        const poll = vi.spyOn(api, "syncProgress").mockResolvedValue(null);
+        vi.spyOn(api, "connectionsAvailable").mockResolvedValue([
+            {
+                ...connector,
+                bank: "other",
+                manualPeriods,
+                backgroundSync: true,
+                verifiedRefresh: true,
+            },
+            {
+                ...connector,
+                kind: "api",
+                manualPeriods,
+                backgroundSync: true,
+                archiveSync: true,
+            },
+            { ...connector, manualPeriods },
+        ]);
+        renderUI(<ConnectionDialog account={account} connection={connection} onClose={vi.fn()} />);
+        expect(await screen.findByLabelText("Sync period")).toHaveValue("standard");
+        expect(screen.queryByRole("option", { name: "Incremental refresh" })).toBeNull();
+        expect(screen.queryByRole("option", { name: "Fill next gap" })).toBeNull();
+        expect(screen.queryByRole("option", { name: "All available history" })).toBeNull();
+        expect(screen.getByText("connected")).toHaveClass("tag_success");
+        expect(poll).not.toHaveBeenCalled();
+    });
+    it("starts the first linked period in the background without enabling verified refresh", async () => {
+        vi.spyOn(api, "connectionsAvailable").mockResolvedValue([
+            {
+                ...connector,
+                manualPeriods,
+                backgroundSync: true,
+                verifiedRefresh: true,
+            },
+        ]);
+        vi.spyOn(useStore.getState(), "createConnection").mockResolvedValue({
+            id: 7,
+        });
+        vi.spyOn(useStore.getState(), "patchAccount").mockResolvedValue();
+        const send = vi.spyOn(useStore.getState(), "backgroundSync").mockResolvedValue(run);
+        const { user } = renderUI(<ConnectionDialog account={account} onClose={vi.fn()} />);
+        await user.type(await screen.findByLabelText("Login"), "test");
+        expect(screen.queryByRole("option", { name: "Incremental refresh" })).toBeNull();
+        await user.selectOptions(screen.getByLabelText("Sync period"), "last_month");
+        expect(screen.queryByText(/Requested:/)).toBeNull();
+        await user.click(screen.getByRole("button", { name: "Connect & sync" }));
+        expect(await screen.findByText("Sync in progress")).toBeVisible();
+        expect(send).toHaveBeenCalledWith(7, {
+            period: { kind: "custom", start: "2024-02-01", end: "2024-02-29" },
+            key: expect.any(String) as string,
+        });
+        expect(screen.getByText(/Requested: 2024-02-01/)).toBeVisible();
+        expect(screen.getByText(/Closing this dialog/)).toBeVisible();
+        expect(screen.getByRole("button", { name: "Stop sync" })).toHaveAttribute(
+            "data-tone",
+            "danger",
+        );
+        expect(screen.queryByRole("button", { name: "Resume sync" })).toBeNull();
+    });
+    it("keeps standard sign-in on the legacy route even with background support", async () => {
+        vi.spyOn(api, "syncProgress").mockResolvedValue(null);
+        vi.spyOn(useStore.getState(), "syncConnection").mockResolvedValue({
+            status: "awaiting_sms",
+        });
+        const answer = vi
+            .spyOn(useStore.getState(), "submitConnectionSms")
+            .mockResolvedValue({ status: "awaiting_sms" });
+        const cancel = vi.spyOn(useStore.getState(), "cancelConnectionSync").mockResolvedValue();
+        const { user } = renderUI(
+            <ConnectionDialog account={account} connection={connection} onClose={vi.fn()} />,
+        );
+        await screen.findByLabelText("Sync period");
+        await user.click(screen.getByRole("button", { name: "Sync now" }));
+        await user.type(await screen.findByLabelText("SMS code"), "0123");
+        await user.click(screen.getByRole("button", { name: "Confirm" }));
+        expect(answer).toHaveBeenCalledWith(7, "0123");
+        await user.click(screen.getByRole("button", { name: "Close dialog" }));
+        expect(cancel).toHaveBeenCalledWith(7);
+    });
+    it("locks resume and scheduling during edits and an outstanding resume", async () => {
+        vi.spyOn(api, "connectionsAvailable").mockResolvedValue([
+            {
+                ...connector,
+                manualPeriods,
+                backgroundSync: true,
+                scheduleSync: true,
+                verifiedRefresh: true,
+            },
+        ]);
+        vi.spyOn(api, "syncProgress").mockResolvedValue({
+            ...run,
+            stage: "interrupted",
+        });
+        vi.spyOn(api, "syncSchedule").mockResolvedValue(null);
+        let finish!: () => void;
+        const send = vi.spyOn(useStore.getState(), "backgroundSync").mockImplementation(
+            () =>
+                new Promise((resolve) => {
+                    finish = () => resolve(run);
+                }),
+        );
+        const { user } = renderUI(
+            <ConnectionDialog account={account} connection={connection} onClose={vi.fn()} />,
+        );
+        const resume = await screen.findByRole("button", { name: "Resume sync" });
+        const enable = await screen.findByRole("button", {
+            name: "Enable schedule",
+        });
+        expect(resume).toBeEnabled();
+        expect(enable).toBeEnabled();
+        expect(screen.queryByText(/Closing this dialog/)).toBeNull();
+        await user.type(screen.getByLabelText("Bank account"), "x");
+        expect(resume).toBeDisabled();
+        expect(enable).toBeDisabled();
+        expect(screen.queryByText(/before previewing dates/)).toBeNull();
+        await user.type(screen.getByLabelText("Bank account"), "{Backspace}");
+        await user.selectOptions(screen.getByLabelText("Sync period"), "last_month");
+        expect(screen.queryByText(/Requested:/)).toBeNull();
+        await user.dblClick(resume);
+        expect(send).toHaveBeenCalledExactlyOnceWith(7, { runId: "saved" });
+        expect(resume).toBeDisabled();
+        expect(enable).toBeDisabled();
+        expect(screen.getByLabelText("Sync period")).toBeDisabled();
+        await act(async () => finish());
+        expect(await screen.findByText("Sync in progress")).toBeVisible();
+        expect(screen.queryByText(/Requested:/)).toBeNull();
+        expect(screen.queryByLabelText("Automatic sync interval")).toBeNull();
+    });
+    it("does not adopt a newer run returned after cancellation", async () => {
+        vi.spyOn(api, "syncProgress")
+            .mockResolvedValueOnce(run)
+            .mockResolvedValue({
+                ...run,
+                runId: "other",
+                inserted: 99,
+                stage: "completed",
+            });
+        vi.spyOn(useStore.getState(), "cancelConnectionSync").mockResolvedValue();
+        const { user } = renderUI(
+            <ConnectionDialog account={account} connection={connection} onClose={vi.fn()} />,
+        );
+        await user.click(await screen.findByText("Stop sync"));
+        expect(screen.getByText(/3 saved/)).toBeVisible();
+        expect(screen.queryByText(/99 saved/)).toBeNull();
+        expect(screen.getByRole("alert")).toHaveTextContent("Sync changed");
+    });
+    it("retries a rejected start with the frozen dates and clears the error", async () => {
+        vi.spyOn(api, "syncProgress").mockResolvedValue(null);
+        const send = vi
+            .spyOn(useStore.getState(), "backgroundSync")
+            .mockRejectedValueOnce(new Error("No capacity"))
+            .mockResolvedValue(run);
+        const { user } = renderUI(
+            <ConnectionDialog account={account} connection={connection} onClose={vi.fn()} />,
+        );
+        await user.selectOptions(await screen.findByLabelText("Sync period"), "last_7_days");
+        await user.click(screen.getByRole("button", { name: "Sync now" }));
+        expect(await screen.findByText(/No capacity/)).toBeVisible();
+        expect(screen.queryByRole("alert")).toBeNull();
+        await user.click(screen.getByRole("button", { name: "Retry" }));
+        expect(await screen.findByText("Sync in progress")).toBeVisible();
+        expect(send.mock.calls[1]).toEqual(send.mock.calls[0]);
+        expect(screen.queryByText(/No capacity/)).toBeNull();
+    });
+    it("invalidates an existing preview when the linked reference is saved", async () => {
+        vi.spyOn(api, "connectionsAvailable").mockResolvedValue([
+            { ...connector, manualPeriods, verifiedRefresh: true },
+        ]);
+        vi.spyOn(api, "previewSync").mockResolvedValue([{ accountId: 1, requested: null }]);
+        vi.spyOn(useStore.getState(), "patchAccount").mockImplementation(async () => {
+            seed({ accounts: [{ ...account, bankRef: "old-ref2" }] });
+        });
+        const { user } = renderUI(
+            <ConnectionDialog account={account} connection={connection} onClose={vi.fn()} />,
+        );
+        await user.selectOptions(await screen.findByLabelText("Sync period"), "incremental");
+        await user.click(screen.getByText("Preview dates"));
+        expect(await screen.findByText(/Already covered/)).toBeVisible();
+        await user.type(screen.getByLabelText("Bank account"), "2");
+        expect(screen.queryByText(/Already covered/)).toBeNull();
+        expect(screen.getByRole("button", { name: "Sync now" })).toBeDisabled();
+        await user.click(screen.getByText("Save bank account"));
+        expect(await screen.findByRole("button", { name: "Preview dates" })).toBeEnabled();
+        expect(screen.queryByText(/Already covered/)).toBeNull();
+    });
+    it("clears previous preview errors before sending a replacement request", async () => {
+        vi.spyOn(api, "connectionsAvailable").mockResolvedValue([
+            { ...connector, manualPeriods, verifiedRefresh: true },
+        ]);
+        let finish!: () => void;
+        vi.spyOn(api, "previewSync")
+            .mockRejectedValueOnce(new Error("Offline"))
+            .mockImplementation(
+                () =>
+                    new Promise((resolve) => {
+                        finish = () => resolve([{ accountId: 1, requested: null }]);
+                    }),
+            );
+        const { user } = renderUI(
+            <ConnectionDialog account={account} connection={connection} onClose={vi.fn()} />,
+        );
+        await user.selectOptions(await screen.findByLabelText("Sync period"), "incremental");
+        await user.click(screen.getByText("Preview dates"));
+        expect(await screen.findByRole("alert")).toHaveTextContent("Offline");
+        await user.click(screen.getByText("Preview dates"));
+        expect(screen.queryByRole("alert")).toBeNull();
+        expect(screen.getByLabelText("Sync period")).toBeDisabled();
+        await act(async () => finish());
+        expect(await screen.findByText(/Already covered/)).toBeVisible();
+    });
+    it("cancels a foreground period question on close even with a challenge ID", async () => {
+        vi.spyOn(api, "connectionsAvailable").mockResolvedValue([{ ...connector, manualPeriods }]);
+        vi.spyOn(useStore.getState(), "syncConnection").mockResolvedValue({
+            status: "awaiting_sms",
+            challengeId: "challenge",
+        });
+        const cancel = vi.spyOn(useStore.getState(), "cancelConnectionSync").mockResolvedValue();
+        const { user } = renderUI(
+            <ConnectionDialog account={account} connection={connection} onClose={vi.fn()} />,
+        );
+        await user.selectOptions(await screen.findByLabelText("Sync period"), "last_7_days");
+        await user.click(screen.getByText("Sync now"));
+        await user.click(await screen.findByRole("button", { name: "Cancel" }));
+        expect(cancel).toHaveBeenCalledExactlyOnceWith(7);
+    });
+    it("clears a failed stop and does not send duplicate cancellation requests", async () => {
+        vi.spyOn(api, "syncProgress")
+            .mockResolvedValueOnce(run)
+            .mockResolvedValue({ ...run, stage: "cancelled" });
+        let finish!: () => void;
+        const stop = vi
+            .spyOn(useStore.getState(), "cancelConnectionSync")
+            .mockRejectedValueOnce(new Error("Busy"))
+            .mockImplementation(
+                () =>
+                    new Promise((resolve) => {
+                        finish = () => resolve();
+                    }),
+            );
+        const { user } = renderUI(
+            <ConnectionDialog account={account} connection={connection} onClose={vi.fn()} />,
+        );
+        await user.click(await screen.findByText("Stop sync"));
+        expect(await screen.findByRole("alert")).toHaveTextContent("Busy");
+        await user.dblClick(screen.getByText("Stop sync"));
+        expect(stop).toHaveBeenCalledTimes(2);
+        await act(async () => finish());
+        expect(await screen.findByText(/Sync stopped/)).toBeVisible();
+        expect(screen.queryByRole("alert")).toBeNull();
+        expect(screen.queryByLabelText("Sync period")).toBeNull();
+        expect(screen.getByRole("button", { name: "Close" })).not.toHaveAttribute(
+            "data-tone",
+            "danger",
+        );
     });
 });

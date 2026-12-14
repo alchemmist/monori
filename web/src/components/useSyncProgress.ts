@@ -3,6 +3,19 @@ import { api } from "../api.js";
 import { useStore } from "../store.js";
 import type { Id, SyncProgress } from "../types.js";
 
+export const RUN_CHANGED = "Sync changed. Reopen this dialog for the latest run.";
+
+const intervals: Record<SyncProgress["stage"], number | null> = {
+    running: 1000,
+    awaiting_user: 5000,
+    retry_wait: 30000,
+    completed: null,
+    failed: null,
+    cancelled: null,
+    partial: null,
+    interrupted: null,
+};
+
 export function useSyncProgress(connId: Id | null) {
     const load = useStore((s) => s.load);
     const [progress, setProgress] = useState<SyncProgress>();
@@ -11,48 +24,47 @@ export function useSyncProgress(connId: Id | null) {
     const stage = progress?.stage;
     const active = stage === "running" || stage === "awaiting_user";
     useEffect(() => {
-        if (connId == null || (stage !== undefined && !active && stage !== "retry_wait")) return;
+        const interval = intervals[stage ?? "running"];
+        if (connId == null || interval === null) return;
         let disposed = false;
         let timer: number;
-        let delay = stage === "retry_wait" ? 30000 : 1000;
+        let delay = interval;
+        function schedule() {
+            timer = window.setTimeout(
+                () => void poll(),
+                document.hidden ? Math.max(delay, 15000) : delay,
+            );
+        }
         const poll = async () => {
             try {
                 const next = await api.syncProgress(connId);
                 if (disposed) return;
                 if (runId !== undefined && next?.runId !== runId) {
-                    setPollError("Sync changed. Reopen this dialog for the latest run.");
+                    setPollError(RUN_CHANGED);
                     return;
                 }
                 setPollError("");
                 if (!next) return;
                 setProgress(next);
-                if (next.stage !== stage && next.stage !== "running")
-                    void load({ preserveView: true });
-                if (next.stage === "running") delay = 1000;
-                else if (next.stage === "awaiting_user") delay = 5000;
-                else if (next.stage === "retry_wait") delay = 30000;
-                else return;
+                if (next.stage !== stage) {
+                    if (next.stage !== "running") void load({ preserveView: true });
+                    return;
+                }
+                delay = interval;
             } catch {
                 if (disposed) return;
                 setPollError("Could not check sync progress. Retrying…");
                 delay = Math.min(delay * 2, 30000);
             }
-            timer = window.setTimeout(
-                () => void poll(),
-                document.hidden ? Math.max(delay, 15000) : delay,
-            );
+            schedule();
         };
         if (stage === undefined) void poll();
-        else
-            timer = window.setTimeout(
-                () => void poll(),
-                document.hidden ? Math.max(delay, 15000) : delay,
-            );
+        else schedule();
         return () => {
             disposed = true;
             window.clearTimeout(timer);
         };
-    }, [connId, stage, active, runId, load]);
+    }, [connId, stage, runId, load]);
 
     return { progress, setProgress, active, pollError, setPollError };
 }

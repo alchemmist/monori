@@ -97,4 +97,105 @@ describe("Background sync timers", () => {
         await advance(30000);
         expect(check).toHaveBeenCalledTimes(3);
     });
+    const running = {
+        runId: "saved",
+        stage: "running",
+        sourceCount: 1,
+        committedSources: 0,
+        inserted: 0,
+        skipped: 0,
+    } as const;
+    it.each(["running", "awaiting_user", "retry_wait"] as const)(
+        "paces %s from the first scheduled read and resets the delay after recovery",
+        async (stage) => {
+            const delay = { running: 1000, awaiting_user: 5000, retry_wait: 30000 }[stage];
+            const run = { ...running, stage };
+            const poll = vi
+                .spyOn(api, "syncProgress")
+                .mockResolvedValueOnce(run)
+                .mockRejectedValueOnce(new Error("offline"))
+                .mockResolvedValue(run);
+            const load = useStore.getState().load;
+            const { result } = renderHook(() => useSyncProgress(7));
+            await advance(0);
+            expect(result.current.progress).toEqual(run);
+            expect(result.current.active).toBe(stage !== "retry_wait");
+            await advance(delay - 1);
+            expect(poll).toHaveBeenCalledOnce();
+            await advance(1);
+            expect(result.current.pollError).toContain("Retrying");
+            await advance(Math.min(30000, delay * 2));
+            expect(result.current.pollError).toBe("");
+            await advance(delay - 1);
+            expect(poll).toHaveBeenCalledTimes(3);
+            await advance(1);
+            expect(poll).toHaveBeenCalledTimes(4);
+            expect(load).toHaveBeenCalledTimes(stage === "running" ? 0 : 1);
+        },
+    );
+    it("refreshes the saved view once per question or terminal transition, not every poll", async () => {
+        const question = { ...running, stage: "awaiting_user" } as const;
+        const poll = vi
+            .spyOn(api, "syncProgress")
+            .mockResolvedValueOnce(running)
+            .mockResolvedValueOnce(question)
+            .mockResolvedValueOnce(question)
+            .mockResolvedValueOnce(running)
+            .mockResolvedValue({ ...running, stage: "completed" });
+        const load = useStore.getState().load;
+        const { result } = renderHook(() => useSyncProgress(7));
+        await advance(0);
+        expect(load).not.toHaveBeenCalled();
+        await advance(1000);
+        expect(load).toHaveBeenCalledExactlyOnceWith({ preserveView: true });
+        await advance(5000);
+        await advance(5000);
+        expect(result.current.progress?.stage).toBe("running");
+        expect(load).toHaveBeenCalledOnce();
+        await advance(1000);
+        expect(result.current.active).toBe(false);
+        expect(load).toHaveBeenCalledTimes(2);
+        await advance(60000);
+        expect(poll).toHaveBeenCalledTimes(5);
+    });
+    it.each(["success", "error"])(
+        "ignores a late %s after polling is suspended",
+        async (outcome) => {
+            let settle!: () => void;
+            const poll = vi.spyOn(api, "syncProgress").mockImplementation(
+                () =>
+                    new Promise((resolve, reject) => {
+                        settle = () =>
+                            outcome === "success"
+                                ? resolve({ ...running, stage: "completed" })
+                                : reject(new Error("late"));
+                    }),
+            );
+            const { result, rerender } = renderHook(
+                ({ enabled }) => useSyncProgress(enabled ? 7 : null),
+                { initialProps: { enabled: true } },
+            );
+            rerender({ enabled: false });
+            await act(async () => settle());
+            await advance(60000);
+            expect(result.current.pollError).toBe("");
+            expect(result.current.progress).toBeUndefined();
+            expect(useStore.getState().load).not.toHaveBeenCalled();
+            expect(poll).toHaveBeenCalledOnce();
+        },
+    );
+    it("distinguishes no prior run from a tracked run disappearing", async () => {
+        const poll = vi.spyOn(api, "syncProgress").mockResolvedValue(null);
+        const { result } = renderHook(() => useSyncProgress(7));
+        await advance(0);
+        await advance(60000);
+        expect(poll).toHaveBeenCalledOnce();
+        expect(result.current.pollError).toBe("");
+        act(() => result.current.setProgress(running));
+        await advance(1000);
+        expect(result.current.pollError).toContain("Sync changed");
+        expect(result.current.progress).toEqual(running);
+        await advance(60000);
+        expect(poll).toHaveBeenCalledTimes(2);
+    });
 });
