@@ -521,11 +521,18 @@ describe("api", () => {
         vi.unstubAllGlobals();
     });
 
+    // Load the endpoint table and its response validators together, as on a fresh page.
+    const freshClient = async () => {
+        vi.resetModules();
+        return (await import("./api.js")).api;
+    };
+
     it("previews dates without reserving a request and reports missing sources", async () => {
+        const client = await freshClient();
         const period = { kind: "incremental" } as const;
         const rows = [{ accountId: 1, requested: { start: "2024-02-29", end: "2024-03-01" } }];
         fetch.mockResolvedValueOnce(ok(rows));
-        expect(await api.previewSync(7, period)).toEqual(rows);
+        expect(await client.previewSync(7, period)).toEqual(rows);
         expect(fetch).toHaveBeenCalledWith("/api/connections/7/sync/preview", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -536,11 +543,16 @@ describe("api", () => {
             ok: false,
             status: 409,
         });
-        await expect(api.previewSync(7, period)).rejects.toThrow(/#1, #3/);
+        await expect(client.previewSync(7, period)).rejects.toThrow(/#1, #3/);
+        fetch.mockResolvedValueOnce(
+            ok([{ accountId: 1, requested: { start: "2024-03-01", end: "2024-02-29" } }]),
+        );
+        await expect(client.previewSync(7, period)).rejects.toThrow();
         fetch.mockResolvedValueOnce(ok([{ accountId: 1, requested: null }]));
-        await expect(api.previewSync(7, period)).rejects.toThrow();
+        await expect(client.previewSync(7, period)).rejects.toThrow();
     });
     it("accepts one-day gaps alongside covered sources and multiple delivered windows", async () => {
+        const client = await freshClient();
         const requested = { start: "2024-02-29", end: "2024-02-29" };
         const period = { kind: "next_gap", ...requested } as const;
         const preview = [
@@ -565,17 +577,18 @@ describe("api", () => {
             .mockResolvedValueOnce(ok(preview))
             .mockResolvedValueOnce(ok(complete))
             .mockResolvedValueOnce(ok(complete));
-        expect(await api.previewSync(7, period)).toEqual(preview);
-        expect(await api.syncConnection(7, period)).toEqual(complete);
-        expect(await api.backgroundSync(7, { period, key: undefined })).toEqual(complete);
+        expect(await client.previewSync(7, period)).toEqual(preview);
+        expect(await client.syncConnection(7, period)).toEqual(complete);
+        expect(await client.backgroundSync(7, { period, key: undefined })).toEqual(complete);
         for (const [, options] of fetch.mock.calls) {
             expect(options.headers).toStrictEqual({ "Content-Type": "application/json" });
             expect(options.body).toBe(JSON.stringify({ period }));
         }
         fetch.mockResolvedValueOnce(ok({ ...complete, periods: [] }));
-        await expect(api.syncConnection(7, period)).rejects.toThrow();
+        await expect(client.syncConnection(7, period)).rejects.toThrow();
     });
     it("accepts final source and window counters equal to their totals", async () => {
+        const client = await freshClient();
         const final = {
             runId: "a0000000-1234-4abc-8123-123456789abc",
             stage: "completed",
@@ -594,9 +607,10 @@ describe("api", () => {
             },
         };
         fetch.mockResolvedValueOnce(ok(final));
-        expect(await api.syncProgress(7)).toEqual(final);
+        expect(await client.syncProgress(7)).toEqual(final);
     });
     it("validates schedule status and sends only the selected interval", async () => {
+        const client = await freshClient();
         const path = "/api/connections/7/sync/schedule";
         const status = {
             hours: 12,
@@ -612,20 +626,21 @@ describe("api", () => {
             .mockResolvedValueOnce(ok({ ...status, nextAt: null }))
             .mockResolvedValueOnce(ok({ ...status, hours: 3 }))
             .mockResolvedValueOnce({ ...ok({ detail: "not found" }), ok: false, status: 404 });
-        expect(await api.syncSchedule(7)).toBeNull();
-        expect(await api.setSyncSchedule(7, 12)).toEqual(status);
+        expect(await client.syncSchedule(7)).toBeNull();
+        expect(await client.setSyncSchedule(7, 12)).toEqual(status);
         expect(fetch).toHaveBeenLastCalledWith(path, {
             method: "PUT",
             headers: { "Content-Type": "application/json" },
             body: '{"hours":12}',
         });
-        await api.deleteSyncSchedule(7);
+        await client.deleteSyncSchedule(7);
         expect(fetch).toHaveBeenLastCalledWith(path, { method: "DELETE", headers: {} });
-        await expect(api.syncSchedule(7)).rejects.toThrow();
-        await expect(api.syncSchedule(7)).rejects.toThrow();
-        await expect(api.deleteSyncSchedule(7)).rejects.toThrow(/not found/);
+        await expect(client.syncSchedule(7)).rejects.toThrow();
+        await expect(client.syncSchedule(7)).rejects.toThrow();
+        await expect(client.deleteSyncSchedule(7)).rejects.toThrow(/not found/);
     });
     it("binds a background key only to the initial request and rejects impossible window counts", async () => {
+        const client = await freshClient();
         const runId = "a0000000-1234-4abc-8123-123456789abc";
         const windows = { total: 2, committed: 1, last: null };
         const result = {
@@ -643,22 +658,23 @@ describe("api", () => {
             .mockResolvedValueOnce(ok(result))
             .mockResolvedValueOnce(ok(result))
             .mockResolvedValueOnce(ok({ ...result, windows: { ...windows, committed: 3 } }));
-        expect(await api.backgroundSync(7, { period, key: runId })).toEqual(result);
+        expect(await client.backgroundSync(7, { period, key: runId })).toEqual(result);
         expect(fetch).toHaveBeenLastCalledWith("/api/connections/7/sync?background=true", {
             method: "POST",
             headers: { "Content-Type": "application/json", "Idempotency-Key": runId },
             body: JSON.stringify({ period }),
         });
-        await api.backgroundSync(7, answer);
+        await client.backgroundSync(7, answer);
         expect(fetch.mock.calls[1]![1].headers).not.toHaveProperty("Idempotency-Key");
         expect(fetch).toHaveBeenLastCalledWith("/api/connections/7/sms?background=true", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(answer),
         });
-        await expect(api.syncProgress(7)).rejects.toThrow();
+        await expect(client.syncProgress(7)).rejects.toThrow();
     });
     it("validates background snapshots and scopes resume and cancellation", async () => {
+        const client = await freshClient();
         const runId = "a0000000-1234-4abc-8123-123456789abc";
         const progress = {
             runId,
@@ -673,19 +689,25 @@ describe("api", () => {
             .mockResolvedValueOnce(ok(progress))
             .mockResolvedValueOnce(ok({ cancelled: 7 }))
             .mockResolvedValueOnce(ok({ ...progress, committedSources: 2 }));
-        expect(await api.backgroundSync(7, { runId })).toEqual(progress);
+        expect(await client.backgroundSync(7, { runId })).toEqual(progress);
         expect(fetch.mock.calls[0]![0]).toBe(
             `/api/connections/7/sync/${runId}/resume?background=true`,
         );
-        expect(await api.syncProgress(7)).toEqual(progress);
-        await api.cancelConnectionSync(7, runId);
+        expect(await client.syncProgress(7)).toEqual(progress);
+        await client.cancelConnectionSync(7, runId);
         expect(fetch.mock.calls[2]![0]).toBe(`/api/connections/7/cancel?run_id=${runId}`);
-        await expect(api.syncProgress(7)).rejects.toThrow();
+        await expect(client.syncProgress(7)).rejects.toThrow();
     });
     it("sends retry identity only for a finite window", async () => {
+        const client = await freshClient();
         const key = "a0000000-1234-4abc-8123-123456789abc";
-        await api.syncConnection(1, { kind: "preset", value: "last_7_days" }, key);
-        await api.syncConnection(1);
+        await client.syncConnection(1, { kind: "preset", value: "last_7_days" }, key);
+        await client.syncConnection(1);
+        await client.submitConnectionSms(1, "0123", "second");
+        expect(fetch.mock.calls[2]![1].body).toBe(
+            JSON.stringify({ code: "0123", challengeId: "second" }),
+        );
+        expect(fetch.mock.calls[2]![1].headers["Idempotency-Key"]).toBeUndefined();
         expect(fetch.mock.calls[0]![1].headers["Idempotency-Key"]).toBe(key);
         expect(fetch.mock.calls[1]![1].headers["Idempotency-Key"]).toBeUndefined();
     });
