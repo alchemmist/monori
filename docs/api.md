@@ -459,6 +459,40 @@ the bank. `null` means that account has no remaining gap. This is a preview,
 not a reservation: the bank day or coverage may change before a fresh `/sync`.
 The response to `/sync` reports the dates actually requested.
 
+### `GET /api/connections/{id}/sync/progress`
+
+Returns the latest manual run for the authenticated owner, or `null` before
+any journaled run. Bodyless sync and previews never create runs.
+
+```json
+{
+  "runId": "128f2105-71ab-41f2-aa21-43612275b240",
+  "stage": "awaiting_user",
+  "sourceCount": 2,
+  "committedSources": 1,
+  "inserted": 23,
+  "skipped": 4
+}
+```
+
+Stages are `running`, `awaiting_user`, `interrupted`, `failed`, `cancelled`,
+`partial` and `completed`. A missing or expired lease makes a nonterminal run
+appear interrupted on read. Counts are committed source windows and routed
+transaction totals, not a percentage of bank history. A partial window is a
+committed source, not evidence that the full period was read. The journal
+survives API restarts but does not restore a browser, prompt or OTP.
+
+### `POST /api/connections/{id}/sync/{runId}/resume`
+
+No body. Reuses the frozen manual request, even if the original client did not
+supply an idempotency key. A new unkeyed `/sync` still starts a fresh read.
+Resume validates the owner, connection, source generations, routing, connector
+capabilities and committed batches. It skips the committed prefix and may ask
+for a new login. A live question on this API process can be returned again;
+an active worker elsewhere returns `409` until cancellation or lease expiry.
+A fully delivered request replays its summary without changing the latest run.
+Use a new request to recheck a partial window. No automatic retry occurs.
+
 ### `POST /api/connections/{id}/sms`
 
 Body `{code}` — answers the current challenge. The response may request another

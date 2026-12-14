@@ -64,7 +64,7 @@ from monori.server.app.ingest import (
     historical_day_counts,
     period_deltas,
 )
-from monori.server.app.routers import manual_sync
+from monori.server.app.routers import manual_sync, sync_progress
 from monori.server.app.sync_protocol import AnswerKey, PeriodChallengeError, PeriodResult, Scope
 from monori.server.app.sync_runner import NoPendingLoginError, SyncRequest, get_runner
 from monori.server.app.transfer_service import detect
@@ -675,24 +675,31 @@ def cancel_sync(
     cid: int,
     user: Annotated[AuthenticatedUser, Depends(current_user)],
 ) -> dict[str, int]:
-    """
-    Abandon a login waiting for its OTP: close the parked connector and drop.
-
-    the connection out of the awaiting_sms state.
-    """
+    """Fence further writes before signalling the browser; keep committed imports."""
     uid = user.id
     c = conn()
     try:
-        _load(c, cid, uid)
-        _forget(uid, cid)
-        get_runner().cancel(cid)
-        c.execute("DELETE FROM sync_leases WHERE connection_id=?", (cid,))
-        c.execute(
-            "UPDATE bank_connections SET status='disconnected', pending_account_id=NULL,"
-            " updated_at=? WHERE id=? AND status='awaiting_sms'",
-            (_now(), cid),
-        )
-        c.commit()
+        with _manual_lock:
+            dbmod.begin_write(c)
+            _load(c, cid, uid)
+            token = sync_lease.owner(c, cid)
+            if token is not None:
+                sync_progress.stage(c, token, "cancelled")
+            cancellation = sync_lease.cancellation_guard(c, cid, token)
+            if cancellation is None:
+                return {"cancelled": cid}
+            c.execute(
+                "UPDATE bank_connections SET status='disconnected', pending_account_id=NULL,"
+                " updated_at=? WHERE id=? AND status='awaiting_sms'",
+                (_now(), cid),
+            )
+            c.commit()
+            _forget(uid, cid)
+        try:
+            get_runner().cancel(cid)
+        finally:
+            sync_lease.release(c, cid, cancellation)
+            c.commit()
         return {"cancelled": cid}
     finally:
         c.close()
@@ -791,6 +798,7 @@ def _freeze_sources(
     )
     fingerprint = hashlib.sha256(json.dumps(scope, sort_keys=True).encode()).hexdigest()
     sources = manual_sync.Sources(uid, cid, ids, fingerprint)
+    choice.key = choice.key or uuid4()
     saved = manual_sync.resolve(c, sources, choice, caps)
     run = _ManualRun(
         token=token,
@@ -801,8 +809,9 @@ def _freeze_sources(
         attempts=dict(zip(ids, saved.attempts, strict=True)),
         intent=choice,
     )
-    if choice.key is not None:
-        _recover_request(context, run)
+    _recover_request(context, run)
+    if len(run.periods) < len(run.plans):
+        sync_progress.start(c, sources, choice.key, run.token, _progress(run))
     c.commit()
     return run
 
@@ -871,6 +880,7 @@ def _claim_manual(
             raise HTTPException(409, "account mapping changed; restart sync")
         dbmod.begin_write(c)
         sync_lease.renew(c, cid, current.token)
+        sync_progress.stage(c, current.token, "running")
         c.commit()
         current.question = None
         current.deadline = None
@@ -918,6 +928,24 @@ class _Receipt:
 
 
 _RECEIPT = TypeAdapter(_Receipt)
+
+
+def _progress(run: _ManualRun, receipt: _Receipt | None = None) -> sync_progress.Counters:
+    periods = list(run.periods)
+    results = list(run.results)
+    if receipt is not None and receipt.outcome not in periods:
+        periods.append(receipt.outcome)
+        results.extend(receipt.summaries)
+    state = "running"
+    if len(periods) == len(run.plans):
+        state = "partial" if any(item.outcome == "partial" for item in periods) else "completed"
+    return sync_progress.Counters(
+        stage=state,
+        source_count=len(run.plans),
+        committed_sources=len(periods),
+        inserted=sum(item.inserted for item in results),
+        skipped=sum(item.skipped for item in results),
+    )
 
 
 def _read_receipt(context: SyncContext, run: _ManualRun, account_id: int) -> _Receipt | None:
@@ -1003,6 +1031,7 @@ def _apply_manual(
         _check_current(context, run)
         receipt = _stage_delivery(context, run, account_id, result)
         sync_lease.renew(c, context.row.id, run.token)
+        sync_progress.checkpoint(c, run.token, _progress(run, receipt))
         if account_id == next(reversed(run.plans)):
             c.execute(
                 "UPDATE bank_connections SET status='connected', last_error=NULL,"
@@ -1057,6 +1086,7 @@ def _manual_sync(
                     )
                     _stage_checkpoint(c, cid, error)
                     sync_lease.renew(c, cid, run.token)
+                    sync_progress.stage(c, run.token, "awaiting_user")
                     c.commit()
                     run.key = error.key
                     run.deadline = monotonic() + sync_lease.TTL
@@ -1088,6 +1118,7 @@ def _manual_sync(
         with _manual_lock:
             dbmod.begin_write(c)
             _check_current(context, run)
+            sync_progress.stage(c, run.token, "failed")
             _fail(c, cid, error)
     finally:
         with _manual_lock:
@@ -1109,6 +1140,40 @@ def _check_current(context: SyncContext, run: _ManualRun) -> None:
         or run.cards != _card_bindings(context.connection, uid)
     ):
         raise HTTPException(409, "sync cancelled or account mapping changed")
+
+
+@router.get("/{cid}/sync/progress")
+def sync_status(
+    cid: int, user: Annotated[AuthenticatedUser, Depends(current_user)]
+) -> sync_progress.Progress | None:
+    """Return the most recently started manual run owned by the caller."""
+    c = conn()
+    try:
+        _load(c, cid, user.id)
+        return sync_progress.latest(c, user.id, cid)
+    finally:
+        c.close()
+
+
+@router.post("/{cid}/sync/{run_id}/resume")
+def resume_sync(
+    cid: int, run_id: UUID, user: Annotated[AuthenticatedUser, Depends(current_user)]
+) -> ManualResponse | ManualQuestion:
+    """Resume the frozen request from the first source without a receipt."""
+    _require_crypto()
+    c = conn()
+    try:
+        row = _load(c, cid, user.id)
+        body = sync_progress.intent(c, user.id, cid, run_id)
+        accounts = _linked_accounts(c, cid, user.id)
+        _require_account_refs(row, accounts)
+        return _manual_sync(
+            SyncContext(c, row, _creds(row), crypto.decrypt(row.session_encrypted), user.id),
+            accounts,
+            body,
+        )
+    finally:
+        c.close()
 
 
 @router.post("/{cid}/sync/preview")

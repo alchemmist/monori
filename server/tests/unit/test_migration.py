@@ -17,7 +17,7 @@ from monori.server.app.importer import tx_hash
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-HEAD = "0028"
+HEAD = "0029"
 assert LEGACY_REVISIONS[-1] == "0006"
 
 OLD_SCHEMA = """

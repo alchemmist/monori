@@ -699,6 +699,7 @@ def test_concurrent_http_retry_does_not_open_another_pull(
         first = pool.submit(client.post, path, json=CUSTOM, headers=KEY)
         try:
             assert started.wait(10)
+            assert client.get(path + "/progress").json()["stage"] == "running"
             with monkeypatch.context() as second_api:
                 second_api.setattr(connections, "_manual_runs", {})
                 assert client.post(path, json=CUSTOM, headers=KEY).status_code == 409
@@ -974,3 +975,148 @@ def test_another_api_cancels_parked_run(
     assert client.post(path + "/sms", json=answer).status_code == 409
     assert len(Source.calls) == 1
     assert client.post(path + "/sync", json=CUSTOM).json()["challengeId"] != first["challengeId"]
+
+
+@pytest.mark.parametrize("mode", ["local", "remote"])
+def test_reopen_unkeyed_run_after_process_loss(
+    cid: int, client: TestClient, api: Api, monkeypatch: pytest.MonkeyPatch, mode: str
+) -> None:
+    path = f"/api/connections/{cid}/sync"
+    status = path + "/progress"
+    assert client.get(status).json() is None
+    _link(client, cid, api.account("Second"), "ask")
+    first = client.post(path, json=CUSTOM).json()
+    saved = client.get(status).json()
+    run_id = saved["runId"]
+    assert saved == {
+        "runId": run_id,
+        "stage": "awaiting_user",
+        "sourceCount": 2,
+        "committedSources": 1,
+        "inserted": 1,
+        "skipped": 0,
+    }
+    resume = f"{path}/{run_id}/resume"
+    monkeypatch.setattr(connections, "_manual_runs", {})
+    runner = remote_runner() if mode == "remote" else LocalRunner()
+    monkeypatch.setattr(connections, "get_runner", lambda: runner)
+    assert client.post(resume).status_code == 409
+    with closing(db.connect()) as c:
+        c.execute("UPDATE sync_leases SET expires_at=0")
+        c.commit()
+        journal = c.execute("SELECT * FROM sync_runs").fetchone()
+        assert "private-checkpoint" not in str(tuple(journal))
+        assert first["challengeId"] not in str(tuple(journal))
+    assert client.get(status).json() == {**saved, "stage": "interrupted"}
+    again = client.post(resume).json()
+    assert again["challengeId"] != first["challengeId"]
+    assert client.get(status).json() == saved
+    sms = f"/api/connections/{cid}/sms"
+    done = client.post(sms, json={"code": "0000", "challengeId": again["challengeId"]}).json()
+    assert done["inserted"] == 2
+    assert client.get(status).json() == {
+        **saved,
+        "stage": "completed",
+        "committedSources": 2,
+        "inserted": 2,
+    }
+    assert client.post(resume).json() == done
+    assert [ref for ref, _ in Source.calls] == ["first", "ask", "ask", "ask"]
+    other = login_as(client, "not-owner@example.com")
+    assert client.get(status, headers=other).status_code == 404
+    assert client.post(resume, headers=other).status_code == 404
+
+
+def test_cancelled_progress_and_partial_replay(cid: int, client: TestClient, api: Api) -> None:
+    path = f"/api/connections/{cid}"
+    status = path + "/sync/progress"
+    account = api.account("Second")
+    _link(client, cid, account, "ask")
+    client.post(path + "/sync", json=CUSTOM, headers=KEY).raise_for_status()
+    client.post(path + "/cancel").raise_for_status()
+    saved = client.get(status).json()
+    assert saved["stage"] == "cancelled"
+    assert saved["inserted"] == 1
+    _link(client, cid, account, "partial")
+    assert client.post(f"{path}/sync/{saved['runId']}/resume").status_code == 409
+    client.post(path + "/sync", json=CUSTOM).raise_for_status()
+    partial = client.get(status).json()
+    assert partial["stage"] == "partial"
+    assert partial["committedSources"] == 2
+    assert partial["skipped"] == 1
+    assert partial["runId"] != saved["runId"]
+    client.post(f"{path}/sync/{partial['runId']}/resume").raise_for_status()
+    assert client.get(status).json() == partial
+    assert len(Source.calls) == 4
+
+
+def test_progress_commit_failure_is_atomic(cid: int, client: TestClient, api: Api) -> None:
+    path = f"/api/connections/{cid}/sync"
+    with closing(db.connect()) as c:
+        c.execute(
+            "CREATE TRIGGER stop_progress BEFORE UPDATE OF committed_sources ON sync_runs"
+            " BEGIN SELECT RAISE(ABORT,'no progress'); END"
+        )
+        c.commit()
+        with pytest.raises(sqlite3.IntegrityError, match="no progress"):
+            client.post(path, json=CUSTOM)
+        assert not api.snapshot().transactions
+        assert not c.execute("SELECT 1 FROM sync_receipts").fetchall()
+        assert not c.execute("SELECT 1 FROM sync_coverage").fetchall()
+        c.execute("DROP TRIGGER stop_progress")
+        c.commit()
+    saved = client.get(path + "/progress").json()
+    assert saved["stage"] == "interrupted"
+    assert saved["committedSources"] == saved["inserted"] == 0
+    assert client.post(f"{path}/{saved['runId']}/resume").json()["inserted"] == 1
+
+
+def test_failed_run_resume_and_old_replay_do_not_hide_latest(
+    cid: int, client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = f"/api/connections/{cid}/sync"
+    with monkeypatch.context() as outage:
+        outage.setattr(Source, "pull", Mock(side_effect=base.ConnectorError("private failure")))
+        assert client.post(path, json=CUSTOM).status_code == 502
+    saved = client.get(path + "/progress").json()
+    assert saved["stage"] == "failed"
+    assert saved["inserted"] == 0
+    resume = f"{path}/{saved['runId']}/resume"
+    assert client.post(resume).json()["inserted"] == 1
+    assert client.get(path + "/progress").json()["runId"] == saved["runId"]
+    assert client.post(path, json=CUSTOM).json()["skipped"] == 1
+    latest = client.get(path + "/progress").json()
+    assert latest["runId"] != saved["runId"]
+    assert client.post(resume).json()["inserted"] == 1
+    assert client.get(path + "/progress").json() == latest
+    assert len(Source.calls) == 2
+
+
+def test_cancel_records_progress_before_runner_cleanup(
+    cid: int, client: TestClient, api: Api, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _link(client, cid, api.default_account(), "ask")
+    path = f"/api/connections/{cid}"
+    runner = connections.get_runner()
+    client.post(path + "/sync", json=CUSTOM).raise_for_status()
+    started = Event()
+    release = Event()
+    cancel = runner.cancel
+
+    def slow_cancel(identity: int) -> None:
+        started.set()
+        assert release.wait(10)
+        cancel(identity)
+
+    monkeypatch.setattr(runner, "cancel", slow_cancel)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        first = pool.submit(client.post, path + "/cancel")
+        try:
+            assert started.wait(10)
+            assert client.get(path + "/sync/progress").json()["stage"] == "cancelled"
+            assert client.post(path + "/cancel").status_code == 200
+            assert client.post(path + "/sync", json=CUSTOM).status_code == 409
+        finally:
+            release.set()
+        assert first.result().status_code == 200
+    assert client.post(path + "/sync", json=CUSTOM).status_code == 200

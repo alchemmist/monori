@@ -323,3 +323,20 @@ CREATE TABLE IF NOT EXISTS sync_leases (
   token TEXT NOT NULL,
   expires_at INTEGER NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS sync_runs (
+  run_id TEXT PRIMARY KEY NOT NULL,
+  user_id INTEGER NOT NULL,
+  connection_id INTEGER NOT NULL,
+  request_key TEXT NOT NULL,
+  lease_token TEXT NOT NULL UNIQUE,
+  stage TEXT NOT NULL,
+  source_count INTEGER NOT NULL,
+  committed_sources INTEGER NOT NULL,
+  inserted INTEGER NOT NULL,
+  skipped INTEGER NOT NULL,
+  ordinal INTEGER NOT NULL,
+  UNIQUE (user_id, connection_id, request_key),
+  FOREIGN KEY (user_id, connection_id, request_key)
+  REFERENCES sync_requests (user_id, connection_id, request_key) ON DELETE CASCADE
+);
