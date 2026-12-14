@@ -1264,8 +1264,96 @@ describe("Background manual sync", () => {
         await user.type(await screen.findByLabelText("SMS code"), "0123");
         await user.click(screen.getByRole("button", { name: "Confirm" }));
         expect(answer).toHaveBeenCalledWith(7, "0123");
+        expect(screen.getByRole("button", { name: "Cancel" })).toBeVisible();
         await user.click(screen.getByRole("button", { name: "Close dialog" }));
         expect(cancel).toHaveBeenCalledWith(7);
+    });
+    it("keeps Stop and Close usable when an active run supersedes unfinished gap edits", async () => {
+        vi.spyOn(api, "connectionsAvailable").mockResolvedValue([
+            { ...connector, manualPeriods, verifiedRefresh: true, backgroundSync: true },
+        ]);
+        let discover!: () => void;
+        vi.spyOn(api, "syncProgress")
+            .mockImplementationOnce(
+                () =>
+                    new Promise((resolve) => {
+                        discover = () => resolve({ ...run, stage: "awaiting_user" });
+                    }),
+            )
+            .mockResolvedValue({ ...run, stage: "cancelled", inserted: 8 });
+        const stop = vi.spyOn(useStore.getState(), "cancelConnectionSync").mockResolvedValue();
+        const close = vi.fn();
+        const { user } = renderUI(
+            <ConnectionDialog account={account} connection={connection} onClose={close} />,
+        );
+        await user.selectOptions(await screen.findByLabelText("Sync period"), "next_gap");
+        await user.type(screen.getByLabelText("Bank account"), "x");
+        expect(screen.getByRole("button", { name: "Preview dates" })).toBeDisabled();
+        await act(async () => discover());
+        expect(screen.getByRole("button", { name: "Continue sign-in" })).toBeEnabled();
+        expect(screen.queryByText(/before previewing dates/)).toBeNull();
+        await user.click(screen.getByText("Stop sync"));
+        expect(stop).toHaveBeenCalledWith(7, "saved");
+        expect(await screen.findByText(/8 saved/)).toBeVisible();
+        expect(screen.getByRole("button", { name: "Resume sync" })).toBeEnabled();
+        await user.click(screen.getByRole("button", { name: "Close" }));
+        expect(close).toHaveBeenCalledOnce();
+    });
+    it("does not cancel a parked background question when closing its input", async () => {
+        vi.spyOn(api, "syncProgress").mockResolvedValue({ ...run, stage: "awaiting_user" });
+        vi.spyOn(useStore.getState(), "backgroundSync").mockResolvedValue({
+            status: "awaiting_sms",
+            challengeId: "otp",
+        });
+        const cancel = vi.spyOn(useStore.getState(), "cancelConnectionSync").mockResolvedValue();
+        const close = vi.fn();
+        const { user } = renderUI(
+            <ConnectionDialog account={account} connection={connection} onClose={close} />,
+        );
+        await user.click(await screen.findByText("Continue sign-in"));
+        await screen.findByLabelText("SMS code");
+        expect(screen.queryByText(/3 saved/)).toBeNull();
+        await user.click(screen.getByRole("button", { name: "Close" }));
+        expect(close).toHaveBeenCalledOnce();
+        expect(cancel).not.toHaveBeenCalled();
+    });
+    it("can start a manual period in a browser without a UUID generator", async () => {
+        vi.stubGlobal("crypto", {});
+        try {
+            vi.spyOn(api, "syncProgress").mockResolvedValue(null);
+            const send = vi.spyOn(useStore.getState(), "backgroundSync").mockResolvedValue(run);
+            const { user } = renderUI(
+                <ConnectionDialog account={account} connection={connection} onClose={vi.fn()} />,
+            );
+            await user.selectOptions(await screen.findByLabelText("Sync period"), "last_7_days");
+            await user.click(screen.getByText("Sync now"));
+            expect(send).toHaveBeenCalledWith(7, {
+                period: { kind: "custom", start: "2024-02-29", end: "2024-03-06" },
+                key: undefined,
+            });
+        } finally {
+            vi.unstubAllGlobals();
+        }
+    });
+    it("does not report unsent dates as part of a run discovered while editing", async () => {
+        let discover!: () => void;
+        vi.spyOn(api, "syncProgress")
+            .mockImplementationOnce(
+                () =>
+                    new Promise((resolve) => {
+                        discover = () => resolve(run);
+                    }),
+            )
+            .mockResolvedValue({ ...run, stage: "cancelled" });
+        vi.spyOn(useStore.getState(), "cancelConnectionSync").mockResolvedValue();
+        const { user } = renderUI(
+            <ConnectionDialog account={account} connection={connection} onClose={vi.fn()} />,
+        );
+        await user.selectOptions(await screen.findByLabelText("Sync period"), "last_7_days");
+        await act(async () => discover());
+        await user.click(screen.getByText("Stop sync"));
+        expect(await screen.findByText(/Sync stopped/)).toBeVisible();
+        expect(screen.queryByText(/Requested:/)).toBeNull();
     });
     it("locks resume and scheduling during edits and an outstanding resume", async () => {
         vi.spyOn(api, "connectionsAvailable").mockResolvedValue([

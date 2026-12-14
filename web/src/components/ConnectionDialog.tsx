@@ -175,12 +175,13 @@ export default function ConnectionDialog({
             setStep("done");
         }
     };
+    const discardDraft = () => {
+        setSelection(standard);
+        setPreview(undefined);
+    };
     const dispatch = async (id: Id, command: SyncCommand) => {
         setBusy(true);
-        if ("runId" in command && step === "ready") {
-            setSelection(standard);
-            setPreview(undefined);
-        }
+        if ("runId" in command && step === "ready") discardDraft();
         setError("");
         setPollError("");
         setCode("");
@@ -203,6 +204,7 @@ export default function ConnectionDialog({
 
     const stop = async () => {
         if (!progress || connId == null) return;
+        if (step === "ready") discardDraft();
         setBusy(true);
         try {
             await cancelConnectionSync(connId, progress.runId);
@@ -362,8 +364,9 @@ export default function ConnectionDialog({
     };
 
     // Background questions survive closing; legacy logins must release the browser.
+    const parkedQuestion = step === "sms" && background && challengeId !== undefined;
     const handleClose = () => {
-        if (step === "sms" && connId != null && !(background && challengeId !== undefined)) {
+        if (step === "sms" && connId != null && !parkedQuestion) {
             cancelConnectionSync(connId).catch(() => {});
         }
         onClose();
@@ -746,7 +749,7 @@ export default function ConnectionDialog({
                 (!active && step !== "progress" && range === null) ||
                 (!active && step === "ready" && needsPreview && refDirty)
             }
-            cancelText={active || (background && step === "sms") ? "Close" : "Cancel"}
+            cancelText={active || parkedQuestion ? "Close" : "Cancel"}
             applyDanger={active && tracking}
             onCancel={handleClose}
         >
@@ -786,10 +789,12 @@ export default function ConnectionDialog({
                         disabled={busy}
                     />
                 )}
-                {needsPreview && step === "ready" && refDirty && (
+                {!active && needsPreview && step === "ready" && refDirty && (
                     <Txt>Save the bank account before previewing dates.</Txt>
                 )}
-                {needsPreview && step === "ready" && error && <div role="alert">{error}</div>}
+                {!active && needsPreview && step === "ready" && error && (
+                    <div role="alert">{error}</div>
+                )}
                 {!active && preview && step !== "done" && !refDirty && (
                     <div aria-live="polite">
                         <Txt block>

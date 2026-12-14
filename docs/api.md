@@ -590,10 +590,15 @@ and thirty seconds for `retry_wait`. Hidden tabs wait at least fifteen seconds.
 Failed reads double the delay up to thirty seconds. A successful read restores
 the interval for the reported stage. Polling stops at terminal stages.
 
+If the dialog discovers an existing run while dates are being edited, stopping
+or resuming it discards the unsent dates. They do not describe the existing run.
+
 If a progress read after **Stop sync** returns a different run or no run,
 the dialog keeps the displayed counters and asks the user to reopen it.
 It does not treat the other run as cancelled. Closing the dialog does not
-cancel a background question.
+cancel a background question. A standard sign-in still shows **Cancel** and
+releases the login on dismissal, even if the connector also supports
+background requests.
 
 To request background execution, append `?background=true` to a manual
 `POST /sync`, `POST /sync/{runId}/resume` or `POST /sms` with `challengeId`
