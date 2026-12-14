@@ -237,6 +237,21 @@ are partial results. A complete open pull needs `history_end`; it does not inven
 a finite coverage start. `FixtureConnector` exercises overlapping pages with
 synthetic source IDs, not database deduplication or real bank capabilities.
 
+### Streaming a replayable newest-first feed
+
+Only declare `stream_days` when the adapter can replay from the top and
+isolate whole bank-local days. Implement `pull(plan, window)` for the first
+window and `pull_next(plan)` on the same live instance for older windows.
+Keep unfinished boundary rows in the adapter until all ties are resolved.
+Never return a page fragment as a complete window. The worker waits for the
+API to commit the previous receipt before calling `pull_next`. A new worker
+receives `pull` for the first window without a receipt, not a saved browser
+cursor. `resume_pull` must honor the active window if authentication pauses.
+
+See `server/tests/integration/test_sync_stream.py` for the synthetic connector,
+ACK replay, replacement, cancellation, expiry and crash boundaries. The opt-in
+stream path requires `MONORI_SYNC_STREAMS=1`, not `MONORI_SYNC_WINDOWS`.
+
 ### Verified sync intervals (revision 0024)
 
 A finite manual pull writes one `sync_coverage` observation against the
@@ -318,6 +333,6 @@ establish a baseline. No real pilot currently certifies completeness.
 Each request freezes one UTC snapshot and resolves a separate window per
 linked account. Keyed requests load the saved plan before looking up new
 coverage. Revision 0027 records without per-account windows keep their shared
-window. Each source gets at most one window per request; the earliest gap is
+window. Each refresh or gap request gets at most one window per source; the earliest gap is
 bounded by the source limit. After a partial result inspect the source before
 retrying: a new request may select the same gap. Never loop automatically.

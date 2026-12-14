@@ -17,7 +17,7 @@ from monori.server.app.connectors import base
 from monori.server.app.connectors.periods import PullPlan, SyncCapabilities, SyncPeriod
 from monori.server.app.db_records import row_str
 from monori.server.app.db_types import DatabaseConnection
-from monori.server.app.sync_protocol import PeriodResult, Scope
+from monori.server.app.sync_protocol import PeriodResult, Scope, StreamStep
 
 
 @dataclass(config=ConfigDict(extra="forbid", strict=True))
@@ -114,7 +114,10 @@ class RequestPlan:
                 for account, attempt in zip(sources.ids, self.attempts, strict=True)
                 if account in plans
             ]
-        require_windows()
+        streaming = self.plan.capabilities.stream_days is not None
+        require_windows(streaming=streaming)
+        if streaming:
+            return self._stream_scopes(sources)
         windows = [
             PullPlan.resolve(part, self.plan.snapshot_at, self.plan.capabilities)
             for part in self.parts
@@ -124,6 +127,29 @@ class RequestPlan:
             Scope(user_id=sources.uid, account_id=account, attempt_id=attempt, plan=window)
             for (account, window), attempt in zip(selected, self.attempts, strict=True)
         ]
+
+    def _stream_scopes(self, sources: "Sources") -> list[Scope]:
+        """Keep receipt IDs stable but mint a fresh generation for each reopened feed."""
+        attempts = iter(self.attempts)
+        deliveries = []
+        for account in sources.ids:
+            generation = uuid4()
+            steps = [
+                StreamStep(attempt_id=next(attempts), period=part) for part in self.parts or ()
+            ]
+            for index, step in enumerate(steps):
+                plan = PullPlan.resolve(step.period, self.plan.snapshot_at, self.plan.capabilities)
+                deliveries.append(
+                    Scope(
+                        user_id=sources.uid,
+                        account_id=account,
+                        attempt_id=step.attempt_id,
+                        plan=plan,
+                        stream_id=generation,
+                        following=tuple(steps[index + 1 :]),
+                    )
+                )
+        return deliveries
 
     def plans(self, ids: list[int]) -> dict[int, PullPlan]:
         """Expand a frozen request, including revision 0027 shared-window records."""
@@ -185,7 +211,11 @@ def advertise(info: base.ConnectorInfo) -> None:
         return
     cls = base.get_connector_class(info.bank, info.kind)
     caps = getattr(cls, "capabilities", None)
-    if not isinstance(caps, SyncCapabilities) or caps.max_window_days is not None:
+    if (
+        not isinstance(caps, SyncCapabilities)
+        or caps.max_window_days is not None
+        or caps.stream_days is not None
+    ):
         return
     now = datetime.now(UTC)
     dates = {
@@ -209,9 +239,9 @@ def advertise(info: base.ConnectorInfo) -> None:
     info.verified_refresh = os.getenv("MONORI_VERIFIED_REFRESH") == "1"
 
 
-def require_windows() -> None:
+def require_windows(*, streaming: bool = False) -> None:
     """Gate both resumed attempts and subsequent windows."""
-    if os.getenv("MONORI_SYNC_WINDOWS") != "1":
+    if os.getenv("MONORI_SYNC_STREAMS" if streaming else "MONORI_SYNC_WINDOWS") != "1":
         raise HTTPException(409, "multi-window sync is disabled")
 
 
@@ -266,17 +296,23 @@ def _plan(
             plan = PullPlan.resolve(choice, snapshot, caps)
         except ValueError:
             raise HTTPException(422, "invalid sync period") from None
-        if next(plan.windows()) == plan.period:
+        if caps.stream_days is not None:
+            require_windows(streaming=True)
+            parts = list(islice(plan.stream_windows(), _MAX_DELIVERIES + 1))
+        elif next(plan.windows()) == plan.period:
             return RequestPlan(period, plan, sources.bindings, attempts)
-        if os.getenv("MONORI_SYNC_WINDOWS") != "1" or caps.resume != "window":
-            raise HTTPException(422, "period exceeds the source window limit")
-        parts = list(islice(plan.windows(), _MAX_DELIVERIES + 1))
+        else:
+            if os.getenv("MONORI_SYNC_WINDOWS") != "1" or caps.resume != "window":
+                raise HTTPException(422, "period exceeds the source window limit")
+            parts = list(islice(plan.windows(), _MAX_DELIVERIES + 1))
         count = len(parts) * len(sources.ids)
         if count > _MAX_DELIVERIES:
             raise HTTPException(422, "too many sync windows")
         return RequestPlan(
             period, plan, sources.bindings, [uuid4() for _ in range(count)], parts=parts
         )
+    if caps.stream_days is not None:
+        raise HTTPException(409, "streaming requires an explicit finite period")
     windows = _verified_windows(c, sources, period, caps, snapshot)
     first = next((w for w in windows if w is not None), None)
     if first is None:

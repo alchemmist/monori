@@ -60,12 +60,16 @@ class SyncCapabilities:
     history: Literal["verified_end", "limited", "unknown"]
     resume: Literal["window", "cursor", "replay"]
     max_window_days: int | None = Field(default=None, gt=0)
+    stream_days: int | None = Field(default=None, gt=0, exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")
     def compatible(self) -> Self:
         """Do not split a feed that cannot seek to a date."""
         if self.selection != "range" and (self.max_window_days or self.resume == "window"):
             msg = "Window planning requires range selection"
+            raise ValueError(msg)
+        if self.stream_days and (self.selection != "newest_first" or self.resume != "replay"):
+            msg = "Streaming requires a replayable newest-first source"
             raise ValueError(msg)
         if self.resume == "cursor" and self.selection != "cursor":
             msg = "Cursor resume requires cursor selection"
@@ -139,6 +143,21 @@ class PullPlan:
             msg = "Unsupported open history"
             raise UnsupportedPeriodError(msg)
         return self
+
+    def stream_windows(self) -> Iterator[SyncPeriod]:
+        """Partition a finite replayable feed newest first without cutting a calendar day."""
+        start = self.period.start
+        limit = self.capabilities.stream_days
+        if start is None or limit is None:
+            msg = "Streaming requires a finite calendar period"
+            raise UnsupportedPeriodError(msg)
+        end = self.period.end
+        while True:
+            lower = end - min(limit - 1, (end - start).days) * DAY
+            yield SyncPeriod(start=lower, end=end)
+            if lower == start:
+                return
+            end = lower - DAY
 
     def windows(self) -> Iterator[SyncPeriod]:
         """Yield disjoint chronological windows without materializing history."""

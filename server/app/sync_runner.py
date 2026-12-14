@@ -16,8 +16,10 @@ when an OTP code arrives with no login waiting for it.
 import contextlib
 import os
 import threading
+from copy import deepcopy
 from dataclasses import dataclass
 from functools import lru_cache
+from time import monotonic
 from uuid import UUID
 
 import httpx
@@ -36,21 +38,26 @@ from monori.server.app.connectors.base import (
     SyncResult,
 )
 from monori.server.app.sync_protocol import (
+    ACK,
     ANSWER,
+    CLOSE,
     REPLY,
     SCOPE,
     AnswerKey,
+    BatchAck,
     PeriodAttempt,
     PeriodChallengeError,
     PeriodResult,
     Scope,
+    StaleAckError,
+    StreamClose,
 )
 
 HTTP_CONFLICT = 409
 
 
 class NoPendingLoginError(Exception):
-    """An OTP code or cancel arrived but no login is parked for the connection."""
+    """The login or batch is no longer parked for this connection."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -77,6 +84,7 @@ class SyncRequest:
 class _LocalRun:
     connector: connectors.Connector
     parked: bool = False
+    deadline: float | None = None
 
     def close(self) -> None:
         """Do not mask the run outcome with browser cleanup failures."""
@@ -92,8 +100,20 @@ class LocalRunner:
         self._lock = threading.Lock()
         self._pending: dict[int, _LocalRun] = {}
 
+    def _expire_streams(self) -> None:
+        now = monotonic()
+        with self._lock:
+            expired = [
+                self._pending.pop(cid)
+                for cid, run in list(self._pending.items())
+                if run.parked and run.deadline is not None and run.deadline <= now
+            ]
+        for old in expired:
+            old.close()
+
     def start(self, request: SyncRequest) -> SyncResult:
         """Register a new owner before opening a browser."""
+        self._expire_streams()
         cls = connectors.get_connector_class(request.bank, request.kind)
         connector = cls(request.credentials, request.session, account_ref=request.account_ref)
         if request.scope is not None:
@@ -108,23 +128,61 @@ class LocalRunner:
 
     def resume(self, cid: int, code: str, key: AnswerKey | None = None) -> SyncResult:
         """Claim the parked challenge exactly once."""
+        self._expire_streams()
         with self._lock:
             run = self._pending.get(cid)
             if run is None or not run.parked:
                 raise NoPendingLoginError
             expected = run.connector.key if isinstance(run.connector, PeriodAttempt) else None
-            if key != expected:
+            if key != expected or (isinstance(run.connector, PeriodAttempt) and key is None):
                 raise NoPendingLoginError
+            if isinstance(run.connector, PeriodAttempt):
+                run.connector.key = None
             run.parked = False
         return self._advance(cid, run, code=code)
+
+    def next_batch(self, cid: int, ack: BatchAck, expected: Scope) -> SyncResult:
+        """Atomically consume the prior receipt or replay its bounded successor."""
+        self._expire_streams()
+        with self._lock:
+            run = self._pending.get(cid)
+            if run is None or not run.parked or not isinstance(run.connector, PeriodAttempt):
+                raise NoPendingLoginError
+            try:
+                replay = run.connector.accept(ack, expected)
+            except StaleAckError:
+                raise NoPendingLoginError from None
+            if replay is None:
+                run.parked = False
+        return deepcopy(replay) if replay is not None else self._advance(cid, run)
+
+    def close_stream(self, cid: int, close: StreamClose) -> None:
+        """Release only the acknowledged or abandoned generation."""
+        with self._lock:
+            run = self._pending.get(cid)
+            if (
+                run is None
+                or not isinstance(run.connector, PeriodAttempt)
+                or not run.connector.matches(close)
+            ):
+                return
+            del self._pending[cid]
+        run.close()
 
     def _advance(
         self, cid: int, run: _LocalRun, *, since: str | None = None, code: str | None = None
     ) -> SyncResult:
         parked = False
+        streaming = (
+            isinstance(run.connector, PeriodAttempt) and run.connector.scope.stream_id is not None
+        )
         try:
             if isinstance(run.connector, PeriodAttempt):
-                return run.connector.advance(code)
+                result = run.connector.advance(code)
+                if streaming:
+                    run.connector.pending = deepcopy(result)
+                    parked = True
+                return result
             if code is None:
                 return run.connector.sync(since)
             return run.connector.resume_sync(code)
@@ -134,10 +192,14 @@ class LocalRunner:
         finally:
             with self._lock:
                 if self._pending.get(cid) is not run:
+                    if streaming:
+                        raise NoPendingLoginError
                     msg = "Sync attempt superseded"
                     raise ConnectorError(msg)
                 if parked:
                     run.parked = True
+                    if streaming:
+                        run.deadline = monotonic() + 600
                 else:
                     del self._pending[cid]
             if not parked:
@@ -207,7 +269,9 @@ class RemoteRunner:
         raise error
 
     @staticmethod
-    def _period_reply(response: httpx.Response, attempt: UUID) -> PeriodResult:
+    def _period_reply(
+        response: httpx.Response, attempt: UUID, stream_id: UUID | None = None
+    ) -> PeriodResult:
         msg = "Invalid period sync response"
         try:
             reply = REPLY.validate_json(response.content)
@@ -215,13 +279,18 @@ class RemoteRunner:
             raise ConnectorError(msg) from None
         if reply.attempt != attempt:
             raise ConnectorError(msg)
-        if reply.status == "done" and reply.batch is not None:
+        if (
+            reply.status == ("done" if stream_id is None else "batch")
+            and reply.batch is not None
+            and reply.stream_id == stream_id
+        ):
             return PeriodResult(reply.batch, reply.session)
         if (
             reply.status == "awaiting_sms"
             and reply.challenge
             and reply.key
             and reply.key.attempt_id == attempt
+            and reply.key.stream_id == stream_id
         ):
             challenge = PeriodChallengeError(SmsRequiredError(reply.challenge), reply.key)
             challenge.checkpoint = reply.checkpoint
@@ -246,6 +315,11 @@ class RemoteRunner:
         path = f"/runs/{request.connection_id}"
         try:
             if request.scope is not None:
+                if request.scope.stream_id is not None:
+                    stream = self._client.get("/v3/capabilities")
+                    if stream.status_code != httpx.codes.OK or stream.json() != {"protocol": 3}:
+                        msg = "Streaming requires worker protocol v3"
+                        raise ConnectorError(msg)
                 version = self._client.get("/v2/capabilities")
                 if version.status_code != httpx.codes.OK or version.json() != {"protocol": 2}:
                     msg = "Period sync requires worker protocol v2"
@@ -259,7 +333,7 @@ class RemoteRunner:
             raise ConnectorError(msg) from e
         if request.scope is None:
             return self._unpack(r)
-        result = self._period_reply(r, request.scope.attempt_id)
+        result = self._period_reply(r, request.scope.attempt_id, request.scope.stream_id)
         if result.batch.window != request.scope.plan.period:
             msg = "Unexpected sync window"
             raise ConnectorError(msg)
@@ -280,7 +354,36 @@ class RemoteRunner:
         except httpx.HTTPError as e:
             msg = f"sync service unavailable: {e}"
             raise ConnectorError(msg) from e
-        return self._unpack(r) if key is None else self._period_reply(r, key.attempt_id)
+        return (
+            self._unpack(r) if key is None else self._period_reply(r, key.attempt_id, key.stream_id)
+        )
+
+    def next_batch(self, cid: int, ack: BatchAck, expected: Scope) -> PeriodResult:
+        """Send no dates, account overrides, cookies or credentials on continuation."""
+        try:
+            response = self._client.post(
+                f"/v3/runs/{cid}/next", json=JSON_OBJECT_ADAPTER.validate_json(ACK.dump_json(ack))
+            )
+            if response.status_code == HTTP_CONFLICT:
+                raise NoPendingLoginError
+            response.raise_for_status()
+        except httpx.HTTPError as error:
+            msg = "Stream continuation unavailable"
+            raise ConnectorError(msg) from error
+        result = self._period_reply(response, expected.attempt_id, expected.stream_id)
+        if result.batch.window != expected.plan.period:
+            msg = "Unexpected sync window"
+            raise ConnectorError(msg)
+        return result
+
+    def close_stream(self, cid: int, close: StreamClose) -> None:
+        """Best-effort cleanup cannot invalidate a committed delivery."""
+        with contextlib.suppress(httpx.HTTPError):
+            self._client.post(
+                f"/v3/runs/{cid}/close",
+                json=JSON_OBJECT_ADAPTER.validate_json(CLOSE.dump_json(close)),
+                timeout=httpx.Timeout(5, connect=2),
+            )
 
     def discard_question(self, cid: int, key: AnswerKey) -> None:
         """Never fall back to connection-wide cancellation on older workers."""

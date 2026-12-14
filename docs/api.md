@@ -334,7 +334,31 @@ only a matching parked question. Cleanup is best effort. Never fall back to
 connection-wide cancellation if an older worker lacks this endpoint.
 
 The application must not expose private sessions, checkpoints or worker payloads.
-Multi-window delivery and durable acknowledgements are not implemented here.
+
+#### Closed-window stream extension (private v3)
+
+Before sending a stream, the remote runner additionally checks
+`GET /v3/capabilities` for `{"protocol":3}`. The typed start and challenge
+routes remain v2. A stream scope adds a fresh `stream_id` and `following`,
+the ordered remaining attempt IDs and date windows. The worker verifies that
+windows are finite, contiguous, newest first and within the adapter limit.
+Only explicit presets and custom dates are supported, with at most 32
+windows across all sources. Neither real pilot currently opts in.
+
+- A `batch` response is bound to the stream and attempt. The worker keeps one
+  outstanding result. A partial, oversized or unclosed stream window fails
+  without a receipt; earlier commits remain intact.
+- After commit, `POST /v3/runs/{cid}/next` sends `{stream_id, attempt_id}`
+  for the previous batch. It cannot change dates or the source. Repeating
+  the last ACK replays its outstanding successor without reading another
+  window. Stale or concurrent ACKs return `409`.
+- `POST /v3/runs/{cid}/close` with `{stream_id, final_attempt}` releases the
+  final committed batch. Omitting `final_attempt` aborts only that generation.
+  Cleanup is best effort. A worker restart loses the live feed, not receipts:
+  resume starts a fresh generation at the first uncommitted window.
+
+These are internal worker requests, not browser APIs. No arbitrary page
+fragments, bank cursors or challenge answers are persisted by this extension.
 
 ### `POST /api/connections/{id}/sync`
 

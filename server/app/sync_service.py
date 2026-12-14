@@ -35,9 +35,12 @@ from monori.server.app.connectors.periods import UnsupportedPeriodError
 from monori.server.app.sync_protocol import (
     SCOPE,
     AnswerKey,
+    BatchAck,
     PeriodAttempt,
     PeriodChallengeError,
     PeriodReply,
+    StaleAckError,
+    StreamClose,
 )
 
 
@@ -314,6 +317,18 @@ def _advance_period(
     parked = False
     try:
         result = attempt.advance(code)
+        if attempt.scope.stream_id is not None:
+            with PENDING_LOCK:
+                parked = _park_if_owned(cid, token, attempt)
+                if parked:
+                    attempt.pending = result
+            return PeriodReply(
+                identity,
+                "batch",
+                stream_id=attempt.scope.stream_id,
+                batch=result.batch,
+                session=result.session,
+            )
         return PeriodReply(identity, "done", batch=result.batch, session=result.session)
     except PeriodChallengeError as error:
         with PENDING_LOCK:
@@ -401,3 +416,56 @@ def discard_question(cid: int, key: AnswerKey) -> dict[str, bool]:
         del PENDING[cid]
     _close_connector(pending.connector)
     return {"discarded": True}
+
+
+@app.get("/v3/capabilities")
+def stream_capabilities() -> dict[str, int]:
+    """Require explicit support before sending a stream to the typed start route."""
+    return {"protocol": 3}
+
+
+@app.post("/v3/runs/{cid}/next")
+def next_batch(cid: int, ack: BatchAck) -> PeriodReply:
+    """Advance outside the lock only after atomically claiming the previous batch."""
+    with PENDING_LOCK:
+        expired = _expire_pending()
+        pending = PENDING.get(cid)
+    for old in expired:
+        _close_connector(old)
+    with PENDING_LOCK:
+        if (
+            pending is None
+            or PENDING.get(cid) is not pending
+            or not isinstance(pending.connector, PeriodAttempt)
+        ):
+            raise HTTPException(409, "no matching stream")
+        attempt = pending.connector
+        try:
+            replay = attempt.accept(ack)
+        except StaleAckError:
+            raise HTTPException(409, "no matching batch") from None
+        if replay is not None:
+            return PeriodReply(
+                attempt.scope.attempt_id,
+                "batch",
+                stream_id=attempt.scope.stream_id,
+                batch=replay.batch,
+                session=replay.session,
+            )
+    return _advance_period(cid, pending.token, attempt, None)
+
+
+@app.post("/v3/runs/{cid}/close")
+def close_stream(cid: int, close: StreamClose) -> dict[str, bool]:
+    """Release only the matching generation after a final receipt or an abort."""
+    with PENDING_LOCK:
+        pending = PENDING.get(cid)
+        if (
+            pending is None
+            or not isinstance(pending.connector, PeriodAttempt)
+            or not pending.connector.matches(close)
+        ):
+            return {"closed": False}
+        del PENDING[cid]
+    _close_connector(pending.connector)
+    return {"closed": True}

@@ -65,7 +65,14 @@ from monori.server.app.ingest import (
     period_deltas,
 )
 from monori.server.app.routers import manual_sync, sync_progress
-from monori.server.app.sync_protocol import AnswerKey, PeriodChallengeError, PeriodResult, Scope
+from monori.server.app.sync_protocol import (
+    AnswerKey,
+    BatchAck,
+    PeriodChallengeError,
+    PeriodResult,
+    Scope,
+    StreamClose,
+)
 from monori.server.app.sync_runner import NoPendingLoginError, SyncRequest, get_runner
 from monori.server.app.transfer_service import detect
 
@@ -735,13 +742,15 @@ class _ManualRun:
     periods: list[manual_sync.SourceResult] = field(default_factory=list)
     question: ManualQuestion | None = field(default=None, repr=False)
     key: AnswerKey | None = None
+    ack: BatchAck | None = None
+    live_stream: UUID | None = None
     deadline: float | None = None
 
     def require_enabled(self) -> None:
         """Recheck rollout flags before returning a question or dispatching a window."""
         manual_sync.require_enabled(self.intent.period)
         if self.multi_window:
-            manual_sync.require_windows()
+            manual_sync.require_windows(streaming=self.deliveries[0].stream_id is not None)
 
 
 _manual_runs: dict[tuple[int, int], _ManualRun] = {}
@@ -903,10 +912,15 @@ def _manual_pull(
 ) -> SyncResult:
     row = context.row
     run.require_enabled()
+    run.live_stream = scope.stream_id
     if isinstance(choice, SmsBody) and run.key is not None:
         key = run.key
         run.key = None
         return get_runner().resume(row.id, choice.code, key)
+    if run.ack is not None:
+        ack = run.ack
+        run.ack = None
+        return get_runner().next_batch(row.id, ack, scope)
     return get_runner().start(
         SyncRequest(
             row.id,
@@ -997,6 +1011,9 @@ def _stage_delivery(
     snapshot = delivery.plan.snapshot_at.isoformat()
     generation = run.generations[account_id]
     outcome = manual_sync.checked_result(result, delivery.plan, account_id)
+    if delivery.stream_id is not None and outcome.outcome == "partial":
+        msg = "Unverified stream delivery"
+        raise ConnectorError(msg)
     summaries, missed = _finish_account(c, row, account_id, result, uid)
     receipt = _Receipt(outcome, summaries, missed)
     c.execute(
@@ -1102,6 +1119,22 @@ def _park_question(
         return run.question
 
 
+def _commit_window(
+    context: SyncContext, run: _ManualRun, delivery: Scope, result: SyncResult
+) -> None:
+    """Never release an ACK before ledger, coverage, receipt and progress commit."""
+    with _manual_lock:
+        _apply_manual(context, run, delivery, result)
+    if delivery.stream_id is None:
+        return
+    if delivery.following:
+        run.ack = delivery.ack()
+    else:
+        close = StreamClose(stream_id=delivery.stream_id, final_attempt=delivery.attempt_id)
+        get_runner().close_stream(context.row.id, close)
+        run.live_stream = None
+
+
 def _manual_sync(
     context: SyncContext, accounts: list[LinkedAccount], choice: manual_sync.ManualBody | SmsBody
 ) -> ManualResponse | ManualQuestion:
@@ -1120,8 +1153,7 @@ def _manual_sync(
                 result = _manual_pull(context, account, run, choice, delivery)
             except PeriodChallengeError as error:
                 return _park_question(context, run, account, error)
-            with _manual_lock:
-                _apply_manual(context, run, delivery, result)
+            _commit_window(context, run, delivery, result)
         with _manual_lock:
             _check_current(context, run)
             summary = _aggregate(run.results, run.unmapped)
@@ -1136,6 +1168,8 @@ def _manual_sync(
                 periods=run.periods,
             )
     except NoPendingLoginError:
+        if run.live_stream is not None:
+            raise HTTPException(409, "stream interrupted; resume sync") from None
         raise HTTPException(409, "no matching challenge") from None
     except ConnectorError as error:
         with _manual_lock:
@@ -1145,12 +1179,15 @@ def _manual_sync(
             _fail(c, cid, error)
     finally:
         with _manual_lock:
+            abandoned = run.live_stream if run.deadline is None else None
             if run.deadline is None:
                 if _manual_runs.get((uid, cid)) is run:
                     _forget(uid, cid)
                 c.rollback()
                 sync_lease.release(c, cid, run.token)
                 c.commit()
+        if abandoned is not None:
+            get_runner().close_stream(cid, StreamClose(stream_id=abandoned))
 
 
 def _check_current(context: SyncContext, run: _ManualRun) -> None:
