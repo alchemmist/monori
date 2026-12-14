@@ -237,6 +237,29 @@ are partial results. A complete open pull needs `history_end`; it does not inven
 a finite coverage start. `FixtureConnector` exercises overlapping pages with
 synthetic source IDs, not database deduplication or real bank capabilities.
 
+### Offline multi-year history contract
+
+Run `pytest -q server/tests/integration/test_history_contract.py` from a
+prepared test environment. The same 72 month ends (2019–2024) drive a
+synthetic archive, T-Bank CSV and Yandex Pay HTML through both local and
+private HTTP runners. The expected ledger counts two identical debits and
+one credit per day, by source account, date and signed amount. Comparing
+only the final balance would miss compensating errors.
+
+To add an adapter, extend the `adapter` fixture and supply its offline
+transport in `page`. Check the actual request bounds or work in `_check_read`.
+The CSV deliberately contains extra dates even for short requests. The
+newest-first feed uses 108 overlapping three-item views for the full range
+and only two for the last week. Stalling on view 65 withholds the unfinished
+day. Resuming the committed partial result replays its receipt; a fresh read
+imports the remaining events. Neither pilot earns coverage from these fixtures.
+
+Only the synthetic archive can prove `history_end` on an open private pull.
+That observation has no finite start and does not create interval coverage.
+The public API still rejects `all_available`. A connector requiring finite
+stream steps or bounded range windows cannot resolve an open start, even
+if it knows how to recognize the end of its archive.
+
 ### Streaming a replayable newest-first feed
 
 Only declare `stream_days` when the adapter can replay from the top and

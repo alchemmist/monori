@@ -234,3 +234,15 @@ def test_restored_plan_rejects_end_after_snapshot() -> None:
 def test_unknown_choice_never_defaults_to_open_history(choice: Preset) -> None:
     with pytest.raises(ValueError, match="Unknown sync preset"):
         PullPlan.resolve(choice, NOW, RANGE)
+
+
+def test_verified_feed_with_finite_stream_steps_cannot_dispatch_open_history() -> None:
+    caps = SyncCapabilities(
+        timezone=ZONE,
+        selection="newest_first",
+        history="verified_end",
+        resume="replay",
+        stream_days=7,
+    )
+    with pytest.raises(UnsupportedPeriodError):
+        PullPlan.resolve("all_available", NOW, caps)

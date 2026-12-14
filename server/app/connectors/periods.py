@@ -138,7 +138,9 @@ class PullPlan:
             msg = "Invalid UTC snapshot or future end"
             raise ValueError(msg)
         if self.period.start is None and (
-            self.capabilities.history != "verified_end" or self.capabilities.max_window_days
+            self.capabilities.history != "verified_end"
+            or self.capabilities.max_window_days is not None
+            or self.capabilities.stream_days is not None
         ):
             msg = "Unsupported open history"
             raise UnsupportedPeriodError(msg)
