@@ -255,10 +255,18 @@ day. Resuming the committed partial result replays its receipt; a fresh read
 imports the remaining events. Neither pilot earns coverage from these fixtures.
 
 Only the synthetic archive can prove `history_end` on an open private pull.
-That observation has no finite start and does not create interval coverage.
-The public API still rejects `all_available`. A connector requiring finite
-stream steps or bounded range windows cannot resolve an open start, even
-if it knows how to recognize the end of its archive.
+That evidence alone cannot create interval coverage. To support the opt-in
+public `all_available` mode, declare `archive_boundary=True` only for a
+`verified_end` source that fits in one bounded response. Return a `SyncBatch`
+with the unchanged open window, `evidence="history_end"` and `archive_start`
+from authoritative source metadata, even for an empty archive. Never derive
+this date from the first operation, a rolling retention limit or the last
+visible page. The API validates rows against this finite boundary and commits
+the observation with the receipt. `BoundedArchive` exercises different starts
+for two sources and a challenge on the second. Adapters requiring finite
+stream steps or bounded range windows cannot resolve an open request.
+Deploy matching private workers before enabling the API flag. The optional
+capability and boundary fields are omitted on existing non-archive adapters.
 
 ### Streaming a replayable newest-first feed
 

@@ -61,10 +61,16 @@ class SyncCapabilities:
     resume: Literal["window", "cursor", "replay"]
     max_window_days: int | None = Field(default=None, gt=0)
     stream_days: int | None = Field(default=None, gt=0, exclude_if=lambda value: value is None)
+    archive_boundary: bool = Field(default=False, exclude_if=lambda value: not value)
 
     @model_validator(mode="after")
     def compatible(self) -> Self:
         """Do not split a feed that cannot seek to a date."""
+        if self.archive_boundary and (
+            self.history != "verified_end" or self.max_window_days or self.stream_days
+        ):
+            msg = "Archive boundaries require a single verified history pull"
+            raise ValueError(msg)
         if self.selection != "range" and (self.max_window_days or self.resume == "window"):
             msg = "Window planning requires range selection"
             raise ValueError(msg)
@@ -187,6 +193,7 @@ class SyncBatch:
     ) = None
     sequence: int = Field(default=1, ge=1)
     next_cursor: bytes | None = Field(default=None, repr=False, exclude=True)
+    archive_start: date | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")
     def consistent(self) -> Self:
@@ -197,7 +204,13 @@ class SyncBatch:
         if self.evidence == "empty" and self.rows:
             msg = "Empty evidence contradicts rows"
             raise ValueError(msg)
-        if any(not self.window.contains(date.fromisoformat(row.date[:10])) for row in self.rows):
+        bounds = self.window
+        if self.archive_start is not None:
+            if self.window.start is not None or self.evidence != "history_end":
+                msg = "Archive start requires terminal evidence on an open pull"
+                raise ValueError(msg)
+            bounds = SyncPeriod(start=self.archive_start, end=self.window.end)
+        if any(not bounds.contains(date.fromisoformat(row.date[:10])) for row in self.rows):
             msg = "Row outside requested window"
             raise ValueError(msg)
         return self
@@ -214,6 +227,8 @@ class SyncBatch:
     @property
     def verified(self) -> SyncPeriod | None:
         """Only a fully evidenced finite window can advance interval coverage."""
+        if self.archive_start is not None:
+            return SyncPeriod(start=self.archive_start, end=self.window.end)
         if self.window.start is None or self.status == "partial":
             return None
         return self.window

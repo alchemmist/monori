@@ -4,6 +4,7 @@
 from calendar import monthrange
 from collections import Counter
 from contextlib import closing
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import ClassVar
@@ -30,7 +31,7 @@ from monori.server.app.connectors.tbank_playwright import (
 )
 from monori.server.app.connectors.yandex_pay import YandexPayConnector, history_pilot_capabilities
 from monori.server.app.routers import connections
-from monori.server.app.sync_protocol import PeriodResult, Scope
+from monori.server.app.sync_protocol import MAX_BATCH_ROWS, PeriodResult, Scope
 from monori.server.app.sync_runner import LocalRunner, RemoteRunner, SyncRequest
 from monori.server.tests.conftest import Api
 from monori.server.tests.sync_worker import remote_runner
@@ -116,6 +117,7 @@ def _csv() -> str:
 def adapter(
     request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
 ) -> type[base.Connector]:
+    monkeypatch.delenv("MONORI_SYNC_ARCHIVE", raising=False)
     monkeypatch.setenv("MONORI_MANUAL_PERIODS", "1")
     monkeypatch.setenv("MONORI_YANDEX_HISTORY_PILOT", "1")
     monkeypatch.setenv("MONORI_TBANK_RANGE_PILOT", "1")
@@ -288,3 +290,133 @@ def test_stall_and_fresh_read(page: MagicMock, path: str, client: TestClient, ap
     assert Counter((tx.date[:10], tx.amount) for tx in api.snapshot().transactions) == Counter(
         (day.isoformat(), amount) for day, amount in EVENTS
     )
+
+
+ALL = {"period": {"kind": "all_available"}}
+KEY = {"Idempotency-Key": "1eaa6b91-5f2d-4c54-9c60-5314c189589e"}
+
+
+class BoundedArchive(Archive):
+    capabilities = replace(Archive.capabilities, archive_boundary=True)
+
+    def pull(self, plan: PullPlan, window: SyncPeriod) -> SyncBatch:
+        if self.account_ref == "ask":
+            self.calls.append(window)
+            raise base.SmsRequiredError(base.ConnectorChallenge(kind="code", prompt="Enter code"))
+        batch = super().pull(plan, window)
+        if window.start is not None or self.account_ref == "missing":
+            return batch
+        if self.account_ref == "limited":
+            return replace(batch, evidence="retention_limit")
+        if self.account_ref == "oversize":
+            batch = replace(batch, rows=batch.rows * (MAX_BATCH_ROWS // len(batch.rows) + 1))
+        return replace(batch, archive_start=date(2018, 1, 1))
+
+    def resume_pull(self, plan: PullPlan, code: str) -> SyncBatch:
+        assert code == "1234"
+        assert plan.period == self.calls[-1]
+        return SyncBatch(
+            window=plan.period, rows=(), evidence="history_end", archive_start=date(2021, 6, 1)
+        )
+
+
+@pytest.fixture
+def archive(path: str, monkeypatch: pytest.MonkeyPatch) -> str:
+    monkeypatch.setenv("MONORI_SYNC_ARCHIVE", "1")
+    monkeypatch.setitem(base.REGISTRY, (Archive.bank, Archive.kind), BoundedArchive)
+    return path
+
+
+@pytest.mark.usefixtures("worker")
+@pytest.mark.parametrize("adapter", [Archive], indirect=True)
+def test_archive_import_and_replay(
+    archive: str, client: TestClient, api: Api, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert client.post(archive + "/preview", json=ALL).status_code == 422
+    forged = {"period": {"kind": "all_available", "archive_start": "2010-01-01"}}
+    assert client.post(archive, json=forged).status_code == 422
+    assert not Archive.calls
+    response = client.post(archive, json=ALL, headers=KEY)
+    assert response.status_code == 200, response.text
+    result = response.json()
+    assert result["inserted"] == len(EVENTS)
+    assert result["periods"][0]["outcome"] == "complete"
+    end = Archive.calls[0].end.isoformat()
+    assert result["periods"][0]["requested"] == {"start": "2018-01-01", "end": end}
+    assert Archive.calls[0].start is None
+    assert api.snapshot().connections[0].last_sync is None
+    assert client.post(archive, json=ALL, headers=KEY).json() == result
+    saved = client.get(archive + "/progress").json()
+    resume = f"{archive}/{saved['runId']}/resume"
+    assert client.post(resume).json() == result
+    assert len(Archive.calls) == 1
+    with closing(db.connect()) as c:
+        observed = c.execute("SELECT start_day,end_day,evidence FROM sync_coverage").fetchall()
+        assert [tuple(row) for row in observed] == [("2018-01-01", end, "history_end")]
+        c.execute("DELETE FROM sync_coverage")
+        c.commit()
+    assert client.post(resume).status_code == 409
+    assert len(Archive.calls) == 1
+    again = client.post(archive, json=ALL).json()
+    assert again["inserted"] == 0
+    assert again["skipped"] == len(EVENTS)
+    monkeypatch.setenv("MONORI_VERIFIED_REFRESH", "1")
+    monkeypatch.setenv("MONORI_SYNC_OVERLAP_DAYS", "3")
+    preview = client.post(archive + "/preview", json={"period": {"kind": "incremental"}})
+    assert preview.status_code == 200
+    dates = preview.json()[0]["requested"]
+    assert dates["start"] == (date.fromisoformat(dates["end"]) - timedelta(days=2)).isoformat()
+
+
+@pytest.mark.usefixtures("worker")
+@pytest.mark.parametrize("adapter", [Archive], indirect=True)
+@pytest.mark.parametrize("reference", ["limited", "missing", "oversize"])
+def test_archive_missing_proof(archive: str, client: TestClient, api: Api, reference: str) -> None:
+    client.patch(
+        f"/api/accounts/{api.default_account()}", json={"bankRef": reference}
+    ).raise_for_status()
+    response = client.post(archive, json=ALL)
+    assert response.status_code == 502
+    assert "archive boundary" in response.text
+    assert client.get(archive + "/progress").json()["stage"] == "failed"
+    assert not api.snapshot().transactions
+    with closing(db.connect()) as c:
+        assert c.execute("SELECT 1 FROM sync_coverage").fetchone() is None
+        assert c.execute("SELECT 1 FROM sync_receipts").fetchone() is None
+
+
+@pytest.mark.usefixtures("worker")
+@pytest.mark.parametrize("adapter", [Archive], indirect=True)
+def test_archive_per_account_question(
+    archive: str, client: TestClient, api: Api, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    second = api.account("Second")
+    cid = int(archive.split("/")[-2])
+    client.patch(
+        f"/api/accounts/{second}", json={"connectionId": cid, "bankRef": "ask"}
+    ).raise_for_status()
+    question = client.post(archive, json=ALL).json()
+    saved = client.get(archive + "/progress").json()
+    assert saved["committedSources"] == 1
+    answer = {"code": "1234", "challengeId": question["challengeId"]}
+    sms = f"/api/connections/{cid}/sms"
+    monkeypatch.delenv("MONORI_SYNC_ARCHIVE")
+    assert client.post(sms, json=answer).status_code == 422
+    monkeypatch.setenv("MONORI_SYNC_ARCHIVE", "1")
+    done = client.post(sms, json=answer).json()
+    assert [r["requested"]["start"] for r in done["periods"]] == ["2018-01-01", "2021-06-01"]
+    assert [r["outcome"] for r in done["periods"]] == ["complete", "empty"]
+    assert client.post(f"{archive}/{saved['runId']}/resume").json() == done
+    assert len(Archive.calls) == 2
+
+
+def test_archive_gate_requires_capability(
+    path: str, client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    worker = MagicMock()
+    monkeypatch.setattr(connections, "get_runner", lambda: worker)
+    monkeypatch.setenv("MONORI_SYNC_ARCHIVE", "1")
+    assert client.post(path, json=ALL).status_code == 422
+    worker.start.assert_not_called()
+    assert client.get(path + "/progress").json() is None
+    assert not Archive.calls

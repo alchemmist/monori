@@ -1001,10 +1001,28 @@ def _read_receipt(context: SyncContext, run: _ManualRun, delivery: Scope) -> _Re
         receipt = _RECEIPT.validate_json(row_str(saved, "summary"))
         if row_int(saved, "batch_count") != len(receipt.summaries):
             raise HTTPException(409, "a committed sync batch was removed")
-        if (
-            receipt.outcome.requested != delivery.plan.period
-            or receipt.outcome.account_id != account_id
-        ):
+        requested = receipt.outcome.requested
+        if receipt.outcome.account_id != account_id or requested.end != delivery.plan.period.end:
+            raise HTTPException(409, "delivery period changed")
+        if delivery.plan.period.start is None:
+            observation = c.execute(
+                "SELECT 1 FROM sync_coverage v JOIN sync_receipt_batches b"
+                " ON b.batch_id=v.batch_id WHERE b.attempt_id=? AND v.user_id=?"
+                " AND v.connection_id=? AND v.account_id=? AND v.start_day=?"
+                " AND v.end_day=? AND v.evidence='history_end' AND v.snapshot_at=?",
+                (
+                    attempt,
+                    uid,
+                    row.id,
+                    account_id,
+                    str(requested.start),
+                    requested.end.isoformat(),
+                    snapshot,
+                ),
+            ).fetchone()
+            if observation is None:
+                raise HTTPException(409, "archive boundary no longer verified")
+        elif requested != delivery.plan.period:
             raise HTTPException(409, "delivery period changed")
         return receipt
     return None
@@ -1345,6 +1363,8 @@ def preview_sync(
     body: Annotated[manual_sync.ManualBody | None, Depends(manual_sync.selection)],
 ) -> list[manual_sync.Preview]:
     """Preview a fresh manual request without allocating a generation or opening the bank."""
+    if body is not None and isinstance(body.period, manual_sync.AllAvailable):
+        raise HTTPException(422, "archive dates require an authenticated pull")
     if body is None or body.key is not None:
         raise HTTPException(422, "preview requires an unkeyed period")
     c = conn()

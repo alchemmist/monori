@@ -1,5 +1,5 @@
 # Copyright (c) 2026
-from dataclasses import FrozenInstanceError
+from dataclasses import FrozenInstanceError, replace
 from datetime import UTC, date, datetime, timedelta
 from typing import override
 from zoneinfo import ZoneInfo
@@ -246,3 +246,35 @@ def test_verified_feed_with_finite_stream_steps_cannot_dispatch_open_history() -
     )
     with pytest.raises(UnsupportedPeriodError):
         PullPlan.resolve("all_available", NOW, caps)
+
+
+def test_archive_dates_require_an_open_terminal_batch() -> None:
+    window = PullPlan.resolve("all_available", NOW, FEED).period
+    boundary = date(2024, 2, 1)
+    batch = SyncBatch(
+        window=window, rows=(_row("2024-02-29"),), evidence="history_end", archive_start=boundary
+    )
+    assert batch.verified == SyncPeriod(start=boundary, end=window.end)
+    assert replace(batch, archive_start=None).verified is None
+    with pytest.raises(ValueError, match="terminal evidence"):
+        replace(batch, evidence="retention_limit")
+    with pytest.raises(ValueError, match="terminal evidence"):
+        replace(batch, window=batch.verified)
+    with pytest.raises(ValueError, match="outside"):
+        replace(batch, rows=(_row("2024-01-31"),))
+    with pytest.raises(ValueError, match="Reversed"):
+        replace(batch, archive_start=window.end + timedelta(days=1))
+
+
+@pytest.mark.parametrize(
+    "caps",
+    [
+        RANGE,
+        replace(FEED, history="limited"),
+        replace(FEED, stream_days=7),
+        replace(RANGE, history="verified_end", max_window_days=31),
+    ],
+)
+def test_archive_capability_rejects_unsupported_source(caps: SyncCapabilities) -> None:
+    with pytest.raises(ValueError, match="single verified history pull"):
+        replace(caps, archive_boundary=True)

@@ -414,7 +414,7 @@ Allowed presets: `last_7_days`, `last_30_days`, `this_month`, `last_month`,
 `last_3_months` (this month to date and the previous two), and `this_year`.
 The server fixes both inclusive dates in the source timezone at start. Invalid,
 future, reversed or oversized windows, extra fields, explicit `null` and
-open-history requests return `422`. Disabled or incompatible connectors
+unsupported open-history requests return `422`. Disabled or incompatible connectors
 return `409`. No real bank is enabled by the flag alone.
 
 With `MONORI_SYNC_WINDOWS=1`, a range connector declaring both a finite
@@ -461,6 +461,30 @@ Check every source outcome: `complete`, verified `empty`, or `partial`.
 include in-range imports. `dateFrom` and `dateTo` describe rows, not coverage.
 The manual batch is tagged `manual_period` while transactions retain source
 `sync`; it neither advances `lastSync` nor establishes a legacy incremental baseline.
+
+#### Verified archive pilot (API only)
+
+With `MONORI_MANUAL_PERIODS=1` and `MONORI_SYNC_ARCHIVE=1`, an adapter that
+explicitly supports a verified archive boundary can accept:
+
+```json
+{ "period": { "kind": "all_available" } }
+```
+
+This is not a preset or the default. Neither T-Bank nor Yandex Pay currently
+supports it. Disabled archive mode, missing boundary capability, client-provided
+dates and `/sync/preview` for this intent return `422`. The end is fixed at
+the bank-local snapshot day before login. Each authenticated account must
+supply its own inclusive archive start and terminal evidence in one bounded
+batch. `periods[].requested` reports the resolved finite interval, not the
+oldest transaction date or a claim about when the account opened.
+
+A missing boundary, retention limit or oversized batch fails that source
+(`502` for synchronous calls) without saving its transactions or advancing
+coverage. Earlier committed sources survive. Retry or resume reuses the
+frozen snapshot and checks the original archive observation before replaying
+its receipt. A removed observation prevents replay (`409`). A new request
+reads the source again. No open interval is stored as verified coverage.
 
 #### Verified refresh pilot
 

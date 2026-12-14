@@ -1,5 +1,5 @@
 # Copyright (c) 2026
-"""Public finite-period selection and the final pre-import boundary."""
+"""Public period selection and the final pre-import boundary."""
 
 import os
 from dataclasses import field
@@ -31,7 +31,7 @@ class Custom:
 
 @dataclass(config=ConfigDict(extra="forbid", strict=True))
 class Preset:
-    """Only finite presets are available before coverage and resume support."""
+    """Calendar presets never imply an open archive request."""
 
     kind: Literal["preset"]
     value: Literal[
@@ -55,7 +55,16 @@ class NextGap:
     end: date
 
 
-type Selection = Annotated[Custom | Preset | Incremental | NextGap, Field(discriminator="kind")]
+@dataclass(config=ConfigDict(extra="forbid", strict=True))
+class AllAvailable:
+    """The lower bound must come from the authenticated source, never the caller."""
+
+    kind: Literal["all_available"]
+
+
+type Selection = Annotated[
+    Custom | Preset | Incremental | NextGap | AllAvailable, Field(discriminator="kind")
+]
 
 
 @dataclass(config=ConfigDict(extra="forbid", strict=True))
@@ -250,6 +259,8 @@ def require_enabled(period: Selection | None = None) -> None:
     """Gate both new requests and continuations on the API server."""
     if os.getenv("MONORI_MANUAL_PERIODS") != "1":
         raise HTTPException(409, "manual periods are disabled")
+    if isinstance(period, AllAvailable) and os.getenv("MONORI_SYNC_ARCHIVE") != "1":
+        raise HTTPException(422, "archive sync is disabled")
     if isinstance(period, (Incremental, NextGap)) and os.getenv("MONORI_VERIFIED_REFRESH") != "1":
         raise HTTPException(409, "verified refresh is disabled")
 
@@ -264,6 +275,8 @@ def capabilities(body: ManualBody, bank: str, kind: str, account_count: int) -> 
     caps = getattr(cls, "capabilities", None)
     if not isinstance(caps, SyncCapabilities):
         raise HTTPException(409, "connector does not support manual periods")
+    if isinstance(body.period, AllAvailable) and not caps.archive_boundary:
+        raise HTTPException(422, "verified archive boundary unavailable")
     if cls.single_source and account_count != 1:
         raise HTTPException(409, "this connector requires one linked account")
     return caps
@@ -287,6 +300,9 @@ def _plan(
 ) -> RequestPlan:
     snapshot = datetime.now(UTC)
     attempts = [uuid4() for _ in sources.ids]
+    if isinstance(period, AllAvailable):
+        plan = PullPlan.resolve("all_available", snapshot, caps)
+        return RequestPlan(period, plan, sources.bindings, attempts)
     if isinstance(period, (Custom, Preset)):
         try:
             choice = (
@@ -381,15 +397,25 @@ def checked_result(result: base.SyncResult, plan: PullPlan, account_id: int) -> 
     if not isinstance(result, PeriodResult) or result.batch.window != plan.period:
         msg = "Unexpected period result"
         raise base.ConnectorError(msg)
+    bounds = plan.period
+    if bounds.start is None:
+        verified = result.batch.verified
+        if not plan.capabilities.archive_boundary or verified is None:
+            msg = "The bank did not confirm the archive boundary. Choose a shorter period."
+            raise base.PublicConnectorError(msg)
+        bounds = verified
     try:
         selected = [
-            row for row in result.rows if plan.period.contains(date.fromisoformat(row.date[:10]))
+            row for row in result.rows if bounds.contains(date.fromisoformat(row.date[:10]))
         ]
     except ValueError:
         msg = "Invalid operation date"
         raise base.ConnectorError(msg) from None
     outcome = result.batch.status
     if len(selected) != len(result.rows) or tuple(selected) != result.batch.rows:
+        if plan.period.start is None:
+            msg = "Inconsistent archive rows"
+            raise base.ConnectorError(msg)
         result.rows = selected
         outcome = "partial"
-    return SourceResult(requested=plan.period, outcome=outcome, account_id=account_id)
+    return SourceResult(requested=bounds, outcome=outcome, account_id=account_id)
