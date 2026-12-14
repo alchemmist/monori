@@ -6,7 +6,7 @@ number of accounts linked to it (``accounts.connection_id`` + a bank-specific.
 ``accounts.bank_ref`` locator). A sync logs in once and pulls every linked
 account in turn, reusing the cached session between pulls.
 
-There is no background scheduler — syncs run only when triggered here. A sync
+Manual and scheduled incremental pulls share the same fenced execution path. A sync
 that hits an OTP step returns ``status: awaiting_sms`` and stays parked in the
 sync runner (in-process or in the standalone sync service, see
 :mod:`app.sync_runner`) until the user posts the code to ``/sms``; the code
@@ -33,7 +33,7 @@ from pydantic import ConfigDict, Field, TypeAdapter
 from pydantic.dataclasses import dataclass as pydantic_dataclass
 
 from monori.common import JsonObject
-from monori.server.app import crypto, sync_lease
+from monori.server.app import crypto, sync_lease, sync_schedule
 from monori.server.app import db as dbmod
 from monori.server.app.auth import AuthenticatedUser, current_user
 from monori.server.app.connectors import base as connectors
@@ -143,6 +143,7 @@ class SyncContext:
     credentials: JsonObject
     session: JsonObject | None
     user_id: int
+    scheduled: bool = False
 
 
 @pydantic_dataclass(config=ConfigDict(extra="forbid", populate_by_name=True))
@@ -789,6 +790,14 @@ def _generations(context: SyncContext) -> dict[int, str]:
     }
 
 
+def _fingerprint(ids: list[int], generations: dict[int, str], cards: dict[str, set[int]]) -> str:
+    scope = (
+        [generations[account] for account in ids],
+        {tail: sorted(owners) for tail, owners in cards.items()},
+    )
+    return hashlib.sha256(json.dumps(scope, sort_keys=True).encode()).hexdigest()
+
+
 def _freeze_sources(
     context: SyncContext,
     accounts: list[LinkedAccount],
@@ -819,12 +828,17 @@ def _freeze_sources(
             )
     cards = _card_bindings(c, uid)
     ids = [account.id for account in accounts]
-    scope = (
-        [generations[account] for account in ids],
-        {tail: sorted(owners) for tail, owners in cards.items()},
-    )
-    fingerprint = hashlib.sha256(json.dumps(scope, sort_keys=True).encode()).hexdigest()
+    fingerprint = _fingerprint(ids, generations, cards)
     sources = manual_sync.Sources(uid, cid, ids, fingerprint)
+    if context.scheduled:
+        if (
+            choice.key is None
+            or not context.session
+            or current.status != ConnectionStatus.CONNECTED
+        ):
+            raise HTTPException(409, "confirmation required")
+        _require_schedule(current)
+        sync_schedule.reserve(c, sources, choice.key, caps.timezone.key)
     choice.key = choice.key or uuid4()
     saved = manual_sync.resolve(c, sources, choice, caps)
     run = _ManualRun(
@@ -1537,3 +1551,124 @@ def _creds(row: ConnectionRow) -> JsonObject:
     if not creds:
         raise HTTPException(400, "connection has no credentials")
     return creds
+
+
+def _require_schedule(row: ConnectionRow) -> None:
+    if not sync_schedule.enabled():
+        raise HTTPException(409, "scheduled sync disabled")
+    if not connectors.get_connector_class(row.bank, row.kind).scheduled_session:
+        raise HTTPException(409, "connector requires manual sync")
+
+
+@router.get("/{cid}/sync/schedule")
+def get_schedule(
+    cid: int, user: Annotated[AuthenticatedUser, Depends(current_user)]
+) -> sync_schedule.Schedule | None:
+    """Return only the caller's schedule."""
+    with closing(conn()) as c:
+        _load(c, cid, user.id)
+        return sync_schedule.read(c, user.id, cid)
+
+
+@router.delete("/{cid}/sync/schedule", status_code=204)
+def delete_schedule(
+    cid: int, user: Annotated[AuthenticatedUser, Depends(current_user)]
+) -> Response:
+    """Revoke future runs, including rearming by a late completion."""
+    with closing(conn()) as c:
+        dbmod.begin_write(c)
+        _load(c, cid, user.id)
+        c.execute("DELETE FROM sync_schedules WHERE user_id=? AND connection_id=?", (user.id, cid))
+        c.commit()
+    return Response(status_code=204)
+
+
+@router.put("/{cid}/sync/schedule")
+def set_schedule(
+    cid: int,
+    interval: sync_schedule.Interval,
+    user: Annotated[AuthenticatedUser, Depends(current_user)],
+) -> sync_schedule.Schedule | None:
+    """Bind opt-in to a verified baseline, current session and exact account routing."""
+    uid = user.id
+    with closing(conn()) as c:
+        dbmod.begin_write(c)
+        row = _load(c, cid, uid)
+        accounts = _linked_accounts(c, cid, uid)
+        intent = manual_sync.ManualBody(period=manual_sync.Incremental(kind="incremental"))
+        caps = manual_sync.capabilities(intent, row.bank, row.kind, len(accounts))
+        _require_schedule(row)
+        _require_account_refs(row, accounts)
+        if sync_lease.owner(c, cid) or row.status != ConnectionStatus.CONNECTED or not accounts:
+            raise HTTPException(409, "complete a manual sync first")
+        context = SyncContext(c, row, {}, crypto.decrypt(row.session_encrypted), uid)
+        if not context.session:
+            raise HTTPException(409, "confirmation required")
+        ids = [a.id for a in accounts]
+        manual_sync.resolve(c, manual_sync.Sources(uid, cid, ids, ""), intent, caps)
+        bindings = _fingerprint(ids, _generations(context), _card_bindings(c, uid))
+        sync_schedule.save(
+            c, manual_sync.Sources(uid, cid, ids, bindings), caps.timezone.key, interval.hours
+        )
+        result = sync_schedule.read(c, uid, cid)
+        c.commit()
+        return result
+
+
+def schedule_tick() -> None:
+    """Dispatch at most one due incremental request, without login credentials."""
+    if not sync_schedule.enabled() or not _slots.acquire(blocking=False):
+        return
+    try:
+        with closing(conn()) as c:
+            due = sync_schedule.due(c)
+            if due is not None:
+                _scheduled_pull(c, *due)
+    finally:
+        _slots.release()
+
+
+def _scheduled_pull(c: dbmod.DatabaseConnection, uid: int, cid: int, key: UUID) -> None:
+    intent = manual_sync.ManualBody(period=manual_sync.Incremental(kind="incremental"))
+    intent.key = key
+    claimed = False
+    outcome = "failed"
+    try:
+        row = _load(c, cid, uid)
+        accounts = _linked_accounts(c, cid, uid)
+        _require_account_refs(row, accounts)
+        context = SyncContext(c, row, {}, None, uid, scheduled=True)
+        run = _claim_manual(context, accounts, intent)
+        if isinstance(run, ManualQuestion):
+            return
+        claimed = True
+        result = _execute_manual(context, accounts, intent, run)
+        if isinstance(result, ManualQuestion):
+            outcome = "confirmation_required"
+        elif any(item.outcome == "partial" for item in result.periods):
+            outcome = "partial"
+        else:
+            outcome = "completed"
+    except sync_schedule.BusyError:
+        return
+    except (HTTPException, ConnectorError):
+        if not claimed:
+            c.rollback()
+            if sync_lease.owner(c, cid) is not None:
+                return
+            outcome = "confirmation_required"
+    c.rollback()
+    dbmod.begin_write(c)
+    sync_schedule.finish(c, key, outcome, claimed=claimed)
+    c.commit()
+
+
+def schedule_loop(stop: threading.Event) -> None:
+    """Run outside the event loop. Never log adapter exceptions or replay a failed slot."""
+    while not stop.wait(60):
+        try:
+            schedule_tick()
+        except Exception:
+            log.exception(
+                "Scheduled sync interrupted", exc_info=RuntimeError("Worker error redacted")
+            )

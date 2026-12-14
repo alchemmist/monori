@@ -23,6 +23,7 @@ class Page:
 class CursorBank(base.Connector):
     """Fetch one finite statement; a failed pull restarts at its first page."""
 
+    scheduled_session = True
     bank = "offline_cursor"
     kind = "fixture"
     label = "Offline Cursor Bank"

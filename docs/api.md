@@ -468,6 +468,35 @@ include in-range imports. `dateFrom` and `dateTo` describe rows, not coverage.
 The manual batch is tagged `manual_period` while transactions retain source
 `sync`; it neither advances `lastSync` nor establishes a legacy incremental baseline.
 
+#### Scheduled incremental refresh (offline pilot)
+
+`/api/connections/{cid}/sync/schedule` is owner-only. No connection is
+scheduled by default. See `MONORI_SYNC_SCHEDULES` in configuration.
+
+- `GET` returns `null` or `{hours, timezone, enabled, nextAt, outcome}`.
+  `nextAt` is UTC, or `null` while inactive. `timezone` is the bank calendar
+  zone. Intervals count elapsed hours, even across daylight-saving changes.
+- `PUT` with `{"hours": 6}` opts in or replaces a schedule. Allowed intervals
+  are 6, 12 and 24 hours. The first run waits a full interval. This requires
+  an idle, connected source with a cached session, a verified incremental
+  baseline for every linked account and explicit adapter support. Neither
+  browser pilot qualifies. Changing accounts or card routing requires new
+  consent. Enabling does not contact the bank.
+- `DELETE` returns `204` and revokes future runs even when the operator flag
+  is off. It does not undo committed rows or cancel an in-flight run; use the
+  existing run-specific cancel endpoint for that.
+
+The API polls once per minute and starts at most one scheduled pull at a
+time across workers. An active manual lease blocks the same connection.
+The scheduler sends a cached session and **no login credentials**. The
+persisted slot UUID is the incremental request key. Missed intervals coalesce.
+Only `completed` rearms the timer, measured from completion. `scheduled` and
+`running` indicate a pending or active slot. `confirmation_required`, `partial`,
+`failed` and `interrupted` suspend scheduling. Check progress to continue a
+live question or run a manual refresh, then opt in again. There is no automatic
+retry of provider errors. Disabling the operator flag suspends polling but
+does not erase consent. Keep a single API worker when using legacy sync.
+
 #### Verified archive pilot
 
 With `MONORI_MANUAL_PERIODS=1` and `MONORI_SYNC_ARCHIVE=1`, an adapter that

@@ -14,7 +14,8 @@ file.
 | `MONORI_MANUAL_PERIODS` | *(unset)* | Set to `1` on a single API process to allow explicit finite sync periods for compatible connectors. Requires worker protocol v2 when remote. No effect on bodyless sync. |
 | `MONORI_SYNC_ARCHIVE` | *(unset)* | With `MONORI_MANUAL_PERIODS=1`, set to `1` on the API for explicit all-available requests on adapters declaring `archive_boundary`. Requires matching worker support. Neither real bank pilot qualifies. |
 | `MONORI_SYNC_STREAMS` | *(unset)* | Set to `1` on the API with `MONORI_MANUAL_PERIODS=1` for replayable newest-first adapters declaring `stream_days`. Requires private worker protocol v3 when remote. No real bank currently advertises this capability. |
-| `MONORI_SYNC_BACKGROUND` | *(unset)* | Set to `1` on the API with manual periods enabled to accept `?background=true` for manual starts, resumes and challenge answers. Up to four background calls per API process; no scheduler or automatic retry. |
+| `MONORI_SYNC_SCHEDULES` | *(unset)* | Set to `1` at API startup with `MONORI_MANUAL_PERIODS=1`, `MONORI_VERIFIED_REFRESH=1` and `MONORI_SYNC_BACKGROUND=1` to allow owner opt-in for session-only incremental schedules. No production connector currently opts in. |
+| `MONORI_SYNC_BACKGROUND` | *(unset)* | Set to `1` on the API with manual periods enabled to accept `?background=true` for manual starts, resumes and challenge answers. Up to four background calls per API process; does not enable schedules by itself. |
 | `MONORI_SYNC_WINDOWS` | *(unset)* | Set to `1` on the API with `MONORI_MANUAL_PERIODS=1` to split explicit finite ranges on window-resumable range connectors. At most 32 deliveries across linked sources per split request. Neither real pilot currently advertises a window limit. |
 | `MONORI_VERIFIED_REFRESH` | *(unset)* | Set to `1` on the API with `MONORI_MANUAL_PERIODS=1` to allow explicit `incremental` and `next_gap` requests. Does not enable scheduling or change bodyless sync. |
 | `MONORI_SYNC_OVERLAP_DAYS` | `3` | Positive number of verified calendar days to revisit on incremental refresh, bounded by the initial verified horizon. |
@@ -55,7 +56,7 @@ endpoints and scoping rules.
 
 Beyond the manual statement paste, an account can be connected to a **bank
 connector** that pulls transactions on demand ("Sync now" on the Accounts page).
-There is no background scheduler — syncs run only when you trigger them. Fetched
+Syncs run only when you trigger them unless both the operator and the account owner enable an eligible schedule. Fetched
 rows go through the exact same pipeline as manual import (hash-based dedup +
 keyword categorization), so re-syncing never double-counts.
 

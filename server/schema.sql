@@ -341,3 +341,15 @@ CREATE TABLE IF NOT EXISTS sync_runs (
   FOREIGN KEY (user_id, connection_id, request_key)
   REFERENCES sync_requests (user_id, connection_id, request_key) ON DELETE CASCADE
 );
+
+CREATE TABLE IF NOT EXISTS sync_schedules (
+  connection_id INTEGER PRIMARY KEY REFERENCES bank_connections (id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  bindings TEXT NOT NULL,
+  timezone TEXT NOT NULL,
+  hours INTEGER NOT NULL CHECK (hours IN (6, 12, 24)),
+  next_at INTEGER NOT NULL,
+  slot_key TEXT NOT NULL UNIQUE,
+  outcome TEXT NOT NULL,
+  enabled INTEGER NOT NULL CHECK (enabled IN (0, 1))
+);

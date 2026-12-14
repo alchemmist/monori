@@ -4,7 +4,8 @@
 import contextlib
 import os
 import pathlib
-from collections.abc import Awaitable, Callable
+import threading
+from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Annotated
 
 from fastapi import Depends, FastAPI, HTTPException, Query
@@ -14,6 +15,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
 from starlette.responses import Response
 
+from monori.server.app import sync_schedule
 from monori.server.app.admin import record_api_usage
 from monori.server.app.auth import AuthenticatedUser, current_user
 from monori.server.app.deps import LIGHT_SNAPSHOT_TX_LIMIT, SnapshotResponse, conn, snapshot
@@ -33,7 +35,24 @@ from monori.server.app.routers import (
     transfers,
 )
 
-app = FastAPI(title="monori", docs_url="/api-docs", redoc_url="/api-redoc")
+
+@contextlib.asynccontextmanager
+async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    """Only explicitly configured API processes may poll for scheduled work."""
+    if not sync_schedule.enabled():
+        yield
+        return
+    stop = threading.Event()
+    worker = threading.Thread(target=connections.schedule_loop, args=(stop,), daemon=True)
+    worker.start()
+    try:
+        yield
+    finally:
+        stop.set()
+        await run_in_threadpool(worker.join, 2)
+
+
+app = FastAPI(lifespan=lifespan, title="monori", docs_url="/api-docs", redoc_url="/api-redoc")
 
 
 app.include_router(auth_router.router)

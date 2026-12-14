@@ -1,21 +1,24 @@
 # Copyright (c) 2026
 """Offline API connector through the standard import path and private worker."""
 
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
+from threading import Event
 from unittest.mock import Mock
 from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
 
-from monori.server.app import db
+from monori.server.app import db, sync_lease
 from monori.server.app.connectors import base
-from monori.server.app.connectors.periods import PullPlan, SyncPeriod
+from monori.server.app.connectors.periods import PullPlan, SyncBatch, SyncPeriod
+from monori.server.app.main import app
 from monori.server.app.routers import connections, manual_sync
 from monori.server.app.sync_runner import LocalRunner
-from monori.server.tests.conftest import Api
+from monori.server.tests.conftest import Api, login_as
 from monori.server.tests.cursor_bank import CursorBank, Page
 from monori.server.tests.sync_worker import remote_runner
 
@@ -132,3 +135,248 @@ def test_reject_expired_cursor_and_missing_source() -> None:
         bank.pull(PLAN, WINDOW)
     with pytest.raises(base.ConnectorError, match="continuation"):
         bank.page("source", WINDOW, "expired")
+
+
+@pytest.fixture
+def scheduled(client: TestClient, path: str, monkeypatch: pytest.MonkeyPatch) -> str:
+    monkeypatch.setenv("MONORI_SYNC_BACKGROUND", "1")
+    monkeypatch.setenv("MONORI_SYNC_SCHEDULES", "1")
+    endpoint = path + "/schedule"
+    assert client.get(endpoint).json() is None
+    assert client.put(endpoint, json={"hours": 6}).status_code == 409
+    client.post(
+        path, json={"period": {"kind": "preset", "value": "last_7_days"}}
+    ).raise_for_status()
+    return endpoint
+
+
+def _due(client: TestClient, endpoint: str) -> str:
+    created = client.put(endpoint, json={"hours": 6})
+    assert created.status_code == 200, created.text
+    assert created.json()["timezone"] == "UTC"
+    assert created.json()["enabled"]
+    connections.schedule_tick()
+    assert client.get(endpoint).json() == created.json()
+    with closing(db.connect()) as c:
+        c.execute("UPDATE sync_schedules SET next_at=1")
+        key = c.execute("SELECT slot_key FROM sync_schedules").fetchone()[0]
+        c.commit()
+    return str(key)
+
+
+def test_schedule_consent(
+    client: TestClient, scheduled: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for invalid in ({"hours": 1}, {"hours": 6, "enabled": True}, {"hours": "6"}):
+        assert client.put(scheduled, json=invalid).status_code == 422
+    monkeypatch.setattr(CursorBank, "scheduled_session", False)
+    assert client.put(scheduled, json={"hours": 6}).status_code == 409
+    monkeypatch.setattr(CursorBank, "scheduled_session", True)
+    _due(client, scheduled)
+    other = login_as(client, "other@example.org")
+    assert client.get(scheduled, headers=other).status_code == 404
+    assert client.delete(scheduled, headers=other).status_code == 404
+    assert client.put(scheduled, headers=other, json={"hours": 12}).status_code == 404
+    monkeypatch.delenv("MONORI_SYNC_SCHEDULES")
+    connections.schedule_tick()
+    assert client.put(scheduled, json={"hours": 6}).status_code == 409
+    assert not client.get(scheduled).json()["enabled"]
+    assert client.delete(scheduled).status_code == 204
+    assert client.get(scheduled).json() is None
+
+
+def test_schedule_coalesces(
+    client: TestClient, scheduled: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    key = _due(client, scheduled)
+    pull = CursorBank.pull
+
+    def verify(self: CursorBank, plan: PullPlan, window: SyncPeriod) -> SyncBatch:
+        assert not self.credentials
+        assert self.session == {"rotation": 2}
+        assert window.start == date(2024, 2, 28)
+        return pull(self, plan, window)
+
+    monkeypatch.setattr(CursorBank, "pull", verify)
+    connections.schedule_tick()
+    connections.schedule_tick()
+    status = client.get(scheduled).json()
+    assert status["outcome"] == "completed"
+    assert status["enabled"]
+    assert key not in str(status)
+    with closing(db.connect()) as c:
+        assert c.execute("SELECT COUNT(*) FROM sync_runs").fetchone()[0] == 2
+        assert (
+            c.execute("SELECT skipped FROM sync_runs WHERE request_key=?", (key,)).fetchone()[0]
+            == 2
+        )
+        assert c.execute("SELECT slot_key FROM sync_schedules").fetchone()[0] != key
+
+
+@pytest.mark.parametrize("mode", ["confirmation_required", "partial", "failed"])
+def test_schedule_stops(
+    client: TestClient, scheduled: str, monkeypatch: pytest.MonkeyPatch, mode: str
+) -> None:
+    _due(client, scheduled)
+    challenge = base.SmsRequiredError(base.ConnectorChallenge(kind="code", prompt="Enter code"))
+    pull = Mock(side_effect=challenge if mode == "confirmation_required" else base.ConnectorError())
+    if mode == "partial":
+        pull = Mock(side_effect=lambda _plan, window: SyncBatch(window=window, rows=()))
+    monkeypatch.setattr(CursorBank, "pull", pull)
+    connections.schedule_tick()
+    connections.schedule_tick()
+    pull.assert_called_once()
+    status = client.get(scheduled).json()
+    assert status["outcome"] == mode
+    assert not status["enabled"]
+    assert status["nextAt"] is None
+    if mode == "confirmation_required":
+        path = scheduled.removesuffix("/schedule")
+        assert client.get(path + "/progress").json()["stage"] == "awaiting_user"
+        client.post(path.removesuffix("/sync") + "/cancel").raise_for_status()
+
+
+def test_schedule_rebinding(
+    client: TestClient, scheduled: str, api: Api, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _due(client, scheduled)
+    for ref in ("replacement", "source"):
+        client.patch(
+            f"/api/accounts/{api.default_account()}", json={"bankRef": ref}
+        ).raise_for_status()
+    pull = Mock()
+    monkeypatch.setattr(CursorBank, "pull", pull)
+    connections.schedule_tick()
+    pull.assert_not_called()
+    assert not client.get(scheduled).json()["enabled"]
+
+
+def test_schedule_fences_late_worker(
+    client: TestClient, scheduled: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _due(client, scheduled)
+    started = Event()
+    release = Event()
+    pull = CursorBank.pull
+
+    def block(self: CursorBank, plan: PullPlan, window: SyncPeriod) -> SyncBatch:
+        started.set()
+        assert release.wait(10)
+        return pull(self, plan, window)
+
+    monkeypatch.setattr(CursorBank, "pull", block)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        worker = pool.submit(connections.schedule_tick)
+        try:
+            assert started.wait(5)
+            assert client.get(scheduled).json()["outcome"] == "running"
+            connections.schedule_tick()
+            assert (
+                client.post(
+                    scheduled.removesuffix("/schedule"), json={"period": {"kind": "incremental"}}
+                ).status_code
+                == 409
+            )
+            client.delete(scheduled).raise_for_status()
+        finally:
+            release.set()
+        worker.result()
+    assert client.get(scheduled).json() is None
+
+
+def test_schedule_crash_requires_new_consent(
+    client: TestClient, scheduled: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _due(client, scheduled)
+    crash = Mock(side_effect=RuntimeError("worker stopped"))
+    monkeypatch.setattr(connections, "_manual_pull", crash)
+    with pytest.raises(RuntimeError, match="worker stopped"):
+        connections.schedule_tick()
+    connections.schedule_tick()
+    crash.assert_called_once()
+    assert client.get(scheduled).json()["outcome"] == "interrupted"
+
+
+def test_schedule_defers_to_manual_owner(client: TestClient, scheduled: str) -> None:
+    key = _due(client, scheduled)
+    cid = int(scheduled.split("/")[3])
+    with closing(db.connect()) as c:
+        token = sync_lease.claim(c, cid)
+        c.commit()
+        connections.schedule_tick()
+        assert client.get(scheduled).json()["outcome"] == "scheduled"
+        sync_lease.release(c, cid, token)
+        c.commit()
+    connections.schedule_tick()
+    with closing(db.connect()) as c:
+        assert (
+            c.execute("SELECT stage FROM sync_runs WHERE request_key=?", (key,)).fetchone()[0]
+            == "completed"
+        )
+
+
+def test_schedule_loop_redacts_and_continues(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    stop = Mock()
+    stop.wait.side_effect = [False, False, True]
+    tick = Mock(side_effect=[RuntimeError("private token"), None])
+    monkeypatch.setattr(connections, "schedule_tick", tick)
+    connections.schedule_loop(stop)
+    assert tick.call_count == 2
+    assert "private token" not in caplog.text
+    assert "Scheduled sync interrupted" in caplog.text
+
+
+def test_schedule_startup(monkeypatch: pytest.MonkeyPatch) -> None:
+    started = Event()
+    stopped = Event()
+
+    def worker(stop: Event) -> None:
+        started.set()
+        if stop.wait(5):
+            stopped.set()
+
+    monkeypatch.setattr(connections, "schedule_loop", worker)
+    for flag in (
+        "MONORI_SYNC_SCHEDULES",
+        "MONORI_MANUAL_PERIODS",
+        "MONORI_VERIFIED_REFRESH",
+        "MONORI_SYNC_BACKGROUND",
+    ):
+        monkeypatch.setenv(flag, "1")
+    with TestClient(app):
+        assert started.wait(2)
+    assert stopped.is_set()
+
+
+def test_other_connection_occupies_global_slot(
+    client: TestClient, scheduled: str, api: Api
+) -> None:
+    _due(client, scheduled)
+    created = client.post(
+        "/api/connections",
+        json={"bank": CursorBank.bank, "kind": CursorBank.kind, "credentials": {}},
+    )
+    other = created.json()["id"]
+    account = api.account("Another")
+    client.patch(
+        f"/api/accounts/{account}", json={"connectionId": other, "bankRef": "other"}
+    ).raise_for_status()
+    client.post(
+        f"/api/connections/{other}/sync",
+        json={"period": {"kind": "preset", "value": "last_7_days"}},
+    ).raise_for_status()
+    with closing(db.connect()) as c:
+        token = sync_lease.claim(c, other)
+        c.execute(
+            "UPDATE sync_runs SET stage='running',lease_token=? WHERE connection_id=?",
+            (token, other),
+        )
+        c.commit()
+        connections.schedule_tick()
+        assert client.get(scheduled).json()["outcome"] == "scheduled"
+        sync_lease.release(c, other, token)
+        c.commit()
+    connections.schedule_tick()
+    assert client.get(scheduled).json()["outcome"] == "completed"

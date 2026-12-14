@@ -149,6 +149,7 @@ class Connector:
 
     hidden = False
     single_source = False
+    scheduled_session = False
 
     connection_params: ClassVar[list[ConnectorParam]] = []
 
