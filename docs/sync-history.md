@@ -1,0 +1,94 @@
+# Choosing what to sync
+
+Open **Accounts → Actions → Connect bank** for a new connection, or **Bank
+sync** for an existing one. Check which local accounts share this login. A
+request applies to **all linked accounts**, not just the one whose menu you
+opened. Review the bank reference and card routing before importing.
+
+**Standard sync** is the default. It runs the connector's usual import without
+a date request. It does not promise a full archive or an incremental read.
+Upgrading an existing connection does not download older statements, mark
+old transactions as verified or turn on a schedule. If a date picker is absent,
+use the standard action or [import a statement](importing.md).
+
+## Which action should I use?
+
+| Goal | Action | What happens |
+| --- | --- | --- |
+| Check a particular week, even if imported before | Start a new sync with **Last 7 days** or **Custom dates** | Reads the requested dates again. A new read can find late postings. |
+| Bring a verified account up to date | **Incremental refresh** → **Preview dates** | Revisits the end of continuous verified history, then reads through today. Check each account's dates before confirming. |
+| Repair a gap in an older month | **Fill next gap** → select dates → **Preview dates** | Requests the earliest uncovered interval per account. Skips covered accounts. Check again for further gaps. |
+| Finish an interrupted download | **Resume sync** | Keeps the original dates and skips saved deliveries. It may ask you to sign in again. |
+| Finish a live login | **Continue sign-in** | Retrieves the current question. Enter the answer only in Monori. |
+| Read the entire archive a bank can prove | **All available history** | The bank must confirm the inclusive start for each account. This is not necessarily the account opening date. Neither browser pilot supports it. |
+
+Dates are inclusive in the bank's timezone. **Last 7 days** includes today;
+**Last 3 calendar months** means this month through today and the previous
+two months, not 90 days. The displayed dates stay fixed through a login
+challenge. Today's statement can change after the sync finishes.
+
+A verified baseline requires a complete or confirmed empty period ending on
+the bank's day of the request. The last transaction and **Last sync** are not
+proof. If an account lacks a baseline, request a period ending today on a
+source that can verify it. A partial response will not unlock refresh.
+
+For example, if March 1–7 and March 11–14 are verified and the baseline starts
+on March 1, the gap is March 8–10. With the default three-day overlap, refresh
+starts on March 5, not March 12. Once the gap is verified, it starts on
+March 12. Use a fresh explicit range for corrections older than the overlap.
+
+## Reading the result
+
+- **Complete** means the connector supplied evidence for the entire requested
+  period at the time of the read. **Empty** means it confirmed no operations
+  in that period. Neither guarantees the bank will never revise its records.
+- **Partial** means some in-range rows may already be saved but completeness
+  is unknown. A blank page is not proof of an empty statement. Start a **new**
+  request, preferably for a shorter period, to recheck a saved partial result.
+  Replaying the same request returns its saved result instead.
+- **Connected** describes sign-in. Saved and skipped counts describe imported
+  rows, not coverage. Two identical purchases can both be real. Compare the
+  statement by day, debit and credit, not just by closing balance. Changed
+  descriptions or routing may need manual review.
+
+For background runs, closing the dialog does not stop work. Reopen **Bank
+sync** to see saved counts. **Stop** cancels remaining work; it does not undo
+saved batches. An expired session or a restarted worker can require another
+confirmation. Never send codes, passwords, PINs or CAPTCHA answers in chat.
+
+## Support matrix
+
+These are implementation limits and offline observations, **not verified
+bank retention policies**. The browser connectors automate web interfaces;
+they are not official bank APIs. Experimental modes are off by default.
+
+| Source | Account and dates | What can be saved | What remains unknown or unavailable |
+| --- | --- | --- | --- |
+| T-Bank browser | One bank account number per linked account. Optional finite CSV request; assumes Europe/Moscow. | Rows filtered by operation date. Even a header-only export is partial. | Live parameter handling, timezone, export caps, depth and empty evidence are unverified. No verified refresh, archive or schedule. |
+| Yandex Pay browser | Link one local account to the Pay card. Optional newest-first reader; assumes Europe/Moscow. | Reads before scrolling. Keeps whole observed days and withholds an unfinished trailing day. Always partial. | Live order, link stability, year labels, history depth and end markers are unverified. No verified refresh, archive or schedule. |
+| Cursor example (tests only) | One synthetic statement per source, UTC. | Verified finite pages, empty statements, incremental refresh and opt-in schedules. | No real authorization, durable page cursor or archive boundary. |
+| Bounded archive example (tests only) | Independent start per synthetic account. | Verified archive in a single bounded response, including empty history. | No real bank or unlimited stream. |
+
+The Yandex Pay pilot stops after at most 200 views or a 120-second read
+budget per pass, with one restart for a date change. These safeguards do not
+prove the earliest available date. A short historical request can still
+require scrolling past newer activity. The T-Bank pilot returns an empty partial
+result for a file larger than 8 MiB. Both pilots have been tested with synthetic data only.
+
+## Automatic refresh
+
+Only eligible linked connections offer **Automatic sync interval**. Select
+6, 12 or 24 hours and press **Enable schedule**. Selecting an interval alone
+changes nothing. The first run waits a full interval. The next time is shown
+in your device's timezone; the bank calendar still determines the dates.
+
+If a read is temporarily unavailable, Monori can schedule up to three safe
+retries. A request for confirmation, incomplete result or uncertain failure
+pauses automatic refresh. Open Monori, check progress, finish sign-in or
+sync manually, then enable the schedule again. **Remove schedule** revokes
+future runs, not an active import. You can remove a saved schedule even if
+the administrator has paused the scheduler.
+
+See [operator setup](configuration.md#bank-sync-connectors), the
+[period API](api.md#manual-period-pilot) and the
+[connector guide](connector-guide.md) for technical limits and verification.

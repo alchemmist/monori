@@ -56,9 +56,9 @@ endpoints and scoping rules.
 
 Beyond the manual statement paste, an account can be connected to a **bank
 connector** that pulls transactions on demand ("Sync now" on the Accounts page).
-Syncs run only when you trigger them unless both the operator and the account owner enable an eligible schedule. Fetched
-rows go through the exact same pipeline as manual import (hash-based dedup +
-keyword categorization), so re-syncing never double-counts.
+Syncs run only when you trigger them unless both the operator and the account
+owner enable an eligible schedule. See the [support matrix](sync-history.md#support-matrix)
+for the distinction between importing rows and verifying an entire interval.
 
 Enabling connectors takes two things:
 
@@ -71,17 +71,16 @@ Enabling connectors takes two things:
 
    ```bash
    uv sync --group test
-   playwright install chromium
+   .venv/bin/playwright install chromium
    ```
 
-The T-Bank connector logs in **as you** (phone, then the SMS code the bank sends)
-to download your operations export. To avoid an SMS on every sync it keeps the
-authenticated **browser session** (cookies, trusted-device identity) and, from
-the bank's "create a code" screen, a quick-login code — both stored **encrypted**
-in the connection with the same key. So only the first sync needs an SMS; later
-syncs restore the session, falling back to the code when it expires. During a
-sync the profile is unpacked into an owner-only temporary directory and removed
-right after, so the reusable banking state never sits in plaintext on disk.
+T-Bank uses your phone and password. For each linked account, supply the
+bank account number from its operations link in the cabinet, not a card
+number or the full URL. Verify it before the first import. Enter any SMS
+code only in Monori. The saved browser profile and quick-login code are
+encrypted at rest. The bank may require confirmation again. Temporary
+browser files and downloaded statements can contain plaintext during a run;
+protect the worker host, temporary storage, backups and encryption key.
 
 ### T-Bank manual period pilot
 
@@ -141,10 +140,22 @@ labels and empty/end markers still need verification on a real account.
 ### Browser connector safety
 
 This is automated access to your own account and is a grey area under the bank's
-terms of service — use it on your own account at your own risk. Because it holds
-real access to financial data, keep the instance off the open internet and set
-`MONORI_API_TOKEN`. Set `MONORI_CONNECTOR_DEBUG=1` to dump a screenshot + HTML at
-each login step (into the database directory) when tuning it.
+terms of service — use it on your own account at your own risk. Keep the
+instance off the open internet and restrict access to the private worker.
+Leave `MONORI_CONNECTOR_DEBUG` and `MONORI_CONNECTOR_HEADED` unset for real
+accounts. Debug captures can contain financial data and secrets. Never attach
+them to reports. See the [live verification checklist](connector-guide.md#live-verification-checklist).
 
-The connector interface is pluggable — additional banks/mechanisms register
-themselves the same way, one at a time.
+### Scheduled refresh
+
+Deploy the matching worker, schema, API and web client before enabling the
+four schedule flags listed above. Use one API process when legacy sync is
+available. Restart the API, verify a finite statement through today for every
+linked source and let the owner explicitly enable the interval in **Bank sync**.
+The [schedule API](api.md#scheduled-incremental-refresh-offline-pilot) describes
+retry limits and pause conditions. Neither browser connector opts in.
+
+To stop polling, unset `MONORI_SYNC_SCHEDULES` and restart the API. This does
+not revoke consent or undo a running import. Keep polling off after a restore
+until owners review saved schedules. Remove unwanted schedules before restart;
+otherwise an overdue slot can run when polling resumes.

@@ -34,6 +34,7 @@ from monori.server.app.routers import connections
 from monori.server.app.sync_protocol import MAX_BATCH_ROWS, PeriodResult, Scope
 from monori.server.app.sync_runner import LocalRunner, RemoteRunner, SyncRequest
 from monori.server.tests.conftest import Api
+from monori.server.tests.cursor_bank import CursorBank, Page
 from monori.server.tests.sync_worker import remote_runner
 
 ZONE = ZoneInfo("Europe/Moscow")
@@ -113,7 +114,27 @@ def _csv() -> str:
     )
 
 
-@pytest.fixture(params=[Archive, TBankPlaywrightConnector, YandexPayConnector])
+def _cursor_page(account: str, window: SyncPeriod, cursor: str | None) -> Page:
+    """Serve 24 new events per page, repeating one event across adjacent pages."""
+    events = tuple(
+        (str(index), base.SyncRow(day.isoformat(), amount, "Purchase", "", "", ""))
+        for index, (day, amount) in enumerate(EVENTS)
+        if window.contains(day)
+    )
+    start = int(cursor or "0")
+    end = start + 24
+    following = str(end) if end < len(events) else None
+    return Page(
+        account,
+        window,
+        "fixture",
+        events[max(0, start - 1) : end],
+        following,
+        complete=following is None,
+    )
+
+
+@pytest.fixture(params=[Archive, CursorBank, TBankPlaywrightConnector, YandexPayConnector])
 def adapter(
     request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
 ) -> type[base.Connector]:
@@ -126,6 +147,7 @@ def adapter(
     monkeypatch.setattr(TBankPlaywrightConnector, "capabilities", range_pilot_capabilities())
     monkeypatch.setattr(YandexPayConnector, "capabilities", history_pilot_capabilities())
     monkeypatch.setitem(base.REGISTRY, (Archive.bank, Archive.kind), Archive)
+    monkeypatch.setitem(base.REGISTRY, (CursorBank.bank, CursorBank.kind), CursorBank)
     Archive.calls = []
     assert isinstance(request.param, type)
     assert issubclass(request.param, base.Connector)
@@ -142,7 +164,10 @@ def page(monkeypatch: pytest.MonkeyPatch, adapter: type[base.Connector]) -> Magi
     context.cookies.return_value = []
     browser = MagicMock()
     context.pages = [browser]
-    if adapter is YandexPayConnector:
+    if adapter is CursorBank:
+        browser.statement.side_effect = _cursor_page
+        monkeypatch.setattr(CursorBank, "page", browser.statement)
+    elif adapter is YandexPayConnector:
         browser.url = YandexPayConnector.HISTORY_URL
         browser.locator.return_value.count.return_value = 0
         browser.evaluate.return_value = True
@@ -163,6 +188,12 @@ def _check_read(adapter: type[base.Connector], page: MagicMock, window: SyncPeri
     if adapter is Archive:
         assert Archive.calls == [window]
         Archive.calls.clear()
+    elif adapter is CursorBank:
+        total = sum(window.contains(day) for day, _ in EVENTS)
+        offsets = [None, *(str(i) for i in range(24, total, 24))]
+        assert [call.args for call in page.statement.call_args_list] == [
+            ("fixture", window, cursor) for cursor in offsets
+        ]
     elif adapter is YandexPayConnector:
         assert window.start is not None
         expected = sum(day >= window.start for day, _ in EVENTS)
@@ -210,7 +241,9 @@ def test_multiyear_replay(
     assert client.post(path, json={"period": {"kind": "all_available"}}).status_code == 422
     assert client.get(path + "/progress").json() is None
     assert not page.goto.called
+    assert not page.statement.called
     assert not Archive.calls
+    verified = adapter in (Archive, CursorBank)
     for start, end, added, skipped in [
         (date(2024, 2, 29), date(2024, 2, 29), 3, 0),
         (DAYS[0], DAYS[-1], len(EVENTS) - 3, 3),
@@ -227,7 +260,7 @@ def test_multiyear_replay(
         assert response.status_code == 200, response.text
         body = response.json()
         assert (body["inserted"], body["skipped"]) == (added, skipped)
-        outcome = ("complete" if added + skipped else "empty") if adapter is Archive else "partial"
+        outcome = ("complete" if added + skipped else "empty") if verified else "partial"
         assert body["periods"][0]["outcome"] == outcome
         _check_read(adapter, page, SyncPeriod(start=start, end=end))
     snapshot = api.snapshot()
@@ -237,7 +270,7 @@ def test_multiyear_replay(
     assert snapshot.connections[0].last_sync is None
     with closing(db.connect()) as c:
         assert c.execute("SELECT COUNT(*) FROM sync_coverage").fetchone()[0] == (
-            5 if adapter is Archive else 0
+            5 if verified else 0
         )
 
 

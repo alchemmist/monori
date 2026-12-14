@@ -178,6 +178,72 @@ erDiagram
         INTEGER delta "required"
         INTEGER adjustment_tx_id FK "-> transactions.id"
     }
+    sync_coverage {
+        INTEGER batch_id PK, FK "-> import_batches.id"
+        INTEGER user_id FK "-> users.id, required"
+        INTEGER connection_id FK "-> bank_connections.id, required"
+        INTEGER account_id FK "-> accounts.id, required"
+        TEXT start_day "required"
+        TEXT end_day "required"
+        TEXT snapshot_at "required"
+        TEXT evidence "required"
+    }
+    sync_receipts {
+        TEXT attempt_id PK
+        INTEGER user_id FK "-> users.id, required"
+        INTEGER connection_id FK "-> bank_connections.id, required"
+        INTEGER account_id FK "-> accounts.id, required"
+        TEXT snapshot_at "required"
+        TEXT summary "required"
+        TEXT generation
+    }
+    sync_receipt_batches {
+        INTEGER batch_id PK, FK "-> import_batches.id"
+        TEXT attempt_id FK "-> sync_receipts.attempt_id, required"
+    }
+    sync_sources {
+        INTEGER account_id PK, FK "-> accounts.id"
+        INTEGER connection_id FK "-> bank_connections.id, required"
+        INTEGER user_id FK "-> users.id, required"
+        TEXT generation "required"
+    }
+    sync_requests {
+        INTEGER user_id PK, FK "-> users.id"
+        INTEGER connection_id PK, FK "-> bank_connections.id"
+        TEXT request_key PK
+        TEXT request_plan "required"
+    }
+    sync_leases {
+        INTEGER connection_id PK, FK "-> bank_connections.id"
+        TEXT token "required"
+        INTEGER expires_at "required"
+    }
+    sync_runs {
+        TEXT run_id PK
+        INTEGER user_id FK "-> sync_requests.user_id, required"
+        INTEGER connection_id FK "-> sync_requests.connection_id, required"
+        TEXT request_key FK "-> sync_requests.request_key, required"
+        TEXT lease_token "required"
+        TEXT stage "required"
+        INTEGER source_count "required"
+        INTEGER committed_sources "required"
+        INTEGER inserted "required"
+        INTEGER skipped "required"
+        INTEGER ordinal "required"
+        TEXT window_progress
+    }
+    sync_schedules {
+        INTEGER connection_id PK, FK "-> bank_connections.id"
+        INTEGER user_id FK "-> users.id, required"
+        TEXT bindings "required"
+        TEXT timezone "required"
+        INTEGER hours "required"
+        INTEGER next_at "required"
+        TEXT slot_key "required"
+        TEXT outcome "required"
+        INTEGER enabled "required"
+        INTEGER retry_count "required"
+    }
     category_group_types ||--o{ category_groups : "type_id"
     users |o--o{ category_groups : "user_id"
     category_groups ||--o{ categories : "group_id"
@@ -207,6 +273,26 @@ erDiagram
     transactions |o--o{ reconcile_events : "adjustment_tx_id"
     users ||--o{ reconcile_events : "user_id"
     accounts ||--o{ reconcile_events : "account_id"
+    accounts ||--o{ sync_coverage : "account_id"
+    bank_connections ||--o{ sync_coverage : "connection_id"
+    users ||--o{ sync_coverage : "user_id"
+    import_batches |o--o{ sync_coverage : "batch_id"
+    accounts ||--o{ sync_receipts : "account_id"
+    bank_connections ||--o{ sync_receipts : "connection_id"
+    users ||--o{ sync_receipts : "user_id"
+    sync_receipts ||--o{ sync_receipt_batches : "attempt_id"
+    import_batches |o--o{ sync_receipt_batches : "batch_id"
+    users ||--o{ sync_sources : "user_id"
+    bank_connections ||--o{ sync_sources : "connection_id"
+    accounts |o--o{ sync_sources : "account_id"
+    bank_connections ||--o{ sync_requests : "connection_id"
+    users ||--o{ sync_requests : "user_id"
+    bank_connections |o--o{ sync_leases : "connection_id"
+    sync_requests ||--o{ sync_runs : "user_id"
+    sync_requests ||--o{ sync_runs : "connection_id"
+    sync_requests ||--o{ sync_runs : "request_key"
+    users ||--o{ sync_schedules : "user_id"
+    bank_connections |o--o{ sync_schedules : "connection_id"
 ```
 
 <!-- schema-diagram:end -->
@@ -331,23 +417,37 @@ pulls every linked account in turn. Secrets are stored encrypted with
 | `status` | TEXT | `disconnected` / `connected` / `awaiting_sms` / `error` |
 | `credentials_encrypted` | BLOB | Fernet-encrypted connector credentials, nullable |
 | `session_encrypted` | BLOB | Fernet-encrypted browser session (profile archive), nullable |
-| `last_sync` | TEXT | ISO datetime of the last successful sync, nullable |
+| `last_sync` | TEXT | ISO datetime of the last successful standard sync, not verified coverage |
 | `last_error` | TEXT | last sync error message, nullable |
 | `created_at` / `updated_at` | TEXT | ISO datetimes |
 
 ### `import_batches`
 
-One row per import run (manual paste or connector sync), so a batch can be
-inspected and — planned in issue #22 — rolled back.
+A connector delivery may produce several batches when rows route to separate
+accounts. A source batch can exist even if no transaction was inserted.
 
 | Column | Type | Notes |
 | -------- | ------ | ------- |
 | `id` | INTEGER PK | |
 | `account_id` | INTEGER | → `accounts(id)`, `ON DELETE CASCADE` |
 | `connection_id` | INTEGER | → `bank_connections(id)`, `ON DELETE SET NULL`; `NULL` for pastes |
-| `source` | TEXT | `sync` (paste imports currently leave `batch_id` `NULL`) |
+| `source` | TEXT | `sync` or `manual_period` (paste imports currently leave `batch_id` `NULL`) |
 | `inserted` / `skipped` | INTEGER | counts for the run |
 | `created_at` | TEXT | ISO datetime |
+
+### Period sync records
+
+- `sync_sources` identifies the current generation of each account binding.
+  `sync_coverage` records verified dates per source batch, not per destination.
+- `sync_requests` freezes intent, dates and attempt IDs. `sync_receipts` and
+  `sync_receipt_batches` connect committed delivery summaries to their batches.
+- `sync_leases` fences concurrent workers. `sync_runs` stores progress, not
+  browser state or answers. A lost lease can make a run appear interrupted.
+- `sync_schedules` stores owner consent, the next slot and its retry budget.
+  No row means no schedule. Keep the scheduler off during restores.
+
+See the [period contract](development.md#offline-period-connector-contract)
+for coverage invalidation and replay rules.
 
 ### `users`
 

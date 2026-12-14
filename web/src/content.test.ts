@@ -84,6 +84,12 @@ describe("section navigation", () => {
         expect(sectionBySlug("missing")).toBeUndefined();
     });
 
+    it("includes the sync support matrix and adapter guide in the built docs", () => {
+        expect(sectionBySlug("sync-history")?.body).toContain("## Support matrix");
+        expect(sectionBySlug("connector-guide")?.body).toContain("## Live verification checklist");
+        expect(neighbors("sync-history").prev?.slug).toBe("accounts");
+    });
+
     it("returns neighboring pages with edge sentinels", () => {
         expect(neighbors(SECTIONS[0]!.slug)).toMatchObject({ prev: null, next: SECTIONS[1] });
         expect(neighbors(SECTIONS.at(-1)!.slug)).toMatchObject({

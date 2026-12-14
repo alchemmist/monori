@@ -9,6 +9,9 @@ If you are upgrading from an earlier version, there is nothing to do: a default
 **T-Bank** account is created automatically and all your existing transactions
 are moved onto it, so everything behaves exactly as before.
 
+For connected accounts, see [Choosing what to sync](sync-history.md) before
+linking multiple accounts or rechecking a statement.
+
 ## Managing accounts
 
 Accounts live on the **Accounts** page in the sidebar. Each one has:

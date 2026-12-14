@@ -91,12 +91,15 @@ still T-Bank-shaped; pluggable per-bank parsers are planned in issue #1.
 ## Automatic sync
 
 Instead of pasting, an account can be connected to a **bank connector** and
-synced on demand from the Accounts page ("Connect bank" → "Sync now"). A sync
-fetches your operations, runs them through this exact same pipeline (hash-based
-dedup + keyword categorization), and lands them as an import batch, so re-syncing
-never double-counts. There is no background scheduler — syncs run only when you
-press the button. Setup and the important security/terms caveats are documented
-in [Configuration → Bank sync connectors](configuration.md#bank-sync-connectors).
+synced on demand from the Accounts page. Unlike paste preview, sync can write
+rows immediately, including from partial results. A fresh period request checks
+for matching occurrences after account routing, then categorizes new rows.
+Review the statement if descriptions or account mappings have changed.
+
+[Choosing what to sync](sync-history.md) explains when to recheck a range,
+resume a run or enable a schedule. Scheduling is off by default. See
+[Configuration → Bank sync connectors](configuration.md#bank-sync-connectors)
+for setup and security precautions.
 
 Per-batch import logging with rollback and rule re-runs is planned in issue #22;
 a richer multi-field rules engine (priorities, multiple actions, dry-run) in

@@ -297,7 +297,7 @@ allows existing connections to preview incremental refresh or the next gap.
 This flag indicates API support, not a verified baseline for a given account.
 The dialog requires a successful preview before offering **Sync now** for
 these modes. Changing the period or saving a bank account clears the preview.
-First-time linking still offers only standard sync and explicit finite periods.
+First-time linking does not offer incremental refresh or gap planning.
 Deploy the updated client before enabling this flag on the API.
 
 ### `POST /api/connections`
@@ -368,7 +368,7 @@ fragments, bank cursors or challenge answers are persisted by this extension.
 
 ### `POST /api/connections/{id}/sync`
 
-Runs a sync now over every linked account (`400` if none are linked). If login
+Without a body, runs a sync now over every linked account (`400` if none are linked). If login
 needs user input the response includes a typed `challenge` and the connection
 moves to `awaiting_sms`; otherwise each account's rows are committed as their
 own batch (`source: "sync"`) and the response summarizes the run:
@@ -455,6 +455,11 @@ A completed request adds `periods` to the normal summary, for example:
       "accountId": 7,
       "requested": { "start": "2024-02-29", "end": "2024-03-01" },
       "outcome": "partial"
+    },
+    {
+      "accountId": 8,
+      "requested": { "start": "2024-02-29", "end": "2024-03-01" },
+      "outcome": "empty"
     }
   ]
 }

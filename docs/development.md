@@ -215,8 +215,10 @@ points straight at the failing tool.
 ## Offline period connector contract
 
 `server/app/connectors/periods.py` defines the typed `pull(plan, window)` path
-alongside legacy `sync(since)`. The REST API and runners still use the legacy
-path. No live credentials are needed to run the reference adapters:
+alongside legacy `sync(since)`. Bodyless requests use the legacy path; an
+explicit period uses the typed runner. Start with the [connector guide](connector-guide.md)
+for a runnable fixture and the complete offline test command. No live
+credentials are needed to run the reference adapters:
 
 ```sh
 .venv/bin/pytest -q server/tests/unit/test_sync_periods.py
@@ -241,14 +243,16 @@ synthetic source IDs, not database deduplication or real bank capabilities.
 
 Run `pytest -q server/tests/integration/test_history_contract.py` from a
 prepared test environment. The same 72 month ends (2019–2024) drive a
-synthetic archive, T-Bank CSV and Yandex Pay HTML through both local and
+synthetic archive, cursor API, T-Bank CSV and Yandex Pay HTML through local and
 private HTTP runners. The expected ledger counts two identical debits and
 one credit per day, by source account, date and signed amount. Comparing
 only the final balance would miss compensating errors.
 
 To add an adapter, extend the `adapter` fixture and supply its offline
 transport in `page`. Check the actual request bounds or work in `_check_read`.
-The CSV deliberately contains extra dates even for short requests. The
+The cursor fixture returns 24 new operations per page and repeats one event
+across each boundary. It reads nine pages for the full range and one for the
+last week. The CSV deliberately contains extra dates even for short requests. The
 newest-first feed uses 108 overlapping three-item views for the full range
 and only two for the last week. Stalling on view 65 withholds the unfinished
 day. Resuming the committed partial result replays its receipt; a fresh read
@@ -393,7 +397,6 @@ needs consent and scope review, revocation handling, encrypted token storage
 and recovery when a rotated token becomes invalid before local commit.
 Browser pilots do not establish official API support. Scheduling alone does
 not satisfy the live-provider milestone of #38.
-
 
 ### Temporary provider failures
 
