@@ -337,6 +337,7 @@ export type PeriodCalendar = Record<
 >;
 
 export interface AvailableConnector {
+    backgroundSync?: boolean;
     verifiedRefresh?: boolean;
     manualPeriods?: PeriodCalendar;
     bank: string;
@@ -360,6 +361,32 @@ export type ManualSyncPeriod =
               | "last_3_months"
               | "this_year";
       };
+
+export type SyncCommand =
+    | { period: ManualSyncPeriod; key: string | undefined }
+    | { runId: string }
+    | { challengeId: string; code: string };
+
+export interface SyncProgress {
+    runId: string;
+    stage:
+        | "running"
+        | "awaiting_user"
+        | "completed"
+        | "partial"
+        | "failed"
+        | "cancelled"
+        | "interrupted";
+    sourceCount: number;
+    committedSources: number;
+    inserted: number;
+    skipped: number;
+    windows?: {
+        total: number;
+        committed: number;
+        last: NonNullable<SyncResult["periods"]>[number] | null;
+    };
+}
 
 export interface SyncResult {
     challengeId?: string;

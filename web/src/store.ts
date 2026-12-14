@@ -122,9 +122,10 @@ interface StoreState {
         credentials: Record<string, string>;
     }) => Promise<{ id: Id }>;
     deleteConnection: (id: Id) => Promise<void>;
+    backgroundSync: typeof api.backgroundSync;
     syncConnection: (id: Id, period?: ManualSyncPeriod, requestKey?: string) => Promise<SyncResult>;
     submitConnectionSms: (id: Id, code: string, challengeId?: string) => Promise<SyncResult>;
-    cancelConnectionSync: (id: Id) => Promise<void>;
+    cancelConnectionSync: (id: Id, runId?: string) => Promise<void>;
 }
 
 /** Rows per background chunk once the light snapshot has painted. */
@@ -1894,6 +1895,12 @@ export const useStore = create<StoreState>((set, get) => ({
         await get().load();
     },
 
+    async backgroundSync(...args) {
+        if (isDemo()) throw new Error("Bank sync is not available in the demo");
+        const res = await api.backgroundSync(...args);
+        if (!("runId" in res)) await get().load();
+        return res;
+    },
     async syncConnection(...args) {
         if (isDemo()) throw new Error("Bank sync is not available in the demo");
         const res = await api.syncConnection(...args);
@@ -1908,9 +1915,9 @@ export const useStore = create<StoreState>((set, get) => ({
         return res;
     },
 
-    async cancelConnectionSync(id) {
+    async cancelConnectionSync(...args) {
         if (isDemo()) return;
-        await api.cancelConnectionSync(id);
+        await api.cancelConnectionSync(...args);
         await get().load();
     },
 }));

@@ -2,6 +2,8 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Button, Radio } from "@mantine/core";
 import { useStore } from "../store.js";
 import { standard, selectedRange } from "./syncPeriod.js";
+import { useSyncProgress } from "./useSyncProgress.js";
+import { SyncRunProgress } from "./SyncRunProgress.jsx";
 import { SyncPeriodPicker } from "./SyncPeriodPicker.jsx";
 import { api } from "../api.js";
 import { fmtDate } from "../format.js";
@@ -16,6 +18,7 @@ import type {
     Id,
     SyncChallenge,
     SyncResult,
+    SyncCommand,
 } from "../types.js";
 
 const STATUS_THEME: Record<string, string> = {
@@ -38,7 +41,7 @@ const formatYandexCode = (value: string, length: number) => {
 const formatCountdown = (seconds: number) =>
     `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
 
-type DialogStep = "credentials" | "ready" | "syncing" | "sms" | "done" | "error";
+type DialogStep = "credentials" | "ready" | "syncing" | "progress" | "sms" | "done" | "error";
 interface DialogFooter {
     apply: string;
     onApply: () => void | Promise<void>;
@@ -61,6 +64,7 @@ export default function ConnectionDialog({
     const {
         createConnection,
         syncConnection,
+        backgroundSync,
         submitConnectionSms,
         cancelConnectionSync,
         deleteConnection,
@@ -151,7 +155,72 @@ export default function ConnectionDialog({
     );
     const [challengeId, setChallengeId] = useState<string>();
 
+    const background = (connection == null ? connector : readyConnector)?.backgroundSync === true;
+    const { progress, setProgress, active, pollError, setPollError } = useSyncProgress(
+        background && !busy && (step === "ready" || step === "progress") ? connId : null,
+    );
+    const tracking = step === "progress" || (step === "ready" && active);
+    const showResult = (res: SyncResult) => {
+        setCode("");
+        setChallengeId(res.challengeId);
+        if (res.status === "awaiting_sms") {
+            setChallenge(res.challenge ?? null);
+            setResendSeconds(res.challenge?.canResend === true ? RESEND_DELAY_SECONDS : 0);
+            setStep("sms");
+        } else {
+            setResult(res);
+            setStep("done");
+        }
+    };
+    const dispatch = async (id: Id, command: SyncCommand) => {
+        setBusy(true);
+        if ("runId" in command && step === "ready") {
+            setSelection(standard);
+            setPreview(undefined);
+        }
+        setError("");
+        setPollError("");
+        setCode("");
+        try {
+            const res = await backgroundSync(id, command);
+            if ("runId" in res) {
+                setProgress(res);
+                setStep("progress");
+                return;
+            }
+            showResult(res);
+        } catch (e) {
+            setPollError(String(e));
+            setStep(progress && !("period" in command) ? "progress" : "error");
+            setError(String(e));
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    const stop = async () => {
+        if (!progress || connId == null) return;
+        setBusy(true);
+        try {
+            await cancelConnectionSync(connId, progress.runId);
+            const latest = await api.syncProgress(connId);
+            if (latest?.runId === progress.runId) {
+                setProgress(latest);
+                setPollError("");
+            }
+            setStep("progress");
+        } catch (e) {
+            setPollError(String(e));
+        } finally {
+            setBusy(false);
+        }
+    };
+
     const runSync = async (id: Id) => {
+        if (background && range) {
+            setProgress(undefined);
+            return dispatch(id, { period: range, key: requestKey });
+        }
         setError("");
         setStep("syncing");
         try {
@@ -159,16 +228,7 @@ export default function ConnectionDialog({
             const res = range
                 ? await syncConnection(id, range, requestKey)
                 : await syncConnection(id);
-            setChallengeId(res.challengeId);
-            if (res.status === "awaiting_sms") {
-                setCode("");
-                setChallenge(res.challenge ?? null);
-                setResendSeconds(res.challenge?.canResend === true ? RESEND_DELAY_SECONDS : 0);
-                setStep("sms");
-            } else {
-                setResult(res);
-                setStep("done");
-            }
+            showResult(res);
         } catch (e) {
             setError(String(e));
             setStep("error");
@@ -211,6 +271,8 @@ export default function ConnectionDialog({
 
     const confirmSms = async (overrideCode?: string) => {
         const value = overrideCode ?? submittedCode;
+        if (background && challengeId !== undefined && connId != null)
+            return dispatch(connId, { challengeId, code: value });
         setError("");
         setStep("syncing");
         try {
@@ -294,10 +356,9 @@ export default function ConnectionDialog({
         }
     };
 
-    // closing mid-OTP abandons the parked login on the server so its browser
-    // session doesn't leak
+    // Background questions survive closing; legacy logins must release the browser.
     const handleClose = () => {
-        if (step === "sms" && connId != null) {
+        if (step === "sms" && connId != null && !(background && challengeId !== undefined)) {
             cancelConnectionSync(connId).catch(() => {});
         }
         onClose();
@@ -317,7 +378,10 @@ export default function ConnectionDialog({
     let footer: DialogFooter = { apply: "Close", onApply: handleClose, applyProps: {} };
     let body: ReactNode = null;
 
-    if (step === "credentials") {
+    if (tracking) {
+        body = null;
+        if (active) footer = { apply: "Stop sync", onApply: stop, applyProps: { loading: busy } };
+    } else if (step === "credentials") {
         body = (
             <>
                 <FSelect
@@ -619,7 +683,7 @@ export default function ConnectionDialog({
                 {result.periods?.map(({ accountId, requested, outcome }) => (
                     <Txt
                         block
-                        key={accountId}
+                        key={`${accountId}:${requested.start}`}
                         tone={outcome === "partial" ? "warning" : "secondary"}
                     >
                         Source #{accountId} · {requested.start} — {requested.end}:{" "}
@@ -671,14 +735,26 @@ export default function ConnectionDialog({
             applyLoading={footer.applyProps.loading ?? false}
             applyDisabled={
                 footer.applyProps.disabled === true ||
-                range === null ||
-                (step === "ready" && needsPreview && refDirty)
+                (!active && step !== "progress" && range === null) ||
+                (!active && step === "ready" && needsPreview && refDirty)
             }
+            cancelText={active || (background && step === "sms") ? "Close" : "Cancel"}
+            applyDanger={active && tracking}
             onCancel={handleClose}
         >
             <div style={{ display: "flex", flexDirection: "column", gap: 12, paddingTop: 4 }}>
+                {progress && (step === "progress" || step === "ready") && (
+                    <SyncRunProgress
+                        run={progress}
+                        busy={busy || (step === "ready" && !active && refDirty)}
+                        onResume={() => {
+                            if (connId != null) void dispatch(connId, { runId: progress.runId });
+                        }}
+                    />
+                )}
+                {pollError && step !== "error" && <div role="alert">{pollError}</div>}
                 {body}
-                {calendar && (step === "credentials" || step === "ready") && (
+                {!active && calendar && (step === "credentials" || step === "ready") && (
                     <SyncPeriodPicker
                         calendar={calendar}
                         selection={selection}
@@ -697,7 +773,7 @@ export default function ConnectionDialog({
                     <Txt>Save the bank account before previewing dates.</Txt>
                 )}
                 {needsPreview && step === "ready" && error && <div role="alert">{error}</div>}
-                {preview && step !== "done" && !refDirty && (
+                {!active && preview && step !== "done" && !refDirty && (
                     <div aria-live="polite">
                         <Txt block>
                             Preview ({calendar?.timezone}). Dates may change before sync starts.

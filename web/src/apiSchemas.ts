@@ -285,6 +285,7 @@ export const availableConnectorsSchema = z.array(
         label: z.string(),
         connectionParams: z.array(connectorParameterSchema),
         accountParams: z.array(connectorParameterSchema),
+        backgroundSync: z.boolean().exactOptional(),
         verifiedRefresh: z.boolean().exactOptional(),
         manualPeriods: z
             .strictObject({
@@ -316,17 +317,40 @@ const syncAccountSchema = z.strictObject({
     dateFrom: z.string().nullable(),
     dateTo: z.string().nullable(),
 });
+const sourceResult = z.strictObject({
+    accountId: id,
+    requested: requestedDates,
+    outcome: z.enum(["complete", "empty", "partial"]),
+});
+const count = z.int().nonnegative();
+export const syncProgressSchema = z
+    .strictObject({
+        runId: z.uuid(),
+        stage: z.enum([
+            "running",
+            "awaiting_user",
+            "completed",
+            "partial",
+            "failed",
+            "cancelled",
+            "interrupted",
+        ]),
+        sourceCount: z.int().positive(),
+        committedSources: count,
+        inserted: count,
+        skipped: count,
+        windows: z
+            .strictObject({
+                total: z.int().positive(),
+                committed: count,
+                last: sourceResult.nullable(),
+            })
+            .refine((w) => w.committed <= w.total)
+            .exactOptional(),
+    })
+    .refine((p) => p.committedSources <= p.sourceCount);
 const syncCompleteSchema = z.strictObject({
-    periods: z
-        .array(
-            z.strictObject({
-                accountId: id,
-                requested: requestedDates,
-                outcome: z.enum(["complete", "empty", "partial"]),
-            }),
-        )
-        .min(1)
-        .exactOptional(),
+    periods: z.array(sourceResult).min(1).exactOptional(),
     status: connectionStatusSchema,
     inserted: z.number().int().nonnegative(),
     skipped: z.number().int().nonnegative(),

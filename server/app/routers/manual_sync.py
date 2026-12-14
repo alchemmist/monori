@@ -236,6 +236,7 @@ def advertise(info: base.ConnectorInfo) -> None:
         if value == "last_month":
             dates["last_month_end"] = period.end.isoformat()
     info.manual_periods = dates
+    info.background_sync = os.getenv("MONORI_SYNC_BACKGROUND") == "1"
     info.verified_refresh = os.getenv("MONORI_VERIFIED_REFRESH") == "1"
 
 

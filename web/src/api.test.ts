@@ -540,6 +540,30 @@ describe("api", () => {
         fetch.mockResolvedValueOnce(ok([{ accountId: 1, requested: null }]));
         await expect(api.previewSync(7, period)).rejects.toThrow();
     });
+    it("validates background snapshots and scopes resume and cancellation", async () => {
+        const runId = "a0000000-1234-4abc-8123-123456789abc";
+        const progress = {
+            runId,
+            stage: "running",
+            sourceCount: 1,
+            committedSources: 0,
+            inserted: 0,
+            skipped: 0,
+        };
+        fetch
+            .mockResolvedValueOnce(ok(progress))
+            .mockResolvedValueOnce(ok(progress))
+            .mockResolvedValueOnce(ok({ cancelled: 7 }))
+            .mockResolvedValueOnce(ok({ ...progress, committedSources: 2 }));
+        expect(await api.backgroundSync(7, { runId })).toEqual(progress);
+        expect(fetch.mock.calls[0]![0]).toBe(
+            `/api/connections/7/sync/${runId}/resume?background=true`,
+        );
+        expect(await api.syncProgress(7)).toEqual(progress);
+        await api.cancelConnectionSync(7, runId);
+        expect(fetch.mock.calls[2]![0]).toBe(`/api/connections/7/cancel?run_id=${runId}`);
+        await expect(api.syncProgress(7)).rejects.toThrow();
+    });
     it("sends retry identity only for a finite window", async () => {
         const key = "a0000000-1234-4abc-8123-123456789abc";
         await api.syncConnection(1, { kind: "preset", value: "last_7_days" }, key);

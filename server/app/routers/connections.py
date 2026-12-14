@@ -683,6 +683,7 @@ def delete_connection(
 def cancel_sync(
     cid: int,
     user: Annotated[AuthenticatedUser, Depends(current_user)],
+    run_id: UUID | None = None,
 ) -> dict[str, int]:
     """Fence further writes before signalling the browser; keep committed imports."""
     uid = user.id
@@ -692,6 +693,15 @@ def cancel_sync(
             dbmod.begin_write(c)
             _load(c, cid, uid)
             token = sync_lease.owner(c, cid)
+            if (
+                run_id is not None
+                and not c.execute(
+                    "SELECT 1 FROM sync_runs WHERE user_id=? AND connection_id=? AND run_id=?"
+                    " AND lease_token=? AND stage IN ('running','awaiting_user')",
+                    (uid, cid, str(run_id), token),
+                ).fetchone()
+            ):
+                raise HTTPException(409, "sync run is no longer active")
             if token is not None:
                 sync_progress.stage(c, token, "cancelled")
             cancellation = sync_lease.cancellation_guard(c, cid, token)

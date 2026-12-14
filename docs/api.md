@@ -496,7 +496,14 @@ The response to `/sync` reports the dates actually requested.
 
 ### Background manual sync
 
-With `MONORI_SYNC_BACKGROUND=1`, append `?background=true` to a manual
+When `MONORI_SYNC_BACKGROUND=1`, eligible manual calendars also advertise
+`backgroundSync: true`. Deploy the updated web client before enabling this
+flag because older clients validate connector fields strictly. The dialog
+uses this mode only for explicit manual periods, never for standard sync.
+It checks the latest run on reopening, slows polling in hidden tabs and
+stops at terminal stages. Closing does not cancel a background question.
+
+To request background execution, append `?background=true` to a manual
 `POST /sync`, `POST /sync/{runId}/resume` or `POST /sms` with `challengeId`
 under the connection. The default remains synchronous. A new dispatch returns
 `202 Accepted` with a progress snapshot including `runId` after the API has
@@ -577,7 +584,11 @@ keep a single API worker when mixing legacy and manual requests.
 
 Abandons a login parked at the OTP step: closes the connector (releasing its
 browser session) and drops the connection out of `awaiting_sms`. Called when the
-user closes the dialog mid-verification. Cancellation also revokes the manual
+user closes a legacy login mid-verification. For a background sync, use
+`?run_id={runId}` on explicit **Stop sync**. This checks the active journal
+and lease together; stale or finished runs return `409` without signalling
+another run. An unscoped cancel remains connection-wide for older clients.
+Cancellation also revokes the manual
 lease across processes. This fences further writes, not necessarily the browser
 in another process. Already committed source imports are not rolled back.
 

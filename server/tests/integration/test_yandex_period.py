@@ -100,10 +100,15 @@ def test_calendar_requires_both_flags(client: TestClient, monkeypatch: pytest.Mo
     assert "verifiedRefresh" not in bank()
     monkeypatch.setenv("MONORI_VERIFIED_REFRESH", "1")
     assert bank()["verifiedRefresh"] is True
+    monkeypatch.delenv("MONORI_SYNC_BACKGROUND", raising=False)
+    assert "backgroundSync" not in bank()
+    monkeypatch.setenv("MONORI_SYNC_BACKGROUND", "1")
+    assert bank()["backgroundSync"] is True
     dates = bank()["manualPeriods"]
     assert dates["timezone"] == "Europe/Moscow"
     assert dates["last_month"] <= dates["last_month_end"] < dates["this_month"] <= dates["today"]
     monkeypatch.delenv("MONORI_MANUAL_PERIODS")
+    assert "backgroundSync" not in bank()
     assert "manualPeriods" not in bank()
     assert "verifiedRefresh" not in bank()
     monkeypatch.setenv("MONORI_MANUAL_PERIODS", "1")

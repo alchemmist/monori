@@ -1416,3 +1416,16 @@ def test_background_crash_is_resumable(
     assert saved["stage"] == "interrupted"
     assert saved["inserted"] == 0
     assert client.post(f"{path}/{saved['runId']}/resume").json()["inserted"] == 1
+
+
+def test_scoped_cancel_cannot_stop_new_run(cid: int, client: TestClient, api: Api) -> None:
+    path = f"/api/connections/{cid}"
+    client.post(path + "/sync", json=CUSTOM).raise_for_status()
+    stale = client.get(path + "/sync/progress").json()["runId"]
+    _link(client, cid, api.account("Second"), "ask")
+    client.post(path + "/sync", json=CUSTOM).raise_for_status()
+    current = client.get(path + "/sync/progress").json()
+    assert client.post(f"{path}/cancel?run_id={stale}").status_code == 409
+    assert client.get(path + "/sync/progress").json() == current
+    client.post(f"{path}/cancel?run_id={current['runId']}").raise_for_status()
+    assert client.get(path + "/sync/progress").json()["stage"] == "cancelled"

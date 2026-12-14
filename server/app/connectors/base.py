@@ -42,6 +42,9 @@ class ConnectorInfo:
     connection_params: list[ConnectorParam] = Field(serialization_alias="connectionParams")
     account_params: list[ConnectorParam] = Field(serialization_alias="accountParams")
 
+    background_sync: bool = Field(
+        default=False, serialization_alias="backgroundSync", exclude_if=lambda value: not value
+    )
     verified_refresh: bool = Field(
         default=False, serialization_alias="verifiedRefresh", exclude_if=lambda value: not value
     )

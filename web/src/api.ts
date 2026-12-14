@@ -12,6 +12,8 @@ import type {
     Snapshot,
     ManualSyncPeriod,
     SyncResult,
+    SyncCommand,
+    SyncProgress,
     Transaction,
     TransactionCreate,
     TransactionPage,
@@ -59,6 +61,7 @@ import {
     snapshotSchema,
     splitsResponseSchema,
     syncResultSchema,
+    syncProgressSchema,
     syncPreviewSchema,
     transactionPageSchema,
     transactionCreateSchema,
@@ -405,6 +408,32 @@ export const api = {
         }).then(json(connectionSchema)),
     deleteConnection: (id: Id): Promise<{ deleted: Id }> =>
         apiFetch(`/api/connections/${id}`, { method: "DELETE" }).then(json(deletedResponseSchema)),
+    syncProgress: (id: Id): Promise<SyncProgress | null> =>
+        apiFetch(`/api/connections/${id}/sync/progress`).then(json(syncProgressSchema.nullable())),
+    backgroundSync: (id: Id, command: SyncCommand): Promise<SyncResult | SyncProgress> => {
+        const route =
+            "runId" in command
+                ? `sync/${encodeURIComponent(command.runId)}/resume`
+                : "period" in command
+                  ? "sync"
+                  : "sms";
+        return apiFetch(`/api/connections/${id}/${route}?background=true`, {
+            method: "POST",
+            ...("runId" in command
+                ? {}
+                : {
+                      headers: {
+                          "Content-Type": "application/json",
+                          ...("key" in command && command.key !== undefined
+                              ? { "Idempotency-Key": command.key }
+                              : {}),
+                      },
+                      body: JSON.stringify(
+                          "period" in command ? { period: command.period } : command,
+                      ),
+                  }),
+        }).then(json(syncProgressSchema.or(syncResultSchema)));
+    },
     previewSync: (id: Id, period: ManualSyncPeriod) =>
         apiFetch(`/api/connections/${id}/sync/preview`, {
             method: "POST",
@@ -430,10 +459,11 @@ export const api = {
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ code, challengeId }),
         }).then(json(syncResultSchema)),
-    cancelConnectionSync: (id: Id): Promise<{ cancelled: Id }> =>
-        apiFetch(`/api/connections/${id}/cancel`, { method: "POST" }).then(
-            json(cancelledResponseSchema),
-        ),
+    cancelConnectionSync: (id: Id, runId?: string): Promise<{ cancelled: Id }> =>
+        apiFetch(
+            `/api/connections/${id}/cancel${runId !== undefined ? `?run_id=${encodeURIComponent(runId)}` : ""}`,
+            { method: "POST" },
+        ).then(json(cancelledResponseSchema)),
     authRegister: (email: string, password: string): Promise<User> =>
         apiFetch("/api/auth/register", {
             method: "POST",
