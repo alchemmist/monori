@@ -8,6 +8,7 @@ from datetime import UTC, date, datetime
 from threading import BoundedSemaphore, Event
 from typing import ClassVar
 from unittest.mock import Mock
+from uuid import uuid4
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -112,6 +113,12 @@ def _link(client: TestClient, cid: int, account: int, ref: str) -> None:
 def test_invalid_period_cannot_start(cid: int, client: TestClient, period: JsonObject) -> None:
     response = client.post(f"/api/connections/{cid}/sync", json={"period": period})
     assert response.status_code == 422
+    expected = "invalid sync period"
+    if period.get("kind") == "all_available":
+        expected = "archive sync is disabled"
+    elif period.get("end") == "2024-12-31":
+        expected = "period exceeds the source window limit"
+    assert response.json() == {"detail": expected}
     assert "private" not in response.text
     assert not Source.calls
 
@@ -123,7 +130,9 @@ def test_disabled_and_wrong_owner(
     other = login_as(client, "other@example.com")
     assert client.post(path, json=CUSTOM, headers=other).status_code == 404
     monkeypatch.delenv("MONORI_MANUAL_PERIODS")
-    assert client.post(path, json=CUSTOM).status_code == 409
+    response = client.post(path, json=CUSTOM)
+    assert response.status_code == 409
+    assert response.json() == {"detail": "manual periods are disabled"}
     assert client.post(path, content="null").status_code == 422
     assert not Source.calls
 
@@ -249,7 +258,9 @@ def test_legacy_adapter_cannot_fallback(
     cid: int, client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.delattr(Source, "capabilities")
-    assert client.post(f"/api/connections/{cid}/sync", json=CUSTOM).status_code == 409
+    response = client.post(f"/api/connections/{cid}/sync", json=CUSTOM)
+    assert response.status_code == 409
+    assert response.json() == {"detail": "connector does not support manual periods"}
     assert not Source.calls
 
 
@@ -766,7 +777,9 @@ def test_http_retry_partial_is_not_a_new_read(cid: int, client: TestClient, api:
     assert client.post(path, json=CUSTOM, headers=KEY).json() == original
     assert len(Source.calls) == 1
     api.account("Another", AccountOptions(card_tails=["1234"]))
-    assert client.post(path, json=CUSTOM, headers=KEY).status_code == 409
+    response = client.post(path, json=CUSTOM, headers=KEY)
+    assert response.status_code == 409
+    assert response.json() == {"detail": "sync request no longer matches the original scope"}
     other = login_as(client, "another@example.com")
     assert client.post(path, json=CUSTOM, headers={**KEY, **other}).status_code == 404
     assert len(Source.calls) == 1
@@ -794,7 +807,9 @@ def test_refresh_opt_in_and_no_legacy_baseline(
 ) -> None:
     path = f"/api/connections/{cid}/sync"
     monkeypatch.delenv("MONORI_VERIFIED_REFRESH", raising=False)
-    assert client.post(path, json=INCREMENTAL).status_code == 409
+    response = client.post(path, json=INCREMENTAL)
+    assert response.status_code == 409
+    assert response.json() == {"detail": "verified refresh is disabled"}
     monkeypatch.setenv("MONORI_VERIFIED_REFRESH", "1")
     with closing(db.connect()) as c:
         c.execute("UPDATE bank_connections SET last_sync='2024-03-07' WHERE id=?", (cid,))
@@ -839,7 +854,9 @@ def test_verified_refresh_overlap_and_keyed_replay(
     )
     for value in ("0", "-1", "oops"):
         monkeypatch.setenv("MONORI_SYNC_OVERLAP_DAYS", value)
-        assert client.post(path, json=INCREMENTAL).status_code == 409
+        response = client.post(path, json=INCREMENTAL)
+        assert response.status_code == 409
+        assert response.json() == {"detail": "invalid refresh overlap configuration"}
     assert len(Source.calls) == 6
 
 
@@ -861,7 +878,9 @@ def test_gaps_skip_covered_account_and_resume_challenge(
     done = client.post(f"/api/connections/{cid}/sms", json=answer).json()
     assert [p["accountId"] for p in done["periods"]] == [second]
     assert client.post(path, json=gap, headers=KEY).json() == done
-    assert client.post(path, json=gap).status_code == 409
+    response = client.post(path, json=gap)
+    assert response.status_code == 409
+    assert response.json() == {"detail": "no unverified days in the requested period"}
     refresh_clock.now.return_value = datetime(2024, 3, 9, 9, tzinfo=UTC)
     preview = client.post(path + "/preview", json=INCREMENTAL).json()
     assert [r["requested"]["start"] for r in preview] == ["2024-03-05", "2024-03-07"]
@@ -943,7 +962,9 @@ def test_window_limit_and_preview_no_side_effects(
     }
     assert client.post(preview, json=horizon, headers=KEY).status_code == 422
     assert client.post(preview).status_code == 422
-    assert client.post(path, json=_march(6, 5, "next_gap")).status_code == 422
+    response = client.post(path, json=_march(6, 5, "next_gap"))
+    assert response.status_code == 422
+    assert response.json() == {"detail": "invalid gap horizon"}
     assert client.post(path, json=_march(6, 8, "next_gap")).status_code == 422
     with closing(db.connect()) as c:
         assert c.execute("SELECT COUNT(*) FROM sync_sources").fetchone()[0] == 0
@@ -951,7 +972,9 @@ def test_window_limit_and_preview_no_side_effects(
     assert not Source.calls
     assert client.post(path, json=_march(1, 7)).status_code == 200
     refresh_clock.now.return_value = datetime(2024, 4, 30, 12, tzinfo=UTC)
-    assert client.post(path, json=INCREMENTAL).status_code == 422
+    response = client.post(path, json=INCREMENTAL)
+    assert response.status_code == 422
+    assert response.json() == {"detail": "refresh exceeds the source window limit; fill gaps first"}
     assert len(Source.calls) == 1
 
 
@@ -1221,7 +1244,9 @@ def test_resume_disjoint_windows_at_commit_boundary(
     }
     resume = f"{path}/{saved['runId']}/resume"
     monkeypatch.delenv("MONORI_SYNC_WINDOWS")
-    assert client.post(resume).status_code == 409
+    response = client.post(resume)
+    assert response.status_code == 409
+    assert response.json() == {"detail": "multi-window sync is disabled"}
     monkeypatch.setenv("MONORI_SYNC_WINDOWS", "1")
     replacement = remote_runner() if mode == "remote" else LocalRunner()
     monkeypatch.setattr(connections, "get_runner", lambda: replacement)
@@ -1282,7 +1307,9 @@ def test_window_budget_checks_before_dispatch(
     monkeypatch.setenv("MONORI_SYNC_WINDOWS", "1")
     large = {"period": {"kind": "custom", "start": "0001-01-01", "end": "2024-01-01"}}
     for endpoint in (path, path + "/preview"):
-        assert client.post(endpoint, json=large).status_code == 422
+        response = client.post(endpoint, json=large)
+        assert response.status_code == 422
+        assert response.json() == {"detail": "too many sync windows"}
     assert not Source.calls
     assert client.get(path + "/progress").json() is None
 
@@ -1520,7 +1547,9 @@ def test_invalid_manual_scope_never_dispatches(
     assert client.post(path, json=CUSTOM, headers=[*KEY.items(), *KEY.items()]).status_code == 422
     assert client.post(path + "/00000000-0000-4000-8000-000000000001/resume").status_code == 404
     monkeypatch.delitem(base.REGISTRY, ("period", "fake"))
-    assert client.post(path + "/preview", json=CUSTOM).status_code == 409
+    response = client.post(path + "/preview", json=CUSTOM)
+    assert response.status_code == 409
+    assert response.json() == {"detail": "connector unavailable"}
     _link(client, 0, api.default_account(), "first")
     assert client.post(path + "/preview", json=CUSTOM).status_code == 400
     assert not Source.calls
@@ -1724,3 +1753,37 @@ def test_postgres_lease_clock_reads_wall_time_not_transaction_start() -> None:
     c.execute.assert_called_once_with(
         "SELECT FLOOR(EXTRACT(EPOCH FROM clock_timestamp()))::bigint AS epoch"
     )
+
+
+@pytest.mark.parametrize("missing", ["attempt", "window", "part_attempt"])
+def test_stored_plan_never_truncates_mismatched_sources(
+    missing: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("MONORI_SYNC_WINDOWS", "1")
+    body = manual_sync.Preset(kind="preset", value="last_7_days")
+    plan = PullPlan.resolve(body.value, datetime(2024, 3, 7, tzinfo=UTC), Source.capabilities)
+    sources = manual_sync.Sources(1, 7, [2, 3], "bindings")
+    saved = manual_sync.RequestPlan(body, plan, sources.bindings, [uuid4(), uuid4()])
+    if missing == "window":
+        saved.windows = [plan.period]
+    else:
+        saved.attempts.pop()
+        if missing == "part_attempt":
+            saved.parts = [plan.period]
+    with pytest.raises(ValueError, match="zip"):
+        saved.deliveries(sources)
+
+
+@pytest.mark.usefixtures("refresh_clock")
+def test_today_only_baseline_and_gap_independence(
+    cid: int, client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = f"/api/connections/{cid}/sync"
+    today = _march(7, 7)
+    client.post(path, json=today).raise_for_status()
+    preview = client.post(path + "/preview", json=INCREMENTAL)
+    assert preview.json()[0]["requested"] == {"start": "2024-03-07", "end": "2024-03-07"}
+    monkeypatch.setenv("MONORI_SYNC_OVERLAP_DAYS", "invalid")
+    gap = client.post(path + "/preview", json=_march(6, 7, "next_gap"))
+    assert gap.json()[0]["requested"] == {"start": "2024-03-06", "end": "2024-03-06"}
+    assert len(Source.calls) == 1
