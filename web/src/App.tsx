@@ -197,7 +197,7 @@ export default function App({
     return (
         <div className="layout">
             <Sidebar page={page} basePath={basePath} />
-            <main className="content">
+            <main className="content" tabIndex={-1}>
                 {demo && !bannerHidden && (
                     <div className="demo-banner">
                         <span className="demo-banner__badge">Demo</span>

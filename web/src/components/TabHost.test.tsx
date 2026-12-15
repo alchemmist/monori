@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import TabHost from "./TabHost.jsx";
-import { renderUI, screen, waitFor, resetStore, seed, tx } from "../test/render.jsx";
+import { fireEvent, renderUI, screen, waitFor, resetStore, seed, tx } from "../test/render.jsx";
 import { useStore } from "../store.js";
 import type { TabDescriptor } from "../types.js";
 
@@ -59,6 +59,14 @@ describe("TabHost", () => {
     beforeEach(() => {
         resetStore();
         seed();
+    });
+
+    it("can close a bank tab while its code is still loading", () => {
+        openTabs({ id: 1, kind: "bank-sync", props: { accountId: 1 }, key: "bank-sync:1" });
+        renderUI(<TabHost />);
+        expect(screen.getByRole("status")).toHaveTextContent("Loading bank sync…");
+        fireEvent.click(screen.getByRole("button", { name: "Close Bank sync" }));
+        expect(useStore.getState().tabs).toHaveLength(0);
     });
 
     it("keeps the restored reconcile tab until the snapshot loads and closes it only if its account disappears", async () => {

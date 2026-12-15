@@ -57,6 +57,10 @@ type ConnectionAccount = Pick<Account, "id" | "name"> & Partial<Pick<Account, "b
 type ConnectionSummary = Pick<Connection, "id" | "bank" | "kind" | "status" | "lastSync"> &
     Partial<Pick<Connection, "lastError">>;
 
+function focusChallenge(input: HTMLInputElement | null) {
+    if (document.activeElement === document.body) input?.focus();
+}
+
 export default function ConnectionDialog({
     account,
     connection,
@@ -683,7 +687,7 @@ export default function ConnectionDialog({
                     maxLength={
                         numericCode ? (yandexCodeLength === 6 ? 7 : yandexCodeLength) : undefined
                     }
-                    autoFocus={document.activeElement === document.body}
+                    ref={focusChallenge}
                 />
                 {isCaptcha && (
                     <Button

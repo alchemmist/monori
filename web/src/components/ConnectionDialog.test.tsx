@@ -46,6 +46,14 @@ describe("ConnectionDialog", () => {
         vi.clearAllMocks();
     });
 
+    it("does not reuse another login while the snapshot is unavailable", async () => {
+        useStore.setState({ snapshot: null });
+        vi.spyOn(api, "connectionsAvailable").mockResolvedValue([connector]);
+        renderUI(<ConnectionDialog account={account} onClose={vi.fn()} />);
+        expect(await screen.findByLabelText("Login")).toHaveValue("");
+        expect(screen.getByRole("button", { name: "Connect & sync" })).toBeDisabled();
+    });
+
     it("creates a login, links the account and enters the SMS confirmation step", async () => {
         vi.spyOn(api, "connectionsAvailable").mockResolvedValue([connector]);
         const create = vi

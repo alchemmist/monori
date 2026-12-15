@@ -163,14 +163,14 @@ describe("AccountsPage", () => {
             );
         });
 
-        it.each([["Delete", "Delete Card"]])("opens the %s dialog", async (action, title) => {
+        it("opens the delete dialog", async () => {
             seed({ accounts: [account(1, { name: "Card" })] });
             const { user } = renderUI(<AccountsPage />);
 
             await openMenu(user, "Card");
-            await user.click(await screen.findByRole("menuitem", { name: action }));
+            await user.click(await screen.findByRole("menuitem", { name: "Delete" }));
 
-            expect(screen.getByRole("dialog")).toHaveTextContent(title);
+            expect(screen.getByRole("dialog")).toHaveTextContent("Delete Card");
         });
 
         it("names the connection action after whether one already exists", async () => {
@@ -702,10 +702,10 @@ describe("AccountsPage", () => {
                 delete snapshot.connections;
                 useStore.setState({ snapshot });
             });
-            expect(await screen.findByRole("complementary")).toHaveTextContent(
-                "Bank sync — Account 1",
-            );
+            expect(await screen.findByText("Bank sync — Account 1")).toBeVisible();
             expect(api.syncConnection).not.toHaveBeenCalled();
+            fireEvent.click(screen.getByRole("button", { name: "Close Bank sync" }));
+            expect(useStore.getState().tabs).toHaveLength(0);
         });
 
         it("keeps a single sync running across collapse and navigation without taking focus", async () => {
@@ -743,7 +743,9 @@ describe("AccountsPage", () => {
             await user.click(screen.getByRole("button", { name: "Collapse Bank sync" }));
             rerender(
                 <>
-                    <input aria-label="Transaction search" />
+                    <main tabIndex={-1}>
+                        <input aria-label="Transaction search" />
+                    </main>
                     <TabHost />
                 </>,
             );
@@ -758,6 +760,7 @@ describe("AccountsPage", () => {
             expect(cancel).not.toHaveBeenCalled();
             await user.click(screen.getByRole("button", { name: "Close Bank sync" }));
             expect(cancel).toHaveBeenCalledExactlyOnceWith(7);
+            expect(screen.getByRole("main")).toHaveFocus();
         });
 
         it("hands the existing connection to the bank sync tab", async () => {
@@ -775,7 +778,8 @@ describe("AccountsPage", () => {
             await openMenu(user, "Card");
             await user.click(await screen.findByRole("menuitem", { name: "Bank sync" }));
 
-            const dialog = await screen.findByRole("complementary");
+            await screen.findByText("Last sync");
+            const dialog = screen.getByRole("complementary");
             expect(dialog).toHaveTextContent("Last sync");
             expect(dialog).not.toHaveTextContent("Connect & sync");
             await user.click(screen.getByRole("button", { name: "Close Bank sync" }));
@@ -797,6 +801,8 @@ describe("AccountsPage", () => {
             )!;
             fireEvent.click(trigger);
             await user.click(await screen.findByRole("menuitem", { name: "Connect bank" }));
+            expect(await screen.findByText("Bank sync — Account 1")).toBeVisible();
+            expect(screen.queryByRole("dialog")).toBeNull();
             await user.click(await screen.findByRole("button", { name: "Close Bank sync" }));
             await waitFor(() => expect(screen.queryByRole("complementary")).toBeNull());
             await act(

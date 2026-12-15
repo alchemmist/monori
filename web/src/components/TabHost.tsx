@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect } from "react";
+import Tab from "../ui/Tab.jsx";
 import { useStore } from "../store.js";
 import { accountBalances } from "../engine/analytics.js";
 import { AccountReconcileTab, AccountEditTab } from "./AccountDialogs.jsx";
@@ -18,20 +19,22 @@ function BankSyncHost({ id, onClose }: { id: unknown; onClose: () => void }) {
     if (!snapshot) return null;
     if (!account) return <UnknownTab onClose={onClose} />;
     const connection = snapshot.connections?.find((c) => c.id === account.connectionId);
+    const close = () => {
+        onClose();
+        const trigger = document.querySelector<HTMLButtonElement>(
+            `[data-sync-account="${account.id}"] button`,
+        );
+        (trigger ?? document.querySelector("main"))?.focus();
+    };
     return (
-        <Suspense fallback={null}>
-            <ConnectionDialog
-                account={account}
-                connection={connection ?? null}
-                onClose={() => {
-                    onClose();
-                    document
-                        .querySelector<HTMLButtonElement>(
-                            `[data-sync-account="${account.id}"] button`,
-                        )
-                        ?.focus();
-                }}
-            />
+        <Suspense
+            fallback={
+                <Tab title="Bank sync" onClose={close}>
+                    <div role="status">Loading bank sync…</div>
+                </Tab>
+            }
+        >
+            <ConnectionDialog account={account} connection={connection ?? null} onClose={close} />
         </Suspense>
     );
 }
