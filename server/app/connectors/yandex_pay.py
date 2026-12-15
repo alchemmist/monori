@@ -89,6 +89,8 @@ ACCOUNT_NOT_FOUND = "Yandex could not find the requested account"
 AUTH_REJECTED = "Yandex rejected the password — check it and try again"
 PIN_INVALID = "Yandex Pay PIN must contain exactly four digits"
 PIN_INPUT_FAILED = "Yandex Pay PIN input is unavailable"
+CODE_INPUT_FAILED = "Yandex Pay confirmation is no longer available. Restart sign-in."
+HISTORY_READ_FAILED = "Yandex Pay could not read the history page. Retry the requested period."
 LOGIN_FAILED = "Yandex ID login did not reach payment history"
 NO_TRANSACTIONS = "Yandex Pay returned no transactions"
 FILTER_MISSING = "Yandex Pay Pay card history filter is unavailable"
@@ -447,6 +449,12 @@ class YandexPayConnector(PlaywrightConnector):
         """
         Authenticate with Yandex ID when the saved browser session expired.
         """
+        try:
+            self._login(page)
+        except PlaywrightError:
+            raise PublicConnectorError(LOGIN_FAILED) from None
+
+    def _login(self, page: Page) -> None:
         page.goto(self.HISTORY_URL, wait_until="domcontentloaded")
         page.wait_for_timeout(1500)
         for _ in range(30):
@@ -613,11 +621,13 @@ class YandexPayConnector(PlaywrightConnector):
         Submit the OTP format belonging to the current Yandex authentication surface.
         """
         code = scope.locator(
-            "input[inputmode='numeric'], input[type='number'], input[autocomplete='one-time-code']"
+            "input[inputmode='numeric']:visible, input[type='number']:visible, "
+            "input[autocomplete='one-time-code']:visible"
         )
         if code.count():
             self.shot(page, "code")
-            yandex_pay_code = "/_pay/login" in page.url
+            challenge_url = page.url
+            yandex_pay_code = "/_pay/login" in challenge_url
             prompt = (
                 "Enter the 4-digit code sent by Yandex Pay."
                 if yandex_pay_code
@@ -631,6 +641,8 @@ class YandexPayConnector(PlaywrightConnector):
                     can_resend=not yandex_pay_code,
                 )
             )
+            if page.url != challenge_url or not code.count():
+                return True
             if value == CODE_RESEND:
                 scope.get_by_role(
                     "button",
@@ -640,10 +652,16 @@ class YandexPayConnector(PlaywrightConnector):
                 ).first.click(timeout=70000)
                 page.wait_for_timeout(1000)
             else:
-                code.first.click(timeout=5000)
-                page.keyboard.type(value)
-                if not yandex_pay_code:
-                    page.keyboard.press("Enter")
+                try:
+                    code.first.click(timeout=5000)
+                    if page.url != challenge_url:
+                        return True
+                    page.keyboard.type(value)
+                    if not yandex_pay_code and page.url == challenge_url:
+                        page.keyboard.press("Enter")
+                except PlaywrightError:
+                    if page.url.partition("?")[0] != self.HISTORY_URL:
+                        raise PublicConnectorError(CODE_INPUT_FAILED) from None
             return True
         return False
 
@@ -659,7 +677,11 @@ class YandexPayConnector(PlaywrightConnector):
         self._check_history(page)
         if page.locator("main [aria-busy='true']").count():
             return "wait"
-        html = page.content()
+        try:
+            html = page.content()
+        except PlaywrightError:
+            self._check_history(page)
+            html = page.content()
         self._check_history(page)
         if datetime.now(zone).date() != today:
             return "midnight"
@@ -696,6 +718,12 @@ class YandexPayConnector(PlaywrightConnector):
     @override
     def download_period(self, page: Page, plan: PullPlan) -> SyncBatch:
         """Collect before scrolling. Reopen once if relative headings cross midnight."""
+        try:
+            return self._download_period(page, plan)
+        except PlaywrightError:
+            raise PublicConnectorError(HISTORY_READ_FAILED) from None
+
+    def _download_period(self, page: Page, plan: PullPlan) -> SyncBatch:
         for attempt in range(2):
             if attempt:
                 page.goto(self.HISTORY_URL, wait_until="domcontentloaded")

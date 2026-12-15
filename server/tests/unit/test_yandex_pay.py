@@ -751,7 +751,8 @@ def test_sms_challenge_types_into_frame_and_confirms_with_enter() -> None:
     frame.locator = Mock(return_value=field)
     assert connector.drive_code_step(page, frame)
     frame.locator.assert_called_once_with(
-        "input[inputmode='numeric'], input[type='number'], input[autocomplete='one-time-code']"
+        "input[inputmode='numeric']:visible, input[type='number']:visible, "
+        "input[autocomplete='one-time-code']:visible"
     )
     assert connector.messages == [
         ConnectorChallenge(
@@ -1206,3 +1207,74 @@ def test_second_midnight_stops_without_a_third_read(
     assert batch.window == week.period
     assert batch.rows == ()
     assert batch.status == "partial"
+
+
+def test_login_navigation_failure_does_not_expose_browser_details() -> None:
+    page = Page()
+    page.goto = Mock(side_effect=PlaywrightTimeoutError("private browser details"))
+    with pytest.raises(PublicConnectorError) as failed:
+        YandexPayConnector({}).ensure_logged_in(page)
+    assert str(failed.value) == "Yandex ID login did not reach payment history"
+
+
+@pytest.mark.parametrize("answer", [CODE_RESEND, "012345"])
+def test_removed_code_field_never_receives_an_answer(answer: str) -> None:
+    page = Page("code")
+    page.keyboard = Mock()
+    field = Mock()
+    field.count.side_effect = [1, 0]
+    page.locator = Mock(return_value=field)
+    assert ConnectorWithAnswer(answer).drive_code_step(page, page)
+    field.first.click.assert_not_called()
+    assert not page.keyboard.method_calls
+
+
+@pytest.mark.parametrize("phase", ["click", "typing", "timeout"])
+def test_code_submission_races_history_navigation(phase: str) -> None:
+    page = Page("code")
+    page.keyboard = Mock()
+    field = Mock()
+    page.locator = Mock(return_value=field)
+    connector = ConnectorWithAnswer("012345")
+
+    def navigate() -> None:
+        page.url = YandexPayConnector.HISTORY_URL + "?from=login"
+
+    if phase == "click":
+        field.first.click.side_effect = lambda **_kwargs: navigate()
+        assert connector.drive_code_step(page, page)
+        assert not page.keyboard.method_calls
+    elif phase == "typing":
+
+        def transition(_value: str) -> None:
+            navigate()
+            msg = "private browser details"
+            raise PlaywrightTimeoutError(msg)
+
+        page.keyboard.type.side_effect = transition
+        assert connector.drive_code_step(page, page)
+        page.keyboard.type.assert_called_once_with("012345")
+        page.keyboard.press.assert_not_called()
+    else:
+        field.first.click.side_effect = PlaywrightTimeoutError("private browser details")
+        with pytest.raises(PublicConnectorError) as failed:
+            connector.drive_code_step(page, page)
+        assert (
+            str(failed.value) == "Yandex Pay confirmation is no longer available. Restart sign-in."
+        )
+        assert not page.keyboard.method_calls
+
+
+def test_history_read_rechecks_filter_after_transition(week: PullPlan) -> None:
+    page = FeedPage(_view(("old", "February 28, 2024")))
+    page.content = Mock(side_effect=[PlaywrightTimeoutError("private"), page.content()])
+    assert YandexPayConnector({}).download_period(page, week).status == "partial"
+    assert page.content.call_count == 2
+    page.content = Mock(side_effect=PlaywrightTimeoutError("private"))
+    with pytest.raises(PublicConnectorError) as failed:
+        YandexPayConnector({}).download_period(page, week)
+    assert (
+        str(failed.value)
+        == "Yandex Pay could not read the history page. Retry the requested period."
+    )
+    assert page.content.call_count == 2
