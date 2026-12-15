@@ -1014,6 +1014,8 @@ def test_range_filters_by_operation_day_without_collapsing_ties(
     "bad",
     [
         RANGE_HEADER.replace("Status", "Missing") + DEBIT,
+        RANGE_HEADER.replace("Operation date", '"Operation, date"') + DEBIT,
+        RANGE_HEADER + DEBIT.replace(",00", ".00").replace(";", ","),
         RANGE_HEADER + DEBIT + "private-merchant\n" + CREDIT,
         RANGE_HEADER + DEBIT + DEBIT.replace("Cafe", '"broken'),
         RANGE_HEADER + DEBIT + RANGE_HEADER + CREDIT,
@@ -1151,7 +1153,11 @@ def test_legacy_export_keeps_both_dates_across_since() -> None:
 def test_quoted_separators_never_override_export_dialect(
     pilot: SyncCapabilities, delimiter: str, embedded: str
 ) -> None:
-    header = RANGE_HEADER.replace(";", delimiter).replace("Cashback", f'"Other{embedded}field"')
+    header = (
+        RANGE_HEADER.replace("Operation date", '"Operation date"')
+        .replace(";", delimiter)
+        .replace("Cashback", f'"Other{embedded}field"')
+    )
     row = (
         DEBIT.replace(",00", ".00").replace(";", delimiter).replace("Cafe", f'"Cafe{embedded}East"')
     )
