@@ -614,7 +614,7 @@ def test_old_worker_never_receives_scoped_credentials(scoped: SyncRequest) -> No
 
     with (
         httpx.Client(base_url="http://sync", transport=httpx.MockTransport(legacy)) as client,
-        pytest.raises(ConnectorError, match="protocol v2"),
+        pytest.raises(ConnectorError, match=r"^Period sync requires worker protocol v2$"),
     ):
         RemoteRunner("http://sync", client).start(scoped)
 
@@ -650,7 +650,9 @@ def test_period_worker_cannot_downgrade_reply(scoped: SyncRequest, bad_status: s
         pytest.raises(ConnectorError, match=r"Invalid period|Unexpected sync") as error,
     ):
         RemoteRunner("http://sync", client).start(scoped)
-    assert "private" not in str(error.value)
+    assert str(error.value) == (
+        "Unexpected sync window" if bad_status == "wrong-window" else "Invalid period sync response"
+    )
 
 
 def test_cancel_during_typed_pull_discards_late_result(
@@ -753,6 +755,7 @@ def test_no_legacy_resume_fallback(
         {"retry_after": "5"},
         {"retry_after": 0, "checkpoint": {}},
         {"retry_after": 30, "message": "unexpected"},
+        {"status": "error", "retry_after": 30},
     ],
 )
 def test_invalid_temporary_reply(extra: JsonObject, scoped: SyncRequest) -> None:
@@ -765,7 +768,7 @@ def test_invalid_temporary_reply(extra: JsonObject, scoped: SyncRequest) -> None
 
     with (
         httpx.Client(base_url="http://sync", transport=httpx.MockTransport(respond)) as client,
-        pytest.raises(ConnectorError, match="Invalid period sync response"),
+        pytest.raises(ConnectorError, match=r"^Invalid period sync response$"),
     ):
         RemoteRunner("http://sync", client).start(scoped)
 
@@ -781,3 +784,55 @@ def test_temporary_read_delay_includes_both_bounds() -> None:
     assert str(failure) == "Temporary read failure"
     assert failure.retry_after == 0
     assert base.TemporaryReadError(retry_after=86_400).retry_after == 86_400
+
+
+def test_scoped_cleanup_times_out_without_broad_cancellation() -> None:
+    paths = []
+
+    def unavailable(request: httpx.Request) -> httpx.Response:
+        paths.append(request.url.path)
+        assert request.extensions["timeout"] == {"connect": 2, "pool": 5, "read": 5, "write": 5}
+        msg = "worker unavailable"
+        raise httpx.ReadTimeout(msg)
+
+    with httpx.Client(
+        base_url="http://sync", timeout=60, transport=httpx.MockTransport(unavailable)
+    ) as client:
+        worker = RemoteRunner("http://sync", client)
+        worker.close_stream(7, sync_protocol.StreamClose(stream_id=uuid4()))
+        worker.discard_question(
+            7, sync_protocol.AnswerKey(attempt_id=uuid4(), challenge_id=uuid4())
+        )
+    assert paths == ["/v3/runs/7/close", "/v2/runs/7/discard"]
+
+
+@pytest.mark.parametrize("status", ["error", "public_error"])
+@pytest.mark.parametrize("message", [None, "Please reconnect"])
+def test_remote_failure_retains_visibility_and_checkpoint(
+    status: str, message: str | None, scoped: SyncRequest
+) -> None:
+    assert scoped.scope is not None
+    identity = str(scoped.scope.attempt_id)
+    checkpoint = {"position": "saved"}
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET":
+            return httpx.Response(200, json={"protocol": 2})
+        return httpx.Response(
+            200,
+            json={
+                "status": status,
+                "attempt": identity,
+                "message": message,
+                "checkpoint": checkpoint,
+            },
+        )
+
+    with (
+        httpx.Client(base_url="http://sync", transport=httpx.MockTransport(respond)) as client,
+        pytest.raises(ConnectorError) as failure,
+    ):
+        RemoteRunner("http://sync", client).start(scoped)
+    assert isinstance(failure.value, PublicConnectorError) == (status == "public_error")
+    assert str(failure.value) == (message or "sync failed")
+    assert failure.value.checkpoint == checkpoint
