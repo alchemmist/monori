@@ -1237,7 +1237,7 @@ def test_removed_code_field_never_receives_an_answer(answer: str) -> None:
     assert not page.keyboard.method_calls
 
 
-@pytest.mark.parametrize("phase", ["click", "typing", "timeout"])
+@pytest.mark.parametrize("phase", ["click", "typing", "typing_with_query", "timeout"])
 def test_code_submission_races_history_navigation(phase: str) -> None:
     page = Page("code")
     page.keyboard = Mock()
@@ -1247,12 +1247,14 @@ def test_code_submission_races_history_navigation(phase: str) -> None:
 
     def navigate() -> None:
         page.url = YandexPayConnector.HISTORY_URL
+        if phase == "typing_with_query":
+            page.url += "?from=login"
 
     if phase == "click":
         field.first.click.side_effect = lambda **_kwargs: navigate()
         assert connector.drive_code_step(page, page)
         assert not page.keyboard.method_calls
-    elif phase == "typing":
+    elif phase.startswith("typing"):
 
         def transition(_value: str) -> None:
             navigate()
@@ -1341,3 +1343,17 @@ def test_history_observation_control_signals(week: PullPlan, transition: str) ->
     assert signal == ("stop" if transition == "uncertain" else "wait")
     assert page.content.call_count == (0 if transition == "busy" else 1)
     assert feed.rows == []
+
+
+def test_history_retry_never_reads_a_redirected_login_page(week: PullPlan) -> None:
+    page = FeedPage()
+
+    def redirect() -> str:
+        page.url = "https://bank.yandex.ru/_pay/login"
+        msg = "navigation interrupted the read"
+        raise PlaywrightTimeoutError(msg)
+
+    page.content = Mock(side_effect=redirect)
+    with pytest.raises(PublicConnectorError, match="login did not reach"):
+        YandexPayConnector({}).download_period(page, week)
+    page.content.assert_called_once_with()
