@@ -1103,12 +1103,19 @@ def test_reopen_unkeyed_run_after_process_loss(
         c.execute("UPDATE sync_leases SET expires_at=0")
         c.commit()
         journal = c.execute("SELECT * FROM sync_runs").fetchone()
+        old_token = journal["lease_token"]
         assert "private-checkpoint" not in str(tuple(journal))
         assert first["challengeId"] not in str(tuple(journal))
     assert client.get(status).json() == {**saved, "stage": "interrupted"}
     again = client.post(resume).json()
     assert again["challengeId"] != first["challengeId"]
     assert client.get(status).json() == saved
+    with closing(db.connect()) as c:
+        live = sync_lease.owner(c, cid)
+        assert live is not None
+        assert live != old_token
+        rows = c.execute("SELECT run_id, lease_token FROM sync_runs WHERE connection_id=?", (cid,))
+        assert [tuple(row) for row in rows] == [(run_id, live)]
     sms = f"/api/connections/{cid}/sms"
     done = client.post(sms, json={"code": "0000", "challengeId": again["challengeId"]}).json()
     assert done["inserted"] == 2
