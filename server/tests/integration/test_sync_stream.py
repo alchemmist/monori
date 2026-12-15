@@ -5,7 +5,7 @@ import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from threading import Event
 from typing import ClassVar, override
 from uuid import uuid4
@@ -15,7 +15,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from monori.server.app import db, sync_runner, sync_service
+from monori.server.app import db, sync_protocol, sync_runner, sync_service
 from monori.server.app.connectors import base
 from monori.server.app.connectors.periods import PullPlan, SyncBatch, SyncCapabilities, SyncPeriod
 from monori.server.app.routers import connections, manual_sync
@@ -392,3 +392,40 @@ def test_stream_mutated_after_worker_rejected(
     assert not api.snapshot().transactions
     assert client.get(path + "/sync/progress").json()["windows"]["committed"] == 0
     assert len(Feed.calls) == 1
+
+
+def test_stream_identity_and_exact_window_limit(scopes: list[Scope]) -> None:
+    first, second, *_ = scopes
+    assert first.valid_stream()
+    assert not replace(first, stream_id=None, following=()).valid_stream()
+    assert not replace(first, following=first.following[1:]).valid_stream()
+    assert not replace(first, attempt_id=second.attempt_id).valid_stream()
+    step = first.following[0]
+    assert step.period.start is not None
+    oversized = replace(step.period, start=step.period.start - timedelta(days=1))
+    assert not replace(first, following=(replace(step, period=oversized),)).valid_stream()
+    incompatible = replace(first.plan, capabilities=replace(Feed.capabilities, stream_days=3))
+    with pytest.raises(base.ConnectorError, match=r"^Unsupported sync plan$"):
+        sync_protocol.PeriodAttempt(Feed({}), replace(first, plan=incompatible))
+    assert Feed.closed == [""]
+    assert not Feed.calls
+
+
+def test_exact_payload_limit_then_unclosed_window(
+    scopes: list[Scope], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first, second, *_ = scopes
+    attempt = sync_protocol.PeriodAttempt(Feed({}, account_ref="partial"), first)
+    assert attempt.key is None
+    assert attempt.pending is None
+    expected = Feed({}).pull(first.plan, first.plan.period)
+    monkeypatch.setattr(sync_protocol, "MAX_BATCH_ROWS", len(expected.rows))
+    monkeypatch.setattr(
+        sync_protocol, "MAX_BATCH_BYTES", len(sync_protocol.BATCH.dump_json(expected))
+    )
+    attempt.pending = attempt.advance()
+    assert attempt.pending.batch == expected
+    assert attempt.accept(first.ack(), second) is None
+    with pytest.raises(base.ConnectorError, match=r"^Stream window was not closed$"):
+        attempt.advance()
+    assert attempt.pending is None

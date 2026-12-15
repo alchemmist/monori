@@ -44,6 +44,7 @@ def test_local_presets(choice: Preset, start: str, end: str) -> None:
 
 def test_resume_after_midnight_uses_original_snapshot() -> None:
     before = NOW - timedelta(hours=1)
+    assert PullPlan.resolve("this_year", before, RANGE).period.start == date(2024, 1, 1)
     plan = PullPlan.resolve("this_month", before, RANGE)
     resumed = TypeAdapter(PullPlan).validate_json(TypeAdapter(PullPlan).dump_json(plan))
     assert resumed == plan
@@ -232,7 +233,7 @@ def test_restored_plan_rejects_end_after_snapshot() -> None:
 
 @pytest.mark.parametrize("choice", ["incremental", "unknown"])
 def test_unknown_choice_never_defaults_to_open_history(choice: Preset) -> None:
-    with pytest.raises(ValueError, match="Unknown sync preset"):
+    with pytest.raises(ValueError, match=r"^Unknown sync preset$"):
         PullPlan.resolve(choice, NOW, RANGE)
 
 
@@ -302,5 +303,7 @@ def test_stream_partition_requires_replayable_feed_with_step() -> None:
     with pytest.raises(ValueError, match="replayable newest-first"):
         replace(RANGE, stream_days=2)
     plan = PullPlan.resolve("last_7_days", NOW, FEED)
-    with pytest.raises(UnsupportedPeriodError, match="finite calendar period"):
+    with pytest.raises(
+        UnsupportedPeriodError, match=r"^Streaming requires a finite calendar period$"
+    ):
         list(plan.stream_windows())

@@ -1,5 +1,6 @@
 # Copyright (c) 2026
 import json
+import logging
 import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
@@ -10,6 +11,7 @@ from unittest.mock import Mock
 from zoneinfo import ZoneInfo
 
 import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 from monori.common import JsonObject
@@ -1610,7 +1612,12 @@ def test_heartbeat_shutdown_and_db_failure(
     monkeypatch.setattr(sync_lease, "HEARTBEAT_SECONDS", 0)
     stop = Event()
     with monkeypatch.context() as shutting_down:
-        shutting_down.setattr(db, "begin_write", lambda _c: stop.set())
+
+        def stop_after_lock(c: sqlite3.Connection) -> None:
+            assert isinstance(c, sqlite3.Connection)
+            stop.set()
+
+        shutting_down.setattr(db, "begin_write", stop_after_lock)
         renew = Mock()
         shutting_down.setattr(sync_lease, "renew", renew)
         _pulse(stop, cid, "expired")
@@ -1619,11 +1626,15 @@ def test_heartbeat_shutdown_and_db_failure(
     monkeypatch.setattr(db, "connect", broken)
     _pulse(Event(), cid, "expired")
     broken.assert_called_once()
-    assert "Sync lease renewal failed" in caplog.text
+    assert (
+        sync_lease.__name__,
+        logging.WARNING,
+        "Sync lease renewal failed",
+    ) in caplog.record_tuples
     assert "private database details" not in caplog.text
     c = Mock()
     c.execute.return_value.fetchone.return_value = None
-    with pytest.raises(RuntimeError, match="Database clock unavailable"):
+    with pytest.raises(RuntimeError, match=r"^Database clock unavailable$"):
         sync_lease.database_time(c)
 
 
@@ -1688,3 +1699,28 @@ def test_legacy_credentials_upgrade_is_guarded(cid: int, client: TestClient, rac
             assert result.status_code == 409
             assert "restart sync" in result.json()["detail"]
             assert not Source.calls
+
+
+def test_lease_conflicts_cannot_extend_or_release_another_owner(cid: int) -> None:
+    with closing(db.connect()) as c:
+        db.begin_write(c)
+        token = sync_lease.claim(c, cid)
+        with pytest.raises(HTTPException) as busy:
+            sync_lease.claim(c, cid)
+        assert (busy.value.status_code, busy.value.detail) == (409, "manual sync already active")
+        with pytest.raises(HTTPException) as stale:
+            sync_lease.renew(c, cid, "superseded")
+        assert (stale.value.status_code, stale.value.detail) == (409, "manual sync lease lost")
+        sync_lease.release(c, cid, "superseded")
+        assert sync_lease.owner(c, cid) == token
+        sync_lease.release(c, cid, token)
+        assert sync_lease.owner(c, cid) is None
+
+
+def test_postgres_lease_clock_reads_wall_time_not_transaction_start() -> None:
+    c = Mock()
+    c.execute.return_value.fetchone.return_value = {"epoch": 123}
+    assert sync_lease.database_time(c) == 123
+    c.execute.assert_called_once_with(
+        "SELECT FLOOR(EXTRACT(EPOCH FROM clock_timestamp()))::bigint AS epoch"
+    )
