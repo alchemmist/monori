@@ -1121,9 +1121,9 @@ describe("Background manual sync", () => {
             stage: "awaiting_user",
             windows: { ...run.windows, last },
         });
-        vi.spyOn(useStore.getState(), "backgroundSync").mockRejectedValue(
-            new Error("Resume unavailable"),
-        );
+        const resume = vi
+            .spyOn(useStore.getState(), "backgroundSync")
+            .mockRejectedValue(new Error("Resume unavailable"));
         vi.spyOn(useStore.getState(), "cancelConnectionSync").mockRejectedValue(
             new Error("Cannot stop"),
         );
@@ -1132,6 +1132,12 @@ describe("Background manual sync", () => {
         );
         await user.click(await screen.findByText("Continue sign-in"));
         expect(await screen.findByText(/Resume unavailable/)).toBeVisible();
+        expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+        await user.click(screen.getByText("Continue sign-in"));
+        expect(resume.mock.calls).toEqual([
+            [7, { runId: run.runId }],
+            [7, { runId: run.runId }],
+        ]);
         await user.click(screen.getByText("Stop sync"));
         expect(await screen.findByText(/Cannot stop/)).toBeVisible();
         expect(screen.getByText(/Last window: 2024-02-01 — 2024-02-29/)).toBeVisible();
@@ -1283,6 +1289,33 @@ describe("Background manual sync", () => {
             "danger",
         );
         expect(screen.queryByRole("button", { name: "Resume sync" })).toBeNull();
+    });
+    it("cancels the original foreground login when closed during code submission", async () => {
+        vi.spyOn(api, "syncProgress").mockResolvedValue(null);
+        vi.spyOn(useStore.getState(), "syncConnection").mockResolvedValue({
+            status: "awaiting_sms",
+        });
+        let settle!: () => void;
+        vi.spyOn(useStore.getState(), "submitConnectionSms").mockImplementation(
+            () =>
+                new Promise((resolve) => {
+                    settle = () => resolve({ status: "awaiting_sms" });
+                }),
+        );
+        const cancel = vi.spyOn(useStore.getState(), "cancelConnectionSync").mockResolvedValue();
+        const close = vi.fn();
+        const { user } = renderUI(
+            <ConnectionDialog account={account} connection={connection} onClose={close} />,
+        );
+        await screen.findByLabelText("Sync period");
+        await user.click(screen.getByRole("button", { name: "Sync now" }));
+        await user.type(await screen.findByLabelText("SMS code"), "0123");
+        await user.click(screen.getByRole("button", { name: "Confirm" }));
+        expect(await screen.findByText("Syncing…")).toBeVisible();
+        await user.click(screen.getByRole("button", { name: "Close dialog" }));
+        expect(cancel).toHaveBeenCalledExactlyOnceWith(7);
+        expect(close).toHaveBeenCalledOnce();
+        await act(async () => settle());
     });
     it("keeps standard sign-in on the legacy route even with background support", async () => {
         vi.spyOn(api, "syncProgress").mockResolvedValue(null);

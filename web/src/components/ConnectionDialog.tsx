@@ -297,7 +297,7 @@ export default function ConnectionDialog({
         const value = overrideCode ?? submittedCode;
         if (parked) return dispatch(connectionId, { challengeId, code: value });
         setError("");
-        setStep("syncing");
+        setBusy(true);
         try {
             const res =
                 challengeId === undefined
@@ -612,6 +612,9 @@ export default function ConnectionDialog({
                               !accountComplete(readyConnector),
                       },
                   };
+    } else if (step === "syncing" || (signIn?.background === false && busy)) {
+        body = <Txt tone="secondary">Syncing…</Txt>;
+        footer = { apply: "Close", onApply: onClose, applyProps: { disabled: true } };
     } else if (signIn && isAccount) {
         body = (
             <Radio.Group label={challenge.prompt} value={code} onChange={setCode}>
@@ -712,9 +715,6 @@ export default function ConnectionDialog({
             onApply: () => confirmSms(signIn),
             applyProps: { loading: busy, disabled: !codeComplete },
         };
-    } else if (step === "syncing") {
-        body = <Txt tone="secondary">Syncing…</Txt>;
-        footer = { apply: "Close", onApply: onClose, applyProps: { disabled: true } };
     } else if (step === "done") {
         if (result == null) return null;
         const unmappedTails = result.unmappedTails ?? [];
