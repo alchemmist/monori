@@ -63,6 +63,30 @@ it("reloads only when background dispatch returns an immediate result", async ()
     expect(send).toHaveBeenCalledTimes(2);
 });
 
+it("reports failed refreshes separately from successful bank requests", async () => {
+    const done = { status: "connected", inserted: 2, skipped: 0 } as const;
+    vi.spyOn(api, "syncConnection").mockResolvedValue(done);
+    vi.spyOn(api, "submitConnectionSms").mockResolvedValue(done);
+    vi.spyOn(api, "backgroundSync").mockResolvedValue(done);
+    vi.spyOn(api, "cancelConnectionSync").mockResolvedValue({ cancelled: 7 });
+    const store = useStore.getState();
+    const notify = vi.spyOn(store, "notify");
+    await store.syncConnection(7);
+    expect(notify).not.toHaveBeenCalled();
+    vi.mocked(store.load).mockResolvedValue("View changed.");
+    expect(await store.syncConnection(7)).toEqual(done);
+    expect(await store.submitConnectionSms(7, "0000")).toEqual(done);
+    expect(await store.backgroundSync(7, { runId: "saved" })).toEqual(done);
+    await store.cancelConnectionSync(7, "saved");
+    expect(notify).toHaveBeenCalledTimes(4);
+    expect(notify).toHaveBeenCalledWith({
+        title: "Bank request succeeded, but refresh failed",
+        theme: "warning",
+        content: "View changed. Reload the page to refresh transactions and balances.",
+    });
+    expect(useStore.getState().snapshot).toBe(store.snapshot);
+});
+
 describe("optimistic edits outside the demo", () => {
     it("persists a budget cell with its exact coordinates", async () => {
         const put = vi.spyOn(api, "putBudget").mockResolvedValue({});

@@ -1898,29 +1898,40 @@ export const useStore = create<StoreState>((set, get) => ({
     async backgroundSync(...args) {
         if (isDemo()) throw new Error("Bank sync is not available in the demo");
         const res = await api.backgroundSync(...args);
-        if (!("runId" in res)) await get().load({ preserveView: true });
+        if (!("runId" in res)) await refreshBankView(get());
         return res;
     },
     async syncConnection(...args) {
         if (isDemo()) throw new Error("Bank sync is not available in the demo");
         const res = await api.syncConnection(...args);
-        await get().load({ preserveView: true });
+        await refreshBankView(get());
         return res;
     },
 
     async submitConnectionSms(...args) {
         if (isDemo()) throw new Error("Bank sync is not available in the demo");
         const res = await api.submitConnectionSms(...args);
-        await get().load({ preserveView: true });
+        await refreshBankView(get());
         return res;
     },
 
     async cancelConnectionSync(...args) {
         if (isDemo()) return;
         await api.cancelConnectionSync(...args);
-        await get().load({ preserveView: true });
+        await refreshBankView(get());
     },
 }));
+
+async function refreshBankView({ load, notify }: StoreState) {
+    const error = await load({ preserveView: true });
+    if (error !== null) {
+        notify({
+            title: "Bank request succeeded, but refresh failed",
+            theme: "warning",
+            content: `${error} Reload the page to refresh transactions and balances.`,
+        });
+    }
+}
 
 const initialStoreState = useStore.getState();
 const initialSnapshot = structuredClone(initialStoreState.snapshot);
