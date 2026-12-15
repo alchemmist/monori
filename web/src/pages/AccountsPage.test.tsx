@@ -720,7 +720,7 @@ describe("AccountsPage", () => {
             const sync = vi.spyOn(useStore.getState(), "syncConnection").mockImplementation(
                 () =>
                     new Promise((resolve) => {
-                        answer = () => resolve({ status: "awaiting_sms" });
+                        answer = () => resolve({ status: "awaiting_sms", cancelRunId: "saved" });
                     }),
             );
             const cancel = vi
@@ -759,7 +759,7 @@ describe("AccountsPage", () => {
             expect(sync).toHaveBeenCalledExactlyOnceWith(7);
             expect(cancel).not.toHaveBeenCalled();
             await user.click(screen.getByRole("button", { name: "Close Bank sync" }));
-            expect(cancel).toHaveBeenCalledExactlyOnceWith(7);
+            expect(cancel).toHaveBeenCalledExactlyOnceWith(7, "saved");
             expect(screen.getByRole("main")).toHaveFocus();
         });
 

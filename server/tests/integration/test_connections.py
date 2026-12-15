@@ -782,3 +782,16 @@ def test_parked_login_requires_dismissal_before_deleting_its_account(
     assert client.delete(f"/api/accounts/{other}").status_code == 200
     assert client.post(path + "/cancel").status_code == 200
     assert client.delete(f"/api/accounts/{account}").status_code == 200
+
+
+def test_legacy_close_cannot_cancel_a_replacement_login(api: Api, client: TestClient) -> None:
+    cid = _connect(client, api.default_account()).json()["id"]
+    path = f"/api/connections/{cid}"
+    first = client.post(path + "/sync").headers["X-Sync-Run-Id"]
+    second = client.post(path + "/sync").headers["X-Sync-Run-Id"]
+    assert first != second
+    assert client.post(f"{path}/cancel?run_id={first}").status_code == 409
+    assert api.snapshot().connections[0].status == "awaiting_sms"
+    assert client.post(f"{path}/cancel?run_id={second}").status_code == 200
+    assert client.post(f"{path}/cancel?run_id={second}").status_code == 409
+    assert api.snapshot().connections[0].status == "disconnected"

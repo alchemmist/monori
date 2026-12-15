@@ -82,6 +82,7 @@ router = APIRouter(prefix="/api/connections", tags=["connections"])
 
 log = logging.getLogger(__name__)
 
+RUN_HEADER = "X-Sync-Run-Id"
 SMS_SENT = "A confirmation code was sent to your phone."
 CODE_REJECTED = "The bank rejected the code — check it and try again."
 SYNC_FAILED = "The bank sync could not be completed. Check the connection and try again."
@@ -694,10 +695,15 @@ def cancel_sync(
     try:
         with _manual_lock:
             dbmod.begin_write(c)
-            _load(c, cid, uid)
+            row = _load(c, cid, uid)
             token = sync_lease.owner(c, cid)
             if (
                 run_id is not None
+                and not (
+                    token is None
+                    and row.pending_account_id is not None
+                    and _legacy_runs.get((uid, cid)) == run_id
+                )
                 and not c.execute(
                     "SELECT 1 FROM sync_runs WHERE user_id=? AND connection_id=? AND run_id=?"
                     " AND lease_token=? AND stage IN ('running','awaiting_user')",
@@ -739,6 +745,7 @@ class ManualQuestion(SyncStatusResponse):
     """Expose only a rotating public challenge identifier."""
 
     challenge_id: UUID = Field(serialization_alias="challengeId")
+    cancel_run_id: UUID = Field(exclude=True)
 
 
 @dataclass(slots=True)
@@ -771,6 +778,7 @@ class _ManualRun:
 _manual_runs: dict[tuple[int, int], _ManualRun] = {}
 _manual_lock = threading.RLock()
 _legacy_active: set[tuple[int, int]] = set()
+_legacy_runs: dict[tuple[int, int], UUID] = {}
 
 
 def _require_legacy_idle(identity: tuple[int, int], *, scheduled: bool = False) -> None:
@@ -783,7 +791,7 @@ def _require_legacy_idle(identity: tuple[int, int], *, scheduled: bool = False) 
 
 @contextmanager
 def _legacy_dispatch(
-    c: dbmod.DatabaseConnection, uid: int, cid: int, *, answer: bool
+    c: dbmod.DatabaseConnection, uid: int, cid: int, response: Response, *, answer: bool
 ) -> Iterator[None]:
     """Reserve one legacy HTTP call without holding the registry lock across bank I/O."""
     identity = (uid, cid)
@@ -792,6 +800,9 @@ def _legacy_dispatch(
         if sync_lease.owner(c, cid) is not None:
             detail = "challenge identifier required" if answer else "manual sync already active"
             raise HTTPException(409, detail)
+        if not answer:
+            _forget(uid, cid)
+        response.headers[RUN_HEADER] = str(_legacy_runs.setdefault(identity, uuid4()))
         _legacy_active.add(identity)
     try:
         yield
@@ -807,6 +818,7 @@ def _bindings(accounts: list[LinkedAccount]) -> tuple[tuple[int, str | None], ..
 def _forget(uid: int, cid: int) -> None:
     with _manual_lock:
         _manual_runs.pop((uid, cid), None)
+        _legacy_runs.pop((uid, cid), None)
 
 
 def _generations(context: SyncContext) -> dict[int, str]:
@@ -937,6 +949,7 @@ def _claim_manual(
                     return active.question
                 raise HTTPException(409, "manual sync already active")
             run = _freeze_sources(context, accounts, caps, choice)
+            _legacy_runs.pop(owner, None)
             _manual_runs[owner] = run
             return run
         manual_sync.require_enabled()
@@ -1200,6 +1213,7 @@ def _park_question(
         _stage_checkpoint(c, cid, error)
         sync_lease.renew(c, cid, run.token)
         sync_progress.stage(c, run.token, "awaiting_user")
+        run_id = _accepted(context, run).run_id
         c.commit()
         run.key = error.key
         run.deadline = monotonic() + sync_lease.TTL
@@ -1208,6 +1222,7 @@ def _park_question(
             message=SMS_SENT,
             challenge=error.challenge,
             challenge_id=error.key.challenge_id,
+            cancel_run_id=run_id,
         )
         return run.question
 
@@ -1280,9 +1295,13 @@ def _manual_sync(
     try:
         run = _claim_manual(context, accounts, choice)
         if isinstance(run, ManualQuestion):
+            response.headers[RUN_HEADER] = str(run.cancel_run_id)
             return run
         if not background or len(run.periods) == len(run.deliveries):
-            return _execute_manual(context, accounts, choice, run)
+            result = _execute_manual(context, accounts, choice, run)
+            if isinstance(result, ManualQuestion):
+                response.headers[RUN_HEADER] = str(result.cancel_run_id)
+            return result
         c, uid, cid = context.connection, context.user_id, context.row.id
         try:
             progress = _accepted(context, run)
@@ -1502,8 +1521,7 @@ def sync_connection(
                 response,
                 background=background,
             )
-        dispatch.enter_context(_legacy_dispatch(c, uid, cid, answer=False))
-        _forget(uid, cid)
+        dispatch.enter_context(_legacy_dispatch(c, uid, cid, response, answer=False))
         try:
             results, unmapped = _sync_accounts(
                 SyncContext(c, row, creds, session, uid),
@@ -1547,7 +1565,7 @@ def submit_sms(
                 response,
                 background=background,
             )
-        dispatch.enter_context(_legacy_dispatch(c, uid, cid, answer=True))
+        dispatch.enter_context(_legacy_dispatch(c, uid, cid, response, answer=True))
         pending_id = (
             row.pending_account_id
             if row.pending_account_id is not None

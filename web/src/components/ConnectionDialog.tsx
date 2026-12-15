@@ -44,7 +44,7 @@ const formatCountdown = (seconds: number) =>
 
 type SignIn = { connectionId: Id } & (
     | { background: true; challengeId: string }
-    | { background: false; challengeId: string | undefined }
+    | { background: false; challengeId: string | undefined; cancelRunId: string | undefined }
 );
 type DialogStep = "credentials" | "ready" | "syncing" | "progress" | SignIn | "done" | "error";
 interface DialogFooter {
@@ -186,7 +186,13 @@ export default function ConnectionDialog({
                 if (challengeId === undefined || challengeId === "")
                     throw new Error("Missing background challenge identifier");
                 setStep({ connectionId: id, challengeId, background: true });
-            } else setStep({ connectionId: id, challengeId, background: false });
+            } else
+                setStep({
+                    connectionId: id,
+                    challengeId,
+                    background: false,
+                    cancelRunId: res.cancelRunId,
+                });
         } else {
             setResult(res);
             setStep("done");
@@ -323,7 +329,12 @@ export default function ConnectionDialog({
                             ? "The bank rejected the code — try again."
                             : res.message,
                 );
-                setStep({ connectionId, challengeId: res.challengeId, background: false });
+                setStep({
+                    connectionId,
+                    challengeId: res.challengeId,
+                    background: false,
+                    cancelRunId: res.cancelRunId,
+                });
             } else {
                 setResult(res);
                 setStep("done");
@@ -385,8 +396,8 @@ export default function ConnectionDialog({
     // Background questions survive closing; legacy logins must release the browser.
     const signIn = typeof step === "object" ? step : null;
     const handleClose = () => {
-        if (signIn && !signIn.background) {
-            cancelConnectionSync(signIn.connectionId).catch(() => {});
+        if (signIn && !signIn.background && signIn.cancelRunId !== undefined) {
+            cancelConnectionSync(signIn.connectionId, signIn.cancelRunId).catch(() => {});
         }
         onClose();
     };

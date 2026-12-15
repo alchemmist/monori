@@ -638,7 +638,11 @@ describe("ConnectionDialog", () => {
         vi.spyOn(useStore.getState(), "submitConnectionSms")
             .mockResolvedValueOnce({ status: "awaiting_sms" })
             .mockResolvedValueOnce({ status: "awaiting_sms", message: "" })
-            .mockResolvedValueOnce({ status: "awaiting_sms", message: "Wrong code" });
+            .mockResolvedValueOnce({
+                status: "awaiting_sms",
+                message: "Wrong code",
+                cancelRunId: "rotated",
+            });
         const cancel = vi.spyOn(useStore.getState(), "cancelConnectionSync").mockResolvedValue();
         const { user } = renderUI(<ConnectionDialog account={account} onClose={vi.fn()} />);
         await screen.findByLabelText("Login");
@@ -661,7 +665,7 @@ describe("ConnectionDialog", () => {
         await user.click(screen.getByRole("button", { name: "Confirm" }));
         expect(await screen.findByText("Wrong code")).toBeInTheDocument();
         await user.click(screen.getByRole("button", { name: "Cancel" }));
-        await waitFor(() => expect(cancel).toHaveBeenCalledWith(7));
+        await waitFor(() => expect(cancel).toHaveBeenCalledWith(7, "rotated"));
 
         const ready = renderUI(
             <ConnectionDialog
@@ -1310,6 +1314,7 @@ describe("Background manual sync", () => {
         vi.spyOn(api, "syncProgress").mockResolvedValue(null);
         vi.spyOn(useStore.getState(), "syncConnection").mockResolvedValue({
             status: "awaiting_sms",
+            cancelRunId: "original",
         });
         let settle!: () => void;
         vi.spyOn(useStore.getState(), "submitConnectionSms").mockImplementation(
@@ -1332,7 +1337,7 @@ describe("Background manual sync", () => {
         expect(screen.getByRole("button", { name: "Close" })).toBeDisabled();
         expect(screen.getByRole("button", { name: "Cancel" })).toBeEnabled();
         await user.click(screen.getByRole("button", { name: "Close Bank sync" }));
-        expect(cancel).toHaveBeenCalledExactlyOnceWith(7);
+        expect(cancel).toHaveBeenCalledExactlyOnceWith(7, "original");
         expect(close).toHaveBeenCalledOnce();
         await act(async () => settle());
     });
@@ -1355,7 +1360,7 @@ describe("Background manual sync", () => {
         expect(answer).toHaveBeenCalledWith(7, "0123");
         expect(screen.getByRole("button", { name: "Cancel" })).toBeVisible();
         await user.click(screen.getByRole("button", { name: "Close Bank sync" }));
-        expect(cancel).toHaveBeenCalledWith(7);
+        expect(cancel).not.toHaveBeenCalled();
     });
     it("keeps Stop and Close usable when an active run supersedes unfinished gap edits", async () => {
         vi.spyOn(api, "connectionsAvailable").mockResolvedValue([
@@ -1814,6 +1819,7 @@ describe("Background manual sync", () => {
         vi.spyOn(useStore.getState(), "syncConnection").mockResolvedValue({
             status: "awaiting_sms",
             challengeId: "challenge",
+            cancelRunId: "period",
         });
         const cancel = vi.spyOn(useStore.getState(), "cancelConnectionSync").mockResolvedValue();
         const { user } = renderUI(
@@ -1822,7 +1828,7 @@ describe("Background manual sync", () => {
         await user.selectOptions(await screen.findByLabelText("Sync period"), "last_7_days");
         await user.click(screen.getByText("Sync now"));
         await user.click(await screen.findByRole("button", { name: "Cancel" }));
-        expect(cancel).toHaveBeenCalledExactlyOnceWith(7);
+        expect(cancel).toHaveBeenCalledExactlyOnceWith(7, "period");
     });
     it("clears a failed stop and does not send duplicate cancellation requests", async () => {
         vi.spyOn(api, "syncProgress")
