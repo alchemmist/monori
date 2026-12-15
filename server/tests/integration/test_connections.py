@@ -764,3 +764,21 @@ def test_legacy_payment_multiplicity_per_delivery(
     assert counts == expected
     stored = [tx for tx in api.snapshot().transactions if tx.source == "sync"]
     assert len(stored) == sum(inserted for inserted, _ in expected)
+
+
+def test_parked_login_requires_dismissal_before_deleting_its_account(
+    api: Api, client: TestClient
+) -> None:
+    account = api.account("Pending")
+    other = api.account("Independent")
+    cid = _connect(client, account).json()["id"]
+    path = f"/api/connections/{cid}"
+    assert client.post(path + "/sync").json()["status"] == "awaiting_sms"
+    response = client.delete(f"/api/accounts/{account}")
+    assert response.status_code == 409
+    assert response.json() == {
+        "detail": "Finish or cancel the bank sign-in before deleting this account."
+    }
+    assert client.delete(f"/api/accounts/{other}").status_code == 200
+    assert client.post(path + "/cancel").status_code == 200
+    assert client.delete(f"/api/accounts/{account}").status_code == 200
