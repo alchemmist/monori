@@ -747,6 +747,7 @@ describe("AccountsPage", () => {
             } finally {
                 vi.useRealTimers();
             }
+            expect(document.activeElement).toBe(document.body);
             expect(
                 row("Account 2").querySelector(".account-row__actions button"),
             ).not.toHaveFocus();

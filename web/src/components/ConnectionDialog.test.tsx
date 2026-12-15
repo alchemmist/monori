@@ -1363,7 +1363,8 @@ describe("Background manual sync", () => {
                 <ConnectionDialog account={account} connection={connection} onClose={vi.fn()} />,
             );
             await user.selectOptions(await screen.findByLabelText("Sync period"), "last_7_days");
-            await user.click(screen.getByText("Sync now"));
+            await user.dblClick(screen.getByText("Sync now"));
+            expect(send).toHaveBeenCalledOnce();
             expect(send).toHaveBeenCalledWith(7, {
                 period: { kind: "custom", start: "2024-02-29", end: "2024-03-06" },
                 key: undefined,
