@@ -4,6 +4,7 @@ import { api } from "./api.js";
 
 const ok = (body: unknown = {}) => ({
     ok: true,
+    headers: new Headers(),
     json: vi.fn().mockResolvedValue(body),
     blob: vi.fn().mockResolvedValue(new Blob(["x"])),
 });
@@ -702,6 +703,24 @@ describe("api", () => {
         expect(fetch.mock.calls[2]![0]).toBe(`/api/connections/7/cancel?run_id=${runId}`);
         await expect(client.syncProgress(7)).rejects.toThrow();
     });
+    it("binds foreground close only to valid run headers from the matching response", async () => {
+        const client = await freshClient();
+        const body = { status: "awaiting_sms", message: null, challenge: null };
+        const first = crypto.randomUUID();
+        const second = crypto.randomUUID();
+        for (const id of [first, second, "invalid"]) {
+            const response = ok(body);
+            response.headers.set("X-Sync-Run-Id", id);
+            fetch.mockResolvedValueOnce(response);
+        }
+        expect(await client.syncConnection(7)).toEqual({ ...body, cancelRunId: first });
+        expect(await client.submitConnectionSms(7, "0000")).toEqual({
+            ...body,
+            cancelRunId: second,
+        });
+        expect(await client.syncConnection(7)).toEqual(body);
+    });
+
     it("sends retry identity only for a finite window", async () => {
         const client = await freshClient();
         const key = "a0000000-1234-4abc-8123-123456789abc";

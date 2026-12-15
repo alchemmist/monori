@@ -801,6 +801,8 @@ describe("store remote mutations", () => {
         await s.cancelConnectionSync(7);
         expect(cancel).toHaveBeenCalledExactlyOnceWith(7);
         expect(refreshCount()).toBe(4);
+        for (const call of [2, 3, 4])
+            expect(s.load).toHaveBeenNthCalledWith(call, { preserveView: true });
 
         await s.deleteConnection(7);
         expect(remove).toHaveBeenCalledExactlyOnceWith(7);

@@ -84,6 +84,7 @@ describe("App", () => {
         await waitFor(() =>
             expect(container.querySelector<HTMLElement>(".sidebar")!).toBeInTheDocument(),
         );
+        expect(screen.getByRole("main")).toHaveAttribute("tabindex", "-1");
         expect(screen.getByTitle("monori")).toBeInTheDocument();
         expect(screen.getByText("Demo")).toBeInTheDocument();
         expect(screen.getByText(/Sample data/)).toBeInTheDocument();

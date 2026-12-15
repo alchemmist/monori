@@ -133,6 +133,12 @@ const json =
         return schema.parse(await response.json());
     };
 
+async function foregroundResult(response: Response): Promise<SyncResult> {
+    const result = await json(syncResultSchema)(response);
+    const run = z.uuid().safeParse(response.headers.get("X-Sync-Run-Id"));
+    return run.success ? { ...result, cancelRunId: run.data } : result;
+}
+
 interface OkResponse {
     ok?: boolean;
     set?: number;
@@ -467,13 +473,13 @@ export const api = {
                       },
                       body: JSON.stringify({ period }),
                   }),
-        }).then(json(syncResultSchema)),
+        }).then(foregroundResult),
     submitConnectionSms: (id: Id, code: string, challengeId?: string): Promise<SyncResult> =>
         apiFetch(`/api/connections/${id}/sms`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ code, challengeId }),
-        }).then(json(syncResultSchema)),
+        }).then(foregroundResult),
     cancelConnectionSync: (id: Id, runId?: string): Promise<{ cancelled: Id }> =>
         apiFetch(
             `/api/connections/${id}/cancel${runId !== undefined ? `?run_id=${encodeURIComponent(runId)}` : ""}`,

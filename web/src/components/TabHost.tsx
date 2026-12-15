@@ -1,4 +1,5 @@
-import { useEffect } from "react";
+import { lazy, Suspense, useEffect } from "react";
+import Tab from "../ui/Tab.jsx";
 import { useStore } from "../store.js";
 import { accountBalances } from "../engine/analytics.js";
 import { AccountReconcileTab, AccountEditTab } from "./AccountDialogs.jsx";
@@ -9,6 +10,34 @@ import MigratePanel from "./MigratePanel.jsx";
 import ImportPanel from "./ImportPanel.jsx";
 import SplitTransactionTab from "./SplitTransactionTab.jsx";
 import type { Id, User } from "../types.js";
+
+const ConnectionDialog = lazy(() => import("./ConnectionDialog.jsx"));
+
+function BankSyncHost({ id, onClose }: { id: unknown; onClose: () => void }) {
+    const snapshot = useStore((s) => s.snapshot);
+    const account = snapshot?.accounts.find((a) => a.id === id);
+    if (!snapshot) return null;
+    if (!account) return <UnknownTab onClose={onClose} />;
+    const connection = snapshot.connections?.find((c) => c.id === account.connectionId);
+    const close = () => {
+        onClose();
+        const trigger = document.querySelector<HTMLButtonElement>(
+            `[data-sync-account="${account.id}"] button`,
+        );
+        (trigger ?? document.querySelector("main"))?.focus();
+    };
+    return (
+        <Suspense
+            fallback={
+                <Tab title="Bank sync" onClose={close}>
+                    <div role="status">Loading bank sync…</div>
+                </Tab>
+            }
+        >
+            <ConnectionDialog account={account} connection={connection ?? null} onClose={close} />
+        </Suspense>
+    );
+}
 
 const isUser = (value: unknown): value is User =>
     typeof value === "object" &&
@@ -90,6 +119,8 @@ export default function TabHost() {
     const closeTab = useStore((s) => s.closeTab);
     return tabs.map((t) => {
         const close = () => closeTab(t.id);
+        if (t.kind === "bank-sync")
+            return <BankSyncHost key={t.id} id={t.props["accountId"]} onClose={close} />;
         if (t.kind === "account-reconcile")
             return <ReconcileHost key={t.id} id={t.props["accountId"]} onClose={close} />;
         if (t.kind === "account-edit") {

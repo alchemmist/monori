@@ -393,6 +393,7 @@ export interface SyncProgress {
 }
 
 export interface SyncResult {
+    cancelRunId?: string;
     challengeId?: string;
     periods?: Array<{
         accountId: Id;

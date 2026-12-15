@@ -54,6 +54,7 @@ class TransactionOptions:
 def _fresh_app_client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     """Keep parked challenges local to the database whose account IDs they reference."""
     monkeypatch.setattr(connections, "_manual_runs", {})
+    monkeypatch.setattr(connections, "_legacy_runs", {})
     db_path = pathlib.Path(tempfile.mkdtemp()) / "test.db"
     monkeypatch.setenv("MONORI_DB", str(db_path))
 

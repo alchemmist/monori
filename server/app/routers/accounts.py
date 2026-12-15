@@ -359,11 +359,19 @@ def delete_account(
     uid = user.id
     c = conn()
     try:
+        begin_write(c)
         if not c.execute(
             "SELECT id FROM accounts WHERE id=? AND user_id=?",
             (account_id, uid),
         ).fetchone():
             raise HTTPException(404, "account not found")
+        if c.execute(
+            "SELECT 1 FROM bank_connections WHERE pending_account_id=? AND user_id=?",
+            (account_id, uid),
+        ).fetchone():
+            raise HTTPException(
+                409, "Finish or cancel the bank sign-in before deleting this account."
+            )
         account_count_row = c.execute(
             "SELECT COUNT(*) AS account_count FROM accounts WHERE user_id=?", (uid,)
         ).fetchone()

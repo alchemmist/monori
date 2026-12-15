@@ -163,17 +163,14 @@ describe("AccountsPage", () => {
             );
         });
 
-        it.each([
-            ["Connect bank", "Bank sync"],
-            ["Delete", "Delete Card"],
-        ])("opens the %s dialog", async (action, title) => {
+        it("opens the delete dialog", async () => {
             seed({ accounts: [account(1, { name: "Card" })] });
             const { user } = renderUI(<AccountsPage />);
 
             await openMenu(user, "Card");
-            await user.click(await screen.findByRole("menuitem", { name: action }));
+            await user.click(await screen.findByRole("menuitem", { name: "Delete" }));
 
-            expect(screen.getByRole("dialog")).toHaveTextContent(title);
+            expect(screen.getByRole("dialog")).toHaveTextContent("Delete Card");
         });
 
         it("names the connection action after whether one already exists", async () => {
@@ -246,6 +243,8 @@ describe("AccountsPage", () => {
             await user.click(await screen.findByRole("menuitem", { name: "Delete" }));
 
             expect(screen.getByRole("dialog")).toHaveTextContent("2");
+            await user.click(screen.getByRole("button", { name: "Cancel" }));
+            expect(screen.queryByRole("dialog")).toBeNull();
         });
     });
 
@@ -692,21 +691,98 @@ describe("AccountsPage", () => {
             );
         });
 
-        it("hands the existing connection to the connection dialog", async () => {
+        it("waits for the account snapshot before restoring a bank sync tab", async () => {
+            useStore.setState({ snapshot: null });
+            useStore.getState().openTab("bank-sync", { accountId: 1 }, "bank-sync:1");
+            renderUI(<TabHost />);
+            expect(useStore.getState().tabs).toHaveLength(1);
+            expect(api.connectionsAvailable).not.toHaveBeenCalled();
+            act(() => {
+                const snapshot = seed({ accounts: [account(1)] });
+                delete snapshot.connections;
+                useStore.setState({ snapshot });
+            });
+            expect(await screen.findByText("Bank sync — Account 1")).toBeVisible();
+            expect(api.syncConnection).not.toHaveBeenCalled();
+            fireEvent.click(screen.getByRole("button", { name: "Close Bank sync" }));
+            expect(useStore.getState().tabs).toHaveLength(0);
+        });
+
+        it("keeps a single sync running across collapse and navigation without taking focus", async () => {
+            seed({
+                connections: [
+                    { id: 3, status: "connected", lastSync: null },
+                    { id: 7, status: "connected", lastSync: null },
+                ],
+                accounts: [account(1, { connectionId: 7 })],
+            });
+            let answer!: () => void;
+            const sync = vi.spyOn(useStore.getState(), "syncConnection").mockImplementation(
+                () =>
+                    new Promise((resolve) => {
+                        answer = () => resolve({ status: "awaiting_sms", cancelRunId: "saved" });
+                    }),
+            );
+            const cancel = vi
+                .spyOn(useStore.getState(), "cancelConnectionSync")
+                .mockResolvedValue();
+            const { user, rerender } = renderUI(
+                <>
+                    <AccountsPage />
+                    <TabHost />
+                </>,
+            );
+            for (let i = 0; i < 2; i++) {
+                await openMenu(user, "Account 1");
+                await user.click(await screen.findByRole("menuitem", { name: "Bank sync" }));
+            }
+            expect(screen.queryByRole("dialog")).toBeNull();
+            expect(useStore.getState().tabs.map((t) => t.props)).toEqual([{ accountId: 1 }]);
+            await user.click(await screen.findByRole("button", { name: "Sync now" }));
+            expect(await screen.findByText("Syncing…")).toBeVisible();
+            await user.click(screen.getByRole("button", { name: "Collapse Bank sync" }));
+            rerender(
+                <>
+                    <main tabIndex={-1}>
+                        <input aria-label="Transaction search" />
+                    </main>
+                    <TabHost />
+                </>,
+            );
+            const search = screen.getByLabelText("Transaction search");
+            await user.type(search, "Lunch");
+            await act(async () => answer());
+            expect(search).toHaveFocus();
+            await user.click(screen.getByRole("button", { name: "Expand Bank sync" }));
+            expect(screen.getByLabelText("SMS code")).toBeVisible();
+            expect(search).toHaveValue("Lunch");
+            expect(sync).toHaveBeenCalledExactlyOnceWith(7);
+            expect(cancel).not.toHaveBeenCalled();
+            await user.click(screen.getByRole("button", { name: "Close Bank sync" }));
+            expect(cancel).toHaveBeenCalledExactlyOnceWith(7, "saved");
+            expect(screen.getByRole("main")).toHaveFocus();
+        });
+
+        it("hands the existing connection to the bank sync tab", async () => {
             seed({
                 connections: [{ id: 1, status: "connected", lastSync: null }],
                 accounts: [account(1, { name: "Card", connectionId: 1 })],
             });
-            const { user } = renderUI(<AccountsPage />);
+            const { user } = renderUI(
+                <>
+                    <AccountsPage />
+                    <TabHost />
+                </>,
+            );
 
             await openMenu(user, "Card");
             await user.click(await screen.findByRole("menuitem", { name: "Bank sync" }));
 
-            // with a real connection the dialog opens on the ready step, not credentials
-            const dialog = await screen.findByRole("dialog");
+            await screen.findByText("Last sync");
+            const dialog = screen.getByRole("complementary");
             expect(dialog).toHaveTextContent("Last sync");
             expect(dialog).not.toHaveTextContent("Connect & sync");
-            await user.keyboard("{Escape}");
+            await user.click(screen.getByRole("button", { name: "Close Bank sync" }));
             await waitFor(() =>
                 expect(row("Card").querySelector(".account-row__actions button")).toHaveFocus(),
             );
@@ -714,14 +790,21 @@ describe("AccountsPage", () => {
 
         it("returns focus to the originating menu even when opened without prior focus", async () => {
             seed({ accounts: [account(1), account(2)] });
-            const { user } = renderUI(<AccountsPage />);
+            const { user } = renderUI(
+                <>
+                    <AccountsPage />
+                    <TabHost />
+                </>,
+            );
             const trigger = row("Account 1").querySelector<HTMLButtonElement>(
                 ".account-row__actions button",
             )!;
             fireEvent.click(trigger);
             await user.click(await screen.findByRole("menuitem", { name: "Connect bank" }));
-            await user.click(await screen.findByRole("button", { name: "Close dialog" }));
-            await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+            expect(await screen.findByText("Bank sync — Account 1")).toBeVisible();
+            expect(screen.queryByRole("dialog")).toBeNull();
+            await user.click(await screen.findByRole("button", { name: "Close Bank sync" }));
+            await waitFor(() => expect(screen.queryByRole("complementary")).toBeNull());
             await act(
                 async () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())),
             );
@@ -730,23 +813,20 @@ describe("AccountsPage", () => {
 
         it("closes without focusing another account when the current row disappears", async () => {
             seed({ accounts: [account(1), account(2)] });
-            const { user } = renderUI(<AccountsPage />);
+            const { user } = renderUI(
+                <>
+                    <AccountsPage />
+                    <TabHost />
+                </>,
+            );
             await openMenu(user, "Account 1");
             await user.click(await screen.findByRole("menuitem", { name: "Connect bank" }));
-            await screen.findByRole("dialog");
+            await screen.findByRole("complementary");
             act(() => {
                 seed({ accounts: [account(2)] });
             });
-            vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame"] });
-            try {
-                await user.keyboard("{Escape}");
-                act(() => {
-                    vi.advanceTimersToNextFrame();
-                });
-                expect(screen.queryByRole("dialog")).toBeNull();
-            } finally {
-                vi.useRealTimers();
-            }
+            await waitFor(() => expect(screen.queryByRole("complementary")).toBeNull());
+            expect(useStore.getState().tabs).toEqual([]);
             expect(document.activeElement).toBe(document.body);
             expect(
                 row("Account 2").querySelector(".account-row__actions button"),

@@ -687,7 +687,15 @@ manual requests.
 
 Abandons a login parked at the OTP step: closes the connector (releasing its
 browser session) and drops the connection out of `awaiting_sms`. Called when the
-user closes a legacy login mid-verification. For a background sync, use
+user closes a foreground login mid-verification. Foreground `/sync` and `/sms`
+questions carry an `X-Sync-Run-Id` response header. The tab sends that UUID as
+`?run_id={runId}` on dismissal. It never falls back to a connection-wide cancel
+when the header is missing or invalid. Standard login IDs are process-local
+and a new login replaces the previous ID. Manual periods use the journal ID.
+Deleting the account awaiting confirmation returns `409` until the user finishes
+or cancels sign-in. Collapsing the tab does neither.
+
+For a background sync, use
 `?run_id={runId}` on explicit **Stop sync**. This checks the active journal
 and lease together; stale or finished runs return `409` without signalling
 another run. An unscoped cancel remains connection-wide for older clients.

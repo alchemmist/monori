@@ -51,7 +51,10 @@ March 12. Use a fresh explicit range for corrections older than the overlap.
   statement by day, debit and credit, not just by closing balance. Changed
   descriptions or routing may need manual review.
 
-For background runs, closing the dialog does not stop work. Reopen **Bank
+Collapse the bank sync tab to keep working while the request runs. Switching pages does not close it.
+Only the account ID is saved with the tab, not login details or answers.
+
+For background runs, closing the tab does not stop work. Reopen **Bank
 sync** to see saved counts. **Stop** cancels remaining work; it does not undo
 saved batches. An expired session or a restarted worker can require another
 confirmation. Never send codes, passwords, PINs or CAPTCHA answers in chat.

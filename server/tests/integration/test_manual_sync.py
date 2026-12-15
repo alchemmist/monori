@@ -1885,3 +1885,22 @@ def test_unknown_receipt_generation_blocks_retry_before_pull(
     assert len(Source.calls) == 1
     assert len(api.snapshot().transactions) == 1
     assert client.get(path + "/progress").json() == run
+
+
+def test_foreground_close_is_scoped_through_replay_and_new_challenges(
+    cid: int, client: TestClient, api: Api
+) -> None:
+    _link(client, cid, api.default_account(), "ask")
+    path = f"/api/connections/{cid}"
+    headers = {"Idempotency-Key": str(uuid4())}
+    first = client.post(path + "/sync", json=CUSTOM, headers=headers)
+    run = first.headers["X-Sync-Run-Id"]
+    assert run == client.get(path + "/sync/progress").json()["runId"]
+    replay = client.post(path + "/sync", json=CUSTOM, headers=headers)
+    assert replay.headers["X-Sync-Run-Id"] == run
+    answer = {"code": "retry", "challengeId": first.json()["challengeId"]}
+    assert client.post(path + "/sms", json=answer).headers["X-Sync-Run-Id"] == run
+    assert client.post(f"{path}/cancel?run_id={run}").status_code == 200
+    second = client.post(path + "/sync", json=CUSTOM).headers["X-Sync-Run-Id"]
+    assert client.post(f"{path}/cancel?run_id={run}").status_code == 409
+    assert client.post(f"{path}/cancel?run_id={second}").status_code == 200
