@@ -763,9 +763,13 @@ def test_http_retry_after_rollback(
     assert Source.calls[0] == Source.calls[1]
 
 
+@pytest.mark.parametrize("mode", ["local", "remote"])
 def test_concurrent_http_retry_does_not_open_another_pull(
-    cid: int, client: TestClient, monkeypatch: pytest.MonkeyPatch
+    cid: int, client: TestClient, monkeypatch: pytest.MonkeyPatch, mode: str
 ) -> None:
+    if mode == "remote":
+        worker = remote_runner()
+        monkeypatch.setattr(connections, "get_runner", lambda: worker)
     original = Source.pull
     started = Event()
     release = Event()
