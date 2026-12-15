@@ -317,14 +317,34 @@ def test_schedule_stops(
         client.post(path.removesuffix("/sync") + "/cancel").raise_for_status()
 
 
+@pytest.mark.parametrize("binding", ["account", "connection"])
 def test_schedule_rebinding(
-    client: TestClient, scheduled: str, api: Api, monkeypatch: pytest.MonkeyPatch
+    client: TestClient, scheduled: str, api: Api, monkeypatch: pytest.MonkeyPatch, binding: str
 ) -> None:
     _due(client, scheduled)
-    for ref in ("replacement", "source"):
-        client.patch(
-            f"/api/accounts/{api.default_account()}", json={"bankRef": ref}
-        ).raise_for_status()
+    if binding == "account":
+        for ref in ("replacement", "source"):
+            client.patch(
+                f"/api/accounts/{api.default_account()}", json={"bankRef": ref}
+            ).raise_for_status()
+    else:
+        with closing(db.connect()) as c:
+            cid, kind = c.execute("SELECT id, kind FROM bank_connections").fetchone()
+            for value in ("replacement", kind):
+                c.execute("UPDATE bank_connections SET kind=? WHERE id=?", (value, cid))
+            c.commit()
+            assert (
+                c.execute(
+                    "SELECT COUNT(*) FROM sync_coverage WHERE connection_id=?", (cid,)
+                ).fetchone()[0]
+                == 0
+            )
+            assert (
+                c.execute(
+                    "SELECT COUNT(*) FROM sync_sources WHERE connection_id=?", (cid,)
+                ).fetchone()[0]
+                == 0
+            )
     pull = Mock()
     monkeypatch.setattr(CursorBank, "pull", pull)
     connections.schedule_tick()
