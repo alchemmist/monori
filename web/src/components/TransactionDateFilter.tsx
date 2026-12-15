@@ -16,7 +16,7 @@ function CalendarUnavailable() {
     );
 }
 
-const TransactionCalendar = lazy(() =>
+export const TransactionCalendar = lazy(() =>
     import("./TransactionCalendar.jsx").catch(() => ({ default: CalendarUnavailable })),
 );
 

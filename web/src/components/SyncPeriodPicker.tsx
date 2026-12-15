@@ -1,4 +1,6 @@
 import { NativeSelect, TextInput } from "@mantine/core";
+import { Suspense, useState } from "react";
+import { TransactionCalendar } from "./TransactionDateFilter.jsx";
 import type { PeriodCalendar } from "../types.js";
 import Txt from "../ui/Txt.jsx";
 
@@ -36,6 +38,7 @@ export function SyncPeriodPicker({
     archiveSync: boolean;
     verifiedRefresh: boolean;
 }) {
+    const [month, setMonth] = useState(selection.start || calendar.today);
     const range = selectedRange(calendar, selection, archiveSync);
     return (
         <>
@@ -73,7 +76,11 @@ export function SyncPeriodPicker({
                         label="From"
                         value={selection.start}
                         max={calendar.today}
-                        onChange={(e) => onChange({ ...selection, start: e.currentTarget.value })}
+                        onChange={(e) => {
+                            const start = e.currentTarget.value;
+                            if (start) setMonth(start);
+                            onChange({ ...selection, start });
+                        }}
                     />
                     <TextInput
                         disabled={disabled}
@@ -82,8 +89,31 @@ export function SyncPeriodPicker({
                         value={selection.end}
                         min={selection.start}
                         max={calendar.today}
-                        onChange={(e) => onChange({ ...selection, end: e.currentTarget.value })}
+                        onChange={(e) => {
+                            const end = e.currentTarget.value;
+                            if (end) setMonth(end);
+                            onChange({ ...selection, end });
+                        }}
                     />
+                    <div
+                        className="tx-date-filter"
+                        inert={disabled}
+                        style={{ gridColumn: "1 / -1", width: "100%" }}
+                    >
+                        <Suspense fallback={<div role="status">Loading calendar…</div>}>
+                            <TransactionCalendar
+                                type="range"
+                                size="xs"
+                                date={month}
+                                onDateChange={setMonth}
+                                maxDate={calendar.today}
+                                value={[selection.start || null, selection.end || null]}
+                                onChange={([start, end]) =>
+                                    onChange({ ...selection, start: start ?? "", end: end ?? "" })
+                                }
+                            />
+                        </Suspense>
+                    </div>
                 </div>
             )}
             <div aria-live="polite">

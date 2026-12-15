@@ -898,12 +898,10 @@ describe("Manual sync", () => {
         expect(screen.queryByRole("alert")).toBeNull();
         expect(show()).toBeDisabled();
         expect(screen.getByText(/Choose both dates/)).toBeVisible();
-        fireEvent.change(screen.getByLabelText("From"), {
-            target: { value: "2024-03-01" },
-        });
-        fireEvent.change(screen.getByLabelText("Through"), {
-            target: { value: "2024-03-06" },
-        });
+        expect(await screen.findByRole("button", { name: "7 March 2024" })).toBeDisabled();
+        await user.click(screen.getByRole("button", { name: "1 March 2024" }));
+        await user.click(screen.getByRole("button", { name: "6 March 2024" }));
+        expect(screen.getByLabelText("From")).toHaveValue("2024-03-01");
         expect(screen.getByText(/Find the first gap within/)).toBeVisible();
         await user.click(show());
         expect(await screen.findByText(/Source #1: Already covered/)).toBeVisible();
@@ -950,7 +948,13 @@ describe("Manual sync", () => {
             fireEvent.change(screen.getByLabelText("Through"), { target: { value } });
             expect(submit).toBeDisabled();
         }
-        fireEvent.change(screen.getByLabelText("Through"), { target: { value: "2024-02-29" } });
+        await user.click(await screen.findByRole("button", { name: "Previous month" }));
+        const leapDay = await screen.findByRole("button", { name: "29 February 2024" });
+        await user.click(leapDay);
+        expect(screen.getByLabelText("Through")).toHaveValue("");
+        expect(submit).toBeDisabled();
+        await user.click(leapDay);
+        expect(screen.getByLabelText("Through")).toHaveValue("2024-02-29");
         await user.click(submit);
         expect(await screen.findByText(/Bank unavailable/)).toBeVisible();
         await user.click(screen.getByRole("button", { name: "Retry" }));
