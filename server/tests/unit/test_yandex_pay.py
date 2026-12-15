@@ -1180,3 +1180,29 @@ def test_legacy_recycled_feed_only_reads_last_viewport(monkeypatch: pytest.Monke
     monkeypatch.setattr(page, "evaluate", recycle)
     rows = YandexPayConnector({}).download_and_parse(page, "2025-03-02T00:00:00")
     assert [row.description for row in rows] == ["Edge", "Old"]
+
+
+def test_shared_anchor_carries_heading_to_next_unlinked_payment(week: PullPlan) -> None:
+    page = FeedPage(
+        _view(("shared", "February 29, 2024")),
+        _view(("shared", ""), ("", ""), ("old", "February 28, 2024")),
+    )
+    batch = YandexPayConnector({}).download_period(page, week)
+    assert [row.date for row in batch.rows] == ["2024-02-29T00:00:00"] * 2
+    assert batch.status == "partial"
+
+
+def test_second_midnight_stops_without_a_third_read(
+    week: PullPlan, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clock = Mock()
+    clock.now.side_effect = [
+        datetime(2024, 3, day, tzinfo=week.capabilities.timezone) for day in (6, 7, 7, 8)
+    ]
+    monkeypatch.setattr(yandex_pay_module, "datetime", clock)
+    page = FeedPage(_view(("a", "Today")), _view(("a", "Yesterday")))
+    batch = YandexPayConnector({}).download_period(page, week)
+    assert page.goto_calls == 1
+    assert batch.window == week.period
+    assert batch.rows == ()
+    assert batch.status == "partial"
