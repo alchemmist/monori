@@ -74,6 +74,36 @@ describe("ConnectionDialog", () => {
         expect(await screen.findByLabelText("SMS code")).toBeInTheDocument();
     });
 
+    it("retries linking before syncing and reuses the linked login after a read failure", async () => {
+        vi.spyOn(api, "connectionsAvailable").mockResolvedValue([connector]);
+        const create = vi
+            .spyOn(useStore.getState(), "createConnection")
+            .mockResolvedValue({ id: 7 });
+        const patch = vi
+            .spyOn(useStore.getState(), "patchAccount")
+            .mockRejectedValueOnce(new Error("link failed"))
+            .mockResolvedValue();
+        const sync = vi
+            .spyOn(useStore.getState(), "syncConnection")
+            .mockRejectedValueOnce(new Error("read failed"))
+            .mockResolvedValue({ status: "awaiting_sms" });
+        const { user } = renderUI(<ConnectionDialog account={account} onClose={vi.fn()} />);
+        await user.type(await screen.findByLabelText("Login"), "alice");
+        await user.clear(screen.getByLabelText("Bank account"));
+        await user.type(screen.getByLabelText("Bank account"), " 40817 ");
+        await user.click(screen.getByRole("button", { name: "Connect & sync" }));
+        expect(await screen.findByText("Error: link failed")).toBeVisible();
+        expect(sync).not.toHaveBeenCalled();
+        await user.click(screen.getByRole("button", { name: "Retry" }));
+        expect(await screen.findByText("Error: read failed")).toBeVisible();
+        expect(patch).toHaveBeenNthCalledWith(2, 1, { connectionId: 7, bankRef: "40817" });
+        await user.click(screen.getByRole("button", { name: "Retry" }));
+        expect(await screen.findByLabelText("SMS code")).toBeVisible();
+        expect(create).toHaveBeenCalledTimes(1);
+        expect(patch).toHaveBeenCalledTimes(2);
+        expect(sync.mock.calls).toEqual([[7], [7]]);
+    });
+
     it("submits an SMS code and displays sync results", async () => {
         vi.spyOn(api, "connectionsAvailable").mockResolvedValue([connector]);
         vi.spyOn(useStore.getState(), "createConnection").mockResolvedValue({ id: 7 });

@@ -95,6 +95,7 @@ export default function ConnectionDialog({
     const [busy, setBusy] = useState(false);
     const [result, setResult] = useState<SyncResult | null>(null);
     const [error, setError] = useState("");
+    const [pendingLink, setPendingLink] = useState<Id | null>(null);
     const [connId, setConnId] = useState<Id | null>(connection?.id ?? null);
 
     useEffect(() => {
@@ -259,7 +260,9 @@ export default function ConnectionDialog({
         setError("");
         try {
             let id: Id;
-            if (needsCredentials) {
+            if (pendingLink !== null) {
+                id = pendingLink;
+            } else if (needsCredentials) {
                 const conn = await createConnection({
                     bank: connector.bank,
                     kind: connector.kind,
@@ -274,9 +277,11 @@ export default function ConnectionDialog({
             } else {
                 id = Number(loginChoice);
             }
-            setConnId(id);
+            setPendingLink(id);
             const ref = (accountFields["account"] ?? "").trim();
             await patchAccount(account.id, { connectionId: id, bankRef: ref });
+            setConnId(id);
+            setPendingLink(null);
             await runSync(id);
         } catch (e) {
             setError(String(e));
@@ -763,7 +768,10 @@ export default function ConnectionDialog({
         );
         footer = {
             apply: "Retry",
-            onApply: () => (connId == null ? setStep("credentials") : runSync(connId)),
+            onApply: () => {
+                if (pendingLink !== null) return connect();
+                return connId == null ? setStep("credentials") : runSync(connId);
+            },
             applyProps: { loading: busy },
         };
     }
