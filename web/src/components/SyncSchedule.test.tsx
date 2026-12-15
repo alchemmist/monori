@@ -33,7 +33,14 @@ describe("Automatic sync consent and retries", () => {
             const check = vi
                 .spyOn(api, "syncSchedule")
                 .mockResolvedValueOnce(waiting)
-                .mockResolvedValue(updated);
+                .mockResolvedValueOnce({ ...updated, nextAt: "2024-01-01T10:01:30Z" })
+                .mockResolvedValueOnce({
+                    ...updated,
+                    enabled: false,
+                    outcome: "running",
+                    nextAt: null,
+                })
+                .mockResolvedValue(null);
             const save = vi.spyOn(api, "setSyncSchedule");
             renderUI(panel());
             await advance();
@@ -46,8 +53,18 @@ describe("Automatic sync consent and retries", () => {
             expect(interval()).toHaveValue(edited ? "24" : "12");
             if (edited) expect(update()).toBeEnabled();
             else expect(update()).toBeDisabled();
-            await advance(60000);
+            await advance(59999);
             expect(check).toHaveBeenCalledTimes(2);
+            await advance(1);
+            expect(check).toHaveBeenCalledTimes(3);
+            expect(interval()).toBeDisabled();
+            await advance(29999);
+            expect(check).toHaveBeenCalledTimes(3);
+            await advance(1);
+            expect(check).toHaveBeenCalledTimes(4);
+            expect(screen.getByRole("status")).toHaveTextContent("Automatic sync is off");
+            await advance(60000);
+            expect(check).toHaveBeenCalledTimes(4);
             expect(save).not.toHaveBeenCalled();
         },
     );

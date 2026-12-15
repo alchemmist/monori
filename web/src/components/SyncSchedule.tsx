@@ -57,8 +57,9 @@ export function SyncSchedule({
         };
     }, [id]);
     useEffect(() => {
-        if (saving || error || schedule?.outcome !== "retry_wait" || schedule.nextAt === null)
-            return;
+        if (saving || error || !schedule) return;
+        if (schedule.nextAt === null && schedule.outcome !== "running") return;
+        const due = schedule.nextAt === null ? 0 : Date.parse(schedule.nextAt) - Date.now();
         let current = true;
         const timer = window.setTimeout(
             () => {
@@ -69,12 +70,12 @@ export function SyncSchedule({
                     () => {
                         if (current)
                             setError(
-                                "Could not check the retry. Reopen this dialog to check the schedule.",
+                                "Could not refresh automatic sync. Reopen this dialog to check the schedule.",
                             );
                     },
                 );
             },
-            Math.max(30000, Date.parse(schedule.nextAt) - Date.now()),
+            Math.max(30000, due),
         );
         return () => {
             current = false;

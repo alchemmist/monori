@@ -79,9 +79,11 @@ result for a file larger than 8 MiB. Both pilots have been tested with synthetic
 
 Only eligible linked connections offer **Automatic sync interval**. Select
 6, 12 or 24 hours and press **Enable schedule**. Selecting an interval alone
-changes nothing. Use **Update interval** to save a change. If a retry check
-finds a new interval saved in another tab, the selector follows it unless you
-have an unsaved edit. Removing a schedule clears that edit.
+changes nothing. Use **Update interval** to save a change. While the panel is
+open, it checks the schedule when a run or retry is due and every 30 seconds
+while the run is active. These checks do not start a sync. If another tab saved
+a new interval, the selector follows it unless you have an unsaved edit.
+Removing a schedule clears that edit.
 
 The first run waits a full interval. The next time is shown
 in your device's timezone; the bank calendar still determines the dates.

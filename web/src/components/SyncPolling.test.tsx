@@ -92,7 +92,7 @@ describe("Background sync timers", () => {
         await advance(1);
         expect(screen.getByRole("status").textContent).not.toBe(first);
         await advance(30000);
-        expect(screen.getByRole("alert")).toHaveTextContent("Could not check the retry");
+        expect(screen.getByRole("alert")).toHaveTextContent("Could not refresh automatic sync");
         expect(screen.getByRole("button", { name: "Remove schedule" })).toBeEnabled();
         await advance(30000);
         expect(check).toHaveBeenCalledTimes(3);
