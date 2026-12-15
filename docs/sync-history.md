@@ -81,7 +81,8 @@ Only eligible linked connections offer **Automatic sync interval**. Select
 6, 12 or 24 hours and press **Enable schedule**. Selecting an interval alone
 changes nothing. Use **Update interval** to save a change. While the panel is
 open, it checks the schedule when a run or retry is due and every 30 seconds
-while the run is active. These checks do not start a sync. If another tab saved
+while the run is active. A failed status check retries after 30 seconds; it does
+not repeat a save or removal. These checks do not start a sync. If another tab saved
 a new interval, the selector follows it unless you have an unsaved edit.
 Removing a schedule clears that edit.
 

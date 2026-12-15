@@ -27,6 +27,44 @@ describe("Automatic sync consent and retries", () => {
         vi.useRealTimers();
         vi.restoreAllMocks();
     });
+    it("retries an initial read error, but cancels the retry when closed", async () => {
+        const check = vi
+            .spyOn(api, "syncSchedule")
+            .mockRejectedValueOnce(new Error("private"))
+            .mockRejectedValueOnce(new Error("private"))
+            .mockResolvedValue(updated);
+        const first = renderUI(panel());
+        await advance();
+        expect(screen.getByRole("alert")).toHaveTextContent("Could not check automatic sync");
+        first.unmount();
+        renderUI(panel(8));
+        await advance();
+        await advance(29999);
+        expect(check).toHaveBeenCalledTimes(2);
+        await advance(1);
+        expect(check.mock.calls).toEqual([[7], [8], [8]]);
+        expect(screen.queryByRole("alert")).toBeNull();
+        expect(interval()).toHaveValue("12");
+    });
+    it("cancels a failed status retry when the owner removes consent", async () => {
+        const check = vi
+            .spyOn(api, "syncSchedule")
+            .mockResolvedValueOnce(waiting)
+            .mockRejectedValue(new Error("private"));
+        const revoke = vi.spyOn(api, "deleteSyncSchedule").mockResolvedValue();
+        renderUI(panel());
+        await advance();
+        await advance(30000);
+        expect(screen.getByRole("alert")).toHaveTextContent("Retrying");
+        expect(interval()).toBeDisabled();
+        fireEvent.click(remove());
+        await advance();
+        expect(screen.queryByRole("alert")).toBeNull();
+        expect(screen.getByRole("status")).toHaveTextContent("Automatic sync is off");
+        await advance(60000);
+        expect(check).toHaveBeenCalledTimes(2);
+        expect(revoke).toHaveBeenCalledExactlyOnceWith(7);
+    });
     it.each([false, true])(
         "reflects an interval changed elsewhere unless edited locally (edited: %s)",
         async (edited) => {

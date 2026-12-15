@@ -40,48 +40,36 @@ export function SyncSchedule({
     const [draft, setDraft] = useState<Schedule["hours"]>();
     const hours = draft ?? schedule?.hours ?? 24;
     const [saving, setSaving] = useState(false);
-    const [error, setError] = useState("");
+    const [writeError, setWriteError] = useState("");
+    const [readError, setReadError] = useState("");
+    const error = writeError || readError;
     useEffect(() => {
+        if (saving || writeError || schedule === null) return;
+        if (schedule?.nextAt === null && schedule.outcome !== "running") return;
         let current = true;
-        void api.syncSchedule(id).then(
-            (value) => {
-                if (current) setSchedule(value);
-            },
-            () => {
-                if (current)
-                    setError("Could not check automatic sync. Reopen this dialog to retry.");
-            },
-        );
-        return () => {
-            current = false;
-        };
-    }, [id]);
-    useEffect(() => {
-        if (saving || error || !schedule) return;
-        if (schedule.nextAt === null && schedule.outcome !== "running") return;
-        const due = schedule.nextAt === null ? 0 : Date.parse(schedule.nextAt) - Date.now();
-        let current = true;
-        const timer = window.setTimeout(
-            () => {
-                void api.syncSchedule(id).then(
-                    (value) => {
-                        if (current) setSchedule(value);
-                    },
-                    () => {
-                        if (current)
-                            setError(
-                                "Could not refresh automatic sync. Reopen this dialog to check the schedule.",
-                            );
-                    },
-                );
-            },
-            Math.max(30000, due),
-        );
+        let timer: number;
+        async function refresh() {
+            try {
+                const value = await api.syncSchedule(id);
+                if (!current) return;
+                setSchedule(value);
+                setReadError("");
+            } catch {
+                if (!current) return;
+                setReadError("Could not check automatic sync. Retrying…");
+                timer = window.setTimeout(() => void refresh(), 30000);
+            }
+        }
+        if (schedule === undefined) void refresh();
+        else {
+            const due = schedule.nextAt === null ? 0 : Date.parse(schedule.nextAt) - Date.now();
+            timer = window.setTimeout(() => void refresh(), Math.max(30000, due));
+        }
         return () => {
             current = false;
             window.clearTimeout(timer);
         };
-    }, [id, schedule, saving, error]);
+    }, [id, schedule, saving, writeError]);
     async function save(remove: boolean) {
         setSaving(true);
         try {
@@ -90,9 +78,10 @@ export function SyncSchedule({
                 setSchedule(null);
             } else setSchedule(await api.setSyncSchedule(id, hours));
             setDraft(undefined);
-            setError("");
+            setReadError("");
+            setWriteError("");
         } catch {
-            setError(
+            setWriteError(
                 remove
                     ? "Removal not confirmed. Reopen this dialog to check the schedule."
                     : "Schedule not confirmed. Reopen this dialog to check. A verified sync through today is required.",

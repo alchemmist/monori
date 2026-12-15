@@ -71,7 +71,7 @@ describe("Background sync timers", () => {
         await advance(15000);
         expect(poll).toHaveBeenCalledTimes(3);
     });
-    it("refreshes a deferred slot and reports a lost status without rearming it", async () => {
+    it("recovers a lost status by reading again without rearming the slot", async () => {
         const waiting = {
             hours: 6,
             timezone: "UTC",
@@ -83,7 +83,9 @@ describe("Background sync timers", () => {
             .spyOn(api, "syncSchedule")
             .mockResolvedValueOnce(waiting)
             .mockResolvedValueOnce({ ...waiting, nextAt: "2020-03-01T10:05:00Z" })
-            .mockRejectedValue(new Error("private error"));
+            .mockRejectedValueOnce(new Error("private error"))
+            .mockRejectedValueOnce(new Error("private error"))
+            .mockResolvedValue(null);
         renderUI(<SyncSchedule id={7} available disabled={false} />);
         await advance(0);
         const first = screen.getByRole("status").textContent;
@@ -92,10 +94,19 @@ describe("Background sync timers", () => {
         await advance(1);
         expect(screen.getByRole("status").textContent).not.toBe(first);
         await advance(30000);
-        expect(screen.getByRole("alert")).toHaveTextContent("Could not refresh automatic sync");
+        expect(screen.getByRole("alert")).toHaveTextContent("Could not check automatic sync");
         expect(screen.getByRole("button", { name: "Remove schedule" })).toBeEnabled();
-        await advance(30000);
+        await advance(29999);
         expect(check).toHaveBeenCalledTimes(3);
+        await advance(1);
+        expect(check).toHaveBeenCalledTimes(4);
+        expect(screen.getByRole("alert")).toHaveTextContent("Retrying");
+        await advance(30000);
+        expect(check).toHaveBeenCalledTimes(5);
+        expect(screen.queryByRole("alert")).toBeNull();
+        expect(screen.getByRole("status")).toHaveTextContent("Automatic sync is off");
+        await advance(60000);
+        expect(check).toHaveBeenCalledTimes(5);
     });
     const running = {
         runId: "saved",
