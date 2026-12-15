@@ -1854,3 +1854,27 @@ def test_archive_requires_independent_proof_and_single_source_limit(
     assert refused.status_code == 409
     assert refused.json() == {"detail": "this connector requires one linked account"}
     assert not Source.calls
+
+
+@pytest.mark.parametrize("generation", [None, "obsolete"])
+def test_unknown_receipt_generation_blocks_retry_before_pull(
+    cid: int, client: TestClient, api: Api, generation: str | None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = f"/api/connections/{cid}/sync"
+    client.post(path, json=CUSTOM, headers=KEY).raise_for_status()
+    run = client.get(path + "/progress").json()
+    with closing(db.connect()) as c:
+        c.execute("UPDATE sync_receipts SET generation=? WHERE connection_id=?", (generation, cid))
+        c.commit()
+    monkeypatch.setenv("MONORI_VERIFIED_REFRESH", "1")
+    gap = client.post(path + "/preview", json=_march(1, 1, "next_gap"))
+    assert gap.json()[0]["requested"] == {"start": "2024-03-01", "end": "2024-03-01"}
+    for response in (
+        client.post(path, json=CUSTOM, headers=KEY),
+        client.post(f"{path}/{run['runId']}/resume"),
+    ):
+        assert response.status_code == 409
+        assert response.json() == {"detail": "delivery source generation changed"}
+    assert len(Source.calls) == 1
+    assert len(api.snapshot().transactions) == 1
+    assert client.get(path + "/progress").json() == run

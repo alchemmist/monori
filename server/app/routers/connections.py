@@ -1047,16 +1047,18 @@ def _read_receipt(context: SyncContext, run: _ManualRun, delivery: Scope) -> _Re
     generation = run.generations[account_id]
     saved = c.execute(
         """
-        SELECT summary, (
+        SELECT summary, generation, (
             SELECT COUNT(*) FROM sync_receipt_batches b WHERE b.attempt_id=s.attempt_id
         ) AS batch_count
         FROM sync_receipts s
         WHERE attempt_id=? AND user_id=? AND connection_id=? AND account_id=?
-          AND snapshot_at=? AND generation=?
+          AND snapshot_at=?
         """,
-        (attempt, uid, row.id, account_id, snapshot, generation),
+        (attempt, uid, row.id, account_id, snapshot),
     ).fetchone()
     if saved is not None:
+        if row_optional_str(saved, "generation") != generation:
+            raise HTTPException(409, "delivery source generation changed")
         receipt = _RECEIPT.validate_json(row_str(saved, "summary"))
         if row_int(saved, "batch_count") != len(receipt.summaries):
             raise HTTPException(409, "a committed sync batch was removed")
