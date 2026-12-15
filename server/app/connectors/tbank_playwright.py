@@ -127,10 +127,11 @@ def _check_location(page: _Page, expected: str) -> None:
         raise PublicConnectorError(msg)
 
 
-def _validate_export(text: str) -> None:
+def _validate_export(text: str) -> str:
+    """Use the first separator: the required date header contains none."""
     lines = (line for line in text.splitlines() if line.strip())
     first = next(lines, "")
-    delimiter = "\t" if "\t" in first else ";" if ";" in first else ","
+    delimiter = next((char for char in first if char in "\t;,"), ",")
     header = [
         part.strip().lower() for part in next(csv.reader([first], delimiter=delimiter, strict=True))
     ]
@@ -146,13 +147,14 @@ def _validate_export(text: str) -> None:
         row = next(csv.reader([line], delimiter=delimiter, strict=True))
         if len(row) != len(header) or row[0].strip().lower() in HEADER_FIRST_CELLS:
             raise PublicConnectorError(STATEMENT_INVALID)
+    return delimiter
 
 
 def _range_statement(text: str, plan: PullPlan) -> SyncBatch:
     """Filter dates without claiming that the CSV was not clipped."""
     try:
-        _validate_export(text)
-        rows, errors = parse_statement(text)
+        delimiter = _validate_export(text)
+        rows, errors = parse_statement(text, delimiter=delimiter)
     except csv.Error:
         raise PublicConnectorError(STATEMENT_INVALID) from None
     if errors:

@@ -1145,3 +1145,21 @@ def test_legacy_export_keeps_both_dates_across_since() -> None:
     page.stage = "in"
     rows = _connector().download_and_parse(page, "2026-01-06T00:00:00")
     assert [row.date[:10] for row in rows] == ["2026-01-05", "2026-01-06"]
+
+
+@pytest.mark.parametrize(("delimiter", "embedded"), [(";", "\t"), (",", ";"), (",", "\t")])
+def test_quoted_separators_never_override_export_dialect(
+    pilot: SyncCapabilities, delimiter: str, embedded: str
+) -> None:
+    header = RANGE_HEADER.replace(";", delimiter).replace("Cashback", f'"Other{embedded}field"')
+    row = (
+        DEBIT.replace(",00", ".00").replace(";", delimiter).replace("Cafe", f'"Cafe{embedded}East"')
+    )
+    page = FakePage(scenario="logged_in", csv=header + row)
+    batch = TBankConnector(CREDS, account_ref="test").download_period(
+        page, PullPlan.resolve(LEAP_DAY, SNAPSHOT, pilot)
+    )
+    assert [(item.description, item.amount) for item in batch.rows] == [
+        (f"Cafe{embedded}East", -200)
+    ]
+    assert batch.status == "partial"
