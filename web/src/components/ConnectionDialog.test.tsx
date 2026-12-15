@@ -1312,6 +1312,8 @@ describe("Background manual sync", () => {
         await user.type(await screen.findByLabelText("SMS code"), "0123");
         await user.click(screen.getByRole("button", { name: "Confirm" }));
         expect(await screen.findByText("Syncing…")).toBeVisible();
+        expect(screen.getByRole("button", { name: "Close" })).toBeDisabled();
+        expect(screen.getByRole("button", { name: "Cancel" })).toBeEnabled();
         await user.click(screen.getByRole("button", { name: "Close dialog" }));
         expect(cancel).toHaveBeenCalledExactlyOnceWith(7);
         expect(close).toHaveBeenCalledOnce();
