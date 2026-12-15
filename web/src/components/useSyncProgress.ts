@@ -3,7 +3,7 @@ import { api } from "../api.js";
 import { useStore } from "../store.js";
 import type { Id, SyncProgress } from "../types.js";
 
-export const RUN_CHANGED = "Sync changed. Reopen this dialog for the latest run.";
+export const RUN_CHANGED = "Sync changed. Reopen this tab for the latest run.";
 
 const intervals: Record<SyncProgress["stage"], number | null> = {
     running: 1000,

@@ -71,8 +71,8 @@ OFFLINE_SYNC_BROWSER=1 E2E_BASE_URL=http://127.0.0.1:18079 npx playwright test s
 
 Stop the launcher with Ctrl+C. The journey checks narrow desktop Chromium
 viewports, keyboard focus, serious and critical axe violations in the picker
-and progress dialog, and a reload while the synthetic code prompt is parked.
+and progress tab, and a reload while the synthetic code prompt is parked.
 The weekly and full archive journeys both import today’s purchase. Only
 the archive imports the 2019 purchase. The archive journey then enables a
-12-hour schedule, checks the dialog with axe and removes the schedule before
+12-hour schedule, checks the tab with axe and removes the schedule before
 it runs. This does not establish real mobile browser or bank compatibility.

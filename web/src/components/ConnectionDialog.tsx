@@ -8,7 +8,7 @@ import { SyncRunProgress } from "./SyncRunProgress.jsx";
 import { SyncPeriodPicker } from "./SyncPeriodPicker.jsx";
 import { api } from "../api.js";
 import { fmtDate } from "../format.js";
-import AppDialog from "../ui/AppDialog.jsx";
+import Tab from "../ui/Tab.jsx";
 import { FSelect, FTextInput } from "../ui/fields.jsx";
 import Tag from "../ui/Tag.jsx";
 import Txt from "../ui/Txt.jsx";
@@ -683,7 +683,7 @@ export default function ConnectionDialog({
                     maxLength={
                         numericCode ? (yandexCodeLength === 6 ? 7 : yandexCodeLength) : undefined
                     }
-                    autoFocus
+                    autoFocus={document.activeElement === document.body}
                 />
                 {isCaptcha && (
                     <Button
@@ -778,20 +778,34 @@ export default function ConnectionDialog({
 
     const apply = footer.onApply;
     return (
-        <AppDialog
-            title={<span style={{ overflowWrap: "anywhere" }}>Bank sync — {account.name}</span>}
+        <Tab
+            title={`Bank sync — ${account.name}`}
+            strip="Bank sync"
+            persistKey={`bank-sync:${account.id}`}
             onClose={handleClose}
-            applyText={footer.apply}
-            {...(apply
-                ? {
-                      onApply: () => void apply(),
-                      applyDisabled: footer.applyProps.disabled === true,
-                  }
-                : { applyDisabled: true })}
-            applyLoading={footer.applyProps.loading ?? false}
-            cancelText={active || Boolean(signIn?.background) ? "Close" : "Cancel"}
-            applyDanger={active && tracking}
-            onCancel={handleClose}
+            footer={
+                <div
+                    style={{
+                        display: "flex",
+                        gap: 8,
+                        flexWrap: "wrap",
+                        justifyContent: "flex-end",
+                    }}
+                >
+                    <Button variant="subtle" onClick={handleClose}>
+                        {active || signIn?.background === true ? "Close" : "Cancel"}
+                    </Button>
+                    <Button
+                        variant={active && tracking ? "outline" : "filled"}
+                        data-tone={active && tracking ? "danger" : undefined}
+                        loading={footer.applyProps.loading ?? false}
+                        disabled={!apply || footer.applyProps.disabled === true}
+                        onClick={() => void apply?.()}
+                    >
+                        {footer.apply}
+                    </Button>
+                </div>
+            }
         >
             <div style={{ display: "flex", flexDirection: "column", gap: 12, paddingTop: 4 }}>
                 {progress && (step === "progress" || step === "ready") && (
@@ -851,6 +865,6 @@ export default function ConnectionDialog({
                         </Txt>
                     )}
             </div>
-        </AppDialog>
+        </Tab>
     );
 }

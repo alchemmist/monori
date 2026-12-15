@@ -57,7 +57,7 @@ it("reloads only when background dispatch returns an immediate result", async ()
     expect(load).not.toHaveBeenCalled();
     expect(send).toHaveBeenCalledWith(7, request);
     expect(await backgroundSync(7, request)).toEqual(done);
-    expect(load).toHaveBeenCalledOnce();
+    expect(load).toHaveBeenCalledExactlyOnceWith({ preserveView: true });
     window.history.replaceState({}, "", "/demo");
     await expect(backgroundSync(7, request)).rejects.toThrow(/not available/);
     expect(send).toHaveBeenCalledTimes(2);

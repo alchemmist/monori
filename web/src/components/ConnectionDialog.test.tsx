@@ -1181,7 +1181,7 @@ describe("Background manual sync", () => {
         const { user } = renderUI(
             <ConnectionDialog account={account} connection={connection} onClose={close} />,
         );
-        expect(await screen.findByText(/Closing this dialog does not stop/)).toBeVisible();
+        expect(await screen.findByText(/Closing this tab does not stop/)).toBeVisible();
         await user.click(screen.getByText("Continue sign-in"));
         expect(send).toHaveBeenCalledWith(7, { runId: "saved" });
         await user.type(await screen.findByLabelText("SMS code"), "1234");
@@ -1204,7 +1204,7 @@ describe("Background manual sync", () => {
         expect(await screen.findByText("Sync finished")).toBeVisible();
         expect(screen.getByText("Sources finished: 1 of 1")).toBeVisible();
         expect(screen.queryByText(/Windows saved/)).toBeNull();
-        expect(screen.queryByText(/Closing this dialog/)).toBeNull();
+        expect(screen.queryByText(/Closing this tab/)).toBeNull();
         expect(screen.queryByText("Resume sync")).toBeNull();
         expect(screen.getByRole("button", { name: "Sync now" })).toBeEnabled();
     });
@@ -1287,7 +1287,7 @@ describe("Background manual sync", () => {
             key,
         });
         expect(screen.getByText(/Requested: 2024-02-01/)).toBeVisible();
-        expect(screen.getByText(/Closing this dialog/)).toBeVisible();
+        expect(screen.getByText(/Closing this tab/)).toBeVisible();
         expect(screen.getByRole("button", { name: "Stop sync" })).toHaveAttribute(
             "data-tone",
             "danger",
@@ -1318,7 +1318,7 @@ describe("Background manual sync", () => {
         expect(await screen.findByText("Syncing…")).toBeVisible();
         expect(screen.getByRole("button", { name: "Close" })).toBeDisabled();
         expect(screen.getByRole("button", { name: "Cancel" })).toBeEnabled();
-        await user.click(screen.getByRole("button", { name: "Close dialog" }));
+        await user.click(screen.getByRole("button", { name: "Close Bank sync" }));
         expect(cancel).toHaveBeenCalledExactlyOnceWith(7);
         expect(close).toHaveBeenCalledOnce();
         await act(async () => settle());
@@ -1341,7 +1341,7 @@ describe("Background manual sync", () => {
         await user.click(screen.getByRole("button", { name: "Confirm" }));
         expect(answer).toHaveBeenCalledWith(7, "0123");
         expect(screen.getByRole("button", { name: "Cancel" })).toBeVisible();
-        await user.click(screen.getByRole("button", { name: "Close dialog" }));
+        await user.click(screen.getByRole("button", { name: "Close Bank sync" }));
         expect(cancel).toHaveBeenCalledWith(7);
     });
     it("keeps Stop and Close usable when an active run supersedes unfinished gap edits", async () => {
@@ -1555,7 +1555,7 @@ describe("Background manual sync", () => {
                 await screen.findByText(/Missing background challenge identifier/),
             ).toBeVisible();
             expect(screen.queryByLabelText("SMS code")).toBeNull();
-            await user.click(screen.getByRole("button", { name: "Close dialog" }));
+            await user.click(screen.getByRole("button", { name: "Close Bank sync" }));
             expect(cancel).not.toHaveBeenCalled();
         },
     );
@@ -1694,7 +1694,7 @@ describe("Background manual sync", () => {
         });
         expect(resume).toBeEnabled();
         expect(enable).toBeEnabled();
-        expect(screen.queryByText(/Closing this dialog/)).toBeNull();
+        expect(screen.queryByText(/Closing this tab/)).toBeNull();
         await user.type(screen.getByLabelText("Bank account"), "x");
         expect(resume).toBeDisabled();
         expect(enable).toBeDisabled();

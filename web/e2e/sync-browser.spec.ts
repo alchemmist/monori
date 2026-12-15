@@ -19,17 +19,22 @@ for (const archive of [false, true]) {
             .locator(".account-row")
             .filter({ hasText: name })
             .getByRole("button", { name: "Actions" });
-        const dialog = page.getByRole("dialog");
+        const dialog = page.locator(".ui-tab");
         const checkWidth = async () => {
             await expect(dialog).toBeVisible();
-            const { width, scroll } = await dialog.evaluate((el) => ({
-                width: el.clientWidth,
-                scroll: el.scrollWidth,
-            }));
-            expect(scroll).toBeLessThanOrEqual(width + 1);
+            await expect
+                .poll(() => dialog.evaluate((el) => el.scrollWidth - el.clientWidth))
+                .toBeLessThanOrEqual(1);
+            await expect
+                .poll(() =>
+                    dialog
+                        .locator(".ui-tab__content")
+                        .evaluate((el) => el.scrollWidth - el.clientWidth),
+                )
+                .toBeLessThanOrEqual(1);
         };
         const checkAccessibility = async () => {
-            const report = await new AxeBuilder({ page }).include('[role="dialog"]').analyze();
+            const report = await new AxeBuilder({ page }).include(".ui-tab").analyze();
             expect(
                 report.violations.filter((v) => v.impact === "critical" || v.impact === "serious"),
             ).toEqual([]);
@@ -72,9 +77,13 @@ for (const archive of [false, true]) {
         await expect(submit).toBeFocused();
         await page.keyboard.press("Enter");
         await expect(dialog.getByText("Bank confirmation required")).toBeVisible();
+        await dialog.getByRole("button", { name: "Collapse Bank sync" }).press("Enter");
+        await expect(actions).toBeEnabled();
+        await dialog.getByRole("button", { name: "Expand Bank sync" }).press("Enter");
+        await expect(dialog.getByText("Bank confirmation required")).toBeVisible();
         await checkWidth();
         await checkAccessibility();
-        await page.keyboard.press("Escape");
+        await dialog.getByRole("button", { name: "Close Bank sync" }).press("Enter");
         await expect(dialog).toBeHidden();
         await expect(actions).toBeFocused();
         await reloadCurrentPage(page);
@@ -93,7 +102,7 @@ for (const archive of [false, true]) {
         expect(rows).toHaveLength(archive ? 2 : 1);
         expect(rows.some((t) => t.date.startsWith("2019-01-31"))).toBe(archive);
         if (archive) {
-            await page.keyboard.press("Escape");
+            await dialog.getByRole("button", { name: "Close Bank sync" }).press("Enter");
             await actions.press("Enter");
             await page.getByRole("menuitem", { name: "Bank sync" }).press("Enter");
             await dialog.getByLabel("Automatic sync interval").selectOption("12");

@@ -47,7 +47,7 @@ export function SyncRunProgress({
                 )}
                 {active && (
                     <Txt block caption>
-                        Closing this dialog does not stop the sync.
+                        Closing this tab does not stop the sync.
                     </Txt>
                 )}
             </div>

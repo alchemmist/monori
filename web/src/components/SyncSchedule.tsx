@@ -83,8 +83,8 @@ export function SyncSchedule({
         } catch {
             setWriteError(
                 remove
-                    ? "Removal not confirmed. Reopen this dialog to check the schedule."
-                    : "Schedule not confirmed. Reopen this dialog to check. A verified sync through today is required.",
+                    ? "Removal not confirmed. Reopen this tab to check the schedule."
+                    : "Schedule not confirmed. Reopen this tab to check. A verified sync through today is required.",
             );
         } finally {
             setSaving(false);

@@ -15,7 +15,6 @@ import { accountBalances } from "../engine/analytics.js";
 import AccountBadge from "../components/AccountBadge.jsx";
 import { money } from "../format.js";
 import { AccountDeleteDialog } from "../components/AccountDialogs.jsx";
-import ConnectionDialog from "../components/ConnectionDialog.jsx";
 import "./accounts.css";
 import type { Account, Connection, Id } from "../types.js";
 
@@ -26,7 +25,6 @@ const TYPE_LABEL: Record<string, string> = {
     other: "Other",
 };
 
-type AccountDialog = { type: "delete" | "connection"; account: Account };
 interface AccountDrag {
     fromIndex: number;
     targetIndex: number;
@@ -38,9 +36,8 @@ interface AccountDrag {
 export default function AccountsPage() {
     const { snapshot, notify, openTab } = useStore();
     if (!snapshot) throw new Error("accounts page requires a loaded snapshot");
-    const [dialog, setDialog] = useState<AccountDialog | null>(null);
+    const [deleting, setDeleting] = useState<Account | null>(null);
 
-    const syncActions = useRef<HTMLDivElement>(null);
     const accounts = snapshot.accounts;
     const connByAccount = useMemo(() => {
         const connections = snapshot.connections === undefined ? [] : snapshot.connections;
@@ -192,10 +189,7 @@ export default function AccountsPage() {
                             <span className="account-row__balance num">
                                 {money(balances.get(a.id) ?? 0)}
                             </span>
-                            <div
-                                className="account-row__actions"
-                                ref={dialog?.account.id === a.id ? syncActions : null}
-                            >
+                            <div className="account-row__actions" data-sync-account={a.id}>
                                 <RowMenu
                                     size="s"
                                     items={[
@@ -222,7 +216,11 @@ export default function AccountsPage() {
                                                 ? "Bank sync"
                                                 : "Connect bank",
                                             action: () =>
-                                                setDialog({ type: "connection", account: a }),
+                                                openTab(
+                                                    "bank-sync",
+                                                    { accountId: a.id },
+                                                    `bank-sync:${a.id}`,
+                                                ),
                                         },
                                         {
                                             text: a.archived ? "Unarchive" : "Archive",
@@ -241,7 +239,7 @@ export default function AccountsPage() {
                                         {
                                             text: "Delete",
                                             theme: "danger",
-                                            action: () => setDialog({ type: "delete", account: a }),
+                                            action: () => setDeleting(a),
                                         },
                                     ]}
                                 />
@@ -259,23 +257,12 @@ export default function AccountsPage() {
                 </button>
             </div>
 
-            {dialog?.type === "delete" && (
+            {deleting && (
                 <AccountDeleteDialog
-                    account={dialog.account}
+                    account={deleting}
                     accounts={accounts}
-                    txCount={txCounts.get(dialog.account.id) ?? 0}
-                    onClose={() => setDialog(null)}
-                />
-            )}
-            {dialog?.type === "connection" && (
-                <ConnectionDialog
-                    account={dialog.account}
-                    connection={connByAccount.get(dialog.account.id) ?? null}
-                    onClose={() => {
-                        const trigger = syncActions.current?.querySelector("button");
-                        setDialog(null);
-                        requestAnimationFrame(() => trigger?.focus());
-                    }}
+                    txCount={txCounts.get(deleting.id) ?? 0}
+                    onClose={() => setDeleting(null)}
                 />
             )}
         </div>
