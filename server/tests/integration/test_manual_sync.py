@@ -153,13 +153,17 @@ def test_manual_multi_account_retry_and_replay(
     assert first.status_code == 200, first.text
     assert "private" not in first.text
     body = {"code": "retry", "challengeId": first.json()["challengeId"]}
-    assert client.post(path + "/sync", json=CUSTOM).status_code == 409
+    conflict = client.post(path + "/sync", json=CUSTOM)
+    assert conflict.status_code == 409
+    assert conflict.json() == {"detail": "manual sync already active"}
     other = login_as(client, "other@example.com")
     assert client.post(path + "/sms", json=body, headers=other).status_code == 404
     assert client.post(path + "/sms", json={"code": "no-key"}).status_code == 409
     retry = client.post(path + "/sms", json=body)
     assert retry.json()["challenge"]["kind"] == "pin"
-    assert client.post(path + "/sms", json=body).status_code == 409
+    stale = client.post(path + "/sms", json=body)
+    assert stale.status_code == 409
+    assert stale.json() == {"detail": "no matching challenge"}
     answer = {"code": "0000", "challengeId": retry.json()["challengeId"]}
     final = client.post(path + "/sms", json=answer)
     assert final.status_code == 200, final.text
@@ -183,16 +187,26 @@ def test_manual_multi_account_retry_and_replay(
     assert api.snapshot().connections[0].last_sync is None
 
 
-@pytest.mark.parametrize("change", ["card", "source", "relink", "restore"])
+@pytest.mark.parametrize("change", ["card", "source", "relink", "restore", "pending", "status"])
 def test_changed_mapping_and_cancel_reject_answers(
-    cid: int, client: TestClient, api: Api, change: str
+    cid: int, client: TestClient, api: Api, change: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    worker = connections.get_runner()
+    discard = Mock(wraps=worker.discard_question)
+    monkeypatch.setattr(worker, "discard_question", discard)
     account = api.default_account()
     _link(client, cid, account, "ask")
     path = f"/api/connections/{cid}"
     start = client.post(path + "/sync", json=CUSTOM)
     body = {"challengeId": start.json()["challengeId"], "code": "0000"}
-    if change == "relink":
+    if change in {"pending", "status"}:
+        with closing(db.connect()) as c:
+            if change == "pending":
+                c.execute("UPDATE bank_connections SET pending_account_id=NULL WHERE id=?", (cid,))
+            else:
+                c.execute("UPDATE bank_connections SET status='disconnected' WHERE id=?", (cid,))
+            c.commit()
+    elif change == "relink":
         _link(client, 0, account, "ask")
         _link(client, cid, account, "ask")
     elif change in {"source", "restore"}:
@@ -201,7 +215,14 @@ def test_changed_mapping_and_cancel_reject_answers(
             _link(client, cid, account, "ask")
     else:
         api.account("Routed", AccountOptions(card_tails=["1234"]))
-    assert client.post(path + "/sms", json=body).status_code == 409
+    refused = client.post(path + "/sms", json=body)
+    assert refused.status_code == 409
+    assert refused.json() == {"detail": "account mapping changed; restart sync"}
+    with closing(db.connect()) as c:
+        assert sync_lease.owner(c, cid) is None
+    discard.assert_called_once()
+    assert discard.call_args.args[0] == cid
+    assert str(discard.call_args.args[1].challenge_id) == body["challengeId"]
     assert client.post(path + "/cancel").status_code == 200
     assert client.post(path + "/sms", json=body).status_code == 409
     assert len(Source.calls) == 1
@@ -648,7 +669,10 @@ def test_http_retry_replays_the_same_committed_receipt(
 
 def test_http_retry_rejects_bad_keys(cid: int, client: TestClient) -> None:
     path = f"/api/connections/{cid}/sync"
-    assert client.post(path, json=CUSTOM, headers={"Idempotency-Key": "secret"}).status_code == 422
+    for key in ("secret", uuid4().hex, "{" + str(uuid4()) + "}"):
+        rejected = client.post(path, json=CUSTOM, headers={"Idempotency-Key": key})
+        assert rejected.status_code == 422
+        assert rejected.json() == {"detail": "invalid idempotency key"}
     assert client.post(path, json={**CUSTOM, "key": KEY["Idempotency-Key"]}).status_code == 422
     assert not Source.calls
 
@@ -1543,7 +1567,9 @@ def test_invalid_manual_scope_never_dispatches(
 ) -> None:
     path = f"/api/connections/{cid}/sync"
     bad = {"Idempotency-Key": "a0000000-1234-1abc-8123-123456789abc"}
-    assert client.post(path, json=CUSTOM, headers=bad).status_code == 422
+    rejected = client.post(path, json=CUSTOM, headers=bad)
+    assert rejected.status_code == 422
+    assert rejected.json() == {"detail": "invalid idempotency key"}
     assert client.post(path, json=CUSTOM, headers=[*KEY.items(), *KEY.items()]).status_code == 422
     assert client.post(path + "/00000000-0000-4000-8000-000000000001/resume").status_code == 404
     monkeypatch.delitem(base.REGISTRY, ("period", "fake"))
@@ -1787,3 +1813,40 @@ def test_today_only_baseline_and_gap_independence(
     gap = client.post(path + "/preview", json=_march(6, 7, "next_gap"))
     assert gap.json()[0]["requested"] == {"start": "2024-03-06", "end": "2024-03-06"}
     assert len(Source.calls) == 1
+
+
+@pytest.mark.usefixtures("cid")
+def test_calendar_hidden_for_limited_sources_and_uses_bank_midnight(
+    monkeypatch: pytest.MonkeyPatch, refresh_clock: Mock
+) -> None:
+    info = base.ConnectorInfo(
+        bank="period", kind="fake", label="Demo", connection_params=[], account_params=[]
+    )
+    manual_sync.advertise(info)
+    assert info.manual_periods is None
+    caps = SyncCapabilities(
+        timezone=ZoneInfo("America/New_York"), selection="range", history="unknown", resume="window"
+    )
+    monkeypatch.setattr(Source, "capabilities", caps)
+    refresh_clock.now.return_value = datetime(2024, 3, 1, 2, tzinfo=UTC)
+    manual_sync.advertise(info)
+    assert info.manual_periods is not None
+    assert info.manual_periods["today"] == "2024-02-29"
+    assert info.manual_periods["this_month"] == "2024-02-01"
+    assert info.manual_periods["last_month_end"] == "2024-01-31"
+
+
+def test_archive_requires_independent_proof_and_single_source_limit(
+    cid: int, client: TestClient, api: Api, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = f"/api/connections/{cid}/sync"
+    monkeypatch.setenv("MONORI_SYNC_ARCHIVE", "1")
+    unsupported = client.post(path, json={"period": {"kind": "all_available"}})
+    assert unsupported.status_code == 422
+    assert unsupported.json() == {"detail": "verified archive boundary unavailable"}
+    monkeypatch.setattr(Source, "single_source", True)
+    _link(client, cid, api.account("Second"), "second")
+    refused = client.post(path, json=CUSTOM)
+    assert refused.status_code == 409
+    assert refused.json() == {"detail": "this connector requires one linked account"}
+    assert not Source.calls

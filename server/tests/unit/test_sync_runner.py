@@ -727,6 +727,8 @@ def test_scoped_malformed_rows_fail_without_echo(
     with pytest.raises(ConnectorError) as error:
         runner.start(scoped)
     assert "private" not in str(error.value)
+    if isinstance(runner, LocalRunner):
+        assert str(error.value) == "Invalid sync batch"
 
 
 def test_no_legacy_resume_fallback(
@@ -741,8 +743,10 @@ def test_no_legacy_resume_fallback(
     monkeypatch.setitem(base.REGISTRY, ("window", "fake"), StaticConnector)
     with pytest.raises(PeriodChallengeError) as first:
         runner.start(scoped)
-    with pytest.raises(ConnectorError):
+    with pytest.raises(ConnectorError) as failure:
         runner.resume(7, "answer", first.value.key)
+    if isinstance(runner, LocalRunner):
+        assert str(failure.value) == "Unsupported sync challenge"
 
 
 @pytest.mark.parametrize(

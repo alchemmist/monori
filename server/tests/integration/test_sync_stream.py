@@ -188,7 +188,7 @@ def test_old_worker_receives_no_credentials(scopes: list[Scope]) -> None:
 
     with (
         httpx.Client(base_url="http://sync", transport=httpx.MockTransport(old)) as client,
-        pytest.raises(base.ConnectorError, match="protocol v3"),
+        pytest.raises(base.ConnectorError, match=r"^Streaming requires worker protocol v3$"),
     ):
         start(RemoteRunner("http://sync", client), scopes[0])
 
@@ -362,7 +362,7 @@ def test_stream_unavailable_or_wrong_window(scopes: list[Scope], *, bad_status: 
     message = "Stream continuation unavailable" if bad_status else "Unexpected sync window"
     with (
         httpx.Client(base_url="http://sync", transport=httpx.MockTransport(reply)) as client,
-        pytest.raises(base.ConnectorError, match=message),
+        pytest.raises(base.ConnectorError, match=f"^{message}$"),
     ):
         RemoteRunner("http://sync", client).next_batch(7, first.ack(), second)
 
