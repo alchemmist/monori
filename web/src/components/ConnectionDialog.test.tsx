@@ -1289,6 +1289,10 @@ describe("Background manual sync", () => {
         expect(screen.getByText(/Requested: 2024-02-01/)).toBeVisible();
         expect(screen.getByText(/Closing this tab/)).toBeVisible();
         expect(screen.getByRole("button", { name: "Stop sync" })).toHaveAttribute(
+            "data-variant",
+            "outline",
+        );
+        expect(screen.getByRole("button", { name: "Stop sync" })).toHaveAttribute(
             "data-tone",
             "danger",
         );
@@ -1312,7 +1316,8 @@ describe("Background manual sync", () => {
             <ConnectionDialog account={account} connection={connection} onClose={close} />,
         );
         await screen.findByLabelText("Sync period");
-        await user.click(screen.getByRole("button", { name: "Sync now" }));
+        fireEvent.click(screen.getByRole("button", { name: "Sync now" }));
+        expect(await screen.findByLabelText("SMS code")).toHaveFocus();
         await user.type(await screen.findByLabelText("SMS code"), "0123");
         await user.click(screen.getByRole("button", { name: "Confirm" }));
         expect(await screen.findByText("Syncing…")).toBeVisible();
@@ -1487,6 +1492,8 @@ describe("Background manual sync", () => {
         await user.selectOptions(await screen.findByLabelText("Sync period"), "last_month");
         await user.click(screen.getByText("Sync now"));
         const code = await screen.findByLabelText("SMS code");
+        expect(screen.getByRole("button", { name: "Close" })).toBeEnabled();
+        expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
         await user.type(code, "1234");
         await user.click(screen.getByText("Confirm"));
         expect(code).toHaveValue("");
@@ -1834,6 +1841,10 @@ describe("Background manual sync", () => {
         expect(await screen.findByText(/Sync stopped/)).toBeVisible();
         expect(screen.queryByRole("alert")).toBeNull();
         expect(screen.queryByLabelText("Sync period")).toBeNull();
+        expect(screen.getByRole("button", { name: "Close" })).toHaveAttribute(
+            "data-variant",
+            "filled",
+        );
         expect(screen.getByRole("button", { name: "Close" })).not.toHaveAttribute(
             "data-tone",
             "danger",

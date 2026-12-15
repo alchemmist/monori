@@ -76,7 +76,7 @@ export default function ConnectionDialog({
         patchAccount,
         notify,
     } = useStore();
-    const connections = useStore((s) => s.snapshot?.connections ?? []);
+    const connections = useStore((s) => s.snapshot?.connections) ?? [];
     // the `account` prop is captured when the dialog opens; read the live row
     // from the store so a saved bankRef resets the dirty check without a reopen
     const liveAccount =
@@ -800,7 +800,7 @@ export default function ConnectionDialog({
                         data-tone={active && tracking ? "danger" : undefined}
                         loading={footer.applyProps.loading ?? false}
                         disabled={!apply || footer.applyProps.disabled === true}
-                        onClick={() => void apply?.()}
+                        onClick={apply ? () => void apply() : undefined}
                     >
                         {footer.apply}
                     </Button>

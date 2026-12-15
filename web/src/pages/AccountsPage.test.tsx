@@ -698,7 +698,9 @@ describe("AccountsPage", () => {
             expect(useStore.getState().tabs).toHaveLength(1);
             expect(api.connectionsAvailable).not.toHaveBeenCalled();
             act(() => {
-                seed({ accounts: [account(1)] });
+                const snapshot = seed({ accounts: [account(1)] });
+                delete snapshot.connections;
+                useStore.setState({ snapshot });
             });
             expect(await screen.findByRole("complementary")).toHaveTextContent(
                 "Bank sync — Account 1",
@@ -708,7 +710,10 @@ describe("AccountsPage", () => {
 
         it("keeps a single sync running across collapse and navigation without taking focus", async () => {
             seed({
-                connections: [{ id: 7, status: "connected", lastSync: null }],
+                connections: [
+                    { id: 3, status: "connected", lastSync: null },
+                    { id: 7, status: "connected", lastSync: null },
+                ],
                 accounts: [account(1, { connectionId: 7 })],
             });
             let answer!: () => void;
