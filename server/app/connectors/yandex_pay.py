@@ -671,16 +671,20 @@ class YandexPayConnector(PlaywrightConnector):
         if not self.pay_card_filter_active(page):
             raise PublicConnectorError(FILTER_MISSING)
 
+    def _history_ready(self, page: Page) -> bool:
+        self._check_history(page)
+        return page.locator("main [aria-busy='true']").count() == 0
+
     def _observe_history(
         self, page: Page, feed: _Feed, today: date, zone: ZoneInfo
     ) -> Literal["wait", "scroll", "stop", "midnight"]:
-        self._check_history(page)
-        if page.locator("main [aria-busy='true']").count():
+        if not self._history_ready(page):
             return "wait"
         try:
             html = page.content()
         except PlaywrightError:
-            self._check_history(page)
+            if not self._history_ready(page):
+                return "wait"
             html = page.content()
         self._check_history(page)
         if datetime.now(zone).date() != today:
