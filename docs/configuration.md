@@ -11,6 +11,16 @@ file.
 | `MONORI_ENCRYPTION_KEY` | *(auto)* | A urlsafe base64 32-byte Fernet key used to encrypt stored bank credentials and cached sessions at rest. If unset, one is generated once and persisted owner-only as `.encryption_key` next to the database. Set it explicitly to manage the key yourself: `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`. |
 | `MONORI_AUTH_SECRET` | *(auto)* | Secret used to sign in-app auth JWTs (issue #34). If unset, a random one is generated once and persisted owner-only as `.auth_secret` next to the database, so logins survive restarts. Set it explicitly to share a secret across replicas or rotate it (rotating invalidates existing tokens). |
 | `MONORI_ADMIN_EMAILS` | *(unset)* | Comma-separated emails that get admin rights (the in-app Admin panel: instance analytics, user management and the SQL console). The flag is synced on every login, so this variable is the single source of truth — remove an email and the rights are revoked at the next login. |
+| `MONORI_MANUAL_PERIODS` | *(unset)* | Set to `1` on a single API process to allow explicit finite sync periods for compatible connectors. Requires worker protocol v2 when remote. No effect on bodyless sync. |
+| `MONORI_SYNC_ARCHIVE` | *(unset)* | With `MONORI_MANUAL_PERIODS=1`, set to `1` on the API for explicit all-available requests on adapters declaring `archive_boundary`. Requires matching worker support. Neither real bank pilot qualifies. |
+| `MONORI_SYNC_STREAMS` | *(unset)* | Set to `1` on the API with `MONORI_MANUAL_PERIODS=1` for replayable newest-first adapters declaring `stream_days`. Requires private worker protocol v3 when remote. No real bank currently advertises this capability. |
+| `MONORI_SYNC_SCHEDULES` | *(unset)* | Set to `1` at API startup with `MONORI_MANUAL_PERIODS=1`, `MONORI_VERIFIED_REFRESH=1` and `MONORI_SYNC_BACKGROUND=1` to allow owner opt-in for session-only incremental schedules. No production connector currently opts in. |
+| `MONORI_SYNC_BACKGROUND` | *(unset)* | Set to `1` on the API with manual periods enabled to accept `?background=true` for manual starts, resumes and challenge answers. Up to four background calls per API process; does not enable schedules by itself. |
+| `MONORI_SYNC_WINDOWS` | *(unset)* | Set to `1` on the API with `MONORI_MANUAL_PERIODS=1` to split explicit finite ranges on window-resumable range connectors. At most 32 deliveries across linked sources per split request. Neither real pilot currently advertises a window limit. |
+| `MONORI_VERIFIED_REFRESH` | *(unset)* | Set to `1` on the API with `MONORI_MANUAL_PERIODS=1` to allow explicit `incremental` and `next_gap` requests. Does not enable scheduling or change bodyless sync. |
+| `MONORI_SYNC_OVERLAP_DAYS` | `3` | Positive number of verified calendar days to revisit on incremental refresh, bounded by the initial verified horizon. |
+| `MONORI_TBANK_RANGE_PILOT` | *(unset)* | Experimental T-Bank CSV date parameters. Requires `MONORI_MANUAL_PERIODS=1` on the API. Only for a consented, isolated pilot; see below. |
+| `MONORI_YANDEX_HISTORY_PILOT` | *(unset)* | Experimental finite Yandex Pay feed reader. Requires `MONORI_MANUAL_PERIODS=1` on the API. Only for a consented, isolated pilot. |
 | `MONORI_SYNC_URL` | *(unset)* | Base URL of the standalone bank-sync service (e.g. `http://sync:8010` in the production compose). When set, the API delegates bank syncs there over the private network; when unset, syncs run in-process, which requires the `connectors` extra and a Playwright Chromium in the API image. |
 | `API_PORT` | `8077` | Dev only — the port the local API runs on and the web dev server proxies to. Set via the `make` variable of the same name. |
 
@@ -46,9 +56,9 @@ endpoints and scoping rules.
 
 Beyond the manual statement paste, an account can be connected to a **bank
 connector** that pulls transactions on demand ("Sync now" on the Accounts page).
-There is no background scheduler — syncs run only when you trigger them. Fetched
-rows go through the exact same pipeline as manual import (hash-based dedup +
-keyword categorization), so re-syncing never double-counts.
+Syncs run only when you trigger them unless both the operator and the account
+owner enable an eligible schedule. See the [support matrix](sync-history.md#support-matrix)
+for the distinction between importing rows and verifying an entire interval.
 
 Enabling connectors takes two things:
 
@@ -61,17 +71,40 @@ Enabling connectors takes two things:
 
    ```bash
    uv sync --group test
-   playwright install chromium
+   .venv/bin/playwright install chromium
    ```
 
-The T-Bank connector logs in **as you** (phone, then the SMS code the bank sends)
-to download your operations export. To avoid an SMS on every sync it keeps the
-authenticated **browser session** (cookies, trusted-device identity) and, from
-the bank's "create a code" screen, a quick-login code — both stored **encrypted**
-in the connection with the same key. So only the first sync needs an SMS; later
-syncs restore the session, falling back to the code when it expires. During a
-sync the profile is unpacked into an owner-only temporary directory and removed
-right after, so the reusable banking state never sits in plaintext on disk.
+T-Bank uses your phone and password. For each linked account, supply the
+bank account number from its operations link in the cabinet, not a card
+number or the full URL. Verify it before the first import. Enter any SMS
+code only in Monori. The saved browser profile and quick-login code are
+encrypted at rest. The bank may require confirmation again. Temporary
+browser files and downloaded statements can contain plaintext during a run;
+protect the worker host, temporary storage, backups and encryption key.
+
+### T-Bank manual period pilot
+
+The default sync is unchanged. For an explicitly authorized test in an isolated
+instance, set `MONORI_TBANK_RANGE_PILOT=1` before starting the API and, if
+separate, the sync worker. Keep browser debug captures and headed mode off.
+Use a test database: [manual period requests](api.md#manual-period-pilot) can
+write transactions even when the outcome is `partial`. Remove the pilot flag
+and restart both services to disable the experiment.
+
+The pilot assumes `Europe/Moscow` and inclusive millisecond parameters. It
+requests one export for the linked account, without restricting direction,
+and filters by **operation** date rather than payment date. A changed URL or
+malformed CSV fails the pull. A matching URL does not establish that the bank
+filtered the file, exported every operation, or honored the timezone. Even a
+valid header with no rows is therefore `partial`, not verified empty. No
+coverage, incremental baseline or all-history support is inferred.
+
+Before enabling general use, compare the selected account and period in the
+cabinet with the CSV for one day, a week, an older month and an empty interval.
+Compare the counts and multiplicities for credits and debits with two adjacent
+subranges. Record only sanitized conclusions, never URLs, files or screenshots.
+
+### Yandex Pay
 
 The Yandex Pay connector reads the Pay card history visible in the Yandex Pay
 web interface. It has no per-account `bankRef`: every fetched operation is
@@ -85,11 +118,44 @@ blank to select an account in Monori when Yandex offers multiple accounts.
 Enter CAPTCHA answers, SMS codes and the separate Pay PIN only in the sync
 dialog. Disconnect the bank to remove its saved session.
 
-This is automated access to your own account and is a grey area under the bank's
-terms of service — use it on your own account at your own risk. Because it holds
-real access to financial data, keep the instance off the open internet and set
-`MONORI_API_TOKEN`. Set `MONORI_CONNECTOR_DEBUG=1` to dump a screenshot + HTML at
-each login step (into the database directory) when tuning it.
+#### Manual period pilot
 
-The connector interface is pluggable — additional banks/mechanisms register
-themselves the same way, one at a time.
+Only with explicit consent and an isolated database, set
+`MONORI_YANDEX_HISTORY_PILOT=1` on the API and worker before startup. Use
+headless mode without debug captures and link exactly one account. The pilot
+is separate from bodyless sync. Remove the flag and restart to disable it.
+
+The reader checks the Pay card filter before and after each view. It reads
+before scrolling, skips rows newer than the request and follows the lower day
+until a strictly older date appears. It uses matching links only to correlate
+adjacent views in memory, not as persistent transaction IDs. Uncertain years,
+ambiguous overlaps, a stall or a safety budget stop the read. The trailing
+unclosed day is withheld. A card filter or login loss fails the pull.
+
+All pilot results are `partial`, including a blank list. In-range rows can be
+imported; no verified coverage or all-history claim is made. The timezone
+(`Europe/Moscow`), newest-first order, link stability, date controls, year
+labels and empty/end markers still need verification on a real account.
+
+### Browser connector safety
+
+This is automated access to your own account and is a grey area under the bank's
+terms of service — use it on your own account at your own risk. Keep the
+instance off the open internet and restrict access to the private worker.
+Leave `MONORI_CONNECTOR_DEBUG` and `MONORI_CONNECTOR_HEADED` unset for real
+accounts. Debug captures can contain financial data and secrets. Never attach
+them to reports. See the [live verification checklist](connector-guide.md#live-verification-checklist).
+
+### Scheduled refresh
+
+Deploy the matching worker, schema, API and web client before enabling the
+four schedule flags listed above. Use one API process when legacy sync is
+available. Restart the API, verify a finite statement through today for every
+linked source and let the owner explicitly enable the interval in **Bank sync**.
+The [schedule API](api.md#scheduled-incremental-refresh-offline-pilot) describes
+retry limits and pause conditions. Neither browser connector opts in.
+
+To stop polling, unset `MONORI_SYNC_SCHEDULES` and restart the API. This does
+not revoke consent or undo a running import. Keep polling off after a restore
+until owners review saved schedules. Remove unwanted schedules before restart;
+otherwise an overdue slot can run when polling resumes.

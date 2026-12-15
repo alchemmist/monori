@@ -17,7 +17,7 @@ from monori.server.app.importer import tx_hash
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-HEAD = "0023"
+HEAD = "0032"
 assert LEGACY_REVISIONS[-1] == "0006"
 
 OLD_SCHEMA = """
@@ -680,3 +680,80 @@ def test_oidc_subject_is_scoped_to_issuer(tmp_path: pathlib.Path) -> None:
         assert c.execute("SELECT user_id FROM oidc_identities").fetchone()[0] == 2
     finally:
         c.close()
+
+
+def test_0024_does_not_infer_coverage_from_legacy_sync(tmp_path: pathlib.Path) -> None:
+    path = tmp_path / "legacy.db"
+    cfg = _alembic_config(path)
+    command.upgrade(cfg, "0023")
+    with sqlite3.connect(path) as old:
+        old.execute(
+            "INSERT INTO bank_connections(bank,kind,last_sync,created_at,updated_at)"
+            " VALUES ('bank','fake','2024-01-01','t','t')"
+        )
+    old.close()
+    command.upgrade(cfg, "head")
+    c = connect(path)
+    try:
+        assert _int_scalar(c, "SELECT COUNT(*) FROM sync_coverage") == 0
+        assert _str_scalar(c, "SELECT last_sync FROM bank_connections") == "2024-01-01"
+    finally:
+        c.close()
+    command.downgrade(cfg, "0023")
+    command.upgrade(cfg, "head")
+
+
+def test_0026_preserves_unversioned_receipts(tmp_path: pathlib.Path) -> None:
+    path = tmp_path / "receipts.db"
+    cfg = _alembic_config(path)
+    command.upgrade(cfg, "0025")
+    with sqlite3.connect(path) as old:
+        old.executescript("""
+INSERT INTO users (email,email_canonical,password_hash,created_at)
+VALUES ('a@b.c','a@b.c','h','t');
+INSERT INTO bank_connections(user_id,bank,kind,created_at,updated_at)
+VALUES (1,'bank','fake','t','t');
+INSERT INTO accounts(user_id,name,connection_id) VALUES(1,'Card',1);
+INSERT INTO sync_receipts VALUES('attempt',1,1,1,'t','{}');
+""")
+    old.close()
+    command.upgrade(cfg, "head")
+    c = connect(path)
+    try:
+        assert _int_scalar(c, "SELECT COUNT(*) FROM sync_sources") == 0
+        assert _int_scalar(c, "SELECT COUNT(*) FROM sync_receipts WHERE generation IS NULL") == 1
+        assert _str_scalar(c, "SELECT attempt_id FROM sync_receipts") == "attempt"
+    finally:
+        c.close()
+    command.downgrade(cfg, "0025")
+    command.upgrade(cfg, "head")
+
+
+def test_0032_downgrade_disarms_pending_retry(tmp_path: pathlib.Path) -> None:
+    path = tmp_path / "schedules.db"
+    cfg = _alembic_config(path)
+    command.upgrade(cfg, "0031")
+    with sqlite3.connect(path) as old:
+        old.executescript("""
+INSERT INTO users (email,email_canonical,password_hash,created_at)
+VALUES ('a@b.c','a@b.c','h','t');
+INSERT INTO bank_connections(user_id,bank,kind,created_at,updated_at)
+VALUES (1,'bank','fake','t','t');
+INSERT INTO sync_schedules VALUES (1,1,'scope','UTC',6,100,'key','scheduled',1);
+""")
+    old.close()
+    command.upgrade(cfg, "0032")
+    with sqlite3.connect(path) as current:
+        assert current.execute("SELECT retry_count,enabled FROM sync_schedules").fetchone() == (
+            0,
+            1,
+        )
+        current.execute("UPDATE sync_schedules SET retry_count=1,outcome='retry_wait'")
+    current.close()
+    command.downgrade(cfg, "0031")
+    with sqlite3.connect(path) as prior:
+        assert prior.execute("SELECT outcome,enabled FROM sync_schedules").fetchone() == (
+            "failed",
+            0,
+        )
+    prior.close()

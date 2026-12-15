@@ -17,6 +17,7 @@ from monori.server.app.deps import (
     TransactionResponse,
 )
 from monori.server.app.main import app as fastapi_app
+from monori.server.app.routers import connections
 from monori.server.app.routers.auth_router import TokenResponse
 from monori.server.app.routers.imports import ImportPreviewResponse, ImportRowResponse
 from monori.server.app.routers.transfers import TransferIdResponse
@@ -51,6 +52,8 @@ class TransactionOptions:
 
 
 def _fresh_app_client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
+    """Keep parked challenges local to the database whose account IDs they reference."""
+    monkeypatch.setattr(connections, "_manual_runs", {})
     db_path = pathlib.Path(tempfile.mkdtemp()) / "test.db"
     monkeypatch.setenv("MONORI_DB", str(db_path))
 

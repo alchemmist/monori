@@ -418,6 +418,20 @@ const ENDPOINTS: Endpoint[] = [
         { bank: "bank", kind: "browser", credentials: {} },
     ],
     ["deleteConnection", () => api.deleteConnection(1), "/api/connections/1", "DELETE", undefined],
+    [
+        "syncConnection period",
+        () => api.syncConnection(1, { kind: "custom", start: "2024-02-29", end: "2024-03-01" }),
+        "/api/connections/1/sync",
+        "POST",
+        { period: { kind: "custom", start: "2024-02-29", end: "2024-03-01" } },
+    ],
+    [
+        "answer scoped challenge",
+        () => api.submitConnectionSms(1, "1234", "question"),
+        "/api/connections/1/sms",
+        "POST",
+        { code: "1234", challengeId: "question" },
+    ],
     ["syncConnection", () => api.syncConnection(1), "/api/connections/1/sync", "POST", undefined],
     [
         "submitConnectionSms",
@@ -505,6 +519,201 @@ describe("api", () => {
     });
     afterEach(() => {
         vi.unstubAllGlobals();
+    });
+
+    // Load the endpoint table and its response validators together, as on a fresh page.
+    const freshClient = async () => {
+        vi.resetModules();
+        return (await import("./api.js")).api;
+    };
+
+    it("previews dates without reserving a request and reports missing sources", async () => {
+        const client = await freshClient();
+        const period = { kind: "incremental" } as const;
+        const rows = [{ accountId: 1, requested: { start: "2024-02-29", end: "2024-03-01" } }];
+        fetch.mockResolvedValueOnce(ok(rows));
+        expect(await client.previewSync(7, period)).toEqual(rows);
+        expect(fetch).toHaveBeenCalledWith("/api/connections/7/sync/preview", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ period }),
+        });
+        fetch.mockResolvedValueOnce({
+            ...ok({ detail: { reason: "missing_baseline", accountIds: [1, 3] } }),
+            ok: false,
+            status: 409,
+        });
+        await expect(client.previewSync(7, period)).rejects.toThrow(/#1, #3/);
+        fetch.mockResolvedValueOnce(
+            ok([{ accountId: 1, requested: { start: "2024-03-01", end: "2024-02-29" } }]),
+        );
+        await expect(client.previewSync(7, period)).rejects.toThrow();
+        fetch.mockResolvedValueOnce(ok([{ accountId: 1, requested: null }]));
+        await expect(client.previewSync(7, period)).rejects.toThrow();
+    });
+    it("accepts one-day gaps alongside covered sources and multiple delivered windows", async () => {
+        const client = await freshClient();
+        const requested = { start: "2024-02-29", end: "2024-02-29" };
+        const period = { kind: "next_gap", ...requested } as const;
+        const preview = [
+            { accountId: 1, requested: null },
+            { accountId: 2, requested },
+        ];
+        const periods = [
+            { accountId: 2, requested, outcome: "empty" },
+            { accountId: 3, requested, outcome: "partial" },
+        ];
+        const complete = {
+            status: "connected",
+            inserted: 0,
+            skipped: 0,
+            accounts: [],
+            dateFrom: null,
+            dateTo: null,
+            unmappedTails: [],
+            periods,
+        };
+        fetch
+            .mockResolvedValueOnce(ok(preview))
+            .mockResolvedValueOnce(ok(complete))
+            .mockResolvedValueOnce(ok(complete));
+        expect(await client.previewSync(7, period)).toEqual(preview);
+        expect(await client.syncConnection(7, period)).toEqual(complete);
+        expect(await client.backgroundSync(7, { period, key: undefined })).toEqual(complete);
+        for (const [, options] of fetch.mock.calls) {
+            expect(options.headers).toStrictEqual({ "Content-Type": "application/json" });
+            expect(options.body).toBe(JSON.stringify({ period }));
+        }
+        fetch.mockResolvedValueOnce(ok({ ...complete, periods: [] }));
+        await expect(client.syncConnection(7, period)).rejects.toThrow();
+    });
+    it("accepts final source and window counters equal to their totals", async () => {
+        const client = await freshClient();
+        const final = {
+            runId: "a0000000-1234-4abc-8123-123456789abc",
+            stage: "completed",
+            sourceCount: 2,
+            committedSources: 2,
+            inserted: 0,
+            skipped: 0,
+            windows: {
+                total: 3,
+                committed: 3,
+                last: {
+                    accountId: 2,
+                    requested: { start: "2024-02-29", end: "2024-02-29" },
+                    outcome: "empty",
+                },
+            },
+        };
+        fetch.mockResolvedValueOnce(ok(final));
+        expect(await client.syncProgress(7)).toEqual(final);
+    });
+    it("validates schedule status and sends only the selected interval", async () => {
+        const client = await freshClient();
+        const path = "/api/connections/7/sync/schedule";
+        const status = {
+            hours: 12,
+            timezone: "UTC",
+            enabled: true,
+            outcome: "scheduled",
+            nextAt: "2026-03-01T10:00:00Z",
+        };
+        fetch
+            .mockResolvedValueOnce(ok(null))
+            .mockResolvedValueOnce(ok(status))
+            .mockResolvedValueOnce({ status: 204, ok: true })
+            .mockResolvedValueOnce(ok({ ...status, nextAt: null }))
+            .mockResolvedValueOnce(ok({ ...status, hours: 3 }))
+            .mockResolvedValueOnce(ok({ ...status, nextAt: undefined }))
+            .mockResolvedValueOnce(ok({ ...status, enabled: false }))
+            .mockResolvedValueOnce({ ...ok({ detail: "not found" }), ok: false, status: 404 });
+        expect(await client.syncSchedule(7)).toBeNull();
+        expect(await client.setSyncSchedule(7, 12)).toEqual(status);
+        expect(fetch).toHaveBeenLastCalledWith(path, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: '{"hours":12}',
+        });
+        await client.deleteSyncSchedule(7);
+        expect(fetch).toHaveBeenLastCalledWith(path, { method: "DELETE", headers: {} });
+        await expect(client.syncSchedule(7)).rejects.toThrow();
+        await expect(client.syncSchedule(7)).rejects.toThrow();
+        await expect(client.setSyncSchedule(7, 12)).rejects.toThrow();
+        await expect(client.setSyncSchedule(7, 12)).rejects.toThrow();
+        await expect(client.deleteSyncSchedule(7)).rejects.toThrow(/not found/);
+    });
+    it("binds a background key only to the initial request and rejects impossible window counts", async () => {
+        const client = await freshClient();
+        const runId = "a0000000-1234-4abc-8123-123456789abc";
+        const windows = { total: 2, committed: 1, last: null };
+        const result = {
+            runId,
+            stage: "running",
+            sourceCount: 1,
+            committedSources: 0,
+            inserted: 1,
+            skipped: 0,
+            windows,
+        };
+        const period = { kind: "incremental" } as const;
+        const answer = { code: "1234", challengeId: "otp" };
+        fetch
+            .mockResolvedValueOnce(ok(result))
+            .mockResolvedValueOnce(ok(result))
+            .mockResolvedValueOnce(ok({ ...result, windows: { ...windows, committed: 3 } }));
+        expect(await client.backgroundSync(7, { period, key: runId })).toEqual(result);
+        expect(fetch).toHaveBeenLastCalledWith("/api/connections/7/sync?background=true", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "Idempotency-Key": runId },
+            body: JSON.stringify({ period }),
+        });
+        await client.backgroundSync(7, answer);
+        expect(fetch.mock.calls[1]![1].headers).not.toHaveProperty("Idempotency-Key");
+        expect(fetch).toHaveBeenLastCalledWith("/api/connections/7/sms?background=true", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(answer),
+        });
+        await expect(client.syncProgress(7)).rejects.toThrow();
+    });
+    it("validates background snapshots and scopes resume and cancellation", async () => {
+        const client = await freshClient();
+        const runId = "a0000000-1234-4abc-8123-123456789abc";
+        const progress = {
+            runId,
+            stage: "running",
+            sourceCount: 1,
+            committedSources: 0,
+            inserted: 0,
+            skipped: 0,
+        };
+        fetch
+            .mockResolvedValueOnce(ok(progress))
+            .mockResolvedValueOnce(ok(progress))
+            .mockResolvedValueOnce(ok({ cancelled: 7 }))
+            .mockResolvedValueOnce(ok({ ...progress, committedSources: 2 }));
+        expect(await client.backgroundSync(7, { runId })).toEqual(progress);
+        expect(fetch.mock.calls[0]![0]).toBe(
+            `/api/connections/7/sync/${runId}/resume?background=true`,
+        );
+        expect(await client.syncProgress(7)).toEqual(progress);
+        await client.cancelConnectionSync(7, runId);
+        expect(fetch.mock.calls[2]![0]).toBe(`/api/connections/7/cancel?run_id=${runId}`);
+        await expect(client.syncProgress(7)).rejects.toThrow();
+    });
+    it("sends retry identity only for a finite window", async () => {
+        const client = await freshClient();
+        const key = "a0000000-1234-4abc-8123-123456789abc";
+        await client.syncConnection(1, { kind: "preset", value: "last_7_days" }, key);
+        await client.syncConnection(1);
+        await client.submitConnectionSms(1, "0123", "second");
+        expect(fetch.mock.calls[2]![1].body).toBe(
+            JSON.stringify({ code: "0123", challengeId: "second" }),
+        );
+        expect(fetch.mock.calls[2]![1].headers["Idempotency-Key"]).toBeUndefined();
+        expect(fetch.mock.calls[0]![1].headers["Idempotency-Key"]).toBe(key);
+        expect(fetch.mock.calls[1]![1].headers["Idempotency-Key"]).toBeUndefined();
     });
 
     it("returns the created transfer identifier after converting a transaction", async () => {

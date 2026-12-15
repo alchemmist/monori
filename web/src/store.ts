@@ -16,6 +16,7 @@ import type {
     ImportResult,
     ImportRow,
     Snapshot,
+    ManualSyncPeriod,
     SyncResult,
     TabDescriptor,
     ToastMessage,
@@ -121,9 +122,10 @@ interface StoreState {
         credentials: Record<string, string>;
     }) => Promise<{ id: Id }>;
     deleteConnection: (id: Id) => Promise<void>;
-    syncConnection: (id: Id) => Promise<SyncResult>;
-    submitConnectionSms: (id: Id, code: string) => Promise<SyncResult>;
-    cancelConnectionSync: (id: Id) => Promise<void>;
+    backgroundSync: typeof api.backgroundSync;
+    syncConnection: (id: Id, period?: ManualSyncPeriod, requestKey?: string) => Promise<SyncResult>;
+    submitConnectionSms: (id: Id, code: string, challengeId?: string) => Promise<SyncResult>;
+    cancelConnectionSync: (id: Id, runId?: string) => Promise<void>;
 }
 
 /** Rows per background chunk once the light snapshot has painted. */
@@ -1893,23 +1895,29 @@ export const useStore = create<StoreState>((set, get) => ({
         await get().load();
     },
 
-    async syncConnection(id) {
+    async backgroundSync(...args) {
         if (isDemo()) throw new Error("Bank sync is not available in the demo");
-        const res = await api.syncConnection(id);
+        const res = await api.backgroundSync(...args);
+        if (!("runId" in res)) await get().load();
+        return res;
+    },
+    async syncConnection(...args) {
+        if (isDemo()) throw new Error("Bank sync is not available in the demo");
+        const res = await api.syncConnection(...args);
         await get().load();
         return res;
     },
 
-    async submitConnectionSms(id, code) {
+    async submitConnectionSms(...args) {
         if (isDemo()) throw new Error("Bank sync is not available in the demo");
-        const res = await api.submitConnectionSms(id, code);
+        const res = await api.submitConnectionSms(...args);
         await get().load();
         return res;
     },
 
-    async cancelConnectionSync(id) {
+    async cancelConnectionSync(...args) {
         if (isDemo()) return;
-        await api.cancelConnectionSync(id);
+        await api.cancelConnectionSync(...args);
         await get().load();
     },
 }));

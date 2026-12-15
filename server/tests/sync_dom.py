@@ -1,0 +1,100 @@
+# Copyright (c) 2026
+"""Explicit Chromium contract: run `pytest server/tests/sync_dom.py` with Playwright installed."""
+
+from collections.abc import Iterator
+from datetime import UTC, datetime
+from pathlib import Path
+
+import pytest
+from playwright.sync_api import Browser, Page, sync_playwright
+
+from monori.server.app.connectors import yandex_pay
+from monori.server.app.connectors.base import PublicConnectorError
+from monori.server.app.connectors.periods import PullPlan
+from monori.server.app.connectors.yandex_pay import YandexPayConnector, history_pilot_capabilities
+
+FIXTURES = Path(__file__).parent / "fixtures"
+
+
+@pytest.fixture(scope="module")
+def chromium() -> Iterator[Browser]:
+    with sync_playwright() as engine, engine.chromium.launch() as browser:
+        yield browser
+
+
+@pytest.fixture
+def page(chromium: Browser, monkeypatch: pytest.MonkeyPatch) -> Iterator[Page]:
+    """Use a blank offline document and forbid network access, even on a failed assertion."""
+    monkeypatch.setattr(YandexPayConnector, "HISTORY_URL", "about:blank")
+    monkeypatch.setattr(yandex_pay, "HISTORY_POLL_MS", (0, 0))
+    with chromium.new_context(offline=True, service_workers="block") as context:
+        requests: list[str] = []
+        context.on("request", lambda request: requests.append(request.method))
+        context.route("**/*", lambda route: route.abort())
+        tab = context.new_page()
+        tab.set_content((FIXTURES / "yandex_pay_week_start.html").read_text())
+        yield tab
+        assert requests == []
+
+
+@pytest.fixture
+def week(monkeypatch: pytest.MonkeyPatch) -> PullPlan:
+    monkeypatch.setenv("MONORI_YANDEX_HISTORY_PILOT", "1")
+    caps = history_pilot_capabilities()
+    assert caps is not None
+    return PullPlan.resolve("last_7_days", datetime(2024, 3, 6, 12, tzinfo=UTC), caps)
+
+
+def _recycle(page: Page, html: str) -> None:
+    """Replace the viewport on scroll without depending on CPU or animation speed."""
+    page.evaluate(
+        """
+        html => {
+            const main = document.querySelector('main');
+            const replacement = new DOMParser().parseFromString(html, 'text/html');
+            window.scrollTo = () => {
+                if (main.dataset.scrolled) throw new Error('Scrolled past the fixture');
+                main.dataset.scrolled = 'yes';
+                main.replaceChildren(...replacement.querySelector('main').children);
+            };
+        }
+        """,
+        html,
+    )
+
+
+def test_recycled_day_in_chromium(page: Page, week: PullPlan) -> None:
+    _recycle(page, (FIXTURES / "yandex_pay_week_end.html").read_text())
+    links = page.locator("main a")
+    assert links.count() == 3
+    batch = YandexPayConnector({}).download_period(page, week)
+    assert links.count() == 3
+    assert page.locator("a[href='#credit']").count() == 0
+    assert [(row.date[:10], row.amount) for row in batch.rows] == [
+        ("2024-03-06", 500),
+        ("2024-02-29", -200),
+        ("2024-02-29", -200),
+    ]
+    assert batch.status == "partial"
+    assert batch.verified is None
+
+
+@pytest.mark.parametrize("mode", ["busy", "stalled", "filter_lost"])
+def test_unfinished_day_in_chromium(page: Page, week: PullPlan, mode: str) -> None:
+    html = (FIXTURES / "yandex_pay_week_start.html").read_text()
+    if mode == "filter_lost":
+        _recycle(page, html.replace("isActive", "inactive"))
+        with pytest.raises(PublicConnectorError, match=yandex_pay.FILTER_MISSING):
+            YandexPayConnector({}).download_period(page, week)
+        return
+    if mode == "busy":
+        html = (
+            (FIXTURES / "yandex_pay_week_end.html")
+            .read_text()
+            .replace("<h3>", '<h3 aria-busy="true">')
+        )
+    _recycle(page, html)
+    batch = YandexPayConnector({}).download_period(page, week)
+    assert page.locator("main").get_attribute("data-scrolled") == "yes"
+    assert [row.amount for row in batch.rows] == [500]
+    assert batch.verified is None

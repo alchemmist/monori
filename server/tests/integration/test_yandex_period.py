@@ -1,0 +1,118 @@
+# Copyright (c) 2026
+"""Offline replay of a recycled Yandex Pay history across the public API."""
+
+from pathlib import Path
+from unittest.mock import MagicMock
+
+import pytest
+from fastapi.testclient import TestClient
+
+from monori.server.app.connectors import playwright
+from monori.server.app.connectors.yandex_pay import YandexPayConnector, history_pilot_capabilities
+from monori.server.app.routers import connections
+from monori.server.app.sync_runner import LocalRunner
+from monori.server.tests.conftest import Api
+from monori.server.tests.sync_worker import remote_runner
+
+WEEK = {"period": {"kind": "custom", "start": "2024-02-29", "end": "2024-03-06"}}
+
+
+@pytest.fixture
+def cid(client: TestClient, api: Api, monkeypatch: pytest.MonkeyPatch) -> int:
+    monkeypatch.setenv("MONORI_MANUAL_PERIODS", "1")
+    monkeypatch.setenv("MONORI_YANDEX_HISTORY_PILOT", "1")
+    monkeypatch.delenv("MONORI_CONNECTOR_DEBUG", raising=False)
+    monkeypatch.delenv("MONORI_CONNECTOR_HEADED", raising=False)
+    monkeypatch.setattr(YandexPayConnector, "capabilities", history_pilot_capabilities())
+    created = client.post(
+        "/api/connections",
+        json={
+            "bank": "yandex_pay",
+            "kind": "playwright",
+            "credentials": {"phone": "+70000000000", "password": "test"},
+        },
+    )
+    identity = int(created.json()["id"])
+    account = api.default_account()
+    assert (
+        client.patch(f"/api/accounts/{account}", json={"connectionId": identity}).status_code == 200
+    )
+    return identity
+
+
+@pytest.mark.parametrize("mode", ["local", "remote"])
+def test_week_replay_across_recycled_views(
+    cid: int, mode: str, client: TestClient, api: Api, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    runner = remote_runner() if mode == "remote" else LocalRunner()
+    monkeypatch.setattr(connections, "get_runner", lambda: runner)
+    factory = MagicMock()
+    context = (
+        factory.return_value.__enter__.return_value.chromium.launch_persistent_context.return_value
+    )
+    context.cookies.return_value = []
+    page = MagicMock()
+    context.pages = [page]
+    page.url = YandexPayConnector.HISTORY_URL
+    page.locator.return_value.count.return_value = 0
+    page.evaluate.return_value = True
+    fixtures = Path(__file__).parents[1] / "fixtures"
+    page.content.side_effect = [
+        (fixtures / f"yandex_pay_week_{part}.html").read_text() for part in ("start", "end")
+    ] * 2
+    monkeypatch.setattr(playwright, "load_sync_playwright", lambda: factory)
+    for counts in [(3, 0), (0, 3)]:
+        response = client.post(f"/api/connections/{cid}/sync", json=WEEK)
+        assert response.status_code == 200, response.text
+        body = response.json()
+        assert (body["inserted"], body["skipped"]) == counts
+        assert body["periods"][0]["outcome"] == "partial"
+        assert "#edge" not in response.text
+        assert "profile" not in response.text
+    monkeypatch.setenv("MONORI_VERIFIED_REFRESH", "1")
+    refresh = client.post(f"/api/connections/{cid}/sync", json={"period": {"kind": "incremental"}})
+    assert refresh.status_code == 409
+    assert refresh.json()["detail"]["accountIds"] == [api.default_account()]
+    assert page.content.call_count == 4
+    assert sorted(tx.amount for tx in api.snapshot().transactions) == [-200, -200, 500]
+    assert api.snapshot().connections[0].last_sync is None
+
+
+def test_ambiguous_pay_card_target_is_rejected(
+    cid: int, client: TestClient, api: Api, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    worker = MagicMock()
+    monkeypatch.setattr(connections, "get_runner", lambda: worker)
+    second = api.account("Other")
+    assert client.patch(f"/api/accounts/{second}", json={"connectionId": cid}).status_code == 200
+    response = client.post(f"/api/connections/{cid}/sync", json=WEEK)
+    assert response.status_code == 409
+    worker.start.assert_not_called()
+
+
+@pytest.mark.usefixtures("cid")
+def test_calendar_requires_both_flags(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    def bank() -> dict[str, dict[str, str]]:
+        options = client.get("/api/connections/available").json()
+        return next(item for item in options if item["bank"] == "yandex_pay")
+
+    monkeypatch.delenv("MONORI_VERIFIED_REFRESH", raising=False)
+    monkeypatch.setenv("MONORI_SYNC_ARCHIVE", "1")
+    assert "archiveSync" not in bank()
+    assert "verifiedRefresh" not in bank()
+    monkeypatch.setenv("MONORI_VERIFIED_REFRESH", "1")
+    assert bank()["verifiedRefresh"] is True
+    monkeypatch.delenv("MONORI_SYNC_BACKGROUND", raising=False)
+    assert "backgroundSync" not in bank()
+    monkeypatch.setenv("MONORI_SYNC_BACKGROUND", "1")
+    assert bank()["backgroundSync"] is True
+    dates = bank()["manualPeriods"]
+    assert dates["timezone"] == "Europe/Moscow"
+    assert dates["last_month"] <= dates["last_month_end"] < dates["this_month"] <= dates["today"]
+    monkeypatch.delenv("MONORI_MANUAL_PERIODS")
+    assert "backgroundSync" not in bank()
+    assert "manualPeriods" not in bank()
+    assert "verifiedRefresh" not in bank()
+    monkeypatch.setenv("MONORI_MANUAL_PERIODS", "1")
+    monkeypatch.setattr(YandexPayConnector, "capabilities", None)
+    assert "manualPeriods" not in bank()

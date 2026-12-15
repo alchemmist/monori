@@ -30,6 +30,8 @@ from monori.server.app.connectors.base import (
     SyncResult,
     SyncRow,
 )
+from monori.server.app.connectors.periods import PullPlan, SyncBatch, SyncPeriod
+from monori.server.app.sync_protocol import PeriodResult
 
 
 class MissingPlaywrightError(Exception):
@@ -70,6 +72,8 @@ class _Locator(Protocol):
     def press_sequentially(self, text: str, *, delay: float, timeout: float) -> None: ...
 
     def filter(self, *, has_text: re.Pattern[str]) -> Self: ...
+
+    def wait_for(self, *, state: Literal["visible"], timeout: int) -> None: ...
 
     def click(self, *, timeout: int | None = None) -> None: ...
 
@@ -306,15 +310,49 @@ class PlaywrightConnector(Connector):
         self._context: _BrowserContext | None = None
         self._checkpoint: JsonObject | None = None
         self._worker: threading.Thread | None = None
+        self._plan: PullPlan | None = None
+        self.cancelled = threading.Event()
         self.to_worker: queue.Queue[ToWorkerMessage] = queue.Queue()
         self.from_worker: queue.Queue[FromWorkerMessage] = queue.Queue()
+
+    def pull(self, plan: PullPlan, window: SyncPeriod) -> SyncBatch:
+        """Use the same worker and challenge queue for a single frozen window."""
+        if plan.period != window or getattr(self, "capabilities", None) != plan.capabilities:
+            msg = "Unsupported browser sync plan"
+            raise ConnectorError(msg)
+        if self.debug_on() or not self.headless():
+            msg = "Period sync requires headless mode without debug captures"
+            raise PublicConnectorError(msg)
+        return self._batch(self._start(plan))
+
+    def resume_pull(self, plan: PullPlan, code: str) -> SyncBatch:
+        """Do not allow a challenge to replace the parked window."""
+        if self._plan != plan:
+            msg = "Unexpected browser sync plan"
+            raise ConnectorError(msg)
+        return self._batch(self.resume_sync(code))
+
+    def _batch(self, result: SyncResult) -> SyncBatch:
+        if not isinstance(result, PeriodResult):
+            msg = "Missing browser sync batch"
+            raise ConnectorError(msg)
+        self.session = result.session
+        return result.batch
+
+    def download_period(self, page: _Page, plan: PullPlan) -> SyncBatch:
+        """Read and validate the period while the browser is still open."""
+        raise NotImplementedError
 
     @override
     def sync(self, since: str | None = None) -> SyncResult:
         """
         Start a browser sync and wait for a result or challenge.
         """
-        self._worker = threading.Thread(target=self._run, args=(since,), daemon=True)
+        return self._start(since)
+
+    def _start(self, request: str | PullPlan | None) -> SyncResult:
+        self._plan = request if isinstance(request, PullPlan) else None
+        self._worker = threading.Thread(target=self._run, args=(request,), daemon=True)
         self._worker.start()
         return self.await_worker()
 
@@ -334,6 +372,7 @@ class PlaywrightConnector(Connector):
         """
         Stop a parked browser worker.
         """
+        self.cancelled.set()
         if self._worker is not None and self._worker.is_alive():
             self.to_worker.put(("cancel", None))
             self._worker.join(timeout=10)
@@ -412,7 +451,7 @@ class PlaywrightConnector(Connector):
         if isinstance(cookies, list):
             context.add_cookies([cookie for cookie in cookies if isinstance(cookie, dict)])
 
-    def _run(self, since: str | None) -> None:
+    def _run(self, request: str | PullPlan | None) -> None:
         try:
             playwright = load_sync_playwright()
         except ConnectorError as error:
@@ -440,7 +479,11 @@ class PlaywrightConnector(Connector):
                     self._restore_cookies(context)
                     self.ensure_logged_in(page)
                     self._checkpoint_cookies()
-                    rows = self.download_and_parse(page, since)
+                    data = (
+                        self.download_period(page, request)
+                        if isinstance(request, PullPlan)
+                        else self.download_and_parse(page, request)
+                    )
                     self._checkpoint_cookies()
                 except Exception:
                     self._save_debug(page)
@@ -453,7 +496,12 @@ class PlaywrightConnector(Connector):
                 session: JsonObject = self._checkpoint or {
                     "profile": self.archive_profile(work_dir)
                 }
-                self.from_worker.put(("result", SyncResult(rows, session=session)))
+                result = (
+                    PeriodResult(data, session)
+                    if isinstance(data, SyncBatch)
+                    else SyncResult(data, session=session)
+                )
+                self.from_worker.put(("result", result))
         except PublicConnectorError as error:
             self.from_worker.put(("public_error", str(error)))
         except (
@@ -464,7 +512,8 @@ class PlaywrightConnector(Connector):
             ValueError,
             tarfile.TarError,
         ) as error:
-            self.from_worker.put(("error", str(error)))
+            message = "Browser period sync failed" if isinstance(request, PullPlan) else str(error)
+            self.from_worker.put(("error", message))
         finally:
             shutil.rmtree(work_dir, ignore_errors=True)
 

@@ -3,7 +3,7 @@
 import re
 from datetime import UTC, date, datetime, timedelta, tzinfo
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, override
 from unittest.mock import Mock, call
 
 import pytest
@@ -14,7 +14,9 @@ from monori.server.app.connectors.base import (
     ConnectorChallenge,
     ConnectorError,
     PublicConnectorError,
+    SyncRow,
 )
+from monori.server.app.connectors.periods import PullPlan, SyncPeriod
 from monori.server.app.connectors.playwright import PlaywrightConnector
 from monori.server.app.connectors.tbank_playwright import (
     PlaywrightTimeoutError,
@@ -25,6 +27,7 @@ from monori.server.app.connectors.yandex_pay import (
     CAPTCHA_REFRESH,
     CODE_RESEND,
     YandexPayConnector,
+    history_pilot_capabilities,
     history_years,
     parse_amount,
     parse_date,
@@ -863,3 +866,343 @@ def test_stale_pin_is_not_entered_into_a_different_step(*, disappeared: bool) ->
     page.locator = Mock(return_value=field)
     assert not ConnectorWithAnswer("0212").drive_pin_step(page)
     field.press_sequentially.assert_not_called()
+
+
+class FeedPage(Page):
+    """One read per polling cycle; equal-size viewports can recycle all their nodes."""
+
+    def __init__(self, *views: str) -> None:
+        super().__init__()
+        self.views = list(views)
+        self.scrolls = 0
+        self.reads = 0
+        self.waits: list[int] = []
+
+    @override
+    def wait_for_timeout(self, ms: int) -> None:
+        self.waits.append(ms)
+
+    @override
+    def evaluate(self, expression: str) -> JsonValue:
+        if "window.scrollTo" in expression:
+            assert expression == "window.scrollTo(0, document.body.scrollHeight)"
+            self.scrolls += 1
+        return super().evaluate(expression)
+
+    @override
+    def content(self) -> str:
+        self.reads += 1
+        return self.views.pop(0) if len(self.views) > 1 else self.views[0]
+
+
+def _view(*items: tuple[str, str]) -> str:
+    parts = ["<main>"]
+    for key, heading in items:
+        if heading:
+            parts.append(f"<h3>{heading}</h3>")
+        parts.append(f'<a aria-haspopup="true" href="{key}"><p>Shop</p><p>-100 ₽</p></a>')
+    return "".join(parts) + "</main>"
+
+
+@pytest.fixture
+def week(monkeypatch: pytest.MonkeyPatch) -> PullPlan:
+    monkeypatch.setenv("MONORI_YANDEX_HISTORY_PILOT", "1")
+    caps = history_pilot_capabilities()
+    assert caps is not None
+    return PullPlan.resolve("last_7_days", datetime(2024, 3, 6, 12, tzinfo=UTC), caps)
+
+
+def test_history_pilot_off_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("MONORI_YANDEX_HISTORY_PILOT", raising=False)
+    assert history_pilot_capabilities() is None
+
+
+def test_recycled_lower_day_ties_and_delayed_page(week: PullPlan) -> None:
+    first = _view(("new", "March 7, 2024"), ("one", "February 29, 2024"))
+    page = FeedPage(
+        first,
+        first,
+        first,
+        _view(("one", ""), ("two", "")),
+        _view(("two", ""), ("three", "")),
+        _view(("three", ""), ("old", "February 28, 2024")),
+        _view(("unused", "October 1, 2020")),
+    )
+    batch = YandexPayConnector({}).download_period(page, week)
+    assert [row.date for row in batch.rows] == ["2024-02-29T00:00:00"] * 3
+    assert batch.status == "partial"
+    assert batch.verified is None
+    assert page.scrolls == 3
+    assert page.reads == 6
+    assert page.waits[1:4] == [150, 300, 600]
+    assert len(page.views) == 1
+
+
+def test_more_than_sixty_recycled_views(week: PullPlan) -> None:
+    views = [_view((str(i), "February 29, 2024"), (str(i + 1), "")) for i in range(70)]
+    page = FeedPage(*views, _view(("70", ""), ("end", "February 28, 2024")))
+    batch = YandexPayConnector({}).download_period(page, week)
+    assert len(batch.rows) == 71
+    assert page.scrolls == 70
+    assert batch.status == "partial"
+
+
+def test_multi_year_gap_uses_explicit_years(week: PullPlan) -> None:
+    period = SyncPeriod(start=date(2020, 12, 31), end=date(2021, 1, 1))
+    plan = PullPlan.resolve(period, week.snapshot_at, week.capabilities)
+    page = FeedPage(
+        _view(("a", "January 1, 2024"), ("b", "January 1, 2021")),
+        _view(("b", "January 1, 2021"), ("c", "December 31, 2020"), ("d", "December 30, 2020")),
+    )
+    batch = YandexPayConnector({}).download_period(page, plan)
+    assert [row.date[:10] for row in batch.rows] == ["2021-01-01", "2020-12-31"]
+    assert page.scrolls == 1
+
+
+def test_source_stall_withholds_open_day(week: PullPlan, caplog: pytest.LogCaptureFixture) -> None:
+    page = FeedPage(_view(("secret-link", "March 2, 2024"), ("other", "March 1, 2024")))
+    caplog.set_level("INFO")
+    batch = YandexPayConnector({}).download_period(page, week)
+    assert [row.date[:10] for row in batch.rows] == ["2024-03-02"]
+    assert batch.status == "partial"
+    assert "Yandex Pay history: source_stalled" in caplog.messages
+    assert "secret-link" not in caplog.text
+    assert "Shop" not in caplog.text
+    assert page.scrolls == 1
+
+
+@pytest.mark.parametrize(
+    "view",
+    [
+        "<main></main>",
+        "<main><p>No operations</p></main>",
+        _view(("one", "February 29")),
+        _view(("one", "")),
+        _view(("one", "February 28, 2024"), ("two", "February 29, 2024")),
+        _view(("one", "March 3, 2099")),
+    ],
+)
+def test_unverified_empty_or_uncertain_date_never_certifies_history(
+    week: PullPlan, view: str
+) -> None:
+    batch = YandexPayConnector({}).download_period(FeedPage(view), week)
+    assert not batch.rows
+    assert batch.status == "partial"
+
+
+@pytest.mark.parametrize(
+    "view",
+    [
+        _view(("a", "February 31, 2024")),
+        '<main><h3>March 1, 2024</h3><a aria-haspopup="true"><p>Private</p></a></main>',
+        '<main><a aria-haspopup="true"><p>Private</p>',
+    ],
+)
+def test_period_invalid_markup_is_redacted(week: PullPlan, view: str) -> None:
+    with pytest.raises(PublicConnectorError, match="history format changed") as error:
+        YandexPayConnector({}).download_period(FeedPage(view), week)
+    assert "Private" not in str(error.value)
+
+
+@pytest.mark.parametrize(
+    "next_view",
+    [
+        _view(("different", "March 1, 2024"), ("old", "February 28, 2024")),
+        _view(("a", "March 1, 2024"), ("a", "March 1, 2024")),
+        _view(("a", "March 2, 2024"), ("old", "February 28, 2024")),
+    ],
+)
+def test_ambiguous_overlap_does_not_merge_identical_payments(
+    week: PullPlan, next_view: str
+) -> None:
+    page = FeedPage(_view(("a", "March 1, 2024")), next_view)
+    batch = YandexPayConnector({}).download_period(page, week)
+    assert batch.status == "partial"
+    assert not batch.rows
+    assert page.scrolls == 1
+
+
+@pytest.mark.parametrize("lost", ["filter", "session"])
+def test_filter_or_session_loss_on_scroll(week: PullPlan, lost: str) -> None:
+    class LostPage(FeedPage):
+        @override
+        def evaluate(self, expression: str) -> JsonValue:
+            if "window.scrollTo" in expression:
+                if lost == "filter":
+                    self.filter_active = False
+                else:
+                    self.url = "https://passport.yandex.ru/"
+            return super().evaluate(expression)
+
+    page = LostPage(_view(("a", "March 5, 2024"), ("b", "March 4, 2024")))
+    with pytest.raises(PublicConnectorError, match=r"filter|login"):
+        YandexPayConnector({}).download_period(page, week)
+    assert page.reads == 1
+
+
+@pytest.mark.parametrize(("today", "yesterday"), [("Today", "Yesterday"), ("Сегодня", "Вчера")])
+def test_relative_days_use_the_bank_calendar_across_new_year(
+    week: PullPlan, monkeypatch: pytest.MonkeyPatch, today: str, yesterday: str
+) -> None:
+    snapshot = datetime(2023, 12, 31, 22, tzinfo=UTC)
+    plan = PullPlan.resolve("last_7_days", snapshot, week.capabilities)
+    clock = Mock()
+    clock.now.return_value = snapshot.astimezone(plan.capabilities.timezone)
+    monkeypatch.setattr(yandex_pay_module, "datetime", clock)
+    page = FeedPage(_view(("a", today), ("b", yesterday), ("old", "December 25, 2023")))
+    batch = YandexPayConnector({}).download_period(page, plan)
+    assert batch.rows == (
+        SyncRow("2024-01-01T00:00:00", -10000, "Shop", "", "", ""),
+        SyncRow("2023-12-31T00:00:00", -10000, "Shop", "", "", ""),
+    )
+    assert page.reads == 1
+    assert page.scrolls == 0
+
+
+@pytest.mark.parametrize("anchor", ["", "#"])
+def test_placeholder_link_cannot_close_a_recycled_day(week: PullPlan, anchor: str) -> None:
+    page = FeedPage(
+        _view((anchor, "March 1, 2024")),
+        _view((anchor, "March 1, 2024"), ("old", "February 28, 2024")),
+    )
+    batch = YandexPayConnector({}).download_period(page, week)
+    assert batch.status == "partial"
+    assert not batch.rows
+    assert page.scrolls == 1
+
+
+def test_period_midnight_reopens_without_moving_end(
+    week: PullPlan, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clock = Mock()
+    clock.now.side_effect = [
+        datetime(2024, 3, day, tzinfo=week.capabilities.timezone) for day in (6, 7, 7, 7)
+    ]
+    monkeypatch.setattr(yandex_pay_module, "datetime", clock)
+    page = FeedPage(
+        _view(("a", "Today")),
+        _view(("new", "Today"), ("a", "Yesterday"), ("end", "February 28, 2024")),
+    )
+    batch = YandexPayConnector({}).download_period(page, week)
+    assert page.goto_calls == 1
+    assert [row.date[:10] for row in batch.rows] == ["2024-03-06"]
+    assert batch.window.end == date(2024, 3, 6)
+    assert clock.now.call_args_list == [call(week.capabilities.timezone)] * 4
+
+
+def test_stop_on_cancellation(week: PullPlan) -> None:
+    page = FeedPage(_view(("a", "March 6, 2024")))
+    connector = YandexPayConnector({})
+    connector.close()
+    with pytest.raises(ConnectorError, match=r"^History sync cancelled$"):
+        connector.download_period(page, week)
+    assert page.reads == 0
+
+
+def test_ambiguous_link_reuse_within_day_is_not_a_second_payment(week: PullPlan) -> None:
+    page = FeedPage(
+        _view(("a", "March 4, 2024"), ("b", "March 4, 2024")),
+        _view(("b", "March 4, 2024"), ("a", "March 4, 2024"), ("older", "February 28, 2024")),
+    )
+    batch = YandexPayConnector({}).download_period(page, week)
+    assert batch.rows == ()
+    assert batch.status == "partial"
+
+
+@pytest.mark.parametrize("budget", ["rows", "views", "time"])
+def test_feed_budget_cannot_close_a_day(
+    week: PullPlan, monkeypatch: pytest.MonkeyPatch, budget: str
+) -> None:
+    page = FeedPage(
+        _view(("a", "March 3, 2024"), ("b", "March 2, 2024")),
+        _view(("b", "March 2, 2024"), ("c", "March 2, 2024"), ("older", "February 28, 2024")),
+    )
+    if budget == "rows":
+        monkeypatch.setattr(yandex_pay_module, "MAX_BATCH_ROWS", 2)
+    elif budget == "views":
+        monkeypatch.setattr(yandex_pay_module, "HISTORY_VIEW_LIMIT", 1)
+    else:
+        monkeypatch.setattr(yandex_pay_module, "monotonic", Mock(side_effect=[0, 0, 120]))
+    batch = YandexPayConnector({}).download_period(page, week)
+    assert batch.status == "partial"
+    assert [row.date[:10] for row in batch.rows] == ["2024-03-03"]
+
+
+def test_busy_feed_waits_before_reading(week: PullPlan) -> None:
+    class LoadingPage(FeedPage):
+        @override
+        def locator(self, selector: str) -> Locator:
+            assert selector == "main [aria-busy='true']"
+            return Locator(present=len(self.waits) < 3)
+
+    page = LoadingPage(_view(("one", "March 5, 2024"), ("old", "February 28, 2024")))
+    batch = YandexPayConnector({}).download_period(page, week)
+    assert len(batch.rows) == 1
+    assert page.reads == 1
+    assert page.waits == [150, 300, 600]
+
+
+def test_unstable_display_day_does_not_shift_dates(
+    week: PullPlan, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clock = Mock()
+    clock.now.side_effect = [datetime(2024, 3, day, tzinfo=UTC) for day in (6, 7, 7, 8)]
+    monkeypatch.setattr(yandex_pay_module, "datetime", clock)
+    page = FeedPage(_view(("a", "Today"), ("b", "Yesterday")))
+    batch = YandexPayConnector({}).download_period(page, week)
+    assert page.goto_calls == 1
+    assert batch.rows == ()
+    assert batch.status == "partial"
+
+
+def test_period_rejects_non_payment_number(week: PullPlan) -> None:
+    page = FeedPage(_view(("one", "March 4, 2024")).replace("-100 ₽", "Card 1234"))
+    with pytest.raises(PublicConnectorError, match="history format changed"):
+        YandexPayConnector({}).download_period(page, week)
+
+
+def test_legacy_recycled_feed_only_reads_last_viewport(monkeypatch: pytest.MonkeyPatch) -> None:
+    newest: dict[str, JsonValue] = {"titles": ["New"], "amount": "-100 ₽", "date": "March 3, 2025"}
+    boundary: dict[str, JsonValue] = {
+        "titles": ["Edge"],
+        "amount": "-200 ₽",
+        "date": "March 2, 2025",
+    }
+    oldest: dict[str, JsonValue] = {"titles": ["Old"], "amount": "-300 ₽", "date": "March 1, 2025"}
+    page = Page(payload=[newest, boundary])
+    evaluate = page.evaluate
+
+    def recycle(expression: str) -> JsonValue:
+        if "window.scrollTo" in expression:
+            page.payload = [boundary, oldest]
+        return evaluate(expression)
+
+    monkeypatch.setattr(page, "evaluate", recycle)
+    rows = YandexPayConnector({}).download_and_parse(page, "2025-03-02T00:00:00")
+    assert [row.description for row in rows] == ["Edge", "Old"]
+
+
+def test_shared_anchor_carries_heading_to_next_unlinked_payment(week: PullPlan) -> None:
+    page = FeedPage(
+        _view(("shared", "February 29, 2024")),
+        _view(("shared", ""), ("", ""), ("old", "February 28, 2024")),
+    )
+    batch = YandexPayConnector({}).download_period(page, week)
+    assert [row.date for row in batch.rows] == ["2024-02-29T00:00:00"] * 2
+    assert batch.status == "partial"
+
+
+def test_second_midnight_stops_without_a_third_read(
+    week: PullPlan, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clock = Mock()
+    clock.now.side_effect = [
+        datetime(2024, 3, day, tzinfo=week.capabilities.timezone) for day in (6, 7, 7, 8)
+    ]
+    monkeypatch.setattr(yandex_pay_module, "datetime", clock)
+    page = FeedPage(_view(("a", "Today")), _view(("a", "Yesterday")))
+    batch = YandexPayConnector({}).download_period(page, week)
+    assert page.goto_calls == 1
+    assert batch.window == week.period
+    assert batch.rows == ()
+    assert batch.status == "partial"

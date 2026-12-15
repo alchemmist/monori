@@ -18,6 +18,7 @@ from pydantic.dataclasses import dataclass as pydantic_dataclass
 
 from monori.common import JsonObject
 
+MAX_RETRY_AFTER = 86_400
 PUBLIC_ERROR_STATUS = "public_error"
 
 
@@ -41,6 +42,22 @@ class ConnectorInfo:
     label: str
     connection_params: list[ConnectorParam] = Field(serialization_alias="connectionParams")
     account_params: list[ConnectorParam] = Field(serialization_alias="accountParams")
+
+    schedule_sync: bool | None = Field(
+        default=None, serialization_alias="scheduleSync", exclude_if=lambda value: value is None
+    )
+    background_sync: bool = Field(
+        default=False, serialization_alias="backgroundSync", exclude_if=lambda value: not value
+    )
+    archive_sync: bool = Field(
+        default=False, serialization_alias="archiveSync", exclude_if=lambda value: not value
+    )
+    verified_refresh: bool = Field(
+        default=False, serialization_alias="verifiedRefresh", exclude_if=lambda value: not value
+    )
+    manual_periods: dict[str, str] | None = Field(
+        default=None, serialization_alias="manualPeriods", exclude_if=lambda value: value is None
+    )
 
     def __getattr__(self, name: str) -> list[ConnectorParam]:
         """Provide camelCase compatibility aliases for serialized connector params."""
@@ -71,6 +88,18 @@ class ConnectorError(Exception):
     """A sync failed for a reason the user should see (auth rejected, bank down)."""
 
     checkpoint: JsonObject | None = None
+
+
+class TemporaryReadError(ConnectorError):
+    """An idempotent read failed without changing authentication or provider state."""
+
+    def __init__(self, *, retry_after: int = 0) -> None:
+        """Use a provider minimum in seconds, never a raw message or response body."""
+        if type(retry_after) is not int or not 0 <= retry_after <= MAX_RETRY_AFTER:
+            msg = "Invalid retry delay"
+            raise ValueError(msg)
+        super().__init__("Temporary read failure")
+        self.retry_after = retry_after
 
 
 class PublicConnectorError(ConnectorError):
@@ -135,6 +164,8 @@ class Connector:
     label = ""
 
     hidden = False
+    single_source = False
+    scheduled_session = False
 
     connection_params: ClassVar[list[ConnectorParam]] = []
 

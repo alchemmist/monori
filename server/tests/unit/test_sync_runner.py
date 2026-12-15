@@ -1,6 +1,9 @@
 # Copyright (c) 2026
-from dataclasses import dataclass
-from typing import override
+from dataclasses import dataclass, replace
+from datetime import UTC, datetime
+from typing import ClassVar, override
+from uuid import uuid4
+from zoneinfo import ZoneInfo
 
 import httpx
 import pytest
@@ -9,7 +12,7 @@ from pydantic import TypeAdapter
 
 import monori.server.app.connectors.fake
 from monori.common import JsonObject
-from monori.server.app import sync_service
+from monori.server.app import sync_protocol, sync_service
 from monori.server.app.connectors import base
 from monori.server.app.connectors.base import (
     ConnectorChallenge,
@@ -18,6 +21,8 @@ from monori.server.app.connectors.base import (
     SmsRequiredError,
     SyncResult,
 )
+from monori.server.app.connectors.periods import PullPlan, SyncBatch, SyncCapabilities, SyncPeriod
+from monori.server.app.sync_protocol import PeriodChallengeError, PeriodResult, Scope
 from monori.server.app.sync_runner import (
     LocalRunner,
     NoPendingLoginError,
@@ -25,26 +30,11 @@ from monori.server.app.sync_runner import (
     SyncRequest,
     get_runner,
 )
+from monori.server.tests.sync_worker import remote_runner
 
 CREDS: JsonObject = {"phone": "+70000000000", "password": "pw"}
 PUBLIC_ERROR = "Start bank sync again."
 type Runner = LocalRunner | RemoteRunner
-
-
-def remote_runner() -> RemoteRunner:
-    service = TestClient(sync_service.app)
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        resp = service.request(
-            request.method,
-            request.url.path,
-            content=request.content,
-            headers={"content-type": "application/json"},
-        )
-        return httpx.Response(resp.status_code, content=resp.content)
-
-    client = httpx.Client(transport=httpx.MockTransport(handler), base_url="http://sync")
-    return RemoteRunner("http://sync", client=client)
 
 
 @pytest.fixture(params=["local", "remote"])
@@ -476,3 +466,377 @@ def test_checkpoint_survives_runner_boundary(
     with pytest.raises(PublicConnectorError) as failed:
         runner.resume(1, "0000")
     assert failed.value.checkpoint == {"profile": "example"}
+
+
+class WindowConnector(base.Connector):
+    selection = "unselected"
+    capabilities = SyncCapabilities(
+        timezone=ZoneInfo("Europe/Moscow"), selection="range", history="unknown", resume="window"
+    )
+    seen: ClassVar[list[tuple[PullPlan, str]]] = []
+
+    def pull(self, plan: PullPlan, window: SyncPeriod) -> SyncBatch:
+        assert window == plan.period
+        self.seen.append((plan, "start"))
+        if self.account_ref == "ready":
+            return SyncBatch(window=window, rows=(), evidence="empty")
+        if self.account_ref == "wrong":
+            return SyncBatch(
+                window=SyncPeriod(start=window.end, end=window.end), rows=(), evidence="empty"
+            )
+        error = SmsRequiredError(
+            ConnectorChallenge(kind="account", prompt="Choose", accounts=["first", "second"])
+        )
+        error.checkpoint = {"profile": "private"}
+        raise error
+
+    def resume_pull(self, plan: PullPlan, code: str) -> SyncBatch:
+        self.seen.append((plan, code))
+        if code in {"first", "second"}:
+            self.selection = code
+        if code in {"first", "second", "incorrect"}:
+            raise SmsRequiredError(ConnectorChallenge(kind="captcha", prompt="Captcha"))
+        if code == "captcha":
+            raise SmsRequiredError(ConnectorChallenge(kind="code", prompt="Code"))
+        if code == "code":
+            raise SmsRequiredError(ConnectorChallenge(kind="pin", prompt="PIN"))
+        if code == "fail":
+            msg = "private adapter failure"
+            raise ConnectorError(msg)
+        self.session = {"token": "updated"}
+        row = base.SyncRow(plan.period.end.isoformat(), -100, self.selection, "", "", "")
+        return SyncBatch(window=plan.period, rows=(row,), evidence="export")
+
+
+@pytest.fixture
+def scoped(monkeypatch: pytest.MonkeyPatch) -> SyncRequest:
+    monkeypatch.setitem(base.REGISTRY, ("window", "fake"), WindowConnector)
+    WindowConnector.seen = []
+    plan = PullPlan.resolve(
+        "last_7_days", datetime(2024, 2, 29, 21, 30, tzinfo=UTC), WindowConnector.capabilities
+    )
+    scope = Scope(user_id=1, account_id=2, attempt_id=uuid4(), plan=plan)
+    return SyncRequest(7, "window", "fake", CREDS, None, None, "ask", scope)
+
+
+def test_scoped_challenges_freeze_plan_and_rotate_keys(runner: Runner, scoped: SyncRequest) -> None:
+    with pytest.raises(PeriodChallengeError) as first:
+        runner.start(scoped)
+    assert first.value.checkpoint == {"profile": "private"}
+    assert first.value.challenge.kind == "account"
+    key = first.value.key
+    with pytest.raises(NoPendingLoginError):
+        runner.resume(7, "legacy")
+    assert scoped.scope is not None
+    assert first.value.challenge.accounts == ["first", "second"]
+    seen = {key.challenge_id}
+    for answer, kind in [
+        ("second", "captcha"),
+        ("incorrect", "captcha"),
+        ("captcha", "code"),
+        ("code", "pin"),
+    ]:
+        with pytest.raises(PeriodChallengeError) as retry:
+            runner.resume(7, answer, key)
+        assert retry.value.challenge.kind == kind
+        assert retry.value.key.attempt_id == scoped.scope.attempt_id
+        assert retry.value.key.challenge_id not in seen
+        seen.add(retry.value.key.challenge_id)
+        runner.discard_question(7, key)
+        with pytest.raises(NoPendingLoginError):
+            runner.resume(7, "stale", key)
+        key = retry.value.key
+    result = runner.resume(7, "pin", key)
+    assert isinstance(result, PeriodResult)
+    assert result.session == {"token": "updated"}
+    assert result.batch.status == "complete"
+    assert result.rows[0].date == "2024-03-01"
+    assert result.rows[0].description == "second"
+    assert WindowConnector.seen == [
+        (scoped.scope.plan, value)
+        for value in ("start", "second", "incorrect", "captcha", "code", "pin")
+    ]
+    with pytest.raises(NoPendingLoginError):
+        runner.resume(7, "again", key)
+
+
+def test_discard_only_matching_question(runner: Runner, scoped: SyncRequest) -> None:
+    with pytest.raises(PeriodChallengeError) as first:
+        runner.start(scoped)
+    runner.discard_question(7, first.value.key)
+    runner.discard_question(7, first.value.key)
+    with pytest.raises(NoPendingLoginError):
+        runner.resume(7, "account", first.value.key)
+
+
+def test_new_attempt_rejects_old_answer_and_cancel(runner: Runner, scoped: SyncRequest) -> None:
+    assert scoped.scope is not None
+    with pytest.raises(PeriodChallengeError) as first:
+        runner.start(scoped)
+    second = replace(scoped.scope, attempt_id=uuid4(), account_id=3)
+    with pytest.raises(PeriodChallengeError) as current:
+        runner.start(replace(scoped, scope=second))
+    with pytest.raises(NoPendingLoginError):
+        runner.resume(7, "old", first.value.key)
+    runner.cancel(7)
+    with pytest.raises(NoPendingLoginError):
+        runner.resume(7, "cancelled", current.value.key)
+    assert [code for _, code in WindowConnector.seen] == ["start", "start"]
+
+
+def test_scoped_direct_result_and_incompatible_sources(runner: Runner, scoped: SyncRequest) -> None:
+    result = runner.start(replace(scoped, account_ref="ready"))
+    assert isinstance(result, PeriodResult)
+    assert result.batch.status == "empty"
+    with pytest.raises(ConnectorError):
+        runner.start(replace(scoped, bank="fake"))
+    with pytest.raises(ConnectorError):
+        runner.start(replace(scoped, account_ref="wrong"))
+    with pytest.raises(ValueError, match="Cannot combine"):
+        replace(scoped, since="2024-01-01")
+
+
+def test_scoped_failure_drops_pending(runner: Runner, scoped: SyncRequest) -> None:
+    with pytest.raises(PeriodChallengeError) as first:
+        runner.start(scoped)
+    with pytest.raises(ConnectorError):
+        runner.resume(7, "fail", first.value.key)
+    with pytest.raises(NoPendingLoginError):
+        runner.resume(7, "retry", first.value.key)
+
+
+def test_old_worker_never_receives_scoped_credentials(scoped: SyncRequest) -> None:
+    def legacy(request: httpx.Request) -> httpx.Response:
+        assert request.method == "GET"
+        assert request.url.path == "/v2/capabilities"
+        assert not request.content
+        return httpx.Response(404)
+
+    with (
+        httpx.Client(base_url="http://sync", transport=httpx.MockTransport(legacy)) as client,
+        pytest.raises(ConnectorError, match=r"^Period sync requires worker protocol v2$"),
+    ):
+        RemoteRunner("http://sync", client).start(scoped)
+
+
+@pytest.mark.parametrize("bad_status", ["malformed", "legacy", "stale", "wrong-window"])
+def test_period_worker_cannot_downgrade_reply(scoped: SyncRequest, bad_status: str) -> None:
+    assert scoped.scope is not None
+    identity = str(scoped.scope.attempt_id)
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET":
+            return httpx.Response(200, json={"protocol": 2})
+        assert request.url.path == "/v2/runs/7"
+        if bad_status == "malformed":
+            return httpx.Response(200, content=b"private")
+        if bad_status == "legacy":
+            return httpx.Response(200, json={"status": "done", "attempt": identity})
+        return httpx.Response(
+            200,
+            json={
+                "status": "done",
+                "attempt": str(uuid4()) if bad_status == "stale" else identity,
+                "batch": {
+                    "window": {"start": "2023-01-01", "end": "2023-01-02"},
+                    "rows": [],
+                    "evidence": "empty",
+                },
+            },
+        )
+
+    with (
+        httpx.Client(base_url="http://sync", transport=httpx.MockTransport(respond)) as client,
+        pytest.raises(ConnectorError, match=r"Invalid period|Unexpected sync") as error,
+    ):
+        RemoteRunner("http://sync", client).start(scoped)
+    assert str(error.value) == (
+        "Unexpected sync window" if bad_status == "wrong-window" else "Invalid period sync response"
+    )
+
+
+def test_cancel_during_typed_pull_discards_late_result(
+    runner: Runner, scoped: SyncRequest, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def cancelled(_connector: WindowConnector, _plan: PullPlan, window: SyncPeriod) -> SyncBatch:
+        runner.cancel(7)
+        return SyncBatch(window=window, rows=(), evidence="empty")
+
+    monkeypatch.setattr(WindowConnector, "pull", cancelled)
+    with pytest.raises(ConnectorError):
+        runner.start(scoped)
+    with pytest.raises(NoPendingLoginError):
+        runner.resume(7, "late")
+
+
+def test_private_worker_rejects_bad_scope_before_start(scoped: SyncRequest) -> None:
+    body = {
+        "bank": scoped.bank,
+        "kind": scoped.kind,
+        "credentials": CREDS,
+        "scope": {"plan": "private"},
+    }
+    with TestClient(sync_service.app) as service:
+        invalid = service.post("/v2/runs/7", json=body)
+        assert invalid.status_code == 422
+        assert "private" not in invalid.text
+        assert service.post("/runs/7", json=body).status_code == 422
+        assert service.post("/v2/runs/7", json={**body, "since": "legacy"}).status_code == 422
+    assert not WindowConnector.seen
+
+
+@pytest.mark.parametrize("limit", ["MAX_BATCH_ROWS", "MAX_BATCH_BYTES"])
+def test_oversized_typed_result_never_claims_coverage(
+    runner: Runner, scoped: SyncRequest, monkeypatch: pytest.MonkeyPatch, limit: str
+) -> None:
+    monkeypatch.setattr(sync_protocol, limit, 0)
+    with pytest.raises(PeriodChallengeError) as first:
+        runner.start(scoped)
+    result = runner.resume(7, "pin", first.value.key)
+    assert isinstance(result, PeriodResult)
+    assert result.rows == []
+    assert result.batch.status == "partial"
+    assert result.batch.verified is None
+
+
+def test_scoped_capacity_and_expiry_release_worker(
+    scoped: SyncRequest, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    now = [0.0]
+    monkeypatch.setattr(sync_service, "monotonic", lambda: now[0])
+    monkeypatch.setattr(sync_service, "PENDING_CAPACITY", 1)
+    worker = remote_runner()
+    with pytest.raises(PeriodChallengeError) as first:
+        worker.start(scoped)
+    with pytest.raises(ConnectorError, match="429"):
+        worker.start(replace(scoped, connection_id=8))
+    now[0] += sync_service.PENDING_TTL_SECONDS
+    with pytest.raises(NoPendingLoginError):
+        worker.resume(7, "expired", first.value.key)
+    assert not sync_service.PENDING
+
+
+def test_scoped_malformed_rows_fail_without_echo(
+    runner: Runner, scoped: SyncRequest, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def invalid(_connector: WindowConnector, _plan: PullPlan, window: SyncPeriod) -> SyncBatch:
+        row = base.SyncRow("2000-01-01", -100, "private merchant", "", "", "")
+        return SyncBatch(window=window, rows=(row,), evidence="export")
+
+    monkeypatch.setattr(WindowConnector, "pull", invalid)
+    with pytest.raises(ConnectorError) as error:
+        runner.start(scoped)
+    assert "private" not in str(error.value)
+    if isinstance(runner, LocalRunner):
+        assert str(error.value) == "Invalid sync batch"
+
+
+def test_no_legacy_resume_fallback(
+    runner: Runner, scoped: SyncRequest, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class StaticConnector(base.Connector):
+        capabilities = WindowConnector.capabilities
+
+        def pull(self, _plan: PullPlan, _window: SyncPeriod) -> SyncBatch:
+            raise SmsRequiredError(ConnectorChallenge(kind="code", prompt="Code"))
+
+    monkeypatch.setitem(base.REGISTRY, ("window", "fake"), StaticConnector)
+    with pytest.raises(PeriodChallengeError) as first:
+        runner.start(scoped)
+    with pytest.raises(ConnectorError) as failure:
+        runner.resume(7, "answer", first.value.key)
+    if isinstance(runner, LocalRunner):
+        assert str(failure.value) == "Unsupported sync challenge"
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {},
+        {"retry_after": -1},
+        {"retry_after": 86401},
+        {"retry_after": True},
+        {"retry_after": "5"},
+        {"retry_after": 0, "checkpoint": {}},
+        {"retry_after": 30, "message": "unexpected"},
+        {"status": "error", "retry_after": 30},
+    ],
+)
+def test_invalid_temporary_reply(extra: JsonObject, scoped: SyncRequest) -> None:
+    assert scoped.scope is not None
+    attempt = scoped.scope.attempt_id
+    reply = httpx.Response(200, json={"status": "temporary_read", "attempt": str(attempt), **extra})
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"protocol": 2}) if request.method == "GET" else reply
+
+    with (
+        httpx.Client(base_url="http://sync", transport=httpx.MockTransport(respond)) as client,
+        pytest.raises(ConnectorError, match=r"^Invalid period sync response$"),
+    ):
+        RemoteRunner("http://sync", client).start(scoped)
+
+
+@pytest.mark.parametrize("delay", [-1, 86401, True])
+def test_invalid_provider_delay(delay: int) -> None:
+    with pytest.raises(ValueError, match=r"^Invalid retry delay$"):
+        base.TemporaryReadError(retry_after=delay)
+
+
+def test_temporary_read_delay_includes_both_bounds() -> None:
+    failure = base.TemporaryReadError()
+    assert str(failure) == "Temporary read failure"
+    assert failure.retry_after == 0
+    assert base.TemporaryReadError(retry_after=86_400).retry_after == 86_400
+
+
+def test_scoped_cleanup_times_out_without_broad_cancellation() -> None:
+    paths = []
+
+    def unavailable(request: httpx.Request) -> httpx.Response:
+        paths.append(request.url.path)
+        assert request.extensions["timeout"] == {"connect": 2, "pool": 5, "read": 5, "write": 5}
+        msg = "worker unavailable"
+        raise httpx.ReadTimeout(msg)
+
+    with httpx.Client(
+        base_url="http://sync", timeout=60, transport=httpx.MockTransport(unavailable)
+    ) as client:
+        worker = RemoteRunner("http://sync", client)
+        worker.close_stream(7, sync_protocol.StreamClose(stream_id=uuid4()))
+        worker.discard_question(
+            7, sync_protocol.AnswerKey(attempt_id=uuid4(), challenge_id=uuid4())
+        )
+    assert paths == ["/v3/runs/7/close", "/v2/runs/7/discard"]
+
+
+@pytest.mark.parametrize("status", ["error", "public_error"])
+@pytest.mark.parametrize("message", [None, "Please reconnect"])
+def test_remote_failure_retains_visibility_and_checkpoint(
+    status: str, message: str | None, scoped: SyncRequest
+) -> None:
+    assert scoped.scope is not None
+    identity = str(scoped.scope.attempt_id)
+    checkpoint = {"position": "saved"}
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET":
+            return httpx.Response(200, json={"protocol": 2})
+        return httpx.Response(
+            200,
+            json={
+                "status": status,
+                "attempt": identity,
+                "message": message,
+                "checkpoint": checkpoint,
+            },
+        )
+
+    with (
+        httpx.Client(base_url="http://sync", transport=httpx.MockTransport(respond)) as client,
+        pytest.raises(ConnectorError) as failure,
+    ):
+        RemoteRunner("http://sync", client).start(scoped)
+    assert isinstance(failure.value, PublicConnectorError) == (status == "public_error")
+    assert str(failure.value) == (message or "sync failed")
+    assert failure.value.checkpoint == checkpoint

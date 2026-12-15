@@ -278,6 +278,28 @@ The connectors offered in the bank picker, each with its declared form fields:
 `connectionParams` describe the per-login credentials; `accountParams` describe
 the per-account locator stored as the account's `bankRef`.
 
+With manual periods and a compatible pilot enabled, `manualPeriods` adds a
+bank-local calendar to that connector. It contains `timezone`, `today`, the
+inclusive start date for each finite preset (keyed by preset name), and
+`last_month_end`. All other presets end today. The picker sends the displayed
+bounds as a custom range so that crossing midnight does not shift them.
+Without this field the UI sends only bodyless sync requests. Standard sync
+remains the default and does not imply verified incremental coverage.
+
+An optional `archiveSync: true` alongside `manualPeriods` enables **All
+available history** on first and repeat sync. This advertises the ability to
+request an archive, not proof of its coverage. The dialog submits the intent
+without dates or a preview. Deploy the updated web client before enabling
+`MONORI_SYNC_ARCHIVE` because older clients validate connector fields strictly.
+
+When the verified refresh pilot is also enabled, `verifiedRefresh: true`
+allows existing connections to preview incremental refresh or the next gap.
+This flag indicates API support, not a verified baseline for a given account.
+The dialog requires a successful preview before offering **Sync now** for
+these modes. Changing the period or saving a bank account clears the preview.
+First-time linking does not offer incremental refresh or gap planning.
+Deploy the updated client before enabling this flag on the API.
+
 ### `POST /api/connections`
 
 Body `{bank, kind, credentials: {…}}` — the credential keys are the connector's
@@ -295,9 +317,58 @@ cached session.
 Removes the connection and unlinks its accounts (they stay, as manual
 accounts). Returns `{deleted: id}`.
 
+### Private sync worker protocol (not a public endpoint)
+
+Deploy the worker before enabling period requests. Public no-body sync still
+uses the legacy protocol. A scoped runner checks `GET /v2/capabilities` for
+`{"protocol":2}` and uses only `POST /v2/runs/{cid}`. An old or incompatible
+worker must fail, never silently interpret the request as an unbounded pull.
+
+The private start body adds `scope` (user ID, linked account ID, attempt UUID
+and resolved plan) to the bank, kind, credentials, session and account reference.
+`since` must be null. A single supported window is required. The worker keeps
+the plan on the original connector through account, CAPTCHA, code and PIN
+questions. `POST /v2/runs/{cid}/sms` accepts only `code` and the current `key`
+(attempt and challenge UUIDs). A replaced or consumed key returns 409. This is
+not a substitute for checking ownership in the public router.
+
+`done` carries a batch, not a guarantee of completeness. Check its evidence.
+The initial transport accepts at most 10,000 rows and 8 MiB of serialized batch
+data; exceeding either returns an empty **partial** batch without coverage.
+`POST /v2/runs/{cid}/discard` accepts the challenge key itself and discards
+only a matching parked question. Cleanup is best effort. Never fall back to
+connection-wide cancellation if an older worker lacks this endpoint.
+
+The application must not expose private sessions, checkpoints or worker payloads.
+
+#### Closed-window stream extension (private v3)
+
+Before sending a stream, the remote runner additionally checks
+`GET /v3/capabilities` for `{"protocol":3}`. The typed start and challenge
+routes remain v2. A stream scope adds a fresh `stream_id` and `following`,
+the ordered remaining attempt IDs and date windows. The worker verifies that
+windows are finite, contiguous, newest first and within the adapter limit.
+Only explicit presets and custom dates are supported, with at most 32
+windows across all sources. Neither real pilot currently opts in.
+
+- A `batch` response is bound to the stream and attempt. The worker keeps one
+  outstanding result. A partial, oversized or unclosed stream window fails
+  without a receipt; earlier commits remain intact.
+- After commit, `POST /v3/runs/{cid}/next` sends `{stream_id, attempt_id}`
+  for the previous batch. It cannot change dates or the source. Repeating
+  the last ACK replays its outstanding successor without reading another
+  window. Stale or concurrent ACKs return `409`.
+- `POST /v3/runs/{cid}/close` with `{stream_id, final_attempt}` releases the
+  final committed batch. Omitting `final_attempt` aborts only that generation.
+  Cleanup is best effort. A worker restart loses the live feed, not receipts:
+  resume starts a fresh generation at the first uncommitted window.
+
+These are internal worker requests, not browser APIs. No arbitrary page
+fragments, bank cursors or challenge answers are persisted by this extension.
+
 ### `POST /api/connections/{id}/sync`
 
-Runs a sync now over every linked account (`400` if none are linked). If login
+Without a body, runs a sync now over every linked account (`400` if none are linked). If login
 needs user input the response includes a typed `challenge` and the connection
 moves to `awaiting_sms`; otherwise each account's rows are committed as their
 own batch (`source: "sync"`) and the response summarizes the run:
@@ -332,6 +403,258 @@ resend action through `canResend`.
   "dateFrom": "2026-02-01T09:00:00", "dateTo": "2026-02-14T18:20:00" }
 ```
 
+#### Manual period pilot
+
+Omit the body for legacy behavior. With `MONORI_MANUAL_PERIODS=1` on the API
+and a period-aware connector, send one explicit finite selection instead:
+
+```json
+{ "period": { "kind": "preset", "value": "last_7_days" } }
+```
+
+```json
+{ "period": { "kind": "custom", "start": "2024-02-29", "end": "2024-03-01" } }
+```
+
+Allowed presets: `last_7_days`, `last_30_days`, `this_month`, `last_month`,
+`last_3_months` (this month to date and the previous two), and `this_year`.
+The server fixes both inclusive dates in the source timezone at start. Invalid,
+future, reversed or oversized windows, extra fields, explicit `null` and
+unsupported open-history requests return `422`. Disabled or incompatible connectors
+return `409`. No real bank is enabled by the flag alone.
+
+With `MONORI_SYNC_WINDOWS=1`, a range connector declaring both a finite
+window limit and window resume can split a longer custom period or preset.
+The API freezes disjoint, inclusive windows in chronological order per source,
+with at most 32 deliveries across all sources for a split request. The preview
+still shows the full requested range. Each delivery uses a separate v2 request
+and attempt ID. The next request waits for the previous receipt to commit.
+This is not a streaming cursor protocol. Incremental refresh and `next_gap`
+keep their existing limits. No feed is divided into arbitrary pages.
+
+For a retryable manual sync, send one `Idempotency-Key` header containing a
+random UUIDv4. Repeat the same `/sync` body and key after a lost response.
+The key is scoped to the signed-in user and connection. A new key or no key
+requests a fresh read. Bodyless sync does not use this header.
+
+- A completed request returns its original summary, including partial outcomes,
+  without reading the bank again. Use a fresh key to recheck a partial period.
+- While waiting for input, a retry returns the current live question. During an
+  active pull it returns `409` rather than launching a second worker.
+- After interruption, a retry skips committed accounts, keeps the original
+  dates and reopens the first unfinished account. Login may be required again.
+- Invalid keys return `422`. A different selection, changed source or card
+  mapping, or removed import batch prevents replay (`409`).
+
+A completed request adds `periods` to the normal summary, for example:
+
+```json
+{
+  "periods": [
+    {
+      "accountId": 7,
+      "requested": { "start": "2024-02-29", "end": "2024-03-01" },
+      "outcome": "partial"
+    },
+    {
+      "accountId": 8,
+      "requested": { "start": "2024-02-29", "end": "2024-03-01" },
+      "outcome": "empty"
+    }
+  ]
+}
+```
+
+For split requests, `periods` contains one outcome per delivered window;
+`accounts` contains destination batch summaries. Account IDs may repeat.
+Check every source outcome: `complete`, verified `empty`, or `partial`.
+`connected` describes authentication, not completeness. Partial results may
+include in-range imports. `dateFrom` and `dateTo` describe rows, not coverage.
+The manual batch is tagged `manual_period` while transactions retain source
+`sync`; it neither advances `lastSync` nor establishes a legacy incremental baseline.
+
+#### Scheduled incremental refresh (offline pilot)
+
+`/api/connections/{cid}/sync/schedule` is owner-only. No connection is
+scheduled by default. See `MONORI_SYNC_SCHEDULES` in configuration.
+
+For eligible adapters, `/api/connections/available` includes `scheduleSync`.
+`true` allows a linked connection to request a schedule; it does not certify
+its baseline or session. `false` lets owners inspect and remove existing
+schedules while the operator has paused scheduling. The field is absent for
+unsupported adapters. Deploy the strict-schema web client before registering
+an eligible adapter. The dialog displays the next run in the device timezone,
+not the bank calendar zone. It never schedules a run just by selecting an
+interval. After a lost response, reopen the dialog to check the stored state
+or remove the schedule explicitly.
+
+- `GET` returns `null` or `{hours, timezone, enabled, nextAt, outcome}`.
+  `nextAt` is UTC, or `null` while inactive. `timezone` is the bank calendar
+  zone. Intervals count elapsed hours, even across daylight-saving changes.
+- `PUT` with `{"hours": 6}` opts in or replaces a schedule. Allowed intervals
+  are 6, 12 and 24 hours. The first run waits a full interval. This requires
+  an idle, connected source with a cached session, a verified incremental
+  baseline for every linked account and explicit adapter support. Neither
+  browser pilot qualifies. Changing accounts or card routing requires new
+  consent. Enabling does not contact the bank.
+- `DELETE` returns `204` and revokes future runs even when the operator flag
+  is off. It does not undo committed rows or cancel an in-flight run; use the
+  existing run-specific cancel endpoint for that.
+
+The API polls once per minute and starts at most one scheduled pull at a
+time across workers. An active manual lease blocks the same connection.
+The scheduler sends a cached session and **no login credentials**. The
+persisted slot UUID is the incremental request key. Missed intervals coalesce.
+Only `completed` starts a fresh interval, measured from completion. `scheduled` and
+`running` indicate a pending or active slot. `confirmation_required`, `partial`,
+`failed` and `interrupted` suspend scheduling. Check progress to continue a
+live question or run a manual refresh, then opt in again. Disabling the
+operator flag suspends polling but does not erase consent. Keep a single
+API worker when using legacy sync.
+
+`retry_wait` means the same scheduled read can safely be retried. The schedule
+reports `nextAt` in UTC while enabled. The API waits at least 5, 10 and 20
+minutes respectively, or the provider's longer minimum, plus random jitter of
+up to 25% of the base delay. After three retries the schedule stops. The slot,
+run ID, snapshot and committed receipts survive restarts. Explicit resume of
+the pending slot returns `409`; deleting the schedule cancels future attempts.
+Only an adapter-classified temporary read failure qualifies, not a transport
+timeout, login challenge, partial result or uncertain session change. Deploy
+the updated strict-schema client before enabling scheduled retries.
+
+#### Verified archive pilot
+
+With `MONORI_MANUAL_PERIODS=1` and `MONORI_SYNC_ARCHIVE=1`, an adapter that
+explicitly supports a verified archive boundary can accept:
+
+```json
+{ "period": { "kind": "all_available" } }
+```
+
+This is not a preset or the default. Neither T-Bank nor Yandex Pay currently
+supports it. Disabled archive mode, missing boundary capability, client-provided
+dates and `/sync/preview` for this intent return `422`. The end is fixed at
+the bank-local snapshot day before login. Each authenticated account must
+supply its own inclusive archive start and terminal evidence in one bounded
+batch. `periods[].requested` reports the resolved finite interval, not the
+oldest transaction date or a claim about when the account opened.
+
+A missing boundary, retention limit or oversized batch fails that source
+(`502` for synchronous calls) without saving its transactions or advancing
+coverage. Earlier committed sources survive. Retry or resume reuses the
+frozen snapshot and checks the original archive observation before replaying
+its receipt. A removed observation prevents replay (`409`). A new request
+reads the source again. No open interval is stored as verified coverage.
+
+#### Verified refresh pilot
+
+With `MONORI_VERIFIED_REFRESH=1` and manual periods enabled, `/sync` also accepts:
+
+```json
+{ "period": { "kind": "incremental" } }
+```
+
+```json
+{ "period": { "kind": "next_gap", "start": "2024-03-01", "end": "2024-03-14" } }
+```
+
+`incremental` revisits the last three continuously verified days by default
+and reads through today. A missing baseline on any linked source stops the
+whole request before browser access with `409` and
+`{"detail":{"reason":"missing_baseline","accountIds":[7]}}`. Choose an
+explicit period ending today first. Only confirmed results qualify. If the
+refresh exceeds the connector limit, fill gaps first (`422`).
+
+`next_gap` reads at most the earliest missing window per account inside the
+inclusive dates. Covered accounts are skipped. A fully covered horizon returns
+`409`. Use a new key for the next gap; reusing the key replays the original
+request. A `custom` request always rechecks its full interval with a new key.
+
+### `POST /api/connections/{id}/sync/preview`
+
+Send a manual `/sync` body without an idempotency key. Returns a list of
+`{accountId, requested: {start, end} | null}` without writing state or contacting
+the bank. `null` means that account has no remaining gap. This is a preview,
+not a reservation: the bank day or coverage may change before a fresh `/sync`.
+The response to `/sync` reports the dates actually requested.
+
+### Background manual sync
+
+When `MONORI_SYNC_BACKGROUND=1`, eligible manual calendars also advertise
+`backgroundSync: true`. Deploy the updated web client before enabling this
+flag because older clients validate connector fields strictly. The dialog
+uses this mode only for explicit manual periods, never for standard sync.
+The dialog checks the latest run on reopening. While showing progress, it
+waits one second between reads for `running`, five seconds for `awaiting_user`
+and thirty seconds for `retry_wait`. Hidden tabs wait at least fifteen seconds.
+Failed reads double the delay up to thirty seconds. A successful read restores
+the interval for the reported stage. Polling stops at terminal stages.
+
+If the dialog discovers an existing run while dates are being edited, stopping
+or resuming it discards the unsent dates. They do not describe the existing run.
+
+If a progress read after **Stop sync** returns a different run or no run,
+the dialog keeps the displayed counters and asks the user to reopen it.
+It does not treat the other run as cancelled. Closing the dialog does not
+cancel a background question. A standard sign-in still shows **Cancel** and
+releases the login on dismissal, even if the connector also supports
+background requests. The dialog binds answers and progress actions to the
+connection that issued the question or run. A background question without
+a challenge identifier is an error, never a request for a legacy answer.
+
+To request background execution, append `?background=true` to a manual
+`POST /sync`, `POST /sync/{runId}/resume` or `POST /sms` with `challengeId`
+under the connection. The default remains synchronous. A new dispatch returns
+`202 Accepted` with a progress snapshot including `runId` after the API has
+committed the frozen request and claimed ownership. This is not a completion
+receipt. A completed replay or a live question instead returns the usual `200`.
+Bodyless starts and legacy answers reject background mode (`422`); a disabled
+flag returns `409`. Capacity is four simultaneous background calls per API
+process; `503` means no slot was available. There is no waiting queue.
+
+Poll `/sync/progress` and check `runId` before displaying updates. On
+`awaiting_user`, resume on the same API process to retrieve the live question,
+then submit the answer once. Stop polling on terminal stages. Browser state
+and answers are not durable. After process loss, wait for `interrupted` or
+cancel, then explicitly resume. Already committed windows remain imported.
+
+### `GET /api/connections/{id}/sync/progress`
+
+Returns the latest manual run for the authenticated owner, or `null` before
+any journaled run. Bodyless sync and previews never create runs.
+
+```json
+{
+  "runId": "128f2105-71ab-41f2-aa21-43612275b240",
+  "stage": "awaiting_user",
+  "sourceCount": 2,
+  "committedSources": 1,
+  "inserted": 23,
+  "skipped": 4
+}
+```
+
+Stages are `running`, `awaiting_user`, `interrupted`, `failed`, `cancelled`,
+`partial`, `completed` and (scheduled only) `retry_wait`. A missing or expired lease makes a nonterminal run
+appear interrupted on read. `committedSources` counts sources with all planned
+windows committed. Split requests also return `windows` with `total`,
+`committed` and `last` (the latest committed `periods` entry or `null`).
+These counters and dates describe delivery, not verified coverage. Partial
+windows count as delivered but cannot certify coverage. Independent windows
+can still proceed; any partial result keeps the final stage `partial`.
+The journal survives API restarts but does not restore a browser, prompt or OTP.
+
+### `POST /api/connections/{id}/sync/{runId}/resume`
+
+No body. Reuses the frozen manual request, even if the original client did not
+supply an idempotency key. A new unkeyed `/sync` still starts a fresh read.
+Resume validates the owner, connection, source generations, routing, connector
+capabilities and committed batches. It skips the committed window prefix, even within a source, and may ask
+for a new login. A live question on this API process can be returned again;
+an active worker elsewhere returns `409` until cancellation or lease expiry.
+A fully delivered request replays its summary without changing the latest run.
+Use a new request to recheck a partial window. No automatic retry occurs.
+
 ### `POST /api/connections/{id}/sms`
 
 Body `{code}` — answers the current challenge. The response may request another
@@ -339,11 +662,38 @@ challenge. Once verification completes, the remaining linked accounts
 follow on the now-cached session; returns the same summary as `/sync`. Returns
 `409` if no login is awaiting a code.
 
+For a manual period, send `{code, challengeId}` using the latest `challengeId`
+from the `awaiting_sms` response. Every new question replaces that identifier.
+A live question expires after ten minutes. Never replay a code after a lost
+response: repeat the keyed `/sync` request instead. After process loss a stale
+answer returns `409`. The dialog reuses a key on Retry where `crypto.randomUUID`
+is available, but does not persist it after closing or reloading. A finite manual request holds a database lease per connection. A competing
+process receives `409` while the lease is live, including retries with the same
+key. Route answers to the original API process. After process loss, wait for
+expiry (up to ten minutes since the last renewal) or explicitly cancel before
+retrying. The lease renews on a committed source, a new question and a valid
+answer. During each manual runner call the API also attempts renewal every
+200 seconds, at most six times, using a separate database connection. This
+bounds renewal for a hung call, not the lifetime of the browser thread.
+Waiting for an answer does not extend the question deadline. Late results
+cannot write after expiry. A bodyless sync or legacy answer reserves its
+connection for the duration of that HTTP call. Concurrent starts and answers
+on the same API process return `409`; a due schedule waits for a later poll.
+The reservation ends when the call returns, including when it asks for a code.
+It is not a database lease. Keep a single API worker when mixing legacy and
+manual requests.
+
 ### `POST /api/connections/{id}/cancel`
 
 Abandons a login parked at the OTP step: closes the connector (releasing its
 browser session) and drops the connection out of `awaiting_sms`. Called when the
-user closes the dialog mid-verification.
+user closes a legacy login mid-verification. For a background sync, use
+`?run_id={runId}` on explicit **Stop sync**. This checks the active journal
+and lease together; stale or finished runs return `409` without signalling
+another run. An unscoped cancel remains connection-wide for older clients.
+Cancellation also revokes the manual
+lease across processes. This fences further writes, not necessarily the browser
+in another process. Already committed source imports are not rolled back.
 
 ## Interactive docs
 

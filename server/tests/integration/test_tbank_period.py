@@ -1,0 +1,93 @@
+# Copyright (c) 2026
+"""Exercise the T-Bank worker and import boundary without launching Chromium."""
+
+from datetime import UTC, datetime
+from pathlib import Path
+from unittest.mock import MagicMock
+from urllib.parse import parse_qs, urlsplit
+
+import pytest
+from fastapi.testclient import TestClient
+
+from monori.server.app.connectors import playwright
+from monori.server.app.connectors.tbank_playwright import (
+    TBankPlaywrightConnector,
+    range_pilot_capabilities,
+)
+from monori.server.app.routers import connections
+from monori.server.app.sync_runner import LocalRunner
+from monori.server.tests.conftest import Api
+from monori.server.tests.sync_worker import remote_runner
+
+
+@pytest.mark.parametrize("mode", ["local", "remote"])
+def test_tbank_scoped_replay(
+    mode: str, client: TestClient, api: Api, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("MONORI_MANUAL_PERIODS", "1")
+    monkeypatch.setenv("MONORI_TBANK_RANGE_PILOT", "1")
+    monkeypatch.delenv("MONORI_CONNECTOR_DEBUG", raising=False)
+    monkeypatch.delenv("MONORI_CONNECTOR_HEADED", raising=False)
+    monkeypatch.setattr(TBankPlaywrightConnector, "capabilities", range_pilot_capabilities())
+    runner = remote_runner() if mode == "remote" else LocalRunner()
+    monkeypatch.setattr(connections, "get_runner", lambda: runner)
+    factory = MagicMock()
+    context = (
+        factory.return_value.__enter__.return_value.chromium.launch_persistent_context.return_value
+    )
+    page = MagicMock()
+    context.pages = [page]
+    page.query_selector.return_value = None
+
+    def navigate(url: str, *, wait_until: str) -> None:
+        assert wait_until == "domcontentloaded"
+        page.url = url
+
+    page.goto.side_effect = navigate
+
+    def download(path: str) -> None:
+        midnight = datetime(2024, 2, 28, 21, tzinfo=UTC)
+        following = datetime(2024, 2, 29, 21, tzinfo=UTC)
+        assert parse_qs(urlsplit(page.url).query) == {
+            "account": ["fixture"],
+            "rangeStart": [str(int(midnight.timestamp()) * 1000)],
+            "rangeEnd": [str(int(following.timestamp()) * 1000 - 1)],
+        }
+        fixture = Path(__file__).parents[1] / "fixtures" / "tbank_period.csv"
+        Path(path).write_bytes(fixture.read_bytes())
+
+    page.expect_download.return_value.__enter__.return_value.value.save_as.side_effect = download
+    monkeypatch.setattr(playwright, "load_sync_playwright", lambda: factory)
+    created = client.post(
+        "/api/connections",
+        json={
+            "bank": "tbank",
+            "kind": "playwright",
+            "credentials": {"phone": "+70000000000", "password": "test"},
+        },
+    )
+    cid = created.json()["id"]
+    account = api.default_account()
+    assert (
+        client.patch(
+            f"/api/accounts/{account}", json={"connectionId": cid, "bankRef": "fixture"}
+        ).status_code
+        == 200
+    )
+    path = f"/api/connections/{cid}/sync"
+    choice = {"period": {"kind": "custom", "start": "2024-02-29", "end": "2024-02-29"}}
+    for counts in [(3, 0), (0, 3)]:
+        response = client.post(path, json=choice)
+        assert response.status_code == 200, response.text
+        body = response.json()
+        assert (body["inserted"], body["skipped"]) == counts
+        assert body["periods"][0]["outcome"] == "partial"
+        assert "fixture" not in response.text
+    monkeypatch.setenv("MONORI_VERIFIED_REFRESH", "1")
+    refresh = client.post(path, json={"period": {"kind": "incremental"}})
+    assert refresh.status_code == 409
+    assert refresh.json()["detail"]["accountIds"] == [account]
+    assert page.expect_download.call_count == 2
+    snapshot = api.snapshot()
+    assert sorted(tx.amount for tx in snapshot.transactions) == [-200, -200, 500]
+    assert snapshot.connections[0].last_sync is None

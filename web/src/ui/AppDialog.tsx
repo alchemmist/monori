@@ -41,6 +41,7 @@ export default function AppDialog({
     return (
         <Modal
             opened
+            closeButtonProps={{ "aria-label": "Close dialog" }}
             onClose={onClose}
             title={title}
             size={isDialogSize(size) ? WIDTHS[size] : size}

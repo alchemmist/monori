@@ -10,7 +10,10 @@ import type {
     ImportResult,
     ImportRow,
     Snapshot,
+    ManualSyncPeriod,
     SyncResult,
+    SyncCommand,
+    SyncProgress,
     Transaction,
     TransactionCreate,
     TransactionPage,
@@ -58,6 +61,9 @@ import {
     snapshotSchema,
     splitsResponseSchema,
     syncResultSchema,
+    syncProgressSchema,
+    syncScheduleSchema,
+    syncPreviewSchema,
     transactionPageSchema,
     transactionCreateSchema,
     transferDetectionResponseSchema,
@@ -101,6 +107,16 @@ const json =
             let detail = `${response.status} ${response.statusText}`;
             try {
                 const body: unknown = await response.json();
+                const missing = z
+                    .object({
+                        detail: z.object({
+                            reason: z.literal("missing_baseline"),
+                            accountIds: z.array(z.number().int()),
+                        }),
+                    })
+                    .safeParse(body);
+                if (missing.success)
+                    detail = `No verified baseline for ${missing.data.detail.accountIds.map((id) => `#${id}`).join(", ")}. Choose a period ending today first. Only complete or confirmed empty results count.`;
                 if (
                     typeof body === "object" &&
                     body !== null &&
@@ -393,18 +409,76 @@ export const api = {
         }).then(json(connectionSchema)),
     deleteConnection: (id: Id): Promise<{ deleted: Id }> =>
         apiFetch(`/api/connections/${id}`, { method: "DELETE" }).then(json(deletedResponseSchema)),
-    syncConnection: (id: Id): Promise<SyncResult> =>
-        apiFetch(`/api/connections/${id}/sync`, { method: "POST" }).then(json(syncResultSchema)),
-    submitConnectionSms: (id: Id, code: string): Promise<SyncResult> =>
+    syncSchedule: (id: Id) =>
+        apiFetch(`/api/connections/${id}/sync/schedule`).then(json(syncScheduleSchema.nullable())),
+    setSyncSchedule: (id: Id, hours: 6 | 12 | 24) =>
+        apiFetch(`/api/connections/${id}/sync/schedule`, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ hours }),
+        }).then(json(syncScheduleSchema)),
+    deleteSyncSchedule: async (id: Id): Promise<void> => {
+        const response = await apiFetch(`/api/connections/${id}/sync/schedule`, {
+            method: "DELETE",
+        });
+        if (response.status !== 204) await json(z.never())(response);
+    },
+    syncProgress: (id: Id): Promise<SyncProgress | null> =>
+        apiFetch(`/api/connections/${id}/sync/progress`).then(json(syncProgressSchema.nullable())),
+    backgroundSync: (id: Id, command: SyncCommand): Promise<SyncResult | SyncProgress> => {
+        const route =
+            "runId" in command
+                ? `sync/${encodeURIComponent(command.runId)}/resume`
+                : "period" in command
+                  ? "sync"
+                  : "sms";
+        return apiFetch(`/api/connections/${id}/${route}?background=true`, {
+            method: "POST",
+            ...("runId" in command
+                ? {}
+                : {
+                      headers: {
+                          "Content-Type": "application/json",
+                          ...("key" in command && command.key !== undefined
+                              ? { "Idempotency-Key": command.key }
+                              : {}),
+                      },
+                      body: JSON.stringify(
+                          "period" in command ? { period: command.period } : command,
+                      ),
+                  }),
+        }).then(json(syncProgressSchema.or(syncResultSchema)));
+    },
+    previewSync: (id: Id, period: ManualSyncPeriod) =>
+        apiFetch(`/api/connections/${id}/sync/preview`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ period }),
+        }).then(json(syncPreviewSchema)),
+    syncConnection: (id: Id, period?: ManualSyncPeriod, requestKey?: string): Promise<SyncResult> =>
+        apiFetch(`/api/connections/${id}/sync`, {
+            method: "POST",
+            ...(period === undefined
+                ? {}
+                : {
+                      headers: {
+                          "Content-Type": "application/json",
+                          ...(requestKey === undefined ? {} : { "Idempotency-Key": requestKey }),
+                      },
+                      body: JSON.stringify({ period }),
+                  }),
+        }).then(json(syncResultSchema)),
+    submitConnectionSms: (id: Id, code: string, challengeId?: string): Promise<SyncResult> =>
         apiFetch(`/api/connections/${id}/sms`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ code }),
+            body: JSON.stringify({ code, challengeId }),
         }).then(json(syncResultSchema)),
-    cancelConnectionSync: (id: Id): Promise<{ cancelled: Id }> =>
-        apiFetch(`/api/connections/${id}/cancel`, { method: "POST" }).then(
-            json(cancelledResponseSchema),
-        ),
+    cancelConnectionSync: (id: Id, runId?: string): Promise<{ cancelled: Id }> =>
+        apiFetch(
+            `/api/connections/${id}/cancel${runId !== undefined ? `?run_id=${encodeURIComponent(runId)}` : ""}`,
+            { method: "POST" },
+        ).then(json(cancelledResponseSchema)),
     authRegister: (email: string, password: string): Promise<User> =>
         apiFetch("/api/auth/register", {
             method: "POST",

@@ -7,10 +7,15 @@ Yandex Pay history connector and DOM parser.
 from __future__ import annotations
 
 import contextlib
+import logging
+import os
 import re
+from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from html.parser import HTMLParser
-from typing import TYPE_CHECKING, ClassVar, cast, override
+from time import monotonic
+from typing import TYPE_CHECKING, ClassVar, Literal, cast, override
+from zoneinfo import ZoneInfo
 
 from monori.server.app.connectors.base import (
     ConnectorChallenge,
@@ -20,12 +25,14 @@ from monori.server.app.connectors.base import (
     SyncRow,
     register,
 )
+from monori.server.app.connectors.periods import PullPlan, SyncBatch, SyncCapabilities, SyncPeriod
 from monori.server.app.connectors.playwright import (
     FrameLocator,
     Page,
     PlaywrightConnector,
     PlaywrightError,
 )
+from monori.server.app.sync_protocol import MAX_BATCH_ROWS
 
 if TYPE_CHECKING:
     from monori.common import JsonValue
@@ -89,6 +96,9 @@ HISTORY_FORMAT_CHANGED = "Yandex Pay history format changed"
 CAPTCHA_REFRESH = "__refresh_captcha__"
 CODE_RESEND = "__resend_yandex_code__"
 MIN_TITLES = 2
+HISTORY_VIEW_LIMIT = 200
+HISTORY_TIMEOUT_SECONDS = 120
+HISTORY_POLL_MS = (150, 300, 600, 1200, 2400)
 MINUS_SIGN = chr(0x2212)
 NO_BREAK_SPACE = chr(0xA0)
 
@@ -108,6 +118,8 @@ class _HistoryHtmlParser(HTMLParser):
         self.text = ""
         self.paragraphs: list[str] = []
         self.items: list[dict[str, JsonValue]] = []
+        self.anchors: list[str] = []
+        self.anchor = ""
 
     @override
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
@@ -119,6 +131,7 @@ class _HistoryHtmlParser(HTMLParser):
             self.text = ""
         elif self.in_main and tag == "a" and attributes.get("aria-haspopup") == "true":
             self.in_item = True
+            self.anchor = attributes.get("href") or ""
             self.paragraphs = []
         elif self.in_item and tag == "p":
             self.in_paragraph = True
@@ -134,6 +147,7 @@ class _HistoryHtmlParser(HTMLParser):
             self.in_paragraph = False
         elif tag == "a" and self.in_item:
             amount = next((value for value in self.paragraphs[1:] if AMOUNT_RE.search(value)), "")
+            self.anchors.append(self.anchor)
             self.items.append(
                 {
                     "titles": cast("list[JsonValue]", self.paragraphs[:1]),
@@ -265,6 +279,135 @@ def history_years(
     return result
 
 
+def history_pilot_capabilities() -> SyncCapabilities | None:
+    """Keep the unverified feed out of the default sync path."""
+    if os.getenv("MONORI_YANDEX_HISTORY_PILOT") != "1":
+        return None
+    return SyncCapabilities(
+        timezone=ZoneInfo("Europe/Moscow"),
+        selection="newest_first",
+        history="unknown",
+        resume="replay",
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class _Payment:
+    day: date
+    row: SyncRow = field(repr=False)
+    anchor: str = field(repr=False)
+
+
+class _UncertainHistoryError(Exception):
+    """Stop without certifying an ambiguous year or page transition."""
+
+
+def _dated_heading(heading: str, today: date) -> date:
+    """Reject yearless dates because an inactive year may have been skipped."""
+    label = heading.lower()
+    if label not in {"today", "yesterday", "сегодня", "вчера"}:
+        match = DATE_RE.fullmatch(label) or EN_DATE_RE.fullmatch(label)
+        if match is None or not match.group(3):
+            raise _UncertainHistoryError
+    return date.fromisoformat(parse_date(label, year=today.year, reference_date=today)[:10])
+
+
+def _viewport(html: str, today: date, previous: list[_Payment]) -> list[_Payment]:
+    parser = _HistoryHtmlParser()
+    parser.feed(html)
+    parser.close()
+    if parser.in_item or parser.in_heading:
+        raise PublicConnectorError(HISTORY_FORMAT_CHANGED)
+    known = {item.anchor: item.day for item in previous if item.anchor}
+    items: list[_Payment] = []
+    day: date | None = None
+    for raw, anchor in zip(parser.items, parser.anchors, strict=True):
+        titles = raw["titles"]
+        amount = str(raw["amount"])
+        heading = str(raw["date"])
+        if (
+            not isinstance(titles, list)
+            or not titles
+            or not titles[0]
+            or not AMOUNT_RE.fullmatch(amount.removesuffix("₽").strip())
+        ):
+            raise PublicConnectorError(HISTORY_FORMAT_CHANGED)
+        try:
+            if heading:
+                day = _dated_heading(heading, today)
+            elif day is None:
+                day = known.get(anchor)
+            if day is None:
+                raise _UncertainHistoryError
+            row = SyncRow(
+                f"{day.isoformat()}T00:00:00", parse_amount(amount), str(titles[0]), "", "", ""
+            )
+        except (ValueError, ConnectorError):
+            raise PublicConnectorError(HISTORY_FORMAT_CHANGED) from None
+        if day > today or (items and day > items[-1].day):
+            raise _UncertainHistoryError
+        items.append(_Payment(day, row, anchor))
+    return items
+
+
+def _new_payments(previous: list[_Payment], current: list[_Payment]) -> list[_Payment]:
+    """Require a unique shared tail link as an in-memory anchor, not a transaction ID."""
+    if not previous:
+        return current
+    if not current or previous == current:
+        return []
+    tail = previous[-1].anchor
+    matches = [i for i, item in enumerate(current) if item.anchor == tail]
+    if (
+        not tail
+        or tail == "#"
+        or len(matches) != 1
+        or any(item.anchor == tail for item in previous[:-1])
+    ):
+        raise _UncertainHistoryError
+    overlap = matches[0] + 1
+    if current[:overlap] != previous[-overlap:]:
+        raise _UncertainHistoryError
+    return current[overlap:]
+
+
+@dataclass(slots=True)
+class _Feed:
+    window: SyncPeriod
+    previous: list[_Payment] = field(default_factory=list)
+    rows: list[SyncRow] = field(default_factory=list, repr=False)
+    closed: int = 0
+    day_anchors: set[str] = field(default_factory=set, repr=False)
+
+    def observe(self, html: str, today: date) -> Literal["wait", "scroll", "stop"]:
+        current = _viewport(html, today, self.previous)
+        fresh = _new_payments(self.previous, current)
+        if not fresh:
+            return "wait"
+        last = self.previous[-1].day if self.previous else None
+        for item in fresh:
+            if item.day != last:
+                self.closed = len(self.rows)
+                last = item.day
+                self.day_anchors.clear()
+            if item.anchor:
+                if item.anchor in self.day_anchors:
+                    raise _UncertainHistoryError
+                self.day_anchors.add(item.anchor)
+            if self.window.start is not None and item.day < self.window.start:
+                return "stop"
+            if self.window.contains(item.day):
+                if len(self.rows) >= MAX_BATCH_ROWS:
+                    return "stop"
+                self.rows.append(item.row)
+        self.previous = current
+        return "scroll"
+
+    def result(self) -> SyncBatch:
+        """Withhold the trailing day because it may continue on the next page."""
+        return SyncBatch(window=self.window, rows=tuple(self.rows[: self.closed]))
+
+
 @register
 class YandexPayConnector(PlaywrightConnector):
     """
@@ -276,6 +419,8 @@ class YandexPayConnector(PlaywrightConnector):
     label = "Yandex Pay (browser sync)"
     debug_name = "yandex-pay"
     checkpoint_login = True
+    capabilities = history_pilot_capabilities()
+    single_source = True
     connection_params: ClassVar[list[ConnectorParam]] = [
         ConnectorParam(name="phone", label="Phone", required=True),
         ConnectorParam(
@@ -501,6 +646,65 @@ class YandexPayConnector(PlaywrightConnector):
                     page.keyboard.press("Enter")
             return True
         return False
+
+    def _check_history(self, page: Page) -> None:
+        if page.url.partition("?")[0] != self.HISTORY_URL or page.query_selector("main") is None:
+            raise PublicConnectorError(LOGIN_FAILED)
+        if not self.pay_card_filter_active(page):
+            raise PublicConnectorError(FILTER_MISSING)
+
+    def _observe_history(
+        self, page: Page, feed: _Feed, today: date, zone: ZoneInfo
+    ) -> Literal["wait", "scroll", "stop", "midnight"]:
+        self._check_history(page)
+        if page.locator("main [aria-busy='true']").count():
+            return "wait"
+        html = page.content()
+        self._check_history(page)
+        if datetime.now(zone).date() != today:
+            return "midnight"
+        try:
+            return feed.observe(html, today)
+        except _UncertainHistoryError:
+            return "stop"
+
+    def _read_period(self, page: Page, plan: PullPlan, today: date) -> SyncBatch | None:
+        feed = _Feed(plan.period)
+        deadline = monotonic() + HISTORY_TIMEOUT_SECONDS
+        for view in range(HISTORY_VIEW_LIMIT):
+            for delay in HISTORY_POLL_MS:
+                if self.cancelled.is_set():
+                    msg = "History sync cancelled"
+                    raise ConnectorError(msg)
+                if monotonic() >= deadline:
+                    return feed.result()
+                page.wait_for_timeout(delay)
+                action = self._observe_history(page, feed, today, plan.capabilities.timezone)
+                if action == "midnight":
+                    return None
+                if action == "stop":
+                    return feed.result()
+                if action == "scroll":
+                    if view + 1 < HISTORY_VIEW_LIMIT and not self.cancelled.is_set():
+                        page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
+                    break
+            else:
+                logging.getLogger(__name__).info("Yandex Pay history: source_stalled")
+                return feed.result()
+        return feed.result()
+
+    @override
+    def download_period(self, page: Page, plan: PullPlan) -> SyncBatch:
+        """Collect before scrolling. Reopen once if relative headings cross midnight."""
+        for attempt in range(2):
+            if attempt:
+                page.goto(self.HISTORY_URL, wait_until="domcontentloaded")
+            self.select_pay_card_filter(page)
+            today = datetime.now(plan.capabilities.timezone).date()
+            result = self._read_period(page, plan, today)
+            if result is not None:
+                return result
+        return SyncBatch(window=plan.period, rows=())
 
     @override
     def download_and_parse(self, page: Page, _since: str | None) -> list[SyncRow]:

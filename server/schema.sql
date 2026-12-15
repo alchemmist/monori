@@ -232,3 +232,125 @@ CREATE TABLE IF NOT EXISTS reconcile_events (
   adjustment_tx_id INTEGER UNIQUE REFERENCES transactions (id) ON DELETE SET NULL
 );
 CREATE INDEX IF NOT EXISTS idx_reconcile_events_account ON reconcile_events (account_id, id DESC);
+
+CREATE TABLE IF NOT EXISTS sync_coverage (
+  batch_id INTEGER PRIMARY KEY REFERENCES import_batches (id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  connection_id INTEGER NOT NULL REFERENCES bank_connections (id) ON DELETE CASCADE,
+  account_id INTEGER NOT NULL REFERENCES accounts (id) ON DELETE CASCADE,
+  start_day TEXT NOT NULL,
+  end_day TEXT NOT NULL CHECK (start_day <= end_day),
+  snapshot_at TEXT NOT NULL,
+  evidence TEXT NOT NULL CHECK (evidence IN ('export', 'empty', 'crossed_start', 'history_end'))
+);
+CREATE INDEX IF NOT EXISTS idx_sync_coverage_source
+ON sync_coverage (user_id, connection_id, account_id, start_day, end_day);
+CREATE TRIGGER IF NOT EXISTS invalidate_account_id_coverage
+AFTER UPDATE OF user_id, connection_id, bank_ref ON accounts
+WHEN old.user_id IS NOT new.user_id
+OR old.connection_id IS NOT new.connection_id
+OR old.bank_ref IS NOT new.bank_ref
+BEGIN
+DELETE FROM sync_coverage
+WHERE account_id = old.id;
+END;
+CREATE TRIGGER IF NOT EXISTS invalidate_connection_id_coverage
+AFTER UPDATE OF user_id, bank, kind, credentials_encrypted ON bank_connections
+WHEN old.user_id IS NOT new.user_id
+OR old.bank IS NOT new.bank
+OR old.kind IS NOT new.kind
+OR old.credentials_encrypted IS NOT new.credentials_encrypted
+BEGIN
+DELETE FROM sync_coverage
+WHERE connection_id = old.id;
+END;
+
+CREATE TABLE IF NOT EXISTS sync_receipts (
+  attempt_id TEXT PRIMARY KEY NOT NULL,
+  user_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  connection_id INTEGER NOT NULL REFERENCES bank_connections (id) ON DELETE CASCADE,
+  account_id INTEGER NOT NULL REFERENCES accounts (id) ON DELETE CASCADE,
+  snapshot_at TEXT NOT NULL,
+  summary TEXT NOT NULL,
+  generation TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_sync_receipts_source ON sync_receipts (
+  user_id, connection_id, account_id
+);
+CREATE TABLE IF NOT EXISTS sync_receipt_batches (
+  batch_id INTEGER PRIMARY KEY REFERENCES import_batches (id) ON DELETE CASCADE,
+  attempt_id TEXT NOT NULL REFERENCES sync_receipts (attempt_id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_sync_receipt_batches_attempt ON sync_receipt_batches (attempt_id);
+
+CREATE TABLE IF NOT EXISTS sync_sources (
+  account_id INTEGER PRIMARY KEY REFERENCES accounts (id) ON DELETE CASCADE,
+  connection_id INTEGER NOT NULL REFERENCES bank_connections (id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  generation TEXT NOT NULL UNIQUE
+);
+CREATE INDEX IF NOT EXISTS idx_sync_sources_connection ON sync_sources (connection_id, user_id);
+CREATE TRIGGER IF NOT EXISTS invalidate_account_id_source
+AFTER UPDATE OF user_id, connection_id, bank_ref ON accounts
+WHEN old.user_id IS NOT new.user_id
+OR old.connection_id IS NOT new.connection_id
+OR old.bank_ref IS NOT new.bank_ref
+BEGIN
+DELETE FROM sync_sources
+WHERE account_id = old.id;
+END;
+CREATE TRIGGER IF NOT EXISTS invalidate_connection_id_source
+AFTER UPDATE OF user_id, bank, kind, credentials_encrypted ON bank_connections
+WHEN old.user_id IS NOT new.user_id
+OR old.bank IS NOT new.bank
+OR old.kind IS NOT new.kind
+OR old.credentials_encrypted IS NOT new.credentials_encrypted
+BEGIN
+DELETE FROM sync_sources
+WHERE connection_id = old.id;
+END;
+
+CREATE TABLE IF NOT EXISTS sync_requests (
+  user_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  connection_id INTEGER NOT NULL REFERENCES bank_connections (id) ON DELETE CASCADE,
+  request_key TEXT NOT NULL,
+  request_plan TEXT NOT NULL,
+  PRIMARY KEY (user_id, connection_id, request_key)
+);
+
+CREATE TABLE IF NOT EXISTS sync_leases (
+  connection_id INTEGER PRIMARY KEY REFERENCES bank_connections (id) ON DELETE CASCADE,
+  token TEXT NOT NULL,
+  expires_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS sync_runs (
+  run_id TEXT PRIMARY KEY NOT NULL,
+  user_id INTEGER NOT NULL,
+  connection_id INTEGER NOT NULL,
+  request_key TEXT NOT NULL,
+  lease_token TEXT NOT NULL UNIQUE,
+  stage TEXT NOT NULL,
+  source_count INTEGER NOT NULL,
+  committed_sources INTEGER NOT NULL,
+  inserted INTEGER NOT NULL,
+  skipped INTEGER NOT NULL,
+  ordinal INTEGER NOT NULL,
+  window_progress TEXT,
+  UNIQUE (user_id, connection_id, request_key),
+  FOREIGN KEY (user_id, connection_id, request_key)
+  REFERENCES sync_requests (user_id, connection_id, request_key) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS sync_schedules (
+  connection_id INTEGER PRIMARY KEY REFERENCES bank_connections (id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  bindings TEXT NOT NULL,
+  timezone TEXT NOT NULL,
+  hours INTEGER NOT NULL CHECK (hours IN (6, 12, 24)),
+  next_at INTEGER NOT NULL,
+  slot_key TEXT NOT NULL UNIQUE,
+  outcome TEXT NOT NULL,
+  enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
+  retry_count INTEGER NOT NULL DEFAULT 0 CHECK (retry_count BETWEEN 0 AND 3)
+);

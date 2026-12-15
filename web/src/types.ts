@@ -328,7 +328,20 @@ interface ConnectorParameter {
     help?: string;
 }
 
+export type PeriodCalendar = Record<
+    | Extract<ManualSyncPeriod, { kind: "preset" }>["value"]
+    | "today"
+    | "timezone"
+    | "last_month_end",
+    string
+>;
+
 export interface AvailableConnector {
+    scheduleSync?: boolean;
+    backgroundSync?: boolean;
+    archiveSync?: boolean;
+    verifiedRefresh?: boolean;
+    manualPeriods?: PeriodCalendar;
     bank: string;
     kind: string;
     label: string;
@@ -336,7 +349,56 @@ export interface AvailableConnector {
     accountParams: ConnectorParameter[];
 }
 
+export type ManualSyncPeriod =
+    | { kind: "all_available" }
+    | { kind: "incremental" }
+    | { kind: "next_gap"; start: string; end: string }
+    | { kind: "custom"; start: string; end: string }
+    | {
+          kind: "preset";
+          value:
+              | "last_7_days"
+              | "last_30_days"
+              | "this_month"
+              | "last_month"
+              | "last_3_months"
+              | "this_year";
+      };
+
+export type SyncCommand =
+    | { period: ManualSyncPeriod; key: string | undefined }
+    | { runId: string }
+    | { challengeId: string; code: string };
+
+export interface SyncProgress {
+    runId: string;
+    stage:
+        | "running"
+        | "awaiting_user"
+        | "retry_wait"
+        | "completed"
+        | "partial"
+        | "failed"
+        | "cancelled"
+        | "interrupted";
+    sourceCount: number;
+    committedSources: number;
+    inserted: number;
+    skipped: number;
+    windows?: {
+        total: number;
+        committed: number;
+        last: NonNullable<SyncResult["periods"]>[number] | null;
+    };
+}
+
 export interface SyncResult {
+    challengeId?: string;
+    periods?: Array<{
+        accountId: Id;
+        requested: { start: string; end: string };
+        outcome: "complete" | "empty" | "partial";
+    }>;
     status: string;
     message?: string | null;
     challenge?: SyncChallenge | null;

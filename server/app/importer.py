@@ -301,12 +301,15 @@ def tx_hash(account_id: int, date_iso: str, amount_kop: int, description: str) -
     ).hexdigest()
 
 
-def parse_statement(text: str) -> tuple[list[ImportRow], list[ParseError]]:
+def parse_statement(
+    text: str, *, delimiter: str | None = None
+) -> tuple[list[ImportRow], list[ParseError]]:
     """
     Handle Returns (rows, errors). Each row: dict with date (ISO), amount (kopecks),.
 
     description, bank_category, mcc. Accepts both pasted statement rows and a.
-    full bank CSV export — a header row is skipped, not reported. Hashes are
+    full bank CSV export — a header row is skipped, not reported. Validated exports
+    can pin their delimiter; pasted lines retain per-line detection. Hashes are
     not computed here — the account is not known yet; ingestion derives the
     account-scoped hash on insert.
     """
@@ -316,7 +319,7 @@ def parse_statement(text: str) -> tuple[list[ImportRow], list[ParseError]]:
     for ln, line in enumerate(text.splitlines(), 1):
         if not line.strip():
             continue
-        delim = "\t" if "\t" in line else ";" if ";" in line else ","
+        delim = delimiter or ("\t" if "\t" in line else ";" if ";" in line else ",")
         parts = [p.strip() for p in next(csv.reader([line], delimiter=delim))]
         normalized = [part.lower() for part in parts]
         if parts and (
