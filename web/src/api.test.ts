@@ -625,6 +625,8 @@ describe("api", () => {
             .mockResolvedValueOnce({ status: 204, ok: true })
             .mockResolvedValueOnce(ok({ ...status, nextAt: null }))
             .mockResolvedValueOnce(ok({ ...status, hours: 3 }))
+            .mockResolvedValueOnce(ok({ ...status, nextAt: undefined }))
+            .mockResolvedValueOnce(ok({ ...status, enabled: false }))
             .mockResolvedValueOnce({ ...ok({ detail: "not found" }), ok: false, status: 404 });
         expect(await client.syncSchedule(7)).toBeNull();
         expect(await client.setSyncSchedule(7, 12)).toEqual(status);
@@ -637,6 +639,8 @@ describe("api", () => {
         expect(fetch).toHaveBeenLastCalledWith(path, { method: "DELETE", headers: {} });
         await expect(client.syncSchedule(7)).rejects.toThrow();
         await expect(client.syncSchedule(7)).rejects.toThrow();
+        await expect(client.setSyncSchedule(7, 12)).rejects.toThrow();
+        await expect(client.setSyncSchedule(7, 12)).rejects.toThrow();
         await expect(client.deleteSyncSchedule(7)).rejects.toThrow(/not found/);
     });
     it("binds a background key only to the initial request and rejects impossible window counts", async () => {
