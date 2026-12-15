@@ -118,6 +118,11 @@ blank to select an account in Monori when Yandex offers multiple accounts.
 Enter CAPTCHA answers, SMS codes and the separate Pay PIN only in the sync
 dialog. Disconnect the bank to remove its saved session.
 
+If Yandex changes the page or removes the visible code field while an answer
+is pending, Monori discards that answer and checks the current login step.
+It does not replay the code. A transition to history still requires the
+Pay card filter before importing any rows.
+
 #### Manual period pilot
 
 Only with explicit consent and an isolated database, set

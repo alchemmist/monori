@@ -98,3 +98,10 @@ def test_unfinished_day_in_chromium(page: Page, week: PullPlan, mode: str) -> No
     assert page.locator("main").get_attribute("data-scrolled") == "yes"
     assert [row.amount for row in batch.rows] == [500]
     assert batch.verified is None
+
+
+def test_hidden_otp_is_not_a_challenge(page: Page, monkeypatch: pytest.MonkeyPatch) -> None:
+    page.set_content('<input type="number" hidden><main>History</main>')
+    connector = YandexPayConnector({})
+    monkeypatch.setattr(connector, "ask_sms", lambda _: pytest.fail("Hidden OTP prompt"))
+    assert not connector.drive_code_step(page, page)

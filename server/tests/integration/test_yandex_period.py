@@ -1,15 +1,16 @@
 # Copyright (c) 2026
 """Offline replay of a recycled Yandex Pay history across the public API."""
 
+from datetime import UTC, datetime
 from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
 from fastapi.testclient import TestClient
 
-from monori.server.app.connectors import playwright
+from monori.server.app.connectors import playwright, yandex_pay
 from monori.server.app.connectors.yandex_pay import YandexPayConnector, history_pilot_capabilities
-from monori.server.app.routers import connections
+from monori.server.app.routers import connections, manual_sync
 from monori.server.app.sync_runner import LocalRunner
 from monori.server.tests.conftest import Api
 from monori.server.tests.sync_worker import remote_runner
@@ -116,3 +117,56 @@ def test_calendar_requires_both_flags(client: TestClient, monkeypatch: pytest.Mo
     monkeypatch.setenv("MONORI_MANUAL_PERIODS", "1")
     monkeypatch.setattr(YandexPayConnector, "capabilities", None)
     assert "manualPeriods" not in bank()
+
+
+@pytest.mark.parametrize("mode", ["local", "remote"])
+def test_history_opens_while_answer_is_pending(
+    cid: int, mode: str, client: TestClient, api: Api, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The third challenge disappears before the user submits it; never retype it."""
+    clock = MagicMock()
+    clock.now.return_value = datetime(2026, 12, 15, 12, tzinfo=UTC)
+    monkeypatch.setattr(manual_sync, "datetime", clock)
+    monkeypatch.setattr(yandex_pay, "datetime", clock)
+    runner = remote_runner() if mode == "remote" else LocalRunner()
+    monkeypatch.setattr(connections, "get_runner", lambda: runner)
+    factory = MagicMock()
+    monkeypatch.setattr(playwright, "load_sync_playwright", lambda: factory)
+    context = (
+        factory.return_value.__enter__.return_value.chromium.launch_persistent_context.return_value
+    )
+    context.cookies.return_value = []
+    page = MagicMock()
+    context.pages = [page]
+    page.url = "https://bank.yandex.ru/_pay/login"
+    page.get_by_text.return_value.count.return_value = 0
+    code = MagicMock()
+    page.locator.return_value.count.return_value = 0
+    page.locator.side_effect = lambda selector: (
+        code if "inputmode='numeric'" in selector else page.locator.return_value
+    )
+    code.count.return_value = 1
+    page.evaluate.return_value = True
+    page.content.return_value = (
+        '<main><h3>December 15, 2026</h3><a aria-haspopup="true"><p>Shop</p><p>-2 ₽</p></a>'
+        '<h3>November 30, 2025</h3><a aria-haspopup="true"><p>Old</p><p>-4 ₽</p></a></main>'
+    )
+    path = f"/api/connections/{cid}"
+    period = {"kind": "custom", "start": "2025-12-01", "end": "2026-12-15"}
+    response = client.post(path + "/sync", json={"period": period})
+    for index in range(3):
+        assert response.status_code == 200
+        if index == 2:
+            page.url = YandexPayConnector.HISTORY_URL
+            code.count.return_value = 0
+            code.first.click.side_effect = playwright.PlaywrightTimeoutError(
+                "private browser details"
+            )
+        response = client.post(
+            path + "/sms", json={"challengeId": response.json()["challengeId"], "code": "0000"}
+        )
+    assert response.status_code == 200, response.text
+    assert response.json()["periods"][0]["outcome"] == "partial"
+    assert page.keyboard.type.call_count == 2
+    assert code.first.click.call_count == 2
+    assert [tx.amount for tx in api.snapshot().transactions] == [-200]

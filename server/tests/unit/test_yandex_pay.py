@@ -27,6 +27,7 @@ from monori.server.app.connectors.yandex_pay import (
     CAPTCHA_REFRESH,
     CODE_RESEND,
     YandexPayConnector,
+    _Feed,
     history_pilot_capabilities,
     history_years,
     parse_amount,
@@ -436,6 +437,7 @@ def test_resend_clicks_the_control_inside_the_code_frame() -> None:
     class ResendFrame(Frame):
         def get_by_role(self, role: str, *, name: re.Pattern[str]) -> Locator:
             assert role == "button"
+            assert name.pattern == r"resend|send.*again|отправить.*(?:ещ[её]|повторно|снова)"
             assert name.search("Send code again")
             assert name.search("Отправить код повторно")
             return resend
@@ -447,8 +449,12 @@ def test_resend_clicks_the_control_inside_the_code_frame() -> None:
             return super().locator(selector)
 
     resend = Locator(present=True)
-    assert ConnectorWithAnswer(CODE_RESEND).drive_auth_step(ResendPage("code"))
-    assert resend.clicked
+    page = ResendPage("code")
+    page.wait_for_timeout = Mock()
+    resend.click = Mock()
+    assert ConnectorWithAnswer(CODE_RESEND).drive_auth_step(page)
+    resend.click.assert_called_once_with(timeout=70000)
+    page.wait_for_timeout.assert_called_once_with(1000)
 
 
 def test_connector_waits_for_auth_dom_transition() -> None:
@@ -751,7 +757,8 @@ def test_sms_challenge_types_into_frame_and_confirms_with_enter() -> None:
     frame.locator = Mock(return_value=field)
     assert connector.drive_code_step(page, frame)
     frame.locator.assert_called_once_with(
-        "input[inputmode='numeric'], input[type='number'], input[autocomplete='one-time-code']"
+        "input[inputmode='numeric']:visible, input[type='number']:visible, "
+        "input[autocomplete='one-time-code']:visible"
     )
     assert connector.messages == [
         ConnectorChallenge(
@@ -1083,7 +1090,9 @@ def test_period_midnight_reopens_without_moving_end(
         _view(("a", "Today")),
         _view(("new", "Today"), ("a", "Yesterday"), ("end", "February 28, 2024")),
     )
+    page.goto = Mock(wraps=page.goto)
     batch = YandexPayConnector({}).download_period(page, week)
+    page.goto.assert_called_once_with(YandexPayConnector.HISTORY_URL, wait_until="domcontentloaded")
     assert page.goto_calls == 1
     assert [row.date[:10] for row in batch.rows] == ["2024-03-06"]
     assert batch.window.end == date(2024, 3, 6)
@@ -1206,3 +1215,145 @@ def test_second_midnight_stops_without_a_third_read(
     assert batch.window == week.period
     assert batch.rows == ()
     assert batch.status == "partial"
+
+
+def test_login_navigation_failure_does_not_expose_browser_details() -> None:
+    page = Page()
+    page.goto = Mock(side_effect=PlaywrightTimeoutError("private browser details"))
+    with pytest.raises(PublicConnectorError) as failed:
+        YandexPayConnector({}).ensure_logged_in(page)
+    assert str(failed.value) == "Yandex ID login did not reach payment history"
+
+
+@pytest.mark.parametrize("answer", [CODE_RESEND, "012345"])
+def test_removed_code_field_never_receives_an_answer(answer: str) -> None:
+    page = Page("code")
+    page.keyboard = Mock()
+    field = Mock()
+    field.count.side_effect = [1, 0]
+    page.locator = Mock(return_value=field)
+    assert ConnectorWithAnswer(answer).drive_code_step(page, page)
+    field.first.click.assert_not_called()
+    assert not page.keyboard.method_calls
+
+
+@pytest.mark.parametrize("phase", ["click", "typing", "typing_with_query", "timeout"])
+def test_code_submission_races_history_navigation(phase: str) -> None:
+    page = Page("code")
+    page.keyboard = Mock()
+    field = Mock()
+    page.locator = Mock(return_value=field)
+    connector = ConnectorWithAnswer("012345")
+
+    def navigate() -> None:
+        page.url = YandexPayConnector.HISTORY_URL
+        if phase == "typing_with_query":
+            page.url += "?from=login"
+
+    if phase == "click":
+        field.first.click.side_effect = lambda **_kwargs: navigate()
+        assert connector.drive_code_step(page, page)
+        assert not page.keyboard.method_calls
+    elif phase.startswith("typing"):
+
+        def transition(_value: str) -> None:
+            navigate()
+            msg = "private browser details"
+            raise PlaywrightTimeoutError(msg)
+
+        page.keyboard.type.side_effect = transition
+        assert connector.drive_code_step(page, page)
+        page.keyboard.type.assert_called_once_with("012345")
+        page.keyboard.press.assert_not_called()
+    else:
+        field.first.click.side_effect = PlaywrightTimeoutError("private browser details")
+        with pytest.raises(PublicConnectorError) as failed:
+            connector.drive_code_step(page, page)
+        assert (
+            str(failed.value) == "Yandex Pay confirmation is no longer available. Restart sign-in."
+        )
+        assert not page.keyboard.method_calls
+
+
+def test_history_read_rechecks_filter_after_transition(week: PullPlan) -> None:
+    page = FeedPage(_view(("old", "February 28, 2024")))
+    page.content = Mock(side_effect=[PlaywrightTimeoutError("private"), page.content()])
+    assert YandexPayConnector({}).download_period(page, week).status == "partial"
+    assert page.content.call_count == 2
+    page.content = Mock(side_effect=PlaywrightTimeoutError("private"))
+    with pytest.raises(PublicConnectorError) as failed:
+        YandexPayConnector({}).download_period(page, week)
+    assert (
+        str(failed.value)
+        == "Yandex Pay could not read the history page. Retry the requested period."
+    )
+    assert page.content.call_count == 2
+
+
+def test_login_waits_for_document_and_bounds_idle_polling() -> None:
+    page = Page("retry")
+    page.goto = Mock(wraps=page.goto)
+    page.wait_for_timeout = Mock()
+    with pytest.raises(PublicConnectorError, match="login did not reach"):
+        YandexPayConnector({}).ensure_logged_in(page)
+    page.goto.assert_called_once_with(YandexPayConnector.HISTORY_URL, wait_until="domcontentloaded")
+    assert page.wait_for_timeout.call_args_list == [call(1500)] + [call(1000), call(1500)] * 30
+
+
+def test_login_continues_after_method_selection_and_waits_after_input() -> None:
+    page = Page("chooser")
+    page.wait_for_timeout = Mock()
+    page.query_selector = Mock(side_effect=[None, None, "main"])
+    connector = YandexPayConnector({})
+    connector.choose_code_method = Mock(side_effect=[True, False])
+    connector.drive_auth_step = Mock(return_value=True)
+    connector.ensure_logged_in(page)
+    connector.drive_auth_step.assert_called_once_with(page)
+    assert page.wait_for_timeout.call_args_list == [call(1500), call(1500)]
+
+
+@pytest.mark.parametrize("mode", ["ypay_code", "code"])
+def test_otp_auto_submit_never_confirms_the_next_screen(mode: str) -> None:
+    page = Page(mode)
+    page.keyboard = Mock()
+    if mode == "code":
+        page.keyboard.type.side_effect = lambda _: setattr(
+            page, "url", YandexPayConnector.HISTORY_URL
+        )
+    assert ConnectorWithAnswer("0123").drive_auth_step(page)
+    page.keyboard.type.assert_called_once_with("0123")
+    page.keyboard.press.assert_not_called()
+
+
+@pytest.mark.parametrize("transition", ["busy", "busy_after_error", "uncertain"])
+def test_history_observation_control_signals(week: PullPlan, transition: str) -> None:
+    page = FeedPage(_view(("a", "Unknown date")))
+    page.locator = Mock(side_effect=[Locator(present=transition == "busy"), Locator(present=True)])
+    page.content = Mock(wraps=page.content)
+    if transition == "busy_after_error":
+        page.content.side_effect = PlaywrightTimeoutError("private")
+
+    class Observer(YandexPayConnector):
+        def observe(self) -> str:
+            zone = week.capabilities.timezone
+            return self._observe_history(page, feed, datetime.now(zone).date(), zone)
+
+    feed = _Feed(week.period)
+    signal = Observer({}).observe()
+    assert signal == ("stop" if transition == "uncertain" else "wait")
+    assert page.content.call_count == (0 if transition == "busy" else 1)
+    assert feed.rows == []
+
+
+def test_history_retry_never_reads_a_redirected_login_page(week: PullPlan) -> None:
+    page = FeedPage()
+
+    def redirect() -> str:
+        page.url = "https://bank.yandex.ru/_pay/login"
+        msg = "navigation interrupted the read"
+        raise PlaywrightTimeoutError(msg)
+
+    page.content = Mock(side_effect=redirect)
+    with pytest.raises(PublicConnectorError, match="login did not reach"):
+        YandexPayConnector({}).download_period(page, week)
+    page.content.assert_called_once_with()
