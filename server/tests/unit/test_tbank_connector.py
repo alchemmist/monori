@@ -30,6 +30,7 @@ from monori.server.app.connectors import tbank_playwright as tbank_mod
 from monori.server.app.connectors.base import (
     ConnectorChallenge,
     ConnectorError,
+    PublicConnectorError,
     SmsRequiredError,
     SyncResult,
     get_connector_class,
@@ -513,10 +514,13 @@ class _BlockedPage(FakePage):
         return super().query_selector(selector)
 
 
-def test_access_denied_popup_fails_fast_with_bank_message() -> None:
+def test_access_denied_popup_fails_fast_without_bank_text() -> None:
     c = _connector()
     page = _BlockedPage(scenario="fresh")
-    with pytest.raises(ConnectorError, match="blocked the login: Access blocked"):
+    with pytest.raises(
+        PublicConnectorError,
+        match=r"^T-Bank blocked sign-in\. Check access in the bank app before retrying\.$",
+    ):
         c.ensure_logged_in(page)
 
     assert not any(event.kind == "fill" for event in page.log)
@@ -1097,7 +1101,9 @@ def test_period_navigation_failure_redacts_url(
     plan = PullPlan.resolve(LEAP_DAY, SNAPSHOT, pilot)
     with pytest.raises(ConnectorError) as error:
         TBankConnector(CREDS, account_ref="private-ref").pull(plan, plan.period)
-    assert str(error.value) == "Browser period sync failed"
+    assert (
+        str(error.value) == "T-Bank could not open the operations export. Check the linked account."
+    )
     assert not page.download_triggered
 
 
@@ -1169,3 +1175,43 @@ def test_quoted_separators_never_override_export_dialect(
         (f"Cafe{embedded}East", -200)
     ]
     assert batch.status == "partial"
+
+
+def test_stalled_login_does_not_expose_screen_text(monkeypatch: pytest.MonkeyPatch) -> None:
+    page = FakePage()
+    monkeypatch.setattr(TBankConnector, "LOGIN_STEPS", 0)
+    with pytest.raises(PublicConnectorError) as failed:
+        _connector().ensure_logged_in(page)
+    assert (
+        str(failed.value)
+        == "T-Bank sign-in did not reach the account page. Check your login and try again."
+    )
+
+
+def test_access_denied_on_operations_page_stops_before_export(pilot: SyncCapabilities) -> None:
+    page = _BlockedPage(scenario="logged_in")
+    with pytest.raises(PublicConnectorError, match="T-Bank blocked sign-in"):
+        TBankConnector(CREDS, account_ref="private-ref").download_period(
+            page, PullPlan.resolve(LEAP_DAY, SNAPSHOT, pilot)
+        )
+    assert not page.download_triggered
+
+
+@pytest.mark.parametrize("during_wait", [False, True])
+def test_export_auth_failure_before_or_during_navigation(
+    pilot: SyncCapabilities, *, during_wait: bool
+) -> None:
+    class ExpiredPage(FakePage):
+        @override
+        def goto(self, url: str, wait_until: str | None = None) -> None:
+            self.url = "https://id.tbank.ru/auth/error?private"
+            if during_wait:
+                raise tbank_mod.PlaywrightTimeoutError(url)
+
+    page = ExpiredPage()
+    with pytest.raises(PublicConnectorError) as failed:
+        TBankConnector(CREDS, account_ref="private-ref").download_period(
+            page, PullPlan.resolve(LEAP_DAY, SNAPSHOT, pilot)
+        )
+    assert str(failed.value) == tbank_mod.LOGIN_EXPIRED
+    assert not page.download_triggered

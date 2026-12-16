@@ -55,6 +55,7 @@ from monori.server.app.connectors.playwright import (
 )
 from monori.server.app.connectors.playwright import (
     PlaywrightConnector,
+    PlaywrightError,
     PlaywrightTimeoutError,
 )
 from monori.server.app.importer import (
@@ -75,6 +76,10 @@ class _LoginState:
 
 type _LocatorPage = _Page
 
+LOGIN_BLOCKED = "T-Bank blocked sign-in. Check access in the bank app before retrying."
+LOGIN_FAILED = "T-Bank sign-in did not reach the account page. Check your login and try again."
+OPERATIONS_FAILED = "T-Bank could not open the operations export. Check the linked account."
+EXPORT_FAILED = "T-Bank did not download the CSV statement. Try a shorter period."
 LOGIN_EXPIRED = "The TBank login session expired or rejected the code. Start bank sync again."
 STATEMENT_INVALID = "The TBank statement could not be parsed. The export format may have changed."
 STATEMENT_EMPTY = "TBank returned an empty statement. Check the selected account and export period."
@@ -296,6 +301,12 @@ class TBankPlaywrightConnector(PlaywrightConnector):
     @override
     def ensure_logged_in(self, page: _Page) -> None:
         """Ensure authenticated session and navigate to home page when needed."""
+        try:
+            self._login(page)
+        except PlaywrightError:
+            raise PublicConnectorError(LOGIN_FAILED) from None
+
+    def _login(self, page: _Page) -> None:
         page.goto(self.URL_HOME, wait_until="domcontentloaded")
         page.wait_for_timeout(1_500)
         self.shot(page, "01-open")
@@ -316,9 +327,7 @@ class TBankPlaywrightConnector(PlaywrightConnector):
         self._drive_sso_login(page)
         self.shot(page, "09-logged-in")
         if not self.is_logged_in(page):
-            where = self.form_title(page) or page.url or "unknown screen"
-            msg = f"login did not reach the bank home page (stuck on: {where})"
-            raise ConnectorError(msg)
+            raise PublicConnectorError(LOGIN_FAILED)
 
     def _drive_sso_login(self, page: _Page) -> None:
         """
@@ -351,9 +360,8 @@ class TBankPlaywrightConnector(PlaywrightConnector):
             self._return_to_home(page)
 
     def _raise_if_access_denied(self, page: _Page) -> None:
-        if blocked := self._access_denied(page):
-            msg = f"the bank blocked the login: {blocked}"
-            raise ConnectorError(msg)
+        if self._access_denied(page):
+            raise PublicConnectorError(LOGIN_BLOCKED)
 
     @staticmethod
     def _raise_if_auth_error(page: _Page) -> None:
@@ -426,15 +434,24 @@ class TBankPlaywrightConnector(PlaywrightConnector):
     def download_period(self, page: _Page, plan: PullPlan) -> SyncBatch:
         """Attempt one scoped CSV without claiming verified coverage."""
         url = self.operations_url(plan)
-        page.goto(url, wait_until="domcontentloaded")
-        trigger = page.locator(self.SEL_EXPORT_TRIGGER).first
-        trigger.wait_for(state="visible", timeout=self.LOGIN_TIMEOUT_MS)
-        _check_location(page, url)
-        trigger.click(timeout=self.LOGIN_TIMEOUT_MS)
-        _check_location(page, url)
+        try:
+            page.goto(url, wait_until="domcontentloaded")
+            self._raise_if_auth_error(page)
+            self._raise_if_access_denied(page)
+            trigger = page.locator(self.SEL_EXPORT_TRIGGER).first
+            trigger.wait_for(state="visible", timeout=self.LOGIN_TIMEOUT_MS)
+            _check_location(page, url)
+            trigger.click(timeout=self.LOGIN_TIMEOUT_MS)
+            _check_location(page, url)
+        except PlaywrightError:
+            self._raise_if_auth_error(page)
+            raise PublicConnectorError(OPERATIONS_FAILED) from None
         with tempfile.NamedTemporaryFile(suffix=".csv") as tmp:
             path = pathlib.Path(tmp.name)
-            self._download_csv(page, path)
+            try:
+                self._download_csv(page, path)
+            except PlaywrightError:
+                raise PublicConnectorError(EXPORT_FAILED) from None
             _check_location(page, url)
             if path.stat().st_size > MAX_BATCH_BYTES:
                 return SyncBatch(window=plan.period, rows=())
@@ -443,8 +460,7 @@ class TBankPlaywrightConnector(PlaywrightConnector):
     def _download_csv(self, page: _Page, path: pathlib.Path) -> None:
         with page.expect_download(timeout=self.LOGIN_TIMEOUT_MS) as dl:
             if not self.click_export_format(page):
-                msg = "could not find a CSV export option in the dropdown"
-                raise ConnectorError(msg)
+                raise PublicConnectorError(EXPORT_FAILED)
         dl.value.save_as(str(path))
 
     @override

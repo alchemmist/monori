@@ -91,3 +91,23 @@ def test_tbank_scoped_replay(
     snapshot = api.snapshot()
     assert sorted(tx.amount for tx in snapshot.transactions) == [-200, -200, 500]
     assert snapshot.connections[0].last_sync is None
+
+    _check_stage_errors(page, client, path, choice)
+    assert sorted(tx.amount for tx in api.snapshot().transactions) == [-200, -200, 500]
+
+
+def _check_stage_errors(
+    page: MagicMock, client: TestClient, path: str, choice: dict[str, dict[str, str]]
+) -> None:
+    page.expect_download.side_effect = playwright.PlaywrightTimeoutError("private export details")
+    failed_export = client.post(path, json=choice)
+    assert failed_export.status_code == 502
+    assert failed_export.json() == {
+        "detail": "T-Bank did not download the CSV statement. Try a shorter period."
+    }
+    page.goto.side_effect = playwright.PlaywrightTimeoutError("private login details")
+    failed_login = client.post(path, json=choice)
+    assert failed_login.status_code == 502
+    assert failed_login.json() == {
+        "detail": "T-Bank sign-in did not reach the account page. Check your login and try again."
+    }
