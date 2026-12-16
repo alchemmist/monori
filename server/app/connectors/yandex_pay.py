@@ -96,6 +96,7 @@ NO_TRANSACTIONS = "Yandex Pay returned no transactions"
 FILTER_MISSING = "Yandex Pay Pay card history filter is unavailable"
 HISTORY_FORMAT_CHANGED = "Yandex Pay history format changed"
 CAPTCHA_REFRESH = "__refresh_captcha__"
+PAY_CODE_LENGTH = 4
 CODE_RESEND = "__resend_yandex_code__"
 MIN_TITLES = 2
 HISTORY_VIEW_LIMIT = 200
@@ -627,7 +628,10 @@ class YandexPayConnector(PlaywrightConnector):
         if code.count():
             self.shot(page, "code")
             challenge_url = page.url
-            yandex_pay_code = "/_pay/login" in challenge_url
+            yandex_pay_code = (
+                "/_pay/login" in challenge_url
+                or code.first.get_attribute("maxlength", timeout=5000) == "4"
+            )
             prompt = (
                 "Enter the 4-digit code sent by Yandex Pay."
                 if yandex_pay_code
@@ -637,7 +641,7 @@ class YandexPayConnector(PlaywrightConnector):
                 ConnectorChallenge(
                     kind="code",
                     prompt=prompt,
-                    code_length=4 if yandex_pay_code else 6,
+                    code_length=PAY_CODE_LENGTH if yandex_pay_code else 6,
                     can_resend=not yandex_pay_code,
                 )
             )
@@ -657,7 +661,11 @@ class YandexPayConnector(PlaywrightConnector):
                     if page.url != challenge_url:
                         return True
                     page.keyboard.type(value)
-                    if not yandex_pay_code and page.url == challenge_url:
+                    if (
+                        not yandex_pay_code
+                        and len(value) != PAY_CODE_LENGTH
+                        and page.url == challenge_url
+                    ):
                         page.keyboard.press("Enter")
                 except PlaywrightError:
                     if page.url.partition("?")[0] != self.HISTORY_URL:

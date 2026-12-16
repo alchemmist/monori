@@ -53,6 +53,9 @@ class Locator:
     def first(self) -> "Locator":
         return self
 
+    def get_attribute(self, name: str, *, timeout: int) -> None:
+        assert (name, timeout) == ("maxlength", 5000)
+
     def nth(self, _index: int) -> "Locator":
         return self
 
@@ -1357,3 +1360,27 @@ def test_history_retry_never_reads_a_redirected_login_page(week: PullPlan) -> No
     with pytest.raises(PublicConnectorError, match="login did not reach"):
         YandexPayConnector({}).download_period(page, week)
     page.content.assert_called_once_with()
+
+
+@pytest.mark.parametrize("maximum", ["4", None])
+def test_pay_code_inside_id_frame_never_presses_enter(maximum: str | None) -> None:
+    page = Page("code")
+    page.keyboard = Mock()
+    field = Mock()
+    field.first.get_attribute.return_value = maximum
+    frame = Frame("code")
+    frame.locator = Mock(return_value=field)
+    connector = ConnectorWithAnswer("0123")
+    assert connector.drive_code_step(page, frame)
+    field.first.get_attribute.assert_called_once_with("maxlength", timeout=5000)
+    assert connector.messages == [
+        ConnectorChallenge(
+            kind="code",
+            prompt="Enter the 4-digit code sent by Yandex Pay."
+            if maximum
+            else "Enter the code sent by Yandex via SMS.",
+            code_length=4 if maximum else 6,
+            can_resend=not maximum,
+        )
+    ]
+    assert page.keyboard.method_calls == [call.type("0123")]
