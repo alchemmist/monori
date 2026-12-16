@@ -908,7 +908,7 @@ class FeedPage(Page):
     @override
     def evaluate(self, expression: str) -> JsonValue:
         if "window.scrollTo" in expression:
-            assert expression == "window.scrollTo(0, document.body.scrollHeight)"
+            assert "document.scrollingElement" in expression
             self.scrolls += 1
         return super().evaluate(expression)
 

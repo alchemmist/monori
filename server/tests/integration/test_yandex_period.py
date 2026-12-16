@@ -262,6 +262,7 @@ def test_pay_session_survives_login_failure(
         "login",
         "checkpoint",
         "history",
+        "feed_nested_scroll",
         "checkpoint",
         "save",
         "finished",

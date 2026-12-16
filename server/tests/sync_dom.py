@@ -449,3 +449,53 @@ def test_restored_pay_session_can_start_at_keypad(
         connector.ensure_logged_in(tab)
         assert prompts == ["pin"]
         assert tab.locator("main").inner_text() == "history"
+
+
+@pytest.mark.parametrize("fallback", [True, False])
+def test_pay_scrolls_the_inner_list(
+    chromium: Browser, week: PullPlan, monkeypatch: pytest.MonkeyPatch, *, fallback: bool
+) -> None:
+    monkeypatch.setenv("MONORI_YANDEX_TRANSACTIONS_PAGE", "1")
+    monkeypatch.setattr(yandex_pay, "HISTORY_POLL_MS", (50, 100, 200))
+    connector = YandexPayConnector({})
+    start = (FIXTURES / "yandex_pay_week_start.html").read_text()
+    end = (FIXTURES / "yandex_pay_week_end.html").read_text()
+    script = """
+    <style>main {height:100px; overflow:auto}</style>
+    <script>
+    const main = document.querySelector('main');
+    main.querySelector('button').onclick = event => {
+        event.target.setAttribute('aria-pressed', 'true');
+        history.replaceState(null, '', '?selectedSourceFilterId=%3CSOURCE%3E%3A%3AWALLET_fixture');
+    };
+    main.onscroll = () => {
+        main.onscroll = null;
+        main.innerHTML = window.nextPage;
+    };
+    </script>
+    """
+    with chromium.new_context(offline=True, service_workers="block") as context:
+
+        def serve(route: Route) -> None:
+            html = start
+            if route.request.url == connector.TRANSACTIONS_URL:
+                html = html.replace('class="isActive"', 'aria-pressed="false"')
+                if fallback:
+                    html = html.replace("<a ", "<span ")
+            else:
+                assert route.request.url == connector.HISTORY_URL
+            route.fulfill(
+                content_type="text/html; charset=utf-8",
+                body=html + script,
+            )
+
+        context.route("**/*", serve)
+        tab = context.new_page()
+        tab.add_init_script(f"window.nextPage = {end.split('<main>')[1].split('</main>')[0]!r}")
+        batch = connector.download_period(tab, week)
+        assert [row.amount for row in batch.rows] == [500, -200, -200]
+        assert tab.url.partition("?")[0] == (
+            connector.HISTORY_URL if fallback else connector.TRANSACTIONS_URL
+        )
+        assert tab.evaluate("window.scrollY") == 0
+        assert connector.journey.last == "feed_nested_scroll"

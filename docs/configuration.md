@@ -232,3 +232,10 @@ URL and set the matching `OTEL_EXPORTER_OTLP_TRACES_CERTIFICATE`,
 `monori-sync` / `bank.sync` span carries only the bank, stage events and status.
 Never attach page content, account references, dates, challenges or credentials.
 Do not enable browser debug captures to diagnose production failures.
+
+For local Yandex Pay period testing, `MONORI_YANDEX_TRANSACTIONS_PAGE=1`
+on the browser worker tries the transactions history after login. It requires
+an active Pay card button and a single wallet source filter. If the controls
+or supported operation links are missing, it tries the original history page
+before reading rows. Both readers scroll the nearest scrollable ancestor of
+the last operation, falling back to the document. A stall remains partial.

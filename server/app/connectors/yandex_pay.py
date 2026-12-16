@@ -502,6 +502,7 @@ class YandexPayConnector(PlaywrightConnector):
         ConnectorParam(name="password", label="Password", secret=True, required=True),
     ]
     account_params: ClassVar[list[ConnectorParam]] = []
+    TRANSACTIONS_URL = "https://bank.yandex.ru/my/transactions-history"
     HISTORY_URL = "https://bank.yandex.ru/my/history"
     PIN_PANEL = "[class*='LoginPage-module__pinAuthContent'] section.authUi"
     PAY_CARD_FILTER_LABELS = ("Pay card", "Карта Пэй")
@@ -1035,9 +1036,12 @@ class YandexPayConnector(PlaywrightConnector):
         return True
 
     def _check_history(self, page: Page) -> None:
-        if page.url.partition("?")[0] != self.HISTORY_URL or page.query_selector("main") is None:
+        expected = getattr(self, "_feed_url", self.HISTORY_URL)
+        if page.url.partition("?")[0] != expected or page.query_selector("main") is None:
             self.journey.mark("history_lost")
             raise PublicConnectorError(LOGIN_FAILED)
+        if expected == self.TRANSACTIONS_URL and page.url != self._selected_url:
+            raise PublicConnectorError(FILTER_MISSING)
         if not self.pay_card_filter_active(page):
             raise PublicConnectorError(FILTER_MISSING)
 
@@ -1120,7 +1124,7 @@ class YandexPayConnector(PlaywrightConnector):
                     return feed.result()
                 if action == "scroll":
                     if view + 1 < HISTORY_VIEW_LIMIT and not self.cancelled.is_set():
-                        page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
+                        self._scroll_feed(page)
                     break
             else:
                 self._mark_stalled(feed)
@@ -1135,11 +1139,57 @@ class YandexPayConnector(PlaywrightConnector):
         except PlaywrightError:
             raise PublicConnectorError(HISTORY_READ_FAILED) from None
 
+    def _scroll_feed(self, page: Page) -> None:
+        nested = page.evaluate(
+            """
+            () => {
+                const items = document.querySelectorAll('main a[aria-haspopup="true"]');
+                let node = items[items.length - 1]?.parentElement;
+                while (node && node !== document.scrollingElement) {
+                    if (node.scrollHeight > node.clientHeight && node.clientHeight > 0 &&
+                        ['scroll', 'auto', 'overlay'].includes(getComputedStyle(node).overflowY)) {
+                        node.scrollTo({top: node.scrollHeight, behavior: 'instant'});
+                        return true;
+                    }
+                    node = node.parentElement;
+                }
+                const root = document.scrollingElement ?? document.body;
+                window.scrollTo(0, root.scrollHeight);
+                return false;
+            }
+            """
+        )
+        self.journey.mark("feed_nested_scroll" if nested else "feed_window_scroll")
+
+    def _open_transactions(self, page: Page) -> bool:
+        page.goto(self.TRANSACTIONS_URL, wait_until="domcontentloaded")
+        self.pause(page, 1500)
+        if page.url.partition("?")[0] != self.TRANSACTIONS_URL:
+            if page.url.partition("?")[0] != self.HISTORY_URL:
+                raise PublicConnectorError(HISTORY_READ_FAILED)
+            return False
+        try:
+            self.select_pay_card_filter(page)
+        except PublicConnectorError:
+            return False
+        self._selected_url = page.url
+        self._feed_url = self.TRANSACTIONS_URL
+        self._check_history(page)
+        return page.locator("main a[aria-haspopup='true']").count() > 0
+
     def _download_period(self, page: Page, plan: PullPlan) -> SyncBatch:
         for attempt in range(2):
-            if attempt:
-                page.goto(self.HISTORY_URL, wait_until="domcontentloaded")
-            self.select_pay_card_filter(page)
+            pilot = os.environ.get("MONORI_YANDEX_TRANSACTIONS_PAGE") == "1"
+            if pilot and self._open_transactions(page):
+                self.journey.mark("feed_transactions")
+            else:
+                self._feed_url = self.HISTORY_URL
+                if attempt or pilot:
+                    page.goto(self.HISTORY_URL, wait_until="domcontentloaded")
+                if pilot:
+                    self.journey.mark("feed_history_fallback")
+                    self.pause(page, 1500)
+                self.select_pay_card_filter(page)
             today = datetime.now(plan.capabilities.timezone).date()
             result = self._read_period(page, plan, today)
             if result is not None:
@@ -1204,6 +1254,23 @@ class YandexPayConnector(PlaywrightConnector):
         """
         Return whether the Pay card history filter is active.
         """
+        if page.url.partition("?")[0] == YandexPayConnector.TRANSACTIONS_URL:
+            return bool(
+                page.evaluate(
+                    """
+                () => {
+                    const params = new URL(location.href).searchParams;
+                    const ids = params.getAll('selectedSourceFilterId');
+                    return ids.length === 1 && /^<SOURCE>::WALLET_[a-zA-Z0-9_-]+$/.test(ids[0])
+                        && [...document.querySelectorAll('main button')].some(button =>
+                            button.getClientRects().length &&
+                            ['Pay card', 'Карта Пэй'].includes(button.innerText.trim()) &&
+                            (button.disabled || button.className.includes('isActive') ||
+                                button.getAttribute('aria-pressed') === 'true'));
+                }
+                """
+                )
+            )
         return bool(
             page.evaluate(
                 """
