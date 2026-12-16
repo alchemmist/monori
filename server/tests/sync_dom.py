@@ -150,6 +150,8 @@ def test_replaced_otp_input_cannot_receive_parked_answer(
         "<input>",
         "<div role=alert>Check</div>",
         "<div role=dialog>Prompt</div>",
+        "<dialog open>Confirm</dialog>",
+        "<div role=alertdialog>Confirm</div>",
         "<div aria-busy=true>Loading</div>",
         "<iframe></iframe>",
         "<!-- silent failure -->",

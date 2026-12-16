@@ -479,8 +479,8 @@ class YandexPayConnector(PlaywrightConnector):
             self.journey.mark("pay_offsite")
             return False
         if page.locator(
-            "input:visible, iframe:visible, [role='dialog']:visible, "
-            "[aria-busy='true']:visible, [role='alert']:visible"
+            "input:visible, iframe:visible, dialog:visible, [role='dialog']:visible, "
+            "[role='alertdialog']:visible, [aria-busy='true']:visible, [role='alert']:visible"
         ).count():
             self.journey.mark("pay_prompt_visible")
             return False
