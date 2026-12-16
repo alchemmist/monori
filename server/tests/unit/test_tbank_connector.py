@@ -1403,12 +1403,15 @@ def test_interrupted_entry_recovers_without_replaying_authentication(landing: st
     ]
 
 
-def test_origin_change_while_waiting_does_not_receive_otp(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("host", ["id.tbank.ru.invalid", "www.tbank.ru.evil.tld"])
+def test_origin_change_while_waiting_does_not_receive_otp(
+    monkeypatch: pytest.MonkeyPatch, host: str
+) -> None:
     page = FakePage()
     connector = _connector()
 
     def switch(_challenge: ConnectorChallenge) -> str:
-        page.url = "https://id.tbank.ru.invalid/auth/"
+        page.url = f"https://{host}/auth/"
         return "9999"
 
     monkeypatch.setattr(connector, "ask_sms", switch)
