@@ -1628,9 +1628,13 @@ def test_pay_recovery_after_submitting_code(case: str) -> None:
         count=lambda: bool(has_text.search(message))
     )
     alerts.count.side_effect = (
-        [1, int(case != "changed"), 0]
-        if case not in ("correct", "generic", "dismissed")
-        else [1, 0]
+        [1, 1, 0, 0]
+        if case == "correct"
+        else (
+            [1, int(case != "changed"), 0]
+            if case not in ("correct", "generic", "dismissed")
+            else [1, 0]
+        )
     )
     control = Mock()
     control.count.return_value = 1
@@ -1725,12 +1729,13 @@ def test_restored_keypad_checks_prompt_and_original_input(case: str) -> None:
         node.type.assert_called_once_with("0212", delay=100, timeout=5000)
     elif case != "broken":
         node.type.assert_not_called()
-    assert buttons.nth.call_args_list == (
-        [call(0), call(2), call(1), call(2)] if case == "buttons" else []
-    )
+    digits = [args.kwargs["has_text"].pattern for args in buttons.filter.call_args_list]
+    assert digits == ([rf"^\s*{digit}\s*$" for digit in "0212"] if case == "buttons" else [])
 
 
-@pytest.mark.parametrize("case", ["redirect", "foreign", "unfiltered", "selected", "changed"])
+@pytest.mark.parametrize(
+    "case", ["redirect", "foreign", "unfiltered", "selected", "changed", "lost"]
+)
 def test_transactions_surface_selection(
     monkeypatch: pytest.MonkeyPatch, week: PullPlan, case: str
 ) -> None:
@@ -1739,6 +1744,11 @@ def test_transactions_surface_selection(
     page = Mock(url=connector.TRANSACTIONS_URL + "?selectedSourceFilterId=wallet")
     page.evaluate.return_value = case != "unfiltered"
     page.locator.return_value.count.return_value = 1
+    if case == "lost":
+        page.query_selector.return_value = None
+        with pytest.raises(PublicConnectorError, match=yandex_pay_module.LOGIN_FAILED):
+            connector.download_period(page, week)
+        return
     if case == "foreign":
         page.url = "https://example.com/"
         with pytest.raises(PublicConnectorError, match=yandex_pay_module.HISTORY_READ_FAILED):
@@ -1763,3 +1773,10 @@ def test_transactions_surface_selection(
     assert connector.journey.last == (
         "feed_history_fallback" if case == "redirect" else "feed_transactions"
     )
+
+
+def test_year_prompt_not_needed_below_requested_range(week: PullPlan) -> None:
+    feed = _Feed(week.period, offer_year=True)
+    html = _view(("a", "March 5, 2024"), ("b", "February 28, 2024"), ("c", "February 27"))
+    assert feed.observe(html, date(2024, 3, 6)) == "stop"
+    assert [row.date[:10] for row in feed.result().rows] == ["2024-03-05"]

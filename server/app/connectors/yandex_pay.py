@@ -444,8 +444,6 @@ class _Feed:
 
     def observe(self, html: str, today: date) -> Literal["wait", "scroll", "stop"]:
         current, boundary = _viewport(html, today, self.previous, self.confirmed_year)
-        if boundary == "feed_year_missing" and self.offer_year:
-            raise _UncertainHistoryError(boundary)
         action = self._consume(current)
         if boundary and action != "stop":
             raise _UncertainHistoryError(boundary)
@@ -616,7 +614,11 @@ class YandexPayConnector(PlaywrightConnector):
         control = self._resend_control(scope)
         if not control:
             if error == PAY_REJECTED and self.drive_code_step(page, scope, rejected=True):
-                return True
+                # The previous rejection may stay visible while the replacement is checked.
+                for _ in range(10):
+                    self.pause(page, 500)
+                    if self._pay_error(page, scope) != PAY_REJECTED:
+                        return True
             raise PublicConnectorError(error)
         url = page.url
         prompt = (
@@ -770,7 +772,7 @@ class YandexPayConnector(PlaywrightConnector):
                     for digit in value:
                         if page.url != url or not node.is_visible():
                             return True
-                        buttons.nth(keys.index(digit)).click(timeout=5000)
+                        buttons.filter(has_text=re.compile(rf"^\s*{digit}\s*$")).click(timeout=5000)
                 else:
                     node.type(value, delay=100, timeout=5000)
             finally:
@@ -1119,7 +1121,11 @@ class YandexPayConnector(PlaywrightConnector):
                     started = monotonic()
                     self._confirm_year(feed, today)
                     deadline += monotonic() - started
-                    action = self._observe_history(page, feed, today, plan.capabilities.timezone)
+                    action = (
+                        "stop"
+                        if feed.confirmed_year is None
+                        else self._observe_history(page, feed, today, plan.capabilities.timezone)
+                    )
                 if action == "midnight":
                     return None
                 if action == "stop":
@@ -1172,11 +1178,13 @@ class YandexPayConnector(PlaywrightConnector):
             return False
         try:
             self.select_pay_card_filter(page)
-        except PublicConnectorError:
+            self._selected_url = page.url
+            self._feed_url = self.TRANSACTIONS_URL
+            self._check_history(page)
+        except PublicConnectorError as error:
+            if str(error) != FILTER_MISSING:
+                raise
             return False
-        self._selected_url = page.url
-        self._feed_url = self.TRANSACTIONS_URL
-        self._check_history(page)
         return page.locator("main a[aria-haspopup='true']").count() > 0
 
     def _download_period(self, page: Page, plan: PullPlan) -> SyncBatch:
