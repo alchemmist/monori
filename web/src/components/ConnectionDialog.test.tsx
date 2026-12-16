@@ -265,6 +265,38 @@ describe("ConnectionDialog", () => {
         await waitFor(() => expect(sms).toHaveBeenCalledWith(7, "123456"));
     });
 
+    it.each([
+        { bank: "demo", challenge: smsChallenge, label: "SMS code" },
+        { bank: "yandex_pay", challenge: undefined, label: "SMS code" },
+        { bank: "yandex_pay", challenge: payChallenge, label: "Yandex Pay code" },
+        {
+            bank: "yandex_pay",
+            challenge: { ...smsChallenge, kind: "pin" as const },
+            label: "Yandex Pay PIN",
+        },
+    ])(
+        "does not offer an ID-to-Pay switch for $bank / $label",
+        async ({ bank, challenge, label }) => {
+            vi.spyOn(api, "connectionsAvailable").mockResolvedValue([{ ...connector, bank }]);
+            vi.spyOn(useStore.getState(), "syncConnection").mockResolvedValue({
+                status: "awaiting_sms",
+                ...(challenge && { challenge }),
+            });
+            const { user } = renderUI(
+                <ConnectionDialog
+                    account={account}
+                    connection={{ id: 7, bank, kind: "web", status: "connected", lastSync: null }}
+                    onClose={vi.fn()}
+                />,
+            );
+            await user.click(await screen.findByText("Sync now"));
+            expect(await screen.findByLabelText(label)).toBeVisible();
+            expect(
+                screen.queryByRole("button", { name: /Use [46]-digit/ }),
+            ).not.toBeInTheDocument();
+        },
+    );
+
     it("switches a repeated ID prompt to a four-digit Pay code without changing challenge identity", async () => {
         const bank = { ...connector, bank: "yandex_pay" };
         vi.spyOn(api, "connectionsAvailable").mockResolvedValue([bank]);

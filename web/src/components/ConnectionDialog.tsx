@@ -95,9 +95,10 @@ export default function ConnectionDialog({
     const [step, setStep] = useState<DialogStep>(connection == null ? "credentials" : "ready");
     const [code, setCode] = useState("");
     const [reportedChallenge, setReportedChallenge] = useState<SyncChallenge | null>(null);
-    const [usePayCode, setUsePayCode] = useState(false);
+    const [codeMode, setCodeMode] = useState<"id" | "pay">("id");
+    const usePayCode = codeMode === "pay";
     const setChallenge = (next: SyncChallenge | null) => {
-        setUsePayCode(false);
+        setCodeMode("id");
         setReportedChallenge(next);
     };
     const challenge =
@@ -733,7 +734,7 @@ export default function ConnectionDialog({
                             disabled={busy}
                             onClick={() => {
                                 setCode("");
-                                setUsePayCode(!usePayCode);
+                                setCodeMode(usePayCode ? "id" : "pay");
                             }}
                         >
                             {usePayCode
