@@ -650,11 +650,14 @@ class YandexPayConnector(PlaywrightConnector):
 
         def current() -> bool:
             """Check the original node, not a fresh locator match."""
-            return (
-                page.url == challenge_url
-                and field.is_visible()
-                and field.get_attribute("maxlength") == maximum
-            )
+            try:
+                return (
+                    page.url == challenge_url
+                    and field.is_visible()
+                    and field.get_attribute("maxlength") == maximum
+                )
+            except PlaywrightError:
+                return False
 
         prompt = (
             "Enter the 4-digit code sent by Yandex Pay."

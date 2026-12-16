@@ -1441,3 +1441,26 @@ def test_otp_field_changes_length_at_same_url(phase: str) -> None:
     assert page.keyboard.type.called == (phase == "enter")
     page.keyboard.press.assert_not_called()
     handle.dispose.assert_called_once_with()
+
+
+@pytest.mark.parametrize("answer", [CODE_RESEND, "012345"])
+@pytest.mark.parametrize("probe", ["visibility", "length"])
+def test_frame_loss_during_revalidation_discards_the_answer(answer: str, probe: str) -> None:
+    page = Page("code")
+    page.keyboard = Mock()
+    field = Mock()
+    page.locator = Mock(return_value=field)
+    page.get_by_role = Mock()
+    handle = field.first.element_handle.return_value
+    lost = PlaywrightTimeoutError("private")
+    if probe == "visibility":
+        handle.is_visible.side_effect = lost
+    else:
+        handle.get_attribute.side_effect = ["6", lost]
+    connector = ConnectorWithAnswer(answer)
+    assert connector.drive_code_step(page, page)
+    assert len(connector.messages) == 1
+    page.get_by_role.assert_not_called()
+    handle.click.assert_not_called()
+    handle.dispose.assert_called_once_with()
+    assert not page.keyboard.method_calls
