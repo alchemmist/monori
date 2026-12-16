@@ -304,10 +304,21 @@ class TBankPlaywrightConnector(PlaywrightConnector):
         try:
             self._login(page)
         except PlaywrightError:
+            self.journey.mark("browser_error")
             raise PublicConnectorError(LOGIN_FAILED) from None
 
     def _login(self, page: _Page) -> None:
-        page.goto(self.URL_HOME, wait_until="domcontentloaded")
+        try:
+            page.goto(self.URL_HOME, wait_until="domcontentloaded")
+        except PlaywrightTimeoutError:
+            self.journey.mark("navigation_timeout")
+            self._raise_if_auth_error(page)
+            self._raise_if_access_denied(page)
+            if not (
+                page.url.startswith((self.URL_HOME, "https://id.tbank.ru/", self.URL_LOGIN))
+                and page.query_selector(self.SEL_PHONE)
+            ):
+                raise
         page.wait_for_timeout(1_500)
         self.shot(page, "01-open")
         if self.is_logged_in(page):
@@ -324,9 +335,11 @@ class TBankPlaywrightConnector(PlaywrightConnector):
             page.goto(self.URL_LOGIN, wait_until="domcontentloaded")
             page.wait_for_timeout(1_500)
         self.shot(page, "02-login")
+        self.journey.mark("sso")
         self._drive_sso_login(page)
         self.shot(page, "09-logged-in")
         if not self.is_logged_in(page):
+            self.journey.mark("login_exhausted")
             raise PublicConnectorError(LOGIN_FAILED)
 
     def _drive_sso_login(self, page: _Page) -> None:
@@ -349,18 +362,22 @@ class TBankPlaywrightConnector(PlaywrightConnector):
         self._raise_if_auth_error(page)
         self._raise_if_access_denied(page)
         if page.query_selector(self.SEL_PHONE):
+            self.journey.mark("phone")
             self._fill_credential(page, self.SEL_PHONE, "phone")
         elif page.query_selector(self.SEL_PASSWORD):
+            self.journey.mark("password")
             self._fill_credential(page, self.SEL_PASSWORD, "password")
         elif page.query_selector(self.SEL_OTP):
             self._submit_otp(page, state)
         elif page.query_selector(self.SEL_PIN):
+            self.journey.mark("pin")
             self._submit_pin(page, state)
         elif "/auth/" not in page.url:
             self._return_to_home(page)
 
     def _raise_if_access_denied(self, page: _Page) -> None:
         if self._access_denied(page):
+            self.journey.mark("access_blocked")
             raise PublicConnectorError(LOGIN_BLOCKED)
 
     @staticmethod

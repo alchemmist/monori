@@ -118,7 +118,10 @@ written to the local account from which the connection was opened. Link one
 local account to the connection. The available history range and operation
 details are limited to what the web interface currently exposes. Its encrypted
 browser profile is reused between syncs. Monori also saves an encrypted cookie
-checkpoint at the PIN prompt and retains the profile if history import fails.
+checkpoint before a recognized Pay SMS or PIN prompt. For a manually selected
+four-digit format it checkpoints when the answer arrives. The checkpoint can
+survive a failed import; codes are not saved as session fields. A redirect to
+the bank landing page without a visible login step can reopen history once.
 Yandex may still require reauthentication. Leave the optional Yandex login
 blank to select an account in Monori when Yandex offers multiple accounts.
 Enter CAPTCHA answers, SMS codes and the separate Pay PIN only in the sync
@@ -170,3 +173,28 @@ To stop polling, unset `MONORI_SYNC_SCHEDULES` and restart the API. This does
 not revoke consent or undo a running import. Keep polling off after a restore
 until owners review saved schedules. Remove unwanted schedules before restart;
 otherwise an overdue slot can run when polling resumes.
+
+
+### Diagnosing browser sync
+
+A second sync cannot take over an active login. Collapse the original tab
+instead of closing it. Wait for the first request to finish before retrying.
+The activity strip is indeterminate, not a percentage of transactions fetched.
+
+The worker emits `bank_sync` events with a random `trace_id` for each browser
+launch, bank, stage and elapsed milliseconds (including user wait). Search
+for `stage=failed` and follow that ID backwards. `restore` means cookies were
+supplied to Chromium, not that the bank accepted them. `login_exhausted` means
+the bounded polling loop ended; `browser_error` is a browser operation failure;
+`history_lost` means the history document disappeared. `finished` covers the
+browser only, not the database commit or proof of coverage. A duplicate request
+can produce `stage=connection_busy` on the API without launching a browser.
+
+Trace export is off by default. On the worker only, configure
+`OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` with the trusted HTTPS OTLP/HTTP traces
+URL and set the matching `OTEL_EXPORTER_OTLP_TRACES_CERTIFICATE`,
+`OTEL_EXPORTER_OTLP_TRACES_CLIENT_CERTIFICATE` and
+`OTEL_EXPORTER_OTLP_TRACES_CLIENT_KEY` file paths for mTLS. The batched
+`monori-sync` / `bank.sync` span carries only the bank, stage events and status.
+Never attach page content, account references, dates, challenges or credentials.
+Do not enable browser debug captures to diagnose production failures.

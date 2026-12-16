@@ -19,7 +19,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-connectors = ["playwright>=1.40"]
+connectors = ["playwright>=1.40", "opentelemetry-exporter-otlp-proto-http>=1.36", "opentelemetry-sdk>=1.36"]
 
 [build-system]
 requires = ["setuptools>=77"]

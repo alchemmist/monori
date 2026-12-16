@@ -170,3 +170,45 @@ def test_history_opens_while_answer_is_pending(
     assert page.keyboard.type.call_count == 2
     assert code.first.element_handle.return_value.click.call_count == 2
     assert [tx.amount for tx in api.snapshot().transactions] == [-200]
+
+
+@pytest.mark.parametrize("mode", ["local", "remote"])
+@pytest.mark.parametrize("recognized", [False, True])
+def test_pay_session_survives_login_failure(
+    cid: int, mode: str, client: TestClient, monkeypatch: pytest.MonkeyPatch, *, recognized: bool
+) -> None:
+    runner = remote_runner() if mode == "remote" else LocalRunner()
+    monkeypatch.setattr(connections, "get_runner", lambda: runner)
+    factory = MagicMock()
+    monkeypatch.setattr(playwright, "load_sync_playwright", lambda: factory)
+    context = (
+        factory.return_value.__enter__.return_value.chromium.launch_persistent_context.return_value
+    )
+    cookies = [{"name": "fixture", "value": "private-session"}]
+    context.cookies.return_value = cookies
+    page = MagicMock()
+    context.pages = [page]
+    page.url = "https://bank.yandex.ru/_pay/login" if recognized else "https://passport.yandex.ru/"
+    page.get_by_text.return_value.count.return_value = 0
+    code = MagicMock()
+    code.first.element_handle.return_value.get_attribute.return_value = None
+    page.locator.return_value.count.return_value = 0
+    page.locator.side_effect = lambda selector: (
+        code if "one-time-code']:visible" in selector else page.locator.return_value
+    )
+    code.count.return_value = 1
+    page.keyboard.type.side_effect = lambda _: setattr(code.count, "return_value", 0)
+    path = f"/api/connections/{cid}"
+    question = client.post(path + "/sync", json=WEEK)
+    assert question.json()["challenge"]["codeLength"] == (4 if recognized else 6)
+    assert "private-session" not in question.text
+    assert context.cookies.call_count == int(recognized)
+    failed = client.post(
+        path + "/sms", json={"challengeId": question.json()["challengeId"], "code": "0000"}
+    )
+    assert failed.status_code == 502
+    assert failed.json() == {"detail": yandex_pay.LOGIN_FAILED}
+    assert context.cookies.call_count == 1
+    page.goto.side_effect = playwright.PlaywrightError("offline")
+    assert client.post(path + "/sync", json=WEEK).status_code == 502
+    context.add_cookies.assert_called_once_with(cookies)

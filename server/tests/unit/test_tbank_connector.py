@@ -1215,3 +1215,38 @@ def test_export_auth_failure_before_or_during_navigation(
         )
     assert str(failed.value) == tbank_mod.LOGIN_EXPIRED
     assert not page.download_triggered
+
+
+@pytest.mark.parametrize(
+    "entry", [TBankConnector.URL_LOGIN, TBankConnector.URL_HOME, "https://id.tbank.ru/auth/"]
+)
+def test_tbank_rendered_login_survives_late_load_timeout(entry: str) -> None:
+    class LatePage(FakePage):
+        @override
+        def goto(self, url: str, wait_until: str | None = None) -> None:
+            super().goto(url, wait_until)
+            self.url = entry
+            raise tbank_mod.PlaywrightTimeoutError(url)
+
+    page = LatePage()
+    connector = _connector()
+    connector.to_worker.put(("sms", "9999"))
+    connector.ensure_logged_in(page)
+    assert connector.is_logged_in(page)
+    assert len([event for event in page.log if event.kind == "goto"]) == 1
+
+
+@pytest.mark.parametrize("entry", ["https://id.tbank.ru.invalid/auth/", TBankConnector.URL_HOME])
+def test_no_login_after_untrusted_or_empty_timeout(entry: str) -> None:
+    class LatePage(FakePage):
+        @override
+        def goto(self, url: str, wait_until: str | None = None) -> None:
+            self.url = entry
+            if entry != TBankConnector.URL_HOME:
+                self.stage = "phone"
+            raise tbank_mod.PlaywrightTimeoutError(url)
+
+    page = LatePage()
+    with pytest.raises(PublicConnectorError, match="T-Bank sign-in"):
+        _connector().ensure_logged_in(page)
+    assert not any(event.kind == "fill" for event in page.log)

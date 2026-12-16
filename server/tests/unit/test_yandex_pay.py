@@ -1229,8 +1229,11 @@ def test_second_midnight_stops_without_a_third_read(
     assert batch.status == "partial"
 
 
-def test_login_navigation_failure_does_not_expose_browser_details() -> None:
-    page = Page()
+@pytest.mark.parametrize("mode", ["code", "empty"])
+def test_login_navigation_failure_does_not_expose_browser_details(mode: str) -> None:
+    page = Page(mode)
+    if mode == "empty":
+        page.url = YandexPayConnector.HISTORY_URL
     page.goto = Mock(side_effect=PlaywrightTimeoutError("private browser details"))
     with pytest.raises(PublicConnectorError) as failed:
         YandexPayConnector({}).ensure_logged_in(page)
@@ -1464,3 +1467,32 @@ def test_frame_loss_during_revalidation_discards_the_answer(answer: str, probe: 
     handle.click.assert_not_called()
     handle.dispose.assert_called_once_with()
     assert not page.keyboard.method_calls
+
+
+def test_login_timeout_after_history_render_does_not_repeat_navigation() -> None:
+    page = Page()
+    page.goto = Mock(side_effect=PlaywrightTimeoutError("late subresource"))
+    YandexPayConnector({}).ensure_logged_in(page)
+    page.goto.assert_called_once_with(YandexPayConnector.HISTORY_URL, wait_until="domcontentloaded")
+
+
+@pytest.mark.parametrize("landing", ["/", "/my", "/my/"])
+@pytest.mark.parametrize("stuck", [True, False])
+def test_login_recovers_bank_landing_only_once(landing: str, *, stuck: bool) -> None:
+    page = Page()
+    destination = f"https://bank.yandex.ru{landing}?private"
+
+    def navigate(url: str, *, wait_until: str) -> None:
+        assert url == YandexPayConnector.HISTORY_URL
+        assert wait_until == "domcontentloaded"
+        page.url = destination if stuck or page.goto_calls == 0 else url
+        page.goto_calls += 1
+
+    page.goto = Mock(side_effect=navigate)
+    connector = YandexPayConnector({})
+    if stuck:
+        with pytest.raises(PublicConnectorError, match="login did not reach"):
+            connector.ensure_logged_in(page)
+    else:
+        connector.ensure_logged_in(page)
+    assert page.goto_calls == 2

@@ -1904,3 +1904,36 @@ def test_foreground_close_is_scoped_through_replay_and_new_challenges(
     second = client.post(path + "/sync", json=CUSTOM).headers["X-Sync-Run-Id"]
     assert client.post(f"{path}/cancel?run_id={run}").status_code == 409
     assert client.post(f"{path}/cancel?run_id={second}").status_code == 200
+
+
+def test_active_login_rejects_duplicate_then_releases(
+    cid: int, client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    entered, finish = Event(), Event()
+
+    start = connections.get_runner().start
+
+    def pause(request: SyncRequest) -> base.SyncResult:
+        if request.scope is not None:
+            return start(request)
+        entered.set()
+        assert finish.wait(10)
+        return base.SyncResult([])
+
+    monkeypatch.setattr(connections.get_runner(), "start", pause)
+    path = f"/api/connections/{cid}/sync"
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        original = pool.submit(client.post, path)
+        try:
+            assert entered.wait(5)
+            conflict = client.post(path, json=CUSTOM)
+            assert conflict.status_code == 409
+            assert conflict.json() == {
+                "detail": "This bank login is already syncing. "
+                "Wait for it to finish before retrying."
+            }
+            assert not Source.calls
+        finally:
+            finish.set()
+        assert original.result().status_code == 200
+    assert client.post(path, json=CUSTOM).status_code == 200
