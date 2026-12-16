@@ -1332,8 +1332,14 @@ def test_period_worker_redacts_unexpected_browser_failure(
         ("ERR_CONNECTION_CLOSED", "connection_reset", 2),
         ("ERR_ABORTED", "navigation_interrupted", 2),
         ("ERR_NAME_NOT_RESOLVED", "dns_failure", 1),
-        ("ERR_CERT_DATE_INVALID", "tls_failure", 1),
-        ("ERR_SSL_PROTOCOL_ERROR", "tls_failure", 1),
+        ("ERR_CERT_DATE_INVALID", "tls_date", 1),
+        ("ERR_CERT_AUTHORITY_INVALID", "tls_untrusted", 1),
+        ("ERR_CERT_COMMON_NAME_INVALID", "tls_hostname", 1),
+        ("ERR_CERT_REVOKED", "tls_revoked", 1),
+        ("ERR_CERT_PRIVATE", "tls_certificate", 1),
+        ("ERR_SSL_PROTOCOL_ERROR", "tls_protocol", 1),
+        ("ERR_SSL_VERSION_OR_CIPHER_MISMATCH", "tls_version", 1),
+        ("ERR_SSL_PRIVATE", "tls_failure", 1),
         ("ERR_ABORTED_EXTRA", "entry_failed", 1),
         ("unknown", "entry_failed", 1),
     ],
@@ -1354,7 +1360,11 @@ def test_entry_failure_is_bounded_and_private(
     connector = _connector()
     with pytest.raises(PublicConnectorError) as failed:
         connector.ensure_logged_in(page)
-    assert str(failed.value) == "T-Bank sign-in page could not be opened. Try again later."
+    if stage.startswith("tls_"):
+        assert str(failed.value).startswith("T-Bank secure connection failed: ")
+        assert "private" not in str(failed.value).lower()
+    else:
+        assert str(failed.value) == "T-Bank sign-in page could not be opened. Try again later."
     assert connector.journey.last == stage
     assert "private" not in caplog.text
     assert [event for event in page.log if event.kind == "goto"] == [

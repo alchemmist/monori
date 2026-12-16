@@ -50,6 +50,7 @@ from monori.server.app.connectors.base import (
     SyncRow,
     register,
 )
+from monori.server.app.connectors.diagnostics import Stage
 from monori.server.app.connectors.periods import PullPlan, SyncBatch, SyncCapabilities
 from monori.server.app.connectors.playwright import (
     Page as _Page,
@@ -77,6 +78,14 @@ class _LoginState:
 
 type _LocatorPage = _Page
 
+TLS_ERRORS: dict[str, tuple[Stage, str]] = {
+    "ERR_CERT_AUTHORITY_INVALID": ("tls_untrusted", "untrusted certificate issuer"),
+    "ERR_CERT_DATE_INVALID": ("tls_date", "certificate date invalid; check the system clock"),
+    "ERR_CERT_COMMON_NAME_INVALID": ("tls_hostname", "certificate hostname mismatch"),
+    "ERR_CERT_REVOKED": ("tls_revoked", "certificate revoked"),
+    "ERR_SSL_PROTOCOL_ERROR": ("tls_protocol", "TLS protocol error"),
+    "ERR_SSL_VERSION_OR_CIPHER_MISMATCH": ("tls_version", "TLS version or cipher mismatch"),
+}
 ENTRY_FAILED = "T-Bank sign-in page could not be opened. Try again later."
 LOGIN_BLOCKED = "T-Bank blocked sign-in. Check access in the bank app before retrying."
 LOGIN_FAILED = "T-Bank sign-in did not reach the account page. Check your login and try again."
@@ -324,7 +333,15 @@ class TBankPlaywrightConnector(PlaywrightConnector):
         if code == "ERR_NAME_NOT_RESOLVED":
             self.journey.mark("dns_failure")
         elif code.startswith(("ERR_CERT_", "ERR_SSL_")):
-            self.journey.mark("tls_failure")
+            fallback: tuple[Stage, str] = (
+                ("tls_certificate", "certificate validation failed")
+                if code.startswith("ERR_CERT_")
+                else ("tls_failure", "TLS handshake failed")
+            )
+            stage, reason = TLS_ERRORS.get(code, fallback)
+            self.journey.mark(stage)
+            message = f"T-Bank secure connection failed: {reason}."
+            raise PublicConnectorError(message) from None
         else:
             self.journey.mark("entry_failed")
         return False
