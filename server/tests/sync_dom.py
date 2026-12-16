@@ -254,3 +254,55 @@ def test_pay_blocker_is_a_fixed_stage(page: Page, surface: str, stage: str) -> N
     page.set_content(surface)
     connector = YandexPayConnector({})
     assert connector.pay_blocker(page) == stage
+
+
+@pytest.mark.parametrize("label", ["Отправить код повторно", "Получить новый код", "Resend SMS"])
+def test_expired_pay_resend_in_same_browser(
+    chromium: Browser, monkeypatch: pytest.MonkeyPatch, label: str
+) -> None:
+    connector = YandexPayConnector({})
+    with chromium.new_context(offline=True, service_workers="block") as context:
+        context.route(
+            "**/*",
+            lambda route: route.fulfill(
+                content_type="text/html",
+                body="""
+            <meta charset=utf-8>
+            <input autocomplete=one-time-code maxlength=4>
+            <script>
+              let sent = 0;
+              document.addEventListener('input', e => {
+                if(e.target.value.length !== 4) return;
+                if (sent === 1 && e.target.value === '0123') {
+                    history.replaceState(null, '', '/my/history');
+                    document.body.innerHTML = '<main>history</main>';
+                } else {
+                    document.body.innerHTML = '<div role=alert>Срок действия кода истёк</div>' +
+                        '<button>LABEL</button>';
+                    document.querySelector('button').onclick = () => {
+                        sent++;
+                        document.body.innerHTML = '<input autocomplete=one-time-code maxlength=4>';
+                    };
+                }
+              });
+            </script>
+            """.replace("LABEL", label),
+            ),
+        )
+        tab = context.new_page()
+        monkeypatch.setattr(tab, "wait_for_timeout", lambda _: None)
+        prompts: list[ConnectorChallenge] = []
+
+        def answer(challenge: ConnectorChallenge) -> str:
+            prompts.append(challenge)
+            if challenge.can_resend:
+                assert "expired" in challenge.prompt
+                assert tab.evaluate("sent") == 0
+                return yandex_pay.CODE_RESEND
+            return "0123" if len(prompts) > 1 else "1234"
+
+        monkeypatch.setattr(connector, "ask_sms", answer)
+        connector.ensure_logged_in(tab)
+        assert tab.evaluate("sent") == 1
+        assert [prompt.can_resend for prompt in prompts] == [False, True, False]
+        assert all(prompt.code_length == 4 for prompt in prompts)

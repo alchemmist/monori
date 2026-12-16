@@ -29,6 +29,7 @@ Stage = Literal[
     "pay_idle",
     "pay_prompt_visible",
     "pay_alert",
+    "pay_resend",
     "pay_code_expired",
     "pay_code_rejected",
     "pay_busy",

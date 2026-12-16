@@ -653,6 +653,23 @@ export default function ConnectionDialog({
             </div>
         );
         footer = { apply: "Close", onApply: onClose, applyProps: { disabled: true } };
+    } else if (
+        signIn &&
+        isYandexPay &&
+        isCodeChallenge &&
+        challenge.codeLength === 4 &&
+        challenge.canResend
+    ) {
+        body = (
+            <div role="alert">
+                <Txt tone="danger">{challenge.prompt}</Txt>
+            </div>
+        );
+        footer = {
+            apply: "Resend SMS",
+            onApply: () => confirmSms(signIn, CODE_RESEND),
+            applyProps: { loading: busy },
+        };
     } else if (signIn && isAccount) {
         body = (
             <Radio.Group label={challenge.prompt} value={code} onChange={setCode}>

@@ -29,6 +29,7 @@ from monori.server.app.connectors.periods import PullPlan, SyncBatch, SyncCapabi
 from monori.server.app.connectors.playwright import (
     Element,
     FrameLocator,
+    Locator,
     Page,
     PlaywrightConnector,
     PlaywrightError,
@@ -97,6 +98,13 @@ HISTORY_READ_FAILED = "Yandex Pay could not read the history page. Retry the req
 PAY_ALERT = "Yandex Pay showed an alert after confirmation. Check the Pay app before retrying."
 PAY_EXPIRED = "Yandex Pay reported an expired code. Restart sign-in for a new code."
 PAY_REJECTED = "Yandex Pay rejected the confirmation code. Restart sign-in and use the latest code."
+PAY_RESEND = re.compile(
+    r"^(?:resend(?: (?:sms|code|sms code))?|send (?:sms|code) again|"
+    r"(?:отправить|получить|запросить) (?:код |смс |sms )?(?:ещ[её] раз|повторно|снова)|"
+    r"(?:повторно |снова )?(?:отправить|получить|запросить) (?:новый |другой )?(?:код|смс|sms))$",
+    re.IGNORECASE,
+)
+PAY_RESEND_FAILED = "Yandex Pay could not resend the SMS. Check the Pay app before retrying."
 PAY_ALERT_SELECTOR = (
     "[role='alertdialog']:visible, "
     "[role='alert']:not(:empty:not([aria-label],[aria-labelledby],[title],[tabindex])):visible"
@@ -514,12 +522,14 @@ class YandexPayConnector(PlaywrightConnector):
         self.journey.mark("pay_idle")
         return True
 
-    def _check_pay_alert(self, page: Page) -> None:
+    def _pay_error(self, page: Page, scope: Page | FrameLocator) -> str | None:
         if not self._pay_typed or not page.url.startswith("https://bank.yandex.ru/"):
-            return
-        alerts = page.locator(PAY_ALERT_SELECTOR)
+            return None
+        alerts = scope.locator(
+            f"{PAY_ALERT_SELECTOR}, [aria-live]:visible, [class*='error' i]:visible"
+        )
         if not alerts.count():
-            return
+            return None
         if alerts.filter(
             has_text=re.compile(
                 r"срок действия кода ист[её]к|код (?:устарел|просрочен|ист[её]к)|"
@@ -528,7 +538,7 @@ class YandexPayConnector(PlaywrightConnector):
             )
         ).count():
             self.journey.mark("pay_code_expired")
-            raise PublicConnectorError(PAY_EXPIRED)
+            return PAY_EXPIRED
         if alerts.filter(
             has_text=re.compile(
                 r"неверный код|код (?:введ[её]н )?неверн|неправильный код|"
@@ -537,7 +547,62 @@ class YandexPayConnector(PlaywrightConnector):
             )
         ).count():
             self.journey.mark("pay_code_rejected")
-            raise PublicConnectorError(PAY_REJECTED)
+            return PAY_REJECTED
+
+        return None
+
+    @staticmethod
+    def _resend_control(scope: Page | FrameLocator) -> Locator | None:
+        for role in ("button", "link"):
+            control = scope.get_by_role(role, name=PAY_RESEND)
+            if control.count() == 1:
+                return control
+        return None
+
+    def _recover_pay_code(self, page: Page, scope: Page | FrameLocator) -> bool:
+        error = self._pay_error(page, scope)
+        if not error:
+            return False
+        control = self._resend_control(scope)
+        if not control:
+            if error == PAY_REJECTED and self.drive_code_step(page, scope, rejected=True):
+                return True
+            raise PublicConnectorError(error)
+        url = page.url
+        prompt = (
+            "Your Yandex Pay code expired. Select Resend SMS to request a new code."
+            if error == PAY_EXPIRED
+            else "Yandex Pay rejected the code. Select Resend SMS to request a new code."
+        )
+        try:
+            button = control.element_handle(timeout=2000)
+            try:
+                answer = self.ask_sms(
+                    ConnectorChallenge(
+                        kind="code", prompt=prompt, code_length=PAY_CODE_LENGTH, can_resend=True
+                    )
+                )
+                if answer != CODE_RESEND or page.url != url or not button.is_visible():
+                    return True
+                if not self._pay_error(page, scope):
+                    return True
+                button.click(timeout=70000)
+                self._pay_typed = False
+                self.journey.mark("pay_resend")
+                page.wait_for_timeout(1000)
+            finally:
+                button.dispose()
+        except PlaywrightError:
+            raise PublicConnectorError(PAY_RESEND_FAILED) from None
+        return True
+
+    def _pay_retry(self, page: Page) -> bool:
+        if not self._pay_typed:
+            return False
+        if self._recover_pay_code(page, page):
+            return True
+        iframe = page.locator("iframe")
+        return bool(iframe.count() and self._recover_pay_code(page, iframe.first.content_frame))
 
     def _login_history_ready(self, page: Page, *, reopened: bool) -> bool:
         if page.url.partition("?")[0] != self.HISTORY_URL or page.query_selector("main") is None:
@@ -556,7 +621,9 @@ class YandexPayConnector(PlaywrightConnector):
         idle_url = ""
         idle = 0
         for _ in range(30):
-            self._check_pay_alert(page)
+            if self._pay_retry(page):
+                idle = 0
+                continue
             if self.drive_pin_step(page):
                 idle = 0
                 page.wait_for_timeout(1500)
@@ -746,7 +813,9 @@ class YandexPayConnector(PlaywrightConnector):
         iframe = page.locator("iframe")
         return bool(iframe.count() and self.drive_code_step(page, iframe.first.content_frame))
 
-    def drive_code_step(self, page: Page, scope: Page | FrameLocator) -> bool:
+    def drive_code_step(
+        self, page: Page, scope: Page | FrameLocator, *, rejected: bool = False
+    ) -> bool:
         """
         Submit the OTP format belonging to the current Yandex authentication surface.
         """
@@ -761,12 +830,12 @@ class YandexPayConnector(PlaywrightConnector):
             except PlaywrightError:
                 return True
             try:
-                return self._answer_code(page, scope, field, challenge_url)
+                return self._answer_code(page, scope, field, challenge_url, rejected=rejected)
             finally:
                 field.dispose()
         return False
 
-    def _ask_code(self, *, yandex_pay_code: bool) -> str:
+    def _ask_code(self, *, yandex_pay_code: bool, rejected: bool) -> str:
         if yandex_pay_code:
             self.journey.mark("pay")
             self._checkpoint_cookies()
@@ -778,7 +847,9 @@ class YandexPayConnector(PlaywrightConnector):
         value = self.ask_sms(
             ConnectorChallenge(
                 kind="code",
-                prompt=prompt,
+                prompt="Yandex Pay rejected the code. Enter the correct 4-digit code."
+                if rejected
+                else prompt,
                 code_length=PAY_CODE_LENGTH if yandex_pay_code else 6,
                 can_resend=not yandex_pay_code,
             )
@@ -793,15 +864,27 @@ class YandexPayConnector(PlaywrightConnector):
         if self._pay_typed:
             self.journey.mark("pay_typed")
 
+    @staticmethod
+    def _focus_code(field: Element, *, rejected: bool) -> None:
+        if rejected:
+            field.fill("", timeout=5000)
+        field.click(timeout=5000)
+
     def _answer_code(
-        self, page: Page, scope: Page | FrameLocator, field: Element, challenge_url: str
+        self,
+        page: Page,
+        scope: Page | FrameLocator,
+        field: Element,
+        challenge_url: str,
+        *,
+        rejected: bool,
     ) -> bool:
         """Keep the answer bound to the visible field that initiated this prompt."""
         try:
             maximum = field.get_attribute("maxlength")
         except PlaywrightError:
             return True
-        yandex_pay_code = "/_pay/login" in challenge_url or maximum == "4"
+        yandex_pay_code = rejected or "/_pay/login" in challenge_url or maximum == "4"
 
         def current() -> bool:
             """Check the original node, not a fresh locator match."""
@@ -814,7 +897,7 @@ class YandexPayConnector(PlaywrightConnector):
             except PlaywrightError:
                 return False
 
-        value = self._ask_code(yandex_pay_code=yandex_pay_code)
+        value = self._ask_code(yandex_pay_code=yandex_pay_code, rejected=rejected)
         if not current():
             self.journey.mark("code_changed")
             return True
@@ -829,7 +912,7 @@ class YandexPayConnector(PlaywrightConnector):
             page.wait_for_timeout(1000)
         else:
             try:
-                field.click(timeout=5000)
+                self._focus_code(field, rejected=rejected)
                 if not current():
                     return True
                 self._type_answer(page, value)

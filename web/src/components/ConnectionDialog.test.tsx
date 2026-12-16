@@ -352,6 +352,51 @@ describe("ConnectionDialog", () => {
         expect(await screen.findByLabelText("SMS code")).toHaveValue("");
     });
 
+    it("requests a new Pay SMS only on explicit action and rotates the challenge", async () => {
+        vi.spyOn(api, "connectionsAvailable").mockResolvedValue([
+            { ...connector, bank: "yandex_pay" },
+        ]);
+        vi.spyOn(useStore.getState(), "createConnection").mockResolvedValue({ id: 7 });
+        vi.spyOn(useStore.getState(), "patchAccount").mockResolvedValue();
+        vi.spyOn(useStore.getState(), "syncConnection").mockResolvedValue({
+            status: "awaiting_sms",
+            challenge: payChallenge,
+            challengeId: "initial",
+        });
+        const prompt = "Your Yandex Pay code expired. Select Resend SMS to request a new code.";
+        const sms = vi
+            .spyOn(useStore.getState(), "submitConnectionSms")
+            .mockResolvedValueOnce({
+                status: "awaiting_sms",
+                challenge: { ...payChallenge, prompt, canResend: true },
+                challengeId: "expired",
+            })
+            .mockResolvedValueOnce({
+                status: "awaiting_sms",
+                challenge: payChallenge,
+                challengeId: "fresh",
+            })
+            .mockResolvedValueOnce({
+                status: "awaiting_sms",
+                challenge: { ...payChallenge, kind: "pin" },
+            });
+        const { user } = renderUI(<ConnectionDialog account={account} onClose={vi.fn()} />);
+        await user.type(await screen.findByLabelText("Login"), "alice");
+        await user.click(screen.getByRole("button", { name: "Connect & sync" }));
+        await user.type(await screen.findByLabelText("Yandex Pay code"), "1234");
+        await user.click(screen.getByRole("button", { name: "Confirm" }));
+        expect(await screen.findByText(prompt)).toBeVisible();
+        expect(sms).toHaveBeenCalledTimes(1);
+        expect(screen.queryByLabelText("Yandex Pay code")).toBeNull();
+        await user.click(screen.getByRole("button", { name: "Resend SMS" }));
+        expect(sms).toHaveBeenLastCalledWith(7, "__resend_yandex_code__", "expired");
+        const next = await screen.findByLabelText("Yandex Pay code");
+        expect(next).toHaveValue("");
+        await user.type(next, "0123");
+        await user.click(screen.getByRole("button", { name: "Confirm" }));
+        expect(sms).toHaveBeenLastCalledWith(7, "0123", "fresh");
+    });
+
     it("accepts the separate four-digit Yandex Pay confirmation code", async () => {
         const yandexPay = { ...connector, bank: "yandex_pay" };
         vi.spyOn(api, "connectionsAvailable").mockResolvedValue([yandexPay]);
