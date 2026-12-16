@@ -4,6 +4,7 @@ export type Choice =
     Extract<ManualSyncPeriod, { kind: "preset" }>["value"] | Range["kind"] | "standard";
 export interface Selection {
     choice: Choice;
+    draft?: string;
     start: string;
     end: string;
 }

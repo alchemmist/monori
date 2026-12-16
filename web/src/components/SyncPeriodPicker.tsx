@@ -1,13 +1,30 @@
 import { ActionIcon, Popover, TextInput } from "@mantine/core";
 import { Calendar } from "@gravity-ui/icons";
 import dayjs from "dayjs";
-import { Suspense, useLayoutEffect, useRef, useState } from "react";
-import { TransactionCalendar } from "./TransactionDateFilter.jsx";
+import { Suspense, useState } from "react";
+import { fmtDate } from "../format.js";
+import {
+    TransactionCalendar,
+    maskDate,
+    dateHint,
+    parseDateInput,
+} from "./TransactionDateFilter.jsx";
 import type { PeriodCalendar } from "../types.js";
 import Txt from "../ui/Txt.jsx";
 import { selectedRange, standard, validDay, type Selection } from "./syncPeriod.js";
-import { displayDay, editMask, emptyMask } from "./syncDateMask.js";
 import "./SyncPeriodPicker.css";
+
+const separator = " — ";
+
+function rangeDraft(raw: string, atEnd: boolean) {
+    const dates = raw.split(/\s*[—–]\s*|\s+-\s+/);
+    const first = maskDate(dates[0] ?? "");
+    const split = dates.length === 1 && /^\d{2}\.\d{2}\.\d{5,}$/.test(first);
+    const left = split ? first.slice(0, 10) : first;
+    const right = maskDate(split ? first.slice(10) : dates.slice(1).join(" "));
+    const draft = atEnd ? left + (right ? separator + right : "") : raw;
+    return { draft, start: parseDateInput(left), end: parseDateInput(right) };
+}
 
 export function SyncPeriodPicker({
     calendar,
@@ -26,19 +43,14 @@ export function SyncPeriodPicker({
 }) {
     const [opened, setOpened] = useState(false);
     const [month, setMonth] = useState(calendar.today);
-    const input = useRef<HTMLInputElement>(null);
-    const cursor = useRef<number | null>(null);
-    useLayoutEffect(() => {
-        if (cursor.current !== null) {
-            input.current?.setSelectionRange(cursor.current, cursor.current);
-            cursor.current = null;
-        }
-    });
     const range = selectedRange(calendar, selection, archiveSync);
     const { start, end } = range && "start" in range ? range : selection;
-    const masked = `${displayDay(start)} — ${displayDay(end)}`;
-    const text = masked === emptyMask ? "" : masked;
-    const incomplete = range === null && masked.includes("_");
+    const text =
+        selection.draft ?? (start ? fmtDate(start) + (end ? separator + fmtDate(end) : "") : "");
+    const [left = "", right] = text.split(separator);
+    const hint =
+        right === undefined ? dateHint(left, true) + separator + dateHint("") : dateHint(right);
+    const incomplete = range === null && (!start || !end);
     const gap = selection.choice === "next_gap";
     const changeDates = (start: string, end: string) =>
         onChange({ choice: gap ? "next_gap" : "custom", start, end });
@@ -64,10 +76,17 @@ export function SyncPeriodPicker({
     return (
         <div className="sync-period">
             <TextInput
-                ref={input}
                 label="Sync period"
                 value={text}
-                placeholder={emptyMask}
+                inputContainer={(children) => (
+                    <div className="sync-period__field">
+                        {children}
+                        <span className="tx-edit__hint" aria-hidden="true">
+                            <span>{text}</span>
+                            {hint}
+                        </span>
+                    </div>
+                )}
                 inputMode="numeric"
                 autoComplete="off"
                 spellCheck={false}
@@ -75,15 +94,10 @@ export function SyncPeriodPicker({
                 aria-invalid={range === null && !incomplete}
                 onChange={(event) => {
                     const node = event.currentTarget;
-                    const edit = editMask(
-                        text,
-                        node.value,
-                        node.selectionStart ?? node.value.length,
-                        event.nativeEvent instanceof InputEvent &&
-                            event.nativeEvent.inputType === "deleteContentBackward",
-                    );
-                    cursor.current = edit.cursor;
-                    changeDates(edit.start, edit.end);
+                    onChange({
+                        choice: gap ? "next_gap" : "custom",
+                        ...rangeDraft(node.value, node.selectionStart === node.value.length),
+                    });
                 }}
                 rightSection={
                     <Popover
@@ -161,7 +175,7 @@ export function SyncPeriodPicker({
                     {incomplete
                         ? "Choose both dates · DD.MM.YYYY"
                         : range === null
-                          ? `Choose both dates in order, through ${displayDay(today)} at the latest.`
+                          ? `Choose both dates in order, through ${fmtDate(today)} at the latest.`
                           : range?.kind === "all_available"
                             ? "The bank must confirm the start of each account’s archive after sign-in."
                             : range?.kind === "incremental"

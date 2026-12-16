@@ -5,11 +5,18 @@
     container-type: inline-size;
 }
 
-.sync-period input {
+.sync-period__field {
+    position: relative;
+}
+
+.sync-period__field input,
+.sync-period__field .tx-edit__hint {
+    font: inherit;
     font-variant-numeric: tabular-nums;
-    font-family: var(--mantine-font-family-monospace);
-    font-size: clamp(12px, 5cqi, 15px);
-    letter-spacing: 0.025em;
+}
+
+.sync-period__field .tx-edit__hint {
+    white-space: pre;
 }
 
 .sync-period__shortcuts {

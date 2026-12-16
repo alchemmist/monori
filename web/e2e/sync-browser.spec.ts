@@ -45,7 +45,7 @@ for (const archive of [false, true]) {
         await page.setViewportSize({ width: 320, height: 680 });
         const period = dialog.getByLabel("Sync period");
         await period.press("2");
-        await expect(period).toHaveValue("2_.__.____ — __.__.____");
+        await expect(period).toHaveValue("2");
         await expect(dialog.getByRole("button", { name: "Connect & sync" })).toBeDisabled();
         await checkWidth();
         await checkAccessibility();

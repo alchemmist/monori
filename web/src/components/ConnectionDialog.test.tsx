@@ -990,14 +990,14 @@ describe("Manual sync", () => {
         await user.click(input);
         input.setSelectionRange(6, 10);
         await user.keyboard("2023");
-        input.setSelectionRange(3, 3);
+        input.setSelectionRange(3, 5);
         await user.keyboard("12");
         expect(input).toHaveValue("06.12.2023 — 06.03.2024");
         await user.keyboard("{Backspace}");
-        expect(input).toHaveValue("06.1_.2023 — 06.03.2024");
-        input.setSelectionRange(2, 2);
+        expect(input).toHaveValue("06.1.2023 — 06.03.2024");
+        input.setSelectionRange(3, 3);
         await user.keyboard("{Delete}");
-        expect(input).toHaveValue("06.__.2023 — 06.03.2024");
+        expect(input).toHaveValue("06..2023 — 06.03.2024");
         await user.clear(input);
         await user.paste("01.01.2024 — 05.03.2024");
         expect(input).toHaveValue("01.01.2024 — 05.03.2024");
@@ -1206,7 +1206,7 @@ describe("Manual sync", () => {
         await user.click(await screen.findByRole("button", { name: "Previous month" }));
         const leapDay = await screen.findByRole("button", { name: "29 February 2024" });
         await user.click(leapDay);
-        expect(picker).toHaveValue("29.02.2024 — __.__.____");
+        expect(picker).toHaveValue("29.02.2024");
         expect(submit).toBeDisabled();
         await user.click(leapDay);
         expect(picker).toHaveValue("29.02.2024 — 29.02.2024");
