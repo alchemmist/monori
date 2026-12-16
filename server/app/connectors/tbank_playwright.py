@@ -29,6 +29,7 @@ followed by ``playwright install chromium``.
 
 import contextlib
 import csv
+import io
 import logging
 import os
 import pathlib
@@ -37,7 +38,7 @@ import tempfile
 from collections import Counter
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
-from typing import ClassVar, override
+from typing import ClassVar, Never, override
 from urllib.parse import parse_qs, quote, urlencode, urlsplit
 from zoneinfo import ZoneInfo
 
@@ -50,7 +51,7 @@ from monori.server.app.connectors.base import (
     SyncRow,
     register,
 )
-from monori.server.app.connectors.diagnostics import Stage
+from monori.server.app.connectors.diagnostics import Journey, Stage
 from monori.server.app.connectors.periods import PullPlan, SyncBatch, SyncCapabilities
 from monori.server.app.connectors.playwright import (
     Page as _Page,
@@ -143,38 +144,66 @@ def _check_location(page: _Page, expected: str) -> None:
         raise PublicConnectorError(msg)
 
 
-def _validate_export(text: str) -> str:
-    """Use the first separator: the required date header contains none."""
-    lines = (line for line in text.splitlines() if line.strip())
-    first = next(lines, "")
+def _invalid_csv(journey: Journey, stage: Stage) -> Never:
+    journey.mark(stage)
+    raise PublicConnectorError(STATEMENT_INVALID)
+
+
+def _check_columns(header: list[str], journey: Journey) -> None:
+    if not header or header[0] not in HEADER_FIRST_CELLS:
+        _invalid_csv(journey, "csv_header")
+    fields = [HEADER_ALIASES.get(column) for column in header]
+    required: dict[str, Stage] = {
+        "op_date": "csv_date",
+        "amount": "csv_amount",
+        "description": "csv_description",
+        "status": "csv_status",
+    }
+    for name, stage in required.items():
+        if fields.count(name) != 1:
+            _invalid_csv(journey, stage)
+    if len(header) < MIN_STATEMENT_COLUMNS:
+        _invalid_csv(journey, "csv_short")
+
+
+def _validate_export(text: str, journey: Journey) -> tuple[str, str]:
+    """Validate complete CSV records before passing them to the line-oriented importer."""
+    source = io.StringIO(text, newline="")
+    first = next((line for line in source if line.strip()), "")
+    if re.fullmatch(r"sep=[;,]", first.strip(), re.IGNORECASE):
+        first = next(source, "")
+    if not first.strip():
+        _invalid_csv(journey, "csv_empty")
     delimiter = next((char for char in first if char in "\t;,"), ",")
     header = [
         part.strip().lower() for part in next(csv.reader([first], delimiter=delimiter, strict=True))
     ]
-    fields = [HEADER_ALIASES.get(column) for column in header]
-    required = ("op_date", "amount", "description", "status")
-    if (
-        len(header) < MIN_STATEMENT_COLUMNS
-        or header[0] not in HEADER_FIRST_CELLS
-        or any(fields.count(name) != 1 for name in required)
-    ):
-        raise PublicConnectorError(STATEMENT_INVALID)
-    for line in lines:
-        row = next(csv.reader([line], delimiter=delimiter, strict=True))
-        if len(row) != len(header) or row[0].strip().lower() in HEADER_FIRST_CELLS:
-            raise PublicConnectorError(STATEMENT_INVALID)
-    return delimiter
+    _check_columns(header, journey)
+    normalized = io.StringIO()
+    writer = csv.writer(normalized, delimiter=delimiter)
+    writer.writerow(header)
+    for row in csv.reader(source, delimiter=delimiter, strict=True):
+        if not row or (len(row) == 1 and not row[0].strip()):
+            continue
+        if len(row) != len(header):
+            _invalid_csv(journey, "csv_width")
+        if row[0].strip().lower() in HEADER_FIRST_CELLS:
+            _invalid_csv(journey, "csv_repeated")
+        writer.writerow(" ".join(value.splitlines()) for value in row)
+    return normalized.getvalue(), delimiter
 
 
-def _range_statement(text: str, plan: PullPlan) -> SyncBatch:
+def _range_statement(text: str, plan: PullPlan, journey: Journey) -> SyncBatch:
     """Filter dates without claiming that the CSV was not clipped."""
     try:
-        delimiter = _validate_export(text)
-        rows, errors = parse_statement(text, delimiter=delimiter)
+        normalized, delimiter = _validate_export(text, journey)
+        rows, errors = parse_statement(normalized, delimiter=delimiter)
     except csv.Error:
-        raise PublicConnectorError(STATEMENT_INVALID) from None
+        _invalid_csv(journey, "csv_quoting")
+    except (ValueError, OverflowError):
+        _invalid_csv(journey, "csv_value")
     if errors:
-        raise PublicConnectorError(STATEMENT_INVALID)
+        _invalid_csv(journey, "csv_value")
     selected = tuple(
         row.to_sync_dict()
         for row in rows
@@ -545,7 +574,7 @@ class TBankPlaywrightConnector(PlaywrightConnector):
             _check_location(page, url)
             if path.stat().st_size > MAX_BATCH_BYTES:
                 return SyncBatch(window=plan.period, rows=())
-            return _range_statement(decode_statement(path.read_bytes()), plan)
+            return _range_statement(decode_statement(path.read_bytes()), plan, self.journey)
 
     def _download_csv(self, page: _Page, path: pathlib.Path) -> None:
         with page.expect_download(timeout=self.LOGIN_TIMEOUT_MS) as dl:

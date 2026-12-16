@@ -1459,3 +1459,36 @@ def test_entry_retry_timeout_checks_the_rendered_form(*, rendered: bool) -> None
     assert [event for event in page.log if event.kind == "goto"] == [
         PageEvent("goto", TBankConnector.URL_HOME, "domcontentloaded")
     ] * 2
+
+
+def test_quoted_multiline_statement(pilot: SyncCapabilities) -> None:
+    text = "sep=;\r\n" + RANGE_HEADER + DEBIT.replace("Cafe", '"Cafe;\r\nShop"') + CREDIT
+    page = FakePage(scenario="logged_in", csv=text)
+    connector = TBankConnector(CREDS, account_ref="test")
+    batch = connector.download_period(page, PullPlan.resolve(LEAP_DAY, SNAPSHOT, pilot))
+    assert [row.amount for row in batch.rows] == [-200, 500]
+    assert batch.rows[0].description == "Cafe; Shop"
+
+
+@pytest.mark.parametrize(
+    ("text", "stage"),
+    [
+        ("", "csv_empty"),
+        ("private", "csv_header"),
+        (RANGE_HEADER.replace("Operation amount", "private"), "csv_amount"),
+        (RANGE_HEADER.replace("Status", "private"), "csv_status"),
+        (RANGE_HEADER.replace(";MCC", ""), "csv_short"),
+        (RANGE_HEADER + DEBIT + "private", "csv_width"),
+        (RANGE_HEADER + RANGE_HEADER, "csv_repeated"),
+        (RANGE_HEADER + DEBIT.replace("Cafe", '"private'), "csv_quoting"),
+        (RANGE_HEADER + DEBIT.replace("-2,00", "private"), "csv_value"),
+        (RANGE_HEADER + DEBIT.replace("29.02", "31.02"), "csv_value"),
+    ],
+)
+def test_private_csv_failure_stage(pilot: SyncCapabilities, text: str, stage: str) -> None:
+    connector = TBankConnector(CREDS, account_ref="test")
+    with pytest.raises(PublicConnectorError, match="could not be parsed"):
+        connector.download_period(
+            FakePage(scenario="logged_in", csv=text), PullPlan.resolve(LEAP_DAY, SNAPSHOT, pilot)
+        )
+    assert connector.journey.last == stage
