@@ -187,6 +187,24 @@ def test_manual_multi_account_retry_and_replay(
     assert api.snapshot().connections[0].last_sync is None
 
 
+def test_checkpoint_conflict_discards_uncommitted_question(
+    cid: int, client: TestClient, api: Api, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    worker = connections.get_runner()
+    discard = Mock(wraps=worker.discard_question)
+    monkeypatch.setattr(worker, "discard_question", discard)
+    _link(client, cid, api.default_account(), "ask")
+    monkeypatch.setattr(connections, "_stage_checkpoint", Mock(side_effect=HTTPException(409)))
+    assert client.post(f"/api/connections/{cid}/sync", json=CUSTOM).status_code == 409
+    discard.assert_called_once()
+    with closing(db.connect()) as c:
+        row = c.execute(
+            "SELECT status,pending_account_id FROM bank_connections WHERE id=?", (cid,)
+        ).fetchone()
+        assert row["status"] != "awaiting_sms"
+        assert row["pending_account_id"] is None
+
+
 @pytest.mark.parametrize("change", ["card", "source", "relink", "restore", "pending", "status"])
 def test_changed_mapping_and_cancel_reject_answers(
     cid: int, client: TestClient, api: Api, change: str, monkeypatch: pytest.MonkeyPatch

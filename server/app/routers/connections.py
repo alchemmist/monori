@@ -1210,20 +1210,20 @@ def _park_question(
         dbmod.begin_write(c)
         try:
             _check_current(context, run)
+            c.execute(
+                "UPDATE bank_connections SET status='awaiting_sms',"
+                " pending_account_id=?, updated_at=? WHERE id=?",
+                (account.id, _now(), cid),
+            )
+            _stage_checkpoint(c, context.row, error)
+            sync_lease.renew(c, cid, run.token)
+            sync_progress.stage(c, run.token, "awaiting_user")
+            run_id = _accepted(context, run).run_id
+            c.commit()
         except HTTPException:
             c.rollback()
             get_runner().discard_question(cid, error.key)
             raise
-        c.execute(
-            "UPDATE bank_connections SET status='awaiting_sms',"
-            " pending_account_id=?, updated_at=? WHERE id=?",
-            (account.id, _now(), cid),
-        )
-        _stage_checkpoint(c, context.row, error)
-        sync_lease.renew(c, cid, run.token)
-        sync_progress.stage(c, run.token, "awaiting_user")
-        run_id = _accepted(context, run).run_id
-        c.commit()
         run.key = error.key
         run.deadline = monotonic() + sync_lease.TTL
         run.question = ManualQuestion(
