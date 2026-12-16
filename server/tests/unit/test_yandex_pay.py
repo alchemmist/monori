@@ -1553,3 +1553,30 @@ def test_pay_recovery_waits_for_three_consecutive_idle_polls() -> None:
     assert page.polls == 6
     assert len(connector.messages) == 1
     assert connector.journey.last == "pay_reopen"
+
+
+def test_pay_typing_does_not_skip_enter_for_next_id_code() -> None:
+    page = Page("code")
+    page.keyboard = Mock()
+    connector = ConnectorWithAnswer("0123")
+    assert connector.drive_code_step(page, Frame("code"))
+    connector.answer = "012345"
+    assert connector.drive_code_step(page, Frame("code"))
+    assert page.keyboard.method_calls == [
+        call.type("0123"),
+        call.type("012345"),
+        call.press("Enter"),
+    ]
+
+
+def test_login_resets_prior_pay_answer_before_polling() -> None:
+    connector = ConnectorWithAnswer("0123")
+    page = Page("code")
+    page.keyboard = Mock()
+    assert connector.drive_code_step(page, Frame("code"))
+    idle = Page("retry")
+    idle.url = "https://bank.yandex.ru/_pay/login"
+    idle.goto = Mock()
+    with pytest.raises(PublicConnectorError, match="login did not reach"):
+        connector.ensure_logged_in(idle)
+    idle.goto.assert_called_once_with(connector.HISTORY_URL, wait_until="domcontentloaded")
