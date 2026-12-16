@@ -3,11 +3,12 @@
 
 from __future__ import annotations
 
+import importlib
 import logging
 import os
 from functools import cache
 from time import monotonic
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Literal, cast
 from uuid import uuid4
 
 if TYPE_CHECKING:
@@ -44,14 +45,8 @@ log = logging.getLogger("uvicorn.error.monori")
 @cache
 def worker_tracer() -> Tracer:
     """Load optional worker dependencies only on the configured exporter path."""
-    from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter  # noqa: PLC0415
-    from opentelemetry.sdk.resources import Resource  # noqa: PLC0415
-    from opentelemetry.sdk.trace import TracerProvider  # noqa: PLC0415
-    from opentelemetry.sdk.trace.export import BatchSpanProcessor  # noqa: PLC0415
-
-    provider = TracerProvider(resource=Resource({"service.name": "monori-sync"}))
-    provider.add_span_processor(BatchSpanProcessor(OTLPSpanExporter(timeout=5)))
-    return provider.get_tracer("monori.sync")
+    sdk = importlib.import_module("monori.server.app.connectors.worker_otel")
+    return cast("Tracer", sdk.create_tracer())
 
 
 class Journey:
@@ -72,7 +67,7 @@ class Journey:
             try:
                 self.span = worker_tracer().start_span("bank.sync", attributes={"bank": self.bank})
                 self.identity = f"{self.span.get_span_context().trace_id:032x}"
-            except Exception:  # noqa: BLE001
+            except (ImportError, OSError, RuntimeError, ValueError):
                 log.warning("bank_trace unavailable")
         self.mark("launch")
 
@@ -96,7 +91,6 @@ class Journey:
         if self.last != "finished":
             self.mark("failed")
         if self.span is not None:
-            from opentelemetry.trace import StatusCode  # noqa: PLC0415
-
-            self.span.set_status(StatusCode.OK if self.last == "finished" else StatusCode.ERROR)
+            sdk = importlib.import_module("monori.server.app.connectors.worker_otel")
+            sdk.set_outcome(self.span, finished=self.last == "finished")
             self.span.end()
