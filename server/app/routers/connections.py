@@ -28,7 +28,7 @@ from time import monotonic
 from typing import Annotated, NoReturn
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import ConfigDict, Field, TypeAdapter
 from pydantic.dataclasses import dataclass as pydantic_dataclass
 
@@ -335,20 +335,24 @@ def _mark_error(c: dbmod.DatabaseConnection, cid: int, message: str) -> None:
     c.commit()
 
 
-def _stage_checkpoint(c: dbmod.DatabaseConnection, cid: int, error: Exception) -> None:
+def _stage_checkpoint(c: dbmod.DatabaseConnection, row: ConnectionRow, error: Exception) -> None:
     if isinstance(error, ConnectorError | SmsRequiredError) and error.checkpoint:
-        c.execute(
-            "UPDATE bank_connections SET session_encrypted=?, updated_at=? WHERE id=?",
-            (crypto.encrypt(error.checkpoint), _now(), cid),
+        updated = c.execute(
+            "UPDATE bank_connections SET session_encrypted=?, updated_at=?"
+            " WHERE id=? AND credentials_encrypted=?",
+            (crypto.encrypt(error.checkpoint), _now(), row.id, row.credentials_encrypted),
         )
+        if updated.rowcount != 1:
+            raise HTTPException(409, "credentials changed; restart sync")
 
 
-def _fail(c: dbmod.DatabaseConnection, cid: int, error: Exception) -> NoReturn:
+def _fail(c: dbmod.DatabaseConnection, row: ConnectionRow, error: Exception) -> NoReturn:
     """
     Record a failed sync without leaking raw connector details.
 
     Explicitly sanitized errors remain actionable through the API.
     """
+    cid = row.id
     log.warning(
         "bank connection %s sync failed: %s",
         cid,
@@ -356,7 +360,7 @@ def _fail(c: dbmod.DatabaseConnection, cid: int, error: Exception) -> NoReturn:
         if isinstance(error, PublicConnectorError | SmsRequiredError)
         else type(error).__name__,
     )
-    _stage_checkpoint(c, cid, error)
+    _stage_checkpoint(c, row, error)
     message = str(error) if isinstance(error, PublicConnectorError) else SYNC_FAILED
     _mark_error(c, cid, message)
     raise HTTPException(502, message) from error
@@ -1215,7 +1219,7 @@ def _park_question(
             " pending_account_id=?, updated_at=? WHERE id=?",
             (account.id, _now(), cid),
         )
-        _stage_checkpoint(c, cid, error)
+        _stage_checkpoint(c, context.row, error)
         sync_lease.renew(c, cid, run.token)
         sync_progress.stage(c, run.token, "awaiting_user")
         run_id = _accepted(context, run).run_id
@@ -1386,7 +1390,7 @@ def _execute_manual(
             ):
                 c.commit()
                 raise sync_schedule.DeferredError from None
-            _fail(c, cid, error)
+            _fail(c, row, error)
     finally:
         with _manual_lock:
             abandoned = None if parked else run.live_stream
@@ -1412,12 +1416,14 @@ def _check_current(context: SyncContext, run: _ManualRun) -> None:
         raise HTTPException(409, "sync cancelled or account mapping changed")
 
 
-def _preview_owner(uid: int, cid: int) -> UUID | str:
+def _preview_owner(uid: int, cid: int) -> UUID:
     with _manual_lock, closing(conn()) as c:
         _load(c, cid, uid)
         run = _manual_runs.get((uid, cid))
         if run and sync_lease.owner(c, cid) == run.token:
-            return run.token
+            progress = sync_progress.latest(c, uid, cid)
+            if progress:
+                return progress.run_id
         legacy = _legacy_runs.get((uid, cid))
         if legacy:
             return legacy
@@ -1425,13 +1431,17 @@ def _preview_owner(uid: int, cid: int) -> UUID | str:
 
 
 @router.post("/{cid}/sync/preview-image", include_in_schema=False)
-def browser_image(cid: int, user: Annotated[AuthenticatedUser, Depends(current_user)]) -> Response:
+def browser_image(
+    cid: int, request: Request, user: Annotated[AuthenticatedUser, Depends(current_user)]
+) -> Response:
     """
     Recheck live ownership on both sides of the worker call.
     """
     if not preview_key():
         raise HTTPException(404)
     owner = _preview_owner(user.id, cid)
+    if request.headers.get(RUN_HEADER) != str(owner):
+        raise HTTPException(409, "Browser run changed")
     image = get_runner().preview(cid)
     if not image or _preview_owner(user.id, cid) != owner:
         raise HTTPException(409, "Browser preview unavailable")
@@ -1561,7 +1571,7 @@ def sync_connection(
             _mark_connected(c, cid)
             return _aggregate(results, unmapped)
         except SmsRequiredError as error:
-            _stage_checkpoint(c, cid, error)
+            _stage_checkpoint(c, row, error)
             c.commit()
             return SyncStatusResponse(
                 status=ConnectionStatus.AWAITING_SMS,
@@ -1569,7 +1579,7 @@ def sync_connection(
                 challenge=error.challenge,
             )
         except ConnectorError as e:
-            _fail(c, cid, e)
+            _fail(c, row, e)
 
 
 @router.post("/{cid}/sms", responses={202: {"model": sync_progress.Progress}})
@@ -1609,7 +1619,7 @@ def submit_sms(
         except NoPendingLoginError as e:
             raise HTTPException(409, "no login awaiting a code") from e
         except SmsRequiredError as error:
-            _stage_checkpoint(c, cid, error)
+            _stage_checkpoint(c, row, error)
             c.commit()
             return SyncStatusResponse(
                 status=ConnectionStatus.AWAITING_SMS,
@@ -1617,7 +1627,7 @@ def submit_sms(
                 challenge=error.challenge,
             )
         except ConnectorError as e:
-            _fail(c, cid, e)
+            _fail(c, row, e)
         results, unmapped = _finish_account(c, row, pending_id, result, uid)
         c.commit()
         session = result.session or crypto.decrypt(row.session_encrypted)
@@ -1630,7 +1640,7 @@ def submit_sms(
                 remaining,
             )
         except SmsRequiredError as error:
-            _stage_checkpoint(c, cid, error)
+            _stage_checkpoint(c, row, error)
             c.commit()
             return SyncStatusResponse(
                 status=ConnectionStatus.AWAITING_SMS,
@@ -1638,7 +1648,7 @@ def submit_sms(
                 challenge=error.challenge,
             )
         except ConnectorError as e:
-            _fail(c, cid, e)
+            _fail(c, row, e)
         results.extend(more)
         for t, n in missed.items():
             unmapped[t] = unmapped.get(t, 0) + n

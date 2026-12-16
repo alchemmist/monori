@@ -384,16 +384,17 @@ def test_preview_masks_form_values_in_the_viewport_and_frames(
     preview = Preview(RuntimeError)
     with ThreadPoolExecutor(max_workers=1) as pool:
 
-        def capture() -> bytes | None:
+        def capture() -> bytes:
             future = pool.submit(preview.request)
             while not future.done():
                 preview.serve(page)
                 page.wait_for_timeout(10)
-            return future.result()
+            image = future.result()
+            assert image
+            assert image.startswith(b"\x89PNG")
+            return image
 
         before = capture()
-        assert before
-        assert before.startswith(b"\x89PNG")
         page.locator("input").fill("changed")
         nested.fill("changed")
         nested.blur()

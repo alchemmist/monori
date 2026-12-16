@@ -429,10 +429,11 @@ export const api = {
         });
         if (response.status !== 204) await json(z.never())(response);
     },
-    browserPreview: async (id: Id, signal: AbortSignal): Promise<Blob> => {
+    browserPreview: async (id: Id, runId: string, signal: AbortSignal): Promise<Blob> => {
         const response = await apiFetch(`/api/connections/${id}/sync/preview-image`, {
             method: "POST",
             cache: "no-store",
+            headers: { "X-Sync-Run-Id": runId },
             signal,
         });
         if (!response.ok || response.headers.get("content-type") !== "image/png")

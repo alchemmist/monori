@@ -124,6 +124,7 @@ describe("ConnectionDialog", () => {
                 vi.spyOn(useStore.getState(), "patchAccount").mockResolvedValue();
                 vi.spyOn(useStore.getState(), "syncConnection").mockResolvedValue({
                     status: "awaiting_sms",
+                    cancelRunId: "current-run",
                 });
                 const sms = vi.spyOn(useStore.getState(), "submitConnectionSms");
                 if (outcome === "success")

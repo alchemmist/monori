@@ -261,6 +261,7 @@ class RemoteRunner:
         """Initialize the instance."""
         self._client = client or httpx.Client(
             base_url=base_url,
+            trust_env=False,
             timeout=httpx.Timeout(600, connect=10),
         )
 

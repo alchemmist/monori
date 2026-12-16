@@ -471,10 +471,13 @@ class SecondAccountOtpConnector(RetryOtpConnector):
         return SyncResult([], session={"token": code})
 
 
+@pytest.mark.parametrize("failure", [True, False])
 def test_resume_propagates_challenge_from_next_account(
     api: Api,
     client: TestClient,
     monkeypatch: pytest.MonkeyPatch,
+    *,
+    failure: bool,
 ) -> None:
     monkeypatch.setitem(
         base.REGISTRY,
@@ -492,6 +495,17 @@ def test_resume_propagates_challenge_from_next_account(
     client.patch(f"/api/accounts/{second}", json={"connectionId": cid, "bankRef": "second"})
 
     assert client.post(f"/api/connections/{cid}/sync").json()["status"] == "awaiting_sms"
+    if failure:
+
+        def fail(*_args: str, **_kwargs: str) -> SyncResult:
+            msg = "Second account failed"
+            raise PublicConnectorError(msg)
+
+        monkeypatch.setattr(SecondAccountOtpConnector, "sync", fail)
+        failed = client.post(f"/api/connections/{cid}/sms", json={"code": "123456"})
+        assert failed.status_code == 502
+        assert failed.json()["detail"] == "Second account failed"
+        return
     body = client.post(f"/api/connections/{cid}/sms", json={"code": "123456"}).json()
 
     assert body == {
@@ -795,3 +809,30 @@ def test_legacy_close_cannot_cancel_a_replacement_login(api: Api, client: TestCl
     assert client.post(f"{path}/cancel?run_id={second}").status_code == 200
     assert client.post(f"{path}/cancel?run_id={second}").status_code == 409
     assert api.snapshot().connections[0].status == "disconnected"
+
+
+def test_late_failure_cannot_restore_replaced_credentials(
+    api: Api, client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cid = _connect(client, api.default_account()).json()["id"]
+    path = f"/api/connections/{cid}"
+    sessions: list[JsonObject | None] = []
+
+    class LateFailure:
+        def cancel(self, _cid: int) -> None:
+            pass
+
+        def start(self, request: SyncRequest) -> SyncResult:
+            sessions.append(request.session)
+            if len(sessions) == 2:
+                return SyncResult([])
+            replacement = {"phone": "+70000000001", "password": "new"}
+            assert client.patch(path, json={"credentials": replacement}).status_code == 200
+            error = PublicConnectorError("Export failed")
+            error.checkpoint = {"cookies": ["old"]}
+            raise error
+
+    monkeypatch.setattr(connections, "get_runner", LateFailure)
+    assert client.post(f"{path}/sync").status_code == 409
+    assert client.post(f"{path}/sync").status_code == 200
+    assert sessions == [None, None]

@@ -861,7 +861,7 @@ export default function ConnectionDialog({
     }
 
     const apply = footer.onApply;
-    const previewActive = step === "syncing" || signIn != null || active || (background && busy);
+    const previewRun = signIn && !signIn.background ? signIn.cancelRunId : activeRun?.runId;
     return (
         <Tab
             title={`Bank sync — ${account.name}`}
@@ -955,7 +955,7 @@ export default function ConnectionDialog({
                         <BrowserPreview
                             key={`${connId}:${previewEpoch}`}
                             id={connId}
-                            active={previewActive}
+                            runId={previewRun}
                         />
                     </Suspense>
                 )}

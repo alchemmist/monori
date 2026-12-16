@@ -318,20 +318,22 @@ def test_preview_is_owner_only_and_does_not_consume_the_question(
     other = login_as(client, "another@example.com")
     assert client.post(image, headers=other).status_code == 404
     assert service.post(f"/runs/{cid}/preview").status_code == 404
+    header = {connections.RUN_HEADER: question.headers[connections.RUN_HEADER]}
+    assert client.post(image, headers={connections.RUN_HEADER: str(uuid4())}).status_code == 409
     page.screenshot.assert_not_called()
-    response = client.post(image)
+    response = client.post(image, headers=header)
     assert response.status_code == 200
     assert response.content == b"synthetic-png"
     assert response.headers["content-type"] == "image/png"
     assert "no-store" in response.headers["cache-control"]
     assert "path" not in page.screenshot.call_args.kwargs
     assert page.screenshot.call_args.kwargs["mask"]
-    assert client.post(image).status_code == 200
+    assert client.post(image, headers=header).status_code == 200
     assert page.screenshot.call_count == 2
     page.screenshot.side_effect = RuntimeError("closed")
-    assert client.post(image).status_code == 409
+    assert client.post(image, headers=header).status_code == 409
     assert client.post(f"/api/connections/{cid}/cancel").status_code == 200
-    assert client.post(image).status_code == 409
+    assert client.post(image, headers=header).status_code == 409
 
 
 @pytest.mark.usefixtures("pay_runner")
@@ -394,7 +396,10 @@ def test_legacy_preview_requires_active_local_browser(
     monkeypatch.setenv("MONORI_LOCAL_PREVIEW_KEY", "fixture")
     runner = LocalRunner()
     monkeypatch.setattr(connections, "get_runner", lambda: runner)
-    monkeypatch.setattr(connections, "_legacy_runs", MagicMock(get=MagicMock(return_value=uuid4())))
-    response = client.post(f"/api/connections/{cid}/sync/preview-image")
+    token = uuid4()
+    monkeypatch.setattr(connections, "_legacy_runs", MagicMock(get=MagicMock(return_value=token)))
+    response = client.post(
+        f"/api/connections/{cid}/sync/preview-image", headers={connections.RUN_HEADER: str(token)}
+    )
     assert response.status_code == 409
     assert response.json()["detail"] == "Browser preview unavailable"
