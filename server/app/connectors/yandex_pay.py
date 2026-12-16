@@ -614,7 +614,6 @@ class YandexPayConnector(PlaywrightConnector):
         control = self._resend_control(scope)
         if not control:
             if error == PAY_REJECTED and self.drive_code_step(page, scope, rejected=True):
-                # The previous rejection may stay visible while the replacement is checked.
                 for _ in range(10):
                     self.pause(page, 500)
                     if self._pay_error(page, scope) != PAY_REJECTED:
