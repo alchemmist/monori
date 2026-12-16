@@ -1581,3 +1581,30 @@ def test_login_resets_prior_pay_answer_before_polling() -> None:
     with pytest.raises(PublicConnectorError, match="login did not reach"):
         connector.ensure_logged_in(idle)
     idle.goto.assert_called_once_with(connector.HISTORY_URL, wait_until="domcontentloaded")
+
+
+def test_yearless_heading_stops_after_closed_days_only(week: PullPlan) -> None:
+    page = FeedPage(_view(("a", "March 5, 2024"), ("b", "March 4, 2024"), ("c", "March 3")))
+    connector = YandexPayConnector({})
+    batch = connector.download_period(page, week)
+    assert batch.status == "partial"
+    assert [row.date[:10] for row in batch.rows] == ["2024-03-05"]
+    assert connector.journey.last == "feed_year_missing"
+    assert not page.scrolls
+
+
+@pytest.mark.parametrize(
+    ("stamp", "stage"),
+    [("2024-03-05", None), ("2024-03-04", "feed_date_conflict"), ("", "feed_year_missing")],
+)
+def test_heading_time_must_confirm_visible_date(
+    week: PullPlan, stamp: str, stage: str | None
+) -> None:
+    page = FeedPage(
+        _view(("a", f'<time datetime="{stamp}">5 марта</time>'), ("b", "February 28, 2024"))
+    )
+    connector = YandexPayConnector({})
+    batch = connector.download_period(page, week)
+    assert batch.status == "partial"
+    assert [row.date[:10] for row in batch.rows] == ([] if stage else ["2024-03-05"])
+    assert connector.journey.last == stage

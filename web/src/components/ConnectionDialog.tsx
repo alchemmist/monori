@@ -807,7 +807,9 @@ export default function ConnectionDialog({
                     >
                         Source #{accountId} · {requested.start} — {requested.end}:{" "}
                         {outcome === "partial"
-                            ? "Partial — some transactions may be missing"
+                            ? result.inserted === 0 && result.skipped === 0
+                                ? "Partial — no transactions were imported. The bank did not confirm an empty period."
+                                : "Partial — some transactions may be missing"
                             : outcome === "empty"
                               ? "No transactions in this period"
                               : "Complete"}

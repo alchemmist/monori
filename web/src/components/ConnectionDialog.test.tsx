@@ -996,7 +996,11 @@ describe("Manual sync", () => {
             await user.click(screen.getByRole("button", { name: "Confirm" }));
             expect(sms).toHaveBeenLastCalledWith(7, "1234", id);
         }
-        expect(await screen.findByText(/Partial —/)).toHaveClass("t-warning");
+        expect(
+            await screen.findByText(
+                /Partial — no transactions were imported. The bank did not confirm an empty period./,
+            ),
+        ).toHaveClass("t-warning");
         expect(screen.queryByText(/Requested:/)).toBeNull();
         expect(screen.getByText(/No transactions in this period/)).toHaveClass("t-secondary");
     });

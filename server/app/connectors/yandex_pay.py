@@ -138,6 +138,8 @@ class _HistoryHtmlParser(HTMLParser):
         self.in_item = False
         self.in_paragraph = False
         self.heading = ""
+        self.heading_time = ""
+        self.times: list[str] = []
         self.text = ""
         self.paragraphs: list[str] = []
         self.items: list[dict[str, JsonValue]] = []
@@ -151,7 +153,10 @@ class _HistoryHtmlParser(HTMLParser):
             self.in_main = True
         elif self.in_main and tag == "h3":
             self.in_heading = True
+            self.heading_time = ""
             self.text = ""
+        elif self.in_heading and tag == "time":
+            self.heading_time = attributes.get("datetime") or ""
         elif self.in_main and tag == "a" and attributes.get("aria-haspopup") == "true":
             self.in_item = True
             self.anchor = attributes.get("href") or ""
@@ -170,6 +175,7 @@ class _HistoryHtmlParser(HTMLParser):
             self.in_paragraph = False
         elif tag == "a" and self.in_item:
             amount = next((value for value in self.paragraphs[1:] if AMOUNT_RE.search(value)), "")
+            self.times.append(self.heading_time)
             self.anchors.append(self.anchor)
             self.items.append(
                 {
@@ -324,18 +330,39 @@ class _Payment:
 class _UncertainHistoryError(Exception):
     """Stop without certifying an ambiguous year or page transition."""
 
+    def __init__(self, stage: Stage = "feed_overlap") -> None:
+        super().__init__(stage)
+        self.stage = stage
 
-def _dated_heading(heading: str, today: date) -> date:
-    """Reject yearless dates because an inactive year may have been skipped."""
+
+def _dated_heading(heading: str, today: date, machine: str) -> date:
+    """
+    Accept a date-only time element when it agrees with the visible calendar label.
+    """
     label = heading.lower()
+    stamp = (
+        date.fromisoformat(machine)
+        if re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", machine)
+        else None
+    )
+    year = today.year
     if label not in {"today", "yesterday", "сегодня", "вчера"}:
         match = DATE_RE.fullmatch(label) or EN_DATE_RE.fullmatch(label)
-        if match is None or not match.group(3):
-            raise _UncertainHistoryError
-    return date.fromisoformat(parse_date(label, year=today.year, reference_date=today)[:10])
+        if match is None:
+            raise _UncertainHistoryError(stage="feed_heading_unknown")
+        if not match.group(3):
+            if stamp is None:
+                raise _UncertainHistoryError(stage="feed_year_missing")
+            year = stamp.year
+    parsed = date.fromisoformat(parse_date(label, year=year, reference_date=today)[:10])
+    if stamp is not None and stamp != parsed:
+        raise _UncertainHistoryError(stage="feed_date_conflict")
+    return parsed
 
 
-def _viewport(html: str, today: date, previous: list[_Payment]) -> list[_Payment]:
+def _viewport(
+    html: str, today: date, previous: list[_Payment]
+) -> tuple[list[_Payment], Stage | None]:
     parser = _HistoryHtmlParser()
     parser.feed(html)
     parser.close()
@@ -344,7 +371,7 @@ def _viewport(html: str, today: date, previous: list[_Payment]) -> list[_Payment
     known = {item.anchor: item.day for item in previous if item.anchor}
     items: list[_Payment] = []
     day: date | None = None
-    for raw, anchor in zip(parser.items, parser.anchors, strict=True):
+    for raw, anchor, machine in zip(parser.items, parser.anchors, parser.times, strict=True):
         titles = raw["titles"]
         amount = str(raw["amount"])
         heading = str(raw["date"])
@@ -357,20 +384,22 @@ def _viewport(html: str, today: date, previous: list[_Payment]) -> list[_Payment
             raise PublicConnectorError(HISTORY_FORMAT_CHANGED)
         try:
             if heading:
-                day = _dated_heading(heading, today)
+                day = _dated_heading(heading, today, machine)
             elif day is None:
                 day = known.get(anchor)
             if day is None:
-                raise _UncertainHistoryError
+                return items, "feed_heading_missing"
             row = SyncRow(
                 f"{day.isoformat()}T00:00:00", parse_amount(amount), str(titles[0]), "", "", ""
             )
+        except _UncertainHistoryError as error:
+            return items, error.stage
         except (ValueError, ConnectorError):
             raise PublicConnectorError(HISTORY_FORMAT_CHANGED) from None
         if day > today or (items and day > items[-1].day):
-            raise _UncertainHistoryError
+            raise _UncertainHistoryError(stage="feed_order")
         items.append(_Payment(day, row, anchor))
-    return items
+    return items, None
 
 
 def _new_payments(previous: list[_Payment], current: list[_Payment]) -> list[_Payment]:
@@ -403,7 +432,13 @@ class _Feed:
     day_anchors: set[str] = field(default_factory=set, repr=False)
 
     def observe(self, html: str, today: date) -> Literal["wait", "scroll", "stop"]:
-        current = _viewport(html, today, self.previous)
+        current, boundary = _viewport(html, today, self.previous)
+        action = self._consume(current)
+        if boundary and action != "stop":
+            raise _UncertainHistoryError(boundary)
+        return action
+
+    def _consume(self, current: list[_Payment]) -> Literal["wait", "scroll", "stop"]:
         fresh = _new_payments(self.previous, current)
         if not fresh:
             return "wait"
@@ -998,6 +1033,7 @@ class YandexPayConnector(PlaywrightConnector):
         self, page: Page, feed: _Feed, today: date, zone: ZoneInfo
     ) -> Literal["wait", "scroll", "stop", "midnight"]:
         if not self._history_ready(page):
+            self.journey.mark("feed_busy")
             return "wait"
         try:
             html = page.content()
@@ -1010,7 +1046,8 @@ class YandexPayConnector(PlaywrightConnector):
             return "midnight"
         try:
             return feed.observe(html, today)
-        except _UncertainHistoryError:
+        except _UncertainHistoryError as error:
+            self.journey.mark(error.stage)
             return "stop"
 
     def _read_period(self, page: Page, plan: PullPlan, today: date) -> SyncBatch | None:
@@ -1022,6 +1059,7 @@ class YandexPayConnector(PlaywrightConnector):
                     msg = "History sync cancelled"
                     raise ConnectorError(msg)
                 if monotonic() >= deadline:
+                    self.journey.mark("feed_deadline")
                     return feed.result()
                 page.wait_for_timeout(delay)
                 action = self._observe_history(page, feed, today, plan.capabilities.timezone)
@@ -1034,6 +1072,8 @@ class YandexPayConnector(PlaywrightConnector):
                         page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
                     break
             else:
+                if self.journey.last != "feed_busy":
+                    self.journey.mark("feed_stalled" if feed.previous else "feed_no_items")
                 logging.getLogger(__name__).info("Yandex Pay history: source_stalled")
                 return feed.result()
         return feed.result()
