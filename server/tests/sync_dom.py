@@ -156,7 +156,7 @@ def test_replaced_otp_input_cannot_receive_parked_answer(
 def test_pay_returns_to_history_after_code_form_disappears(
     chromium: Browser, monkeypatch: pytest.MonkeyPatch, remaining: str
 ) -> None:
-    """Fulfill every navigation locally, with no cookie, provider or outbound network."""
+    "Fulfill every navigation locally, with no cookie, provider or outbound network."
     connector = YandexPayConnector({})
     prompts: list[str] = []
     loads: list[str] = []
@@ -170,8 +170,10 @@ def test_pay_returns_to_history_after_code_form_disappears(
         if len(loads) == 1:
             route.fulfill(
                 content_type="text/html",
-                body="""<input autocomplete="one-time-code" maxlength="4"
-                oninput="if(this.value.length===4) this.remove()">"""
+                body="""
+                <input autocomplete="one-time-code" maxlength="4"
+                oninput="if(this.value.length===4) this.remove()">
+                """
                 + remaining,
             )
         else:

@@ -472,7 +472,7 @@ class YandexPayConnector(PlaywrightConnector):
                 raise
 
     def _idle_pay_page(self, page: Page) -> bool:
-        """Never navigate away from another origin, an interactive form or a busy page."""
+        "Never navigate away from another origin, an interactive form or a busy page."
         if not page.url.startswith("https://bank.yandex.ru/"):
             self.journey.mark("pay_offsite")
             return False
