@@ -11,6 +11,7 @@ from playwright.sync_api import Browser, Page, Route, sync_playwright
 from monori.server.app.connectors import yandex_pay
 from monori.server.app.connectors.base import ConnectorChallenge, PublicConnectorError
 from monori.server.app.connectors.periods import PullPlan
+from monori.server.app.connectors.tbank_playwright import TBankPlaywrightConnector
 from monori.server.app.connectors.yandex_pay import YandexPayConnector, history_pilot_capabilities
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -195,3 +196,19 @@ def test_pay_returns_to_history_after_code_form_disappears(
     assert prompts == ["code"]
     assert loads == [connector.HISTORY_URL, connector.HISTORY_URL]
     assert connector.journey.last == "pay_reopen"
+
+
+def test_chromium_entry_error_is_classified_without_network(
+    chromium: Browser, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    connector = TBankPlaywrightConnector({})
+    with chromium.new_context(offline=True, service_workers="block") as context:
+        requests: list[str] = []
+        context.on("request", lambda request: requests.append(request.url))
+        context.route("**/*", lambda route: route.abort("namenotresolved"))
+        tab = context.new_page()
+        monkeypatch.setattr(connector, "URL_HOME", "https://entry.invalid/")
+        with pytest.raises(PublicConnectorError, match="could not be opened"):
+            connector.ensure_logged_in(tab)
+        assert requests == [connector.URL_HOME]
+        assert connector.journey.last == "dns_failure"
