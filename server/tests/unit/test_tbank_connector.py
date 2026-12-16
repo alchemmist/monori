@@ -1418,3 +1418,34 @@ def test_origin_change_while_waiting_does_not_receive_otp(
     with pytest.raises(PublicConnectorError, match="could not be opened"):
         connector.ensure_logged_in(page)
     assert PageEvent("fill", TBankConnector.SEL_OTP, "9999") not in page.log
+
+
+@pytest.mark.parametrize("rendered", [True, False])
+def test_entry_retry_timeout_checks_the_rendered_form(*, rendered: bool) -> None:
+    class Interrupted(FakePage):
+        @override
+        def goto(self, url: str, wait_until: str | None = None) -> None:
+            if not self.log:
+                self.log.append(PageEvent("goto", url, wait_until))
+                self.url = "about:blank"
+                msg = "net::ERR_CONNECTION_RESET"
+                raise tbank_mod.PlaywrightError(msg)
+            super().goto(url, wait_until)
+            if not rendered:
+                self.url = "about:blank"
+            raise tbank_mod.PlaywrightTimeoutError(url)
+
+    page = Interrupted()
+    connector = _connector()
+    connector.to_worker.put(("sms", "9999"))
+    if rendered:
+        connector.ensure_logged_in(page)
+        assert connector.is_logged_in(page)
+    else:
+        with pytest.raises(PublicConnectorError, match="could not be opened"):
+            connector.ensure_logged_in(page)
+        assert connector.journey.last == "navigation_timeout"
+        assert not any(event.kind == "fill" for event in page.log)
+    assert [event for event in page.log if event.kind == "goto"] == [
+        PageEvent("goto", TBankConnector.URL_HOME, "domcontentloaded")
+    ] * 2
