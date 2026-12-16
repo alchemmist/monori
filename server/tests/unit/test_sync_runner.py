@@ -844,7 +844,10 @@ def test_remote_failure_retains_visibility_and_checkpoint(
 
 def test_remote_preview_refuses_nonlocal_workers_and_network_errors(
     monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
+    monkeypatch.delenv("MONORI_LOCAL_PREVIEW_KEY", raising=False)
+    assert RemoteRunner("http://worker").preview(1) is None
     monkeypatch.setenv("MONORI_LOCAL_PREVIEW_KEY", "fixture")
 
     def fail(request: httpx.Request) -> httpx.Response:
@@ -855,3 +858,4 @@ def test_remote_preview_refuses_nonlocal_workers_and_network_errors(
     for url in ("http://worker", "http://127.0.0.1"):
         with httpx.Client(base_url=url, transport=httpx.MockTransport(fail)) as client:
             assert RemoteRunner(url, client=client).preview(1) is None
+    assert "preview requires an http://127.0.0.1 worker" in caplog.text

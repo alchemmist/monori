@@ -356,19 +356,21 @@ def test_preview_timeout_and_unmasked_capture(monkeypatch: pytest.MonkeyPatch) -
     connector = PlaywrightConnector({})
     assert connector.preview is not None
     assert connector.preview.request() is None
-    assert connector.preview.request() is None
+    assert connector.preview.pending is None
     page = Mock()
     connector.pause(page, 250)
     assert page.wait_for_timeout.call_args_list == [call(200), call(50)]
     page.screenshot.assert_not_called()
     result: Future[bytes | None] = Future()
-    connector.preview.requests.put_nowait(result)
+    connector.preview.pending = result
+    assert connector.preview.request() is None
+    assert connector.preview.pending is result
     page.screenshot.return_value = b"fixture"
     connector.pause(page, 100)
     assert result.result(timeout=0) == b"fixture"
     page.screenshot.assert_called_once_with(timeout=3000)
     failed: Future[bytes | None] = Future()
-    connector.preview.requests.put_nowait(failed)
+    connector.preview.pending = failed
     page.screenshot.side_effect = ValueError("unexpected capture error")
     with pytest.raises(ValueError, match="unexpected capture error"):
         connector.pause(page, 100)

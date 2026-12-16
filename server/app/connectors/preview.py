@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 import os
-import queue
+import threading
 from concurrent.futures import Future
 from typing import TYPE_CHECKING
 
@@ -40,18 +40,24 @@ class Preview:
         Allocate a bounded mailbox without retaining a page.
         """
         self.browser_error = browser_error
-        self.requests: queue.Queue[Future[bytes | None]] = queue.Queue(maxsize=1)
+        self.lock = threading.Lock()
+        self.pending: Future[bytes | None] | None = None
 
     def request(self) -> bytes | None:
         """
         Wait for the browser thread without interrupting an active sign-in.
         """
         future: Future[bytes | None] = Future()
+        with self.lock:
+            if self.pending is not None:
+                return None
+            self.pending = future
         try:
-            self.requests.put_nowait(future)
             return future.result(timeout=PREVIEW_TIMEOUT)
-        except (queue.Full, TimeoutError):
-            future.cancel()
+        except TimeoutError:
+            with self.lock:
+                if self.pending is future:
+                    self.pending = None
             return None
 
     def serve(self, page: Page) -> None:
@@ -60,11 +66,9 @@ class Preview:
 
         Unmasked local previews can expose passwords, one-time codes and balances.
         """
-        try:
-            future = self.requests.get_nowait()
-        except queue.Empty:
-            return
-        if not future.set_running_or_notify_cancel():
+        with self.lock:
+            future, self.pending = self.pending, None
+        if future is None:
             return
 
         image = None

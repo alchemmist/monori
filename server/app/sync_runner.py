@@ -14,6 +14,7 @@ when an OTP code arrives with no login waiting for it.
 """
 
 import contextlib
+import logging
 import os
 import threading
 from copy import deepcopy
@@ -271,7 +272,12 @@ class RemoteRunner:
         """
         key = preview_key()
         base = self._client.base_url
-        if not key or base.host != "127.0.0.1" or base.scheme != "http":
+        if not key:
+            return None
+        if base.host != "127.0.0.1" or base.scheme != "http":
+            logging.getLogger(__name__).warning(
+                "Browser preview requires an http://127.0.0.1 worker"
+            )
             return None
         try:
             response = self._client.post(
@@ -283,7 +289,8 @@ class RemoteRunner:
             return None
         if (
             response.status_code != httpx.codes.OK
-            or response.headers.get("content-type") != "image/png"
+            or response.headers.get("content-type", "").partition(";")[0].strip().lower()
+            != "image/png"
             or len(response.content) > MAX_PREVIEW_BYTES
         ):
             return None
