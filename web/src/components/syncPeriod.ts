@@ -1,7 +1,6 @@
 import type { ManualSyncPeriod, PeriodCalendar } from "../types.js";
 type Range = Exclude<ManualSyncPeriod, { kind: "preset" }>;
-type Choice =
-    Extract<ManualSyncPeriod, { kind: "preset" }>["value"] | Range["kind"] | "standard";
+type Choice = Extract<ManualSyncPeriod, { kind: "preset" }>["value"] | Range["kind"] | "standard";
 export interface Selection {
     choice: Choice;
     draft?: string;

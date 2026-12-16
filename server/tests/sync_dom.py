@@ -157,6 +157,7 @@ def test_replaced_otp_input_cannot_receive_parked_answer(
         "<div aria-busy=true>Loading</div>",
         "<iframe></iframe>",
         "<!-- silent failure -->",
+        "<p class=error-hint>Invalid code? Request another.</p>",
         "<div role=alert style='width:10px;height:10px'></div>",
         "<div role=alert>Срок действия кода истёк</div>",
         "<div role=alert>Неверный код</div>",
@@ -196,7 +197,7 @@ def test_pay_returns_to_history_after_code_form_disappears(
         context.route("**/*", respond)
         tab = context.new_page()
         monkeypatch.setattr(tab, "wait_for_timeout", lambda _: None)
-        if remaining and "style=" not in remaining:
+        if remaining and "style=" not in remaining and "error-hint" not in remaining:
             expected = {
                 "<div role=alert>Срок действия кода истёк</div>": yandex_pay.PAY_EXPIRED,
                 "<div role=alert>Неверный код</div>": yandex_pay.PAY_REJECTED,
