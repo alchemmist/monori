@@ -436,7 +436,12 @@ export const api = {
             headers: { "X-Sync-Run-Id": runId },
             signal,
         });
-        if (!response.ok || response.headers.get("content-type") !== "image/png")
+        const mediaType = response.headers
+            .get("content-type")
+            ?.split(";", 1)[0]
+            ?.trim()
+            .toLowerCase();
+        if (!response.ok || mediaType !== "image/png")
             throw new Error("Browser preview unavailable");
         return response.blob();
     },

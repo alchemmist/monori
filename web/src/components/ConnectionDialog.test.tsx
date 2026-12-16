@@ -4,6 +4,7 @@ import { api } from "../api.js";
 import { renderUI, resetStore, screen, seed, waitFor } from "../test/render.jsx";
 import { useStore } from "../store.js";
 import type { SyncResult } from "../types.js";
+import BrowserPreview from "./BrowserPreview.jsx";
 import ConnectionDialog from "./ConnectionDialog.jsx";
 
 const account = { id: 1, name: "Card", bankRef: "old-ref" };
@@ -164,6 +165,27 @@ describe("ConnectionDialog", () => {
             }
         },
     );
+
+    it("aborts an in-flight screenshot before capturing a successor run", async () => {
+        const preview = vi
+            .spyOn(api, "browserPreview")
+            .mockImplementationOnce(
+                (_id, _run, signal) =>
+                    new Promise<Blob>((_resolve, reject) => {
+                        signal.addEventListener("abort", () => reject(new Error("aborted")));
+                    }),
+            )
+            .mockRejectedValueOnce(new Error("Unavailable"));
+        const { user, rerender } = renderUI(<BrowserPreview id={7} runId="first" />);
+        await user.click(screen.getByRole("button", { name: "Take screenshot" }));
+        const first = preview.mock.calls[0]![2];
+        expect(first.aborted).toBe(false);
+        rerender(<BrowserPreview id={7} runId="second" />);
+        expect(first.aborted).toBe(true);
+        await user.click(screen.getByRole("button", { name: "Take screenshot" }));
+        expect(preview).toHaveBeenLastCalledWith(7, "second", expect.any(AbortSignal));
+        expect(await screen.findByText(/Browser not available/)).toBeVisible();
+    });
 
     it("submits an SMS code and displays sync results", async () => {
         vi.spyOn(api, "connectionsAvailable").mockResolvedValue([connector]);

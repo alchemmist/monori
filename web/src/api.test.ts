@@ -532,7 +532,7 @@ describe("api", () => {
         const client = await freshClient();
         const signal = new AbortController().signal;
         const response = ok();
-        response.headers.set("content-type", "image/png");
+        response.headers.set("content-type", "Image/PNG; charset=binary");
         fetch.mockResolvedValueOnce(response).mockResolvedValueOnce(ok());
         expect(await client.browserPreview(7, "current-run", signal)).toBeInstanceOf(Blob);
         expect(fetch).toHaveBeenCalledWith(

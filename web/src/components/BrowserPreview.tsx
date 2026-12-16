@@ -37,11 +37,24 @@ function Snapshot({ image }: { image: Blob }) {
 
 export default function BrowserPreview({ id, runId }: { id: Id; runId: string | undefined }) {
     const active = runId !== undefined;
+    const [previousRun, setPreviousRun] = useState(runId);
     const [image, setImage] = useState<Blob>();
     const [loading, setLoading] = useState(false);
     const [failed, setFailed] = useState(false);
     const request = useRef<AbortController | null>(null);
-    useEffect(() => () => request.current?.abort(), []);
+    if (previousRun !== runId) {
+        setPreviousRun(runId);
+        setLoading(false);
+        setFailed(false);
+        if (active) setImage(undefined);
+    }
+    useEffect(
+        () => () => {
+            request.current?.abort();
+            request.current = null;
+        },
+        [runId],
+    );
     const capture = async () => {
         if (request.current || runId === undefined) return;
         const controller = new AbortController();

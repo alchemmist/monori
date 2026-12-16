@@ -50,7 +50,8 @@ export function SyncPeriodPicker({
     const { start, end } = range && "start" in range ? range : selection;
     const text =
         selection.draft ?? (start ? fmtDate(start) + (end ? separator + fmtDate(end) : "") : "");
-    const [left = "", right] = text.split(separator);
+    const [left = "", ...rest] = text.split(separator);
+    const right = rest.length ? rest.join(separator) : undefined;
     const hint =
         right === undefined ? dateHint(left, true) + separator + dateHint("") : dateHint(right);
     const incomplete = range === null && (!start || !end);
