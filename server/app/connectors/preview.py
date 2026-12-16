@@ -56,7 +56,7 @@ class Preview:
 
     def serve(self, page: Page) -> None:
         """
-        Capture a masked viewport only on an explicit outstanding request.
+        Capture a viewport only on an explicit outstanding request.
         """
         try:
             future = self.requests.get_nowait()
@@ -67,11 +67,14 @@ class Preview:
 
         image = None
         try:
-            data = page.screenshot(
-                timeout=3000,
-                mask=[frame.locator(MASK) for frame in page.frames],
-                style=f"{MASK} {{ visibility: hidden !important; }}",
-            )
+            if preview_key() and os.environ.get("MONORI_LOCAL_PREVIEW_UNMASKED") == "1":
+                data = page.screenshot(timeout=3000)
+            else:
+                data = page.screenshot(
+                    timeout=3000,
+                    mask=[frame.locator(MASK) for frame in page.frames],
+                    style=f"{MASK} {{ visibility: hidden !important; }}",
+                )
             if len(data) <= MAX_PREVIEW_BYTES:
                 image = data
         except (self.browser_error, RuntimeError, OSError):

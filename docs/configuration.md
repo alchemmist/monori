@@ -41,8 +41,10 @@ During a live sync, **Take screenshot** requests a single viewport image for
 the signed-in owner. Click the thumbnail to zoom and press Escape to return.
 The browser serves requests while polling and waiting for answers; a blocking
 navigation may outlast the eight-second request. Retry rather than restarting
-sign-in. No file is written. Form controls are masked, but the page can still
-show private information. Do not share screenshots. This does not enable
+sign-in. No file is written. Form controls are masked by default. For a private,
+loopback-only development session the browser worker can explicitly set
+`MONORI_LOCAL_PREVIEW_UNMASKED=1` to show the original viewport. This may
+reveal credentials, codes and financial details. Keep it off in production. Do not share screenshots. This does not enable
 connector debug captures. Close the tab to discard the preview.
 
 ## The database file

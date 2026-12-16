@@ -730,10 +730,12 @@ class YandexPayConnector(PlaywrightConnector):
         return None
 
     def _keypad_step(self, page: Page) -> bool:
-        if not self._pay_typed:
-            return False
         field = page.locator("input[inputmode='none']:visible:not([autocomplete='one-time-code'])")
-        if field.count() != 1 or not (prompt := self._pin_prompt(page)):
+        if field.count() != 1:
+            return False
+        prompt = self._pin_prompt(page)
+        if not prompt:
+            self.journey.mark("pay_keypad_input")
             return False
         url = page.url
         try:
@@ -770,7 +772,8 @@ class YandexPayConnector(PlaywrightConnector):
             return False
         field = page.locator(f"{self.PIN_PANEL} input[inputmode='none']:visible")
         if field.count() != 1:
-            return self._keypad_step(page)
+            restored = bool(self.session and self.session.get("cookies"))
+            return (self._pay_typed or restored) and self._keypad_step(page)
         headings = page.locator(f"{self.PIN_PANEL} h1").all_inner_texts()
         if not headings or not headings[0].strip():
             return False

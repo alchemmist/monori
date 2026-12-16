@@ -368,7 +368,12 @@ def test_pay_keypad_without_legacy_css(
         assert prompts == ["code", "pin"]
 
 
-def test_preview_masks_form_values_in_the_viewport_and_frames(page: Page) -> None:
+@pytest.mark.parametrize("unmasked", [False, True])
+def test_preview_masks_form_values_in_the_viewport_and_frames(
+    page: Page, monkeypatch: pytest.MonkeyPatch, *, unmasked: bool
+) -> None:
+    monkeypatch.setenv("MONORI_LOCAL_PREVIEW_KEY", "offline-fixture")
+    monkeypatch.setenv("MONORI_LOCAL_PREVIEW_UNMASKED", "1" if unmasked else "0")
     page.set_content("<input value=first><iframe srcdoc='<input value=second>'></iframe>")
     nested = page.frame_locator("iframe").locator("input")
     nested.wait_for()
@@ -388,6 +393,59 @@ def test_preview_masks_form_values_in_the_viewport_and_frames(page: Page) -> Non
         page.locator("input").fill("changed")
         nested.fill("changed")
         nested.blur()
-        assert capture() == before
+        assert (capture() != before) is unmasked
         page.set_content("<h1>Another screen</h1>")
         assert capture() != before
+
+
+@pytest.mark.parametrize(
+    ("surface", "recognized"),
+    [
+        ("<h2>Введите код доступа</h2><input inputmode=none>", True),
+        ("<h2>Enter your PIN</h2><input inputmode=none>", True),
+        ("<h2>Введите код из SMS</h2><input inputmode=none>", False),
+        ("<h2>Enter PIN</h2><input inputmode=none autocomplete=one-time-code>", False),
+        ("<h2>Enter PIN</h2><input inputmode=none><input inputmode=none>", False),
+    ],
+)
+def test_restored_pay_session_can_start_at_keypad(
+    chromium: Browser, monkeypatch: pytest.MonkeyPatch, surface: str, *, recognized: bool
+) -> None:
+    connector = YandexPayConnector({}, session={"cookies": [{"name": "fixture"}]})
+    with chromium.new_context(offline=True, service_workers="block") as context:
+        context.route(
+            "**/*",
+            lambda route: route.fulfill(
+                content_type="text/html",
+                body='<meta charset="utf-8">'
+                + surface
+                + """
+                    <script>
+                      document.addEventListener('input', e => {
+                        if (e.target.value === '0123') {
+                          history.replaceState(null, '', '/my/history');
+                          document.body.innerHTML = '<main>history</main>';
+                        }
+                      });
+                    </script>
+                    """,
+            ),
+        )
+        tab = context.new_page()
+        monkeypatch.setattr(tab, "wait_for_timeout", lambda _: None)
+        prompts: list[str] = []
+
+        def answer(challenge: ConnectorChallenge) -> str:
+            prompts.append(challenge.kind)
+            assert challenge.kind == "pin"
+            return "0123"
+
+        monkeypatch.setattr(connector, "ask_sms", answer)
+        if not recognized:
+            tab.goto("https://bank.yandex.ru/_pay/login")
+            assert not connector.drive_pin_step(tab)
+            assert not prompts
+            return
+        connector.ensure_logged_in(tab)
+        assert prompts == ["pin"]
+        assert tab.locator("main").inner_text() == "history"
