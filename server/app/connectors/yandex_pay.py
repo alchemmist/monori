@@ -38,6 +38,7 @@ from monori.server.app.sync_protocol import MAX_BATCH_ROWS
 
 if TYPE_CHECKING:
     from monori.common import JsonValue
+    from monori.server.app.connectors.diagnostics import Stage
 
 MONTHS = {
     "января": 1,
@@ -93,6 +94,13 @@ PIN_INVALID = "Yandex Pay PIN must contain exactly four digits"
 PIN_INPUT_FAILED = "Yandex Pay PIN input is unavailable"
 CODE_INPUT_FAILED = "Yandex Pay confirmation is no longer available. Restart sign-in."
 HISTORY_READ_FAILED = "Yandex Pay could not read the history page. Retry the requested period."
+PAY_ALERT = "Yandex Pay showed an alert after confirmation. Check the Pay app before retrying."
+PAY_EXPIRED = "Yandex Pay reported an expired code. Restart sign-in for a new code."
+PAY_REJECTED = "Yandex Pay rejected the confirmation code. Restart sign-in and use the latest code."
+PAY_ALERT_SELECTOR = (
+    "[role='alertdialog']:visible, "
+    "[role='alert']:not(:empty:not([aria-label],[aria-labelledby],[title],[tabindex])):visible"
+)
 LOGIN_FAILED = "Yandex ID login did not reach payment history"
 NO_TRANSACTIONS = "Yandex Pay returned no transactions"
 FILTER_MISSING = "Yandex Pay Pay card history filter is unavailable"
@@ -471,6 +479,25 @@ class YandexPayConnector(PlaywrightConnector):
             ):
                 raise
 
+    def pay_blocker(self, page: Page) -> Stage:
+        """
+        Identify a blocking control without recording any page text or values.
+        """
+        checks: tuple[tuple[str, Stage], ...] = (
+            (f"{self.PIN_PANEL}:visible", "pay_pin_panel"),
+            ("input[inputmode='none']:visible", "pay_keypad_input"),
+            ("input[type='password']:visible", "pay_password_input"),
+            ("input:visible", "pay_other_input"),
+            ("dialog:visible, [role='dialog']:visible", "pay_dialog"),
+            ("[aria-busy='true']:visible", "pay_busy"),
+            ("iframe:visible", "pay_frame"),
+            (PAY_ALERT_SELECTOR, "pay_alert"),
+        )
+        return next(
+            (stage for selector, stage in checks if page.locator(selector).count()),
+            "pay_prompt_visible",
+        )
+
     def _idle_pay_page(self, page: Page) -> bool:
         """
         Never navigate away from another origin, an interactive form or a busy page.
@@ -480,12 +507,37 @@ class YandexPayConnector(PlaywrightConnector):
             return False
         if page.locator(
             "input:visible, iframe:visible, dialog:visible, [role='dialog']:visible, "
-            "[role='alertdialog']:visible, [aria-busy='true']:visible, [role='alert']:visible"
+            f"[aria-busy='true']:visible, {PAY_ALERT_SELECTOR}"
         ).count():
-            self.journey.mark("pay_prompt_visible")
+            self.journey.mark(self.pay_blocker(page))
             return False
         self.journey.mark("pay_idle")
         return True
+
+    def _check_pay_alert(self, page: Page) -> None:
+        if not self._pay_typed or not page.url.startswith("https://bank.yandex.ru/"):
+            return
+        alerts = page.locator(PAY_ALERT_SELECTOR)
+        if not alerts.count():
+            return
+        if alerts.filter(
+            has_text=re.compile(
+                r"срок действия кода ист[её]к|код (?:устарел|просрочен|ист[её]к)|"
+                r"code (?:has )?expired",
+                re.IGNORECASE,
+            )
+        ).count():
+            self.journey.mark("pay_code_expired")
+            raise PublicConnectorError(PAY_EXPIRED)
+        if alerts.filter(
+            has_text=re.compile(
+                r"неверный код|код (?:введ[её]н )?неверн|неправильный код|"
+                r"(?:invalid|incorrect) code",
+                re.IGNORECASE,
+            )
+        ).count():
+            self.journey.mark("pay_code_rejected")
+            raise PublicConnectorError(PAY_REJECTED)
 
     def _login_history_ready(self, page: Page, *, reopened: bool) -> bool:
         if page.url.partition("?")[0] != self.HISTORY_URL or page.query_selector("main") is None:
@@ -504,6 +556,7 @@ class YandexPayConnector(PlaywrightConnector):
         idle_url = ""
         idle = 0
         for _ in range(30):
+            self._check_pay_alert(page)
             if self.drive_pin_step(page):
                 idle = 0
                 page.wait_for_timeout(1500)
@@ -533,8 +586,9 @@ class YandexPayConnector(PlaywrightConnector):
                 self._open_login_history(page)
             page.wait_for_timeout(1000)
             page.wait_for_timeout(1500)
+        alert = self.journey.last == "pay_alert"
         self.journey.mark("login_exhausted")
-        raise PublicConnectorError(LOGIN_FAILED)
+        raise PublicConnectorError(PAY_ALERT if alert else LOGIN_FAILED)
 
     def _handle_login_form(self, page: Page) -> bool:
         if "/auth/suggest" in page.url and self.choose_suggested_account(page):

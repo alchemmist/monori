@@ -155,6 +155,9 @@ def test_replaced_otp_input_cannot_receive_parked_answer(
         "<div aria-busy=true>Loading</div>",
         "<iframe></iframe>",
         "<!-- silent failure -->",
+        "<div role=alert style='width:10px;height:10px'></div>",
+        "<div role=alert>Срок действия кода истёк</div>",
+        "<div role=alert>Неверный код</div>",
     ],
 )
 def test_pay_returns_to_history_after_code_form_disappears(
@@ -177,13 +180,13 @@ def test_pay_returns_to_history_after_code_form_disappears(
             route.fulfill(
                 content_type="text/html",
                 body="""
-                <input autocomplete="one-time-code" maxlength="4"
+                <meta charset=utf-8><input autocomplete="one-time-code" maxlength="4"
                 oninput="if(this.value.length===4) this.remove()">
                 """
                 + remaining,
             )
         else:
-            card = "" if remaining else "<button>Карта Пэй</button>"
+            card = "" if remaining.startswith("<!--") else "<button>Карта Пэй</button>"
             route.fulfill(content_type="text/html", body=f"<meta charset=utf-8><main>{card}</main>")
 
     monkeypatch.setattr(connector, "ask_sms", answer)
@@ -191,9 +194,16 @@ def test_pay_returns_to_history_after_code_form_disappears(
         context.route("**/*", respond)
         tab = context.new_page()
         monkeypatch.setattr(tab, "wait_for_timeout", lambda _: None)
-        if remaining:
-            with pytest.raises(PublicConnectorError, match="login did not reach"):
+        if remaining and "style=" not in remaining:
+            expected = {
+                "<div role=alert>Срок действия кода истёк</div>": yandex_pay.PAY_EXPIRED,
+                "<div role=alert>Неверный код</div>": yandex_pay.PAY_REJECTED,
+                "<div role=alert>Check</div>": yandex_pay.PAY_ALERT,
+                "<div role=alertdialog>Confirm</div>": yandex_pay.PAY_ALERT,
+            }.get(remaining, yandex_pay.LOGIN_FAILED)
+            with pytest.raises(PublicConnectorError) as failed:
                 connector.ensure_logged_in(tab)
+            assert str(failed.value) == expected
             assert loads == [connector.HISTORY_URL] * (2 if remaining.startswith("<!--") else 1)
             assert prompts == ["code"]
             return
@@ -218,3 +228,29 @@ def test_chromium_entry_error_is_classified_without_network(
             connector.ensure_logged_in(tab)
         assert requests == [connector.URL_HOME]
         assert connector.journey.last == "dns_failure"
+
+
+@pytest.mark.parametrize(
+    ("surface", "stage"),
+    [
+        ("<input>", "pay_other_input"),
+        ("<input type=password>", "pay_password_input"),
+        ("<input inputmode=none>", "pay_keypad_input"),
+        (
+            (
+                "<div class=LoginPage-module__pinAuthContent>"
+                "<section class=authUi><input></section></div>"
+            ),
+            "pay_pin_panel",
+        ),
+        ("<div role=alert>Private</div>", "pay_alert"),
+        ("<dialog open>Private</dialog>", "pay_dialog"),
+        ("<div aria-busy=true>Private</div>", "pay_busy"),
+        ("<iframe></iframe>", "pay_frame"),
+        ("", "pay_prompt_visible"),
+    ],
+)
+def test_pay_blocker_is_a_fixed_stage(page: Page, surface: str, stage: str) -> None:
+    page.set_content(surface)
+    connector = YandexPayConnector({})
+    assert connector.pay_blocker(page) == stage

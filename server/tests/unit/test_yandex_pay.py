@@ -1542,7 +1542,7 @@ def test_pay_recovery_waits_for_three_consecutive_idle_polls() -> None:
 
         @override
         def locator(self, selector: str) -> Locator:
-            if selector.startswith("input:visible"):
+            if selector.startswith("input:visible,"):
                 self.polls += 1
                 return Locator(present=self.polls == 3)
             return super().locator(selector)
