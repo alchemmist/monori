@@ -786,7 +786,11 @@ def _require_legacy_idle(identity: tuple[int, int], *, scheduled: bool = False) 
     if identity in _legacy_active:
         if scheduled:
             raise sync_schedule.BusyError
-        raise HTTPException(409, "legacy sync already active")
+        log.warning("bank_sync stage=connection_busy")
+        raise HTTPException(
+            409,
+            "This bank login is already syncing. Wait for it to finish before retrying.",
+        )
 
 
 @contextmanager

@@ -30,6 +30,7 @@ from monori.server.app.connectors.base import (
     SyncResult,
     SyncRow,
 )
+from monori.server.app.connectors.diagnostics import Journey
 from monori.server.app.connectors.periods import PullPlan, SyncBatch, SyncPeriod
 from monori.server.app.sync_protocol import PeriodResult
 
@@ -318,6 +319,7 @@ class PlaywrightConnector(Connector):
         Initialize the browser worker queues.
         """
         super().__init__(credentials, session, account_ref)
+        self.journey = Journey()
         self._context: _BrowserContext | None = None
         self._checkpoint: JsonObject | None = None
         self._worker: threading.Thread | None = None
@@ -432,6 +434,7 @@ class PlaywrightConnector(Connector):
         """
         Park the browser worker until the user provides challenge input.
         """
+        self.journey.mark("confirmation")
         if challenge and challenge.kind == "pin":
             self._checkpoint_cookies()
         self.from_worker.put(
@@ -449,20 +452,31 @@ class PlaywrightConnector(Connector):
         if kind != "sms" or code is None:
             msg = "login aborted"
             raise ConnectorError(msg)
+        self.journey.mark("answer")
         return code
 
     def _checkpoint_cookies(self) -> None:
         if self.checkpoint_login and self._context is not None:
             cookies = self._context.cookies()
             if cookies:
+                self.journey.mark("checkpoint")
                 self._checkpoint = {**(self.session or {}), "cookies": [*cookies]}
 
     def _restore_cookies(self, context: _BrowserContext) -> None:
         cookies = self.session.get("cookies") if self.session and self.checkpoint_login else None
         if isinstance(cookies, list):
+            self.journey.mark("restore")
             context.add_cookies([cookie for cookie in cookies if isinstance(cookie, dict)])
 
     def _run(self, request: str | PullPlan | None) -> None:
+        self.journey = Journey()
+        self.journey.start(self.bank)
+        try:
+            self._browse(request)
+        finally:
+            self.journey.end()
+
+    def _browse(self, request: str | PullPlan | None) -> None:
         try:
             playwright = load_sync_playwright()
         except ConnectorError as error:
@@ -488,8 +502,10 @@ class PlaywrightConnector(Connector):
                 try:
                     self._context = context
                     self._restore_cookies(context)
+                    self.journey.mark("login")
                     self.ensure_logged_in(page)
                     self._checkpoint_cookies()
+                    self.journey.mark("history")
                     data = (
                         self.download_period(page, request)
                         if isinstance(request, PullPlan)
@@ -500,6 +516,7 @@ class PlaywrightConnector(Connector):
                     self._save_debug(page)
                     raise
                 finally:
+                    self.journey.mark("save")
                     self._context = None
                     context.close()
                     if self._checkpoint is not None:
@@ -512,6 +529,7 @@ class PlaywrightConnector(Connector):
                     if isinstance(data, SyncBatch)
                     else SyncResult(data, session=session)
                 )
+                self.journey.mark("finished")
                 self.from_worker.put(("result", result))
         except PublicConnectorError as error:
             self.from_worker.put(("public_error", str(error)))

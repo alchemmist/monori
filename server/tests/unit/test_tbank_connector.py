@@ -9,6 +9,7 @@ encrypted-profile round-trip are all exercised without Chromium or the bank.
 
 import base64
 import io
+import logging
 import pathlib
 import sys
 import tarfile
@@ -522,6 +523,7 @@ def test_access_denied_popup_fails_fast_without_bank_text() -> None:
         match=r"^T-Bank blocked sign-in\. Check access in the bank app before retrying\.$",
     ):
         c.ensure_logged_in(page)
+    assert c.journey.last == "access_blocked"
 
     assert not any(event.kind == "fill" for event in page.log)
 
@@ -1180,8 +1182,10 @@ def test_quoted_separators_never_override_export_dialect(
 def test_stalled_login_does_not_expose_screen_text(monkeypatch: pytest.MonkeyPatch) -> None:
     page = FakePage()
     monkeypatch.setattr(TBankConnector, "LOGIN_STEPS", 0)
+    connector = _connector()
     with pytest.raises(PublicConnectorError) as failed:
-        _connector().ensure_logged_in(page)
+        connector.ensure_logged_in(page)
+    assert connector.journey.last == "login_exhausted"
     assert (
         str(failed.value)
         == "T-Bank sign-in did not reach the account page. Check your login and try again."
@@ -1215,3 +1219,106 @@ def test_export_auth_failure_before_or_during_navigation(
         )
     assert str(failed.value) == tbank_mod.LOGIN_EXPIRED
     assert not page.download_triggered
+
+
+@pytest.mark.parametrize(
+    "entry", [TBankConnector.URL_LOGIN, TBankConnector.URL_HOME, "https://id.tbank.ru/auth/"]
+)
+def test_tbank_rendered_login_survives_late_load_timeout(
+    entry: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.INFO, logger="uvicorn.error.monori")
+
+    class LatePage(FakePage):
+        @override
+        def goto(self, url: str, wait_until: str | None = None) -> None:
+            super().goto(url, wait_until)
+            self.url = entry
+            raise tbank_mod.PlaywrightTimeoutError(url)
+
+    page = LatePage()
+    connector = _connector()
+    connector.to_worker.put(("sms", "9999"))
+    connector.ensure_logged_in(page)
+    assert connector.is_logged_in(page)
+    assert [
+        line.split(" stage=")[1].split()[0]
+        for line in caplog.messages
+        if line.startswith("bank_sync ")
+    ] == ["navigation_timeout", "sso", "phone", "password", "confirmation", "answer", "pin"]
+    assert len([event for event in page.log if event.kind == "goto"]) == 1
+
+
+@pytest.mark.parametrize("entry", ["https://id.tbank.ru.invalid/auth/", TBankConnector.URL_HOME])
+def test_no_login_after_untrusted_or_empty_timeout(entry: str) -> None:
+    class LatePage(FakePage):
+        @override
+        def goto(self, url: str, wait_until: str | None = None) -> None:
+            self.url = entry
+            if entry != TBankConnector.URL_HOME:
+                self.stage = "phone"
+            raise tbank_mod.PlaywrightTimeoutError(url)
+
+    page = LatePage()
+    with pytest.raises(PublicConnectorError, match="T-Bank sign-in"):
+        _connector().ensure_logged_in(page)
+    assert not any(event.kind == "fill" for event in page.log)
+
+
+def test_fallback_login_opens_sso_once_and_records_transitions(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class LandingPage(FakePage):
+        @override
+        def goto(self, url: str, wait_until: str | None = None) -> None:
+            super().goto(url, wait_until)
+            if url == TBankConnector.URL_HOME:
+                self.url = "https://www.tbank.ru/"
+                self.stage = "start"
+
+    page = LandingPage()
+    connector = _connector()
+    connector.to_worker.put(("sms", "9999"))
+    shots: list[str] = []
+
+    def record(target: FakePage, name: str) -> None:
+        assert target is page
+        shots.append(name)
+
+    monkeypatch.setattr(connector, "shot", record)
+    connector.ensure_logged_in(page)
+    assert [event for event in page.log if event.kind == "goto"] == [
+        PageEvent("goto", TBankConnector.URL_HOME, "domcontentloaded"),
+        PageEvent("goto", TBankConnector.URL_LOGIN, "domcontentloaded"),
+    ]
+    assert [event.argument for event in page.log if event.kind == "wait"][:2] == [1500, 1500]
+    assert shots[:2] == ["01-open", "02-login"]
+    assert shots[-1] == "09-logged-in"
+
+
+def test_blocked_form_on_navigation_timeout_never_submits() -> None:
+    class BlockedTimeout(_BlockedPage):
+        @override
+        def goto(self, url: str, wait_until: str | None = None) -> None:
+            super().goto(url, wait_until)
+            raise tbank_mod.PlaywrightTimeoutError(url)
+
+    page = BlockedTimeout()
+    with pytest.raises(PublicConnectorError, match="T-Bank blocked sign-in"):
+        _connector().ensure_logged_in(page)
+    assert not any(event.kind == "fill" for event in page.log)
+
+
+def test_period_worker_redacts_unexpected_browser_failure(
+    pilot: SyncCapabilities, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class BrokenPage(FakePage):
+        @override
+        def goto(self, url: str, wait_until: str | None = None) -> None:
+            raise RuntimeError(url)
+
+    _install_fake_playwright(monkeypatch, BrokenPage())
+    plan = PullPlan.resolve(LEAP_DAY, SNAPSHOT, pilot)
+    with pytest.raises(ConnectorError) as failed:
+        TBankConnector(CREDS, account_ref="private-ref").pull(plan, plan.period)
+    assert str(failed.value) == "Browser period sync failed"

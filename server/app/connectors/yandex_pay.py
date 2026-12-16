@@ -32,6 +32,7 @@ from monori.server.app.connectors.playwright import (
     Page,
     PlaywrightConnector,
     PlaywrightError,
+    PlaywrightTimeoutError,
 )
 from monori.server.app.sync_protocol import MAX_BATCH_ROWS
 
@@ -454,16 +455,32 @@ class YandexPayConnector(PlaywrightConnector):
         try:
             self._login(page)
         except PlaywrightError:
+            self.journey.mark("browser_error")
             raise PublicConnectorError(LOGIN_FAILED) from None
 
+    def _open_login_history(self, page: Page) -> None:
+        try:
+            page.goto(self.HISTORY_URL, wait_until="domcontentloaded")
+        except PlaywrightTimeoutError:
+            self.journey.mark("navigation_timeout")
+            if (
+                page.url.partition("?")[0] != self.HISTORY_URL
+                or page.query_selector("main") is None
+            ):
+                raise
+
     def _login(self, page: Page) -> None:
-        page.goto(self.HISTORY_URL, wait_until="domcontentloaded")
+        self._open_login_history(page)
         page.wait_for_timeout(1500)
+        reopened = False
         for _ in range(30):
             if self.drive_pin_step(page):
                 page.wait_for_timeout(1500)
                 continue
-            if "/my/history" in page.url and page.query_selector("main") is not None:
+            if (
+                page.url.partition("?")[0] == self.HISTORY_URL
+                and page.query_selector("main") is not None
+            ):
                 return
             if "/auth/suggest" in page.url and self.choose_suggested_account(page):
                 continue
@@ -472,8 +489,17 @@ class YandexPayConnector(PlaywrightConnector):
             if self.drive_auth_step(page):
                 page.wait_for_timeout(1500)
                 continue
+            if not reopened and page.url.partition("?")[0] in {
+                "https://bank.yandex.ru/",
+                "https://bank.yandex.ru/my",
+                "https://bank.yandex.ru/my/",
+            }:
+                reopened = True
+                self.journey.mark("history_redirect")
+                self._open_login_history(page)
             page.wait_for_timeout(1000)
             page.wait_for_timeout(1500)
+        self.journey.mark("login_exhausted")
         raise PublicConnectorError(LOGIN_FAILED)
 
     def drive_pin_step(self, page: Page) -> bool:
@@ -489,6 +515,7 @@ class YandexPayConnector(PlaywrightConnector):
         if not headings or not headings[0].strip():
             return False
         prompt = headings[0].strip()
+        self.journey.mark("pin")
         value = self.ask_sms(ConnectorChallenge(kind="pin", prompt=prompt, code_length=4))
         if re.fullmatch(r"[0-9]{4}", value) is None:
             raise PublicConnectorError(PIN_INVALID)
@@ -513,6 +540,7 @@ class YandexPayConnector(PlaywrightConnector):
         """
         Select the requested account Yandex ID associates with the submitted phone.
         """
+        self.journey.mark("account_picker")
         account = self.credentials.get("yandex_account")
         account = account.strip() if isinstance(account, str) else ""
         login, separator, domain = account.partition("@")
@@ -574,6 +602,7 @@ class YandexPayConnector(PlaywrightConnector):
             "input[type='tel']:not([autocomplete='one-time-code']), input[name='login']"
         )
         if phone.count():
+            self.journey.mark("phone")
             value = self.credentials.get("phone")
             if not isinstance(value, str):
                 raise ConnectorError(PHONE_MISSING)
@@ -582,6 +611,7 @@ class YandexPayConnector(PlaywrightConnector):
             return True
         password = scope.locator("input[type='password'], input[autocomplete='current-password']")
         if password.count():
+            self.journey.mark("password")
             value = self.credentials.get("password")
             if not isinstance(value, str):
                 raise ConnectorError(LOGIN_CREDENTIAL_MISSING)
@@ -638,6 +668,27 @@ class YandexPayConnector(PlaywrightConnector):
                 field.dispose()
         return False
 
+    def _ask_code(self, *, yandex_pay_code: bool) -> str:
+        if yandex_pay_code:
+            self.journey.mark("pay")
+            self._checkpoint_cookies()
+        prompt = (
+            "Enter the 4-digit code sent by Yandex Pay."
+            if yandex_pay_code
+            else "Enter the code sent by Yandex via SMS."
+        )
+        value = self.ask_sms(
+            ConnectorChallenge(
+                kind="code",
+                prompt=prompt,
+                code_length=PAY_CODE_LENGTH if yandex_pay_code else 6,
+                can_resend=not yandex_pay_code,
+            )
+        )
+        if not yandex_pay_code and len(value) == PAY_CODE_LENGTH:
+            self._checkpoint_cookies()
+        return value
+
     def _answer_code(
         self, page: Page, scope: Page | FrameLocator, field: Element, challenge_url: str
     ) -> bool:
@@ -659,20 +710,9 @@ class YandexPayConnector(PlaywrightConnector):
             except PlaywrightError:
                 return False
 
-        prompt = (
-            "Enter the 4-digit code sent by Yandex Pay."
-            if yandex_pay_code
-            else "Enter the code sent by Yandex via SMS."
-        )
-        value = self.ask_sms(
-            ConnectorChallenge(
-                kind="code",
-                prompt=prompt,
-                code_length=PAY_CODE_LENGTH if yandex_pay_code else 6,
-                can_resend=not yandex_pay_code,
-            )
-        )
+        value = self._ask_code(yandex_pay_code=yandex_pay_code)
         if not current():
+            self.journey.mark("code_changed")
             return True
         if value == CODE_RESEND:
             scope.get_by_role(
@@ -698,6 +738,7 @@ class YandexPayConnector(PlaywrightConnector):
 
     def _check_history(self, page: Page) -> None:
         if page.url.partition("?")[0] != self.HISTORY_URL or page.query_selector("main") is None:
+            self.journey.mark("history_lost")
             raise PublicConnectorError(LOGIN_FAILED)
         if not self.pay_card_filter_active(page):
             raise PublicConnectorError(FILTER_MISSING)

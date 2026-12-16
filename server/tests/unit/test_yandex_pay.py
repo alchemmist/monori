@@ -374,6 +374,7 @@ def test_connector_auth_steps_and_history() -> None:
     suggest = Page("suggest")
     suggest.url = "https://passport.yandex.ru/pwl-yandex/auth/suggest"
     assert connector.choose_suggested_account(suggest)
+    assert connector.journey.last == "account_picker"
     assert suggest.mode == "logged"
     assert {param.name for param in connector.connection_params} == {
         "phone",
@@ -383,7 +384,9 @@ def test_connector_auth_steps_and_history() -> None:
     with pytest.raises(PublicConnectorError, match="requested account"):
         connector.choose_suggested_account(Page())
     assert connector.drive_auth_step(Page("phone"))
+    assert connector.journey.last == "phone"
     assert connector.drive_auth_step(Page("password"))
+    assert connector.journey.last == "password"
     assert connector.drive_auth_step(Page("code"))
     pay_code = ConnectorWithAnswer("1234")
     assert pay_code.drive_auth_step(Page("ypay_code"))
@@ -697,6 +700,7 @@ def test_pin_uses_bank_keypad_and_preserves_leading_zero() -> None:
     page = PinPage("pin")
     connector = ConnectorWithAnswer("0212")
     assert connector.drive_pin_step(page)
+    assert connector.journey.last == "pin"
     assert connector.messages == [
         ConnectorChallenge(kind="pin", prompt="Enter your PIN", code_length=4)
     ]
@@ -1229,8 +1233,11 @@ def test_second_midnight_stops_without_a_third_read(
     assert batch.status == "partial"
 
 
-def test_login_navigation_failure_does_not_expose_browser_details() -> None:
-    page = Page()
+@pytest.mark.parametrize("mode", ["code", "empty"])
+def test_login_navigation_failure_does_not_expose_browser_details(mode: str) -> None:
+    page = Page(mode)
+    if mode == "empty":
+        page.url = YandexPayConnector.HISTORY_URL
     page.goto = Mock(side_effect=PlaywrightTimeoutError("private browser details"))
     with pytest.raises(PublicConnectorError) as failed:
         YandexPayConnector({}).ensure_logged_in(page)
@@ -1244,7 +1251,9 @@ def test_removed_code_field_never_receives_an_answer(answer: str) -> None:
     field = Mock()
     field.first.element_handle.return_value.is_visible.return_value = False
     page.locator = Mock(return_value=field)
-    assert ConnectorWithAnswer(answer).drive_code_step(page, page)
+    connector = ConnectorWithAnswer(answer)
+    assert connector.drive_code_step(page, page)
+    assert connector.journey.last == "code_changed"
     field.first.element_handle.return_value.click.assert_not_called()
     assert not page.keyboard.method_calls
 
@@ -1369,8 +1378,10 @@ def test_history_retry_never_reads_a_redirected_login_page(week: PullPlan) -> No
         raise PlaywrightTimeoutError(msg)
 
     page.content = Mock(side_effect=redirect)
+    connector = YandexPayConnector({})
     with pytest.raises(PublicConnectorError, match="login did not reach"):
-        YandexPayConnector({}).download_period(page, week)
+        connector.download_period(page, week)
+    assert connector.journey.last == "history_lost"
     page.content.assert_called_once_with()
 
 
@@ -1464,3 +1475,49 @@ def test_frame_loss_during_revalidation_discards_the_answer(answer: str, probe: 
     handle.click.assert_not_called()
     handle.dispose.assert_called_once_with()
     assert not page.keyboard.method_calls
+
+
+def test_login_timeout_after_history_render_does_not_repeat_navigation() -> None:
+    page = Page()
+    page.url += "?private"
+    page.goto = Mock(side_effect=PlaywrightTimeoutError("late subresource"))
+    connector = YandexPayConnector({})
+    connector.ensure_logged_in(page)
+    assert connector.journey.last == "navigation_timeout"
+    page.goto.assert_called_once_with(YandexPayConnector.HISTORY_URL, wait_until="domcontentloaded")
+
+
+@pytest.mark.parametrize("landing", ["/", "/my", "/my/"])
+@pytest.mark.parametrize("stuck", [True, False])
+def test_login_recovers_bank_landing_only_once(landing: str, *, stuck: bool) -> None:
+    page = Page()
+    destination = f"https://bank.yandex.ru{landing}"
+    if landing != "/":
+        destination += "?private"
+
+    def navigate(url: str, *, wait_until: str) -> None:
+        assert url == YandexPayConnector.HISTORY_URL
+        assert wait_until == "domcontentloaded"
+        page.url = destination if stuck or page.goto_calls == 0 else url
+        page.goto_calls += 1
+        if page.goto_calls == 2 and landing == "/my/":
+            raise PlaywrightTimeoutError(url)
+
+    page.goto = Mock(side_effect=navigate)
+    connector = YandexPayConnector({})
+    if stuck:
+        with pytest.raises(PublicConnectorError, match="login did not reach"):
+            connector.ensure_logged_in(page)
+    else:
+        connector.ensure_logged_in(page)
+    assert page.goto_calls == 2
+    if not stuck and landing != "/my/":
+        assert connector.journey.last == "history_redirect"
+
+
+def test_login_timeout_rejects_foreign_document_even_with_main() -> None:
+    page = Page()
+    page.url = "https://example.invalid/my/history"
+    page.goto = Mock(side_effect=PlaywrightTimeoutError(page.url))
+    with pytest.raises(PublicConnectorError, match="login did not reach"):
+        YandexPayConnector({}).ensure_logged_in(page)
