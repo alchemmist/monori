@@ -66,6 +66,8 @@ def test_trace_correlates_to_loki(
         if status == StatusCode.OK:
             journey.mark("finished")
         journey.end()
+        assert journey.span is None
+        journey.end()
     finally:
         diagnostics.worker_tracer.cache_clear()
     factory.assert_called_once_with(timeout=5)

@@ -94,3 +94,4 @@ class Journey:
             sdk = importlib.import_module("monori.server.app.connectors.worker_otel")
             sdk.set_outcome(self.span, finished=self.last == "finished")
             self.span.end()
+            self.span = None
