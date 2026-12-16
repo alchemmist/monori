@@ -1521,3 +1521,35 @@ def test_login_timeout_rejects_foreign_document_even_with_main() -> None:
     page.goto = Mock(side_effect=PlaywrightTimeoutError(page.url))
     with pytest.raises(PublicConnectorError, match="login did not reach"):
         YandexPayConnector({}).ensure_logged_in(page)
+
+
+def test_pay_recovery_waits_for_three_consecutive_idle_polls() -> None:
+    class Landing(Page):
+        def __init__(self) -> None:
+            super().__init__("ypay_code")
+            self.keyboard = Mock()
+            self.keyboard.type.side_effect = lambda _: setattr(self, "mode", "idle")
+            self.polls = 0
+
+        @override
+        def goto(self, url: str, *, wait_until: str | None = None) -> None:
+            assert url == YandexPayConnector.HISTORY_URL
+            self.goto_calls += 1
+            if self.goto_calls == 2:
+                self.url = url
+                self.mode = "logged"
+
+        @override
+        def locator(self, selector: str) -> Locator:
+            if selector.startswith("input:visible"):
+                self.polls += 1
+                return Locator(present=self.polls == 3)
+            return super().locator(selector)
+
+    page = Landing()
+    connector = ConnectorWithAnswer("0123")
+    connector.ensure_logged_in(page)
+    assert page.goto_calls == 2
+    assert page.polls == 6
+    assert len(connector.messages) == 1
+    assert connector.journey.last == "pay_reopen"

@@ -1322,3 +1322,96 @@ def test_period_worker_redacts_unexpected_browser_failure(
     with pytest.raises(ConnectorError) as failed:
         TBankConnector(CREDS, account_ref="private-ref").pull(plan, plan.period)
     assert str(failed.value) == "Browser period sync failed"
+
+
+@pytest.mark.parametrize(
+    ("reason", "stage", "calls"),
+    [
+        ("ERR_CONNECTION_RESET", "connection_reset", 2),
+        ("ERR_EMPTY_RESPONSE", "connection_reset", 2),
+        ("ERR_CONNECTION_CLOSED", "connection_reset", 2),
+        ("ERR_ABORTED", "navigation_interrupted", 2),
+        ("ERR_NAME_NOT_RESOLVED", "dns_failure", 1),
+        ("ERR_CERT_DATE_INVALID", "tls_failure", 1),
+        ("ERR_SSL_PROTOCOL_ERROR", "tls_failure", 1),
+        ("ERR_ABORTED_EXTRA", "entry_failed", 1),
+        ("unknown", "entry_failed", 1),
+    ],
+)
+def test_entry_failure_is_bounded_and_private(
+    reason: str, stage: str, calls: int, caplog: pytest.LogCaptureFixture
+) -> None:
+    class Unavailable(FakePage):
+        @override
+        def goto(self, url: str, wait_until: str | None = None) -> None:
+            self.log.append(PageEvent("goto", url, wait_until))
+            self.url = "chrome-error://chromewebdata/"
+            msg = f"Page.goto: net::{reason} at private.example/?private"
+            raise tbank_mod.PlaywrightError(msg)
+
+    caplog.set_level(logging.INFO, logger="uvicorn.error.monori")
+    page = Unavailable()
+    connector = _connector()
+    with pytest.raises(PublicConnectorError) as failed:
+        connector.ensure_logged_in(page)
+    assert str(failed.value) == "T-Bank sign-in page could not be opened. Try again later."
+    assert connector.journey.last == stage
+    assert "private" not in caplog.text
+    assert [event for event in page.log if event.kind == "goto"] == [
+        PageEvent("goto", TBankConnector.URL_HOME, "domcontentloaded")
+    ] * calls
+    assert not any(event.kind == "fill" for event in page.log)
+
+
+@pytest.mark.parametrize(
+    "landing",
+    [
+        "about:blank",
+        TBankConnector.URL_HOME,
+        "https://id.tbank.ru/auth/",
+        TBankConnector.URL_LOGIN,
+        "https://id.tbank.ru.invalid/auth/",
+    ],
+)
+def test_interrupted_entry_recovers_without_replaying_authentication(landing: str) -> None:
+    class Interrupted(FakePage):
+        @override
+        def goto(self, url: str, wait_until: str | None = None) -> None:
+            first = not self.log
+            super().goto(url, wait_until)
+            if first:
+                self.url = landing
+                msg = "net::ERR_ABORTED"
+                raise tbank_mod.PlaywrightError(msg)
+
+    page = Interrupted()
+    connector = _connector()
+    connector.to_worker.put(("sms", "9999"))
+    if ".invalid" in landing:
+        with pytest.raises(PublicConnectorError, match="could not be opened"):
+            connector.ensure_logged_in(page)
+        assert not any(event.kind == "fill" for event in page.log)
+        return
+    connector.ensure_logged_in(page)
+    assert connector.is_logged_in(page)
+    expected = 2 if landing in {"about:blank", TBankConnector.URL_HOME} else 1
+    assert len([event for event in page.log if event.kind == "goto"]) == expected
+    assert [event.argument for event in page.log if event.kind == "fill"] == [
+        TBankConnector.SEL_PHONE,
+        TBankConnector.SEL_PASSWORD,
+        TBankConnector.SEL_OTP,
+    ]
+
+
+def test_origin_change_while_waiting_does_not_receive_otp(monkeypatch: pytest.MonkeyPatch) -> None:
+    page = FakePage()
+    connector = _connector()
+
+    def switch(_challenge: ConnectorChallenge) -> str:
+        page.url = "https://id.tbank.ru.invalid/auth/"
+        return "9999"
+
+    monkeypatch.setattr(connector, "ask_sms", switch)
+    with pytest.raises(PublicConnectorError, match="could not be opened"):
+        connector.ensure_logged_in(page)
+    assert PageEvent("fill", TBankConnector.SEL_OTP, "9999") not in page.log

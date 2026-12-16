@@ -189,6 +189,18 @@ the bounded polling loop ended; `browser_error` is a browser operation failure;
 browser only, not the database commit or proof of coverage. A duplicate request
 can produce `stage=connection_busy` on the API without launching a browser.
 
+After a four-digit Pay answer, `pay_typed` confirms keyboard input, not
+acceptance by the bank. Three consecutive idle polls at the same bank URL
+can trigger one `pay_reopen` of the fixed history page. A visible input,
+frame, dialog, busy indicator or alert blocks this recovery. `pay_offsite`
+means the browser is outside the bank origin. No answer is replayed.
+
+For T-Bank, `navigation_interrupted` and `connection_reset` during the initial
+home navigation can trigger one `entry_retry` before any credential entry.
+An existing sign-in redirect takes precedence. `dns_failure`, `tls_failure`
+and unclassified `entry_failed` do not trigger this retry. No raw network
+error or URL is included in these events.
+
 Trace export is off by default. On the worker only, configure
 `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` with the trusted HTTPS OTLP/HTTP traces
 URL and set the matching `OTEL_EXPORTER_OTLP_TRACES_CERTIFICATE`,

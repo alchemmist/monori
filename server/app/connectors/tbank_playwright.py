@@ -32,6 +32,7 @@ import csv
 import logging
 import os
 import pathlib
+import re
 import tempfile
 from collections import Counter
 from dataclasses import dataclass
@@ -76,6 +77,7 @@ class _LoginState:
 
 type _LocatorPage = _Page
 
+ENTRY_FAILED = "T-Bank sign-in page could not be opened. Try again later."
 LOGIN_BLOCKED = "T-Bank blocked sign-in. Check access in the bank app before retrying."
 LOGIN_FAILED = "T-Bank sign-in did not reach the account page. Check your login and try again."
 OPERATIONS_FAILED = "T-Bank could not open the operations export. Check the linked account."
@@ -307,7 +309,25 @@ class TBankPlaywrightConnector(PlaywrightConnector):
             self.journey.mark("browser_error")
             raise PublicConnectorError(LOGIN_FAILED) from None
 
-    def _login(self, page: _Page) -> None:
+    def _entry_error(self, error: Exception) -> bool:
+        """Classify the Chromium error code only, never its URL or call log."""
+        match = re.match(r"(?:Page.goto: )?net::(ERR_[A-Z0-9_]+)\b", str(error))
+        code = match[1] if match else ""
+        if code == "ERR_ABORTED":
+            self.journey.mark("navigation_interrupted")
+            return True
+        if code in {"ERR_CONNECTION_RESET", "ERR_CONNECTION_CLOSED", "ERR_EMPTY_RESPONSE"}:
+            self.journey.mark("connection_reset")
+            return True
+        if code == "ERR_NAME_NOT_RESOLVED":
+            self.journey.mark("dns_failure")
+        elif code.startswith(("ERR_CERT_", "ERR_SSL_")):
+            self.journey.mark("tls_failure")
+        else:
+            self.journey.mark("entry_failed")
+        return False
+
+    def _open_home(self, page: _Page) -> None:
         try:
             page.goto(self.URL_HOME, wait_until="domcontentloaded")
         except PlaywrightTimeoutError:
@@ -319,6 +339,25 @@ class TBankPlaywrightConnector(PlaywrightConnector):
                 and page.query_selector(self.SEL_PHONE)
             ):
                 raise
+        except PlaywrightError as error:
+            if not self._entry_error(error):
+                raise PublicConnectorError(ENTRY_FAILED) from None
+            page.wait_for_timeout(1000)
+            self._raise_if_auth_error(page)
+            self._raise_if_access_denied(page)
+            if page.url.startswith(("https://id.tbank.ru/", self.URL_LOGIN)):
+                return
+            if page.url not in {"about:blank", "chrome-error://chromewebdata/", self.URL_HOME}:
+                raise PublicConnectorError(ENTRY_FAILED) from None
+            self.journey.mark("entry_retry")
+            try:
+                page.goto(self.URL_HOME, wait_until="domcontentloaded")
+            except PlaywrightError as retry:
+                self._entry_error(retry)
+                raise PublicConnectorError(ENTRY_FAILED) from None
+
+    def _login(self, page: _Page) -> None:
+        self._open_home(page)
         page.wait_for_timeout(1_500)
         self.shot(page, "01-open")
         if self.is_logged_in(page):
@@ -359,6 +398,7 @@ class TBankPlaywrightConnector(PlaywrightConnector):
             self.shot(page, f"step-{step:02d}")
 
     def _drive_sso_step(self, page: _Page, state: _LoginState) -> None:
+        self._require_sign_in_origin(page)
         self._raise_if_auth_error(page)
         self._raise_if_access_denied(page)
         if page.query_selector(self.SEL_PHONE):
@@ -374,6 +414,11 @@ class TBankPlaywrightConnector(PlaywrightConnector):
             self._submit_pin(page, state)
         elif "/auth/" not in page.url:
             self._return_to_home(page)
+
+    @staticmethod
+    def _require_sign_in_origin(page: _Page) -> None:
+        if not page.url.startswith(("https://www.tbank.ru/", "https://id.tbank.ru/")):
+            raise PublicConnectorError(ENTRY_FAILED)
 
     def _raise_if_access_denied(self, page: _Page) -> None:
         if self._access_denied(page):
@@ -397,6 +442,7 @@ class TBankPlaywrightConnector(PlaywrightConnector):
         code = self.ask_sms(
             ConnectorChallenge(kind="code", prompt=state.otp_prompt, can_resend=True)
         )
+        self._require_sign_in_origin(page)
         self._raise_if_auth_error(page)
         page.fill(self.SEL_OTP, code)
         state.otp_prompt = "the bank rejected the code — check it and try again"
