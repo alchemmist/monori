@@ -1465,7 +1465,7 @@ def test_entry_retry_timeout_checks_the_rendered_form(*, rendered: bool) -> None
 
 
 def test_quoted_multiline_statement(pilot: SyncCapabilities) -> None:
-    text = "sep=;\r\n" + RANGE_HEADER + DEBIT.replace("Cafe", '"Cafe;\r\nShop"') + CREDIT
+    text = "sep=;\r\n" + RANGE_HEADER + "\n" + DEBIT.replace("Cafe", '"Cafe;\r\nShop"') + CREDIT
     page = FakePage(scenario="logged_in", csv=text)
     connector = TBankConnector(CREDS, account_ref="test")
     batch = connector.download_period(page, PullPlan.resolve(LEAP_DAY, SNAPSHOT, pilot))
@@ -1505,3 +1505,18 @@ def test_date_column_need_not_be_first(pilot: SyncCapabilities, label: str) -> N
     page = FakePage(scenario="logged_in", csv=header + debit)
     batch = connector.download_period(page, PullPlan.resolve(LEAP_DAY, SNAPSHOT, pilot))
     assert [row.amount for row in batch.rows] == [-200]
+
+
+def test_dismissed_interstitials_wait_for_the_page() -> None:
+    class InterstitialPage(FakePage):
+        @override
+        def locator(self, selector: str) -> FakeLocator:
+            if selector == "text=Пропустить":
+                return FakeLocator(self, present=True, on_click=self.advance)
+            return super().locator(selector)
+
+    page = InterstitialPage(scenario="quick")
+    connector = TBankConnector({"phone": "+70000000000"}, account_ref="test")
+    connector.ensure_logged_in(page)
+    assert PageEvent("wait", 1000) in page.log
+    assert page.stage == "in"

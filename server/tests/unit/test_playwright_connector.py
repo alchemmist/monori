@@ -5,6 +5,7 @@ import builtins
 import importlib
 import queue
 import tarfile
+from concurrent.futures import Future
 from io import BytesIO
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
@@ -15,6 +16,7 @@ import pytest
 
 from monori.common import JsonValue
 from monori.server.app.connectors import playwright as playwright_module
+from monori.server.app.connectors import preview
 from monori.server.app.connectors.base import (
     ConnectorChallenge,
     ConnectorError,
@@ -23,6 +25,7 @@ from monori.server.app.connectors.base import (
     SyncResult,
 )
 from monori.server.app.connectors.playwright import PlaywrightConnector, ToWorkerMessage
+from monori.server.app.sync_runner import browser_preview
 
 
 def test_load_rejects_module_without_factory(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -342,3 +345,27 @@ def test_trust_database_is_only_used_by_tbank(
     with pytest.raises(PublicConnectorError, match="trust database is unavailable"):
         PlaywrightConnector({}).sync()
     runtime.firefox.launch_persistent_context.assert_called_once()
+
+
+def test_preview_timeout_and_unmasked_capture(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("MONORI_LOCAL_PREVIEW_KEY", raising=False)
+    assert browser_preview(PlaywrightConnector({})) is None
+    monkeypatch.setenv("MONORI_LOCAL_PREVIEW_KEY", "fixture")
+    monkeypatch.setenv("MONORI_LOCAL_PREVIEW_UNMASKED", "1")
+    monkeypatch.setattr(preview, "PREVIEW_TIMEOUT", 0)
+    connector = PlaywrightConnector({})
+    assert connector.preview is not None
+    assert connector.preview.request() is None
+    assert connector.preview.request() is None
+    page = Mock()
+    connector.pause(page, 250)
+    assert page.wait_for_timeout.call_args_list == [call(200), call(50)]
+    page.screenshot.assert_not_called()
+    result: Future[bytes | None] = Future()
+    connector.preview.requests.put_nowait(result)
+    page.screenshot.return_value = b"fixture"
+    connector.pause(page, 100)
+    assert result.result(timeout=0) == b"fixture"
+    page.screenshot.assert_called_once_with(timeout=3000)
+    connector.cancelled.set()
+    assert browser_preview(connector) is None

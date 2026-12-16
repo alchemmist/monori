@@ -139,6 +139,12 @@ describe("ConnectionDialog", () => {
                 await user.click(screen.getByRole("button", { name: "Connect & sync" }));
                 await user.click(await screen.findByRole("button", { name: "Take screenshot" }));
                 const image = await screen.findByAltText("Bank browser screenshot");
+                const zoom = vi.spyOn(image, "click").mockImplementation(() => {});
+                await user.click(
+                    screen.getByRole("button", { name: "Enlarge browser screenshot" }),
+                );
+                expect(zoom).toHaveBeenCalledOnce();
+                zoom.mockRestore();
                 await user.click(screen.getByRole("button", { name: "Refresh screenshot" }));
                 expect(await screen.findByText(/Browser not available/)).toBeVisible();
                 expect(image).toHaveAttribute("src", "blob:local");
@@ -1092,49 +1098,58 @@ describe("Manual sync", () => {
         );
         expect(screen.getByText(/Transaction dates:/)).toBeVisible();
     });
-    it("freezes an initial T-Bank week through rotating questions", async () => {
-        vi.spyOn(api, "connectionsAvailable").mockResolvedValue([
-            { ...connector, bank: "tbank", manualPeriods },
-        ]);
-        vi.spyOn(useStore.getState(), "createConnection").mockResolvedValue({ id: 7 });
-        vi.spyOn(useStore.getState(), "patchAccount").mockResolvedValue();
-        const sync = vi
-            .spyOn(useStore.getState(), "syncConnection")
-            .mockResolvedValue({ status: "awaiting_sms", challengeId: "first" });
-        const requested = { start: "2024-02-29", end: "2024-03-06" };
-        const sms = vi
-            .spyOn(useStore.getState(), "submitConnectionSms")
-            .mockResolvedValueOnce({ status: "awaiting_sms", challengeId: "second" })
-            .mockResolvedValueOnce({
-                status: "connected",
-                inserted: 0,
-                skipped: 0,
-                periods: [
-                    { accountId: 1, requested, outcome: "partial" },
-                    { accountId: 2, requested, outcome: "empty" },
-                ],
-            });
-        const { user } = renderUI(<ConnectionDialog account={account} onClose={vi.fn()} />);
-        await user.type(await screen.findByLabelText("Login"), "test");
-        expect(screen.getByRole("button", { name: "All time" })).toBeEnabled();
-        await user.click(await screen.findByRole("button", { name: "Last week" }));
-        expect(screen.getByLabelText("Sync period")).toHaveValue("29.02.2024 — 06.03.2024");
-        await user.click(screen.getByRole("button", { name: "Connect & sync" }));
-        expect(sync).toHaveBeenCalledWith(7, { kind: "custom", ...requested }, expect.any(String));
-        for (const id of ["first", "second"]) {
-            await user.type(await screen.findByLabelText("SMS code"), "1234");
-            expect(screen.getByText(/Requested: 2024-02-29/)).toBeVisible();
-            await user.click(screen.getByRole("button", { name: "Confirm" }));
-            expect(sms).toHaveBeenLastCalledWith(7, "1234", id);
-        }
-        expect(
-            await screen.findByText(
-                /Partial — no transactions were imported. The bank did not confirm an empty period./,
-            ),
-        ).toHaveClass("t-warning");
-        expect(screen.queryByText(/Requested:/)).toBeNull();
-        expect(screen.getByText(/No transactions in this period/)).toHaveClass("t-secondary");
-    });
+    it.each([0, 1])(
+        "freezes an initial T-Bank week through rotating questions (%i inserted)",
+        async (inserted) => {
+            vi.spyOn(api, "connectionsAvailable").mockResolvedValue([
+                { ...connector, bank: "tbank", manualPeriods },
+            ]);
+            vi.spyOn(useStore.getState(), "createConnection").mockResolvedValue({ id: 7 });
+            vi.spyOn(useStore.getState(), "patchAccount").mockResolvedValue();
+            const sync = vi
+                .spyOn(useStore.getState(), "syncConnection")
+                .mockResolvedValue({ status: "awaiting_sms", challengeId: "first" });
+            const requested = { start: "2024-02-29", end: "2024-03-06" };
+            const sms = vi
+                .spyOn(useStore.getState(), "submitConnectionSms")
+                .mockResolvedValueOnce({ status: "awaiting_sms", challengeId: "second" })
+                .mockResolvedValueOnce({
+                    status: "connected",
+                    inserted,
+                    skipped: 0,
+                    periods: [
+                        { accountId: 1, requested, outcome: "partial" },
+                        { accountId: 2, requested, outcome: "empty" },
+                    ],
+                });
+            const { user } = renderUI(<ConnectionDialog account={account} onClose={vi.fn()} />);
+            await user.type(await screen.findByLabelText("Login"), "test");
+            expect(screen.getByRole("button", { name: "All time" })).toBeEnabled();
+            await user.click(await screen.findByRole("button", { name: "Last week" }));
+            expect(screen.getByLabelText("Sync period")).toHaveValue("29.02.2024 — 06.03.2024");
+            await user.click(screen.getByRole("button", { name: "Connect & sync" }));
+            expect(sync).toHaveBeenCalledWith(
+                7,
+                { kind: "custom", ...requested },
+                expect.any(String),
+            );
+            for (const id of ["first", "second"]) {
+                await user.type(await screen.findByLabelText("SMS code"), "1234");
+                expect(screen.getByText(/Requested: 2024-02-29/)).toBeVisible();
+                await user.click(screen.getByRole("button", { name: "Confirm" }));
+                expect(sms).toHaveBeenLastCalledWith(7, "1234", id);
+            }
+            expect(
+                await screen.findByText(
+                    inserted
+                        ? /Partial — some transactions may be missing/
+                        : /Partial — no transactions were imported. The bank did not confirm an empty period./,
+                ),
+            ).toHaveClass("t-warning");
+            expect(screen.queryByText(/Requested:/)).toBeNull();
+            expect(screen.getByText(/No transactions in this period/)).toHaveClass("t-secondary");
+        },
+    );
     it("previews linked sources before sync and invalidates dates on edits", async () => {
         vi.spyOn(api, "connectionsAvailable").mockResolvedValue([
             { ...connector, manualPeriods, verifiedRefresh: true },

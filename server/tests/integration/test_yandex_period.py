@@ -307,6 +307,12 @@ def test_preview_is_owner_only_and_does_not_consume_the_question(
 
     monkeypatch.setattr(YandexPayConnector, "ensure_logged_in", park)
     assert client.post(image).status_code == 409
+    assert (
+        service.post(
+            f"/runs/{cid}/preview", headers={"X-Monori-Preview": sync_service.preview_key()}
+        ).status_code
+        == 409
+    )
     question = client.post(path, json=WEEK)
     assert question.json()["status"] == "awaiting_sms"
     other = login_as(client, "another@example.com")
@@ -322,6 +328,8 @@ def test_preview_is_owner_only_and_does_not_consume_the_question(
     assert page.screenshot.call_args.kwargs["mask"]
     assert client.post(image).status_code == 200
     assert page.screenshot.call_count == 2
+    page.screenshot.side_effect = RuntimeError("closed")
+    assert client.post(image).status_code == 409
     assert client.post(f"/api/connections/{cid}/cancel").status_code == 200
     assert client.post(image).status_code == 409
 
@@ -378,3 +386,15 @@ def test_owner_confirms_year_only_for_this_run(
     assert answer.json()["inserted"] == 0
     assert answer.json()["skipped"] == (3 if choice == "1" else 1)
     assert len(api.snapshot().transactions) == (3 if choice == "1" else 1)
+
+
+def test_legacy_preview_requires_active_local_browser(
+    cid: int, client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("MONORI_LOCAL_PREVIEW_KEY", "fixture")
+    runner = LocalRunner()
+    monkeypatch.setattr(connections, "get_runner", lambda: runner)
+    monkeypatch.setattr(connections, "_legacy_runs", MagicMock(get=MagicMock(return_value=uuid4())))
+    response = client.post(f"/api/connections/{cid}/sync/preview-image")
+    assert response.status_code == 409
+    assert response.json()["detail"] == "Browser preview unavailable"

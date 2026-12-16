@@ -117,6 +117,7 @@ export default function ConnectionDialog({
     const [result, setResult] = useState<SyncResult | null>(null);
     const [error, setError] = useState("");
     const [pendingLink, setPendingLink] = useState<Id | null>(null);
+    const localPreview = import.meta.env.DEV && import.meta.env["VITE_LOCAL_BANK_PREVIEW"] === "1";
     const [previewEpoch, setPreviewEpoch] = useState(0);
     const [connId, setConnId] = useState<Id | null>(connection?.id ?? null);
 
@@ -860,6 +861,7 @@ export default function ConnectionDialog({
     }
 
     const apply = footer.onApply;
+    const previewActive = step === "syncing" || signIn != null || active || (background && busy);
     return (
         <Tab
             title={`Bank sync — ${account.name}`}
@@ -948,23 +950,15 @@ export default function ConnectionDialog({
                             Requested: {range.start} — {range.end}
                         </Txt>
                     )}
-                {import.meta.env.DEV &&
-                    import.meta.env["VITE_LOCAL_BANK_PREVIEW"] === "1" &&
-                    connId != null &&
-                    progress?.stage !== "cancelled" && (
-                        <Suspense fallback={null}>
-                            <BrowserPreview
-                                key={`${connId}:${previewEpoch}`}
-                                id={connId}
-                                active={
-                                    step === "syncing" ||
-                                    signIn != null ||
-                                    active ||
-                                    (background && busy)
-                                }
-                            />
-                        </Suspense>
-                    )}
+                {localPreview && connId != null && progress?.stage !== "cancelled" && (
+                    <Suspense fallback={null}>
+                        <BrowserPreview
+                            key={`${connId}:${previewEpoch}`}
+                            id={connId}
+                            active={previewActive}
+                        />
+                    </Suspense>
+                )}
             </div>
         </Tab>
     );

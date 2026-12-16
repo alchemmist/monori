@@ -840,3 +840,18 @@ def test_remote_failure_retains_visibility_and_checkpoint(
     assert isinstance(failure.value, PublicConnectorError) == (status == "public_error")
     assert str(failure.value) == (message or "sync failed")
     assert failure.value.checkpoint == checkpoint
+
+
+def test_remote_preview_refuses_nonlocal_workers_and_network_errors(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("MONORI_LOCAL_PREVIEW_KEY", "fixture")
+
+    def fail(request: httpx.Request) -> httpx.Response:
+        assert request.url.host == "127.0.0.1"
+        msg = "offline"
+        raise httpx.ConnectError(msg)
+
+    for url in ("http://worker", "http://127.0.0.1"):
+        with httpx.Client(base_url=url, transport=httpx.MockTransport(fail)) as client:
+            assert RemoteRunner(url, client=client).preview(1) is None

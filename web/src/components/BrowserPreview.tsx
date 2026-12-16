@@ -53,8 +53,10 @@ export default function BrowserPreview({ id, active }: { id: Id; active: boolean
         } catch {
             if (!controller.signal.aborted) setFailed(true);
         } finally {
-            request.current = null;
-            setLoading(false);
+            if (request.current === controller) {
+                request.current = null;
+                if (!controller.signal.aborted) setLoading(false);
+            }
         }
     };
     if (!active && !image) return null;

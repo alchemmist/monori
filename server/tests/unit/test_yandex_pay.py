@@ -1608,3 +1608,158 @@ def test_heading_time_must_confirm_visible_date(
     assert batch.status == "partial"
     assert [row.date[:10] for row in batch.rows] == ([] if stage else ["2024-03-05"])
     assert connector.journey.last == stage
+
+
+@pytest.mark.parametrize(
+    "case",
+    ["expired", "rejected", "changed", "dismissed", "detached", "generic", "correct", "stop"],
+)
+def test_pay_recovery_after_submitting_code(case: str) -> None:
+    page = Mock(url=YandexPayConnector.HISTORY_URL)
+    connector = ConnectorWithAnswer("0123")
+    alerts, code, button = Mock(), Mock(), Mock()
+    field = code.first.element_handle.return_value
+    field.get_attribute.return_value = "4"
+    code.count.return_value = 1
+    message = "Invalid code" if case in ("rejected", "correct") else "Code expired"
+    if case == "generic":
+        message = "Enter code"
+    alerts.filter.side_effect = lambda *, has_text: Mock(
+        count=lambda: bool(has_text.search(message))
+    )
+    alerts.count.side_effect = (
+        [1, int(case != "changed"), 0]
+        if case not in ("correct", "generic", "dismissed")
+        else [1, 0]
+    )
+    control = Mock()
+    control.count.return_value = 1
+    control.element_handle.return_value = button
+    absent = Mock(count=lambda: 0)
+
+    def locate(selector: str) -> Mock:
+        if "aria-live" in selector:
+            return alerts
+        return code if "one-time-code" in selector else absent
+
+    def open_form(*_args: str, **_kwargs: str) -> None:
+        assert connector.drive_code_step(page, page)
+        if case != "dismissed":
+            connector.answer = CODE_RESEND if case != "correct" else "4321"
+
+    page.goto.side_effect = open_form
+    page.locator.side_effect = locate
+    page.get_by_role.side_effect = lambda role, **_: (
+        control if role == "button" and case not in ("correct", "stop") else absent
+    )
+    if case == "detached":
+        button.click.side_effect = yandex_pay_module.PlaywrightError("gone")
+        with pytest.raises(PublicConnectorError, match=yandex_pay_module.PAY_RESEND_FAILED):
+            connector.ensure_logged_in(page)
+    elif case == "stop":
+        with pytest.raises(PublicConnectorError, match=yandex_pay_module.PAY_EXPIRED):
+            connector.ensure_logged_in(page)
+    else:
+        connector.ensure_logged_in(page)
+    if case in ("changed", "dismissed", "generic", "correct", "stop"):
+        button.click.assert_not_called()
+    else:
+        button.click.assert_called_once()
+        assert connector.messages[1].can_resend
+    if case == "correct":
+        field.fill.assert_called_once_with("", timeout=5000)
+        assert page.keyboard.type.call_args_list == [call("0123"), call("4321")]
+    assert len(connector.messages) == (1 if case in ("generic", "stop") else 2)
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "keyboard",
+        "buttons",
+        "missing",
+        "ambiguous",
+        "changed",
+        "hidden",
+        "invalid",
+        "broken",
+        "removed",
+    ],
+)
+def test_restored_keypad_checks_prompt_and_original_input(case: str) -> None:
+    page = Mock(url=YandexPayConnector.HISTORY_URL)
+    field, labels, buttons = Mock(), Mock(), Mock()
+    field.count.return_value = 1
+    labels.count.return_value = 2 if case == "ambiguous" else 1
+    labels.filter.return_value.count.return_value = int(case != "missing")
+    node = field.element_handle.return_value
+    node.get_attribute.return_value = "numeric" if case == "changed" else "none"
+    node.is_visible.return_value = case != "hidden"
+    if case == "removed":
+        node.is_visible.side_effect = [True, False]
+    if case == "broken":
+        node.type.side_effect = yandex_pay_module.PlaywrightError("detached")
+    buttons.all_inner_texts.return_value = (
+        list("0123456789") if case in ("buttons", "removed") else []
+    )
+
+    def locate(selector: str) -> Mock:
+        if selector.startswith(YandexPayConnector.PIN_PANEL):
+            return Mock(count=lambda: 0)
+        if "xpath=" in selector:
+            return labels
+        return buttons if "button:visible" in selector else field
+
+    page.locator.side_effect = locate
+    connector = ConnectorWithAnswer("bad" if case == "invalid" else "0212")
+    connector.session = {"cookies": [{"name": "fixture"}]}
+    if case in ("invalid", "broken"):
+        with pytest.raises(PublicConnectorError, match="PIN"):
+            connector.drive_pin_step(page)
+    elif case in ("missing", "ambiguous"):
+        assert not connector.drive_pin_step(page)
+        assert not connector.messages
+    else:
+        assert connector.drive_pin_step(page)
+    if case == "keyboard":
+        node.type.assert_called_once_with("0212", delay=100, timeout=5000)
+    elif case != "broken":
+        node.type.assert_not_called()
+    assert buttons.nth.call_args_list == (
+        [call(0), call(2), call(1), call(2)] if case == "buttons" else []
+    )
+
+
+@pytest.mark.parametrize("case", ["redirect", "foreign", "unfiltered", "selected", "changed"])
+def test_transactions_surface_selection(
+    monkeypatch: pytest.MonkeyPatch, week: PullPlan, case: str
+) -> None:
+    monkeypatch.setenv("MONORI_YANDEX_TRANSACTIONS_PAGE", "1")
+    connector = YandexPayConnector({})
+    page = Mock(url=connector.TRANSACTIONS_URL + "?selectedSourceFilterId=wallet")
+    page.evaluate.return_value = case != "unfiltered"
+    page.locator.return_value.count.return_value = 1
+    if case == "foreign":
+        page.url = "https://example.com/"
+        with pytest.raises(PublicConnectorError, match=yandex_pay_module.HISTORY_READ_FAILED):
+            connector.download_period(page, week)
+        return
+    if case == "unfiltered":
+        with pytest.raises(PublicConnectorError, match=yandex_pay_module.FILTER_MISSING):
+            connector.download_period(page, week)
+        return
+    if case == "redirect":
+        page.url = connector.HISTORY_URL
+    if case == "changed":
+        page.evaluate.side_effect = [True, True]
+        page.wait_for_timeout.side_effect = lambda delay: (
+            setattr(page, "url", connector.TRANSACTIONS_URL) if delay != 1500 else None
+        )
+        with pytest.raises(PublicConnectorError, match=yandex_pay_module.FILTER_MISSING):
+            connector.download_period(page, week)
+        return
+    monkeypatch.setattr(connector, "_read_period", Mock())
+    connector.download_period(page, week)
+    assert connector.journey.last == (
+        "feed_history_fallback" if case == "redirect" else "feed_transactions"
+    )
