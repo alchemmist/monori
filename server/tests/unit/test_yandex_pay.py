@@ -1513,3 +1513,11 @@ def test_login_recovers_bank_landing_only_once(landing: str, *, stuck: bool) -> 
     assert page.goto_calls == 2
     if not stuck and landing != "/my/":
         assert connector.journey.last == "history_redirect"
+
+
+def test_login_timeout_rejects_foreign_document_even_with_main() -> None:
+    page = Page()
+    page.url = "https://example.invalid/my/history"
+    page.goto = Mock(side_effect=PlaywrightTimeoutError(page.url))
+    with pytest.raises(PublicConnectorError, match="login did not reach"):
+        YandexPayConnector({}).ensure_logged_in(page)

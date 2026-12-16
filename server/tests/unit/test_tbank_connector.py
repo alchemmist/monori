@@ -1294,3 +1294,31 @@ def test_fallback_login_opens_sso_once_and_records_transitions(
     assert [event.argument for event in page.log if event.kind == "wait"][:2] == [1500, 1500]
     assert shots[:2] == ["01-open", "02-login"]
     assert shots[-1] == "09-logged-in"
+
+
+def test_blocked_form_on_navigation_timeout_never_submits() -> None:
+    class BlockedTimeout(_BlockedPage):
+        @override
+        def goto(self, url: str, wait_until: str | None = None) -> None:
+            super().goto(url, wait_until)
+            raise tbank_mod.PlaywrightTimeoutError(url)
+
+    page = BlockedTimeout()
+    with pytest.raises(PublicConnectorError, match="T-Bank blocked sign-in"):
+        _connector().ensure_logged_in(page)
+    assert not any(event.kind == "fill" for event in page.log)
+
+
+def test_period_worker_redacts_unexpected_browser_failure(
+    pilot: SyncCapabilities, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class BrokenPage(FakePage):
+        @override
+        def goto(self, url: str, wait_until: str | None = None) -> None:
+            raise RuntimeError(url)
+
+    _install_fake_playwright(monkeypatch, BrokenPage())
+    plan = PullPlan.resolve(LEAP_DAY, SNAPSHOT, pilot)
+    with pytest.raises(ConnectorError) as failed:
+        TBankConnector(CREDS, account_ref="private-ref").pull(plan, plan.period)
+    assert str(failed.value) == "Browser period sync failed"
