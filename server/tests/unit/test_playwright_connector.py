@@ -338,3 +338,7 @@ def test_trust_database_is_only_used_by_tbank(
             assert not any(name.endswith("cert9.db") for name in archive.getnames())
     runtime.firefox.launch_persistent_context.assert_called_once()
     runtime.chromium.launch_persistent_context.assert_called_once()
+    db.unlink()
+    with pytest.raises(PublicConnectorError, match="trust database is unavailable"):
+        PlaywrightConnector({}).sync()
+    runtime.firefox.launch_persistent_context.assert_called_once()

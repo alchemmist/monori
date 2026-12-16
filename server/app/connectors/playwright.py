@@ -534,7 +534,11 @@ class PlaywrightConnector(Connector):
             args = []
             target = pathlib.Path(work_dir) / "cert9.db"
             target.unlink(missing_ok=True)
-            shutil.copyfile(self._tbank_trust, target)
+            try:
+                shutil.copyfile(self._tbank_trust, target)
+            except OSError:
+                msg = "T-Bank browser trust database is unavailable"
+                raise PublicConnectorError(msg) from None
         return launcher.launch_persistent_context(
             work_dir,
             headless=self.headless(),
