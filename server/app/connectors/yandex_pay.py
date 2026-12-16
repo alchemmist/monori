@@ -578,22 +578,24 @@ class YandexPayConnector(PlaywrightConnector):
         alerts = scope.locator(f"{PAY_ALERT_SELECTOR}, [aria-live]:visible")
         if not alerts.count():
             return None
-        if alerts.filter(
-            has_text=re.compile(
-                r"срок действия кода ист[её]к|код (?:устарел|просрочен|ист[её]к)|"
-                r"code (?:has )?expired",
-                re.IGNORECASE,
+
+        def matches(pattern: str) -> bool:
+            expression = re.compile(pattern, re.IGNORECASE)
+            return bool(alerts.filter(has_text=expression).count()) or any(
+                scope.get_by_role(role, name=expression).count()
+                for role in ("alert", "alertdialog")
             )
-        ).count():
+
+        if matches(
+            r"срок действия кода ист[её]к|код (?:устарел|просрочен|ист[её]к)|"
+            r"code (?:has )?expired"
+        ):
             self.journey.mark("pay_code_expired")
             return PAY_EXPIRED
-        if alerts.filter(
-            has_text=re.compile(
-                r"неверный код|код (?:введ[её]н )?неверн|неправильный код|"
-                r"(?:invalid|incorrect) code",
-                re.IGNORECASE,
-            )
-        ).count():
+        if matches(
+            r"неверный код|код (?:введ[её]н )?неверн|неправильный код|"
+            r"(?:invalid|incorrect) code"
+        ):
             self.journey.mark("pay_code_rejected")
             return PAY_REJECTED
 

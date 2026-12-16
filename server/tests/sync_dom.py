@@ -161,6 +161,7 @@ def test_replaced_otp_input_cannot_receive_parked_answer(
         "<div role=alert style='width:10px;height:10px'></div>",
         "<div role=alert>Срок действия кода истёк</div>",
         "<div role=alert>Неверный код</div>",
+        "<div role=alert aria-label='Invalid code'></div>",
     ],
 )
 def test_pay_returns_to_history_after_code_form_disappears(
@@ -183,6 +184,7 @@ def test_pay_returns_to_history_after_code_form_disappears(
             route.fulfill(
                 content_type="text/html",
                 body="""
+                <style>[role=alert][aria-label] { min-height: 1px }</style>
                 <meta charset=utf-8><input autocomplete="one-time-code" maxlength="4"
                 oninput="if(this.value.length===4) this.remove()">
                 """
@@ -201,6 +203,7 @@ def test_pay_returns_to_history_after_code_form_disappears(
             expected = {
                 "<div role=alert>Срок действия кода истёк</div>": yandex_pay.PAY_EXPIRED,
                 "<div role=alert>Неверный код</div>": yandex_pay.PAY_REJECTED,
+                "<div role=alert aria-label='Invalid code'></div>": yandex_pay.PAY_REJECTED,
                 "<div role=alert>Check</div>": yandex_pay.PAY_ALERT,
                 "<div role=alertdialog>Confirm</div>": yandex_pay.PAY_ALERT,
             }.get(remaining, yandex_pay.LOGIN_FAILED)
