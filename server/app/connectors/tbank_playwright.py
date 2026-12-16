@@ -65,6 +65,8 @@ from monori.server.app.importer import (
     HEADER_ALIASES,
     HEADER_FIRST_CELLS,
     MIN_STATEMENT_COLUMNS,
+    ImportRow,
+    ParseError,
     parse_statement,
 )
 from monori.server.app.sync_protocol import MAX_BATCH_BYTES
@@ -183,12 +185,13 @@ def _check_columns(header: list[str], journey: Journey) -> int:
     return fields.index("op_date")
 
 
-def _validate_export(text: str, journey: Journey) -> tuple[str, str]:
+def _validate_export(text: str, journey: Journey, *, legacy: bool) -> tuple[str, str | None]:
     """Validate complete CSV records before passing them to the line-oriented importer."""
     source = io.StringIO(text, newline="")
-    first = next((line for line in source if line.strip()), "")
+    lines = (line for line in source if line.strip())
+    first = next(lines, "")
     if re.fullmatch(r"sep=[;,]", first.strip(), re.IGNORECASE):
-        first = next(source, "")
+        first = next(lines, "")
     if not first.strip():
         _invalid_csv(journey, "csv_empty")
     delimiter = next((char for char in first if char in "\t;,"), ",")
@@ -196,6 +199,8 @@ def _validate_export(text: str, journey: Journey) -> tuple[str, str]:
         _column_name(part)
         for part in next(csv.reader([first.strip()], delimiter=delimiter, strict=True))
     ]
+    if legacy and not {"op_date", "amount"} <= {HEADER_ALIASES.get(name) for name in header}:
+        return text, None
     index = _check_columns(header, journey)
     header.insert(0, header.pop(index))
     normalized = io.StringIO()
@@ -213,15 +218,22 @@ def _validate_export(text: str, journey: Journey) -> tuple[str, str]:
     return normalized.getvalue(), delimiter
 
 
-def _range_statement(text: str, plan: PullPlan, journey: Journey) -> SyncBatch:
-    """Filter dates without claiming that the CSV was not clipped."""
+def _parse_export(
+    text: str, journey: Journey, *, legacy: bool
+) -> tuple[list[ImportRow], list[ParseError]]:
     try:
-        normalized, delimiter = _validate_export(text, journey)
-        rows, errors = parse_statement(normalized, delimiter=delimiter)
+        normalized, delimiter = _validate_export(text, journey, legacy=legacy)
     except csv.Error:
         _invalid_csv(journey, "csv_quoting")
+    try:
+        return parse_statement(normalized, delimiter=delimiter)
     except (ValueError, OverflowError):
         _invalid_csv(journey, "csv_value")
+
+
+def _range_statement(text: str, plan: PullPlan, journey: Journey) -> SyncBatch:
+    """Filter dates without claiming that the CSV was not clipped."""
+    rows, errors = _parse_export(text, journey, legacy=False)
     if errors:
         _invalid_csv(journey, "csv_value")
     selected = tuple(
@@ -620,7 +632,7 @@ class TBankPlaywrightConnector(PlaywrightConnector):
             path = pathlib.Path(tmp.name)
             self._download_csv(page, path)
             text = decode_statement(path.read_bytes())
-        rows, errors = parse_statement(text)
+        rows, errors = _parse_export(text, self.journey, legacy=True)
         if errors:
             reasons = ", ".join(
                 f"{reason}: {count}" for reason, count in Counter(e.error for e in errors).items()

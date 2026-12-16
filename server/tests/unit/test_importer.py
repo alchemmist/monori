@@ -320,3 +320,19 @@ def test_statement_error_raw_is_limited_to_200_characters() -> None:
     rows, errors = parse_statement(too_short + "\n" + invalid_date)
     assert not rows
     assert [error.raw for error in errors] == [too_short[:200], invalid_date[:200]]
+
+
+def test_header_like_data_never_replaces_the_statement_schema() -> None:
+    line = "05.07.2026;05.07.2026;*1;OK;10;RUB;10;RUB;;Сумма операции;5812;дата операции"
+    for delimiter in (None, ";"):
+        rows, errors = parse_statement(line + "\n" + line, delimiter=delimiter)
+        assert not errors
+        assert [row.description for row in rows] == ["дата операции"] * 2
+
+
+def test_explicit_separator_accepts_blank_lines_before_bom_header() -> None:
+    header = "operation date;operation amount;card number;a;b;c;d;e;f;g;h;i;description"
+    line = "05.07.2026;10;*1;a;b;c;d;e;f;g;h;i;Cafe"
+    rows, errors = parse_statement("\n\ufeff" + header + "\n" + line, delimiter=";")
+    assert not errors
+    assert [row.description for row in rows] == ["Cafe"]

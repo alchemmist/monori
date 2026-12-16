@@ -40,6 +40,7 @@ from monori.server.app.connectors.fake import FIXTURE_ROWS, _rows
 from monori.server.app.connectors.periods import PullPlan, SyncCapabilities, SyncPeriod
 from monori.server.app.connectors.playwright import Locator
 from monori.server.app.connectors.tbank_playwright import TBankPlaywrightConnector as TBankConnector
+from monori.server.app.importer import tx_hash
 
 STATEMENT = (
     "05.01.2026 10:00:00\t05.01.2026\t*1\tOK\t-100,00\tRUB\t-100,00\tRUB\t\tSuper\t5411\t"
@@ -1480,6 +1481,10 @@ def test_quoted_multiline_statement(pilot: SyncCapabilities) -> None:
     batch = connector.download_period(page, PullPlan.resolve(LEAP_DAY, SNAPSHOT, pilot))
     assert [row.amount for row in batch.rows] == [-200, 500]
     assert batch.rows[0].description == "Cafe; Shop"
+    legacy = connector.download_and_parse(FakePage(scenario="logged_in", csv=text), None)
+    assert [tx_hash(1, row.date, row.amount, row.description) for row in legacy] == [
+        tx_hash(1, row.date, row.amount, row.description) for row in batch.rows
+    ]
 
 
 @pytest.mark.parametrize(
@@ -1529,3 +1534,25 @@ def test_dismissed_interstitials_wait_for_the_page() -> None:
     connector.ensure_logged_in(page)
     assert PageEvent("wait", 1000) in page.log
     assert page.stage == "in"
+
+
+@pytest.mark.parametrize("separator", [";", ","])
+def test_date_last_preserves_rows_and_rejects_repeated_header(
+    pilot: SyncCapabilities, separator: str
+) -> None:
+    def reorder(line: str) -> str:
+        fields = line.strip().replace(",00", ".00").split(";")
+        fields[4], fields[11] = fields[11], fields[4]
+        fields.append(fields.pop(0))
+        return separator.join(fields) + "\n"
+
+    connector = TBankConnector(CREDS, account_ref="test")
+    plan = PullPlan.resolve(LEAP_DAY, SNAPSHOT, pilot)
+    header = reorder(RANGE_HEADER)
+    text = f"sep={separator}\n\n" + header + reorder(DEBIT) + reorder(CREDIT)
+    page = FakePage(scenario="logged_in", csv=text)
+    rows = connector.download_period(page, plan).rows
+    assert [(row.amount, row.description) for row in rows] == [(-200, "Cafe"), (500, "Refund")]
+    with pytest.raises(PublicConnectorError):
+        connector.download_period(FakePage(scenario="logged_in", csv=text + header), plan)
+    assert connector.journey.last == "csv_repeated"
