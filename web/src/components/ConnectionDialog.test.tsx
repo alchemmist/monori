@@ -273,13 +273,11 @@ describe("ConnectionDialog", () => {
             challenge: smsChallenge,
             challengeId: "id",
         });
-        const sms = vi
-            .spyOn(useStore.getState(), "submitConnectionSms")
-            .mockResolvedValue({
-                status: "awaiting_sms",
-                challenge: smsChallenge,
-                challengeId: "pay",
-            });
+        const sms = vi.spyOn(useStore.getState(), "submitConnectionSms").mockResolvedValue({
+            status: "awaiting_sms",
+            challenge: smsChallenge,
+            challengeId: "pay",
+        });
         const { user } = renderUI(
             <ConnectionDialog
                 account={account}
