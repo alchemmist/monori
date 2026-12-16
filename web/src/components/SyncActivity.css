@@ -6,8 +6,9 @@
     block-size: 8px;
     margin-block: 10px 6px;
     border-radius: 999px;
-    background: color-mix(in srgb, currentColor 12%, transparent);
+    background: color-mix(in srgb, currentcolor 12%, transparent);
 }
+
 .sync-activity::before,
 .sync-activity::after {
     content: "";
@@ -15,6 +16,7 @@
     inset: 0;
     border-radius: inherit;
 }
+
 .sync-activity::before {
     background: linear-gradient(
         100deg,
@@ -25,6 +27,7 @@
     transform: translateX(-45%);
     animation: sync-fill 5s cubic-bezier(0.35, 0, 0.2, 1) infinite;
 }
+
 .sync-activity::after {
     background: linear-gradient(
         105deg,
@@ -34,25 +37,31 @@
     );
     animation: sync-glint 1.65s ease-in-out infinite;
 }
+
 @keyframes sync-fill {
     0% {
         transform: translateX(-100%);
     }
+
     70% {
         transform: translateX(-8%);
     }
+
     100% {
         transform: translateX(100%);
     }
 }
+
 @keyframes sync-glint {
     from {
         transform: translateX(-75%);
     }
+
     to {
         transform: translateX(75%);
     }
 }
+
 @media (prefers-reduced-motion: reduce) {
     .sync-activity::before,
     .sync-activity::after {
