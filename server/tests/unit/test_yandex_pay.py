@@ -53,8 +53,18 @@ class Locator:
     def first(self) -> "Locator":
         return self
 
-    def get_attribute(self, name: str, *, timeout: int) -> None:
-        assert (name, timeout) == ("maxlength", 5000)
+    def element_handle(self, *, timeout: int) -> "Locator":
+        assert timeout == 5000
+        return self
+
+    def is_visible(self) -> bool:
+        return self.present
+
+    def dispose(self) -> None:
+        self.present = False
+
+    def get_attribute(self, name: str) -> None:
+        assert name == "maxlength"
 
     def nth(self, _index: int) -> "Locator":
         return self
@@ -757,7 +767,7 @@ def test_sms_challenge_types_into_frame_and_confirms_with_enter(maximum: str | N
     connector = ConnectorWithAnswer("023456")
     connector.shot = Mock()
     field = Mock()
-    field.first.get_attribute.return_value = maximum
+    field.first.element_handle.return_value.get_attribute.return_value = maximum
     frame = Frame("code")
     frame.locator = Mock(return_value=field)
     assert connector.drive_code_step(page, frame)
@@ -771,7 +781,7 @@ def test_sms_challenge_types_into_frame_and_confirms_with_enter(maximum: str | N
         )
     ]
     connector.shot.assert_called_once_with(page, "code")
-    field.first.click.assert_called_once_with(timeout=5000)
+    field.first.element_handle.return_value.click.assert_called_once_with(timeout=5000)
     assert page.keyboard.method_calls == [call.type("023456"), call.press("Enter")]
 
 
@@ -1232,10 +1242,10 @@ def test_removed_code_field_never_receives_an_answer(answer: str) -> None:
     page = Page("code")
     page.keyboard = Mock()
     field = Mock()
-    field.count.side_effect = [1, 1, 0]
+    field.first.element_handle.return_value.is_visible.return_value = False
     page.locator = Mock(return_value=field)
     assert ConnectorWithAnswer(answer).drive_code_step(page, page)
-    field.first.click.assert_not_called()
+    field.first.element_handle.return_value.click.assert_not_called()
     assert not page.keyboard.method_calls
 
 
@@ -1253,7 +1263,7 @@ def test_code_submission_races_history_navigation(phase: str) -> None:
             page.url += "?from=login"
 
     if phase == "click":
-        field.first.click.side_effect = lambda **_kwargs: navigate()
+        field.first.element_handle.return_value.click.side_effect = lambda **_kwargs: navigate()
         assert connector.drive_code_step(page, page)
         assert not page.keyboard.method_calls
     elif phase.startswith("typing"):
@@ -1268,7 +1278,9 @@ def test_code_submission_races_history_navigation(phase: str) -> None:
         page.keyboard.type.assert_called_once_with("012345")
         page.keyboard.press.assert_not_called()
     else:
-        field.first.click.side_effect = PlaywrightTimeoutError("private browser details")
+        field.first.element_handle.return_value.click.side_effect = PlaywrightTimeoutError(
+            "private browser details"
+        )
         with pytest.raises(PublicConnectorError) as failed:
             connector.drive_code_step(page, page)
         assert (
@@ -1367,12 +1379,13 @@ def test_pay_code_inside_id_frame_never_presses_enter(maximum: str | None) -> No
     page = Page("code")
     page.keyboard = Mock()
     field = Mock()
-    field.first.get_attribute.return_value = maximum
+    field.first.element_handle.return_value.get_attribute.return_value = maximum
     frame = Frame("code")
     frame.locator = Mock(return_value=field)
     connector = ConnectorWithAnswer("0123")
     assert connector.drive_code_step(page, frame)
-    field.first.get_attribute.assert_called_once_with("maxlength", timeout=5000)
+    field.first.element_handle.assert_called_once_with(timeout=5000)
+    field.first.element_handle.return_value.dispose.assert_called_once_with()
     assert connector.messages == [
         ConnectorChallenge(
             kind="code",
@@ -1390,7 +1403,9 @@ def test_recycled_numeric_field_defers_prompt_to_next_login_poll() -> None:
     page = Page("code")
     page.keyboard = Mock()
     field = Mock()
-    field.first.get_attribute.side_effect = PlaywrightTimeoutError("private")
+    field.first.element_handle.return_value.get_attribute.side_effect = PlaywrightTimeoutError(
+        "private"
+    )
     page.locator = Mock(side_effect=[Locator(), field])
     connector = ConnectorWithAnswer("0123")
     assert connector.drive_code_step(page, page)
@@ -1399,5 +1414,30 @@ def test_recycled_numeric_field_defers_prompt_to_next_login_poll() -> None:
         call("input[inputmode='numeric']:visible, input[type='number']:visible"),
     ]
     assert not connector.messages
-    field.first.click.assert_not_called()
+    field.first.element_handle.return_value.click.assert_not_called()
     assert not page.keyboard.method_calls
+
+
+def test_otp_field_detaches_before_capture() -> None:
+    page = Page("code")
+    field = Mock()
+    field.first.element_handle.side_effect = PlaywrightTimeoutError("private")
+    page.locator = Mock(return_value=field)
+    connector = ConnectorWithAnswer("0123")
+    assert connector.drive_code_step(page, page)
+    assert not connector.messages
+
+
+@pytest.mark.parametrize("phase", ["answer", "focus", "enter"])
+def test_otp_field_changes_length_at_same_url(phase: str) -> None:
+    page = Page("code")
+    page.keyboard = Mock()
+    field = Mock()
+    page.locator = Mock(return_value=field)
+    handle = field.first.element_handle.return_value
+    handle.get_attribute.side_effect = ["6"] * {"answer": 1, "focus": 2, "enter": 3}[phase] + ["4"]
+    assert ConnectorWithAnswer("012345").drive_code_step(page, page)
+    assert handle.click.called == (phase != "answer")
+    assert page.keyboard.type.called == (phase == "enter")
+    page.keyboard.press.assert_not_called()
+    handle.dispose.assert_called_once_with()

@@ -125,3 +125,18 @@ def test_pay_length_in_embedded_form(page: Page, monkeypatch: pytest.MonkeyPatch
     monkeypatch.setattr(connector, "ask_sms", answer)
     assert connector.drive_code_step(page, frame)
     assert field.input_value() == "0123"
+
+
+def test_replaced_otp_input_cannot_receive_parked_answer(
+    page: Page, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    page.set_content("<input autocomplete='one-time-code' maxlength='6'>")
+    connector = YandexPayConnector({})
+
+    def replace(_challenge: ConnectorChallenge) -> str:
+        page.locator("input").evaluate("node => node.replaceWith(node.cloneNode())")
+        return "012345"
+
+    monkeypatch.setattr(connector, "ask_sms", replace)
+    assert connector.drive_code_step(page, page)
+    assert page.locator("input").input_value() == ""

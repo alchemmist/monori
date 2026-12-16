@@ -27,6 +27,7 @@ from monori.server.app.connectors.base import (
 )
 from monori.server.app.connectors.periods import PullPlan, SyncBatch, SyncCapabilities, SyncPeriod
 from monori.server.app.connectors.playwright import (
+    Element,
     FrameLocator,
     Page,
     PlaywrightConnector,
@@ -628,52 +629,69 @@ class YandexPayConnector(PlaywrightConnector):
             self.shot(page, "code")
             challenge_url = page.url
             try:
-                yandex_pay_code = (
-                    "/_pay/login" in challenge_url
-                    or code.first.get_attribute("maxlength", timeout=5000) == "4"
-                )
+                field = code.first.element_handle(timeout=5000)
             except PlaywrightError:
                 return True
-            prompt = (
-                "Enter the 4-digit code sent by Yandex Pay."
-                if yandex_pay_code
-                else "Enter the code sent by Yandex via SMS."
-            )
-            value = self.ask_sms(
-                ConnectorChallenge(
-                    kind="code",
-                    prompt=prompt,
-                    code_length=PAY_CODE_LENGTH if yandex_pay_code else 6,
-                    can_resend=not yandex_pay_code,
-                )
-            )
-            if page.url != challenge_url or not code.count():
-                return True
-            if value == CODE_RESEND:
-                scope.get_by_role(
-                    "button",
-                    name=re.compile(
-                        r"resend|send.*again|отправить.*(?:ещ[её]|повторно|снова)", re.IGNORECASE
-                    ),
-                ).first.click(timeout=70000)
-                page.wait_for_timeout(1000)
-            else:
-                try:
-                    code.first.click(timeout=5000)
-                    if page.url != challenge_url:
-                        return True
-                    page.keyboard.type(value)
-                    if (
-                        not yandex_pay_code
-                        and len(value) != PAY_CODE_LENGTH
-                        and page.url == challenge_url
-                    ):
-                        page.keyboard.press("Enter")
-                except PlaywrightError:
-                    if page.url.partition("?")[0] != self.HISTORY_URL:
-                        raise PublicConnectorError(CODE_INPUT_FAILED) from None
-            return True
+            try:
+                return self._answer_code(page, scope, field, challenge_url)
+            finally:
+                field.dispose()
         return False
+
+    def _answer_code(
+        self, page: Page, scope: Page | FrameLocator, field: Element, challenge_url: str
+    ) -> bool:
+        """Keep the answer bound to the visible field that initiated this prompt."""
+        try:
+            maximum = field.get_attribute("maxlength")
+        except PlaywrightError:
+            return True
+        yandex_pay_code = "/_pay/login" in challenge_url or maximum == "4"
+
+        def current() -> bool:
+            """Check the original node, not a fresh locator match."""
+            return (
+                page.url == challenge_url
+                and field.is_visible()
+                and field.get_attribute("maxlength") == maximum
+            )
+
+        prompt = (
+            "Enter the 4-digit code sent by Yandex Pay."
+            if yandex_pay_code
+            else "Enter the code sent by Yandex via SMS."
+        )
+        value = self.ask_sms(
+            ConnectorChallenge(
+                kind="code",
+                prompt=prompt,
+                code_length=PAY_CODE_LENGTH if yandex_pay_code else 6,
+                can_resend=not yandex_pay_code,
+            )
+        )
+        if not current():
+            return True
+        if value == CODE_RESEND:
+            scope.get_by_role(
+                "button",
+                name=re.compile(
+                    r"resend|send.*again|отправить.*(?:ещ[её]|повторно|снова)",
+                    re.IGNORECASE,
+                ),
+            ).first.click(timeout=70000)
+            page.wait_for_timeout(1000)
+        else:
+            try:
+                field.click(timeout=5000)
+                if not current():
+                    return True
+                page.keyboard.type(value)
+                if not yandex_pay_code and len(value) != PAY_CODE_LENGTH and current():
+                    page.keyboard.press("Enter")
+            except PlaywrightError:
+                if page.url.partition("?")[0] != self.HISTORY_URL:
+                    raise PublicConnectorError(CODE_INPUT_FAILED) from None
+        return True
 
     def _check_history(self, page: Page) -> None:
         if page.url.partition("?")[0] != self.HISTORY_URL or page.query_selector("main") is None:

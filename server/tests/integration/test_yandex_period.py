@@ -159,8 +159,8 @@ def test_history_opens_while_answer_is_pending(
         if index == 2:
             page.url = YandexPayConnector.HISTORY_URL
             code.count.return_value = 0
-            code.first.click.side_effect = playwright.PlaywrightTimeoutError(
-                "private browser details"
+            code.first.element_handle.return_value.click.side_effect = (
+                playwright.PlaywrightTimeoutError("private browser details")
             )
         response = client.post(
             path + "/sms", json={"challengeId": response.json()["challengeId"], "code": "0000"}
@@ -168,5 +168,5 @@ def test_history_opens_while_answer_is_pending(
     assert response.status_code == 200, response.text
     assert response.json()["periods"][0]["outcome"] == "partial"
     assert page.keyboard.type.call_count == 2
-    assert code.first.click.call_count == 2
+    assert code.first.element_handle.return_value.click.call_count == 2
     assert [tx.amount for tx in api.snapshot().transactions] == [-200]
