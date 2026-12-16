@@ -306,3 +306,61 @@ def test_expired_pay_resend_in_same_browser(
         assert tab.evaluate("sent") == 1
         assert [prompt.can_resend for prompt in prompts] == [False, True, False]
         assert all(prompt.code_length == 4 for prompt in prompts)
+
+
+@pytest.mark.parametrize(
+    ("heading", "expected"),
+    [
+        ("Введите код доступа", "Enter your Yandex Pay PIN."),
+        ("Введите ПИН-код", "Enter your Yandex Pay PIN."),
+        ("Enter your PIN", "Enter your Yandex Pay PIN."),
+        ("Придумайте код-пароль", "Create a Yandex Pay PIN."),
+        ("Повторите код для входа", "Confirm your Yandex Pay PIN."),
+        ("Введите код из SMS", None),
+    ],
+)
+def test_pay_keypad_without_legacy_css(
+    chromium: Browser, monkeypatch: pytest.MonkeyPatch, heading: str, expected: str | None
+) -> None:
+    connector = YandexPayConnector({})
+    with chromium.new_context(offline=True, service_workers="block") as context:
+        context.route(
+            "**/*",
+            lambda route: route.fulfill(
+                content_type="text/html",
+                body="""
+            <meta charset=utf-8>
+            <input autocomplete=one-time-code maxlength=4>
+            <script>
+              document.addEventListener('input', e => {
+                if(e.target.value.length !== 4) return;
+                if(e.target.value === '1234') {
+                    document.body.innerHTML = '<h2>HEADING</h2><input inputmode=none>';
+                } else if (e.target.value === '0123') {
+                    history.replaceState(null, '', '/my/history');
+                    document.body.innerHTML = '<main>history</main>';
+                }
+              });
+            </script>
+            """.replace("HEADING", heading),
+            ),
+        )
+        tab = context.new_page()
+        monkeypatch.setattr(tab, "wait_for_timeout", lambda _: None)
+        prompts: list[str] = []
+
+        def answer(challenge: ConnectorChallenge) -> str:
+            prompts.append(challenge.kind)
+            if challenge.kind == "pin":
+                assert challenge.prompt == expected
+                return "0123"
+            return "1234"
+
+        monkeypatch.setattr(connector, "ask_sms", answer)
+        if expected is None:
+            with pytest.raises(PublicConnectorError, match="could not verify the PIN"):
+                connector.ensure_logged_in(tab)
+            assert prompts == ["code"]
+            return
+        connector.ensure_logged_in(tab)
+        assert prompts == ["code", "pin"]

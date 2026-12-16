@@ -92,6 +92,7 @@ LOGIN_CREDENTIAL_MISSING = "Yandex Pay login credential is missing"
 ACCOUNT_NOT_FOUND = "Yandex could not find the requested account"
 AUTH_REJECTED = "Yandex rejected the password — check it and try again"
 PIN_INVALID = "Yandex Pay PIN must contain exactly four digits"
+PIN_UNRECOGNIZED = "Yandex Pay showed a keypad, but Monori could not verify the PIN prompt."
 PIN_INPUT_FAILED = "Yandex Pay PIN input is unavailable"
 CODE_INPUT_FAILED = "Yandex Pay confirmation is no longer available. Restart sign-in."
 HISTORY_READ_FAILED = "Yandex Pay could not read the history page. Retry the requested period."
@@ -653,9 +654,12 @@ class YandexPayConnector(PlaywrightConnector):
                 self._open_login_history(page)
             page.wait_for_timeout(1000)
             page.wait_for_timeout(1500)
-        alert = self.journey.last == "pay_alert"
+        reason = {
+            "pay_alert": PAY_ALERT,
+            "pay_keypad_input": PIN_UNRECOGNIZED,
+        }.get(self.journey.last or "", LOGIN_FAILED)
         self.journey.mark("login_exhausted")
-        raise PublicConnectorError(PAY_ALERT if alert else LOGIN_FAILED)
+        raise PublicConnectorError(reason)
 
     def _handle_login_form(self, page: Page) -> bool:
         if "/auth/suggest" in page.url and self.choose_suggested_account(page):
@@ -667,6 +671,62 @@ class YandexPayConnector(PlaywrightConnector):
         page.wait_for_timeout(1500)
         return True
 
+    @staticmethod
+    def _pin_prompt(page: Page) -> str | None:
+        labels = page.locator(
+            "h1:visible, h2:visible, h3:visible, [role='heading']:visible, "
+            "label:visible, p:visible, span:visible, div:visible:not(:has(*))"
+        )
+        for pattern, prompt in (
+            (r"введите|enter", "Enter your Yandex Pay PIN."),
+            (r"придумайте|создайте|create|set", "Create a Yandex Pay PIN."),
+            (r"повторите|подтвердите|repeat|confirm", "Confirm your Yandex Pay PIN."),
+        ):
+            if labels.filter(
+                has_text=re.compile(
+                    rf"^\s*(?:{pattern})\s+(?:(?:your|a|the|свой|новый)\s+)?"
+                    r"(?:пин(?:[- ]?код)?|pin(?:[- ]?code)?|код[- ]пароль|код (?:для )?входа|"
+                    r"код доступа|passcode)"
+                    r"(?:\s+(?:в |для )?(?:яндекс пэй|пэй|yandex pay))?[.!]?\s*$",
+                    re.IGNORECASE,
+                )
+            ).count():
+                return prompt
+        return None
+
+    def _keypad_step(self, page: Page) -> bool:
+        if not self._pay_typed:
+            return False
+        field = page.locator("input[inputmode='none']:visible:not([autocomplete='one-time-code'])")
+        if field.count() != 1 or not (prompt := self._pin_prompt(page)):
+            return False
+        url = page.url
+        try:
+            node = field.element_handle(timeout=2000)
+            try:
+                self.journey.mark("pin")
+                value = self.ask_sms(ConnectorChallenge(kind="pin", prompt=prompt, code_length=4))
+                if re.fullmatch(r"[0-9]{4}", value) is None:
+                    raise PublicConnectorError(PIN_INVALID)
+                if page.url != url or not node.is_visible() or self._pin_prompt(page) != prompt:
+                    return True
+                if field.count() != 1 or node.get_attribute("inputmode") != "none":
+                    return True
+                buttons = page.locator("button:visible, [role='button']:visible")
+                keys = [label.strip() for label in buttons.all_inner_texts()]
+                if all(keys.count(key) == 1 for key in "0123456789"):
+                    for digit in value:
+                        if page.url != url or not node.is_visible():
+                            return True
+                        buttons.nth(keys.index(digit)).click(timeout=5000)
+                else:
+                    node.type(value, delay=100, timeout=5000)
+            finally:
+                node.dispose()
+        except PlaywrightError:
+            raise PublicConnectorError(PIN_INPUT_FAILED) from None
+        return True
+
     def drive_pin_step(self, page: Page) -> bool:
         """
         Use the bank's visible keypad or send key events to its desktop PIN field.
@@ -675,7 +735,7 @@ class YandexPayConnector(PlaywrightConnector):
             return False
         field = page.locator(f"{self.PIN_PANEL} input[inputmode='none']:visible")
         if field.count() != 1:
-            return False
+            return self._keypad_step(page)
         headings = page.locator(f"{self.PIN_PANEL} h1").all_inner_texts()
         if not headings or not headings[0].strip():
             return False
