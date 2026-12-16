@@ -1320,7 +1320,7 @@ def test_login_waits_for_document_and_bounds_idle_polling() -> None:
     with pytest.raises(PublicConnectorError, match="login did not reach"):
         YandexPayConnector({}).ensure_logged_in(page)
     page.goto.assert_called_once_with(YandexPayConnector.HISTORY_URL, wait_until="domcontentloaded")
-    assert page.wait_for_timeout.call_args_list == [call(1500)] + [call(1000), call(1500)] * 30
+    assert page.wait_for_timeout.call_args_list == [call(1500)] * 31
 
 
 def test_login_continues_after_method_selection_and_waits_after_input() -> None:

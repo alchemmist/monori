@@ -404,6 +404,8 @@ def test_preview_masks_form_values_in_the_viewport_and_frames(
         ("<h2>Введите код доступа</h2><input inputmode=none>", True),
         ("<h2>Enter your PIN</h2><input inputmode=none>", True),
         ("<h2>Введите код из SMS</h2><input inputmode=none>", False),
+        ("<span>Enter PIN</span><h2>Enter SMS code</h2><input inputmode=none>", False),
+        ("<h2>Enter PIN</h2><form><input inputmode=none></form>", False),
         ("<h2>Enter PIN</h2><input inputmode=none autocomplete=one-time-code>", False),
         ("<h2>Enter PIN</h2><input inputmode=none><input inputmode=none>", False),
     ],

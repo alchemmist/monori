@@ -575,9 +575,7 @@ class YandexPayConnector(PlaywrightConnector):
     def _pay_error(self, page: Page, scope: Page | FrameLocator) -> str | None:
         if not self._pay_typed or not page.url.startswith("https://bank.yandex.ru/"):
             return None
-        alerts = scope.locator(
-            f"{PAY_ALERT_SELECTOR}, [aria-live]:visible, [class*='error' i]:visible"
-        )
+        alerts = scope.locator(f"{PAY_ALERT_SELECTOR}, [aria-live]:visible")
         if not alerts.count():
             return None
         if alerts.filter(
@@ -701,7 +699,6 @@ class YandexPayConnector(PlaywrightConnector):
                 reopened = True
                 self.journey.mark("history_redirect")
                 self._open_login_history(page)
-            self.pause(page, 1000)
             self.pause(page, 1500)
         reason = {
             "pay_alert": PAY_ALERT,
@@ -723,9 +720,11 @@ class YandexPayConnector(PlaywrightConnector):
     @staticmethod
     def _pin_prompt(page: Page) -> str | None:
         labels = page.locator(
-            "h1:visible, h2:visible, h3:visible, [role='heading']:visible, "
-            "label:visible, p:visible, span:visible, div:visible:not(:has(*))"
+            "input[inputmode='none']:visible >> xpath=.. >> "
+            "css=:is(h1, h2, h3, [role='heading'], label):visible"
         )
+        if labels.count() != 1:
+            return None
         for pattern, prompt in (
             (r"введите|enter", "Enter your Yandex Pay PIN."),
             (r"придумайте|создайте|create|set", "Create a Yandex Pay PIN."),
