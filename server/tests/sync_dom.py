@@ -109,10 +109,11 @@ def test_hidden_otp_is_not_a_challenge(page: Page, monkeypatch: pytest.MonkeyPat
 
 def test_pay_length_in_embedded_form(page: Page, monkeypatch: pytest.MonkeyPatch) -> None:
     page.set_content(
-        "<iframe srcdoc=\"<input autocomplete='one-time-code' maxlength='4'>\"></iframe>"
+        "<iframe srcdoc=\"<input type='number'>"
+        "<input autocomplete='one-time-code' maxlength='4'>\"></iframe>"
     )
     frame = page.frame_locator("iframe")
-    field = frame.locator("input")
+    field = frame.locator("input[autocomplete]")
     field.wait_for()
     connector = YandexPayConnector({})
 

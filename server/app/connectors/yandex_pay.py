@@ -621,17 +621,19 @@ class YandexPayConnector(PlaywrightConnector):
         """
         Submit the OTP format belonging to the current Yandex authentication surface.
         """
-        code = scope.locator(
-            "input[inputmode='numeric']:visible, input[type='number']:visible, "
-            "input[autocomplete='one-time-code']:visible"
-        )
+        code = scope.locator("input[autocomplete='one-time-code']:visible")
+        if not code.count():
+            code = scope.locator("input[inputmode='numeric']:visible, input[type='number']:visible")
         if code.count():
             self.shot(page, "code")
             challenge_url = page.url
-            yandex_pay_code = (
-                "/_pay/login" in challenge_url
-                or code.first.get_attribute("maxlength", timeout=5000) == "4"
-            )
+            try:
+                yandex_pay_code = (
+                    "/_pay/login" in challenge_url
+                    or code.first.get_attribute("maxlength", timeout=5000) == "4"
+                )
+            except PlaywrightError:
+                return True
             prompt = (
                 "Enter the 4-digit code sent by Yandex Pay."
                 if yandex_pay_code

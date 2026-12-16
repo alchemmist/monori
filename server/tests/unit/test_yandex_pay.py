@@ -759,10 +759,7 @@ def test_sms_challenge_types_into_frame_and_confirms_with_enter() -> None:
     frame = Frame("code")
     frame.locator = Mock(return_value=field)
     assert connector.drive_code_step(page, frame)
-    frame.locator.assert_called_once_with(
-        "input[inputmode='numeric']:visible, input[type='number']:visible, "
-        "input[autocomplete='one-time-code']:visible"
-    )
+    frame.locator.assert_called_once_with("input[autocomplete='one-time-code']:visible")
     assert connector.messages == [
         ConnectorChallenge(
             kind="code",
@@ -1233,7 +1230,7 @@ def test_removed_code_field_never_receives_an_answer(answer: str) -> None:
     page = Page("code")
     page.keyboard = Mock()
     field = Mock()
-    field.count.side_effect = [1, 0]
+    field.count.side_effect = [1, 1, 0]
     page.locator = Mock(return_value=field)
     assert ConnectorWithAnswer(answer).drive_code_step(page, page)
     field.first.click.assert_not_called()
@@ -1323,8 +1320,9 @@ def test_otp_auto_submit_never_confirms_the_next_screen(mode: str) -> None:
         page.keyboard.type.side_effect = lambda _: setattr(
             page, "url", YandexPayConnector.HISTORY_URL
         )
-    assert ConnectorWithAnswer("0123").drive_auth_step(page)
-    page.keyboard.type.assert_called_once_with("0123")
+    value = "012345" if mode == "code" else "0123"
+    assert ConnectorWithAnswer(value).drive_auth_step(page)
+    page.keyboard.type.assert_called_once_with(value)
     page.keyboard.press.assert_not_called()
 
 
@@ -1384,3 +1382,20 @@ def test_pay_code_inside_id_frame_never_presses_enter(maximum: str | None) -> No
         )
     ]
     assert page.keyboard.method_calls == [call.type("0123")]
+
+
+def test_recycled_numeric_field_defers_prompt_to_next_login_poll() -> None:
+    page = Page("code")
+    page.keyboard = Mock()
+    field = Mock()
+    field.first.get_attribute.side_effect = PlaywrightTimeoutError("private")
+    page.locator = Mock(side_effect=[Locator(), field])
+    connector = ConnectorWithAnswer("0123")
+    assert connector.drive_code_step(page, page)
+    assert page.locator.call_args_list == [
+        call("input[autocomplete='one-time-code']:visible"),
+        call("input[inputmode='numeric']:visible, input[type='number']:visible"),
+    ]
+    assert not connector.messages
+    field.first.click.assert_not_called()
+    assert not page.keyboard.method_calls
