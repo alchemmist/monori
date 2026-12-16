@@ -367,5 +367,11 @@ def test_preview_timeout_and_unmasked_capture(monkeypatch: pytest.MonkeyPatch) -
     connector.pause(page, 100)
     assert result.result(timeout=0) == b"fixture"
     page.screenshot.assert_called_once_with(timeout=3000)
+    failed: Future[bytes | None] = Future()
+    connector.preview.requests.put_nowait(failed)
+    page.screenshot.side_effect = ValueError("unexpected capture error")
+    with pytest.raises(ValueError, match="unexpected capture error"):
+        connector.pause(page, 100)
+    assert failed.result(timeout=0) is None
     connector.cancelled.set()
     assert browser_preview(connector) is None

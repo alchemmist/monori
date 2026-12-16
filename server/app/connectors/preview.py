@@ -81,4 +81,5 @@ class Preview:
                 image = data
         except (self.browser_error, RuntimeError, OSError):
             image = None
-        future.set_result(image)
+        finally:
+            future.set_result(image)
