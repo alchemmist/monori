@@ -247,6 +247,8 @@ def test_pay_session_survives_login_failure(
         "confirmation",
         "answer",
         *([] if recognized else ["checkpoint"]),
+        "pay_typed",
+        *(["pay_idle", "pay_reopen"] if recognized else ["pay_offsite"]),
         "login_exhausted",
         "save",
         "failed",

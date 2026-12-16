@@ -99,6 +99,7 @@ FILTER_MISSING = "Yandex Pay Pay card history filter is unavailable"
 HISTORY_FORMAT_CHANGED = "Yandex Pay history format changed"
 CAPTCHA_REFRESH = "__refresh_captcha__"
 PAY_CODE_LENGTH = 4
+PAY_IDLE_POLLS = 3
 CODE_RESEND = "__resend_yandex_code__"
 MIN_TITLES = 2
 HISTORY_VIEW_LIMIT = 200
@@ -424,6 +425,7 @@ class YandexPayConnector(PlaywrightConnector):
     label = "Yandex Pay (browser sync)"
     debug_name = "yandex-pay"
     checkpoint_login = True
+    _pay_typed = False
     capabilities = history_pilot_capabilities()
     single_source = True
     connection_params: ClassVar[list[ConnectorParam]] = [
@@ -469,27 +471,59 @@ class YandexPayConnector(PlaywrightConnector):
             ):
                 raise
 
+    def _idle_pay_page(self, page: Page) -> bool:
+        """
+        Never navigate away from another origin, an interactive form or a busy page.
+        """
+        if not page.url.startswith("https://bank.yandex.ru/"):
+            self.journey.mark("pay_offsite")
+            return False
+        if page.locator(
+            "input:visible, iframe:visible, dialog:visible, [role='dialog']:visible, "
+            "[role='alertdialog']:visible, [aria-busy='true']:visible, [role='alert']:visible"
+        ).count():
+            self.journey.mark("pay_prompt_visible")
+            return False
+        self.journey.mark("pay_idle")
+        return True
+
+    def _login_history_ready(self, page: Page, *, reopened: bool) -> bool:
+        if page.url.partition("?")[0] != self.HISTORY_URL or page.query_selector("main") is None:
+            return False
+        if not reopened or not self._pay_typed:
+            return True
+        return any(
+            page.get_by_text(label, exact=True).count() for label in self.PAY_CARD_FILTER_LABELS
+        )
+
     def _login(self, page: Page) -> None:
+        self._pay_typed = False
         self._open_login_history(page)
         page.wait_for_timeout(1500)
         reopened = False
+        idle_url = ""
+        idle = 0
         for _ in range(30):
             if self.drive_pin_step(page):
+                idle = 0
                 page.wait_for_timeout(1500)
                 continue
-            if (
-                page.url.partition("?")[0] == self.HISTORY_URL
-                and page.query_selector("main") is not None
-            ):
+            if self._login_history_ready(page, reopened=reopened):
                 return
-            if "/auth/suggest" in page.url and self.choose_suggested_account(page):
+            if self._handle_login_form(page):
+                idle = 0
                 continue
-            if self.choose_code_method(page):
-                continue
-            if self.drive_auth_step(page):
-                page.wait_for_timeout(1500)
-                continue
-            if not reopened and page.url.partition("?")[0] in {
+            if self._pay_typed and not reopened:
+                url = page.url
+                idle = idle + 1 if idle_url == url else 1
+                idle_url = url
+                if not self._idle_pay_page(page):
+                    idle = 0
+                if idle >= PAY_IDLE_POLLS:
+                    reopened = True
+                    self.journey.mark("pay_reopen")
+                    self._open_login_history(page)
+            elif not reopened and page.url.partition("?")[0] in {
                 "https://bank.yandex.ru/",
                 "https://bank.yandex.ru/my",
                 "https://bank.yandex.ru/my/",
@@ -501,6 +535,16 @@ class YandexPayConnector(PlaywrightConnector):
             page.wait_for_timeout(1500)
         self.journey.mark("login_exhausted")
         raise PublicConnectorError(LOGIN_FAILED)
+
+    def _handle_login_form(self, page: Page) -> bool:
+        if "/auth/suggest" in page.url and self.choose_suggested_account(page):
+            return True
+        if self.choose_code_method(page):
+            return True
+        if not self.drive_auth_step(page):
+            return False
+        page.wait_for_timeout(1500)
+        return True
 
     def drive_pin_step(self, page: Page) -> bool:
         """
@@ -689,6 +733,12 @@ class YandexPayConnector(PlaywrightConnector):
             self._checkpoint_cookies()
         return value
 
+    def _type_answer(self, page: Page, value: str) -> None:
+        page.keyboard.type(value)
+        self._pay_typed = len(value) == PAY_CODE_LENGTH
+        if self._pay_typed:
+            self.journey.mark("pay_typed")
+
     def _answer_code(
         self, page: Page, scope: Page | FrameLocator, field: Element, challenge_url: str
     ) -> bool:
@@ -728,8 +778,8 @@ class YandexPayConnector(PlaywrightConnector):
                 field.click(timeout=5000)
                 if not current():
                     return True
-                page.keyboard.type(value)
-                if not yandex_pay_code and len(value) != PAY_CODE_LENGTH and current():
+                self._type_answer(page, value)
+                if not yandex_pay_code and not self._pay_typed and current():
                     page.keyboard.press("Enter")
             except PlaywrightError:
                 if page.url.partition("?")[0] != self.HISTORY_URL:
