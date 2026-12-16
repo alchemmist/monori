@@ -51,7 +51,8 @@ def test_week_replay_across_recycled_views(
     context = (
         factory.return_value.__enter__.return_value.chromium.launch_persistent_context.return_value
     )
-    context.cookies.return_value = []
+    latest = [{"name": "fixture", "value": "after-history"}]
+    context.cookies.side_effect = [[{"name": "fixture", "value": "login"}], latest] * 2
     page = MagicMock()
     context.pages = [page]
     page.url = YandexPayConnector.HISTORY_URL
@@ -74,6 +75,7 @@ def test_week_replay_across_recycled_views(
     refresh = client.post(f"/api/connections/{cid}/sync", json={"period": {"kind": "incremental"}})
     assert refresh.status_code == 409
     assert refresh.json()["detail"]["accountIds"] == [api.default_account()]
+    context.add_cookies.assert_called_once_with(latest)
     assert page.content.call_count == 4
     assert sorted(tx.amount for tx in api.snapshot().transactions) == [-200, -200, 500]
     assert api.snapshot().connections[0].last_sync is None
@@ -209,6 +211,14 @@ def test_pay_session_survives_login_failure(
     assert failed.status_code == 502
     assert failed.json() == {"detail": yandex_pay.LOGIN_FAILED}
     assert context.cookies.call_count == 1
-    page.goto.side_effect = playwright.PlaywrightError("offline")
-    assert client.post(path + "/sync", json=WEEK).status_code == 502
+    page.url = YandexPayConnector.HISTORY_URL
+    page.evaluate.return_value = True
+    fixtures = Path(__file__).parents[1] / "fixtures"
+    page.content.side_effect = [
+        (fixtures / f"yandex_pay_week_{part}.html").read_text() for part in ("start", "end")
+    ]
+    retry = client.post(path + "/sync", json=WEEK)
+    assert retry.status_code == 200
+    assert retry.json()["inserted"] == 3
+    assert "private-session" not in retry.text
     context.add_cookies.assert_called_once_with(cookies)
