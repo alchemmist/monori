@@ -310,7 +310,9 @@ class TBankPlaywrightConnector(PlaywrightConnector):
             raise PublicConnectorError(LOGIN_FAILED) from None
 
     def _entry_error(self, error: Exception) -> bool:
-        "Classify the Chromium error code only, never its URL or call log."
+        """
+        Classify the Chromium error code only, never its URL or call log.
+        """
         match = re.match(r"(?:Page.goto: )?net::(ERR_[A-Z0-9_]+)\b", str(error))
         code = match[1] if match else ""
         if code == "ERR_ABORTED":

@@ -472,7 +472,9 @@ class YandexPayConnector(PlaywrightConnector):
                 raise
 
     def _idle_pay_page(self, page: Page) -> bool:
-        "Never navigate away from another origin, an interactive form or a busy page."
+        """
+        Never navigate away from another origin, an interactive form or a busy page.
+        """
         if not page.url.startswith("https://bank.yandex.ru/"):
             self.journey.mark("pay_offsite")
             return False
@@ -484,6 +486,15 @@ class YandexPayConnector(PlaywrightConnector):
             return False
         self.journey.mark("pay_idle")
         return True
+
+    def _login_history_ready(self, page: Page, *, reopened: bool) -> bool:
+        if page.url.partition("?")[0] != self.HISTORY_URL or page.query_selector("main") is None:
+            return False
+        if not reopened or not self._pay_typed:
+            return True
+        return any(
+            page.get_by_text(label, exact=True).count() for label in self.PAY_CARD_FILTER_LABELS
+        )
 
     def _login(self, page: Page) -> None:
         self._pay_typed = False
@@ -497,10 +508,7 @@ class YandexPayConnector(PlaywrightConnector):
                 idle = 0
                 page.wait_for_timeout(1500)
                 continue
-            if (
-                page.url.partition("?")[0] == self.HISTORY_URL
-                and page.query_selector("main") is not None
-            ):
+            if self._login_history_ready(page, reopened=reopened):
                 return
             if self._handle_login_form(page):
                 idle = 0

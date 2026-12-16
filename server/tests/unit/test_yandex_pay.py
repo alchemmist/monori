@@ -1538,6 +1538,7 @@ def test_pay_recovery_waits_for_three_consecutive_idle_polls() -> None:
             if self.goto_calls == 2:
                 self.url = url
                 self.mode = "logged"
+                self.get_by_text = Mock(return_value=Locator(present=True))
 
         @override
         def locator(self, selector: str) -> Locator:

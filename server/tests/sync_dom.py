@@ -152,12 +152,15 @@ def test_replaced_otp_input_cannot_receive_parked_answer(
         "<div role=dialog>Prompt</div>",
         "<div aria-busy=true>Loading</div>",
         "<iframe></iframe>",
+        "<!-- silent failure -->",
     ],
 )
 def test_pay_returns_to_history_after_code_form_disappears(
     chromium: Browser, monkeypatch: pytest.MonkeyPatch, remaining: str
 ) -> None:
-    "Fulfill every navigation locally, with no cookie, provider or outbound network."
+    """
+    Fulfill every navigation locally, with no cookie, provider or outbound network.
+    """
     connector = YandexPayConnector({})
     prompts: list[str] = []
     loads: list[str] = []
@@ -178,7 +181,8 @@ def test_pay_returns_to_history_after_code_form_disappears(
                 + remaining,
             )
         else:
-            route.fulfill(content_type="text/html", body="<main>Fixture</main>")
+            card = "" if remaining else "<button>Карта Пэй</button>"
+            route.fulfill(content_type="text/html", body=f"<meta charset=utf-8><main>{card}</main>")
 
     monkeypatch.setattr(connector, "ask_sms", answer)
     with chromium.new_context(offline=True, service_workers="block") as context:
@@ -188,11 +192,11 @@ def test_pay_returns_to_history_after_code_form_disappears(
         if remaining:
             with pytest.raises(PublicConnectorError, match="login did not reach"):
                 connector.ensure_logged_in(tab)
-            assert loads == [connector.HISTORY_URL]
+            assert loads == [connector.HISTORY_URL] * (2 if remaining.startswith("<!--") else 1)
             assert prompts == ["code"]
             return
         connector.ensure_logged_in(tab)
-        assert tab.locator("main").inner_text() == "Fixture"
+        assert tab.locator("main").inner_text() == "Карта Пэй"
     assert prompts == ["code"]
     assert loads == [connector.HISTORY_URL, connector.HISTORY_URL]
     assert connector.journey.last == "pay_reopen"
