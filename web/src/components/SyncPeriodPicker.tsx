@@ -60,7 +60,6 @@ export function SyncPeriodPicker({
     const today = calendar.today;
     const year = dayjs(today).subtract(1, "year").add(1, "day").format("YYYY-MM-DD");
     const shortcuts: [string, Selection | null, string?][] = [
-        ["Last hour", null, "This bank supports whole days only"],
         ["Last day", { choice: "custom", start: today, end: today }],
         ["Last week", { ...standard, choice: "last_7_days" }],
         ["Last month", { ...standard, choice: "last_month" }],

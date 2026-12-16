@@ -65,8 +65,8 @@
     color: var(--g-color-text-secondary);
 }
 
-@container (min-width: 520px) {
+@container (min-width: 420px) {
     .sync-period__shortcuts {
-        grid-template-columns: repeat(6, minmax(0, 1fr));
+        grid-template-columns: repeat(5, minmax(0, 1fr));
     }
 }

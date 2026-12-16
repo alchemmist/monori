@@ -28,8 +28,8 @@ the selection. **Reset** returns to standard sync.
 
 Dates are inclusive in the bank's timezone. **Last day** is today, **Last week**
 is seven days including today, **Last month** is the previous calendar month,
-and **Last year** covers the trailing twelve months through today. **Last hour**
-is unavailable for day-based requests. Dates stay fixed through a login challenge.
+and **Last year** covers the trailing twelve months through today.
+Dates stay fixed through a login challenge.
 Today's statement can change after the sync finishes.
 
 A verified baseline requires a complete or confirmed empty period ending on

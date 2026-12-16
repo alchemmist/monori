@@ -982,7 +982,7 @@ describe("Manual sync", () => {
         const { user } = renderUI(<ConnectionDialog account={account} onClose={vi.fn()} />);
         const input = await screen.findByLabelText<HTMLInputElement>("Sync period");
         const shortcut = (name: string) => screen.getByRole("button", { name });
-        expect(shortcut("Last hour")).toBeDisabled();
+        expect(screen.queryByRole("button", { name: "Last hour" })).toBeNull();
         await user.click(shortcut("Last year"));
         expect(input).toHaveValue("07.03.2023 — 06.03.2024");
         await user.click(shortcut("Last day"));
