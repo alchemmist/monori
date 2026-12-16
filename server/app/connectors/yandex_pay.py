@@ -1209,7 +1209,7 @@ class YandexPayConnector(PlaywrightConnector):
         previous = 0
         for _ in range(60):
             count = page.locator("main a[aria-haspopup='true']").count()
-            page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
+            self._scroll_feed(page)
             self.pause(page, 750)
             current = page.locator("main a[aria-haspopup='true']").count()
             if current == previous and current == count:
