@@ -458,7 +458,7 @@ class YandexPayConnector(PlaywrightConnector):
             self.journey.mark("browser_error")
             raise PublicConnectorError(LOGIN_FAILED) from None
 
-    def _login(self, page: Page) -> None:
+    def _open_login_history(self, page: Page) -> None:
         try:
             page.goto(self.HISTORY_URL, wait_until="domcontentloaded")
         except PlaywrightTimeoutError:
@@ -468,6 +468,9 @@ class YandexPayConnector(PlaywrightConnector):
                 or page.query_selector("main") is None
             ):
                 raise
+
+    def _login(self, page: Page) -> None:
+        self._open_login_history(page)
         page.wait_for_timeout(1500)
         reopened = False
         for _ in range(30):
@@ -493,7 +496,7 @@ class YandexPayConnector(PlaywrightConnector):
             }:
                 reopened = True
                 self.journey.mark("history_redirect")
-                page.goto(self.HISTORY_URL, wait_until="domcontentloaded")
+                self._open_login_history(page)
             page.wait_for_timeout(1000)
             page.wait_for_timeout(1500)
         self.journey.mark("login_exhausted")

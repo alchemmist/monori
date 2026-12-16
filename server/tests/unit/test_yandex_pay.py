@@ -1487,6 +1487,8 @@ def test_login_recovers_bank_landing_only_once(landing: str, *, stuck: bool) -> 
         assert wait_until == "domcontentloaded"
         page.url = destination if stuck or page.goto_calls == 0 else url
         page.goto_calls += 1
+        if page.goto_calls == 2 and landing == "/my/":
+            raise PlaywrightTimeoutError(url)
 
     page.goto = Mock(side_effect=navigate)
     connector = YandexPayConnector({})
