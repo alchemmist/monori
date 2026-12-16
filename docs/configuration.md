@@ -174,7 +174,6 @@ not revoke consent or undo a running import. Keep polling off after a restore
 until owners review saved schedules. Remove unwanted schedules before restart;
 otherwise an overdue slot can run when polling resumes.
 
-
 ### Diagnosing browser sync
 
 A second sync cannot take over an active login. Collapse the original tab
