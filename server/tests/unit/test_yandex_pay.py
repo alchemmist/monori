@@ -1687,6 +1687,7 @@ def test_pay_recovery_after_submitting_code(case: str) -> None:
         "hidden",
         "invalid",
         "broken",
+        "stuck",
         "removed",
     ],
 )
@@ -1699,8 +1700,11 @@ def test_restored_keypad_checks_prompt_and_original_input(case: str) -> None:
     node = field.element_handle.return_value
     node.get_attribute.return_value = "numeric" if case == "changed" else "none"
     node.is_visible.return_value = case != "hidden"
-    if case == "removed":
-        node.is_visible.side_effect = [True, False]
+    node.is_visible.side_effect = {
+        "buttons": [True] * 6 + [False],
+        "keyboard": [True, True, False],
+        "removed": [True, False],
+    }.get(case)
     if case == "broken":
         node.type.side_effect = yandex_pay_module.PlaywrightError("detached")
     buttons.all_inner_texts.return_value = (
@@ -1717,7 +1721,7 @@ def test_restored_keypad_checks_prompt_and_original_input(case: str) -> None:
     page.locator.side_effect = locate
     connector = ConnectorWithAnswer("bad" if case == "invalid" else "0212")
     connector.session = {"cookies": [{"name": "fixture"}]}
-    if case in ("invalid", "broken"):
+    if case in ("invalid", "broken", "stuck"):
         with pytest.raises(PublicConnectorError, match="PIN"):
             connector.drive_pin_step(page)
     elif case in ("missing", "ambiguous"):
@@ -1725,7 +1729,8 @@ def test_restored_keypad_checks_prompt_and_original_input(case: str) -> None:
         assert not connector.messages
     else:
         assert connector.drive_pin_step(page)
-    if case == "keyboard":
+    if case in ("keyboard", "stuck"):
+        assert len(connector.messages) == 1
         node.type.assert_called_once_with("0212", delay=100, timeout=5000)
     elif case != "broken":
         node.type.assert_not_called()

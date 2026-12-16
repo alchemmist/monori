@@ -745,6 +745,13 @@ class YandexPayConnector(PlaywrightConnector):
                 return prompt
         return None
 
+    def _wait_for_keypad_change(self, page: Page, node: Element, url: str, prompt: str) -> None:
+        for _ in range(10):
+            if page.url != url or not node.is_visible() or self._pin_prompt(page) != prompt:
+                return
+            self.pause(page, 500)
+        raise PublicConnectorError(PIN_INPUT_FAILED)
+
     def _keypad_step(self, page: Page) -> bool:
         field = page.locator("input[inputmode='none']:visible:not([autocomplete='one-time-code'])")
         if field.count() != 1:
@@ -774,6 +781,7 @@ class YandexPayConnector(PlaywrightConnector):
                         buttons.filter(has_text=re.compile(rf"^\s*{digit}\s*$")).click(timeout=5000)
                 else:
                     node.type(value, delay=100, timeout=5000)
+                self._wait_for_keypad_change(page, node, url, prompt)
             finally:
                 node.dispose()
         except PlaywrightError:
