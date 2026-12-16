@@ -91,6 +91,12 @@ Use a test database: [manual period requests](api.md#manual-period-pilot) can
 write transactions even when the outcome is `partial`. Remove the pilot flag
 and restart both services to disable the experiment.
 
+Sign-in, blocked access, opening operations and downloading the CSV have separate
+error messages. These identify the failing step, not the underlying cause. If
+T-Bank blocks sign-in, check access in the bank app before retrying. For an
+operations error, verify the linked account reference. A CSV timeout does not
+establish a bank date limit. No raw bank page or account URL is shown.
+
 The pilot assumes `Europe/Moscow` and inclusive millisecond parameters. It
 requests one export for the linked account, without restricting direction,
 and filters by **operation** date rather than payment date. A changed URL or
