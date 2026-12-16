@@ -37,6 +37,7 @@ def test_without_collector(
 def test_unavailable_exporter(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
+    caplog.set_level(logging.WARNING, logger=diagnostics.log.name)
     monkeypatch.setenv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", "https://example.invalid")
     monkeypatch.setattr(diagnostics, "worker_tracer", Mock(side_effect=RuntimeError("private")))
     journey = diagnostics.Journey()
