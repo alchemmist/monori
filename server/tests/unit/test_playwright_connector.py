@@ -317,7 +317,7 @@ def test_trust_database_is_only_used_by_tbank(
     manager.__exit__ = Mock(return_value=None)
     monkeypatch.setattr(playwright_module, "load_sync_playwright", lambda: lambda: manager)
 
-    def launch(directory: str, **kwargs: object) -> Mock:
+    def launch(directory: str, **kwargs: bool | str | list[str]) -> Mock:
         assert "ignore_https_errors" not in kwargs
         assert kwargs["args"] == []
         assert (Path(directory) / "cert9.db").read_bytes() == b"fixture"

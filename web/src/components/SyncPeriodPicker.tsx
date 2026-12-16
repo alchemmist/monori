@@ -118,7 +118,7 @@ export function SyncPeriodPicker({
                         <Popover.Target>
                             <ActionIcon
                                 variant="subtle"
-                                color="gray"
+                                color="var(--m-text-dim)"
                                 aria-label="Open calendar"
                                 disabled={disabled}
                                 onClick={() => {

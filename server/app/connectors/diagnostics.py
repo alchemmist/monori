@@ -43,7 +43,6 @@ Stage = Literal[
     "csv_repeated",
     "csv_quoting",
     "csv_value",
-
     "pay_typed",
     "pay_idle",
     "pay_prompt_visible",
