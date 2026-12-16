@@ -239,3 +239,18 @@ an active Pay card button and a single wallet source filter. If the controls
 or supported operation links are missing, it tries the original history page
 before reading rows. Both readers scroll the nearest scrollable ancestor of
 the last operation, falling back to the document. A stall remains partial.
+
+### Isolated T-Bank browser trust (opt-in)
+
+For workers that cannot validate T-Bank's Russian Trusted Root CA chain, install
+Playwright Firefox (`playwright install firefox`; Linux images also need its
+runtime dependencies), OpenSSL, curl and NSS certutil. Run
+`sh scripts/prepare-tbank-trust.sh /private/new-directory` once in a trusted
+provisioning environment. The script checks the DER SHA-256 pin before importing
+one root for TLS server certificates. Independently review the fingerprint before
+deployment. Mount only the resulting `cert9.db` read-only and set the worker's
+`MONORI_TBANK_FIREFOX_CERT_DB` to its absolute path. Treat this file as trusted
+configuration. The root applies to **all sites in that T-Bank browser**, not just
+one hostname. No OS trust changes or HTTPS exceptions are needed. Firefox uses a
+separate session profile and may require fresh sign-in. Unset the variable to
+return to Chromium. The stock production image does not include Firefox.

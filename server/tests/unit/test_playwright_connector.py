@@ -303,3 +303,38 @@ def test_corrupt_profile_warning_omits_session_data(
     connector.restore_profile(str(tmp_path))
     assert "Saved browser profile could not be restored" in caplog.text
     assert "private-profile" not in caplog.text
+
+
+def test_trust_database_is_only_used_by_tbank(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    db = tmp_path / "cert9.db"
+    db.write_bytes(b"fixture")
+    monkeypatch.setenv("MONORI_TBANK_FIREFOX_CERT_DB", str(db))
+    runtime = Mock()
+    manager = Mock()
+    manager.__enter__ = Mock(return_value=runtime)
+    manager.__exit__ = Mock(return_value=None)
+    monkeypatch.setattr(playwright_module, "load_sync_playwright", lambda: lambda: manager)
+
+    def launch(directory: str, **kwargs: object) -> Mock:
+        assert "ignore_https_errors" not in kwargs
+        assert kwargs["args"] == []
+        assert (Path(directory) / "cert9.db").read_bytes() == b"fixture"
+        return Mock(pages=[Mock()])
+
+    runtime.firefox.launch_persistent_context.side_effect = launch
+    runtime.chromium.launch_persistent_context.return_value = Mock(pages=[Mock()])
+    for bank in ("yandex_pay", "tbank"):
+        monkeypatch.setattr(PlaywrightConnector, "bank", bank)
+        connector = PlaywrightConnector({})
+        connector.ensure_logged_in = Mock()
+        connector.download_and_parse = Mock(return_value=[])
+        result = connector.sync()
+        assert result.session is not None
+        profile = result.session["firefox_profile" if bank == "tbank" else "profile"]
+        assert isinstance(profile, str)
+        with tarfile.open(fileobj=BytesIO(base64.b64decode(profile))) as archive:
+            assert not any(name.endswith("cert9.db") for name in archive.getnames())
+    runtime.firefox.launch_persistent_context.assert_called_once()
+    runtime.chromium.launch_persistent_context.assert_called_once()

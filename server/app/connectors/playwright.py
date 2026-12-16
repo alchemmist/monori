@@ -257,6 +257,9 @@ class _Playwright(Protocol):
     @property
     def chromium(self) -> _Chromium: ...
 
+    @property
+    def firefox(self) -> _Chromium: ...
+
 
 class _PlaywrightContextManager(Protocol):
     """
@@ -336,6 +339,10 @@ class PlaywrightConnector(Connector):
         """
         super().__init__(credentials, session, account_ref)
         self.journey = Journey()
+        self._tbank_trust = (
+            os.environ.get("MONORI_TBANK_FIREFOX_CERT_DB") if self.bank == "tbank" else None
+        )
+        self._profile_key = "firefox_profile" if self._tbank_trust else "profile"
         self._context: _BrowserContext | None = None
         self.preview = Preview(PlaywrightError) if preview_key() else None
         self._page: Page | None = None
@@ -517,6 +524,25 @@ class PlaywrightConnector(Connector):
         finally:
             self.journey.end()
 
+    def _launch_browser(self, runtime: _Playwright, work_dir: str) -> _BrowserContext:
+        args = ["--disk-cache-size=1"]
+        if getattr(os, "geteuid", lambda: -1)() == 0:
+            args.append("--no-sandbox")
+        launcher = runtime.chromium
+        if self._tbank_trust:
+            launcher = runtime.firefox
+            args = []
+            target = pathlib.Path(work_dir) / "cert9.db"
+            target.unlink(missing_ok=True)
+            shutil.copyfile(self._tbank_trust, target)
+        return launcher.launch_persistent_context(
+            work_dir,
+            headless=self.headless(),
+            user_agent=USER_AGENT,
+            accept_downloads=True,
+            args=args,
+        )
+
     def _browse(self, request: str | PullPlan | None) -> None:
         try:
             playwright = load_sync_playwright()
@@ -527,16 +553,7 @@ class PlaywrightConnector(Connector):
         try:
             self.restore_profile(work_dir)
             with playwright() as runtime:
-                args = ["--disk-cache-size=1"]
-                if getattr(os, "geteuid", lambda: -1)() == 0:
-                    args.append("--no-sandbox")
-                context = runtime.chromium.launch_persistent_context(
-                    work_dir,
-                    headless=self.headless(),
-                    user_agent=USER_AGENT,
-                    accept_downloads=True,
-                    args=args,
-                )
+                context = self._launch_browser(runtime, work_dir)
                 page = context.pages[0] if context.pages else context.new_page()
                 page.set_default_navigation_timeout(self.LOGIN_TIMEOUT_MS)
                 page.set_default_timeout(self.LOGIN_TIMEOUT_MS)
@@ -563,9 +580,9 @@ class PlaywrightConnector(Connector):
                     self._page = None
                     context.close()
                     if self._checkpoint is not None:
-                        self._checkpoint["profile"] = self.archive_profile(work_dir)
+                        self._checkpoint[self._profile_key] = self.archive_profile(work_dir)
                 session: JsonObject = self._checkpoint or {
-                    "profile": self.archive_profile(work_dir)
+                    self._profile_key: self.archive_profile(work_dir)
                 }
                 result = (
                     PeriodResult(data, session)
@@ -593,7 +610,7 @@ class PlaywrightConnector(Connector):
         """
         Restore the saved Chromium profile.
         """
-        blob = self.session.get("profile") if self.session else None
+        blob = self.session.get(self._profile_key) if self.session else None
         if not isinstance(blob, str) or not blob:
             return
         try:
@@ -609,6 +626,8 @@ class PlaywrightConnector(Connector):
         """
         Archive the Chromium profile for encrypted session storage.
         """
+        if self._tbank_trust:
+            (pathlib.Path(work_dir) / "cert9.db").unlink(missing_ok=True)
         self.prune_cache(work_dir)
         buffer = io.BytesIO()
         with tarfile.open(fileobj=buffer, mode="w:gz") as archive:
@@ -622,6 +641,8 @@ class PlaywrightConnector(Connector):
         """
         junk = {
             "Cache",
+            "cache2",
+            "startupCache",
             "Code Cache",
             "GPUCache",
             "GrShaderCache",
