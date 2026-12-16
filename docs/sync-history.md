@@ -28,8 +28,9 @@ or open the calendar with the icon and select two days. Shortcuts only change
 the selection. **Reset** returns to standard sync.
 
 Dates are inclusive in the bank's timezone. **Last day** is today, **Last week**
-is seven days including today, **Last month** is the previous calendar month,
-and **Last year** covers the trailing twelve months through today.
+is seven days including today. **Last month** is the full previous calendar month
+and excludes today. **Last year** covers the trailing twelve months through today,
+not the previous calendar year.
 Dates stay fixed through a login challenge.
 Today's statement can change after the sync finishes.
 

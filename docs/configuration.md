@@ -39,14 +39,18 @@ URL on `http://127.0.0.1`. Leave both settings unset in production.
 
 During a live sync, **Take screenshot** requests a single viewport image for
 the signed-in owner. Click the thumbnail to zoom and press Escape to return.
-The browser serves requests while polling and waiting for answers; a blocking
-navigation may outlast the eight-second request. Retry rather than restarting
-sign-in. No file is written. Form controls are masked by default. For a private,
-loopback-only development session the browser worker can explicitly set
-`MONORI_LOCAL_PREVIEW_UNMASKED=1` to show the original viewport. This may
-reveal credentials, codes and financial details. Keep it off in production. Do not share screenshots. This does not enable
-connector debug captures. The last successful screenshot remains zoomable after the request finishes or fails.
+The last successful screenshot remains zoomable even if a later request fails.
 Cancel, stop the sync or close the tab to discard it.
+
+Safety and limits:
+
+- The browser serves requests while polling and waiting for answers. A blocking
+  navigation may outlast the eight-second request. Retry rather than restarting sign-in.
+- No file is written. Preview does not enable connector debug captures.
+- Form controls are masked by default. Only for a private, loopback-only development
+  session, set `MONORI_LOCAL_PREVIEW_UNMASKED=1` on the browser worker to show the
+  original viewport. This can reveal credentials, codes and financial details.
+  Keep it off in production. Do not share screenshots.
 
 ## The database file
 

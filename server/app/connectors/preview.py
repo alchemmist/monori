@@ -57,6 +57,8 @@ class Preview:
     def serve(self, page: Page) -> None:
         """
         Capture a viewport only on an explicit outstanding request.
+
+        Unmasked local previews can expose passwords, one-time codes and balances.
         """
         try:
             future = self.requests.get_nowait()
