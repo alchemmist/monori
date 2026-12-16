@@ -1937,3 +1937,6 @@ def test_active_login_rejects_duplicate_then_releases(
             finish.set()
         assert original.result().status_code == 200
     assert client.post(path, json=CUSTOM).status_code == 200
+    assert len(Source.calls) == 1
+    assert Source.calls[0][0] == "first"
+    assert Source.calls[0][1].period == SyncPeriod(date(2024, 2, 29), date(2024, 3, 1))
