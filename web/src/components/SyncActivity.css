@@ -16,12 +16,22 @@
     border-radius: inherit;
 }
 .sync-activity::before {
-    background: linear-gradient(100deg, #6466ec, #2b9ae5 56%, #19c8ae);
+    background: linear-gradient(
+        100deg,
+        var(--g-color-base-brand),
+        var(--g-color-text-info-heavy) 56%,
+        var(--g-color-text-positive)
+    );
     transform: translateX(-45%);
     animation: sync-fill 5s cubic-bezier(0.35, 0, 0.2, 1) infinite;
 }
 .sync-activity::after {
-    background: linear-gradient(105deg, transparent 34%, #ffffff80 50%, transparent 66%);
+    background: linear-gradient(
+        105deg,
+        transparent 34%,
+        color-mix(in srgb, var(--mantine-color-white) 50%, transparent) 50%,
+        transparent 66%
+    );
     animation: sync-glint 1.65s ease-in-out infinite;
 }
 @keyframes sync-fill {
