@@ -94,7 +94,22 @@ export default function ConnectionDialog({
     });
     const [step, setStep] = useState<DialogStep>(connection == null ? "credentials" : "ready");
     const [code, setCode] = useState("");
-    const [challenge, setChallenge] = useState<SyncChallenge | null>(null);
+    const [reportedChallenge, setReportedChallenge] = useState<SyncChallenge | null>(null);
+    const [codeMode, setCodeMode] = useState<"id" | "pay">("id");
+    const usePayCode = codeMode === "pay";
+    const setChallenge = (next: SyncChallenge | null) => {
+        setCodeMode("id");
+        setReportedChallenge(next);
+    };
+    const challenge =
+        usePayCode && reportedChallenge
+            ? {
+                  ...reportedChallenge,
+                  codeLength: 4,
+                  canResend: false,
+                  prompt: "Enter the 4-digit code sent by Yandex Pay.",
+              }
+            : reportedChallenge;
     const [resendSeconds, setResendSeconds] = useState(0);
     const [busy, setBusy] = useState(false);
     const [result, setResult] = useState<SyncResult | null>(null);
@@ -710,6 +725,23 @@ export default function ConnectionDialog({
                         Show another CAPTCHA
                     </Button>
                 )}
+                {isYandexPay &&
+                    reportedChallenge?.kind === "code" &&
+                    reportedChallenge.codeLength === 6 && (
+                        <Button
+                            variant="subtle"
+                            size="s"
+                            disabled={busy}
+                            onClick={() => {
+                                setCode("");
+                                setCodeMode(usePayCode ? "id" : "pay");
+                            }}
+                        >
+                            {usePayCode
+                                ? "Use 6-digit Yandex ID code"
+                                : "Use 4-digit Yandex Pay code"}
+                        </Button>
+                    )}
                 {isCodeChallenge && challenge.canResend && (
                     <Button
                         variant="subtle"

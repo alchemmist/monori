@@ -9,7 +9,7 @@ import pytest
 from playwright.sync_api import Browser, Page, sync_playwright
 
 from monori.server.app.connectors import yandex_pay
-from monori.server.app.connectors.base import PublicConnectorError
+from monori.server.app.connectors.base import ConnectorChallenge, PublicConnectorError
 from monori.server.app.connectors.periods import PullPlan
 from monori.server.app.connectors.yandex_pay import YandexPayConnector, history_pilot_capabilities
 
@@ -105,3 +105,38 @@ def test_hidden_otp_is_not_a_challenge(page: Page, monkeypatch: pytest.MonkeyPat
     connector = YandexPayConnector({})
     monkeypatch.setattr(connector, "ask_sms", lambda _: pytest.fail("Hidden OTP prompt"))
     assert not connector.drive_code_step(page, page)
+
+
+def test_pay_length_in_embedded_form(page: Page, monkeypatch: pytest.MonkeyPatch) -> None:
+    page.set_content(
+        "<iframe srcdoc=\"<input type='number'>"
+        "<input autocomplete='one-time-code' maxlength='4'>\"></iframe>"
+    )
+    frame = page.frame_locator("iframe")
+    field = frame.locator("input[autocomplete]")
+    field.wait_for()
+    connector = YandexPayConnector({})
+
+    def answer(challenge: ConnectorChallenge) -> str:
+        assert challenge.code_length == 4
+        assert not challenge.can_resend
+        return "0123"
+
+    monkeypatch.setattr(connector, "ask_sms", answer)
+    assert connector.drive_code_step(page, frame)
+    assert field.input_value() == "0123"
+
+
+def test_replaced_otp_input_cannot_receive_parked_answer(
+    page: Page, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    page.set_content("<input autocomplete='one-time-code' maxlength='6'>")
+    connector = YandexPayConnector({})
+
+    def replace(_challenge: ConnectorChallenge) -> str:
+        page.locator("input").evaluate("node => node.replaceWith(node.cloneNode())")
+        return "012345"
+
+    monkeypatch.setattr(connector, "ask_sms", replace)
+    assert connector.drive_code_step(page, page)
+    assert page.locator("input").input_value() == ""

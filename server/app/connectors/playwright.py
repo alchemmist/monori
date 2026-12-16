@@ -79,6 +79,8 @@ class _Locator(Protocol):
 
     def count(self) -> int: ...
 
+    def element_handle(self, *, timeout: int) -> "_Element": ...
+
     def fill(self, value: str, *, timeout: int | None = None) -> None: ...
 
     @property
@@ -111,6 +113,14 @@ class _Element(Protocol):
     """
 
     def inner_text(self) -> str: ...
+
+    def get_attribute(self, name: str) -> str | None: ...
+
+    def is_visible(self) -> bool: ...
+
+    def click(self, *, timeout: int) -> None: ...
+
+    def dispose(self) -> None: ...
 
 
 class _Download(Protocol):
@@ -255,6 +265,7 @@ class _SyncPlaywright(Protocol):
     def __call__(self) -> _PlaywrightContextManager: ...
 
 
+type Element = _Element
 type Page = _Page
 type FrameLocator = _FrameLocator
 type Locator = _Locator

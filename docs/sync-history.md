@@ -72,6 +72,11 @@ they are not official bank APIs. Experimental modes are off by default.
 | Cursor example (tests only) | One synthetic statement per source, UTC. | Verified finite pages, empty statements, incremental refresh and opt-in schedules. | No real authorization, durable page cursor or archive boundary. |
 | Bounded archive example (tests only) | Independent start per synthetic account. | Verified archive in a single bounded response, including empty history. | No real bank or unlimited stream. |
 
+Yandex ID normally asks for six digits. If the next SMS is for Yandex Pay but
+Monori still shows the six-digit field, choose **Use 4-digit Yandex Pay code**
+and enter the four digits. Switching clears the field without requesting another
+SMS. The Pay PIN is a separate step.
+
 The Yandex Pay pilot stops after at most 200 views or a 120-second read
 budget per pass, with one restart for a date change. These safeguards do not
 prove the earliest available date. A short historical request can still
