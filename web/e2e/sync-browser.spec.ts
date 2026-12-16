@@ -44,36 +44,31 @@ for (const archive of [false, true]) {
         await expect(dialog.getByText(/Connects to Offline Bank/)).toBeVisible();
         await page.setViewportSize({ width: 320, height: 680 });
         const period = dialog.getByLabel("Sync period");
-        await period.press("c");
-        await expect(period).toHaveValue("custom");
+        await period.press("2");
+        await expect(period).toHaveValue("2_.__.____ — __.__.____");
         await expect(dialog.getByRole("button", { name: "Connect & sync" })).toBeDisabled();
         await checkWidth();
         await checkAccessibility();
         await period.press("Tab");
-        const from = dialog.getByLabel("From");
-        await expect(from).toBeFocused();
-        // Chromium tabs through each segment of a native date input.
-        for (
-            let i = 0;
-            i < 5 && (await from.evaluate((el) => el === document.activeElement));
-            i++
-        ) {
-            await page.keyboard.press("Tab");
-        }
-        await expect(dialog.getByLabel("Through")).toBeFocused();
+        const calendar = dialog.getByRole("button", { name: "Open calendar" });
+        await expect(calendar).toBeFocused();
+        await calendar.press("Enter");
+        await expect(page.getByRole("button", { name: "Previous month" })).toBeVisible();
+        await page.keyboard.press("Escape");
         await page.setViewportSize({ width: 360, height: 720 });
         await checkWidth();
         await page.clock.fastForward(1000);
-        await period.press(archive ? "a" : "l");
-        await expect(period).toHaveValue(archive ? "all_available" : "last_7_days");
+        const shortcut = dialog.getByRole("button", { name: archive ? "All time" : "Last week" });
+        await shortcut.press("Enter");
+        await expect(shortcut).toHaveAttribute("aria-pressed", "true");
         if (archive) {
             await expect(dialog.getByText(/confirm the start/)).toBeVisible();
             await checkWidth();
             await checkAccessibility();
         }
-        await period.press("Tab");
-        await page.keyboard.press("Tab");
         const submit = dialog.getByRole("button", { name: "Connect & sync" });
+        await dialog.getByRole("button", { name: "Reset", exact: true }).press("Tab");
+        await page.keyboard.press("Tab");
         await expect(submit).toBeFocused();
         await page.keyboard.press("Enter");
         await expect(dialog.getByText("Bank confirmation required")).toBeVisible();
