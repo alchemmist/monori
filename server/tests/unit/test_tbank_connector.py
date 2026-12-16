@@ -712,6 +712,9 @@ def test_archive_excludes_cache(tmp_path: Path) -> None:
 
 def _install_fake_playwright(monkeypatch: pytest.MonkeyPatch, page: FakePage) -> None:
     class FakeContext:
+        def cookies(self) -> list[JsonObject]:
+            return []
+
         def __init__(self) -> None:
             self.pages = [page]
 
@@ -1492,3 +1495,13 @@ def test_private_csv_failure_stage(pilot: SyncCapabilities, text: str, stage: st
             FakePage(scenario="logged_in", csv=text), PullPlan.resolve(LEAP_DAY, SNAPSHOT, pilot)
         )
     assert connector.journey.last == stage
+
+
+@pytest.mark.parametrize("label", ["Transaction date", "Дата и время операции", "Operation date"])
+def test_date_column_need_not_be_first(pilot: SyncCapabilities, label: str) -> None:
+    header = RANGE_HEADER.replace("Operation date;Payment date", f'Payment date;"{label}"')
+    debit = DEBIT.replace("29.02.2024 00:00:00;01.03.2024", "01.03.2024;29.02.2024 00:00:00")
+    connector = TBankConnector(CREDS, account_ref="test")
+    page = FakePage(scenario="logged_in", csv=header + debit)
+    batch = connector.download_period(page, PullPlan.resolve(LEAP_DAY, SNAPSHOT, pilot))
+    assert [row.amount for row in batch.rows] == [-200]

@@ -149,10 +149,26 @@ def _invalid_csv(journey: Journey, stage: Stage) -> Never:
     raise PublicConnectorError(STATEMENT_INVALID)
 
 
-def _check_columns(header: list[str], journey: Journey) -> None:
-    if not header or header[0] not in HEADER_FIRST_CELLS:
-        _invalid_csv(journey, "csv_header")
+def _column_name(raw: str) -> str:
+    name = " ".join(raw.strip().lstrip("\ufeff").lower().split())
+    aliases = {
+        "transaction date": "operation date",
+        "transaction date and time": "operation date",
+        "operation date and time": "operation date",
+        "дата и время операции": "дата операции",
+        "transaction amount": "operation amount",
+        "transaction status": "status",
+        "transaction description": "description",
+        "статус операции": "статус",
+        "описание операции": "описание",
+    }
+    return aliases.get(name, name)
+
+
+def _check_columns(header: list[str], journey: Journey) -> int:
     fields = [HEADER_ALIASES.get(column) for column in header]
+    if not any(fields):
+        _invalid_csv(journey, "csv_header")
     required: dict[str, Stage] = {
         "op_date": "csv_date",
         "amount": "csv_amount",
@@ -164,6 +180,7 @@ def _check_columns(header: list[str], journey: Journey) -> None:
             _invalid_csv(journey, stage)
     if len(header) < MIN_STATEMENT_COLUMNS:
         _invalid_csv(journey, "csv_short")
+    return fields.index("op_date")
 
 
 def _validate_export(text: str, journey: Journey) -> tuple[str, str]:
@@ -176,9 +193,11 @@ def _validate_export(text: str, journey: Journey) -> tuple[str, str]:
         _invalid_csv(journey, "csv_empty")
     delimiter = next((char for char in first if char in "\t;,"), ",")
     header = [
-        part.strip().lower() for part in next(csv.reader([first], delimiter=delimiter, strict=True))
+        _column_name(part)
+        for part in next(csv.reader([first.strip()], delimiter=delimiter, strict=True))
     ]
-    _check_columns(header, journey)
+    index = _check_columns(header, journey)
+    header.insert(0, header.pop(index))
     normalized = io.StringIO()
     writer = csv.writer(normalized, delimiter=delimiter)
     writer.writerow(header)
@@ -187,7 +206,8 @@ def _validate_export(text: str, journey: Journey) -> tuple[str, str]:
             continue
         if len(row) != len(header):
             _invalid_csv(journey, "csv_width")
-        if row[0].strip().lower() in HEADER_FIRST_CELLS:
+        row.insert(0, row.pop(index))
+        if _column_name(row[0]) in HEADER_FIRST_CELLS:
             _invalid_csv(journey, "csv_repeated")
         writer.writerow(" ".join(value.splitlines()) for value in row)
     return normalized.getvalue(), delimiter
@@ -222,6 +242,7 @@ class TBankPlaywrightConnector(PlaywrightConnector):
     kind = "playwright"
     label = "T-Bank (browser sync)"
     debug_name = "tbank"
+    checkpoint_login = True
     capabilities = range_pilot_capabilities()
     connection_params: ClassVar[list[ConnectorParam]] = [
         ConnectorParam(name="phone", label="Phone", required=True),
