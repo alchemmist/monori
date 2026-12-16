@@ -1612,7 +1612,17 @@ def test_heading_time_must_confirm_visible_date(
 
 @pytest.mark.parametrize(
     "case",
-    ["expired", "rejected", "changed", "dismissed", "detached", "generic", "correct", "stop"],
+    [
+        "expired",
+        "rejected",
+        "changed",
+        "hidden",
+        "dismissed",
+        "detached",
+        "generic",
+        "correct",
+        "stop",
+    ],
 )
 def test_pay_recovery_after_submitting_code(case: str) -> None:
     page = Mock(url=YandexPayConnector.HISTORY_URL)
@@ -1632,13 +1642,14 @@ def test_pay_recovery_after_submitting_code(case: str) -> None:
         if case == "correct"
         else (
             [1, int(case != "changed"), 0]
-            if case not in ("correct", "generic", "dismissed")
+            if case not in ("hidden", "generic", "dismissed")
             else [1, 0]
         )
     )
     control = Mock()
     control.count.return_value = 1
     control.element_handle.return_value = button
+    button.is_visible.return_value = case != "hidden"
     absent = Mock(count=lambda: 0)
 
     def locate(selector: str) -> Mock:
@@ -1660,12 +1671,12 @@ def test_pay_recovery_after_submitting_code(case: str) -> None:
         button.click.side_effect = yandex_pay_module.PlaywrightError("gone")
         with pytest.raises(PublicConnectorError, match=yandex_pay_module.PAY_RESEND_FAILED):
             connector.ensure_logged_in(page)
-    elif case == "stop":
+    elif case in ("stop", "dismissed"):
         with pytest.raises(PublicConnectorError, match=yandex_pay_module.PAY_EXPIRED):
             connector.ensure_logged_in(page)
     else:
         connector.ensure_logged_in(page)
-    if case in ("changed", "dismissed", "generic", "correct", "stop"):
+    if case in ("changed", "hidden", "dismissed", "generic", "correct", "stop"):
         button.click.assert_not_called()
     else:
         button.click.assert_called_once()
@@ -1701,9 +1712,9 @@ def test_restored_keypad_checks_prompt_and_original_input(case: str) -> None:
     node.get_attribute.return_value = "numeric" if case == "changed" else "none"
     node.is_visible.return_value = case != "hidden"
     node.is_visible.side_effect = {
-        "buttons": [True] * 6 + [False],
-        "keyboard": [True, True, False],
-        "removed": [True, False],
+        "buttons": lambda: buttons.filter.return_value.click.call_count < 4,
+        "keyboard": lambda: not node.type.called,
+        "removed": lambda: not buttons.all_inner_texts.called,
     }.get(case)
     if case == "broken":
         node.type.side_effect = yandex_pay_module.PlaywrightError("detached")

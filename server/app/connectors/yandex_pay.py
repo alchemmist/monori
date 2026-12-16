@@ -633,9 +633,11 @@ class YandexPayConnector(PlaywrightConnector):
                         kind="code", prompt=prompt, code_length=PAY_CODE_LENGTH, can_resend=True
                     )
                 )
-                if answer != CODE_RESEND or page.url != url or not button.is_visible():
+                if answer != CODE_RESEND:
+                    raise PublicConnectorError(error)
+                if page.url != url or not button.is_visible():
                     return True
-                if not self._pay_error(page, scope):
+                if self._pay_error(page, scope) != error:
                     return True
                 button.click(timeout=70000)
                 self._pay_typed = False
@@ -706,6 +708,10 @@ class YandexPayConnector(PlaywrightConnector):
         reason = {
             "pay_alert": PAY_ALERT,
             "pay_keypad_input": PIN_UNRECOGNIZED,
+            "pay_busy": "Yandex Pay was still loading. Retry sign-in later.",
+            "pay_dialog": "Yandex Pay is waiting for a dialog. Check the Pay app before retrying.",
+            "pay_frame": "Yandex Pay showed an unrecognized embedded sign-in form.",
+            "pay_other_input": "Yandex Pay is waiting for an unrecognized input.",
         }.get(self.journey.last or "", LOGIN_FAILED)
         self.journey.mark("login_exhausted")
         raise PublicConnectorError(reason)
@@ -736,9 +742,9 @@ class YandexPayConnector(PlaywrightConnector):
             if labels.filter(
                 has_text=re.compile(
                     rf"^\s*(?:{pattern})\s+(?:(?:your|a|the|свой|новый)\s+)?"
-                    r"(?:пин(?:[- ]?код)?|pin(?:[- ]?code)?|код[- ]пароль|код (?:для )?входа|"
-                    r"код доступа|passcode)"
-                    r"(?:\s+(?:в |для )?(?:яндекс пэй|пэй|yandex pay))?[.!]?\s*$",
+                    r"(?:(?:пин|pin)(?:[- ]?(?:код|code))?(?: для входа)?|код[- ]пароль|"
+                    r"код (?:для )?входа|код доступа|passcode)"
+                    r"(?:\s+(?:в |для |от )?(?:яндекс пэй|пэй|yandex pay))?[.!]?\s*$",
                     re.IGNORECASE,
                 )
             ).count():

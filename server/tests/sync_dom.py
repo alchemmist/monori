@@ -200,10 +200,17 @@ def test_pay_returns_to_history_after_code_form_disappears(
         tab = context.new_page()
         monkeypatch.setattr(tab, "wait_for_timeout", lambda _: None)
         if remaining and "style=" not in remaining and "error-hint" not in remaining:
+            dialog = "Yandex Pay is waiting for a dialog. Check the Pay app before retrying."
+            busy = "Yandex Pay was still loading. Retry sign-in later."
             expected = {
                 "<div role=alert>Срок действия кода истёк</div>": yandex_pay.PAY_EXPIRED,
                 "<div role=alert>Неверный код</div>": yandex_pay.PAY_REJECTED,
                 "<div role=alert aria-label='Invalid code'></div>": yandex_pay.PAY_REJECTED,
+                "<input>": "Yandex Pay is waiting for an unrecognized input.",
+                "<div aria-busy=true>Loading</div>": busy,
+                "<iframe></iframe>": "Yandex Pay showed an unrecognized embedded sign-in form.",
+                "<dialog open>Confirm</dialog>": dialog,
+                "<div role=dialog>Prompt</div>": dialog,
                 "<div role=alert>Check</div>": yandex_pay.PAY_ALERT,
                 "<div role=alertdialog>Confirm</div>": yandex_pay.PAY_ALERT,
             }.get(remaining, yandex_pay.LOGIN_FAILED)
@@ -407,6 +414,9 @@ def test_preview_masks_form_values_in_the_viewport_and_frames(
     ("surface", "recognized"),
     [
         ("<h2>Введите код доступа</h2><input inputmode=none>", True),
+        ("<h2>Введите PIN-код для входа</h2><input inputmode=none>", True),
+        ("<h2>Введите код-пароль Яндекс Пэй</h2><input inputmode=none>", True),
+        ("<h2>Введите пин от Пэй</h2><input inputmode=none>", True),
         ("<h2>Enter your PIN</h2><input inputmode=none>", True),
         ("<h2>Введите код из SMS</h2><input inputmode=none>", False),
         ("<span>Enter PIN</span><h2>Enter SMS code</h2><input inputmode=none>", False),
