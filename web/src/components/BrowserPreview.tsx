@@ -12,7 +12,10 @@ function Snapshot({ image }: { image: Blob }) {
         const node = ref.current!;
         const url = URL.createObjectURL(image);
         node.src = url;
-        const zoom = mediumZoom(node, { margin: 12, background: "var(--mantine-color-body, Canvas)" });
+        const zoom = mediumZoom(node, {
+            margin: 12,
+            background: "var(--mantine-color-body, Canvas)",
+        });
         return () => {
             zoom.detach();
             URL.revokeObjectURL(url);
@@ -32,7 +35,7 @@ function Snapshot({ image }: { image: Blob }) {
     );
 }
 
-export default function BrowserPreview({ id }: { id: Id }) {
+export default function BrowserPreview({ id, active }: { id: Id; active: boolean }) {
     const [image, setImage] = useState<Blob>();
     const [loading, setLoading] = useState(false);
     const [failed, setFailed] = useState(false);
@@ -44,7 +47,6 @@ export default function BrowserPreview({ id }: { id: Id }) {
         request.current = controller;
         setFailed(false);
         setLoading(true);
-        setImage(undefined);
         try {
             const blob = await api.browserPreview(id, controller.signal);
             if (!controller.signal.aborted) setImage(blob);
@@ -55,17 +57,22 @@ export default function BrowserPreview({ id }: { id: Id }) {
             setLoading(false);
         }
     };
+    if (!active && !image) return null;
     return (
         <div className="bank-preview">
-            <Button variant="light" size="xs" loading={loading} onClick={() => void capture()}>
-                {image ? "Refresh screenshot" : "Take screenshot"}
-            </Button>
-            {failed && (
+            {active && (
+                <Button variant="light" size="xs" loading={loading} onClick={() => void capture()}>
+                    {image ? "Refresh screenshot" : "Take screenshot"}
+                </Button>
+            )}
+            {active && failed && (
                 <div role="status">Browser not available. Try again while sync is active.</div>
             )}
             {image && <Snapshot image={image} />}
             <Txt caption tone="secondary">
-                Local only · May show private bank details
+                {active
+                    ? "Local only · May show private bank details"
+                    : "Last screenshot · Local only"}
             </Txt>
         </div>
     );

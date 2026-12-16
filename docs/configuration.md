@@ -45,7 +45,8 @@ sign-in. No file is written. Form controls are masked by default. For a private,
 loopback-only development session the browser worker can explicitly set
 `MONORI_LOCAL_PREVIEW_UNMASKED=1` to show the original viewport. This may
 reveal credentials, codes and financial details. Keep it off in production. Do not share screenshots. This does not enable
-connector debug captures. Close the tab to discard the preview.
+connector debug captures. The last successful screenshot remains zoomable after the request finishes or fails.
+Cancel, stop the sync or close the tab to discard it.
 
 ## The database file
 

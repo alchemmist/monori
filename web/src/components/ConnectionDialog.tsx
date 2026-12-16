@@ -117,6 +117,7 @@ export default function ConnectionDialog({
     const [result, setResult] = useState<SyncResult | null>(null);
     const [error, setError] = useState("");
     const [pendingLink, setPendingLink] = useState<Id | null>(null);
+    const [previewEpoch, setPreviewEpoch] = useState(0);
     const [connId, setConnId] = useState<Id | null>(connection?.id ?? null);
 
     useEffect(() => {
@@ -246,6 +247,7 @@ export default function ConnectionDialog({
         setBusy(true);
         try {
             await cancelConnectionSync(connectionId, runId);
+            setPreviewEpoch((epoch) => epoch + 1);
             const latest = await api.syncProgress(connectionId);
             if (latest?.runId === runId) {
                 setProgress({ ...latest, connectionId });
@@ -943,9 +945,18 @@ export default function ConnectionDialog({
                 {import.meta.env.DEV &&
                     import.meta.env["VITE_LOCAL_BANK_PREVIEW"] === "1" &&
                     connId != null &&
-                    (step === "syncing" || signIn != null || active || (background && busy)) && (
+                    progress?.stage !== "cancelled" && (
                         <Suspense fallback={null}>
-                            <BrowserPreview key={connId} id={connId} />
+                            <BrowserPreview
+                                key={`${connId}:${previewEpoch}`}
+                                id={connId}
+                                active={
+                                    step === "syncing" ||
+                                    signIn != null ||
+                                    active ||
+                                    (background && busy)
+                                }
+                            />
                         </Suspense>
                     )}
             </div>
