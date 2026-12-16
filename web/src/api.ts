@@ -429,6 +429,16 @@ export const api = {
         });
         if (response.status !== 204) await json(z.never())(response);
     },
+    browserPreview: async (id: Id, signal: AbortSignal): Promise<Blob> => {
+        const response = await apiFetch(`/api/connections/${id}/sync/preview-image`, {
+            method: "POST",
+            cache: "no-store",
+            signal,
+        });
+        if (!response.ok || response.headers.get("content-type") !== "image/png")
+            throw new Error("Browser preview unavailable");
+        return response.blob();
+    },
     syncProgress: (id: Id): Promise<SyncProgress | null> =>
         apiFetch(`/api/connections/${id}/sync/progress`).then(json(syncProgressSchema.nullable())),
     backgroundSync: (id: Id, command: SyncCommand): Promise<SyncResult | SyncProgress> => {

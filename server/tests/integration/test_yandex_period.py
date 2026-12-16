@@ -6,15 +6,19 @@ import re
 from datetime import UTC, datetime
 from pathlib import Path
 from unittest.mock import MagicMock
+from uuid import uuid4
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
+from monori.server.app import sync_service
 from monori.server.app.connectors import playwright, yandex_pay
+from monori.server.app.connectors.base import ConnectorChallenge
 from monori.server.app.connectors.yandex_pay import YandexPayConnector, history_pilot_capabilities
 from monori.server.app.routers import connections, manual_sync
-from monori.server.app.sync_runner import LocalRunner
-from monori.server.tests.conftest import Api
+from monori.server.app.sync_runner import LocalRunner, RemoteRunner
+from monori.server.tests.conftest import Api, login_as
 from monori.server.tests.sync_worker import remote_runner
 
 WEEK = {"period": {"kind": "custom", "start": "2024-02-29", "end": "2024-03-06"}}
@@ -261,3 +265,60 @@ def test_pay_session_survives_login_failure(
         "save",
         "finished",
     ]
+
+
+@pytest.mark.parametrize("mode", ["local", "remote"])
+def test_preview_is_owner_only_and_does_not_consume_the_question(
+    mode: str, cid: int, client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = f"/api/connections/{cid}/sync"
+    image = path + "/preview-image"
+    monkeypatch.delenv("MONORI_LOCAL_PREVIEW_KEY", raising=False)
+    assert client.post(image).status_code == 404
+    monkeypatch.setenv("MONORI_LOCAL_PREVIEW_KEY", uuid4().hex)
+    service = TestClient(sync_service.app, base_url="http://127.0.0.1:8010")
+
+    def forward(request: httpx.Request) -> httpx.Response:
+        result = service.request(
+            request.method, request.url.path, content=request.content, headers=dict(request.headers)
+        )
+        return httpx.Response(
+            result.status_code, content=result.content, headers=dict(result.headers)
+        )
+
+    url = "http://127.0.0.1:8010"
+    worker = httpx.Client(base_url=url, transport=httpx.MockTransport(forward))
+    runner = RemoteRunner(url, client=worker) if mode == "remote" else LocalRunner()
+    monkeypatch.setattr(connections, "get_runner", lambda: runner)
+    factory = MagicMock()
+    context = (
+        factory.return_value.__enter__.return_value.chromium.launch_persistent_context.return_value
+    )
+    page = MagicMock()
+    context.pages = [page]
+    page.frames = [page]
+    page.screenshot.return_value = b"synthetic-png"
+    monkeypatch.setattr(playwright, "load_sync_playwright", lambda: factory)
+
+    def park(connector: YandexPayConnector, _page: playwright.Page) -> None:
+        connector.ask_sms(ConnectorChallenge(kind="code", prompt="Fixture"))
+
+    monkeypatch.setattr(YandexPayConnector, "ensure_logged_in", park)
+    assert client.post(image).status_code == 409
+    question = client.post(path, json=WEEK)
+    assert question.json()["status"] == "awaiting_sms"
+    other = login_as(client, "another@example.com")
+    assert client.post(image, headers=other).status_code == 404
+    assert service.post(f"/runs/{cid}/preview").status_code == 404
+    page.screenshot.assert_not_called()
+    response = client.post(image)
+    assert response.status_code == 200
+    assert response.content == b"synthetic-png"
+    assert response.headers["content-type"] == "image/png"
+    assert "no-store" in response.headers["cache-control"]
+    assert "path" not in page.screenshot.call_args.kwargs
+    assert page.screenshot.call_args.kwargs["mask"]
+    assert client.post(image).status_code == 200
+    assert page.screenshot.call_count == 2
+    assert client.post(f"/api/connections/{cid}/cancel").status_code == 200
+    assert client.post(image).status_code == 409

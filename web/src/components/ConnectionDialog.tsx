@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
 import { Button, Radio } from "@mantine/core";
 import { useStore } from "../store.js";
 import { previewRequest, standard, selectedRange, submission } from "./syncPeriod.js";
@@ -21,6 +21,8 @@ import type {
     SyncResult,
     SyncCommand,
 } from "../types.js";
+
+const BrowserPreview = lazy(() => import("./BrowserPreview.jsx"));
 
 const STATUS_THEME: Record<string, string> = {
     connected: "success",
@@ -937,6 +939,14 @@ export default function ConnectionDialog({
                         <Txt caption>
                             Requested: {range.start} — {range.end}
                         </Txt>
+                    )}
+                {import.meta.env.DEV &&
+                    import.meta.env["VITE_LOCAL_BANK_PREVIEW"] === "1" &&
+                    connId != null &&
+                    (step === "syncing" || signIn != null || active || (background && busy)) && (
+                        <Suspense fallback={null}>
+                            <BrowserPreview key={connId} id={connId} />
+                        </Suspense>
                     )}
             </div>
         </Tab>

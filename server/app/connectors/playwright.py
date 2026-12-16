@@ -32,6 +32,7 @@ from monori.server.app.connectors.base import (
 )
 from monori.server.app.connectors.diagnostics import Journey
 from monori.server.app.connectors.periods import PullPlan, SyncBatch, SyncPeriod
+from monori.server.app.connectors.preview import Preview, preview_key
 from monori.server.app.sync_protocol import PeriodResult
 
 
@@ -197,7 +198,18 @@ class _Page(Protocol):
 
     def expect_download(self, *, timeout: int | None = None) -> _DownloadExpectation: ...
 
-    def screenshot(self, *, path: str, full_page: bool = False) -> bytes: ...
+    @property
+    def frames(self) -> list[_FrameLocator]: ...
+
+    def screenshot(
+        self,
+        *,
+        path: str | None = None,
+        full_page: bool = False,
+        mask: list[_Locator] | None = None,
+        style: str | None = None,
+        timeout: int = 0,
+    ) -> bytes: ...
 
     def content(self) -> str: ...
 
@@ -325,6 +337,8 @@ class PlaywrightConnector(Connector):
         super().__init__(credentials, session, account_ref)
         self.journey = Journey()
         self._context: _BrowserContext | None = None
+        self.preview = Preview(PlaywrightError) if preview_key() else None
+        self._page: Page | None = None
         self._checkpoint: JsonObject | None = None
         self._worker: threading.Thread | None = None
         self._plan: PullPlan | None = None
@@ -434,6 +448,29 @@ class PlaywrightConnector(Connector):
             msg = f"unexpected worker message: {kind}"
         raise ConnectorError(msg)
 
+    def pause(self, page: Page, timeout: int) -> None:
+        """
+        Poll preview requests on the page owner thread during waits.
+        """
+        if self.preview is None:
+            page.wait_for_timeout(timeout)
+            return
+        remaining = timeout
+        while remaining > 0:
+            self.preview.serve(page)
+            delay = min(remaining, 200)
+            page.wait_for_timeout(delay)
+            remaining -= delay
+
+    def _wait_for_answer(self) -> ToWorkerMessage:
+        if self.preview is None or self._page is None:
+            return self.to_worker.get()
+        while True:
+            try:
+                return self.to_worker.get(timeout=0.15)
+            except queue.Empty:
+                self.preview.serve(self._page)
+
     def ask_sms(self, challenge: ConnectorChallenge | None = None) -> str:
         """
         Park the browser worker until the user provides challenge input.
@@ -452,7 +489,7 @@ class PlaywrightConnector(Connector):
                 ),
             )
         )
-        kind, code = self.to_worker.get()
+        kind, code = self._wait_for_answer()
         if kind != "sms" or code is None:
             msg = "login aborted"
             raise ConnectorError(msg)
@@ -505,6 +542,7 @@ class PlaywrightConnector(Connector):
                 page.set_default_timeout(self.LOGIN_TIMEOUT_MS)
                 try:
                     self._context = context
+                    self._page = page
                     self._restore_cookies(context)
                     self.journey.mark("login")
                     self.ensure_logged_in(page)
@@ -522,6 +560,7 @@ class PlaywrightConnector(Connector):
                 finally:
                     self.journey.mark("save")
                     self._context = None
+                    self._page = None
                     context.close()
                     if self._checkpoint is not None:
                         self._checkpoint["profile"] = self.archive_profile(work_dir)

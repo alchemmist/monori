@@ -47,6 +47,7 @@ from monori.server.app.connectors.base import (
     SyncRow,
 )
 from monori.server.app.connectors.periods import SyncCapabilities
+from monori.server.app.connectors.preview import PREVIEW_HEADERS, preview_key
 from monori.server.app.db_records import (
     RowTypeError,
     row_enum,
@@ -1409,6 +1410,32 @@ def _check_current(context: SyncContext, run: _ManualRun) -> None:
         or run.cards != _card_bindings(context.connection, uid)
     ):
         raise HTTPException(409, "sync cancelled or account mapping changed")
+
+
+def _preview_owner(uid: int, cid: int) -> UUID | str:
+    with _manual_lock, closing(conn()) as c:
+        _load(c, cid, uid)
+        run = _manual_runs.get((uid, cid))
+        if run and sync_lease.owner(c, cid) == run.token:
+            return run.token
+        legacy = _legacy_runs.get((uid, cid))
+        if legacy:
+            return legacy
+    raise HTTPException(409, "No active browser")
+
+
+@router.post("/{cid}/sync/preview-image", include_in_schema=False)
+def browser_image(cid: int, user: Annotated[AuthenticatedUser, Depends(current_user)]) -> Response:
+    """
+    Recheck live ownership on both sides of the worker call.
+    """
+    if not preview_key():
+        raise HTTPException(404)
+    owner = _preview_owner(user.id, cid)
+    image = get_runner().preview(cid)
+    if not image or _preview_owner(user.id, cid) != owner:
+        raise HTTPException(409, "Browser preview unavailable")
+    return Response(image, media_type="image/png", headers=PREVIEW_HEADERS)
 
 
 @router.get("/{cid}/sync/progress")

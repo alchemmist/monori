@@ -2,6 +2,7 @@
 """Explicit Chromium contract: run `pytest server/tests/sync_dom.py` with Playwright installed."""
 
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -11,6 +12,7 @@ from playwright.sync_api import Browser, Page, Route, sync_playwright
 from monori.server.app.connectors import yandex_pay
 from monori.server.app.connectors.base import ConnectorChallenge, PublicConnectorError
 from monori.server.app.connectors.periods import PullPlan
+from monori.server.app.connectors.preview import Preview
 from monori.server.app.connectors.tbank_playwright import TBankPlaywrightConnector
 from monori.server.app.connectors.yandex_pay import YandexPayConnector, history_pilot_capabilities
 
@@ -364,3 +366,28 @@ def test_pay_keypad_without_legacy_css(
             return
         connector.ensure_logged_in(tab)
         assert prompts == ["code", "pin"]
+
+
+def test_preview_masks_form_values_in_the_viewport_and_frames(page: Page) -> None:
+    page.set_content("<input value=first><iframe srcdoc='<input value=second>'></iframe>")
+    nested = page.frame_locator("iframe").locator("input")
+    nested.wait_for()
+    preview = Preview(RuntimeError)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+
+        def capture() -> bytes | None:
+            future = pool.submit(preview.request)
+            while not future.done():
+                preview.serve(page)
+                page.wait_for_timeout(10)
+            return future.result()
+
+        before = capture()
+        assert before
+        assert before.startswith(b"\x89PNG")
+        page.locator("input").fill("changed")
+        nested.fill("changed")
+        nested.blur()
+        assert capture() == before
+        page.set_content("<h1>Another screen</h1>")
+        assert capture() != before

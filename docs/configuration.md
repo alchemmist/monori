@@ -29,6 +29,22 @@ The production back container sets `MONORI_DB=/app/data/monori.db` in
 front (nginx) container. Outside Docker the server also auto-detects a bundled
 frontend at `server/static` (populated by `make build`).
 
+## Local bank browser preview
+
+For isolated development only, bind Vite, the API and any separate worker to
+`127.0.0.1`. Set `VITE_LOCAL_BANK_PREVIEW=1` for the Vite dev server and
+`MONORI_LOCAL_PREVIEW_KEY` to a dedicated random secret on the API and worker
+only. Do not expose this secret through Vite. Remote previews require a worker
+URL on `http://127.0.0.1`. Leave both settings unset in production.
+
+During a live sync, **Take screenshot** requests a single viewport image for
+the signed-in owner. Click the thumbnail to zoom and press Escape to return.
+The browser serves requests while polling and waiting for answers; a blocking
+navigation may outlast the eight-second request. Retry rather than restarting
+sign-in. No file is written. Form controls are masked, but the page can still
+show private information. Do not share screenshots. This does not enable
+connector debug captures. Close the tab to discard the preview.
+
 ## The database file
 
 - It is a single SQLite file. Everything — groups, categories, transactions,

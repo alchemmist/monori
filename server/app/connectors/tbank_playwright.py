@@ -292,13 +292,13 @@ class TBankPlaywrightConnector(PlaywrightConnector):
         with contextlib.suppress(Exception):
             page.locator(self.SEL_PIN).first.click(timeout=5_000)
         page.keyboard.type(digits)
-        page.wait_for_timeout(1_000)
+        self.pause(page, 1_000)
 
     def _dismiss_interstitials(self, page: _Page) -> None:
         for label in ("Не сейчас", "Пропустить", "Позже", "Закрыть"):
             with contextlib.suppress(Exception):
                 page.locator(f"text={label}").first.click(timeout=3_000)
-                page.wait_for_timeout(1_000)
+                self.pause(page, 1_000)
 
     @override
     def ensure_logged_in(self, page: _Page) -> None:
@@ -350,7 +350,7 @@ class TBankPlaywrightConnector(PlaywrightConnector):
         except PlaywrightError as error:
             if not self._entry_error(error):
                 raise PublicConnectorError(ENTRY_FAILED) from None
-            page.wait_for_timeout(1000)
+            self.pause(page, 1000)
             self._raise_if_auth_error(page)
             self._raise_if_access_denied(page)
             if page.url.startswith(("https://id.tbank.ru/", self.URL_LOGIN)):
@@ -368,7 +368,7 @@ class TBankPlaywrightConnector(PlaywrightConnector):
 
     def _login(self, page: _Page) -> None:
         self._open_home(page)
-        page.wait_for_timeout(1_500)
+        self.pause(page, 1_500)
         self.shot(page, "01-open")
         if self.is_logged_in(page):
             return
@@ -382,7 +382,7 @@ class TBankPlaywrightConnector(PlaywrightConnector):
         )
         if not on_sso:
             page.goto(self.URL_LOGIN, wait_until="domcontentloaded")
-            page.wait_for_timeout(1_500)
+            self.pause(page, 1_500)
         self.shot(page, "02-login")
         self.journey.mark("sso")
         self._drive_sso_login(page)
@@ -404,7 +404,7 @@ class TBankPlaywrightConnector(PlaywrightConnector):
             if self.is_logged_in(page):
                 return
             self._drive_sso_step(page, state)
-            page.wait_for_timeout(self.STEP_PAUSE_MS)
+            self.pause(page, self.STEP_PAUSE_MS)
             self.shot(page, f"step-{step:02d}")
 
     def _drive_sso_step(self, page: _Page, state: _LoginState) -> None:
@@ -543,11 +543,11 @@ class TBankPlaywrightConnector(PlaywrightConnector):
 
         with contextlib.suppress(Exception):
             page.wait_for_load_state("networkidle", timeout=self.LOGIN_TIMEOUT_MS)
-        page.wait_for_timeout(2_500)
+        self.pause(page, 2_500)
         self.shot(page, "08-operations")
 
         page.locator(self.SEL_EXPORT_TRIGGER).first.click(timeout=self.LOGIN_TIMEOUT_MS)
-        page.wait_for_timeout(1_000)
+        self.pause(page, 1_000)
         self.shot(page, "09-export-menu")
         with tempfile.NamedTemporaryFile(suffix=".csv") as tmp:
             path = pathlib.Path(tmp.name)

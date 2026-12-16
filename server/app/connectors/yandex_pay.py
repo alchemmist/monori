@@ -625,7 +625,7 @@ class YandexPayConnector(PlaywrightConnector):
                 button.click(timeout=70000)
                 self._pay_typed = False
                 self.journey.mark("pay_resend")
-                page.wait_for_timeout(1000)
+                self.pause(page, 1000)
             finally:
                 button.dispose()
         except PlaywrightError:
@@ -652,7 +652,7 @@ class YandexPayConnector(PlaywrightConnector):
     def _login(self, page: Page) -> None:
         self._pay_typed = False
         self._open_login_history(page)
-        page.wait_for_timeout(1500)
+        self.pause(page, 1500)
         reopened = False
         idle_url = ""
         idle = 0
@@ -662,7 +662,7 @@ class YandexPayConnector(PlaywrightConnector):
                 continue
             if self.drive_pin_step(page):
                 idle = 0
-                page.wait_for_timeout(1500)
+                self.pause(page, 1500)
                 continue
             if self._login_history_ready(page, reopened=reopened):
                 return
@@ -687,8 +687,8 @@ class YandexPayConnector(PlaywrightConnector):
                 reopened = True
                 self.journey.mark("history_redirect")
                 self._open_login_history(page)
-            page.wait_for_timeout(1000)
-            page.wait_for_timeout(1500)
+            self.pause(page, 1000)
+            self.pause(page, 1500)
         reason = {
             "pay_alert": PAY_ALERT,
             "pay_keypad_input": PIN_UNRECOGNIZED,
@@ -703,7 +703,7 @@ class YandexPayConnector(PlaywrightConnector):
             return True
         if not self.drive_auth_step(page):
             return False
-        page.wait_for_timeout(1500)
+        self.pause(page, 1500)
         return True
 
     @staticmethod
@@ -829,7 +829,7 @@ class YandexPayConnector(PlaywrightConnector):
                 raise PublicConnectorError(ACCOUNT_NOT_FOUND)
             candidate = cards.nth(choices[answer])
         candidate.click(timeout=5000)
-        page.wait_for_timeout(1500)
+        self.pause(page, 1500)
         return True
 
     @staticmethod
@@ -892,12 +892,12 @@ class YandexPayConnector(PlaywrightConnector):
             )
             if value == CAPTCHA_REFRESH:
                 page.get_by_text("Another code", exact=True).first.click(timeout=5000)
-                page.wait_for_timeout(1000)
+                self.pause(page, 1000)
                 return True
             self.shot(page, "captcha-before")
             captcha.first.fill(value, timeout=5000)
             page.get_by_text("Submit", exact=True).first.click(timeout=5000)
-            page.wait_for_timeout(1500)
+            self.pause(page, 1500)
             self.shot(page, "captcha-after")
             return True
         return False
@@ -1004,7 +1004,7 @@ class YandexPayConnector(PlaywrightConnector):
                     re.IGNORECASE,
                 ),
             ).first.click(timeout=70000)
-            page.wait_for_timeout(1000)
+            self.pause(page, 1000)
         else:
             try:
                 self._focus_code(field, rejected=rejected)
@@ -1061,7 +1061,7 @@ class YandexPayConnector(PlaywrightConnector):
                 if monotonic() >= deadline:
                     self.journey.mark("feed_deadline")
                     return feed.result()
-                page.wait_for_timeout(delay)
+                self.pause(page, delay)
                 action = self._observe_history(page, feed, today, plan.capabilities.timezone)
                 if action == "midnight":
                     return None
@@ -1103,13 +1103,13 @@ class YandexPayConnector(PlaywrightConnector):
         Load all lazily rendered history items and parse their visible fields.
         """
         page.goto(self.HISTORY_URL, wait_until="domcontentloaded")
-        page.wait_for_timeout(1500)
+        self.pause(page, 1500)
         self.select_pay_card_filter(page)
         previous = 0
         for _ in range(60):
             count = page.locator("main a[aria-haspopup='true']").count()
             page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
-            page.wait_for_timeout(750)
+            self.pause(page, 750)
             current = page.locator("main a[aria-haspopup='true']").count()
             if current == previous and current == count:
                 break

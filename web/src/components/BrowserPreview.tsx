@@ -1,0 +1,72 @@
+import { useEffect, useRef, useState } from "react";
+import { Button } from "@mantine/core";
+import mediumZoom from "medium-zoom";
+import { api } from "../api.js";
+import type { Id } from "../types.js";
+import Txt from "../ui/Txt.jsx";
+import "./BrowserPreview.css";
+
+function Snapshot({ image }: { image: Blob }) {
+    const ref = useRef<HTMLImageElement>(null);
+    useEffect(() => {
+        const node = ref.current!;
+        const url = URL.createObjectURL(image);
+        node.src = url;
+        const zoom = mediumZoom(node, { margin: 12, background: "var(--mantine-color-body, Canvas)" });
+        return () => {
+            zoom.detach();
+            URL.revokeObjectURL(url);
+        };
+    }, [image]);
+    return (
+        <button
+            type="button"
+            className="bank-preview-open"
+            aria-label="Enlarge browser screenshot"
+            onClick={(event) => {
+                if (event.target === event.currentTarget) ref.current?.click();
+            }}
+        >
+            <img ref={ref} alt="Bank browser screenshot" />
+        </button>
+    );
+}
+
+export default function BrowserPreview({ id }: { id: Id }) {
+    const [image, setImage] = useState<Blob>();
+    const [loading, setLoading] = useState(false);
+    const [failed, setFailed] = useState(false);
+    const request = useRef<AbortController | null>(null);
+    useEffect(() => () => request.current?.abort(), []);
+    const capture = async () => {
+        if (request.current) return;
+        const controller = new AbortController();
+        request.current = controller;
+        setFailed(false);
+        setLoading(true);
+        setImage(undefined);
+        try {
+            const blob = await api.browserPreview(id, controller.signal);
+            if (!controller.signal.aborted) setImage(blob);
+        } catch {
+            if (!controller.signal.aborted) setFailed(true);
+        } finally {
+            request.current = null;
+            setLoading(false);
+        }
+    };
+    return (
+        <div className="bank-preview">
+            <Button variant="light" size="xs" loading={loading} onClick={() => void capture()}>
+                {image ? "Refresh screenshot" : "Take screenshot"}
+            </Button>
+            {failed && (
+                <div role="status">Browser not available. Try again while sync is active.</div>
+            )}
+            {image && <Snapshot image={image} />}
+            <Txt caption tone="secondary">
+                Local only · May show private bank details
+            </Txt>
+        </div>
+    );
+}

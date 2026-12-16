@@ -13,13 +13,14 @@ on ``/runs/{cid}/sms``, the run is cancelled, or it is replaced by a new run.
 
 import contextlib
 import logging
+import secrets
 import threading
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from time import monotonic
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request, Response
 from pydantic import ConfigDict, Field
 from pydantic.dataclasses import dataclass as pydantic_dataclass
 
@@ -32,6 +33,7 @@ from monori.server.app.connectors.base import (
     SyncResult,
 )
 from monori.server.app.connectors.periods import UnsupportedPeriodError
+from monori.server.app.connectors.preview import PREVIEW_HEADERS, preview_key
 from monori.server.app.sync_protocol import (
     SCOPE,
     AnswerKey,
@@ -42,6 +44,7 @@ from monori.server.app.sync_protocol import (
     StaleAckError,
     StreamClose,
 )
+from monori.server.app.sync_runner import browser_preview
 
 
 @asynccontextmanager
@@ -238,6 +241,26 @@ def start_run(cid: int, body: RunBody) -> RunDoneResponse | RunStatusResponse:
         raise HTTPException(409, "login was cancelled or superseded")
     _close_connector(connector)
     return result
+
+
+@app.post("/runs/{cid}/preview", include_in_schema=False)
+def preview_run(cid: int, request: Request) -> Response:
+    """
+    Return a single transient image to the local API.
+    """
+    key = preview_key()
+    supplied = request.headers.get("X-Monori-Preview", "")
+    if not key or not secrets.compare_digest(key.encode(), supplied.encode()):
+        raise HTTPException(404)
+    with PENDING_LOCK:
+        pending = PENDING.get(cid)
+        if not pending or pending.expires_at <= monotonic():
+            raise HTTPException(409)
+    image = browser_preview(pending.connector)
+    with PENDING_LOCK:
+        if not image or PENDING.get(cid) is not pending or pending.expires_at <= monotonic():
+            raise HTTPException(409)
+    return Response(image, media_type="image/png", headers=PREVIEW_HEADERS)
 
 
 @app.post("/runs/{cid}/sms")
