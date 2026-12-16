@@ -750,12 +750,14 @@ def test_yandex_id_fills_only_the_requested_frame_field(
     page.keyboard.press.assert_called_once_with("Enter")
 
 
-def test_sms_challenge_types_into_frame_and_confirms_with_enter() -> None:
+@pytest.mark.parametrize("maximum", [None, "6"])
+def test_sms_challenge_types_into_frame_and_confirms_with_enter(maximum: str | None) -> None:
     page = Page("code")
     page.keyboard = Mock()
     connector = ConnectorWithAnswer("023456")
     connector.shot = Mock()
     field = Mock()
+    field.first.get_attribute.return_value = maximum
     frame = Frame("code")
     frame.locator = Mock(return_value=field)
     assert connector.drive_code_step(page, frame)
