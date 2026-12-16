@@ -1,6 +1,8 @@
 # Copyright (c) 2026
 """Offline replay of a recycled Yandex Pay history across the public API."""
 
+import logging
+import re
 from datetime import UTC, datetime
 from pathlib import Path
 from unittest.mock import MagicMock
@@ -41,12 +43,16 @@ def cid(client: TestClient, api: Api, monkeypatch: pytest.MonkeyPatch) -> int:
     return identity
 
 
-@pytest.mark.parametrize("mode", ["local", "remote"])
-def test_week_replay_across_recycled_views(
-    cid: int, mode: str, client: TestClient, api: Api, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    runner = remote_runner() if mode == "remote" else LocalRunner()
+@pytest.fixture(params=["local", "remote"])
+def pay_runner(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
+    runner = remote_runner() if request.param == "remote" else LocalRunner()
     monkeypatch.setattr(connections, "get_runner", lambda: runner)
+
+
+@pytest.mark.usefixtures("pay_runner")
+def test_week_replay_across_recycled_views(
+    cid: int, client: TestClient, api: Api, monkeypatch: pytest.MonkeyPatch
+) -> None:
     factory = MagicMock()
     context = (
         factory.return_value.__enter__.return_value.chromium.launch_persistent_context.return_value
@@ -121,17 +127,15 @@ def test_calendar_requires_both_flags(client: TestClient, monkeypatch: pytest.Mo
     assert "manualPeriods" not in bank()
 
 
-@pytest.mark.parametrize("mode", ["local", "remote"])
+@pytest.mark.usefixtures("pay_runner")
 def test_history_opens_while_answer_is_pending(
-    cid: int, mode: str, client: TestClient, api: Api, monkeypatch: pytest.MonkeyPatch
+    cid: int, client: TestClient, api: Api, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The third challenge disappears before the user submits it; never retype it."""
     clock = MagicMock()
     clock.now.return_value = datetime(2026, 12, 15, 12, tzinfo=UTC)
     monkeypatch.setattr(manual_sync, "datetime", clock)
     monkeypatch.setattr(yandex_pay, "datetime", clock)
-    runner = remote_runner() if mode == "remote" else LocalRunner()
-    monkeypatch.setattr(connections, "get_runner", lambda: runner)
     factory = MagicMock()
     monkeypatch.setattr(playwright, "load_sync_playwright", lambda: factory)
     context = (
@@ -174,13 +178,17 @@ def test_history_opens_while_answer_is_pending(
     assert [tx.amount for tx in api.snapshot().transactions] == [-200]
 
 
-@pytest.mark.parametrize("mode", ["local", "remote"])
+@pytest.mark.usefixtures("pay_runner")
 @pytest.mark.parametrize("recognized", [False, True])
 def test_pay_session_survives_login_failure(
-    cid: int, mode: str, client: TestClient, monkeypatch: pytest.MonkeyPatch, *, recognized: bool
+    cid: int,
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    *,
+    recognized: bool,
 ) -> None:
-    runner = remote_runner() if mode == "remote" else LocalRunner()
-    monkeypatch.setattr(connections, "get_runner", lambda: runner)
+    caplog.set_level(logging.INFO, logger="uvicorn.error.monori")
     factory = MagicMock()
     monkeypatch.setattr(playwright, "load_sync_playwright", lambda: factory)
     context = (
@@ -222,3 +230,32 @@ def test_pay_session_survives_login_failure(
     assert retry.json()["inserted"] == 3
     assert "private-session" not in retry.text
     context.add_cookies.assert_called_once_with(cookies)
+    events = [message for message in caplog.messages if message.startswith("bank_sync ")]
+    assert all(
+        re.fullmatch(
+            r"bank_sync trace_id=[0-9a-f]{32} bank=yandex_pay stage=[a-z_]+ elapsed_ms=[0-9]+",
+            message,
+        )
+        for message in events
+    )
+    assert "private-session" not in caplog.text
+    stages = [message.split(" stage=")[1].split()[0] for message in events]
+    assert stages == [
+        "launch",
+        "login",
+        *(["pay", "checkpoint"] if recognized else []),
+        "confirmation",
+        "answer",
+        *([] if recognized else ["checkpoint"]),
+        "login_exhausted",
+        "save",
+        "failed",
+        "launch",
+        "restore",
+        "login",
+        "checkpoint",
+        "history",
+        "checkpoint",
+        "save",
+        "finished",
+    ]

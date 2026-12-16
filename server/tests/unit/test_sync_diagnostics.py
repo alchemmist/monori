@@ -19,14 +19,17 @@ def test_without_collector(
 ) -> None:
     monkeypatch.delenv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", raising=False)
     caplog.set_level(logging.INFO)
+    monkeypatch.setattr(diagnostics, "monotonic", Mock(side_effect=[10, 10, 11, 12]))
     journey = diagnostics.Journey()
+    assert journey.bank == "unknown"
+    assert journey.last is None
     journey.start("private")
     journey.mark("login")
     journey.mark("login")
     journey.end()
     assert journey.span is None
     assert re.fullmatch("[0-9a-f]{32}", journey.identity)
-    assert len(caplog.messages) == 3
+    assert [line.split("elapsed_ms=")[-1] for line in caplog.messages] == ["0", "1000", "2000"]
     for stage, message in zip(["launch", "login", "failed"], caplog.messages, strict=True):
         assert re.fullmatch(
             f"bank_sync trace_id={journey.identity} bank=unknown stage={stage} elapsed_ms=[0-9]+",
@@ -75,6 +78,8 @@ def test_trace_correlates_to_loki(
     (span,) = sink.get_finished_spans()
     assert span.status.status_code == status
     assert span.name == "bank.sync"
+    assert span.instrumentation_scope is not None
+    assert span.instrumentation_scope.name == "monori.sync"
     assert span.resource.attributes["service.name"] == "monori-sync"
     assert span.attributes == {"bank": bank}
     assert span.context is not None

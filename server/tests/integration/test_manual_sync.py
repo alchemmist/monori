@@ -1907,7 +1907,7 @@ def test_foreground_close_is_scoped_through_replay_and_new_challenges(
 
 
 def test_active_login_rejects_duplicate_then_releases(
-    cid: int, client: TestClient, monkeypatch: pytest.MonkeyPatch
+    cid: int, client: TestClient, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     entered, finish = Event(), Event()
 
@@ -1928,6 +1928,7 @@ def test_active_login_rejects_duplicate_then_releases(
             assert entered.wait(5)
             conflict = client.post(path, json=CUSTOM)
             assert conflict.status_code == 409
+            assert "bank_sync stage=connection_busy" in caplog.messages
             assert conflict.json() == {
                 "detail": "This bank login is already syncing. "
                 "Wait for it to finish before retrying."
