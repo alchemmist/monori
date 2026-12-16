@@ -322,10 +322,15 @@ def parse_statement(
         delim = delimiter or ("\t" if "\t" in line else ";" if ";" in line else ",")
         parts = [p.strip() for p in next(csv.reader([line], delimiter=delim))]
         normalized = [part.lower() for part in parts]
-        if parts and (
-            parts[0].lower() in HEADER_FIRST_CELLS
-            or (
-                any(part in HEADER_ALIASES for part in normalized) and "дата операции" in normalized
+        if (
+            parts
+            and (delimiter is None or ln == 1)
+            and (
+                parts[0].lower() in HEADER_FIRST_CELLS
+                or (
+                    any(part in HEADER_ALIASES for part in normalized)
+                    and "дата операции" in normalized
+                )
             )
         ):
             header_map = {

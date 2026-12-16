@@ -1464,6 +1464,15 @@ def test_entry_retry_timeout_checks_the_rendered_form(*, rendered: bool) -> None
     ] * 2
 
 
+def test_header_like_description_is_data(pilot: SyncCapabilities) -> None:
+    label = "дата операции"
+    text = RANGE_HEADER + DEBIT.replace("Cafe", '"' + label.replace(" ", "\n") + '"')
+    page = FakePage(scenario="logged_in", csv=text)
+    connector = TBankConnector(CREDS, account_ref="test")
+    batch = connector.download_period(page, PullPlan.resolve(LEAP_DAY, SNAPSHOT, pilot))
+    assert [row.description for row in batch.rows] == ["дата операции"]
+
+
 def test_quoted_multiline_statement(pilot: SyncCapabilities) -> None:
     text = "sep=;\r\n" + RANGE_HEADER + "\n" + DEBIT.replace("Cafe", '"Cafe;\r\nShop"') + CREDIT
     page = FakePage(scenario="logged_in", csv=text)
