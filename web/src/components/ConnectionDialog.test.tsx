@@ -982,6 +982,7 @@ describe("Manual sync", () => {
         const { user } = renderUI(<ConnectionDialog account={account} onClose={vi.fn()} />);
         const input = await screen.findByLabelText<HTMLInputElement>("Sync period");
         const shortcut = (name: string) => screen.getByRole("button", { name });
+        expect(shortcut("Last day")).toHaveAttribute("aria-pressed", "true");
         expect(screen.queryByRole("button", { name: "Last hour" })).toBeNull();
         await user.click(shortcut("Last year"));
         expect(input).toHaveValue("07.03.2023 — 06.03.2024");
@@ -1045,7 +1046,7 @@ describe("Manual sync", () => {
         expect(picker).toHaveValue("01.02.2024 — 29.02.2024");
         await user.click(screen.getByRole("button", { name: /Bank.*Demo Bank/ }));
         await user.click(await screen.findByRole("option", { name: "Other Bank" }));
-        expect(screen.getByLabelText("Sync period")).toHaveValue("");
+        expect(screen.getByLabelText("Sync period")).toHaveValue("06.03.2024 — 06.03.2024");
     });
     it("sends an archive intent without dates or preview on repeat sync", async () => {
         vi.spyOn(api, "connectionsAvailable").mockResolvedValue([
@@ -1080,7 +1081,7 @@ describe("Manual sync", () => {
             />,
         );
         const picker = await screen.findByLabelText("Sync period");
-        expect(picker).toHaveValue("");
+        expect(picker).toHaveValue("06.03.2024 — 06.03.2024");
         await user.click(await screen.findByRole("button", { name: "All time" }));
         expect(screen.getByText(/confirm the start/)).toBeVisible();
         await user.click(screen.getByRole("button", { name: "Sync now" }));
@@ -1216,7 +1217,7 @@ describe("Manual sync", () => {
             />,
         );
         const picker = await screen.findByLabelText("Sync period");
-        expect(picker).toHaveValue("");
+        expect(picker).toHaveValue("06.03.2024 — 06.03.2024");
         expect(screen.queryByText("Incremental refresh")).toBeNull();
         await user.click(await screen.findByRole("button", { name: "Last month" }));
         expect(picker).toHaveValue("01.02.2024 — 29.02.2024");
@@ -1310,7 +1311,7 @@ describe("Background manual sync", () => {
         expect(screen.queryByText(/private provider/)).toBeNull();
         expect(screen.queryByText(/Every 6 hours · Next/)).toBeNull();
         expect(update).toBeDisabled();
-        expect(screen.getByLabelText("Sync period")).toHaveValue("");
+        expect(screen.getByLabelText("Sync period")).toHaveValue("06.03.2024 — 06.03.2024");
     });
     it("shows a deferred slot without offering a second login", async () => {
         vi.spyOn(api, "connectionsAvailable").mockResolvedValue([
@@ -1531,7 +1532,7 @@ describe("Background manual sync", () => {
             { ...connector, manualPeriods },
         ]);
         renderUI(<ConnectionDialog account={account} connection={connection} onClose={vi.fn()} />);
-        expect(await screen.findByLabelText("Sync period")).toHaveValue("");
+        expect(await screen.findByLabelText("Sync period")).toHaveValue("06.03.2024 — 06.03.2024");
         expect(screen.queryByRole("button", { name: "Incremental refresh" })).toBeNull();
         expect(screen.queryByRole("button", { name: "Fill next gap" })).toBeNull();
         expect(screen.getByRole("button", { name: "All time" })).toBeDisabled();
@@ -1600,7 +1601,7 @@ describe("Background manual sync", () => {
         const { user } = renderUI(
             <ConnectionDialog account={account} connection={connection} onClose={close} />,
         );
-        await screen.findByLabelText("Sync period");
+        await user.click(await screen.findByRole("button", { name: "Reset" }));
         fireEvent.click(screen.getByRole("button", { name: "Sync now" }));
         expect(await screen.findByLabelText("SMS code")).toHaveFocus();
         await user.type(await screen.findByLabelText("SMS code"), "0123");
@@ -1626,6 +1627,7 @@ describe("Background manual sync", () => {
             <ConnectionDialog account={account} connection={connection} onClose={vi.fn()} />,
         );
         await screen.findByLabelText("Sync period");
+        await user.click(screen.getByRole("button", { name: "Reset" }));
         await user.click(screen.getByRole("button", { name: "Sync now" }));
         await user.type(await screen.findByLabelText("SMS code"), "0123");
         await user.click(screen.getByRole("button", { name: "Confirm" }));
@@ -1872,7 +1874,7 @@ describe("Background manual sync", () => {
         const { user } = renderUI(
             <ConnectionDialog account={account} connection={connection} onClose={vi.fn()} />,
         );
-        await screen.findByLabelText("Sync period");
+        await user.click(await screen.findByRole("button", { name: "Reset" }));
         await user.click(screen.getByText("Sync now"));
         expect(screen.getByText("Syncing…")).toBeVisible();
         await act(async () => settle());

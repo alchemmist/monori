@@ -5,7 +5,8 @@ sync** for an existing one. Check which local accounts share this login. A
 request applies to **all linked accounts**, not just the one whose menu you
 opened. Review the bank reference and card routing before importing.
 
-**Standard sync** is the default. It runs the connector's usual import without
+The tab opens with **Last day** when date selection is supported. Otherwise it
+uses **Standard sync**. It runs the connector's usual import without
 a date request. It does not promise a full archive or an incremental read.
 Upgrading an existing connection does not download older statements, mark
 old transactions as verified or turn on a schedule. If a date picker is absent,

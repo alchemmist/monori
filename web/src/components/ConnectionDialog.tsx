@@ -176,7 +176,12 @@ export default function ConnectionDialog({
     const source = connection == null ? connector : readyConnector;
     const calendar = source?.manualPeriods;
     const archiveSync = source?.archiveSync === true;
-    const [selection, setSelection] = useState(standard);
+    const [draftPeriod, setSelection] = useState<typeof standard>();
+    const selection =
+        draftPeriod ??
+        (calendar
+            ? { choice: "custom" as const, start: calendar.today, end: calendar.today }
+            : standard);
     const range = selectedRange(calendar, selection, archiveSync);
     const [preview, setPreview] = useState<{
         timezone: string;
@@ -452,7 +457,7 @@ export default function ConnectionDialog({
                     value={bankKey}
                     onChange={(key) => {
                         setBankKey(key);
-                        setSelection(standard);
+                        setSelection(undefined);
                     }}
                     data={connectors.map((c) => ({
                         value: `${c.bank}/${c.kind}`,

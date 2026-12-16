@@ -44,6 +44,11 @@ for (const archive of [false, true]) {
         await expect(dialog.getByText(/Connects to Offline Bank/)).toBeVisible();
         await page.setViewportSize({ width: 320, height: 680 });
         const period = dialog.getByLabel("Sync period");
+        await expect(dialog.getByRole("button", { name: "Last day" })).toHaveAttribute(
+            "aria-pressed",
+            "true",
+        );
+        await period.selectText();
         await period.press("2");
         await expect(period).toHaveValue("2");
         await expect(dialog.getByRole("button", { name: "Connect & sync" })).toBeDisabled();
