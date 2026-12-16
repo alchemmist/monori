@@ -1099,7 +1099,8 @@ class YandexPayConnector(PlaywrightConnector):
             offer_year=(
                 os.environ.get("MONORI_YANDEX_CONFIRM_YEAR") == "1"
                 and plan.period.start is not None
-                and plan.period.start.year == plan.period.end.year == today.year
+                and plan.period.end.year == today.year
+                and (plan.period.start.year == today.year or plan.period.end == today)
             ),
         )
         deadline = monotonic() + HISTORY_TIMEOUT_SECONDS

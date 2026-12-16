@@ -1005,6 +1005,31 @@ describe("Manual sync", () => {
         expect(input).toHaveValue("");
         expect(sync).not.toHaveBeenCalled();
     });
+    it.each(["tbank", "yandex_pay"])(
+        "sets a broad explicit range for %s without claiming coverage",
+        async (bank) => {
+            vi.spyOn(api, "connectionsAvailable").mockResolvedValue([
+                { ...connector, bank, manualPeriods },
+            ]);
+            vi.spyOn(useStore.getState(), "createConnection").mockResolvedValue({ id: 7 });
+            vi.spyOn(useStore.getState(), "patchAccount").mockResolvedValue();
+            const sync = vi
+                .spyOn(useStore.getState(), "syncConnection")
+                .mockResolvedValue({ status: "awaiting_sms" });
+            const { user } = renderUI(<ConnectionDialog account={account} onClose={vi.fn()} />);
+            await user.type(await screen.findByLabelText("Login"), "test");
+            await user.click(screen.getByRole("button", { name: "All time" }));
+            expect(screen.getByLabelText("Sync period")).toHaveValue("01.01.2000 — 06.03.2024");
+            expect(screen.getByText(/only part of its history/)).toBeVisible();
+            expect(sync).not.toHaveBeenCalled();
+            await user.click(screen.getByRole("button", { name: "Connect & sync" }));
+            expect(sync).toHaveBeenCalledWith(
+                7,
+                { kind: "custom", start: "2000-01-01", end: manualPeriods.today },
+                expect.any(String),
+            );
+        },
+    );
     it("resets manual dates when the user changes banks", async () => {
         vi.spyOn(api, "connectionsAvailable").mockResolvedValue([
             { ...connector, manualPeriods },
@@ -1090,7 +1115,7 @@ describe("Manual sync", () => {
             });
         const { user } = renderUI(<ConnectionDialog account={account} onClose={vi.fn()} />);
         await user.type(await screen.findByLabelText("Login"), "test");
-        expect(screen.getByRole("button", { name: "All time" })).toBeDisabled();
+        expect(screen.getByRole("button", { name: "All time" })).toBeEnabled();
         await user.click(await screen.findByRole("button", { name: "Last week" }));
         expect(screen.getByLabelText("Sync period")).toHaveValue("29.02.2024 — 06.03.2024");
         await user.click(screen.getByRole("button", { name: "Connect & sync" }));

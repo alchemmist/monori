@@ -14,6 +14,7 @@ import Txt from "../ui/Txt.jsx";
 import { selectedRange, standard, validDay, type Selection } from "./syncPeriod.js";
 import "./SyncPeriodPicker.css";
 
+const historyStart = "2000-01-01";
 const separator = " — ";
 
 function rangeDraft(raw: string, atEnd: boolean) {
@@ -32,6 +33,7 @@ export function SyncPeriodPicker({
     onChange,
     disabled,
     archiveSync,
+    longHistory,
     verifiedRefresh,
 }: {
     calendar: PeriodCalendar;
@@ -39,6 +41,7 @@ export function SyncPeriodPicker({
     onChange: (value: Selection) => void;
     disabled: boolean;
     archiveSync: boolean;
+    longHistory: boolean;
     verifiedRefresh: boolean;
 }) {
     const [opened, setOpened] = useState(false);
@@ -64,7 +67,11 @@ export function SyncPeriodPicker({
         ["Last year", { choice: "custom", start: year, end: today }],
         [
             "All time",
-            archiveSync ? { ...standard, choice: "all_available" } : null,
+            archiveSync
+                ? { ...standard, choice: "all_available" }
+                : longHistory
+                  ? { choice: "custom", start: historyStart, end: today }
+                  : null,
             "This bank cannot confirm the start of its archive",
         ],
     ];
@@ -183,7 +190,9 @@ export function SyncPeriodPicker({
                               : gap
                                 ? "Find the first gap within these dates."
                                 : range
-                                  ? `Inclusive · ${calendar.timezone}`
+                                  ? longHistory && start === historyStart && end === today
+                                      ? "The bank may return only part of its history."
+                                      : `Inclusive · ${calendar.timezone}`
                                   : "Standard sync · No specific date range"}
                 </Txt>
                 {selection.choice !== "standard" && (

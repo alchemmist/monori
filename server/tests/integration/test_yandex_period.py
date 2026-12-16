@@ -327,10 +327,14 @@ def test_preview_is_owner_only_and_does_not_consume_the_question(
 
 
 @pytest.mark.usefixtures("pay_runner")
-@pytest.mark.parametrize("choice", ["1", "2"])
+@pytest.mark.parametrize(
+    "case", [(start, answer) for start in ("2000-01-01", "2026-01-01") for answer in ("1", "2")]
+)
 def test_owner_confirms_year_only_for_this_run(
-    cid: int, client: TestClient, api: Api, monkeypatch: pytest.MonkeyPatch, choice: str
+    case: tuple[str, str], cid: int, client: TestClient, api: Api, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    start, choice = case
+
     class Calendar(datetime):
         @classmethod
         def now(cls, tz: tzinfo | None = None) -> Self:
@@ -359,7 +363,7 @@ def test_owner_confirms_year_only_for_this_run(
     )
     monkeypatch.setattr(playwright, "load_sync_playwright", lambda: factory)
     path = f"/api/connections/{cid}"
-    payload = {"period": {"kind": "custom", "start": "2026-01-01", "end": "2026-12-16"}}
+    payload = {"period": {"kind": "custom", "start": start, "end": "2026-12-16"}}
     monkeypatch.setattr(manual_sync, "datetime", Calendar)
     for _ in range(2):
         question = client.post(path + "/sync", json=payload).json()
