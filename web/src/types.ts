@@ -419,7 +419,7 @@ export interface SyncResult {
 }
 
 export interface SyncChallenge {
-    kind: "code" | "captcha" | "account" | "pin";
+    kind: "code" | "captcha" | "account" | "pin" | "year";
     accounts: string[];
     prompt: string;
     codeLength: number | null;

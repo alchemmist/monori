@@ -160,7 +160,11 @@ is separate from bodyless sync. Remove the flag and restart to disable it.
 The reader checks the Pay card filter before and after each view. It reads
 before scrolling, skips rows newer than the request and follows the lower day
 until a strictly older date appears. It uses matching links only to correlate
-adjacent views in memory, not as persistent transaction IDs. Uncertain years,
+adjacent views in memory, not as persistent transaction IDs. An isolated worker with `MONORI_YANDEX_CONFIRM_YEAR=1` can ask the owner once
+per read whether unlabelled years mean the current Moscow year, only for a
+finite period contained in that year. No selection is prefilled or saved.
+Explicit dates still take precedence. An ascending date stops the read rather
+than implying a rollover. The answer never verifies completeness. Uncertain years,
 ambiguous overlaps, a stall or a safety budget stop the read. The trailing
 unclosed day is withheld. A card filter or login loss fails the pull.
 

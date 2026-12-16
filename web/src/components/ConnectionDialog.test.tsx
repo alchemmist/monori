@@ -352,6 +352,37 @@ describe("ConnectionDialog", () => {
         expect(await screen.findByLabelText("SMS code")).toHaveValue("");
     });
 
+    it("requires a separate year choice before continuing a Pay feed", async () => {
+        vi.spyOn(api, "connectionsAvailable").mockResolvedValue([
+            { ...connector, bank: "yandex_pay" },
+        ]);
+        vi.spyOn(useStore.getState(), "createConnection").mockResolvedValue({ id: 7 });
+        vi.spyOn(useStore.getState(), "patchAccount").mockResolvedValue();
+        vi.spyOn(useStore.getState(), "syncConnection").mockResolvedValue({
+            status: "awaiting_sms",
+            challengeId: "year-choice",
+            challenge: {
+                ...payChallenge,
+                kind: "year",
+                codeLength: null,
+                prompt: "Check the year",
+                accounts: ["Use 2026", "Stop"],
+            },
+        });
+        const submit = vi
+            .spyOn(useStore.getState(), "submitConnectionSms")
+            .mockResolvedValue({ status: "connected", inserted: 2, skipped: 0 });
+        const { user } = renderUI(<ConnectionDialog account={account} onClose={vi.fn()} />);
+        await user.type(await screen.findByLabelText("Login"), "alice");
+        await user.click(screen.getByRole("button", { name: "Connect & sync" }));
+        const next = await screen.findByRole("button", { name: "Continue" });
+        expect(next).toBeDisabled();
+        expect(screen.queryByLabelText("SMS code")).toBeNull();
+        await user.click(screen.getByRole("radio", { name: "Use 2026" }));
+        await user.click(next);
+        expect(submit).toHaveBeenCalledWith(7, "1", "year-choice");
+    });
+
     it("requests a new Pay SMS only on explicit action and rotates the challenge", async () => {
         vi.spyOn(api, "connectionsAvailable").mockResolvedValue([
             { ...connector, bank: "yandex_pay" },

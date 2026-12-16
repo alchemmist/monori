@@ -335,7 +335,7 @@ class _UncertainHistoryError(Exception):
         self.stage = stage
 
 
-def _dated_heading(heading: str, today: date, machine: str) -> date:
+def _dated_heading(heading: str, today: date, machine: str, confirmed_year: int | None) -> date:
     """
     Accept a date-only time element when it agrees with the visible calendar label.
     """
@@ -351,17 +351,26 @@ def _dated_heading(heading: str, today: date, machine: str) -> date:
         if match is None:
             raise _UncertainHistoryError(stage="feed_heading_unknown")
         if not match.group(3):
-            if stamp is None:
+            chosen = stamp.year if stamp else confirmed_year
+            if chosen is None:
                 raise _UncertainHistoryError(stage="feed_year_missing")
-            year = stamp.year
+            year = chosen
     parsed = date.fromisoformat(parse_date(label, year=year, reference_date=today)[:10])
     if stamp is not None and stamp != parsed:
         raise _UncertainHistoryError(stage="feed_date_conflict")
     return parsed
 
 
+def _order_boundary(
+    items: list[_Payment], confirmed_year: int | None
+) -> tuple[list[_Payment], Stage]:
+    if confirmed_year is None:
+        raise _UncertainHistoryError(stage="feed_order")
+    return items, "feed_order"
+
+
 def _viewport(
-    html: str, today: date, previous: list[_Payment]
+    html: str, today: date, previous: list[_Payment], confirmed_year: int | None
 ) -> tuple[list[_Payment], Stage | None]:
     parser = _HistoryHtmlParser()
     parser.feed(html)
@@ -384,7 +393,7 @@ def _viewport(
             raise PublicConnectorError(HISTORY_FORMAT_CHANGED)
         try:
             if heading:
-                day = _dated_heading(heading, today, machine)
+                day = _dated_heading(heading, today, machine, confirmed_year)
             elif day is None:
                 day = known.get(anchor)
             if day is None:
@@ -397,7 +406,7 @@ def _viewport(
         except (ValueError, ConnectorError):
             raise PublicConnectorError(HISTORY_FORMAT_CHANGED) from None
         if day > today or (items and day > items[-1].day):
-            raise _UncertainHistoryError(stage="feed_order")
+            return _order_boundary(items, confirmed_year)
         items.append(_Payment(day, row, anchor))
     return items, None
 
@@ -429,10 +438,14 @@ class _Feed:
     previous: list[_Payment] = field(default_factory=list)
     rows: list[SyncRow] = field(default_factory=list, repr=False)
     closed: int = 0
+    confirmed_year: int | None = None
+    offer_year: bool = False
     day_anchors: set[str] = field(default_factory=set, repr=False)
 
     def observe(self, html: str, today: date) -> Literal["wait", "scroll", "stop"]:
-        current, boundary = _viewport(html, today, self.previous)
+        current, boundary = _viewport(html, today, self.previous, self.confirmed_year)
+        if boundary == "feed_year_missing" and self.offer_year:
+            raise _UncertainHistoryError(boundary)
         action = self._consume(current)
         if boundary and action != "stop":
             raise _UncertainHistoryError(boundary)
@@ -1034,7 +1047,7 @@ class YandexPayConnector(PlaywrightConnector):
 
     def _observe_history(
         self, page: Page, feed: _Feed, today: date, zone: ZoneInfo
-    ) -> Literal["wait", "scroll", "stop", "midnight"]:
+    ) -> Literal["wait", "scroll", "stop", "midnight", "year"]:
         if not self._history_ready(page):
             self.journey.mark("feed_busy")
             return "wait"
@@ -1051,10 +1064,40 @@ class YandexPayConnector(PlaywrightConnector):
             return feed.observe(html, today)
         except _UncertainHistoryError as error:
             self.journey.mark(error.stage)
-            return "stop"
+            return "year" if feed.offer_year and error.stage == "feed_year_missing" else "stop"
+
+    def _confirm_year(self, feed: _Feed, today: date) -> None:
+        feed.offer_year = False
+        choice = self.ask_sms(
+            ConnectorChallenge(
+                kind="year",
+                prompt=(
+                    "Yandex Pay omitted the year. Only continue if the dates without a year "
+                    f"belong to {today.year}. This applies to this sync only."
+                ),
+                accounts=[
+                    f"Use {today.year} for dates without a year",
+                    "Stop at the first uncertain date",
+                ],
+            )
+        )
+        if choice == "1":
+            feed.confirmed_year = today.year
+
+    def _mark_stalled(self, feed: _Feed) -> None:
+        if self.journey.last != "feed_busy":
+            self.journey.mark("feed_stalled" if feed.previous else "feed_no_items")
+        logging.getLogger(__name__).info("Yandex Pay history: source_stalled")
 
     def _read_period(self, page: Page, plan: PullPlan, today: date) -> SyncBatch | None:
-        feed = _Feed(plan.period)
+        feed = _Feed(
+            plan.period,
+            offer_year=(
+                os.environ.get("MONORI_YANDEX_CONFIRM_YEAR") == "1"
+                and plan.period.start is not None
+                and plan.period.start.year == plan.period.end.year == today.year
+            ),
+        )
         deadline = monotonic() + HISTORY_TIMEOUT_SECONDS
         for view in range(HISTORY_VIEW_LIMIT):
             for delay in HISTORY_POLL_MS:
@@ -1066,6 +1109,11 @@ class YandexPayConnector(PlaywrightConnector):
                     return feed.result()
                 self.pause(page, delay)
                 action = self._observe_history(page, feed, today, plan.capabilities.timezone)
+                if action == "year":
+                    started = monotonic()
+                    self._confirm_year(feed, today)
+                    deadline += monotonic() - started
+                    action = self._observe_history(page, feed, today, plan.capabilities.timezone)
                 if action == "midnight":
                     return None
                 if action == "stop":
@@ -1075,9 +1123,7 @@ class YandexPayConnector(PlaywrightConnector):
                         page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
                     break
             else:
-                if self.journey.last != "feed_busy":
-                    self.journey.mark("feed_stalled" if feed.previous else "feed_no_items")
-                logging.getLogger(__name__).info("Yandex Pay history: source_stalled")
+                self._mark_stalled(feed)
                 return feed.result()
         return feed.result()
 

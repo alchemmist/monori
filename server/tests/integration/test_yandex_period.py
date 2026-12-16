@@ -3,8 +3,9 @@
 
 import logging
 import re
-from datetime import UTC, datetime
+from datetime import UTC, datetime, tzinfo
 from pathlib import Path
+from typing import Self
 from unittest.mock import MagicMock
 from uuid import uuid4
 
@@ -322,3 +323,53 @@ def test_preview_is_owner_only_and_does_not_consume_the_question(
     assert page.screenshot.call_count == 2
     assert client.post(f"/api/connections/{cid}/cancel").status_code == 200
     assert client.post(image).status_code == 409
+
+
+@pytest.mark.usefixtures("pay_runner")
+@pytest.mark.parametrize("choice", ["1", "2"])
+def test_owner_confirms_year_only_for_this_run(
+    cid: int, client: TestClient, api: Api, monkeypatch: pytest.MonkeyPatch, choice: str
+) -> None:
+    class Calendar(datetime):
+        @classmethod
+        def now(cls, tz: tzinfo | None = None) -> Self:
+            return cls(2026, 12, 16, 12, tzinfo=tz)
+
+    monkeypatch.setattr(yandex_pay, "datetime", Calendar)
+    monkeypatch.setenv("MONORI_YANDEX_CONFIRM_YEAR", "1")
+    factory = MagicMock()
+    context = (
+        factory.return_value.__enter__.return_value.chromium.launch_persistent_context.return_value
+    )
+    page = MagicMock()
+    context.pages = [page]
+    page.url = YandexPayConnector.HISTORY_URL
+    page.locator.return_value.count.return_value = 0
+    page.evaluate.return_value = True
+    page.content.return_value = (
+        "<main>"
+        + "".join(
+            f'<h3>{heading}</h3><a aria-haspopup="true" href="#{index}"><p>X</p><p>-100 ₽</p></a>'
+            for index, heading in enumerate(
+                ["Сегодня", "Вчера", "14 декабря", "2 января", "31 декабря"]
+            )
+        )
+        + "</main>"
+    )
+    monkeypatch.setattr(playwright, "load_sync_playwright", lambda: factory)
+    path = f"/api/connections/{cid}"
+    payload = {"period": {"kind": "custom", "start": "2026-01-01", "end": "2026-12-16"}}
+    monkeypatch.setattr(manual_sync, "datetime", Calendar)
+    for _ in range(2):
+        question = client.post(path + "/sync", json=payload).json()
+        assert question["challenge"]["kind"] == "year"
+        assert "2026" in question["challenge"]["prompt"]
+        assert len(question["challenge"]["accounts"]) == 2
+        answer = client.post(
+            path + "/sms", json={"challengeId": question["challengeId"], "code": choice}
+        )
+        assert answer.status_code == 200
+        assert answer.json()["periods"][0]["outcome"] == "partial"
+    assert answer.json()["inserted"] == 0
+    assert answer.json()["skipped"] == (3 if choice == "1" else 1)
+    assert len(api.snapshot().transactions) == (3 if choice == "1" else 1)

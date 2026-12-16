@@ -139,12 +139,12 @@ export default function ConnectionDialog({
     const connector = connectors.find((c) => `${c.bank}/${c.kind}` === bankKey) ?? null;
     const isYandexPay = (connection?.bank ?? connector?.bank) === "yandex_pay";
     const isPin = challenge?.kind === "pin";
-    const isAccount = challenge?.kind === "account";
+    const isChoice = challenge?.kind === "account" || challenge?.kind === "year";
     const isCaptcha = challenge?.kind === "captcha";
     const isCodeChallenge = challenge?.kind === "code";
     const yandexCodeLength = challenge?.codeLength ?? 6;
     const captchaUrl = challenge?.imageUrl ?? "";
-    const numericCode = isYandexPay && !isCaptcha && !isAccount;
+    const numericCode = isYandexPay && !isCaptcha && !isChoice;
     const submittedCode = numericCode ? code.replace(/\D/g, "") : code.trim();
     const codeComplete = numericCode
         ? submittedCode.length === yandexCodeLength
@@ -672,7 +672,7 @@ export default function ConnectionDialog({
             onApply: () => confirmSms(signIn, CODE_RESEND),
             applyProps: { loading: busy },
         };
-    } else if (signIn && isAccount) {
+    } else if (signIn && isChoice) {
         body = (
             <Radio.Group label={challenge.prompt} value={code} onChange={setCode}>
                 {challenge.accounts.map((name, index) => (
