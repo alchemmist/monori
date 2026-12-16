@@ -1145,6 +1145,7 @@ describe("Background manual sync", () => {
         vi.spyOn(api, "syncProgress").mockResolvedValue({ ...run, stage: "retry_wait" });
         renderUI(<ConnectionDialog account={account} connection={connection} onClose={vi.fn()} />);
         expect(await screen.findByText(/Check the automatic sync schedule/)).toBeVisible();
+        expect(screen.queryByRole("progressbar")).toBeNull();
         expect(await screen.findByText(/Temporary read failure · Retry/)).toBeVisible();
         expect(screen.queryByRole("button", { name: "Resume sync" })).toBeNull();
         expect(screen.getByRole("button", { name: "Remove schedule" })).toBeEnabled();
