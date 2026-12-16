@@ -686,7 +686,7 @@ def test_pin_and_failed_import_sessions_are_private_and_reused(
 def test_redelivered_yandex_history_is_not_imported_twice(
     api: Api, client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    page = Mock()
+    page = Mock(url=YandexPayConnector.HISTORY_URL)
     page.content.return_value = (
         Path(__file__).parents[1] / "fixtures" / "yandex_pay_history.html"
     ).read_text()
