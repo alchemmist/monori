@@ -4,7 +4,7 @@ import { useStore } from "../store.js";
 import { previewRequest, standard, selectedRange, submission } from "./syncPeriod.js";
 import { RUN_CHANGED, useSyncProgress, type TrackedRun } from "./useSyncProgress.js";
 import { SyncSchedule } from "./SyncSchedule.jsx";
-import { SyncRunProgress } from "./SyncRunProgress.jsx";
+import { SyncActivity, SyncRunProgress } from "./SyncRunProgress.jsx";
 import { SyncPeriodPicker } from "./SyncPeriodPicker.jsx";
 import { api } from "../api.js";
 import { fmtDate } from "../format.js";
@@ -643,7 +643,15 @@ export default function ConnectionDialog({
                       },
                   };
     } else if (step === "syncing" || (signIn?.background === false && busy)) {
-        body = <Txt tone="secondary">Syncing…</Txt>;
+        body = (
+            <div>
+                <Txt tone="secondary">Syncing…</Txt>
+                <SyncActivity />
+                <Txt tone="secondary" caption>
+                    Collapse this tab to keep your sign-in open while you work.
+                </Txt>
+            </div>
+        );
         footer = { apply: "Close", onApply: onClose, applyProps: { disabled: true } };
     } else if (signIn && isAccount) {
         body = (

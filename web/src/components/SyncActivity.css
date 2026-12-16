@@ -1,0 +1,51 @@
+.sync-activity {
+    position: relative;
+    overflow: hidden;
+    inline-size: 100%;
+    min-inline-size: 0;
+    block-size: 8px;
+    margin-block: 10px 6px;
+    border-radius: 999px;
+    background: color-mix(in srgb, currentColor 12%, transparent);
+}
+.sync-activity::before,
+.sync-activity::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+}
+.sync-activity::before {
+    background: linear-gradient(100deg, #6466ec, #2b9ae5 56%, #19c8ae);
+    transform: translateX(-45%);
+    animation: sync-fill 5s cubic-bezier(0.35, 0, 0.2, 1) infinite;
+}
+.sync-activity::after {
+    background: linear-gradient(105deg, transparent 34%, #ffffff80 50%, transparent 66%);
+    animation: sync-glint 1.65s ease-in-out infinite;
+}
+@keyframes sync-fill {
+    0% {
+        transform: translateX(-100%);
+    }
+    70% {
+        transform: translateX(-8%);
+    }
+    100% {
+        transform: translateX(100%);
+    }
+}
+@keyframes sync-glint {
+    from {
+        transform: translateX(-75%);
+    }
+    to {
+        transform: translateX(75%);
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    .sync-activity::before,
+    .sync-activity::after {
+        animation: none;
+    }
+}

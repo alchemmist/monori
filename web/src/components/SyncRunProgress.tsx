@@ -2,6 +2,12 @@ import { Button } from "@mantine/core";
 import type { SyncProgress } from "../types.js";
 import Txt from "../ui/Txt.jsx";
 
+import "./SyncActivity.css";
+
+export function SyncActivity() {
+    return <div role="progressbar" aria-label="Bank sync in progress" className="sync-activity" />;
+}
+
 const labels = {
     running: "Sync in progress",
     retry_wait: "Temporary read failure. Check the automatic sync schedule for retry details.",
@@ -29,6 +35,7 @@ export function SyncRunProgress({
         <div>
             <div role="status" aria-live="polite">
                 <Txt block>{labels[run.stage]}</Txt>
+                {run.stage === "running" && <SyncActivity />}
                 <Txt block>
                     {run.inserted} saved · {run.skipped} duplicates skipped
                 </Txt>

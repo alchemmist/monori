@@ -144,6 +144,9 @@ describe("ConnectionDialog", () => {
         expect(confirm).toBeEnabled();
         const confirmation = user.click(confirm);
         expect(await screen.findByText("Syncing…")).toBeInTheDocument();
+        expect(
+            screen.getByRole("progressbar", { name: "Bank sync in progress" }),
+        ).not.toHaveAttribute("aria-valuenow");
         finishSync({
             status: "connected",
             inserted: 3,
@@ -154,6 +157,7 @@ describe("ConnectionDialog", () => {
         await confirmation;
         await waitFor(() => expect(sms).toHaveBeenCalledWith(7, "1234"));
         expect(await screen.findByText(/3 new, 1 duplicates skipped/)).toBeInTheDocument();
+        expect(screen.queryByRole("progressbar")).toBeNull();
     });
 
     it("selects a Yandex account between two code challenges", async () => {
@@ -1377,6 +1381,9 @@ describe("Background manual sync", () => {
         expect(screen.queryByText(/Requested:/)).toBeNull();
         await user.click(screen.getByRole("button", { name: "Connect & sync" }));
         expect(await screen.findByText("Sync in progress")).toBeVisible();
+        expect(
+            screen.getByRole("progressbar", { name: "Bank sync in progress" }),
+        ).not.toHaveAttribute("aria-valuenow");
         expect(send).toHaveBeenCalledWith(7, {
             period: { kind: "custom", start: "2024-02-01", end: "2024-02-29" },
             key,
