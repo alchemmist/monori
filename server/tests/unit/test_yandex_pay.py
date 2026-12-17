@@ -1730,7 +1730,8 @@ def test_restored_keypad_checks_prompt_and_original_input(case: str) -> None:
     connector = ConnectorWithAnswer("bad" if case == "invalid" else "0212")
     connector.session = {"cookies": [{"name": "fixture"}]}
     if case in ("invalid", "broken", "stuck"):
-        with pytest.raises(PublicConnectorError, match="PIN"):
+        expected = {"invalid": "PIN", "broken": "input is unavailable", "stuck": "did not resend"}
+        with pytest.raises(PublicConnectorError, match=expected[case]):
             connector.drive_pin_step(page)
     elif case in ("missing", "ambiguous"):
         assert not connector.drive_pin_step(page)

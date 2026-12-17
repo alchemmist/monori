@@ -581,3 +581,38 @@ def test_pay_sms_then_create_and_confirm_pin(
         connector.ensure_logged_in(tab)
         assert prompts == ["code", "Create a Yandex Pay PIN.", "Confirm your Yandex Pay PIN."]
         assert tab.locator("main").inner_text() == "history"
+
+
+def test_slow_pay_pin_transition_never_replays_answer(
+    chromium: Browser, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    connector = YandexPayConnector({}, session={"cookies": [{"name": "fixture"}]})
+    with chromium.new_context(offline=True, service_workers="block") as context:
+        context.route(
+            "**/*",
+            lambda route: route.fulfill(
+                content_type="text/html",
+                body="<h2>Enter PIN</h2><input inputmode=none>",
+            ),
+        )
+        tab = context.new_page()
+        tab.goto("https://bank.yandex.ru/_pay/login")
+        elapsed = 0
+        prompts: list[str] = []
+
+        def answer(challenge: ConnectorChallenge) -> str:
+            prompts.append(challenge.kind)
+            return "0123"
+
+        def advance(delay: int) -> None:
+            nonlocal elapsed
+            elapsed += delay
+            if elapsed >= 6500:
+                assert tab.locator("input").input_value() == "0123"
+                tab.set_content("<main>history</main>")
+
+        monkeypatch.setattr(connector, "ask_sms", answer)
+        monkeypatch.setattr(tab, "wait_for_timeout", advance)
+        assert connector.drive_pin_step(tab)
+        assert prompts == ["pin"]
+        assert tab.locator("main").count() == 1
