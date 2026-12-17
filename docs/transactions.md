@@ -9,7 +9,7 @@ Every amount is an integer in kopecks/cents, so nothing rounds.
 
 ## The Transactions page
 
-The **Transactions** page lists the ledger newest-first, 100 rows per page. It
+The **Transactions** page lists the ledger newest-first. It
 shows the date (`dd.mm.yyyy`), the description, the bank's own category label, the
 signed amount, the account, the assigned category, and your own comment.
 
@@ -17,9 +17,13 @@ signed amount, the account, the assigned category, and your own comment.
 
 - **Search** — matches the description, the bank category or your comment,
   case-insensitive.
-- **Category** — a specific category, or *uncategorized* to find rows that still
-  need a home.
-- **Account** — narrow to one account (shown once you have more than one).
+- **Category** and **Account** — check one or more options in each menu. A row
+  must match at least one choice in each active filter. **Uncategorized** can
+  be combined with named categories. **All categories** and **All accounts**
+  reset their respective filters.
+- **Hide** — checked items are excluded. Both **Transfers** and **Hidden** are
+  checked by default. Counts reflect the other filters and count a transfer once.
+  Changing this filter only affects the view, not budget totals.
 - **Date range** — replaces the year selector. Open the calendar and select the
   first and last day, or type
   both dates, then choose **Apply dates**. Both endpoints are included; selecting
@@ -44,7 +48,7 @@ signed amount, the account, the assigned category, and your own comment.
   match.
 
 Filtering happens live over the loaded snapshot; changing a filter resets you to
-the first page.
+the top of the ledger.
 
 ### Loading
 
@@ -95,12 +99,19 @@ refunds hidden or outside the current filters. Click it to navigate to a linked
 refund. Editing a refund or changing, removing or deleting its link updates the
 displayed total.
 
+### Hiding and restoring transactions
+
+Select one or more rows in the first column and click the crossed-out eye in
+the dock to hide them from totals. To restore them, uncheck **Hidden** in the
+**Hide** filter, select the hidden rows and click the open eye. The action is
+unavailable when the selection includes transfers or mixes hidden and visible rows.
+
 ### Deleting a row
 
 The **…** menu at the end of a row deletes it, after a confirmation that spells
 the row out. Deleting is final — the confirmation offers to hide the row
 instead, which keeps it out of every total but leaves it recoverable from the
-**Hidden** toggle.
+**Hide** filter.
 
 ### Adding a transaction by hand
 
@@ -121,11 +132,12 @@ budget, the dashboard and the year grid count them exactly like imported ones.
 
 ### Transfers
 
-A transfer between two of your own accounts is shown as **one row**, set apart
-from the ledger around it, reading `source account → destination account` with
+Uncheck **Transfers** in **Hide** to show each transfer as **one row**
+reading `source account → destination account` with
 the amount untinted — a transfer nets to zero, so neither red nor green would be
 telling the truth. The two transactions behind it are still there: the chevron
-on the row opens them up underneath.
+on the row opens them up underneath. Select one or more transfer rows and
+choose **Unmerge** in the dock to restore both transactions in each pair.
 
 The **Transfer** button records one by hand. **Find transfers** scans the ledger
 for pairs the bank delivered as two rows and offers to merge them; monori also
@@ -177,8 +189,6 @@ preview → commit flow.
 
 ## Editing beyond the page
 
-The page above covers a single row end to end: add, edit every field, comment,
-hide, delete. What is not there yet is working on many rows at once — bulk
-categorize, move and delete exist in the [REST API](api.md#transactions) and an
+Bulk categorization, moves and deletion are available in the [REST API](api.md#transactions) and an
 advanced search-and-bulk-edit explorer is tracked in issue #17. Until it ships,
 a mass change is a call away through the API.

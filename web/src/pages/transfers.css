@@ -1,14 +1,9 @@
-/* A transfer reads as one operation, so its row is set apart from the ledger
-   around it: a tinted band with an accent edge. The row height is deliberately
-   left alone — the transactions table windows on a fixed row height, and a
-   taller row here would drift the spacer math over thousands of rows. */
-.tx-row_transfer {
-    background: var(--m-surface-sunken, rgb(0 0 0 / 3%));
-    box-shadow: inset 3px 0 0 0 var(--m-accent, #5b6472);
-}
-
-.tx-row_transfer:hover {
-    background: var(--m-surface-hover);
+/* Keep the fixed ledger row height for windowing. */
+.tx-row_transfer td,
+.tx-row_transfer .money {
+    color: var(--m-text-dim);
+    font-size: 12px;
+    font-weight: 400;
 }
 
 .tx-transfer__toggle {
@@ -42,10 +37,6 @@
     align-items: center;
     gap: 8px;
     vertical-align: middle;
-}
-
-.tx-transfer__account {
-    font-weight: 500;
 }
 
 .tx-transfer__arrow {

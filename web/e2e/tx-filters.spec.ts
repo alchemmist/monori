@@ -41,6 +41,7 @@ const rowCount = (page: Page) => page.locator(".tx-grid .cat-row");
 const pickFilter = async (page: Page, current: string, option: string) => {
     await page.locator(".budget-toolbar .gsel", { hasText: current }).click();
     await page.locator(".gsel__drop").getByRole("option", { name: option, exact: true }).click();
+    await page.keyboard.press("Escape");
 };
 
 test("search, category, date range and account each narrow the ledger on their own", async ({
@@ -71,6 +72,8 @@ test("search, category, date range and account each narrow the ledger on their o
 
     // everything without one
     await pickFilter(page, "Coffee", "Uncategorized");
+    await expect(rowCount(page)).toHaveCount(4);
+    await pickFilter(page, "Coffee +1", "Coffee");
     await expect(rowCount(page)).toHaveCount(3);
     await expect(row(page, "RENT JUNE")).toHaveCount(0);
     await pickFilter(page, "Uncategorized", "All categories");
@@ -167,19 +170,24 @@ test("filters stack, and hidden rows join the ledger only when asked", async ({ 
     const hidden = page.waitForResponse(
         (r) => r.request().method() === "PATCH" && r.url().includes("/api/transactions/") && r.ok(),
     );
-    await salary.getByRole("button", { name: "Hide transaction" }).click();
+    await salary.getByRole("checkbox").check();
+    await page.getByRole("button", { name: "Hide transaction", exact: true }).click();
     await hidden;
     await expect(rowCount(page)).toHaveCount(4);
 
     // the toggle brings it back, highlighted, and the amount scale grows with it
-    await page.getByRole("button", { name: "Hidden" }).click();
+    await page.getByRole("button", { name: "Hide", exact: true }).click();
+    await page.getByRole("checkbox", { name: /^Hidden/ }).click();
+    await page.keyboard.press("Escape");
     await expect(page.locator(".tx-grid .tx-hidden-row", { hasText: "SALARY" })).toBeVisible();
     await page.locator(".tx-amount-filter__button").click();
     await expect(page.locator(".tx-amount-filter__scale")).toContainText("150000.00 ₽");
     await page.keyboard.press("Escape");
 
     // search + category + account stack instead of replacing each other
-    await page.getByRole("button", { name: "Hidden" }).click();
+    await page.getByRole("button", { name: "Hide", exact: true }).click();
+    await page.getByRole("checkbox", { name: /^Hidden/ }).click();
+    await page.keyboard.press("Escape");
     await pickFilter(page, "All categories", "Uncategorized");
     await expect(rowCount(page)).toHaveCount(2); // ticket + old purchase
     await pickFilter(page, "All accounts", "Travel Card");

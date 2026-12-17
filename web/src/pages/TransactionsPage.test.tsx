@@ -81,7 +81,7 @@ describe("TransactionsPage", () => {
         const all = screen.getByLabelText("Select all transactions");
         await user.click(all);
         expect(all).toBeChecked();
-        expect(screen.getAllByLabelText(/^Select transaction /)).toHaveLength(3);
+        expect(screen.getAllByLabelText(/^Select transaction /)).toHaveLength(4);
         expect(screen.getByRole("button", { name: "Merge as transfer" })).toBeDisabled();
         await user.click(all);
         expect(all).not.toBeChecked();
@@ -213,6 +213,63 @@ describe("TransactionsPage", () => {
         expect(openTab).toHaveBeenCalledWith("find-transfers", {}, "find-transfers");
     });
 
+    it("collapses a removed row and expands it again when the filter clears", async () => {
+        seed({ transactions: [tx(1), tx(2)] });
+        const { container } = renderUI(<TransactionsPage />);
+        const body = container.querySelector("tbody")!;
+        Object.defineProperty(body, "clientWidth", { value: 1200 });
+        const animate = vi.spyOn(HTMLElement.prototype, "animate");
+        const search = screen.getByLabelText("Search description or comment");
+        fireEvent.change(search, { target: { value: "tx" } });
+        fireEvent.change(search, { target: { value: "tx 1" } });
+        expect(body.querySelector(".tx-row-exit")).toHaveTextContent("tx 2");
+        expect(animate).toHaveBeenCalledWith(
+            [
+                expect.objectContaining({ opacity: 1 }),
+                expect.objectContaining({ transform: "translateY(0px) scaleY(0)" }),
+            ],
+            expect.anything(),
+        );
+        animate.mockClear();
+        fireEvent.change(search, { target: { value: "" } });
+        expect(body.querySelector(".tx-row-exit")).toBeNull();
+        expect(animate).toHaveBeenCalledWith(
+            [
+                expect.objectContaining({ transform: "translateY(0px) scaleY(0)" }),
+                expect.objectContaining({ opacity: 1 }),
+            ],
+            expect.anything(),
+        );
+    });
+
+    it("hides and restores selected transactions together from the dock", async () => {
+        window.history.replaceState({}, "", "/demo/transactions");
+        seed({ transactions: [tx(1), tx(2), tx(3)] });
+        const { user } = renderUI(<TransactionsPage />);
+        await user.click(screen.getByLabelText("Select transaction 1"));
+        await user.click(screen.getByLabelText("Select transaction 2"));
+        await user.click(screen.getByRole("button", { name: "Hide transactions" }));
+        expect(screen.getAllByLabelText(/^Select transaction /)).toHaveLength(1);
+        expect(screen.getByLabelText("Select transaction 3")).not.toBeChecked();
+        await user.click(screen.getByRole("button", { name: "Hide" }));
+        await user.click(screen.getByRole("checkbox", { name: "Hidden (2)" }));
+        await user.keyboard("{Escape}");
+        await user.click(screen.getByLabelText("Select transaction 1"));
+        await user.click(screen.getByLabelText("Select transaction 2"));
+        await user.click(screen.getByLabelText("Select transaction 3"));
+        const mixed = screen.getByRole("button", { name: "Hide transactions" });
+        expect(mixed).toBeDisabled();
+        await user.hover(mixed.parentElement!);
+        expect(
+            (await screen.findAllByText(/Select either hidden or visible transactions, not both/))
+                .length,
+        ).toBeGreaterThan(0);
+        await user.click(screen.getByLabelText("Select transaction 3"));
+        await user.click(screen.getByRole("button", { name: "Unhide transactions" }));
+        expect(useStore.getState().hiddenTx).toHaveLength(0);
+        expect(screen.getAllByLabelText(/^Select transaction /)).toHaveLength(3);
+    });
+
     it("distinguishes hidden actions, the count and empty loading progress", async () => {
         seed({ accounts, transactions: [tx(1, { amount: -234 })] });
         const hideTx = vi.fn(),
@@ -227,8 +284,10 @@ describe("TransactionsPage", () => {
         const { user, container } = renderUI(<TransactionsPage />);
         expect(screen.getByRole("status")).toHaveTextContent("0%");
         expect(container.querySelector(".money_pos")).toBeNull();
+        expect(screen.queryByRole("button", { name: "Hide transaction" })).toBeNull();
+        await user.click(screen.getByLabelText("Select transaction 1"));
         const hideButton = screen.getByRole("button", { name: "Hide transaction" });
-        expect(hideButton).toHaveAttribute("title", "Hide transaction");
+        expect(container.querySelector(".tx-dock")).toContainElement(hideButton);
         const icon = hideButton.innerHTML;
         expect(screen.queryByText("adjustment")).toBeNull();
         expect(screen.queryByText("transfer")).toBeNull();
@@ -236,12 +295,14 @@ describe("TransactionsPage", () => {
         expect(screen.queryByRole("button", { name: /split ·/ })).toBeNull();
         await user.click(hideButton);
         expect(hideTx).toHaveBeenCalledWith(1);
-        await user.click(screen.getByRole("button", { name: "Hidden" }));
+        await user.click(screen.getByRole("button", { name: "Hide" }));
+        await user.click(screen.getByRole("checkbox", { name: /^Hidden/ }));
         expect(container.querySelector(".tx-count")).not.toHaveTextContent("hidden");
         act(() => useStore.setState({ hiddenTx: [tx(2, { hidden: true })] }));
         expect(container.querySelector(".tx-count")).toHaveTextContent("1 hidden");
+        await user.click(screen.getByLabelText("Select transaction 2"));
         const unhideButton = screen.getByRole("button", { name: "Unhide transaction" });
-        expect(unhideButton).toHaveAttribute("title", "Unhide transaction");
+        expect(container.querySelector(".tx-dock")).toContainElement(unhideButton);
         expect(unhideButton.innerHTML).not.toBe(icon);
         expect(screen.getByText("hidden", { exact: true })).toBeInTheDocument();
         await user.click(unhideButton);
@@ -350,7 +411,6 @@ describe("TransactionsPage", () => {
                 ],
             });
             renderUI(<TransactionsPage />);
-            expect(document.querySelector('button[aria-pressed="true"]')).not.toBeNull();
             expect(screen.getByText("Linked entry")).toBeInTheDocument();
             expect(screen.queryByText("Other entry")).not.toBeInTheDocument();
         } finally {
@@ -358,7 +418,7 @@ describe("TransactionsPage", () => {
         }
     });
 
-    it("renders transactions, source tags, totals and progressive loading", () => {
+    it("renders transactions, source tags, totals and progressive loading", async () => {
         seed({
             accounts,
             groups,
@@ -379,16 +439,46 @@ describe("TransactionsPage", () => {
             ],
         });
         useStore.setState({ txProgress: { loaded: 2, total: 5 } });
-        renderUI(<TransactionsPage />);
+        const { user } = renderUI(<TransactionsPage />);
+        await user.click(screen.getByRole("button", { name: "Hide" }));
+        await user.click(screen.getByRole("checkbox", { name: "Transfers (1)" }));
         expect(screen.getByText("2 transactions")).toBeInTheDocument();
         expect(screen.getByText("Paycheck")).toBeInTheDocument();
         expect(screen.getByText("adjustment")).toBeInTheDocument();
         expect(screen.getByText("transfer")).toBeInTheDocument();
-        expect(screen.getAllByRole("button", { name: "Hide transaction" })).toHaveLength(1);
+        expect(screen.queryByRole("button", { name: "Hide transaction" })).toBeNull();
         expect(screen.getByLabelText("Loading older transactions: 2 of 5")).toHaveTextContent(
             "40%",
         );
         expect(screen.getAllByText("Savings").length).toBeGreaterThan(0);
+    });
+
+    it("unmerges only complete transfer selections and preserves both legs", async () => {
+        window.history.replaceState({}, "", "/demo/transactions");
+        seed({
+            accounts,
+            transactions: [
+                tx(1, { transferId: "a", amount: -100 }),
+                tx(2, { transferId: "a", amount: 100, accountId: 2 }),
+                tx(3, { transferId: "b", amount: -200 }),
+                tx(4, { transferId: "b", amount: 200, accountId: 2 }),
+                tx(5, { amount: 100 }),
+            ],
+        });
+        const { user } = renderUI(<TransactionsPage />);
+        await user.click(screen.getByRole("button", { name: "Hide" }));
+        await user.click(screen.getByRole("checkbox", { name: "Transfers (2)" }));
+        await user.keyboard("{Escape}");
+        await user.click(screen.getByLabelText("Select transfer a"));
+        expect(screen.getByRole("button", { name: "Unmerge" })).toBeEnabled();
+        await user.click(screen.getByLabelText("Select transfer b"));
+        await user.click(screen.getByLabelText("Select transaction 5"));
+        expect(screen.queryByRole("button", { name: "Unmerge" })).toBeNull();
+        expect(screen.getByRole("button", { name: "Merge as transfer" })).toBeDisabled();
+        await user.click(screen.getByLabelText("Select transaction 5"));
+        await user.click(screen.getByRole("button", { name: "Unmerge" }));
+        expect(screen.getAllByLabelText(/^Select transaction /)).toHaveLength(5);
+        expect(screen.queryByRole("button", { name: "Unmerge" })).toBeNull();
     });
 
     it("shows a neutral category for expanded transfer legs", async () => {
@@ -412,6 +502,8 @@ describe("TransactionsPage", () => {
             ],
         });
         const { user } = renderUI(<TransactionsPage />);
+        await user.click(screen.getByRole("button", { name: "Hide" }));
+        await user.click(screen.getByRole("checkbox", { name: "Transfers (1)" }));
         await user.click(screen.getByRole("button", { name: "Show both transactions" }));
 
         for (const description of ["Transfer out", "Transfer in"]) {
@@ -507,6 +599,41 @@ describe("TransactionsPage", () => {
         await pick("Savings", "All accounts");
         expect(screen.getByText("New uncategorized")).toBeInTheDocument();
         expect(screen.queryByText("Old food")).not.toBeInTheDocument();
+    });
+
+    it("combines multiple accounts and categories without closing each picker", async () => {
+        seed({
+            accounts,
+            groups,
+            categories,
+            transactions: [
+                tx(1, { accountId: 1, categoryId: 2 }),
+                tx(2, { accountId: 2, categoryId: null }),
+                tx(3, { accountId: 3, categoryId: 2 }),
+                tx(4, { accountId: 1, categoryId: 3 }),
+            ],
+        });
+        const { user } = renderUI(<TransactionsPage />);
+        const toggle = async (name: string) => user.click(screen.getByRole("option", { name }));
+        await user.click(screen.getByRole("button", { name: "All categories" }));
+        await toggle("Food");
+        await toggle("Uncategorized");
+        expect(screen.getByRole("option", { name: "Food" })).toHaveAttribute(
+            "aria-selected",
+            "true",
+        );
+        expect(screen.getByText("3 transactions")).toBeInTheDocument();
+        await user.keyboard("{Escape}");
+        await user.click(screen.getByRole("button", { name: "All accounts" }));
+        await toggle("Card");
+        await toggle("Savings");
+        expect(screen.getByText("2 transactions")).toBeInTheDocument();
+        expect(screen.getByText("tx 1")).toBeInTheDocument();
+        expect(screen.getByText("tx 2")).toBeInTheDocument();
+        await toggle("Card");
+        expect(screen.queryByText("tx 1")).toBeNull();
+        await toggle("All accounts");
+        expect(screen.getByText("3 transactions")).toBeInTheDocument();
     });
 
     it("keeps archived account and category selected on legacy rows", async () => {
@@ -761,7 +888,8 @@ describe("TransactionsPage", () => {
         expect(screen.queryByText("tx 2")).not.toBeInTheDocument();
         expect(scrollTo).not.toHaveBeenCalled();
         expect(scrollIntoView).not.toHaveBeenCalled();
-        await user.click(screen.getByRole("button", { name: "Hidden" }));
+        await user.click(screen.getByRole("button", { name: "Hide" }));
+        await user.click(screen.getByRole("checkbox", { name: /^Hidden/ }));
         const refundRow = screen.getByText("tx 2").closest<HTMLElement>("tr")!;
         await user.click(screen.getByRole("button", { name: "refunded · 24 ₽" }));
         expect(scrollIntoView).toHaveBeenCalledWith({ behavior: "smooth", block: "center" });
@@ -875,20 +1003,18 @@ describe("TransactionsPage", () => {
                 },
             ],
         });
+        useStore.setState({ hiddenTx: [] });
         const { user } = renderUI(<TransactionsPage />);
         expect(screen.getByText("Visible")).toBeInTheDocument();
         const hiddenRowEl = screen.queryByText("Hidden tx");
-        expect(hiddenRowEl).not.toBeNull();
-        expect(hiddenRowEl!.closest<HTMLElement>("tr")!).toHaveClass("tx-hidden-row");
+        expect(hiddenRowEl).toBeNull();
 
-        await user.click(screen.getByRole("button", { name: "Hidden" }));
+        await user.click(screen.getByRole("button", { name: "Hide" }));
+        await user.click(screen.getByRole("checkbox", { name: /^Hidden/ }));
 
         expect(screen.getByText("Visible")).toBeInTheDocument();
         expect(screen.getByText("Hidden tx")).toBeInTheDocument();
-        expect(screen.getByRole("button", { name: "Hidden" })).toHaveAttribute(
-            "aria-pressed",
-            "true",
-        );
+        expect(screen.getByRole("checkbox", { name: "Hidden (1)" })).not.toBeChecked();
     });
 
     it("expands a split transaction and shows its parts", async () => {
@@ -1071,7 +1197,7 @@ describe("TransactionsPage", () => {
         expect(scrollTo).toHaveBeenCalledWith({ top: 0, behavior: "smooth" });
     });
 
-    it("renders a transfer as a single merged row with no per-row action menu", () => {
+    it("renders a transfer as a single merged row with no per-row action menu", async () => {
         seed({
             accounts,
             groups,
@@ -1105,7 +1231,10 @@ describe("TransactionsPage", () => {
                 },
             ],
         });
-        renderUI(<TransactionsPage />);
+        const { user } = renderUI(<TransactionsPage />);
+        expect(document.querySelector(".tx-row_transfer")).toBeNull();
+        await user.click(screen.getByRole("button", { name: "Hide" }));
+        await user.click(screen.getByRole("checkbox", { name: "Transfers (1)" }));
         expect(
             screen.getByText("Transfer", { selector: "span.tx-transfer__label" }),
         ).toBeInTheDocument();

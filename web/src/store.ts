@@ -95,7 +95,7 @@ interface StoreState {
     ) => Promise<{ transferId: string; refreshError: string | null }>;
     createTransfer: (body: TransferCreate) => Promise<string>;
     linkTransfer: (outTxId: Id, inTxId: Id, accounts?: TransferReview) => Promise<string>;
-    splitTransfer: (transferId: string) => Promise<void>;
+    splitTransfer: (transferId: string | string[]) => Promise<void>;
     deleteTransferWithLegs: (transferId: string) => Promise<void>;
     transferSuggestions: () => Promise<{ rows: TransferSuggestion[]; transactions: Transaction[] }>;
     dismissTransferSuggestion: (outTxId: Id, inTxId: Id) => Promise<void>;
@@ -1671,18 +1671,24 @@ export const useStore = create<StoreState>((set, get) => ({
     /** Split a transfer back into two ordinary transactions. Nothing is
      * deleted: to remove the money as well, delete the two rows afterwards. */
     async splitTransfer(transferId) {
+        const ids = new Set(Array.isArray(transferId) ? transferId : [transferId]);
         if (!isDemo()) {
-            await api.splitTransfer(transferId);
-            await get().load();
+            try {
+                for (const id of ids) await api.splitTransfer(id);
+            } finally {
+                // Refresh even if only part of the selection was split.
+                await get().load();
+            }
             return;
         }
         const snapshot = requireSnapshot(get().snapshot);
-        const transfer = snapshot.transfers.find((t) => t.id === transferId);
+        const transfers = new Map(snapshot.transfers.map((t) => [t.id, t]));
         set({
             snapshot: {
                 ...snapshot,
                 transactions: snapshot.transactions.map((t) => {
-                    if (t.transferId !== transferId) return t;
+                    if (t.transferId == null || !ids.has(t.transferId)) return t;
+                    const transfer = transfers.get(t.transferId);
                     const savedCategory =
                         t.id === transfer?.outTxId
                             ? transfer.outCategoryId
@@ -1695,7 +1701,7 @@ export const useStore = create<StoreState>((set, get) => ({
                         categoryId: savedCategory === undefined ? t.categoryId : savedCategory,
                     };
                 }),
-                transfers: snapshot.transfers.filter((x) => x.id !== transferId),
+                transfers: snapshot.transfers.filter((x) => !ids.has(x.id)),
             },
         });
     },

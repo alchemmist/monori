@@ -49,7 +49,11 @@
     position: sticky;
     left: 0;
     z-index: 1;
-    background: var(--m-surface);
+}
+
+/* Only mask cells when they actually scroll underneath the sticky labels. */
+.disc-wrap[data-scrolled] :is(.disc-grid thead th:first-child, .disc-grid__name) {
+    background: linear-gradient(var(--m-card-bg), var(--m-card-bg)), var(--m-canvas);
 }
 
 .disc-grid__name {

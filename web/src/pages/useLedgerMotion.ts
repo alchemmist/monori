@@ -1,0 +1,112 @@
+import { useLayoutEffect, useRef, type RefObject } from "react";
+
+const timing = { duration: 150, easing: "cubic-bezier(.25,.7,.3,1)" };
+
+// Animate the painted rows, not their measured heights: the virtual scroller
+// must always see the final, fixed-height layout.
+export function useLedgerMotion(
+    bodyRef: RefObject<HTMLTableSectionElement | null>,
+    items: readonly unknown[],
+    start: number,
+    end: number,
+    height: number,
+) {
+    const previous = useRef<{
+        items: readonly unknown[];
+        start: number;
+        rows: HTMLTableRowElement[];
+    } | null>(null);
+    // A remeasure after the banner disappears can change only the window end.
+    // Update the row snapshot then, without cancelling the active transition.
+    const stopMotion = useRef<(() => void) | null>(null);
+    useLayoutEffect(() => {
+        return () => {
+            stopMotion.current?.();
+            stopMotion.current = null;
+        };
+    }, [bodyRef, items, start, height]);
+
+    useLayoutEffect(() => {
+        const body = bodyRef.current;
+        if (
+            !body?.animate ||
+            !body.clientWidth ||
+            window.matchMedia("(prefers-reduced-motion: reduce)").matches
+        ) {
+            previous.current = null;
+            return;
+        }
+        const rows = Array.from(
+            body.querySelectorAll<HTMLTableRowElement>("tr.cat-row:not(.tx-row-exit)"),
+        );
+        const old = previous.current;
+        previous.current = { items, start, rows };
+        if (!old || old.items === items || old.start !== start) return;
+
+        const before = new Map(old.rows.map((row, i) => [row, i]));
+        const after = new Map(rows.map((row, i) => [row, i]));
+        // Avoid sweeping a whole screen of rows around on sort or broad searches.
+        if (
+            rows.filter((row) => !before.has(row)).length > 8 ||
+            old.rows.filter((row) => !after.has(row)).length > 8
+        )
+            return;
+        if (items.length === old.items.length && rows.every((row) => before.has(row))) return;
+        const animations: Animation[] = [];
+        const ghosts: HTMLTableRowElement[] = [];
+        const frame = (offset: number, scale: number) => ({
+            transform: `translateY(${offset * height}px) scaleY(${scale})`,
+            transformOrigin: "top",
+            opacity: scale,
+        });
+        let origin = 0;
+        for (const [row, i] of after) {
+            const from = before.get(row);
+            if (from !== undefined) origin = from + 1;
+            if (from === i) continue;
+            animations.push(
+                row.animate(
+                    [frame((from ?? origin) - i, from === undefined ? 0 : 1), frame(0, 1)],
+                    timing,
+                ),
+            );
+        }
+
+        // React has detached outgoing rows. Keep only a noninteractive visual
+        // copy until the neighbouring rows have closed the gap.
+        let target = 0;
+        let widths: number[] | undefined;
+        for (const [row, i] of before) {
+            const to = after.get(row);
+            if (to !== undefined) {
+                target = to + 1;
+                continue;
+            }
+            if (target >= rows.length && end < items.length) break;
+            widths ??= Array.from(
+                body.closest("table")?.querySelectorAll("thead th") ?? [],
+                (th) => th.getBoundingClientRect().width,
+            );
+            const ghost = row.cloneNode(true);
+            if (!(ghost instanceof HTMLTableRowElement)) continue;
+            ghost.inert = true;
+            ghost.className = `${row.className} tx-row-exit`;
+            ghost.style.top = `${(start + i) * height}px`;
+            let column = 0;
+            for (const cell of ghost.cells) {
+                const next = column + cell.colSpan;
+                cell.style.width = `${widths.slice(column, next).reduce((a, b) => a + b, 0)}px`;
+                column = next;
+            }
+            body.append(ghost);
+            ghosts.push(ghost);
+            const animation = ghost.animate([frame(0, 1), frame(target - i, 0)], timing);
+            animation.onfinish = () => ghost.remove();
+            animations.push(animation);
+        }
+        stopMotion.current = () => {
+            for (const animation of animations) animation.cancel();
+            for (const ghost of ghosts) ghost.remove();
+        };
+    }, [bodyRef, items, start, end, height]);
+}

@@ -235,17 +235,22 @@ function build(): Snapshot {
         // monthly cash withdrawal, represented as a transfer T-Bank -> Cash
         const withdrawal = R(Math.round(between(6000, 12000)));
         const transferId = `demo-tr-${y}-${m}`;
+        // Keep three pairs at the top of the local demo for selection previews.
+        const transferDate =
+            import.meta.env.MODE === "development" && y === 2026 && m >= 10
+                ? `2026-12-${18 + m}`
+                : `${y}-${day2(m)}-03`;
         transfers.push({
             id: transferId,
             outTxId: tid,
             inTxId: tid + 1,
             origin: "matched",
             note: "Cash withdrawal",
-            createdAt: `${y}-${day2(m)}-03`,
+            createdAt: transferDate,
         });
         transactions.push({
             id: tid++,
-            date: `${y}-${day2(m)}-03`,
+            date: transferDate,
             amount: -withdrawal,
             description: "Transfer",
             bankCategory: "",
@@ -259,7 +264,7 @@ function build(): Snapshot {
         cashBalance += withdrawal;
         transactions.push({
             id: tid++,
-            date: `${y}-${day2(m)}-03`,
+            date: transferDate,
             amount: withdrawal,
             description: "Transfer",
             bankCategory: "",
