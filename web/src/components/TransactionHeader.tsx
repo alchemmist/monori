@@ -6,6 +6,7 @@ import {
 import type { LedgerSort } from "../engine/transfers.js";
 import { useLayoutEffect, useRef, useState } from "react";
 
+const selectionWidth = 36;
 const columns = [
     { label: "Date", width: 128, min: 122 },
     { label: "Description", width: undefined, min: 100 },
@@ -63,7 +64,7 @@ export default function TransactionHeader({
     const [available, setAvailable] = useState(0);
     useLayoutEffect(() => {
         const header = row.current!;
-        const update = () => setAvailable(header.clientWidth - minimum);
+        const update = () => setAvailable(header.clientWidth - selectionWidth - minimum);
         update();
         const observer = new ResizeObserver(update);
         observer.observe(header);
@@ -75,7 +76,9 @@ export default function TransactionHeader({
         custom ? column.min + available * custom[i]! : (column.width ?? tableWidth - fixedWidth),
     );
     const measure = () =>
-        Array.from(row.current!.cells, (cell) => cell.getBoundingClientRect().width);
+        Array.from(row.current!.cells)
+            .slice(1)
+            .map((cell) => cell.getBoundingClientRect().width);
     function save(next: number[] | null) {
         setShares(next);
         try {
@@ -88,6 +91,7 @@ export default function TransactionHeader({
     return (
         <thead>
             <tr ref={row}>
+                <th className="tx-selection" style={{ width: selectionWidth }} />
                 {columns.map(({ label, width }, i) => {
                     const direction = sort?.column === label ? sort.direction : undefined;
                     const Icon =
@@ -102,7 +106,9 @@ export default function TransactionHeader({
                             aria-sort={direction}
                             style={{
                                 textAlign: label === "Amount" ? "right" : "left",
-                                width: custom ? `${(widths[i]! / tableWidth) * 100}%` : width,
+                                width: custom
+                                    ? `${(widths[i]! / (tableWidth + selectionWidth)) * 100}%`
+                                    : width,
                             }}
                         >
                             {label}

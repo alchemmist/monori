@@ -437,8 +437,19 @@
     border-bottom: none;
 }
 
-/* transactions reuse the grid, but their first column is a date, not a 40%-wide name */
-.tx-grid td:first-child {
+.ledger-grid td.tx-selection {
+    width: auto;
+    text-align: center;
+    padding: 0;
+}
+
+.tx-selection input {
+    margin: 0;
+    vertical-align: middle;
+    cursor: pointer;
+}
+
+.tx-grid td:nth-child(2) {
     color: var(--m-text-dim);
 }
 

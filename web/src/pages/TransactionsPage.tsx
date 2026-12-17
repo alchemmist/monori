@@ -415,6 +415,30 @@ export default function TransactionsPage() {
                 data-transaction-id={transactionId}
                 className={`cat-row${leg ? " tx-row_leg" : ""}${splitPart ? " tx-row_leg" : ""}${t.hidden === true ? " tx-hidden-row" : ""}`}
             >
+                <td className="tx-selection">
+                    {editable &&
+                        sourceTransaction &&
+                        t.amount !== 0 &&
+                        t.source !== "adjustment" &&
+                        sourceTransaction.refundOfId == null &&
+                        (sourceTransaction.refundIds?.length ?? 0) === 0 && (
+                            <input
+                                type="checkbox"
+                                aria-label={`Select transaction ${transactionId}`}
+                                checked={selected.includes(transactionId)}
+                                disabled={
+                                    selected.length === 2 && !selected.includes(transactionId)
+                                }
+                                onChange={(e) =>
+                                    setSelected(
+                                        e.currentTarget.checked
+                                            ? [...selected, transactionId]
+                                            : selected.filter((id) => id !== transactionId),
+                                    )
+                                }
+                            />
+                        )}
+                </td>
                 <td style={{ textAlign: "left" }} className="tx-cell num">
                     {editable ? (
                         <TransactionDateCell
@@ -440,29 +464,6 @@ export default function TransactionsPage() {
                     }}
                 >
                     <div className="tx-description">
-                        {editable &&
-                            sourceTransaction &&
-                            t.amount !== 0 &&
-                            t.source !== "adjustment" &&
-                            sourceTransaction.refundOfId == null &&
-                            (sourceTransaction.refundIds?.length ?? 0) === 0 && (
-                                <input
-                                    type="checkbox"
-                                    aria-label={`Select transaction ${transactionId}`}
-                                    checked={selected.includes(transactionId)}
-                                    disabled={
-                                        selected.length === 2 && !selected.includes(transactionId)
-                                    }
-                                    onChange={(e) =>
-                                        setSelected(
-                                            e.currentTarget.checked
-                                                ? [...selected, transactionId]
-                                                : selected.filter((id) => id !== transactionId),
-                                        )
-                                    }
-                                />
-                            )}
-
                         {editable ? (
                             <EditableCell
                                 label="Description"
@@ -893,7 +894,7 @@ export default function TransactionsPage() {
                     <tbody ref={bodyRef}>
                         {padTop > 0 && (
                             <tr aria-hidden="true">
-                                <td colSpan={7} style={{ height: padTop, padding: 0, border: 0 }} />
+                                <td colSpan={8} style={{ height: padTop, padding: 0, border: 0 }} />
                             </tr>
                         )}
                         {visibleRows.map((item) =>
@@ -928,7 +929,7 @@ export default function TransactionsPage() {
                         {padBottom > 0 && (
                             <tr aria-hidden="true">
                                 <td
-                                    colSpan={7}
+                                    colSpan={8}
                                     style={{ height: padBottom, padding: 0, border: 0 }}
                                 />
                             </tr>
@@ -936,7 +937,7 @@ export default function TransactionsPage() {
                         {filtered.length === 0 && (
                             <tr>
                                 <td
-                                    colSpan={7}
+                                    colSpan={8}
                                     style={{
                                         textAlign: "center",
                                         color: "var(--m-text-faint)",
