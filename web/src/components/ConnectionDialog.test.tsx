@@ -1009,7 +1009,7 @@ describe("Manual sync", () => {
     });
     it.each([
         [18, "Piggy"],
-        [1, "Black"],
+        [1, "Checking"],
     ] as const)("keeps T-Bank account %i selected after Reset", async (id, name) => {
         const bank = "tbank";
         vi.spyOn(api, "connectionsAvailable").mockResolvedValue([
