@@ -1704,10 +1704,9 @@ def test_pay_recovery_after_submitting_code(case: str) -> None:
 )
 def test_restored_keypad_checks_prompt_and_original_input(case: str) -> None:
     page = Mock(url=YandexPayConnector.HISTORY_URL)
-    field, labels, buttons = Mock(), Mock(), Mock()
+    field, buttons = Mock(), Mock()
     field.count.return_value = 1
-    labels.count.return_value = 2 if case == "ambiguous" else 1
-    labels.filter.return_value.count.return_value = int(case != "missing")
+    page.evaluate.return_value = None if case in ("missing", "ambiguous") else "enter"
     node = field.element_handle.return_value
     node.get_attribute.return_value = "numeric" if case == "changed" else "none"
     node.is_visible.return_value = case != "hidden"
@@ -1725,8 +1724,6 @@ def test_restored_keypad_checks_prompt_and_original_input(case: str) -> None:
     def locate(selector: str) -> Mock:
         if selector.startswith(YandexPayConnector.PIN_PANEL):
             return Mock(count=lambda: 0)
-        if "xpath=" in selector:
-            return labels
         return buttons if "button:visible" in selector else field
 
     page.locator.side_effect = locate

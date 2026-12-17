@@ -728,39 +728,63 @@ class YandexPayConnector(PlaywrightConnector):
 
     @staticmethod
     def _pin_prompt(page: Page) -> str | None:
-        scope = "input[inputmode='none']:visible:not([autocomplete='one-time-code']) >> xpath=.."
-        for _ in range(4):
-            labels = page.locator(
-                f"{scope} >> css=:is(h1, h2, h3, [role='heading'], label):visible"
-            )
-            if labels.count():
-                break
-            labels = page.locator(
-                f"{scope} >> css=:is(p, span, div):visible:not(:has(*))"
-                ':text-matches("пин|pin|код|code|sms|смс|пароль|password", "i")'
-            )
-            if labels.count():
-                break
-            scope += " >> xpath=self::div[not(@role='dialog')]/parent::*[not(self::body)]"
-        else:
-            return None
-        if labels.count() != 1:
-            return None
-        for pattern, prompt in (
-            (r"введите|enter", "Enter your Yandex Pay PIN."),
-            (r"придумайте|создайте|create|set", "Create a Yandex Pay PIN."),
-            (r"повторите|подтвердите|repeat|confirm", "Confirm your Yandex Pay PIN."),
-        ):
-            if labels.filter(
-                has_text=re.compile(
-                    rf"^\s*(?:{pattern})\s+(?:(?:your|a|the|свой|новый)\s+)?"
-                    r"(?:(?:пин|pin)(?:[- ]?(?:код|code))?(?: для входа)?|код[- ]пароль|"
-                    r"код (?:для )?входа|код доступа|passcode)"
-                    r"(?:\s+(?:в |для |от )?(?:яндекс пэй|пэй|yandex pay))?[.!]?\s*$",
-                    re.IGNORECASE,
-                )
-            ).count():
-                return prompt
+        """
+        Classify the visible keypad in one DOM snapshot, returning no bank text or field values.
+        """
+        action = page.evaluate(
+            r"""() => {
+                const visible = el => el.getClientRects().length &&
+                    getComputedStyle(el).visibility === 'visible' && !el.closest('[inert]');
+                const inputs = document.querySelectorAll('input[inputmode="none"]');
+                const fields = [...inputs].filter(visible);
+                if (fields.length !== 1) return null;
+                const field = fields[0];
+                const boundary = 'form, dialog, [role="dialog"], [role="alertdialog"], body';
+                const root = field.closest(boundary);
+                if (!root || field.disabled) return null;
+                const local = el => visible(el) && el.closest(boundary) === root;
+                const otp = root.querySelectorAll('input[autocomplete~="one-time-code" i]');
+                if ([...otp].some(local)) return null;
+                const captions = [field.getAttribute('aria-label') || ''];
+                for (const id of (field.getAttribute('aria-labelledby') || '').split(/\s+/)) {
+                    const el = document.getElementById(id);
+                    if (el && local(el)) captions.push(el.innerText || "");
+                }
+                const selector = 'h1,h2,h3,[role="heading"],label,p,span,div:not(:has(*))';
+                for (const el of root.querySelectorAll(selector)) {
+                    if (local(el) && !el.closest('button,a,nav,[role="button"]'))
+                        captions.push(el.innerText || "");
+                }
+                const rules = [
+                    ['enter', /^(?:введите|enter) /i],
+                    ['create', /^(?:придумайте|создайте|create|set) /i],
+                    ['confirm', /^(?:повторите|подтвердите|repeat|confirm) /i],
+                ];
+                const pin = new RegExp(
+                    '^(?:(?:your|a|the|свой|новый) )?' +
+                    '(?:(?:пин|pin)(?:[- ]?(?:код|code))?(?: для входа)?|код[- ]пароль|' +
+                    'код (?:для )?входа|код доступа|passcode)' +
+                    '(?: (?:в |для |от )?(?:яндекс пэй|пэй|yandex pay))?[.!:]?$', 'i'
+                );
+                const actions = new Set();
+                for (const raw of captions) {
+                    const text = raw.replace(/[\u2010-\u2014]/g, '-').replace(/\s+/g,' ').trim();
+                    if (/(?:sms|смс|код из|verification code|one[- ]time code)/i.test(text))
+                        return null;
+                    for (const [action, verb] of rules) {
+                        if (verb.test(text) && pin.test(text.replace(verb, '')))
+                            actions.add(action);
+                    }
+                }
+                return actions.size === 1 ? [...actions][0] : null;
+            }"""
+        )
+        if action == "enter":
+            return "Enter your Yandex Pay PIN."
+        if action == "create":
+            return "Create a Yandex Pay PIN."
+        if action == "confirm":
+            return "Confirm your Yandex Pay PIN."
         return None
 
     def _wait_for_keypad_change(self, page: Page, node: Element, url: str, prompt: str) -> None:

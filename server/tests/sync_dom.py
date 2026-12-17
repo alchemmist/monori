@@ -418,6 +418,15 @@ def test_preview_masks_form_values_in_the_viewport_and_frames(
         ("<h2>Введите код-пароль Яндекс Пэй</h2><input inputmode=none>", True),
         ("<h2>Введите пин от Пэй</h2><input inputmode=none>", True),
         ("<h2>Enter your PIN</h2><input inputmode=none>", True),
+        ("<h1>Пэй</h1><p>Введите код-пароль</p><input inputmode=none>", True),
+        ("<span>Введите ПИН-код</span>" + "<div>" * 8 + "<input inputmode=none>", True),
+        ("<div>Введите код доступа</div><span>Забыли код?</span><input inputmode=none>", True),
+        ("<section><p>Введите <b>код-пароль</b></p><section><input inputmode=none>", True),
+        ("<input inputmode=none aria-label='Enter your PIN'>", True),
+        ("<form><span>Enter PIN</span></form><input inputmode=none>", False),
+        ("<h1>Enter PIN</h1><span>Enter SMS code</span><input inputmode=none>", False),
+        ("<p>Enter PIN</p><p>Create PIN</p><input inputmode=none>", False),
+        ("<p>Enter PIN</p><input inputmode=none><input autocomplete=one-time-code>", False),
         (
             "<section><div>Придумайте код-пароль</div><div><input inputmode=none></div></section>",
             True,
@@ -528,3 +537,47 @@ def test_pay_scrolls_the_inner_list(
         )
         assert tab.evaluate("window.scrollY") == 0
         assert connector.journey.last == "feed_nested_scroll"
+
+
+def test_pay_sms_then_create_and_confirm_pin(
+    chromium: Browser, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    connector = YandexPayConnector({})
+    with chromium.new_context(offline=True, service_workers="block") as context:
+        context.route(
+            "**/*",
+            lambda route: route.fulfill(
+                content_type="text/html",
+                body="""
+                <meta charset=utf-8>
+                <input autocomplete=one-time-code maxlength=4>
+                <script>
+                let step = 0;
+                document.addEventListener('input', ({target}) => {
+                    if (target.value.length !== 4) return;
+                    if (++step === 3) {
+                        history.replaceState(null, '', '/my/history');
+                        document.body.innerHTML = '<main>history</main>';
+                        return;
+                    }
+                    const verb = step === 1 ? 'Придумайте' : 'Повторите';
+                    document.body.innerHTML = `<section><h1>Пэй</h1>
+                        <p>${verb} <strong>код-пароль</strong></p><span>Забыли код?</span>
+                        ${'<div>'.repeat(6)}<input inputmode=none></section>`;
+                });
+                </script>
+                """,
+            ),
+        )
+        tab = context.new_page()
+        monkeypatch.setattr(tab, "wait_for_timeout", lambda _: None)
+        prompts: list[str] = []
+
+        def answer(challenge: ConnectorChallenge) -> str:
+            prompts.append(challenge.prompt if challenge.kind == "pin" else challenge.kind)
+            return "0123"
+
+        monkeypatch.setattr(connector, "ask_sms", answer)
+        connector.ensure_logged_in(tab)
+        assert prompts == ["code", "Create a Yandex Pay PIN.", "Confirm your Yandex Pay PIN."]
+        assert tab.locator("main").inner_text() == "history"
