@@ -519,6 +519,40 @@ describe("TransactionsPage", () => {
         expect(screen.queryByRole("button", { name: "Unmerge" })).toBeNull();
     });
 
+    it("keeps a failed single unmerge retryable and reports its eventual success", async () => {
+        seed({
+            accounts,
+            transactions: [
+                tx(1, { transferId: "a", amount: -100 }),
+                tx(2, { transferId: "a", amount: 100, accountId: 2 }),
+            ],
+        });
+        const splitTransfer = vi
+            .fn()
+            .mockRejectedValueOnce("offline")
+            .mockResolvedValueOnce(undefined);
+        useStore.setState({ splitTransfer, loadHiddenTx: vi.fn() });
+        const { user } = renderUI(<TransactionsPage />);
+        await user.click(screen.getByRole("button", { name: "Hide" }));
+        await user.click(screen.getByRole("checkbox", { name: "Transfers (1)" }));
+        await user.keyboard("{Escape}");
+        await user.click(screen.getByLabelText("Select transfer a"));
+        const button = screen.getByRole("button", { name: "Unmerge" });
+        await user.click(button);
+        expect(useStore.getState().toast).toMatchObject({
+            title: "Unmerge needs attention",
+            theme: "danger",
+            content: "offline",
+        });
+        expect(button).toBeEnabled();
+        await user.click(button);
+        expect(splitTransfer.mock.calls).toEqual([[["a"]], [["a"]]]);
+        expect(useStore.getState().toast).toMatchObject({
+            title: "Transfer split",
+            theme: "success",
+        });
+    });
+
     it("reloads once and reports a partial failure when unmerging multiple pairs", async () => {
         seed({
             accounts,
