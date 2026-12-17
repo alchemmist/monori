@@ -27,7 +27,8 @@ export function CategoryEditDialog({
     onClose: () => void;
 }) {
     const { patchCategory, createCategory, notify } = useStore();
-    const isNew = category.id == null;
+    const categoryId = category.id;
+    const isNew = categoryId == null;
     const [name, setName] = useState(category.name ?? "");
     const [groupId, setGroupId] = useState(String(category.groupId));
     const [keywords, setKeywords] = useState(category.keywords ?? "");
@@ -54,7 +55,6 @@ export function CategoryEditDialog({
     const showHistory = async (id: number) => {
         setBusy(true);
         try {
-            setOverwrite(false);
             setPreview({ id, ...(await api.keywordHistory(id)) });
             setRetryId(null);
         } catch (e) {
@@ -83,6 +83,7 @@ export function CategoryEditDialog({
             onClose();
         } catch (e) {
             notify({ title: "Could not update history", theme: "danger", content: String(e) });
+            setOverwrite(false);
             setRetryId(selection.id);
         } finally {
             setBusy(false);
@@ -105,10 +106,11 @@ export function CategoryEditDialog({
     }
 
     if (preview) {
+        const displayName = name.trim();
         const count = preview.uncategorized + (overwrite ? preview.other : 0);
         return (
             <AppDialog
-                title={`Apply keywords to history: ${name.trim()}`}
+                title={`Apply keywords to history: ${displayName}`}
                 onClose={onClose}
                 cancelText="Skip"
                 applyText={`Apply to ${count}`}
@@ -121,7 +123,7 @@ export function CategoryEditDialog({
                     <li>{preview.uncategorized} uncategorized</li>
                     <li>{preview.other} in other categories</li>
                     <li>
-                        {preview.current} already in {name.trim()}
+                        {preview.current} already in {displayName}
                     </li>
                 </ul>
                 <Checkbox
@@ -200,13 +202,11 @@ export function CategoryEditDialog({
                     onChange={(e) => setKeywords(e.target.value)}
                     placeholder="Substring|Another substring"
                 />
-                {!isDemo() && category.id != null && previous.size > 0 && (
+                {!isDemo() && categoryId != null && previous.size > 0 && (
                     <Button
                         variant="subtle"
                         disabled={busy || !saved}
-                        onClick={() => {
-                            if (category.id != null) void showHistory(category.id);
-                        }}
+                        onClick={() => void showHistory(categoryId)}
                     >
                         Apply keywords to history
                     </Button>

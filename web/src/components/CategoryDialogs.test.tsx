@@ -133,6 +133,20 @@ describe("category and group dialogs", () => {
         expect(screen.getByRole("button", { name: "Apply keywords to history" })).toBeDisabled();
     });
 
+    it("matches the server's lowercase comparison for distinct merchant names", async () => {
+        vi.spyOn(useStore.getState(), "patchCategory").mockResolvedValue();
+        const { user } = renderUI(
+            <CategoryEditDialog
+                category={{ ...food, keywords: "Straße" }}
+                groups={groups}
+                onClose={vi.fn()}
+            />,
+        );
+        await user.type(screen.getByLabelText("Keywords"), "|Strasse");
+        await user.click(screen.getByRole("button", { name: "Save" }));
+        expect(api.keywordHistory).toHaveBeenCalledWith(food.id);
+    });
+
     it("ignores case and whitespace edits without new keywords", async () => {
         vi.spyOn(useStore.getState(), "patchCategory").mockResolvedValue();
         const { user } = renderUI(

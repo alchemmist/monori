@@ -544,6 +544,18 @@ describe("api", () => {
         return (await import("./api.js")).api;
     };
 
+    it("returns validated history counts and rejects incomplete previews", async () => {
+        const client = await freshClient();
+        expect(await client.keywordHistory(1)).toEqual({
+            token: "preview",
+            current: 1,
+            other: 2,
+            uncategorized: 3,
+        });
+        fetch.mockResolvedValueOnce(ok({ token: "incomplete" }));
+        await expect(client.keywordHistory(1)).rejects.toThrow();
+    });
+
     it("requests an uncached PNG preview and rejects non-image responses", async () => {
         const client = await freshClient();
         const signal = new AbortController().signal;
