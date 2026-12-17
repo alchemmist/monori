@@ -1,5 +1,7 @@
 # Copyright (c) 2026
-"""Exercise the write-only boundary without a bank or object store."""
+"""
+Exercise the write-only boundary without a bank or object store.
+"""
 
 from unittest.mock import patch
 from uuid import uuid4

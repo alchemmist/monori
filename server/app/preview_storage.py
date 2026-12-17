@@ -1,5 +1,7 @@
 # Copyright (c) 2026
-"""Optional write-only, encrypted storage for masked browser previews."""
+"""
+Optional write-only, encrypted storage for masked browser previews.
+"""
 
 import hashlib
 import io
@@ -16,7 +18,9 @@ from monori.server.app.connectors.preview import preview_cipher
 
 
 class PreviewStorageError(Exception):
-    """Storage failed without propagating provider details to the client."""
+    """
+    Storage failed without propagating provider details to the client.
+    """
 
 
 def store_preview(run: UUID, image: bytes) -> None:
