@@ -168,7 +168,7 @@ const CATS: CategorySeed[] = [
     [7, "Photography", "photo", 2300, 1, [800, 2900], ["Photo Lab"]],
 ];
 
-function build(): Snapshot {
+function build(env?: ImportMetaEnv): Snapshot {
     const categories = CATS.map(([groupId, name, keywords], i) => ({
         id: i + 1,
         groupId,
@@ -237,7 +237,7 @@ function build(): Snapshot {
         const transferId = `demo-tr-${y}-${m}`;
         // Keep three pairs at the top of the local demo for selection previews.
         const transferDate =
-            import.meta.env.MODE === "development" && y === 2026 && m >= 10
+            env?.MODE === "development" && y === 2026 && m >= 10
                 ? `2026-12-${18 + m}`
                 : `${y}-${day2(m)}-03`;
         transfers.push({
@@ -307,4 +307,4 @@ function build(): Snapshot {
     return { accounts: ACCOUNTS, groups: GROUPS, categories, budgets, transactions, transfers };
 }
 
-export const demoSnapshot = build();
+export const demoSnapshot = build(import.meta.env);
