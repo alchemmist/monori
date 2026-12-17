@@ -1055,11 +1055,25 @@ def test_header_only_is_not_verified_empty(pilot: SyncCapabilities) -> None:
     assert batch.status == "partial"
 
 
-def test_changed_account_aborts_before_download(pilot: SyncCapabilities) -> None:
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        ("private-ref", "other"),
+        ("https://", "http://"),
+        ("www.tbank.ru", "www.tbank.ru.invalid"),
+        ("operations/", "operations/feed/other/"),
+        ("operations/?", "operations/feed/?extra=&"),
+        ("rangeEnd=", "rangeEnd=0&rangeEnd="),
+    ],
+)
+def test_changed_scope_aborts_before_download(
+    pilot: SyncCapabilities, before: str, after: str
+) -> None:
     class Redirect(FakePage):
         @override
         def goto(self, url: str, wait_until: str | None = None) -> None:
-            super().goto(url.replace("private-ref", "other"), wait_until)
+            super().goto(url, wait_until)
+            self.url = url.replace(before, after)
 
     page = Redirect(scenario="logged_in", csv=RANGE_HEADER + DEBIT)
     with pytest.raises(
