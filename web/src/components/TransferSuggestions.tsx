@@ -1,3 +1,4 @@
+import MergeTransferDialog from "./MergeTransferDialog.jsx";
 import { useEffect, useState } from "react";
 import { Button } from "@mantine/core";
 import { useStore } from "../store.js";
@@ -33,6 +34,7 @@ export default function TransferSuggestions({ onClose }: { onClose: () => void }
         byId: new Map(),
     });
     const [busy, setBusy] = useState<string | null>(null);
+    const [review, setReview] = useState<[Transaction, Transaction] | null>(null);
     const [merged, setMerged] = useState(0);
 
     const acctName = new Map(snapshot.accounts.map((a) => [a.id, a.name]));
@@ -80,6 +82,18 @@ export default function TransferSuggestions({ onClose }: { onClose: () => void }
         }
     };
 
+    if (review)
+        return (
+            <MergeTransferDialog
+                out={review[0]}
+                incoming={review[1]}
+                onClose={() => setReview(null)}
+                onMerged={() => {
+                    setReview(null);
+                    void refresh();
+                }}
+            />
+        );
     return (
         <AppDialog title="Possible transfers" onClose={onClose} applyText="Done" onApply={onClose}>
             <div style={{ display: "flex", flexDirection: "column", gap: 10, paddingTop: 4 }}>
@@ -95,7 +109,7 @@ export default function TransferSuggestions({ onClose }: { onClose: () => void }
                     <Txt caption>
                         {merged > 0
                             ? "Nothing else needs confirming."
-                            : "Nothing to merge — a transfer needs its two legs on two different accounts, with opposite amounts within a few days of each other. Legs that both sit on the same account can never pair."}
+                            : "Nothing to merge — a transfer needs its two legs on two different accounts, with opposite amounts within a few days of each other. You can also select two rows in Transactions and choose Merge as transfer."}
                     </Txt>
                 )}
                 {state.rows.map((pair) => {
@@ -122,18 +136,24 @@ export default function TransferSuggestions({ onClose }: { onClose: () => void }
                                 </Txt>
                             )}
                             <div className="tx-suggestion__actions">
-                                <Button
-                                    size="xs"
-                                    variant="filled"
-                                    loading={busy === key}
-                                    onClick={() =>
-                                        void act(pair, () =>
-                                            linkTransfer(pair.outTxId, pair.inTxId),
-                                        )()
-                                    }
-                                >
-                                    Merge
-                                </Button>
+                                {out.accountId === inLeg.accountId ? (
+                                    <Button size="xs" onClick={() => setReview([out, inLeg])}>
+                                        Review accounts
+                                    </Button>
+                                ) : (
+                                    <Button
+                                        size="xs"
+                                        variant="filled"
+                                        loading={busy === key}
+                                        onClick={() =>
+                                            void act(pair, () =>
+                                                linkTransfer(pair.outTxId, pair.inTxId),
+                                            )()
+                                        }
+                                    >
+                                        Merge
+                                    </Button>
+                                )}
                                 <Button
                                     size="xs"
                                     variant="default"

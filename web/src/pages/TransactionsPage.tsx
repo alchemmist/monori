@@ -1,3 +1,4 @@
+import MergeTransferDialog from "../components/MergeTransferDialog.jsx";
 import TransactionHeader from "../components/TransactionHeader.jsx";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Dispatch, SetStateAction } from "react";
@@ -87,6 +88,19 @@ export default function TransactionsPage() {
         if (showHidden) void loadHiddenTx();
     }, [showHidden, loadHiddenTx]);
     const [transferring, setTransferring] = useState(false);
+    const [selected, setSelected] = useState<Id[]>([]);
+    const [merging, setMerging] = useState(false);
+    const chosen = useMemo(
+        () =>
+            selected.length
+                ? snapshot.transactions.filter(
+                      (t) => selected.includes(t.id) && t.transferId == null,
+                  )
+                : [],
+        [selected, snapshot.transactions],
+    );
+    const outgoing = chosen.find((t) => t.amount < 0);
+    const incoming = chosen.find((t) => t.amount > 0);
     const [suggesting, setSuggesting] = useState(false);
     const [expanded, setExpanded] = useState(() => new Set<string>());
     const [deleting, setDeleting] = useState<Transaction | null>(null);
@@ -426,6 +440,29 @@ export default function TransactionsPage() {
                     }}
                 >
                     <div className="tx-description">
+                        {editable &&
+                            sourceTransaction &&
+                            t.amount !== 0 &&
+                            t.source !== "adjustment" &&
+                            sourceTransaction.refundOfId == null &&
+                            (sourceTransaction.refundIds?.length ?? 0) === 0 && (
+                                <input
+                                    type="checkbox"
+                                    aria-label={`Select transaction ${transactionId}`}
+                                    checked={selected.includes(transactionId)}
+                                    disabled={
+                                        selected.length === 2 && !selected.includes(transactionId)
+                                    }
+                                    onChange={(e) =>
+                                        setSelected(
+                                            e.currentTarget.checked
+                                                ? [...selected, transactionId]
+                                                : selected.filter((id) => id !== transactionId),
+                                        )
+                                    }
+                                />
+                            )}
+
                         {editable ? (
                             <EditableCell
                                 label="Description"
@@ -793,6 +830,22 @@ export default function TransactionsPage() {
                     >
                         Add transaction
                     </Button>
+                    {selected.length > 0 && (
+                        <>
+                            <Button
+                                disabled={!outgoing || !incoming}
+                                onClick={() => setMerging(true)}
+                            >
+                                Merge as transfer
+                            </Button>
+                            <Button variant="default" onClick={() => setSelected([])}>
+                                Clear selection ({selected.length})
+                            </Button>
+                            {(!outgoing || !incoming) && (
+                                <span>Select one outflow and one inflow</span>
+                            )}
+                        </>
+                    )}
                     <Button
                         variant="default"
                         size="m"
@@ -917,6 +970,17 @@ export default function TransactionsPage() {
 
             {transferring && (
                 <TransferDialog accounts={accounts} onClose={() => setTransferring(false)} />
+            )}
+            {merging && outgoing && incoming && (
+                <MergeTransferDialog
+                    out={outgoing}
+                    incoming={incoming}
+                    onClose={() => setMerging(false)}
+                    onMerged={() => {
+                        setMerging(false);
+                        setSelected([]);
+                    }}
+                />
             )}
             {suggesting && <TransferSuggestions onClose={() => setSuggesting(false)} />}
             {converting && (

@@ -14,7 +14,7 @@ from monori.server.app.db_records import TransactionRecord, db_int, row_int
 from monori.server.app.db_types import DatabaseConnection
 from monori.server.app.deps import TransactionResponse, conn, serialize_tx
 from monori.server.app.importer import tx_hash
-from monori.server.app.transfer_match import AUTO_DAYS, SUGGEST_DAYS, split_confident
+from monori.server.app.transfer_match import AUTO_DAYS, SUGGEST_DAYS
 from monori.server.app.transfer_service import (
     LinkError,
     LinkRequest,
@@ -57,6 +57,14 @@ class PairBody:
     out_tx_id: int = Field(alias="outTxId")
     in_tx_id: int = Field(alias="inTxId")
     note: str = ""
+
+
+@pydantic_dataclass(config=ConfigDict(extra="forbid", populate_by_name=True))
+class LinkBody(PairBody):
+    """Optional account corrections for an existing pair."""
+
+    from_account_id: int | None = Field(default=None, alias="fromAccountId")
+    to_account_id: int | None = Field(default=None, alias="toAccountId")
 
 
 @pydantic_dataclass(config=ConfigDict(extra="forbid", populate_by_name=True))
@@ -157,7 +165,7 @@ def get_suggestions(
     uid = user.id
     c = conn()
     try:
-        _, pairs = split_confident(candidates(c, uid, max_days))
+        pairs = candidates(c, uid, max_days, review=True)
         ids = sorted({p.out_tx_id for p in pairs} | {p.in_tx_id for p in pairs})
         legs = (
             [
@@ -297,21 +305,27 @@ def convert_transaction(
 
 @router.post("/link")
 def link_transactions(
-    body: PairBody,
+    body: LinkBody,
     user: Annotated[AuthenticatedUser, Depends(current_user)],
 ) -> TransferIdResponse:
     """
     Merge a pair that is already in the ledger — the usual case for rows the.
 
     bank sent us itself. Nothing is inserted or deleted: both transactions keep.
-    their id and hash, so the next sync still recognizes them.
+    their IDs. Moving a leg recomputes its account-dependent hash.
     """
     c = conn()
     try:
         transfer_id = link_pair(
             c,
             user.id,
-            LinkRequest(body.out_tx_id, body.in_tx_id, note=body.note),
+            LinkRequest(
+                body.out_tx_id,
+                body.in_tx_id,
+                note=body.note,
+                from_account_id=body.from_account_id,
+                to_account_id=body.to_account_id,
+            ),
         )
         c.commit()
         return TransferIdResponse(transfer_id=transfer_id)

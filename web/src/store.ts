@@ -94,7 +94,11 @@ interface StoreState {
         accountId: Id,
     ) => Promise<{ transferId: string; refreshError: string | null }>;
     createTransfer: (body: TransferCreate) => Promise<string>;
-    linkTransfer: (outTxId: Id, inTxId: Id) => Promise<string>;
+    linkTransfer: (
+        outTxId: Id,
+        inTxId: Id,
+        accounts?: Partial<Pick<TransferCreate, "fromAccountId" | "toAccountId">>,
+    ) => Promise<string>;
     splitTransfer: (transferId: string) => Promise<void>;
     deleteTransferWithLegs: (transferId: string) => Promise<void>;
     transferSuggestions: () => Promise<{ rows: TransferSuggestion[]; transactions: Transaction[] }>;
@@ -1614,7 +1618,7 @@ export const useStore = create<StoreState>((set, get) => ({
     /** Merge two transactions the ledger already holds. Both rows stay exactly
      * as they are — only the link is new — so the next bank sync still
      * recognizes them and cannot bring in a duplicate. */
-    async linkTransfer(outTxId, inTxId) {
+    async linkTransfer(outTxId, inTxId, accounts) {
         if (isDemo()) {
             const snapshot = requireSnapshot(get().snapshot);
             const transferId = `demo-link-${outTxId}-${inTxId}`;
@@ -1623,7 +1627,15 @@ export const useStore = create<StoreState>((set, get) => ({
                     ...snapshot,
                     transactions: snapshot.transactions.map((t) =>
                         t.id === outTxId || t.id === inTxId
-                            ? { ...t, transferId, categoryId: null }
+                            ? {
+                                  ...t,
+                                  accountId:
+                                      (t.id === outTxId
+                                          ? accounts?.fromAccountId
+                                          : accounts?.toAccountId) ?? t.accountId,
+                                  transferId,
+                                  categoryId: null,
+                              }
                             : t,
                     ),
                     transfers: [
@@ -1634,7 +1646,7 @@ export const useStore = create<StoreState>((set, get) => ({
             });
             return transferId;
         }
-        const { transferId } = await api.linkTransfer({ outTxId, inTxId });
+        const { transferId } = await api.linkTransfer({ outTxId, inTxId, ...accounts });
         await get().load();
         return transferId;
     },

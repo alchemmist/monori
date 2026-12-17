@@ -44,6 +44,25 @@ describe("TransactionsPage", () => {
         vi.clearAllMocks();
     });
 
+    it("links two selected rows in outflow order without creating a third", async () => {
+        seed({
+            accounts,
+            transactions: [
+                tx(7, { amount: 5000, accountId: 2 }),
+                tx(8, { amount: -5000, accountId: 1 }),
+            ],
+        });
+        const linkTransfer = vi.fn().mockResolvedValue("manual");
+        useStore.setState({ linkTransfer });
+        const { user } = renderUI(<TransactionsPage />);
+        await user.click(screen.getByLabelText("Select transaction 7"));
+        expect(screen.getByRole("button", { name: "Merge as transfer" })).toBeDisabled();
+        await user.click(screen.getByLabelText("Select transaction 8"));
+        await user.click(screen.getByRole("button", { name: "Merge as transfer" }));
+        await user.click(await screen.findByRole("button", { name: "Merge" }));
+        expect(linkTransfer).toHaveBeenCalledWith(8, 7, {});
+    });
+
     it("edits a row without dropping its timestamp, sign or fractional amount", async () => {
         seed({
             accounts,

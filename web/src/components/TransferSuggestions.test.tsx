@@ -67,6 +67,19 @@ describe("TransferSuggestions", () => {
 
     const render = (props = {}) => renderUI(<TransferSuggestions onClose={vi.fn()} {...props} />);
 
+    it("requires account correction before merging a same-account suggestion", async () => {
+        const { linkTransfer } = stub({
+            suggestions: { rows: [pair], transactions: [outTx, { ...inTx, accountId: 1 }] },
+        });
+        const { user } = render();
+        await user.click(await screen.findByRole("button", { name: "Review accounts" }));
+        expect(screen.getByRole("button", { name: "Merge" })).toBeDisabled();
+        await user.click(screen.getByRole("button", { name: /To account/ }));
+        await user.click(await screen.findByRole("option", { name: "Cash", hidden: true }));
+        await user.click(screen.getByRole("button", { name: "Merge" }));
+        expect(linkTransfer).toHaveBeenCalledWith(10, 11, { toAccountId: 2 });
+    });
+
     it("scans, then lists a suggested pair with its route and dates", async () => {
         stub();
         render();
@@ -173,7 +186,7 @@ describe("TransferSuggestions", () => {
             date: "2026-03-01T00:00:00",
         });
         const oddIn = tx(31, {
-            accountId: 99,
+            accountId: 98,
             amount: 700,
             description: "",
             date: "2026-03-02T00:00:00",

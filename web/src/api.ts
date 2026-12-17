@@ -308,7 +308,9 @@ export const api = {
     splitTransfer: (transferId: string): Promise<OkResponse> =>
         apiFetch(`/api/transfers/${transferId}`, { method: "DELETE" }).then(json(okResponseSchema)),
     deleteTransferWithLegs,
-    linkTransfer: (body: TransferPair): Promise<TransferResponse> =>
+    linkTransfer: (
+        body: TransferPair & Partial<Pick<TransferCreate, "fromAccountId" | "toAccountId">>,
+    ): Promise<TransferResponse> =>
         apiFetch("/api/transfers/link", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
