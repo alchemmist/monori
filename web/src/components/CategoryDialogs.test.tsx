@@ -67,6 +67,18 @@ describe("category and group dialogs", () => {
         expect(load).toHaveBeenCalled();
     });
 
+    it("saves a rename without opening a history preview", async () => {
+        vi.spyOn(useStore.getState(), "patchCategory").mockResolvedValue();
+        const close = vi.fn();
+        const { user } = renderUI(
+            <CategoryEditDialog category={food} groups={groups} onClose={close} />,
+        );
+        await user.type(screen.getByLabelText("Name"), " delivery");
+        await user.click(screen.getByRole("button", { name: "Save" }));
+        expect(close).toHaveBeenCalledOnce();
+        expect(api.keywordHistory).not.toHaveBeenCalled();
+    });
+
     it("retries a failed preview without creating the category twice", async () => {
         const create = vi.spyOn(useStore.getState(), "createCategory").mockResolvedValue(4);
         vi.mocked(api.keywordHistory).mockRejectedValueOnce(new Error("Offline"));
