@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { api } from "../api.js";
 import { act } from "@testing-library/react";
 import { renderUI, resetStore, screen, seed, waitFor } from "../test/render.jsx";
 import { useStore } from "../store.js";
@@ -15,6 +16,13 @@ const rent = { id: 3, groupId: 2, name: "Rent", keywords: "cafe|home", sort: 2, 
 describe("category and group dialogs", () => {
     beforeEach(() => {
         resetStore();
+        vi.spyOn(api, "keywordHistory").mockResolvedValue({
+            token: "preview",
+            conflicts: [],
+            uncategorized: 2,
+            other: 3,
+            current: 1,
+        });
         seed({
             groups,
             categories: [food, rent],
@@ -38,7 +46,217 @@ describe("category and group dialogs", () => {
                 keywords: "taxi|metro",
             }),
         );
+        expect(api.keywordHistory).toHaveBeenCalledWith(4);
+        expect(close).not.toHaveBeenCalled();
+        await user.click(await screen.findByRole("button", { name: "Skip" }));
         expect(close).toHaveBeenCalled();
+    });
+
+    it("lists overlapping rules and requires both permissions for assigned conflicts", async () => {
+        const conflicts = [null, rent.id, rent.id, food.id].map((categoryId, id) => ({
+            id,
+            categoryId,
+            description: `Cafe ${id}`,
+            categories: ["Rent", "Dining"],
+        }));
+        const preview = { token: "conflicts", conflicts, uncategorized: 2, other: 3, current: 1 };
+        vi.mocked(api.keywordHistory).mockResolvedValue(preview);
+        const { user } = renderUI(
+            <CategoryEditDialog category={food} groups={groups} onClose={vi.fn()} />,
+        );
+        await user.click(screen.getByRole("button", { name: "Apply keywords to history" }));
+        await user.click(await screen.findByText("Keyword conflicts: 4"));
+        expect(screen.getByText("Cafe 0")).toBeVisible();
+        expect(screen.getAllByText("Food, Rent, Dining")).toHaveLength(4);
+        const include = screen.getByRole("checkbox", { name: "Include conflicting transactions" });
+        const replace = screen.getByRole("checkbox", { name: /Also replace/ });
+        expect(include).not.toBeChecked();
+        expect(screen.getByRole("button", { name: "Apply to 1" })).toBeEnabled();
+        await user.click(replace);
+        expect(screen.getByRole("button", { name: "Apply to 2" })).toBeEnabled();
+        await user.click(include);
+        await user.click(replace);
+        expect(screen.getByRole("button", { name: "Apply to 2" })).toBeEnabled();
+        await user.click(replace);
+        vi.mocked(api.keywordHistory).mockRejectedValueOnce(new Error("Matches changed"));
+        await user.click(screen.getByRole("button", { name: "Apply to 5" }));
+        expect(api.keywordHistory).toHaveBeenLastCalledWith(food.id, {
+            token: "conflicts",
+            overwrite: true,
+            includeConflicts: true,
+        });
+        await user.click(await screen.findByRole("button", { name: "Preview again" }));
+        expect(
+            await screen.findByRole("checkbox", { name: "Include conflicting transactions" }),
+        ).not.toBeChecked();
+        expect(screen.getByRole("button", { name: "Apply to 1" })).toBeEnabled();
+    });
+
+    it("only replaces existing assignments after explicit confirmation", async () => {
+        const notify = vi.spyOn(useStore.getState(), "notify");
+        const close = vi.fn();
+        const load = vi.spyOn(useStore.getState(), "load").mockResolvedValue(null);
+        const { user } = renderUI(
+            <CategoryEditDialog category={food} groups={groups} onClose={close} />,
+        );
+        await user.click(screen.getByRole("button", { name: "Apply keywords to history" }));
+        expect(await screen.findByRole("button", { name: "Apply to 2" })).toBeEnabled();
+        expect(screen.queryByText(/Keyword conflicts/)).not.toBeInTheDocument();
+        await user.click(screen.getByRole("checkbox"));
+        await user.click(screen.getByRole("button", { name: "Apply to 5" }));
+        expect(api.keywordHistory).toHaveBeenLastCalledWith(2, {
+            token: "preview",
+            includeConflicts: false,
+            overwrite: true,
+        });
+        expect(load).toHaveBeenCalledWith({ preserveView: true });
+        expect(close).toHaveBeenCalledOnce();
+        expect(notify).not.toHaveBeenCalled();
+    });
+
+    it("saves a rename without opening a history preview", async () => {
+        vi.spyOn(useStore.getState(), "patchCategory").mockResolvedValue();
+        const close = vi.fn();
+        const { user } = renderUI(
+            <CategoryEditDialog category={food} groups={groups} onClose={close} />,
+        );
+        await user.type(screen.getByLabelText("Name"), " delivery");
+        expect(screen.getByRole("button", { name: "Apply keywords to history" })).toBeDisabled();
+        await user.click(screen.getByRole("button", { name: "Save" }));
+        expect(close).toHaveBeenCalledOnce();
+        expect(api.keywordHistory).not.toHaveBeenCalled();
+    });
+
+    it("retries a failed preview without creating the category twice", async () => {
+        const create = vi.spyOn(useStore.getState(), "createCategory").mockResolvedValue(4);
+        const notify = vi.spyOn(useStore.getState(), "notify");
+        vi.mocked(api.keywordHistory).mockRejectedValueOnce(new Error("Offline"));
+        const { user } = renderUI(
+            <CategoryEditDialog category={{ groupId: 2 }} groups={groups} onClose={vi.fn()} />,
+        );
+        await user.type(screen.getByLabelText("Name"), "Transport");
+        await user.type(screen.getByLabelText("Keywords"), "taxi");
+        await user.click(screen.getByRole("button", { name: "Create" }));
+        await user.click(await screen.findByRole("button", { name: "Preview again" }));
+        expect(await screen.findByRole("button", { name: "Apply to 2" })).toBeEnabled();
+        expect(notify).toHaveBeenCalledWith(expect.objectContaining({ content: "Error: Offline" }));
+        expect(create).toHaveBeenCalledTimes(1);
+        expect(api.keywordHistory).toHaveBeenLastCalledWith(4);
+    });
+
+    it("clears overwrite after stale matches and reports refresh errors separately", async () => {
+        const notify = vi.spyOn(useStore.getState(), "notify");
+        vi.spyOn(useStore.getState(), "load").mockResolvedValue("Offline");
+        const { user } = renderUI(
+            <CategoryEditDialog category={food} groups={groups} onClose={vi.fn()} />,
+        );
+        await user.click(screen.getByRole("button", { name: "Apply keywords to history" }));
+        await user.click(await screen.findByRole("checkbox"));
+        vi.mocked(api.keywordHistory).mockRejectedValueOnce(new Error("Matches changed"));
+        await user.click(screen.getByRole("button", { name: "Apply to 5" }));
+        await user.click(await screen.findByRole("button", { name: "Preview again" }));
+        expect(notify).toHaveBeenCalledWith(
+            expect.objectContaining({ content: "Error: Matches changed" }),
+        );
+        expect(await screen.findByRole("checkbox")).not.toBeChecked();
+        await user.click(screen.getByRole("button", { name: "Apply to 2" }));
+        expect(api.keywordHistory).toHaveBeenLastCalledWith(2, {
+            token: "preview",
+            includeConflicts: false,
+            overwrite: false,
+        });
+        expect(notify).toHaveBeenCalledWith(expect.objectContaining({ content: "Offline" }));
+    });
+
+    it("disables history while a group change is unsaved", async () => {
+        const { user } = renderUI(
+            <CategoryEditDialog category={food} groups={groups} onClose={vi.fn()} />,
+        );
+        await user.click(screen.getByRole("button", { name: "GroupHome" }));
+        await user.click(screen.getByRole("option", { name: "Income" }));
+        expect(screen.getByRole("button", { name: "Apply keywords to history" })).toBeDisabled();
+    });
+
+    it("matches the server's lowercase comparison for distinct merchant names", async () => {
+        vi.spyOn(useStore.getState(), "patchCategory").mockResolvedValue();
+        const { user } = renderUI(
+            <CategoryEditDialog
+                category={{ ...food, keywords: "Straße" }}
+                groups={groups}
+                onClose={vi.fn()}
+            />,
+        );
+        await user.type(screen.getByLabelText("Keywords"), "|Strasse");
+        await user.click(screen.getByRole("button", { name: "Save" }));
+        expect(api.keywordHistory).toHaveBeenCalledWith(food.id);
+    });
+
+    it("ignores case and whitespace edits without new keywords", async () => {
+        vi.spyOn(useStore.getState(), "patchCategory").mockResolvedValue();
+        const { user } = renderUI(
+            <CategoryEditDialog category={food} groups={groups} onClose={vi.fn()} />,
+        );
+        await user.clear(screen.getByLabelText("Keywords"));
+        await user.type(screen.getByLabelText("Keywords"), " SHOP | cafe | ");
+        expect(screen.getByRole("button", { name: "Apply keywords to history" })).toBeDisabled();
+        await user.click(screen.getByRole("button", { name: "Save" }));
+        expect(api.keywordHistory).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        { ...food, keywords: " | " },
+        { groupId: 2, keywords: "shop" },
+    ])("hides history without saved rules: %o", (category) => {
+        renderUI(<CategoryEditDialog category={category} groups={groups} onClose={vi.fn()} />);
+        expect(
+            screen.queryByRole("button", { name: "Apply keywords to history" }),
+        ).not.toBeInTheDocument();
+    });
+
+    it("does not offer server history in the demo", () => {
+        const path = window.location.pathname;
+        window.history.replaceState(null, "", "/demo");
+        try {
+            renderUI(<CategoryEditDialog category={food} groups={groups} onClose={vi.fn()} />);
+            expect(
+                screen.queryByRole("button", { name: "Apply keywords to history" }),
+            ).not.toBeInTheDocument();
+        } finally {
+            window.history.replaceState(null, "", path);
+        }
+    });
+
+    it("locks the preview button and checkbox during requests", async () => {
+        const preview = {
+            token: "token",
+            conflicts: [{ id: 12, categoryId: rent.id, description: "Cafe", categories: ["Rent"] }],
+            uncategorized: 1,
+            other: 2,
+            current: 0,
+        };
+        let finish: (() => void) | undefined;
+        vi.mocked(api.keywordHistory).mockImplementation(
+            () =>
+                new Promise((resolve) => {
+                    finish = () => resolve(preview);
+                }),
+        );
+        vi.spyOn(useStore.getState(), "load").mockResolvedValue(null);
+        const { user } = renderUI(
+            <CategoryEditDialog category={food} groups={groups} onClose={vi.fn()} />,
+        );
+        const button = screen.getByRole("button", { name: "Apply keywords to history" });
+        await user.click(button);
+        expect(button).toBeDisabled();
+        await act(async () => {
+            finish?.();
+        });
+        await user.click(await screen.findByRole("button", { name: "Apply to 1" }));
+        expect(screen.getByRole("checkbox", { name: /Also replace/ })).toBeDisabled();
+        expect(screen.getByRole("checkbox", { name: /Include conflicting/ })).toBeDisabled();
+        await act(async () => {
+            finish?.();
+        });
     });
 
     it("submits a goal once and closes only after persistence succeeds", async () => {
@@ -88,6 +306,13 @@ describe("category and group dialogs", () => {
     });
 
     it("edits a category in the selected group and preserves its keyword text", async () => {
+        vi.mocked(api.keywordHistory).mockResolvedValueOnce({
+            token: "token",
+            conflicts: [],
+            uncategorized: 0,
+            other: 0,
+            current: 2,
+        });
         const patch = vi.spyOn(useStore.getState(), "patchCategory").mockResolvedValue();
         const { user } = renderUI(
             <CategoryEditDialog category={food} groups={groups} onClose={vi.fn()} />,
@@ -97,15 +322,21 @@ describe("category and group dialogs", () => {
         await user.click(screen.getByRole("button", { name: "GroupHome" }));
         await user.click(screen.getByRole("option", { name: "Income" }));
         await user.clear(screen.getByLabelText("Keywords"));
-        await user.type(screen.getByLabelText("Keywords"), "grocery|market");
+        await user.type(screen.getByLabelText("Keywords"), "shop|market");
         await user.click(screen.getByRole("button", { name: "Save" }));
         await waitFor(() =>
             expect(patch).toHaveBeenCalledWith(2, {
                 name: "Market",
                 groupId: 1,
-                keywords: "grocery|market",
+                keywords: "shop|market",
             }),
         );
+        expect(await screen.findByRole("dialog")).toHaveAccessibleName(
+            "Apply keywords to history: Market",
+        );
+        expect(screen.getByText("2 already in Market").textContent).toBe("2 already in Market");
+        expect(screen.getByRole("checkbox")).toBeDisabled();
+        expect(screen.getByRole("button", { name: "Apply to 0" })).toBeDisabled();
     });
 
     it("explains an uncategorized delete and invokes delete", async () => {

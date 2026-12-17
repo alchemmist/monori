@@ -158,6 +158,7 @@ importer.
 | Method | Path | Body | Notes |
 | -------- | ------ | ------ | ------- |
 | POST | `/api/categories` | `{name, groupId, keywords?}` | `400` unknown group, `409` duplicate name. |
+| POST | `/api/categories/{id}/keyword-history` | `{token?, overwrite?, includeConflicts?}` | Omit token to preview counts (`uncategorized`, `other`, `current`). Send the returned token to update uncategorized matches; `overwrite: true` also replaces other assignments. `conflicts` lists matching transactions (`id`, `description`, `categoryId`, `categories` with the other matching names). These rows count toward totals but require `includeConflicts: true` in addition to the assignment policy. Returns pre-update counts. Stale preview: `409`. |
 | PATCH | `/api/categories/{id}` | `{name?, groupId?, keywords?, archived?}` | Partial update. |
 | DELETE | `/api/categories/{id}` | — | Leaves its transactions uncategorized; budgets cascade-delete. To move them somewhere instead, use `/merge`. |
 | POST | `/api/categories/reorder` | `{ids: [...]}` | Must list every category exactly once. |

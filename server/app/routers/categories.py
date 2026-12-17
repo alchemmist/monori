@@ -1,6 +1,7 @@
 # Copyright (c) 2026
 """Provide backend functionality."""
 
+import hashlib
 import sqlite3
 from typing import Annotated
 
@@ -11,7 +12,13 @@ from pydantic.dataclasses import dataclass as pydantic_dataclass
 from monori.common import JsonValue
 from monori.server.app.auth import AuthenticatedUser, current_user
 from monori.server.app.db import DatabaseConnection, begin_write
-from monori.server.app.db_records import CategoryOwnershipRecord, GoalGroupRecord, row_int, row_str
+from monori.server.app.db_records import (
+    CategoryOwnershipRecord,
+    GoalGroupRecord,
+    row_int,
+    row_optional_int,
+    row_str,
+)
 from monori.server.app.deps import IdResponse, conn
 from monori.server.app.domain_types import GoalStatus
 
@@ -422,5 +429,122 @@ def merge_category(
         c.execute("DELETE FROM categories WHERE id=?", (cat_id,))
         c.commit()
         return OkResponse(ok=True)
+    finally:
+        c.close()
+
+
+@pydantic_dataclass(config=_CONFIG)
+class HistoryRequest:
+    """Without a preview token, this operation is read-only."""
+
+    token: str | None = None
+    overwrite: bool = False
+    include_conflicts: bool = Field(default=False, alias="includeConflicts")
+
+
+@pydantic_dataclass(config=_CONFIG)
+class HistoryConflict:
+    """One transaction also matched by other active rules."""
+
+    id: int
+    description: str
+    categories: list[str]
+    category_id: int | None = Field(serialization_alias="categoryId")
+
+
+@pydantic_dataclass(config=_CONFIG)
+class HistoryPreview:
+    """Matching transactions grouped by current assignment."""
+
+    token: str
+    uncategorized: int
+    other: int
+    current: int
+    conflicts: list[HistoryConflict]
+
+
+def _keywords(text: str) -> set[str]:
+    return {word.strip().lower() for word in text.split("|") if word.strip()}
+
+
+def _history_matches(
+    c: DatabaseConnection, uid: int, category: CategoryOwnershipRecord
+) -> tuple[dict[int, int | None], dict[int, HistoryConflict]]:
+    words = _keywords(category.keywords)
+    conflicts: dict[int, HistoryConflict] = {}
+    matches: dict[int, int | None] = {}
+    if not words:
+        return matches, conflicts
+    rules = [
+        (row_str(row, "name"), _keywords(row_str(row, "keywords")))
+        for row in c.execute(
+            "SELECT c.name, c.keywords FROM categories c"
+            " JOIN category_groups g ON g.id=c.group_id"
+            " JOIN category_group_types t ON t.id=g.type_id"
+            " WHERE g.user_id=? AND c.id<>? AND c.archived=0 AND c.keywords<>''"
+            " AND t.transaction_sign=? ORDER BY c.id",
+            (uid, category.id, 1 if category.type == "income" else -1),
+        )
+    ]
+    for row in c.execute(
+        "SELECT t.id, t.description, t.category_id, t.amount FROM transactions t"
+        " JOIN accounts a ON a.id=t.account_id WHERE a.user_id=? AND t.hidden=0"
+        " AND t.transfer_id IS NULL AND t.amount<>0"
+        " AND NOT EXISTS (SELECT 1 FROM splits s WHERE s.transaction_id=t.id)"
+        " AND NOT EXISTS (SELECT 1 FROM refund_links r"
+        " WHERE r.original_tx_id=t.id OR r.refund_tx_id=t.id)"
+        " ORDER BY t.id",
+        (uid,),
+    ):
+        if (row_int(row, "amount") > 0) != (category.type == "income"):
+            continue
+        description = row_str(row, "description")
+        normalized = description.lower()
+        if not any(word in normalized for word in words):
+            continue
+        tx = row_int(row, "id")
+        matches[tx] = row_optional_int(row, "category_id")
+        others = [name for name, keys in rules if any(key in normalized for key in keys)]
+        if others:
+            conflicts[tx] = HistoryConflict(tx, description, others, matches[tx])
+    return matches, conflicts
+
+
+@router.post("/{cat_id}/keyword-history")
+def keyword_history(
+    cat_id: int, body: HistoryRequest, user: Annotated[AuthenticatedUser, Depends(current_user)]
+) -> HistoryPreview:
+    """Preview saved keywords or apply a confirmed, unchanged selection."""
+    c = conn()
+    try:
+        if body.token is not None:
+            begin_write(c)
+        category = _owned_category(c, cat_id, user.id)
+        if category is None:
+            raise HTTPException(404, "category not found")
+        matches, conflicts = _history_matches(c, user.id, category)
+        token = hashlib.sha256(
+            repr((cat_id, category.keywords, matches, conflicts)).encode()
+        ).hexdigest()
+        assignments = list(matches.values())
+        current = assignments.count(cat_id)
+        empty = assignments.count(None)
+        preview = HistoryPreview(
+            token, empty, len(matches) - current - empty, current, list(conflicts.values())
+        )
+        if body.token is not None:
+            if body.token != token:
+                c.rollback()
+                raise HTTPException(409, "Matches changed. Preview the history again.")
+            updates = [
+                (cat_id, tx)
+                for tx, old in matches.items()
+                if (body.include_conflicts or tx not in conflicts)
+                and (old is None or (body.overwrite and old != cat_id))
+            ]
+            if updates:
+                c.executemany("UPDATE transactions SET category_id=? WHERE id=?", updates)
+            c.commit()
+        return preview
     finally:
         c.close()

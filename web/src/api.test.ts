@@ -60,6 +60,8 @@ const responseFor = (url: string, method?: string): unknown => {
     if (url.startsWith("/api/transfers/from-transaction/")) return { transfer_id: "converted" };
     if (url.startsWith("/api/snapshot")) return snapshotResponse;
     if (url.startsWith("/api/transactions?")) return { total: 0, rows: [] };
+    if (url.endsWith("/keyword-history"))
+        return { token: "preview", current: 1, other: 2, conflicts: [], uncategorized: 3 };
     if (url.endsWith("/splits")) return { splits: [] };
     if (url.includes("/refund-suggestions")) return { rows: [] };
     if (url.endsWith("/refund") && method === "PUT")
@@ -350,6 +352,20 @@ const ENDPOINTS: Endpoint[] = [
         "PATCH",
         { name: "Home" },
     ],
+    [
+        "keywordHistory",
+        () => api.keywordHistory(1),
+        "/api/categories/1/keyword-history",
+        "POST",
+        {},
+    ],
+    [
+        "keywordHistory apply",
+        () => api.keywordHistory(1, { token: "preview", overwrite: true }),
+        "/api/categories/1/keyword-history",
+        "POST",
+        { token: "preview", overwrite: true },
+    ],
     ["archiveGoal", () => api.archiveGoal(7), "/api/categories/7/archive-goal", "POST", {}],
     ["deleteCategory", () => api.deleteCategory(1), "/api/categories/1", "DELETE", undefined],
     // the merge target goes in the body, not the path — swapping them silently
@@ -528,6 +544,19 @@ describe("api", () => {
         vi.resetModules();
         return (await import("./api.js")).api;
     };
+
+    it("returns validated history counts and rejects incomplete previews", async () => {
+        const client = await freshClient();
+        expect(await client.keywordHistory(1)).toEqual({
+            token: "preview",
+            current: 1,
+            other: 2,
+            conflicts: [],
+            uncategorized: 3,
+        });
+        fetch.mockResolvedValueOnce(ok({ token: "incomplete" }));
+        await expect(client.keywordHistory(1)).rejects.toThrow();
+    });
 
     it("requests an uncached PNG preview and rejects non-image responses", async () => {
         const client = await freshClient();

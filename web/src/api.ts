@@ -335,6 +335,32 @@ export const api = {
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(body),
         }).then(json(entitySchema)),
+    keywordHistory: (
+        id: Id,
+        body: { token?: string; overwrite?: boolean; includeConflicts?: boolean } = {},
+    ) =>
+        apiFetch(`/api/categories/${id}/keyword-history`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body),
+        }).then(
+            json(
+                z.object({
+                    token: z.string(),
+                    uncategorized: z.number(),
+                    other: z.number(),
+                    current: z.number(),
+                    conflicts: z.array(
+                        z.object({
+                            id: z.number(),
+                            description: z.string(),
+                            categories: z.array(z.string()),
+                            categoryId: z.number().nullable(),
+                        }),
+                    ),
+                }),
+            ),
+        ),
     patchCategory: (id: Id, patch: CategoryPatch): Promise<OkResponse> =>
         apiFetch(`/api/categories/${id}`, {
             method: "PATCH",
