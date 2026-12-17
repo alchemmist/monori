@@ -331,7 +331,7 @@ class _Payment:
     anchor: str = field(repr=False)
 
 
-class _StalledPinError(PublicConnectorError):
+class StalledPinError(PublicConnectorError):
     """
     Leave the login loop before checking whether the session was established.
     """
@@ -517,7 +517,7 @@ class YandexPayConnector(PlaywrightConnector):
         """
         try:
             self._login(page)
-        except _StalledPinError:
+        except StalledPinError:
             if not self._recover_pin_history(page):
                 raise PublicConnectorError(PIN_UNCHANGED) from None
         except PlaywrightError:
@@ -826,7 +826,7 @@ class YandexPayConnector(PlaywrightConnector):
             if page.url != url or not node.is_visible() or self._pin_prompt(page) != prompt:
                 return
         self.journey.mark("pay_pin_unchanged")
-        raise _StalledPinError(PIN_UNCHANGED)
+        raise StalledPinError(PIN_UNCHANGED)
 
     def _keypad_step(self, page: Page) -> bool:
         field = page.locator("input[inputmode='none']:visible:not([autocomplete='one-time-code'])")
