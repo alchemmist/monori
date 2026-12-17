@@ -454,6 +454,43 @@ describe("TransactionsPage", () => {
         expect(screen.getAllByText("Savings").length).toBeGreaterThan(0);
     });
 
+    it("drops filtered pairs without losing the remaining selection or merge action", async () => {
+        seed({
+            accounts,
+            transactions: [
+                tx(1, { transferId: "a", amount: -100 }),
+                tx(2, { transferId: "a", amount: 100, accountId: 2 }),
+                tx(3, { amount: -100 }),
+                tx(4, { amount: 100, accountId: 2 }),
+            ],
+        });
+        const { user } = renderUI(<TransactionsPage />);
+        const toggle = async () => {
+            await user.click(screen.getByRole("button", { name: "Hide" }));
+            await user.click(screen.getByRole("checkbox", { name: "Transfers (1)" }));
+            await user.keyboard("{Escape}");
+        };
+        await toggle();
+        await user.click(screen.getByLabelText("Select all transactions"));
+        const merge = () => screen.getByRole("button", { name: "Merge as transfer" });
+        expect(merge()).toBeDisabled();
+        expect(merge().parentElement).toHaveAttribute(
+            "aria-description",
+            "Select only transfers to unmerge, or only transactions to merge",
+        );
+        await toggle();
+        expect(screen.getByLabelText("Deselect all transactions")).toBeChecked();
+        expect(merge()).toBeEnabled();
+        await toggle();
+        expect(screen.getByLabelText("Select transfer a")).not.toBeChecked();
+        expect(screen.getByLabelText("Deselect all transactions")).toBePartiallyChecked();
+        await user.click(screen.getByLabelText("Deselect all transactions"));
+        await user.click(screen.getByLabelText("Select transfer a"));
+        await toggle();
+        expect(screen.getByLabelText("Select all transactions")).not.toBeChecked();
+        expect(screen.queryByRole("button", { name: "Unmerge" })).toBeNull();
+    });
+
     it("unmerges only complete transfer selections and preserves both legs", async () => {
         window.history.replaceState({}, "", "/demo/transactions");
         seed({
@@ -672,6 +709,10 @@ describe("TransactionsPage", () => {
         expect(screen.queryByText("tx 1")).toBeNull();
         await toggle("All accounts");
         expect(screen.getByText("3 transactions")).toBeInTheDocument();
+        await user.keyboard("{Escape}");
+        await user.click(screen.getByRole("button", { name: "Food +1" }));
+        await toggle("All categories");
+        expect(screen.getByText("4 transactions")).toBeInTheDocument();
     });
 
     it("keeps archived account and category selected on legacy rows", async () => {

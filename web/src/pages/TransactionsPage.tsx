@@ -106,7 +106,7 @@ export default function TransactionsPage() {
         if (showHidden && hiddenTx == null) void loadHiddenTx();
     }, [showHidden, hiddenTx, loadHiddenTx]);
     const [transferring, setTransferring] = useState(false);
-    const [selected, setSelected] = useState<Set<Id | string>>(new Set());
+    const [selection, setSelected] = useState<Set<Id | string>>(new Set());
     const [unmerging, setUnmerging] = useState(false);
     const [merging, setMerging] = useState(false);
     const [expanded, setExpanded] = useState(() => new Set<string>());
@@ -336,6 +336,15 @@ export default function TransactionsPage() {
         for (const item of items) if (item.kind === "transfer") ids.add(item.transferId);
         return ids;
     }, [selectable, items]);
+    const selected = useMemo(() => {
+        const visible = new Set([...selection].filter((id) => selectableIds.has(id)));
+        return visible.size === selection.size ? selection : visible;
+    }, [selection, selectableIds]);
+    if (selected !== selection) setSelected(selected);
+    const transferIds = useMemo(
+        () => [...selected].filter((id) => typeof id === "string"),
+        [selected],
+    );
     const chosen = useMemo(
         () => selectable.filter((t) => selected.has(t.id)),
         [selectable, selected],
@@ -355,19 +364,16 @@ export default function TransactionsPage() {
         );
     const restore = chosen.length > 0 && chosen.every((t) => t.hidden === true);
     const mixedVisibility = !restore && chosen.some((t) => t.hidden === true);
+    const visibilityDisabled = mixedVisibility || transferIds.length > 0;
     const changeVisibility = () => {
+        if (visibilityDisabled) return;
         for (const t of chosen) {
             if (restore) unhideTx(t.id);
-            else if (t.hidden !== true) hideTx(t.id);
+            else hideTx(t.id);
         }
         setSelected(new Set());
     };
     const hasSelection = selected.size > 0;
-    const transferIds = [...selected].filter(
-        (id): id is string => typeof id === "string" && selectableIds.has(id),
-    );
-    if (selected.size !== chosen.length + transferIds.length)
-        setSelected(new Set([...selected].filter((id) => selectableIds.has(id))));
     if (merging && !canMerge) setMerging(false);
 
     const selectionBox = (id: Id | string) => (
@@ -961,7 +967,7 @@ export default function TransactionsPage() {
                         <DockAction
                             label={`${restore ? "Unhide" : "Hide"} transaction${selected.size === 1 ? "" : "s"}`}
                             icon={restore ? Eye : EyeSlash}
-                            disabled={mixedVisibility || transferIds.length > 0}
+                            disabled={visibilityDisabled}
                             hint={
                                 mixedVisibility
                                     ? "Select either hidden or visible transactions, not both"
@@ -981,7 +987,11 @@ export default function TransactionsPage() {
                                 label="Merge as transfer"
                                 icon={CodeMerge}
                                 disabled={!canMerge}
-                                hint="Select one outflow and one inflow"
+                                hint={
+                                    transferIds.length
+                                        ? "Select only transfers to unmerge, or only transactions to merge"
+                                        : "Select one outflow and one inflow"
+                                }
                                 onClick={() => setMerging(true)}
                             />
                         )}
@@ -1127,14 +1137,12 @@ function DockAction({
     label,
     icon: Icon,
     disabled = false,
-    pressed,
     hint,
     onClick,
 }: {
     label: string;
     icon: typeof Plus;
     disabled?: boolean;
-    pressed?: boolean;
     hint?: string;
     onClick: () => void;
 }) {
@@ -1156,7 +1164,6 @@ function DockAction({
                     variant="subtle"
                     size={30}
                     aria-label={label}
-                    aria-pressed={pressed}
                     disabled={disabled}
                     onClick={onClick}
                 >
