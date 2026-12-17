@@ -437,6 +437,7 @@
     border-bottom: none;
 }
 
+.ledger-grid th.tx-selection,
 .ledger-grid td.tx-selection {
     width: auto;
     text-align: center;

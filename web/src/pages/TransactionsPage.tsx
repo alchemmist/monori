@@ -88,20 +88,8 @@ export default function TransactionsPage() {
         if (showHidden) void loadHiddenTx();
     }, [showHidden, loadHiddenTx]);
     const [transferring, setTransferring] = useState(false);
-    const [selected, setSelected] = useState<Id[]>([]);
+    const [selected, setSelected] = useState<Set<Id>>(new Set());
     const [merging, setMerging] = useState(false);
-    const chosen = useMemo(
-        () =>
-            selected.length
-                ? snapshot.transactions.filter(
-                      (t) => selected.includes(t.id) && t.transferId == null,
-                  )
-                : [],
-        [selected, snapshot.transactions],
-    );
-    const outgoing = chosen.find((t) => t.amount < 0);
-    const incoming = chosen.find((t) => t.amount > 0);
-    const canMerge = Boolean(outgoing && incoming);
     const [suggesting, setSuggesting] = useState(false);
     const [expanded, setExpanded] = useState(() => new Set<string>());
     const [deleting, setDeleting] = useState<Transaction | null>(null);
@@ -289,6 +277,30 @@ export default function TransactionsPage() {
         [amountSourceRows, amountRange],
     );
 
+    const selectable = useMemo(
+        () =>
+            filtered.filter(
+                (t) =>
+                    t.transferId == null &&
+                    t.hidden !== true &&
+                    (t.splits?.length ?? 0) === 0 &&
+                    t.amount !== 0 &&
+                    t.source !== "adjustment" &&
+                    t.refundOfId == null &&
+                    (t.refundIds?.length ?? 0) === 0,
+            ),
+        [filtered],
+    );
+    const selectableIds = useMemo(() => new Set(selectable.map((t) => t.id)), [selectable]);
+    const chosen = useMemo(
+        () => selectable.filter((t) => selected.has(t.id)),
+        [selectable, selected],
+    );
+    const outgoing = chosen.find((t) => t.amount < 0);
+    const incoming = chosen.find((t) => t.amount > 0);
+    const canMerge = chosen.length === 2 && Boolean(outgoing && incoming);
+    const hasSelection = chosen.length > 0;
+
     // the two legs of a transfer are one row here; every item is still exactly
     // one row tall, so the windowing math below stays on a fixed row height
     const items = useMemo<LedgerItem[]>(() => {
@@ -417,28 +429,19 @@ export default function TransactionsPage() {
                 className={`cat-row${leg ? " tx-row_leg" : ""}${splitPart ? " tx-row_leg" : ""}${t.hidden === true ? " tx-hidden-row" : ""}`}
             >
                 <td className="tx-selection">
-                    {editable &&
-                        sourceTransaction &&
-                        t.amount !== 0 &&
-                        t.source !== "adjustment" &&
-                        sourceTransaction.refundOfId == null &&
-                        (sourceTransaction.refundIds?.length ?? 0) === 0 && (
-                            <input
-                                type="checkbox"
-                                aria-label={`Select transaction ${transactionId}`}
-                                checked={selected.includes(transactionId)}
-                                disabled={
-                                    selected.length === 2 && !selected.includes(transactionId)
-                                }
-                                onChange={(e) =>
-                                    setSelected(
-                                        e.currentTarget.checked
-                                            ? [...selected, transactionId]
-                                            : selected.filter((id) => id !== transactionId),
-                                    )
-                                }
-                            />
-                        )}
+                    {editable && selectableIds.has(transactionId) && (
+                        <input
+                            type="checkbox"
+                            aria-label={`Select transaction ${transactionId}`}
+                            checked={selected.has(transactionId)}
+                            onChange={(e) => {
+                                const next = new Set(chosen.map((t) => t.id));
+                                if (e.currentTarget.checked) next.add(transactionId);
+                                else next.delete(transactionId);
+                                setSelected(next);
+                            }}
+                        />
+                    )}
                 </td>
                 <td style={{ textAlign: "left" }} className="tx-cell num">
                     {editable ? (
@@ -832,23 +835,18 @@ export default function TransactionsPage() {
                     >
                         Add transaction
                     </Button>
-                    {selected.length > 0 && (
-                        <>
-                            <Tooltip label="Select one outflow and one inflow" disabled={canMerge}>
-                                <span style={{ display: "inline-flex" }}>
-                                    <Button
-                                        disabled={!canMerge}
-                                        style={{ pointerEvents: canMerge ? "auto" : "none" }}
-                                        onClick={() => setMerging(true)}
-                                    >
-                                        Merge as transfer
-                                    </Button>
-                                </span>
-                            </Tooltip>
-                            <Button variant="default" onClick={() => setSelected([])}>
-                                Clear selection ({selected.length})
-                            </Button>
-                        </>
+                    {hasSelection && (
+                        <Tooltip label="Select one outflow and one inflow" disabled={canMerge}>
+                            <span style={{ display: "inline-flex" }}>
+                                <Button
+                                    disabled={!canMerge}
+                                    style={{ pointerEvents: canMerge ? "auto" : "none" }}
+                                    onClick={() => setMerging(true)}
+                                >
+                                    Merge as transfer
+                                </Button>
+                            </span>
+                        </Tooltip>
                     )}
                     <Button
                         variant="default"
@@ -893,7 +891,30 @@ export default function TransactionsPage() {
 
             <div className="card tx-table">
                 <table className="budget-grid tx-grid ledger-grid">
-                    <TransactionHeader sort={sort} onSort={resetScroll(setSort)} />
+                    <TransactionHeader
+                        selection={
+                            <input
+                                type="checkbox"
+                                aria-label={
+                                    hasSelection
+                                        ? "Deselect all transactions"
+                                        : "Select all transactions"
+                                }
+                                disabled={!selectable.length}
+                                checked={hasSelection && chosen.length === selectable.length}
+                                ref={(node) => {
+                                    if (node)
+                                        node.indeterminate =
+                                            hasSelection && chosen.length < selectable.length;
+                                }}
+                                onChange={() =>
+                                    setSelected(hasSelection ? new Set() : selectableIds)
+                                }
+                            />
+                        }
+                        sort={sort}
+                        onSort={resetScroll(setSort)}
+                    />
                     <tbody ref={bodyRef}>
                         {padTop > 0 && (
                             <tr aria-hidden="true">
@@ -982,7 +1003,7 @@ export default function TransactionsPage() {
                     onClose={() => setMerging(false)}
                     onMerged={() => {
                         setMerging(false);
-                        setSelected([]);
+                        setSelected(new Set());
                     }}
                 />
             )}

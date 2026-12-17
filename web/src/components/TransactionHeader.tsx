@@ -49,7 +49,9 @@ function resize(widths: number[], index: number, delta: number) {
 export default function TransactionHeader({
     sort,
     onSort,
+    selection,
 }: {
+    selection?: React.ReactNode;
     sort: LedgerSort;
     onSort: (sort: LedgerSort) => void;
 }) {
@@ -91,7 +93,9 @@ export default function TransactionHeader({
     return (
         <thead>
             <tr ref={row}>
-                <th className="tx-selection" style={{ width: selectionWidth }} />
+                <th className="tx-selection" style={{ width: selectionWidth }}>
+                    {selection}
+                </th>
                 {columns.map(({ label, width }, i) => {
                     const direction = sort?.column === label ? sort.direction : undefined;
                     const Icon =

@@ -44,6 +44,30 @@ describe("TransactionsPage", () => {
         vi.clearAllMocks();
     });
 
+    it("selects every eligible row and clears full or partial selections", async () => {
+        seed({
+            accounts,
+            transactions: [
+                tx(1, { amount: 500 }),
+                tx(2, { amount: -500 }),
+                tx(3, { amount: 800 }),
+                tx(4, { amount: 0 }),
+            ],
+        });
+        const { user } = renderUI(<TransactionsPage />);
+        const all = screen.getByLabelText("Select all transactions");
+        await user.click(all);
+        expect(all).toBeChecked();
+        expect(screen.getAllByLabelText(/^Select transaction /)).toHaveLength(3);
+        expect(screen.getByRole("button", { name: "Merge as transfer" })).toBeDisabled();
+        await user.click(all);
+        expect(all).not.toBeChecked();
+        await user.click(screen.getByLabelText("Select transaction 1"));
+        expect(all).toBePartiallyChecked();
+        await user.click(all);
+        expect(screen.getByLabelText("Select transaction 1")).not.toBeChecked();
+    });
+
     it("links two selected rows in outflow order without creating a third", async () => {
         seed({
             accounts,
