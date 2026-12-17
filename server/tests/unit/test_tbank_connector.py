@@ -1632,3 +1632,21 @@ def test_standard_direct_export_rejects_lost_account(
     with pytest.raises(ConnectorError, match="did not retain"):
         TBankConnector(CREDS, account_ref="fixture").download_and_parse(page, None)
     assert page.download_triggered == (when == "download")
+
+
+def test_direct_button_remount_does_not_wait_for_missing_menu(pilot: SyncCapabilities) -> None:
+    class Remount(FakePage):
+        @override
+        def locator(self, selector: str) -> FakeLocator:
+            if selector == TBankConnector.SEL_EXPORT_TRIGGER:
+                self.stage = "export_open"
+                return FakeLocator(self, present=False)
+            if selector == TBankConnector.SEL_DIRECT_CSV:
+                return FakeLocator(self, present=self.stage == "export_open")
+            return super().locator(selector)
+
+    page = Remount(scenario="logged_in", csv=RANGE_HEADER + DEBIT)
+    plan = PullPlan.resolve(LEAP_DAY, SNAPSHOT, pilot)
+    batch = TBankConnector(CREDS, account_ref="fixture").download_period(page, plan)
+    assert [row.amount for row in batch.rows] == [-200]
+    assert page.download_triggered

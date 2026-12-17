@@ -288,12 +288,12 @@ class TBankPlaywrightConnector(PlaywrightConnector):
     SEL_ACCESS_DENIED_TITLE = "[automation-id='access-denied-title']"
     SEL_ACCESS_DENIED_DESC = "[automation-id='access-denied-description']"
 
-    SEL_EXPORT_TRIGGER = "[data-qa-type='molecule-export-dropdown-operations-button']"
+    SEL_EXPORT_TRIGGER = "[data-qa-type='molecule-export-dropdown-operations-button']:visible"
     SEL_DIRECT_CSV = (
         "[data-qa-type='desktop-pumba-export-operations'] "
         "button[data-qa-type~='molecule-export-buttons-operations-menuItem-csv']:visible"
     )
-    SEL_EXPORT_READY = f"{SEL_EXPORT_TRIGGER}:visible, {SEL_DIRECT_CSV}"
+    SEL_EXPORT_READY = f"{SEL_EXPORT_TRIGGER}, {SEL_DIRECT_CSV}"
     SEL_EXPORT_CSV = (
         "[data-qa-type~='molecule-export-dropdown-operations-menuItem-csv']:visible, "
         f"{SEL_DIRECT_CSV}"
@@ -617,8 +617,15 @@ class TBankPlaywrightConnector(PlaywrightConnector):
         ready = page.locator(self.SEL_EXPORT_READY).first
         ready.wait_for(state="visible", timeout=self.LOGIN_TIMEOUT_MS)
         _check_location(page, url)
-        if not page.locator(self.SEL_DIRECT_CSV).count():
-            page.locator(self.SEL_EXPORT_TRIGGER).first.click(timeout=self.LOGIN_TIMEOUT_MS)
+        if page.locator(self.SEL_DIRECT_CSV).count():
+            return
+        trigger = page.locator(self.SEL_EXPORT_TRIGGER).first
+        if trigger.count():
+            trigger.click(timeout=self.LOGIN_TIMEOUT_MS)
+        else:
+            page.locator(self.SEL_DIRECT_CSV).first.wait_for(
+                state="visible", timeout=self.LOGIN_TIMEOUT_MS
+            )
 
     def _download_csv(self, page: _Page, path: pathlib.Path, url: str) -> None:
         _check_location(page, url)
