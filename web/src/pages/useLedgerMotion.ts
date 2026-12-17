@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, type RefObject } from "react";
+import { useCallback, useLayoutEffect, useRef, type RefObject } from "react";
 
 const timing = { duration: 150, easing: "cubic-bezier(.25,.7,.3,1)" };
 
@@ -19,12 +19,23 @@ export function useLedgerMotion(
     // A remeasure after the banner disappears can change only the window end.
     // Update the row snapshot then, without cancelling the active transition.
     const stopMotion = useRef<(() => void) | null>(null);
+    const cancel = useCallback(() => {
+        stopMotion.current?.();
+        stopMotion.current = null;
+    }, []);
     useLayoutEffect(() => {
-        return () => {
-            stopMotion.current?.();
-            stopMotion.current = null;
+        const preference = window.matchMedia("(prefers-reduced-motion: reduce)");
+        const reset = () => {
+            cancel();
+            previous.current = null;
         };
-    }, [bodyRef, items, start, height]);
+        preference.addEventListener("change", reset);
+        return () => {
+            preference.removeEventListener("change", reset);
+            reset();
+        };
+    }, [cancel]);
+    useLayoutEffect(() => cancel, [bodyRef, items, start, height, cancel]);
 
     useLayoutEffect(() => {
         const body = bodyRef.current;
@@ -33,6 +44,7 @@ export function useLedgerMotion(
             !body.clientWidth ||
             window.matchMedia("(prefers-reduced-motion: reduce)").matches
         ) {
+            cancel();
             previous.current = null;
             return;
         }
@@ -108,5 +120,5 @@ export function useLedgerMotion(
             for (const animation of animations) animation.cancel();
             for (const ghost of ghosts) ghost.remove();
         };
-    }, [bodyRef, items, start, end, height]);
+    }, [bodyRef, items, start, end, height, cancel]);
 }

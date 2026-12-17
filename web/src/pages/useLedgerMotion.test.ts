@@ -52,3 +52,43 @@ it.each([8, 9])("limits simultaneous row reveals for a filter adding %i rows", (
     rerender([]);
     expect(animate).toHaveBeenCalledTimes(count === 8 ? 8 : 0);
 });
+
+it("preserves column widths and removes interrupted exits when motion preferences change", () => {
+    const preference = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const events = new EventTarget();
+    preference.addEventListener = events.addEventListener.bind(events);
+    preference.removeEventListener = events.removeEventListener.bind(events);
+    vi.spyOn(window, "matchMedia").mockReturnValue(preference);
+    const table = document.createElement("table");
+    const header = table.createTHead().insertRow();
+    for (const width of [38, 65, 110]) {
+        const th = document.createElement("th");
+        vi.spyOn(th, "getBoundingClientRect").mockReturnValue(DOMRect.fromRect({ width }));
+        header.append(th);
+    }
+    const body = table.createTBody();
+    Object.defineProperty(body, "clientWidth", { value: 213 });
+    const ref = { current: body };
+    for (const text of ["first", "second"]) {
+        const row = body.insertRow();
+        row.className = "cat-row";
+        row.insertCell().textContent = text;
+        row.insertCell().colSpan = 2;
+    }
+    const { rerender } = renderHook(
+        (items: number[]) => useLedgerMotion(ref, items, 0, items.length, 38),
+        { initialProps: [1, 2] },
+    );
+    body.deleteRow(0);
+    rerender([2]);
+    const first = body.querySelector<HTMLTableRowElement>(".tx-row-exit")!;
+    expect(first.cells[0]!.style.width).toBe("38px");
+    expect(first.cells[1]!.style.width).toBe("175px");
+    body.deleteRow(0);
+    rerender([]);
+    expect(first.parentNode).toBeNull();
+    expect(body.rows).toHaveLength(1);
+    expect(body.rows[0]).toHaveTextContent("second");
+    events.dispatchEvent(new Event("change"));
+    expect(body.rows).toHaveLength(0);
+});

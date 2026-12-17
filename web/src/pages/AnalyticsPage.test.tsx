@@ -205,7 +205,12 @@ describe("AnalyticsPage", () => {
             expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
             fireEvent.mouseOver(cell);
             expect(await screen.findByRole("tooltip")).toBeInTheDocument();
+            grid.scrollLeft = 1;
             fireEvent.scroll(grid);
+            expect(grid).toHaveAttribute("data-scrolled");
+            grid.scrollLeft = 0;
+            fireEvent.scroll(grid);
+            expect(grid).not.toHaveAttribute("data-scrolled");
             expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
             fireEvent.mouseOver(cell);
             expect(await screen.findByRole("tooltip")).toBeInTheDocument();
