@@ -534,15 +534,21 @@ def test_review_same_account_transfer_and_correct_atomically(api: Api, client: T
     incoming = api.tx("2026-05-02T09:01:00", 1317900, options)
     body = {"outTxId": out, "inTxId": incoming}
     assert client.post("/api/transfers/detect").json()["merged"] == []
-    rows = client.get("/api/transfers/suggestions").json()["rows"]
+    assert client.get("/api/transfers/suggestions").json()["rows"] == []
+    url = "/api/transfers/suggestions?reviewAccounts=true"
+    rows = client.get(url).json()["rows"]
     assert [(row["out_tx_id"], row["in_tx_id"]) for row in rows] == [(out, incoming)]
-    failed = client.post(
-        "/api/transfers/link", json={**body, "fromAccountId": b, "toAccountId": -1}
-    )
-    assert failed.status_code == 400
-    assert api.tx_by(out).account_id == a
-    linked = client.post("/api/transfers/link", json={**body, "toAccountId": b})
+    reviewed = {**body, "originalAccounts": [a, a], "accountNames": [api.acct(a).name, "Vault"]}
+    for patch in [
+        {"fromAccountId": b, "toAccountId": -1, "accountNames": ["Vault", "Missing"]},
+        {"toAccountId": b, "originalAccounts": [b, a]},
+        {"toAccountId": b, "accountNames": [api.acct(a).name, "Replaced"]},
+    ]:
+        failed = client.post("/api/transfers/link", json={**reviewed, **patch})
+        assert failed.status_code == 400
+        assert api.tx_by(out).account_id == a
+    linked = client.post("/api/transfers/link", json={**reviewed, "toAccountId": b})
     assert linked.status_code == 200
     assert api.tx_by(incoming).account_id == b
     assert {t.id for t in legs(api, linked.json()["transfer_id"])} == {out, incoming}
-    assert client.get("/api/transfers/suggestions").json()["rows"] == []
+    assert client.get(url).json()["rows"] == []

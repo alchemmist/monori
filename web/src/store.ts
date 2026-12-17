@@ -25,6 +25,7 @@ import type {
     TransactionPatch,
     TransactionSplit,
     TransferCreate,
+    TransferReview,
     TransferSuggestion,
     User,
 } from "./types.js";
@@ -94,11 +95,7 @@ interface StoreState {
         accountId: Id,
     ) => Promise<{ transferId: string; refreshError: string | null }>;
     createTransfer: (body: TransferCreate) => Promise<string>;
-    linkTransfer: (
-        outTxId: Id,
-        inTxId: Id,
-        accounts?: Partial<Pick<TransferCreate, "fromAccountId" | "toAccountId">>,
-    ) => Promise<string>;
+    linkTransfer: (outTxId: Id, inTxId: Id, accounts?: TransferReview) => Promise<string>;
     splitTransfer: (transferId: string) => Promise<void>;
     deleteTransferWithLegs: (transferId: string) => Promise<void>;
     transferSuggestions: () => Promise<{ rows: TransferSuggestion[]; transactions: Transaction[] }>;
@@ -1621,6 +1618,15 @@ export const useStore = create<StoreState>((set, get) => ({
     async linkTransfer(outTxId, inTxId, accounts) {
         if (isDemo()) {
             const snapshot = requireSnapshot(get().snapshot);
+            const out = snapshot.transactions.find((t) => t.id === outTxId);
+            const incoming = snapshot.transactions.find((t) => t.id === inTxId);
+            if (
+                !out ||
+                !incoming ||
+                (accounts?.fromAccountId ?? out.accountId) ===
+                    (accounts?.toAccountId ?? incoming.accountId)
+            )
+                throw new Error("Choose two different accounts");
             const transferId = `demo-link-${outTxId}-${inTxId}`;
             set({
                 snapshot: {
@@ -1640,7 +1646,15 @@ export const useStore = create<StoreState>((set, get) => ({
                     ),
                     transfers: [
                         ...snapshot.transfers,
-                        { id: transferId, outTxId, inTxId, origin: "manual", note: "" },
+                        {
+                            id: transferId,
+                            outTxId,
+                            inTxId,
+                            origin: "manual",
+                            note: "",
+                            outCategoryId: out.categoryId,
+                            inCategoryId: incoming.categoryId,
+                        },
                     ],
                 },
             });

@@ -20,6 +20,7 @@ import type {
     TransactionPatch,
     TransactionSplit,
     TransferCreate,
+    TransferReview,
     TransferPair,
     TransferSuggestion,
     User,
@@ -308,16 +309,16 @@ export const api = {
     splitTransfer: (transferId: string): Promise<OkResponse> =>
         apiFetch(`/api/transfers/${transferId}`, { method: "DELETE" }).then(json(okResponseSchema)),
     deleteTransferWithLegs,
-    linkTransfer: (
-        body: TransferPair & Partial<Pick<TransferCreate, "fromAccountId" | "toAccountId">>,
-    ): Promise<TransferResponse> =>
+    linkTransfer: (body: TransferPair & Partial<TransferReview>): Promise<TransferResponse> =>
         apiFetch("/api/transfers/link", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(body),
         }).then(json(transferIdResponseSchema)),
     transferSuggestions: (): Promise<{ rows: TransferSuggestion[]; transactions: Transaction[] }> =>
-        apiFetch("/api/transfers/suggestions").then(json(transferSuggestionsResponseSchema)),
+        apiFetch("/api/transfers/suggestions?reviewAccounts=true").then(
+            json(transferSuggestionsResponseSchema),
+        ),
     dismissTransferSuggestion: (body: TransferPair): Promise<OkResponse> =>
         apiFetch("/api/transfers/suggestions/dismiss", {
             method: "POST",

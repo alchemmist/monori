@@ -280,6 +280,13 @@ export interface TransferCreate {
     comment?: string;
 }
 
+export interface TransferReview {
+    originalAccounts: [Id, Id];
+    accountNames: [string, string];
+    fromAccountId?: Id;
+    toAccountId?: Id;
+}
+
 export interface TransferPair {
     outTxId: Id;
     inTxId: Id;

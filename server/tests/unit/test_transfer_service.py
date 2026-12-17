@@ -391,3 +391,18 @@ def test_detect_skips_unlinkable_pair_and_continues(ledger: sqlite3.Connection) 
     assert suggested == []
     assert tx_state(ledger)[:2] == [(101, -5000, None, None), (102, 5000, None, None)]
     assert [row.id for row in service.list_transfers(ledger, 1)] == [merged[0].id]
+
+
+def test_link_rejects_adjustment_and_colliding_override(ledger: sqlite3.Connection) -> None:
+    request = add_pair(ledger)
+    with pytest.raises(service.LinkError, match="same account"):
+        service.link(ledger, 1, service.LinkRequest(101, 102, to_account_id=11))
+    ledger.execute("UPDATE transactions SET source='adjustment' WHERE id=101")
+    with pytest.raises(service.LinkError, match="adjustments"):
+        service.link(ledger, 1, request)
+
+
+def test_ambiguous_hinted_rows_are_not_account_reviews(ledger: sqlite3.Connection) -> None:
+    for index, amount in enumerate([-100, 100, -100, 100], start=1):
+        add_tx(ledger, index, amount, 11, description="Transfer")
+    assert service.candidates(ledger, 1, review=True) == []

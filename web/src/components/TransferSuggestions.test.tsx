@@ -67,18 +67,27 @@ describe("TransferSuggestions", () => {
 
     const render = (props = {}) => renderUI(<TransferSuggestions onClose={vi.fn()} {...props} />);
 
-    it("requires account correction before merging a same-account suggestion", async () => {
-        const { linkTransfer } = stub({
-            suggestions: { rows: [pair], transactions: [outTx, { ...inTx, accountId: 1 }] },
-        });
-        const { user } = render();
-        await user.click(await screen.findByRole("button", { name: "Review accounts" }));
-        expect(screen.getByRole("button", { name: "Merge" })).toBeDisabled();
-        await user.click(screen.getByRole("button", { name: /To account/ }));
-        await user.click(await screen.findByRole("option", { name: "Cash", hidden: true }));
-        await user.click(screen.getByRole("button", { name: "Merge" }));
-        expect(linkTransfer).toHaveBeenCalledWith(10, 11, { toAccountId: 2 });
-    });
+    it.each(["From", "To"])(
+        "requires %s account correction before merging a same-account suggestion",
+        async (side) => {
+            const { linkTransfer } = stub({
+                suggestions: { rows: [pair], transactions: [outTx, { ...inTx, accountId: 1 }] },
+            });
+            const { user } = render();
+            await user.click(await screen.findByRole("button", { name: "Review accounts" }));
+            expect(screen.getByRole("button", { name: "Merge" })).toBeDisabled();
+            await user.click(screen.getByRole("button", { name: "Cancel" }));
+            await user.click(await screen.findByRole("button", { name: "Review accounts" }));
+            await user.click(screen.getByRole("button", { name: new RegExp(`${side} account`) }));
+            await user.click(await screen.findByRole("option", { name: "Cash", hidden: true }));
+            await user.click(screen.getByRole("button", { name: "Merge" }));
+            expect(linkTransfer).toHaveBeenCalledWith(10, 11, {
+                [side === "From" ? "fromAccountId" : "toAccountId"]: 2,
+                originalAccounts: [1, 1],
+                accountNames: side === "From" ? ["Cash", "Card"] : ["Card", "Cash"],
+            });
+        },
+    );
 
     it("scans, then lists a suggested pair with its route and dates", async () => {
         stub();

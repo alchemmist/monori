@@ -14,7 +14,7 @@ from monori.server.app.db_records import TransactionRecord, db_int, row_int
 from monori.server.app.db_types import DatabaseConnection
 from monori.server.app.deps import TransactionResponse, conn, serialize_tx
 from monori.server.app.importer import tx_hash
-from monori.server.app.transfer_match import AUTO_DAYS, SUGGEST_DAYS
+from monori.server.app.transfer_match import AUTO_DAYS, SUGGEST_DAYS, split_confident
 from monori.server.app.transfer_service import (
     LinkError,
     LinkRequest,
@@ -63,6 +63,8 @@ class PairBody:
 class LinkBody(PairBody):
     """Optional account corrections for an existing pair."""
 
+    original_accounts: tuple[int, int] | None = Field(default=None, alias="originalAccounts")
+    account_names: tuple[str, str] | None = Field(default=None, alias="accountNames")
     from_account_id: int | None = Field(default=None, alias="fromAccountId")
     to_account_id: int | None = Field(default=None, alias="toAccountId")
 
@@ -154,6 +156,8 @@ def get_transfers(user: Annotated[AuthenticatedUser, Depends(current_user)]) -> 
 def get_suggestions(
     user: Annotated[AuthenticatedUser, Depends(current_user)],
     max_days: Annotated[int, Query(ge=0, le=31, alias="maxDays")] = SUGGEST_DAYS,
+    *,
+    review_accounts: Annotated[bool, Query(alias="reviewAccounts")] = False,
 ) -> SuggestionsResponse:
     """
     Pairs that look like a transfer but that detection would not merge unasked.
@@ -165,7 +169,10 @@ def get_suggestions(
     uid = user.id
     c = conn()
     try:
-        pairs = candidates(c, uid, max_days, review=True)
+        if review_accounts:
+            pairs = candidates(c, uid, max_days, review=True)
+        else:
+            _, pairs = split_confident(candidates(c, uid, max_days))
         ids = sorted({p.out_tx_id for p in pairs} | {p.in_tx_id for p in pairs})
         legs = (
             [
@@ -323,6 +330,8 @@ def link_transactions(
                 body.out_tx_id,
                 body.in_tx_id,
                 note=body.note,
+                original_accounts=body.original_accounts,
+                account_names=body.account_names,
                 from_account_id=body.from_account_id,
                 to_account_id=body.to_account_id,
             ),

@@ -19,19 +19,28 @@ export default function MergeTransferDialog({
     onMerged: () => void;
 }) {
     const { snapshot, linkTransfer, notify } = useStore();
+    const [originalAccounts] = useState<[number, number]>([out.accountId, incoming.accountId]);
     const [from, setFrom] = useState(String(out.accountId));
     const [to, setTo] = useState(String(incoming.accountId));
     const [busy, setBusy] = useState(false);
-    const options = (snapshot?.accounts ?? [])
-        .filter((a) => !a.archived)
-        .map((a) => ({ value: String(a.id), label: a.name }));
-    const valid = from !== to && [from, to].every((id) => options.some((a) => a.value === id));
+    const [accounts] = useState(snapshot?.accounts ?? []);
+    const options = (current: number) =>
+        accounts
+            .filter((a) => !a.archived || a.id === current)
+            .map((a) => ({ value: String(a.id), label: a.name }));
+    const fromOptions = options(out.accountId);
+    const toOptions = options(incoming.accountId);
+    const source = fromOptions.find((a) => a.value === from);
+    const target = toOptions.find((a) => a.value === to);
+    const valid = from !== to && source != null && target != null;
     const apply = async () => {
         setBusy(true);
         try {
             await linkTransfer(out.id, incoming.id, {
-                ...(Number(from) !== out.accountId && { fromAccountId: Number(from) }),
-                ...(Number(to) !== incoming.accountId && { toAccountId: Number(to) }),
+                originalAccounts,
+                accountNames: [source!.label, target!.label],
+                ...(Number(from) !== originalAccounts[0] && { fromAccountId: Number(from) }),
+                ...(Number(to) !== originalAccounts[1] && { toAccountId: Number(to) }),
             });
             onMerged();
         } catch (error) {
@@ -53,11 +62,11 @@ export default function MergeTransferDialog({
                 <Txt>
                     {fmtDate(out.date)} · {out.description} · {money(out.amount)}
                 </Txt>
-                <FSelect label="From account" value={from} onChange={setFrom} data={options} />
+                <FSelect label="From account" value={from} onChange={setFrom} data={fromOptions} />
                 <Txt>
                     {fmtDate(incoming.date)} · {incoming.description} · {money(incoming.amount)}
                 </Txt>
-                <FSelect label="To account" value={to} onChange={setTo} data={options} />
+                <FSelect label="To account" value={to} onChange={setTo} data={toOptions} />
                 {from === to && (
                     <Txt tone="danger">
                         Both transactions are on the same account. Choose the correct account for

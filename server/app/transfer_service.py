@@ -120,19 +120,38 @@ class LinkRequest:
     in_tx_id: int
     origin: str = "manual"
     note: str = ""
+    original_accounts: tuple[int, int] | None = None
+    account_names: tuple[str, str] | None = None
     from_account_id: int | None = None
     to_account_id: int | None = None
 
 
-def _move_leg(c: DatabaseConnection, uid: int, row: TransactionRecord, account: int) -> None:
+def _validate_review(
+    c: DatabaseConnection,
+    uid: int,
+    request: LinkRequest,
+    current: tuple[int, int],
+    targets: tuple[int, int],
+) -> None:
+    """Check both reviewed assignments under the write lock before moving either leg."""
+    if request.original_accounts is None and request.account_names is None and current == targets:
+        return
+    if request.original_accounts != current or request.account_names is None:
+        msg = "transaction accounts changed; review the pair again"
+        raise LinkError(msg)
+    for previous, account, name in zip(current, targets, request.account_names, strict=True):
+        if not c.execute(
+            "SELECT 1 FROM accounts WHERE id=? AND user_id=? AND name=? AND (archived=0 OR id=?)",
+            (account, uid, name, previous),
+        ).fetchone():
+            msg = "unknown, renamed or archived account; review the pair again"
+            raise LinkError(msg)
+
+
+def _move_leg(c: DatabaseConnection, row: TransactionRecord, account: int) -> None:
     """Apply an explicit account correction in the link transaction."""
     if account == row.account_id:
         return
-    if not c.execute(
-        "SELECT 1 FROM accounts WHERE id=? AND user_id=? AND archived=0", (account, uid)
-    ).fetchone():
-        msg = "unknown or archived account"
-        raise LinkError(msg)
     c.execute(
         "UPDATE transactions SET account_id=?, hash=? WHERE id=?",
         (account, tx_hash(account, row.date, row.amount, row.description), row.id),
@@ -183,8 +202,9 @@ def link(
     ):
         msg = "adjustments and linked refunds cannot become transfers"
         raise LinkError(msg)
-    _move_leg(c, uid, out_row, source)
-    _move_leg(c, uid, in_row, target)
+    _validate_review(c, uid, request, (out_row.account_id, in_row.account_id), (source, target))
+    _move_leg(c, out_row, source)
+    _move_leg(c, in_row, target)
     transfer_id = uuid.uuid4().hex
 
     try:

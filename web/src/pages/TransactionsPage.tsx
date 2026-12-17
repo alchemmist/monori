@@ -13,6 +13,7 @@ import {
     ArrowDownToLine,
     ArrowRightArrowLeft,
     Binoculars,
+    CodeMerge,
     ArrowUpToLine,
     Eye,
     EyeSlash,
@@ -300,6 +301,8 @@ export default function TransactionsPage() {
     const incoming = chosen.find((t) => t.amount > 0);
     const canMerge = chosen.length === 2 && Boolean(outgoing && incoming);
     const hasSelection = chosen.length > 0;
+    if (selected.size !== chosen.length) setSelected(new Set(chosen.map((t) => t.id)));
+    if (merging && !canMerge) setMerging(false);
 
     // the two legs of a transfer are one row here; every item is still exactly
     // one row tall, so the windowing math below stays on a fixed row height
@@ -755,7 +758,7 @@ export default function TransactionsPage() {
         };
 
     return (
-        <div className="fade-in">
+        <div className="fade-in tx-ledger">
             <div className="budget-toolbar tx-toolbar">
                 <h1 className="page-title" style={{ margin: 0 }}>
                     Transactions
@@ -809,71 +812,6 @@ export default function TransactionsPage() {
                         count={filtered.length}
                         total={amountSourceRows.length}
                     />
-                    <Button
-                        variant={showHidden ? "light" : "default"}
-                        size="m"
-                        aria-pressed={showHidden}
-                        onClick={() => setShowHidden((v) => !v)}
-                        leftSection={
-                            showHidden ? (
-                                <Eye width={14} height={14} />
-                            ) : (
-                                <EyeSlash width={14} height={14} />
-                            )
-                        }
-                    >
-                        Hidden
-                    </Button>
-                </div>
-                <div className="tx-actions">
-                    <Button
-                        variant="default"
-                        size="m"
-                        onClick={() => openTab("tx-new", {}, "tx-new")}
-                        disabled={!activeAccounts.length}
-                        leftSection={<Plus width={14} height={14} />}
-                    >
-                        Add transaction
-                    </Button>
-                    {hasSelection && (
-                        <Tooltip label="Select one outflow and one inflow" disabled={canMerge}>
-                            <span style={{ display: "inline-flex" }}>
-                                <Button
-                                    disabled={!canMerge}
-                                    style={{ pointerEvents: canMerge ? "auto" : "none" }}
-                                    onClick={() => setMerging(true)}
-                                >
-                                    Merge as transfer
-                                </Button>
-                            </span>
-                        </Tooltip>
-                    )}
-                    <Button
-                        variant="default"
-                        size="m"
-                        onClick={() => setTransferring(true)}
-                        disabled={activeAccounts.length < 2}
-                        leftSection={<ArrowRightArrowLeft width={14} height={14} />}
-                    >
-                        Transfer
-                    </Button>
-                    <Button
-                        variant="default"
-                        size="m"
-                        onClick={() => setSuggesting(true)}
-                        leftSection={<Binoculars width={14} height={14} />}
-                        disabled={activeAccounts.length < 2}
-                    >
-                        Find transfers
-                    </Button>
-                    <Button
-                        variant="default"
-                        size="m"
-                        onClick={() => openTab("statement-import", {}, "statement-import")}
-                        leftSection={<ArrowDownToLine width={14} height={14} />}
-                    >
-                        Import statement
-                    </Button>
                 </div>
                 <div className="tx-count">
                     <span>{filtered.length} transactions</span>
@@ -887,6 +825,49 @@ export default function TransactionsPage() {
                         />
                     )}
                 </div>
+            </div>
+
+            <div className="glass tx-dock" role="group" aria-label="Transaction actions">
+                <DockAction
+                    label="Add transaction"
+                    icon={Plus}
+                    disabled={!activeAccounts.length}
+                    onClick={() => openTab("tx-new", {}, "tx-new")}
+                />
+                <DockAction
+                    label="Transfer"
+                    icon={ArrowRightArrowLeft}
+                    disabled={activeAccounts.length < 2}
+                    onClick={() => setTransferring(true)}
+                />
+                <DockAction
+                    label="Find transfers"
+                    icon={Binoculars}
+                    disabled={activeAccounts.length < 2}
+                    onClick={() => setSuggesting(true)}
+                />
+                <DockAction
+                    label="Import statement"
+                    icon={ArrowDownToLine}
+                    onClick={() => openTab("statement-import", {}, "statement-import")}
+                />
+                <DockAction
+                    label="Hidden"
+                    icon={showHidden ? Eye : EyeSlash}
+                    pressed={showHidden}
+                    onClick={() => setShowHidden((v) => !v)}
+                />
+                {hasSelection && (
+                    <div className="tx-dock-context">
+                        <DockAction
+                            label="Merge as transfer"
+                            icon={CodeMerge}
+                            disabled={!canMerge}
+                            hint="Select one outflow and one inflow"
+                            onClick={() => setMerging(true)}
+                        />
+                    </div>
+                )}
             </div>
 
             <div className="card tx-table">
@@ -1020,5 +1001,49 @@ export default function TransactionsPage() {
             )}
             {deleting && <DeleteTxDialog tx={deleting} onClose={() => setDeleting(null)} />}
         </div>
+    );
+}
+
+function DockAction({
+    label,
+    icon: Icon,
+    disabled = false,
+    pressed,
+    hint,
+    onClick,
+}: {
+    label: string;
+    icon: typeof Plus;
+    disabled?: boolean;
+    pressed?: boolean;
+    hint?: string;
+    onClick: () => void;
+}) {
+    return (
+        <Tooltip
+            label={disabled && hint != null ? `${label} · ${hint}` : label}
+            position="top"
+            offset={8}
+            openDelay={160}
+            events={{ hover: true, focus: true, touch: true }}
+        >
+            <span
+                className="tx-dock-item"
+                tabIndex={disabled ? 0 : undefined}
+                aria-label={disabled ? label : undefined}
+                aria-description={disabled ? hint : undefined}
+            >
+                <ActionIcon
+                    variant="subtle"
+                    size={30}
+                    aria-label={label}
+                    aria-pressed={pressed}
+                    disabled={disabled}
+                    onClick={onClick}
+                >
+                    <Icon width={16} height={16} />
+                </ActionIcon>
+            </span>
+        </Tooltip>
     );
 }
