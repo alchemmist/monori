@@ -528,6 +528,27 @@ describe("api", () => {
         return (await import("./api.js")).api;
     };
 
+    it("requests an uncached PNG preview and rejects non-image responses", async () => {
+        const client = await freshClient();
+        const signal = new AbortController().signal;
+        const response = ok();
+        response.headers.set("content-type", "Image/PNG; charset=binary");
+        fetch.mockResolvedValueOnce(response).mockResolvedValueOnce(ok());
+        expect(await client.browserPreview(7, "current-run", signal)).toBeInstanceOf(Blob);
+        expect(fetch).toHaveBeenCalledWith(
+            "/api/connections/7/sync/preview-image",
+            expect.objectContaining({
+                method: "POST",
+                cache: "no-store",
+                signal,
+                headers: { "X-Sync-Run-Id": "current-run" },
+            }),
+        );
+        await expect(client.browserPreview(7, "current-run", signal)).rejects.toThrow(
+            "Browser preview unavailable",
+        );
+    });
+
     it("previews dates without reserving a request and reports missing sources", async () => {
         const client = await freshClient();
         const period = { kind: "incremental" } as const;

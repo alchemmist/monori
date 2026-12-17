@@ -14,6 +14,7 @@ when an OTP code arrives with no login waiting for it.
 """
 
 import contextlib
+import logging
 import os
 import threading
 from copy import deepcopy
@@ -37,6 +38,8 @@ from monori.server.app.connectors.base import (
     SmsRequiredError,
     SyncResult,
 )
+from monori.server.app.connectors.playwright import PlaywrightConnector
+from monori.server.app.connectors.preview import MAX_PREVIEW_BYTES, PREVIEW_TIMEOUT, preview_key
 from monori.server.app.sync_protocol import (
     ACK,
     ANSWER,
@@ -92,6 +95,19 @@ class _LocalRun:
             self.connector.close()
 
 
+def browser_preview(connector: connectors.Connector) -> bytes | None:
+    """
+    Unwrap the currently registered connector without starting a browser.
+    """
+    if isinstance(connector, PeriodAttempt):
+        connector = connector.adapter
+    if not isinstance(connector, PlaywrightConnector) or connector.preview is None:
+        return None
+    if connector.cancelled.is_set():
+        return None
+    return connector.preview.request()
+
+
 class LocalRunner:
     """Use instance identity to reject late results from replaced runs."""
 
@@ -99,6 +115,18 @@ class LocalRunner:
         """Protect ownership transitions, not browser execution."""
         self._lock = threading.Lock()
         self._pending: dict[int, _LocalRun] = {}
+
+    def preview(self, cid: int) -> bytes | None:
+        """
+        Read a transient preview for the active connector only.
+        """
+        with self._lock:
+            run = self._pending.get(cid)
+        if not run or not preview_key():
+            return None
+        data = browser_preview(run.connector)
+        with self._lock:
+            return data if self._pending.get(cid) is run else None
 
     def _expire_streams(self) -> None:
         now = monotonic()
@@ -234,8 +262,39 @@ class RemoteRunner:
         """Initialize the instance."""
         self._client = client or httpx.Client(
             base_url=base_url,
+            trust_env=False,
             timeout=httpx.Timeout(600, connect=10),
         )
+
+    def preview(self, cid: int) -> bytes | None:
+        """
+        Read a transient preview for the active connector only.
+        """
+        key = preview_key()
+        base = self._client.base_url
+        if not key:
+            return None
+        if base.host != "127.0.0.1" or base.scheme != "http":
+            logging.getLogger(__name__).warning(
+                "Browser preview requires an http://127.0.0.1 worker"
+            )
+            return None
+        try:
+            response = self._client.post(
+                f"/runs/{cid}/preview",
+                headers={"X-Monori-Preview": key},
+                timeout=PREVIEW_TIMEOUT + 2,
+            )
+        except httpx.HTTPError:
+            return None
+        if (
+            response.status_code != httpx.codes.OK
+            or response.headers.get("content-type", "").partition(";")[0].strip().lower()
+            != "image/png"
+            or len(response.content) > MAX_PREVIEW_BYTES
+        ):
+            return None
+        return response.content
 
     @staticmethod
     def _unpack(response: httpx.Response) -> SyncResult:

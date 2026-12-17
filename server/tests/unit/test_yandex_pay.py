@@ -908,7 +908,7 @@ class FeedPage(Page):
     @override
     def evaluate(self, expression: str) -> JsonValue:
         if "window.scrollTo" in expression:
-            assert expression == "window.scrollTo(0, document.body.scrollHeight)"
+            assert "document.scrollingElement" in expression
             self.scrolls += 1
         return super().evaluate(expression)
 
@@ -1320,7 +1320,7 @@ def test_login_waits_for_document_and_bounds_idle_polling() -> None:
     with pytest.raises(PublicConnectorError, match="login did not reach"):
         YandexPayConnector({}).ensure_logged_in(page)
     page.goto.assert_called_once_with(YandexPayConnector.HISTORY_URL, wait_until="domcontentloaded")
-    assert page.wait_for_timeout.call_args_list == [call(1500)] + [call(1000), call(1500)] * 30
+    assert page.wait_for_timeout.call_args_list == [call(1500)] * 31
 
 
 def test_login_continues_after_method_selection_and_waits_after_input() -> None:
@@ -1542,7 +1542,7 @@ def test_pay_recovery_waits_for_three_consecutive_idle_polls() -> None:
 
         @override
         def locator(self, selector: str) -> Locator:
-            if selector.startswith("input:visible"):
+            if selector.startswith("input:visible,"):
                 self.polls += 1
                 return Locator(present=self.polls == 3)
             return super().locator(selector)
@@ -1581,3 +1581,218 @@ def test_login_resets_prior_pay_answer_before_polling() -> None:
     with pytest.raises(PublicConnectorError, match="login did not reach"):
         connector.ensure_logged_in(idle)
     idle.goto.assert_called_once_with(connector.HISTORY_URL, wait_until="domcontentloaded")
+
+
+def test_yearless_heading_stops_after_closed_days_only(week: PullPlan) -> None:
+    page = FeedPage(_view(("a", "March 5, 2024"), ("b", "March 4, 2024"), ("c", "March 3")))
+    connector = YandexPayConnector({})
+    batch = connector.download_period(page, week)
+    assert batch.status == "partial"
+    assert [row.date[:10] for row in batch.rows] == ["2024-03-05"]
+    assert connector.journey.last == "feed_year_missing"
+    assert not page.scrolls
+
+
+@pytest.mark.parametrize(
+    ("stamp", "stage"),
+    [("2024-03-05", None), ("2024-03-04", "feed_date_conflict"), ("", "feed_year_missing")],
+)
+def test_heading_time_must_confirm_visible_date(
+    week: PullPlan, stamp: str, stage: str | None
+) -> None:
+    page = FeedPage(
+        _view(("a", f'<time datetime="{stamp}">5 марта</time>'), ("b", "February 28, 2024"))
+    )
+    connector = YandexPayConnector({})
+    batch = connector.download_period(page, week)
+    assert batch.status == "partial"
+    assert [row.date[:10] for row in batch.rows] == ([] if stage else ["2024-03-05"])
+    assert connector.journey.last == stage
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "expired",
+        "rejected",
+        "changed",
+        "hidden",
+        "dismissed",
+        "detached",
+        "generic",
+        "correct",
+        "stop",
+    ],
+)
+def test_pay_recovery_after_submitting_code(case: str) -> None:
+    page = Mock(url=YandexPayConnector.HISTORY_URL)
+    connector = ConnectorWithAnswer("0123")
+    alerts, code, button = Mock(), Mock(), Mock()
+    field = code.first.element_handle.return_value
+    field.get_attribute.return_value = "4"
+    code.count.return_value = 1
+    message = "Invalid code" if case in ("rejected", "correct") else "Code expired"
+    if case == "generic":
+        message = "Enter code"
+    alerts.filter.side_effect = lambda *, has_text: Mock(
+        count=lambda: bool(has_text.search(message))
+    )
+    alerts.count.side_effect = (
+        [1, 1, 0, 0]
+        if case == "correct"
+        else (
+            [1, int(case != "changed"), 0]
+            if case not in ("hidden", "generic", "dismissed")
+            else [1, 0]
+        )
+    )
+    control = Mock()
+    control.count.return_value = 1
+    control.element_handle.return_value = button
+    button.is_visible.return_value = case != "hidden"
+    absent = Mock(count=lambda: 0)
+
+    def locate(selector: str) -> Mock:
+        if "aria-live" in selector:
+            return alerts
+        return code if "one-time-code" in selector else absent
+
+    def open_form(*_args: str, **_kwargs: str) -> None:
+        assert connector.drive_code_step(page, page)
+        if case != "dismissed":
+            connector.answer = CODE_RESEND if case != "correct" else "4321"
+
+    page.goto.side_effect = open_form
+    page.locator.side_effect = locate
+    page.get_by_role.side_effect = lambda role, **_: (
+        control if role == "button" and case not in ("correct", "stop") else absent
+    )
+    if case == "detached":
+        button.click.side_effect = yandex_pay_module.PlaywrightError("gone")
+        with pytest.raises(PublicConnectorError, match=yandex_pay_module.PAY_RESEND_FAILED):
+            connector.ensure_logged_in(page)
+    elif case in ("stop", "dismissed"):
+        with pytest.raises(PublicConnectorError, match=yandex_pay_module.PAY_EXPIRED):
+            connector.ensure_logged_in(page)
+    else:
+        connector.ensure_logged_in(page)
+    if case in ("changed", "hidden", "dismissed", "generic", "correct", "stop"):
+        button.click.assert_not_called()
+    else:
+        button.click.assert_called_once()
+        assert connector.messages[1].can_resend
+    if case == "correct":
+        field.fill.assert_called_once_with("", timeout=5000)
+        assert page.keyboard.type.call_args_list == [call("0123"), call("4321")]
+    assert len(connector.messages) == (1 if case in ("generic", "stop") else 2)
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "keyboard",
+        "buttons",
+        "missing",
+        "ambiguous",
+        "changed",
+        "hidden",
+        "invalid",
+        "broken",
+        "stuck",
+        "removed",
+    ],
+)
+def test_restored_keypad_checks_prompt_and_original_input(case: str) -> None:
+    page = Mock(url=YandexPayConnector.HISTORY_URL)
+    field, labels, buttons = Mock(), Mock(), Mock()
+    field.count.return_value = 1
+    labels.count.return_value = 2 if case == "ambiguous" else 1
+    labels.filter.return_value.count.return_value = int(case != "missing")
+    node = field.element_handle.return_value
+    node.get_attribute.return_value = "numeric" if case == "changed" else "none"
+    node.is_visible.return_value = case != "hidden"
+    node.is_visible.side_effect = {
+        "buttons": lambda: buttons.filter.return_value.click.call_count < 4,
+        "keyboard": lambda: not node.type.called,
+        "removed": lambda: not buttons.all_inner_texts.called,
+    }.get(case)
+    if case == "broken":
+        node.type.side_effect = yandex_pay_module.PlaywrightError("detached")
+    buttons.all_inner_texts.return_value = (
+        list("0123456789") if case in ("buttons", "removed") else []
+    )
+
+    def locate(selector: str) -> Mock:
+        if selector.startswith(YandexPayConnector.PIN_PANEL):
+            return Mock(count=lambda: 0)
+        if "xpath=" in selector:
+            return labels
+        return buttons if "button:visible" in selector else field
+
+    page.locator.side_effect = locate
+    connector = ConnectorWithAnswer("bad" if case == "invalid" else "0212")
+    connector.session = {"cookies": [{"name": "fixture"}]}
+    if case in ("invalid", "broken", "stuck"):
+        with pytest.raises(PublicConnectorError, match="PIN"):
+            connector.drive_pin_step(page)
+    elif case in ("missing", "ambiguous"):
+        assert not connector.drive_pin_step(page)
+        assert not connector.messages
+    else:
+        assert connector.drive_pin_step(page)
+    if case in ("keyboard", "stuck"):
+        assert len(connector.messages) == 1
+        node.type.assert_called_once_with("0212", delay=100, timeout=5000)
+    elif case != "broken":
+        node.type.assert_not_called()
+    digits = [args.kwargs["has_text"].pattern for args in buttons.filter.call_args_list]
+    assert digits == ([rf"^\s*{digit}\s*$" for digit in "0212"] if case == "buttons" else [])
+
+
+@pytest.mark.parametrize(
+    "case", ["redirect", "foreign", "unfiltered", "selected", "changed", "lost"]
+)
+def test_transactions_surface_selection(
+    monkeypatch: pytest.MonkeyPatch, week: PullPlan, case: str
+) -> None:
+    monkeypatch.setenv("MONORI_YANDEX_TRANSACTIONS_PAGE", "1")
+    connector = YandexPayConnector({})
+    page = Mock(url=connector.TRANSACTIONS_URL + "?selectedSourceFilterId=wallet")
+    page.evaluate.return_value = case != "unfiltered"
+    page.locator.return_value.count.return_value = 1
+    if case == "lost":
+        page.query_selector.return_value = None
+        with pytest.raises(PublicConnectorError, match=yandex_pay_module.LOGIN_FAILED):
+            connector.download_period(page, week)
+        return
+    if case == "foreign":
+        page.url = "https://example.com/"
+        with pytest.raises(PublicConnectorError, match=yandex_pay_module.HISTORY_READ_FAILED):
+            connector.download_period(page, week)
+        return
+    if case == "unfiltered":
+        with pytest.raises(PublicConnectorError, match=yandex_pay_module.FILTER_MISSING):
+            connector.download_period(page, week)
+        return
+    if case == "redirect":
+        page.url = connector.HISTORY_URL
+    if case == "changed":
+        page.evaluate.side_effect = [True, True]
+        page.wait_for_timeout.side_effect = lambda delay: (
+            setattr(page, "url", connector.TRANSACTIONS_URL) if delay != 1500 else None
+        )
+        with pytest.raises(PublicConnectorError, match=yandex_pay_module.FILTER_MISSING):
+            connector.download_period(page, week)
+        return
+    monkeypatch.setattr(connector, "_read_period", Mock())
+    connector.download_period(page, week)
+    assert connector.journey.last == (
+        "feed_history_fallback" if case == "redirect" else "feed_transactions"
+    )
+
+
+def test_year_prompt_not_needed_below_requested_range(week: PullPlan) -> None:
+    feed = _Feed(week.period, offer_year=True)
+    html = _view(("a", "March 5, 2024"), ("b", "February 28, 2024"), ("c", "February 27"))
+    assert feed.observe(html, date(2024, 3, 6)) == "stop"
+    assert [row.date[:10] for row in feed.result().rows] == ["2024-03-05"]

@@ -388,7 +388,13 @@ own batch (`source: "sync"`) and the response summarizes the run:
 }
 ```
 
-All four challenges (`code`, `pin`, `captcha`, `account`) use the same
+The optional Yandex Pay `year` challenge uses `awaiting_sms` and the same
+one-based `accounts` choice list as `account`. It asks for date interpretation,
+not a bank code. Only an explicit first choice permits yearless dates for this
+read; the second stops at the ambiguous date. Deploy compatible clients and API
+before enabling `MONORI_YANDEX_CONFIRM_YEAR=1` on the worker.
+
+The standard challenges (`code`, `pin`, `captcha`, `account`) use the same
 `awaiting_sms` status. Read `challenge.kind` to choose the UI. For `pin`, show the bank
 prompt and a masked numeric field without resend controls. For `account`, display the
 `accounts` labels in order and submit the selected one-based index as a string

@@ -29,6 +29,29 @@ The production back container sets `MONORI_DB=/app/data/monori.db` in
 front (nginx) container. Outside Docker the server also auto-detects a bundled
 frontend at `server/static` (populated by `make build`).
 
+## Local bank browser preview
+
+For isolated development only, bind Vite, the API and any separate worker to
+`127.0.0.1`. Set `VITE_LOCAL_BANK_PREVIEW=1` for the Vite dev server and
+`MONORI_LOCAL_PREVIEW_KEY` to a dedicated random secret on the API and worker
+only. Do not expose this secret through Vite. Remote previews require a worker
+URL on `http://127.0.0.1`. Leave both settings unset in production.
+
+During a live sync, **Take screenshot** requests a single viewport image for
+the signed-in owner. Click the thumbnail to zoom and press Escape to return.
+The last successful screenshot remains zoomable even if a later request fails.
+Cancel, stop the sync or close the tab to discard it.
+
+Safety and limits:
+
+- The browser serves requests while polling and waiting for answers. A blocking
+  navigation may outlast the eight-second request. Retry rather than restarting sign-in.
+- No file is written. Preview does not enable connector debug captures.
+- Form controls are masked by default. Only for a private, loopback-only development
+  session, set `MONORI_LOCAL_PREVIEW_UNMASKED=1` on the browser worker to show the
+  original viewport. This can reveal credentials, codes and financial details.
+  Keep it off in production. Do not share screenshots.
+
 ## The database file
 
 - It is a single SQLite file. Everything — groups, categories, transactions,
@@ -142,7 +165,11 @@ is separate from bodyless sync. Remove the flag and restart to disable it.
 The reader checks the Pay card filter before and after each view. It reads
 before scrolling, skips rows newer than the request and follows the lower day
 until a strictly older date appears. It uses matching links only to correlate
-adjacent views in memory, not as persistent transaction IDs. Uncertain years,
+adjacent views in memory, not as persistent transaction IDs. An isolated worker with `MONORI_YANDEX_CONFIRM_YEAR=1` can ask the owner once
+per read whether unlabelled years mean the current Moscow year, only for a
+finite period contained in that year or ending today. No selection is prefilled or saved.
+Explicit dates still take precedence. An ascending date stops the read rather
+than implying a rollover. The answer never verifies completeness. Uncertain years,
 ambiguous overlaps, a stall or a safety budget stop the read. The trailing
 unclosed day is withheld. A card filter or login loss fails the pull.
 
@@ -209,3 +236,25 @@ URL and set the matching `OTEL_EXPORTER_OTLP_TRACES_CERTIFICATE`,
 `monori-sync` / `bank.sync` span carries only the bank, stage events and status.
 Never attach page content, account references, dates, challenges or credentials.
 Do not enable browser debug captures to diagnose production failures.
+
+For local Yandex Pay period testing, `MONORI_YANDEX_TRANSACTIONS_PAGE=1`
+on the browser worker tries the transactions history after login. It requires
+an active Pay card button and a single wallet source filter. If the controls
+or supported operation links are missing, it tries the original history page
+before reading rows. Both readers scroll the nearest scrollable ancestor of
+the last operation, falling back to the document. A stall remains partial.
+
+### Isolated T-Bank browser trust (opt-in)
+
+For workers that cannot validate T-Bank's Russian Trusted Root CA chain, install
+Playwright Firefox (`playwright install firefox`; Linux images also need its
+runtime dependencies), OpenSSL, curl and NSS certutil. Run
+`sh scripts/prepare-tbank-trust.sh /private/new-directory` once in a trusted
+provisioning environment. The script checks the DER SHA-256 pin before importing
+one root for TLS server certificates. Independently review the fingerprint before
+deployment. Mount only the resulting `cert9.db` read-only and set the worker's
+`MONORI_TBANK_FIREFOX_CERT_DB` to its absolute path. Treat this file as trusted
+configuration. The root applies to **all sites in that T-Bank browser**, not just
+one hostname. No OS trust changes or HTTPS exceptions are needed. Firefox uses a
+separate session profile and may require fresh sign-in. Unset the variable to
+return to Chromium. The stock production image does not include Firefox.

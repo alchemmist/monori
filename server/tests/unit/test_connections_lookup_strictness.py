@@ -172,9 +172,9 @@ def _sync_row(card: str, description: str = "purchase") -> SyncRow:
     )
 
 
-def _connection_row() -> ConnectionRow:
+def _connection_row(cid: int = 1) -> ConnectionRow:
     return ConnectionRow(
-        id=1,
+        id=cid,
         bank="tbank",
         kind="playwright",
         status=ConnectionStatus.DISCONNECTED,
@@ -395,7 +395,9 @@ def test_failed_sync_logs_the_connection_and_the_reason_it_ran_into(
 
     with pytest.raises(HTTPException) as raised:
         _fail(
-            connection, 7, SmsRequiredError(ConnectorChallenge(kind="code", prompt=FAILING_REASON))
+            connection,
+            _connection_row(7),
+            SmsRequiredError(ConnectorChallenge(kind="code", prompt=FAILING_REASON)),
         )
 
     assert raised.value.status_code == 502

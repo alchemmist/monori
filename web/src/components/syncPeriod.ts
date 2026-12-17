@@ -1,13 +1,18 @@
 import type { ManualSyncPeriod, PeriodCalendar } from "../types.js";
 type Range = Exclude<ManualSyncPeriod, { kind: "preset" }>;
-export type Choice =
-    Extract<ManualSyncPeriod, { kind: "preset" }>["value"] | Range["kind"] | "standard";
+type Choice = Extract<ManualSyncPeriod, { kind: "preset" }>["value"] | Range["kind"] | "standard";
 export interface Selection {
     choice: Choice;
+    draft?: string;
     start: string;
     end: string;
 }
 export const standard: Selection = { choice: "standard", start: "", end: "" };
+export function validDay(value: string) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+    const day = new Date(value);
+    return Number.isFinite(day.getTime()) && day.toISOString().startsWith(value);
+}
 export function selectedRange(
     calendar: PeriodCalendar | undefined,
     selection: Selection,
@@ -26,8 +31,8 @@ export function selectedRange(
           ? calendar.last_month_end
           : calendar.today;
     if (
-        !/^\d{4}-\d{2}-\d{2}$/.test(start) ||
-        !/^\d{4}-\d{2}-\d{2}$/.test(end) ||
+        !validDay(start) ||
+        !validDay(end) ||
         start < "0001-01-01" ||
         start > end ||
         end > calendar.today

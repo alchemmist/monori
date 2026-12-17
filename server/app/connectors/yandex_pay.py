@@ -29,6 +29,7 @@ from monori.server.app.connectors.periods import PullPlan, SyncBatch, SyncCapabi
 from monori.server.app.connectors.playwright import (
     Element,
     FrameLocator,
+    Locator,
     Page,
     PlaywrightConnector,
     PlaywrightError,
@@ -38,6 +39,7 @@ from monori.server.app.sync_protocol import MAX_BATCH_ROWS
 
 if TYPE_CHECKING:
     from monori.common import JsonValue
+    from monori.server.app.connectors.diagnostics import Stage
 
 MONTHS = {
     "января": 1,
@@ -90,9 +92,24 @@ LOGIN_CREDENTIAL_MISSING = "Yandex Pay login credential is missing"
 ACCOUNT_NOT_FOUND = "Yandex could not find the requested account"
 AUTH_REJECTED = "Yandex rejected the password — check it and try again"
 PIN_INVALID = "Yandex Pay PIN must contain exactly four digits"
+PIN_UNRECOGNIZED = "Yandex Pay showed a keypad, but Monori could not verify the PIN prompt."
 PIN_INPUT_FAILED = "Yandex Pay PIN input is unavailable"
 CODE_INPUT_FAILED = "Yandex Pay confirmation is no longer available. Restart sign-in."
 HISTORY_READ_FAILED = "Yandex Pay could not read the history page. Retry the requested period."
+PAY_ALERT = "Yandex Pay showed an alert after confirmation. Check the Pay app before retrying."
+PAY_EXPIRED = "Yandex Pay reported an expired code. Restart sign-in for a new code."
+PAY_REJECTED = "Yandex Pay rejected the confirmation code. Restart sign-in and use the latest code."
+PAY_RESEND = re.compile(
+    r"^(?:resend(?: (?:sms|code|sms code))?|send (?:sms|code) again|"
+    r"(?:отправить|получить|запросить) (?:код |смс |sms )?(?:ещ[её] раз|повторно|снова)|"
+    r"(?:повторно |снова )?(?:отправить|получить|запросить) (?:новый |другой )?(?:код|смс|sms))$",
+    re.IGNORECASE,
+)
+PAY_RESEND_FAILED = "Yandex Pay could not resend the SMS. Check the Pay app before retrying."
+PAY_ALERT_SELECTOR = (
+    "[role='alertdialog']:visible, "
+    "[role='alert']:not(:empty:not([aria-label],[aria-labelledby],[title],[tabindex])):visible"
+)
 LOGIN_FAILED = "Yandex ID login did not reach payment history"
 NO_TRANSACTIONS = "Yandex Pay returned no transactions"
 FILTER_MISSING = "Yandex Pay Pay card history filter is unavailable"
@@ -121,6 +138,8 @@ class _HistoryHtmlParser(HTMLParser):
         self.in_item = False
         self.in_paragraph = False
         self.heading = ""
+        self.heading_time = ""
+        self.times: list[str] = []
         self.text = ""
         self.paragraphs: list[str] = []
         self.items: list[dict[str, JsonValue]] = []
@@ -134,7 +153,10 @@ class _HistoryHtmlParser(HTMLParser):
             self.in_main = True
         elif self.in_main and tag == "h3":
             self.in_heading = True
+            self.heading_time = ""
             self.text = ""
+        elif self.in_heading and tag == "time":
+            self.heading_time = attributes.get("datetime") or ""
         elif self.in_main and tag == "a" and attributes.get("aria-haspopup") == "true":
             self.in_item = True
             self.anchor = attributes.get("href") or ""
@@ -153,6 +175,7 @@ class _HistoryHtmlParser(HTMLParser):
             self.in_paragraph = False
         elif tag == "a" and self.in_item:
             amount = next((value for value in self.paragraphs[1:] if AMOUNT_RE.search(value)), "")
+            self.times.append(self.heading_time)
             self.anchors.append(self.anchor)
             self.items.append(
                 {
@@ -307,18 +330,48 @@ class _Payment:
 class _UncertainHistoryError(Exception):
     """Stop without certifying an ambiguous year or page transition."""
 
+    def __init__(self, stage: Stage = "feed_overlap") -> None:
+        super().__init__(stage)
+        self.stage = stage
 
-def _dated_heading(heading: str, today: date) -> date:
-    """Reject yearless dates because an inactive year may have been skipped."""
+
+def _dated_heading(heading: str, today: date, machine: str, confirmed_year: int | None) -> date:
+    """
+    Accept a date-only time element when it agrees with the visible calendar label.
+    """
     label = heading.lower()
+    stamp = (
+        date.fromisoformat(machine)
+        if re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", machine)
+        else None
+    )
+    year = today.year
     if label not in {"today", "yesterday", "сегодня", "вчера"}:
         match = DATE_RE.fullmatch(label) or EN_DATE_RE.fullmatch(label)
-        if match is None or not match.group(3):
-            raise _UncertainHistoryError
-    return date.fromisoformat(parse_date(label, year=today.year, reference_date=today)[:10])
+        if match is None:
+            raise _UncertainHistoryError(stage="feed_heading_unknown")
+        if not match.group(3):
+            chosen = stamp.year if stamp else confirmed_year
+            if chosen is None:
+                raise _UncertainHistoryError(stage="feed_year_missing")
+            year = chosen
+    parsed = date.fromisoformat(parse_date(label, year=year, reference_date=today)[:10])
+    if stamp is not None and stamp != parsed:
+        raise _UncertainHistoryError(stage="feed_date_conflict")
+    return parsed
 
 
-def _viewport(html: str, today: date, previous: list[_Payment]) -> list[_Payment]:
+def _order_boundary(
+    items: list[_Payment], confirmed_year: int | None
+) -> tuple[list[_Payment], Stage]:
+    if confirmed_year is None:
+        raise _UncertainHistoryError(stage="feed_order")
+    return items, "feed_order"
+
+
+def _viewport(
+    html: str, today: date, previous: list[_Payment], confirmed_year: int | None
+) -> tuple[list[_Payment], Stage | None]:
     parser = _HistoryHtmlParser()
     parser.feed(html)
     parser.close()
@@ -327,7 +380,7 @@ def _viewport(html: str, today: date, previous: list[_Payment]) -> list[_Payment
     known = {item.anchor: item.day for item in previous if item.anchor}
     items: list[_Payment] = []
     day: date | None = None
-    for raw, anchor in zip(parser.items, parser.anchors, strict=True):
+    for raw, anchor, machine in zip(parser.items, parser.anchors, parser.times, strict=True):
         titles = raw["titles"]
         amount = str(raw["amount"])
         heading = str(raw["date"])
@@ -340,20 +393,22 @@ def _viewport(html: str, today: date, previous: list[_Payment]) -> list[_Payment
             raise PublicConnectorError(HISTORY_FORMAT_CHANGED)
         try:
             if heading:
-                day = _dated_heading(heading, today)
+                day = _dated_heading(heading, today, machine, confirmed_year)
             elif day is None:
                 day = known.get(anchor)
             if day is None:
-                raise _UncertainHistoryError
+                return items, "feed_heading_missing"
             row = SyncRow(
                 f"{day.isoformat()}T00:00:00", parse_amount(amount), str(titles[0]), "", "", ""
             )
+        except _UncertainHistoryError as error:
+            return items, error.stage
         except (ValueError, ConnectorError):
             raise PublicConnectorError(HISTORY_FORMAT_CHANGED) from None
         if day > today or (items and day > items[-1].day):
-            raise _UncertainHistoryError
+            return _order_boundary(items, confirmed_year)
         items.append(_Payment(day, row, anchor))
-    return items
+    return items, None
 
 
 def _new_payments(previous: list[_Payment], current: list[_Payment]) -> list[_Payment]:
@@ -383,10 +438,18 @@ class _Feed:
     previous: list[_Payment] = field(default_factory=list)
     rows: list[SyncRow] = field(default_factory=list, repr=False)
     closed: int = 0
+    confirmed_year: int | None = None
+    offer_year: bool = False
     day_anchors: set[str] = field(default_factory=set, repr=False)
 
     def observe(self, html: str, today: date) -> Literal["wait", "scroll", "stop"]:
-        current = _viewport(html, today, self.previous)
+        current, boundary = _viewport(html, today, self.previous, self.confirmed_year)
+        action = self._consume(current)
+        if boundary and action != "stop":
+            raise _UncertainHistoryError(boundary)
+        return action
+
+    def _consume(self, current: list[_Payment]) -> Literal["wait", "scroll", "stop"]:
         fresh = _new_payments(self.previous, current)
         if not fresh:
             return "wait"
@@ -437,6 +500,7 @@ class YandexPayConnector(PlaywrightConnector):
         ConnectorParam(name="password", label="Password", secret=True, required=True),
     ]
     account_params: ClassVar[list[ConnectorParam]] = []
+    TRANSACTIONS_URL = "https://bank.yandex.ru/my/transactions-history"
     HISTORY_URL = "https://bank.yandex.ru/my/history"
     PIN_PANEL = "[class*='LoginPage-module__pinAuthContent'] section.authUi"
     PAY_CARD_FILTER_LABELS = ("Pay card", "Карта Пэй")
@@ -471,6 +535,25 @@ class YandexPayConnector(PlaywrightConnector):
             ):
                 raise
 
+    def pay_blocker(self, page: Page) -> Stage:
+        """
+        Identify a blocking control without recording any page text or values.
+        """
+        checks: tuple[tuple[str, Stage], ...] = (
+            (f"{self.PIN_PANEL}:visible", "pay_pin_panel"),
+            ("input[inputmode='none']:visible", "pay_keypad_input"),
+            ("input[type='password']:visible", "pay_password_input"),
+            ("input:visible", "pay_other_input"),
+            ("dialog:visible, [role='dialog']:visible", "pay_dialog"),
+            ("[aria-busy='true']:visible", "pay_busy"),
+            ("iframe:visible", "pay_frame"),
+            (PAY_ALERT_SELECTOR, "pay_alert"),
+        )
+        return next(
+            (stage for selector, stage in checks if page.locator(selector).count()),
+            "pay_prompt_visible",
+        )
+
     def _idle_pay_page(self, page: Page) -> bool:
         """
         Never navigate away from another origin, an interactive form or a busy page.
@@ -480,12 +563,99 @@ class YandexPayConnector(PlaywrightConnector):
             return False
         if page.locator(
             "input:visible, iframe:visible, dialog:visible, [role='dialog']:visible, "
-            "[role='alertdialog']:visible, [aria-busy='true']:visible, [role='alert']:visible"
+            f"[aria-busy='true']:visible, {PAY_ALERT_SELECTOR}"
         ).count():
-            self.journey.mark("pay_prompt_visible")
+            self.journey.mark(self.pay_blocker(page))
             return False
         self.journey.mark("pay_idle")
         return True
+
+    def _pay_error(self, page: Page, scope: Page | FrameLocator) -> str | None:
+        if not self._pay_typed or not page.url.startswith("https://bank.yandex.ru/"):
+            return None
+        alerts = scope.locator(f"{PAY_ALERT_SELECTOR}, [aria-live]:visible")
+        if not alerts.count():
+            return None
+
+        def matches(pattern: str) -> bool:
+            expression = re.compile(pattern, re.IGNORECASE)
+            return bool(alerts.filter(has_text=expression).count()) or any(
+                scope.get_by_role(role, name=expression).count()
+                for role in ("alert", "alertdialog")
+            )
+
+        if matches(
+            r"срок действия кода ист[её]к|код (?:устарел|просрочен|ист[её]к)|"
+            r"code (?:has )?expired"
+        ):
+            self.journey.mark("pay_code_expired")
+            return PAY_EXPIRED
+        if matches(
+            r"неверный код|код (?:введ[её]н )?неверн|неправильный код|"
+            r"(?:invalid|incorrect) code"
+        ):
+            self.journey.mark("pay_code_rejected")
+            return PAY_REJECTED
+
+        return None
+
+    @staticmethod
+    def _resend_control(scope: Page | FrameLocator) -> Locator | None:
+        for role in ("button", "link"):
+            control = scope.get_by_role(role, name=PAY_RESEND)
+            if control.count() == 1:
+                return control
+        return None
+
+    def _recover_pay_code(self, page: Page, scope: Page | FrameLocator) -> bool:
+        error = self._pay_error(page, scope)
+        if not error:
+            return False
+        control = self._resend_control(scope)
+        if not control:
+            if error == PAY_REJECTED and self.drive_code_step(page, scope, rejected=True):
+                for _ in range(10):
+                    self.pause(page, 500)
+                    if self._pay_error(page, scope) != PAY_REJECTED:
+                        return True
+            raise PublicConnectorError(error)
+        url = page.url
+        prompt = (
+            "Your Yandex Pay code expired. Select Resend SMS to request a new code."
+            if error == PAY_EXPIRED
+            else "Yandex Pay rejected the code. Select Resend SMS to request a new code."
+        )
+        try:
+            button = control.element_handle(timeout=2000)
+            try:
+                answer = self.ask_sms(
+                    ConnectorChallenge(
+                        kind="code", prompt=prompt, code_length=PAY_CODE_LENGTH, can_resend=True
+                    )
+                )
+                if answer != CODE_RESEND:
+                    raise PublicConnectorError(error)
+                if page.url != url or not button.is_visible():
+                    return True
+                if self._pay_error(page, scope) != error:
+                    return True
+                button.click(timeout=70000)
+                self._pay_typed = False
+                self.journey.mark("pay_resend")
+                self.pause(page, 1000)
+            finally:
+                button.dispose()
+        except PlaywrightError:
+            raise PublicConnectorError(PAY_RESEND_FAILED) from None
+        return True
+
+    def _pay_retry(self, page: Page) -> bool:
+        if not self._pay_typed:
+            return False
+        if self._recover_pay_code(page, page):
+            return True
+        iframe = page.locator("iframe")
+        return bool(iframe.count() and self._recover_pay_code(page, iframe.first.content_frame))
 
     def _login_history_ready(self, page: Page, *, reopened: bool) -> bool:
         if page.url.partition("?")[0] != self.HISTORY_URL or page.query_selector("main") is None:
@@ -499,14 +669,17 @@ class YandexPayConnector(PlaywrightConnector):
     def _login(self, page: Page) -> None:
         self._pay_typed = False
         self._open_login_history(page)
-        page.wait_for_timeout(1500)
+        self.pause(page, 1500)
         reopened = False
         idle_url = ""
         idle = 0
         for _ in range(30):
+            if self._pay_retry(page):
+                idle = 0
+                continue
             if self.drive_pin_step(page):
                 idle = 0
-                page.wait_for_timeout(1500)
+                self.pause(page, 1500)
                 continue
             if self._login_history_ready(page, reopened=reopened):
                 return
@@ -531,10 +704,17 @@ class YandexPayConnector(PlaywrightConnector):
                 reopened = True
                 self.journey.mark("history_redirect")
                 self._open_login_history(page)
-            page.wait_for_timeout(1000)
-            page.wait_for_timeout(1500)
+            self.pause(page, 1500)
+        reason = {
+            "pay_alert": PAY_ALERT,
+            "pay_keypad_input": PIN_UNRECOGNIZED,
+            "pay_busy": "Yandex Pay was still loading. Retry sign-in later.",
+            "pay_dialog": "Yandex Pay is waiting for a dialog. Check the Pay app before retrying.",
+            "pay_frame": "Yandex Pay showed an unrecognized embedded sign-in form.",
+            "pay_other_input": "Yandex Pay is waiting for an unrecognized input.",
+        }.get(self.journey.last or "", LOGIN_FAILED)
         self.journey.mark("login_exhausted")
-        raise PublicConnectorError(LOGIN_FAILED)
+        raise PublicConnectorError(reason)
 
     def _handle_login_form(self, page: Page) -> bool:
         if "/auth/suggest" in page.url and self.choose_suggested_account(page):
@@ -543,7 +723,75 @@ class YandexPayConnector(PlaywrightConnector):
             return True
         if not self.drive_auth_step(page):
             return False
-        page.wait_for_timeout(1500)
+        self.pause(page, 1500)
+        return True
+
+    @staticmethod
+    def _pin_prompt(page: Page) -> str | None:
+        labels = page.locator(
+            "input[inputmode='none']:visible >> xpath=.. >> "
+            "css=:is(h1, h2, h3, [role='heading'], label):visible"
+        )
+        if labels.count() != 1:
+            return None
+        for pattern, prompt in (
+            (r"введите|enter", "Enter your Yandex Pay PIN."),
+            (r"придумайте|создайте|create|set", "Create a Yandex Pay PIN."),
+            (r"повторите|подтвердите|repeat|confirm", "Confirm your Yandex Pay PIN."),
+        ):
+            if labels.filter(
+                has_text=re.compile(
+                    rf"^\s*(?:{pattern})\s+(?:(?:your|a|the|свой|новый)\s+)?"
+                    r"(?:(?:пин|pin)(?:[- ]?(?:код|code))?(?: для входа)?|код[- ]пароль|"
+                    r"код (?:для )?входа|код доступа|passcode)"
+                    r"(?:\s+(?:в |для |от )?(?:яндекс пэй|пэй|yandex pay))?[.!]?\s*$",
+                    re.IGNORECASE,
+                )
+            ).count():
+                return prompt
+        return None
+
+    def _wait_for_keypad_change(self, page: Page, node: Element, url: str, prompt: str) -> None:
+        for _ in range(10):
+            if page.url != url or not node.is_visible() or self._pin_prompt(page) != prompt:
+                return
+            self.pause(page, 500)
+        raise PublicConnectorError(PIN_INPUT_FAILED)
+
+    def _keypad_step(self, page: Page) -> bool:
+        field = page.locator("input[inputmode='none']:visible:not([autocomplete='one-time-code'])")
+        if field.count() != 1:
+            return False
+        prompt = self._pin_prompt(page)
+        if not prompt:
+            self.journey.mark("pay_keypad_input")
+            return False
+        url = page.url
+        try:
+            node = field.element_handle(timeout=2000)
+            try:
+                self.journey.mark("pin")
+                value = self.ask_sms(ConnectorChallenge(kind="pin", prompt=prompt, code_length=4))
+                if re.fullmatch(r"[0-9]{4}", value) is None:
+                    raise PublicConnectorError(PIN_INVALID)
+                if page.url != url or not node.is_visible() or self._pin_prompt(page) != prompt:
+                    return True
+                if field.count() != 1 or node.get_attribute("inputmode") != "none":
+                    return True
+                buttons = page.locator("button:visible, [role='button']:visible")
+                keys = [label.strip() for label in buttons.all_inner_texts()]
+                if all(keys.count(key) == 1 for key in "0123456789"):
+                    for digit in value:
+                        if page.url != url or not node.is_visible():
+                            return True
+                        buttons.filter(has_text=re.compile(rf"^\s*{digit}\s*$")).click(timeout=5000)
+                else:
+                    node.type(value, delay=100, timeout=5000)
+                self._wait_for_keypad_change(page, node, url, prompt)
+            finally:
+                node.dispose()
+        except PlaywrightError:
+            raise PublicConnectorError(PIN_INPUT_FAILED) from None
         return True
 
     def drive_pin_step(self, page: Page) -> bool:
@@ -554,7 +802,8 @@ class YandexPayConnector(PlaywrightConnector):
             return False
         field = page.locator(f"{self.PIN_PANEL} input[inputmode='none']:visible")
         if field.count() != 1:
-            return False
+            restored = bool(self.session and self.session.get("cookies"))
+            return (self._pay_typed or restored) and self._keypad_step(page)
         headings = page.locator(f"{self.PIN_PANEL} h1").all_inner_texts()
         if not headings or not headings[0].strip():
             return False
@@ -613,7 +862,7 @@ class YandexPayConnector(PlaywrightConnector):
                 raise PublicConnectorError(ACCOUNT_NOT_FOUND)
             candidate = cards.nth(choices[answer])
         candidate.click(timeout=5000)
-        page.wait_for_timeout(1500)
+        self.pause(page, 1500)
         return True
 
     @staticmethod
@@ -676,12 +925,12 @@ class YandexPayConnector(PlaywrightConnector):
             )
             if value == CAPTCHA_REFRESH:
                 page.get_by_text("Another code", exact=True).first.click(timeout=5000)
-                page.wait_for_timeout(1000)
+                self.pause(page, 1000)
                 return True
             self.shot(page, "captcha-before")
             captcha.first.fill(value, timeout=5000)
             page.get_by_text("Submit", exact=True).first.click(timeout=5000)
-            page.wait_for_timeout(1500)
+            self.pause(page, 1500)
             self.shot(page, "captcha-after")
             return True
         return False
@@ -692,7 +941,9 @@ class YandexPayConnector(PlaywrightConnector):
         iframe = page.locator("iframe")
         return bool(iframe.count() and self.drive_code_step(page, iframe.first.content_frame))
 
-    def drive_code_step(self, page: Page, scope: Page | FrameLocator) -> bool:
+    def drive_code_step(
+        self, page: Page, scope: Page | FrameLocator, *, rejected: bool = False
+    ) -> bool:
         """
         Submit the OTP format belonging to the current Yandex authentication surface.
         """
@@ -707,12 +958,12 @@ class YandexPayConnector(PlaywrightConnector):
             except PlaywrightError:
                 return True
             try:
-                return self._answer_code(page, scope, field, challenge_url)
+                return self._answer_code(page, scope, field, challenge_url, rejected=rejected)
             finally:
                 field.dispose()
         return False
 
-    def _ask_code(self, *, yandex_pay_code: bool) -> str:
+    def _ask_code(self, *, yandex_pay_code: bool, rejected: bool) -> str:
         if yandex_pay_code:
             self.journey.mark("pay")
             self._checkpoint_cookies()
@@ -724,7 +975,9 @@ class YandexPayConnector(PlaywrightConnector):
         value = self.ask_sms(
             ConnectorChallenge(
                 kind="code",
-                prompt=prompt,
+                prompt="Yandex Pay rejected the code. Enter the correct 4-digit code."
+                if rejected
+                else prompt,
                 code_length=PAY_CODE_LENGTH if yandex_pay_code else 6,
                 can_resend=not yandex_pay_code,
             )
@@ -739,15 +992,27 @@ class YandexPayConnector(PlaywrightConnector):
         if self._pay_typed:
             self.journey.mark("pay_typed")
 
+    @staticmethod
+    def _focus_code(field: Element, *, rejected: bool) -> None:
+        if rejected:
+            field.fill("", timeout=5000)
+        field.click(timeout=5000)
+
     def _answer_code(
-        self, page: Page, scope: Page | FrameLocator, field: Element, challenge_url: str
+        self,
+        page: Page,
+        scope: Page | FrameLocator,
+        field: Element,
+        challenge_url: str,
+        *,
+        rejected: bool,
     ) -> bool:
         """Keep the answer bound to the visible field that initiated this prompt."""
         try:
             maximum = field.get_attribute("maxlength")
         except PlaywrightError:
             return True
-        yandex_pay_code = "/_pay/login" in challenge_url or maximum == "4"
+        yandex_pay_code = rejected or "/_pay/login" in challenge_url or maximum == "4"
 
         def current() -> bool:
             """Check the original node, not a fresh locator match."""
@@ -760,7 +1025,7 @@ class YandexPayConnector(PlaywrightConnector):
             except PlaywrightError:
                 return False
 
-        value = self._ask_code(yandex_pay_code=yandex_pay_code)
+        value = self._ask_code(yandex_pay_code=yandex_pay_code, rejected=rejected)
         if not current():
             self.journey.mark("code_changed")
             return True
@@ -772,10 +1037,10 @@ class YandexPayConnector(PlaywrightConnector):
                     re.IGNORECASE,
                 ),
             ).first.click(timeout=70000)
-            page.wait_for_timeout(1000)
+            self.pause(page, 1000)
         else:
             try:
-                field.click(timeout=5000)
+                self._focus_code(field, rejected=rejected)
                 if not current():
                     return True
                 self._type_answer(page, value)
@@ -787,9 +1052,12 @@ class YandexPayConnector(PlaywrightConnector):
         return True
 
     def _check_history(self, page: Page) -> None:
-        if page.url.partition("?")[0] != self.HISTORY_URL or page.query_selector("main") is None:
+        expected = getattr(self, "_feed_url", self.HISTORY_URL)
+        if page.url.partition("?")[0] != expected or page.query_selector("main") is None:
             self.journey.mark("history_lost")
             raise PublicConnectorError(LOGIN_FAILED)
+        if expected == self.TRANSACTIONS_URL and page.url != self._selected_url:
+            raise PublicConnectorError(FILTER_MISSING)
         if not self.pay_card_filter_active(page):
             raise PublicConnectorError(FILTER_MISSING)
 
@@ -799,8 +1067,9 @@ class YandexPayConnector(PlaywrightConnector):
 
     def _observe_history(
         self, page: Page, feed: _Feed, today: date, zone: ZoneInfo
-    ) -> Literal["wait", "scroll", "stop", "midnight"]:
+    ) -> Literal["wait", "scroll", "stop", "midnight", "year"]:
         if not self._history_ready(page):
+            self.journey.mark("feed_busy")
             return "wait"
         try:
             html = page.content()
@@ -813,11 +1082,43 @@ class YandexPayConnector(PlaywrightConnector):
             return "midnight"
         try:
             return feed.observe(html, today)
-        except _UncertainHistoryError:
-            return "stop"
+        except _UncertainHistoryError as error:
+            self.journey.mark(error.stage)
+            return "year" if feed.offer_year and error.stage == "feed_year_missing" else "stop"
+
+    def _confirm_year(self, feed: _Feed, today: date) -> None:
+        feed.offer_year = False
+        choice = self.ask_sms(
+            ConnectorChallenge(
+                kind="year",
+                prompt=(
+                    "Yandex Pay omitted the year. Only continue if the dates without a year "
+                    f"belong to {today.year}. This applies to this sync only."
+                ),
+                accounts=[
+                    f"Use {today.year} for dates without a year",
+                    "Stop at the first uncertain date",
+                ],
+            )
+        )
+        if choice == "1":
+            feed.confirmed_year = today.year
+
+    def _mark_stalled(self, feed: _Feed) -> None:
+        if self.journey.last != "feed_busy":
+            self.journey.mark("feed_stalled" if feed.previous else "feed_no_items")
+        logging.getLogger(__name__).info("Yandex Pay history: source_stalled")
 
     def _read_period(self, page: Page, plan: PullPlan, today: date) -> SyncBatch | None:
-        feed = _Feed(plan.period)
+        feed = _Feed(
+            plan.period,
+            offer_year=(
+                os.environ.get("MONORI_YANDEX_CONFIRM_YEAR") == "1"
+                and plan.period.start is not None
+                and plan.period.end.year == today.year
+                and (plan.period.start.year == today.year or plan.period.end == today)
+            ),
+        )
         deadline = monotonic() + HISTORY_TIMEOUT_SECONDS
         for view in range(HISTORY_VIEW_LIMIT):
             for delay in HISTORY_POLL_MS:
@@ -825,19 +1126,29 @@ class YandexPayConnector(PlaywrightConnector):
                     msg = "History sync cancelled"
                     raise ConnectorError(msg)
                 if monotonic() >= deadline:
+                    self.journey.mark("feed_deadline")
                     return feed.result()
-                page.wait_for_timeout(delay)
+                self.pause(page, delay)
                 action = self._observe_history(page, feed, today, plan.capabilities.timezone)
+                if action == "year":
+                    started = monotonic()
+                    self._confirm_year(feed, today)
+                    deadline += monotonic() - started
+                    action = (
+                        "stop"
+                        if feed.confirmed_year is None
+                        else self._observe_history(page, feed, today, plan.capabilities.timezone)
+                    )
                 if action == "midnight":
                     return None
                 if action == "stop":
                     return feed.result()
                 if action == "scroll":
                     if view + 1 < HISTORY_VIEW_LIMIT and not self.cancelled.is_set():
-                        page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
+                        self._scroll_feed(page)
                     break
             else:
-                logging.getLogger(__name__).info("Yandex Pay history: source_stalled")
+                self._mark_stalled(feed)
                 return feed.result()
         return feed.result()
 
@@ -849,11 +1160,59 @@ class YandexPayConnector(PlaywrightConnector):
         except PlaywrightError:
             raise PublicConnectorError(HISTORY_READ_FAILED) from None
 
+    def _scroll_feed(self, page: Page) -> None:
+        nested = page.evaluate(
+            """
+            () => {
+                const items = document.querySelectorAll('main a[aria-haspopup="true"]');
+                let node = items[items.length - 1]?.parentElement;
+                while (node && node !== document.scrollingElement) {
+                    if (node.scrollHeight > node.clientHeight && node.clientHeight > 0 &&
+                        ['scroll', 'auto', 'overlay'].includes(getComputedStyle(node).overflowY)) {
+                        node.scrollTo({top: node.scrollHeight, behavior: 'instant'});
+                        return true;
+                    }
+                    node = node.parentElement;
+                }
+                const root = document.scrollingElement ?? document.body;
+                window.scrollTo(0, root.scrollHeight);
+                return false;
+            }
+            """
+        )
+        self.journey.mark("feed_nested_scroll" if nested else "feed_window_scroll")
+
+    def _open_transactions(self, page: Page) -> bool:
+        page.goto(self.TRANSACTIONS_URL, wait_until="domcontentloaded")
+        self.pause(page, 1500)
+        if page.url.partition("?")[0] != self.TRANSACTIONS_URL:
+            if page.url.partition("?")[0] != self.HISTORY_URL:
+                raise PublicConnectorError(HISTORY_READ_FAILED)
+            return False
+        try:
+            self.select_pay_card_filter(page)
+            self._selected_url = page.url
+            self._feed_url = self.TRANSACTIONS_URL
+            self._check_history(page)
+        except PublicConnectorError as error:
+            if str(error) != FILTER_MISSING:
+                raise
+            return False
+        return page.locator("main a[aria-haspopup='true']").count() > 0
+
     def _download_period(self, page: Page, plan: PullPlan) -> SyncBatch:
         for attempt in range(2):
-            if attempt:
-                page.goto(self.HISTORY_URL, wait_until="domcontentloaded")
-            self.select_pay_card_filter(page)
+            pilot = os.environ.get("MONORI_YANDEX_TRANSACTIONS_PAGE") == "1"
+            if pilot and self._open_transactions(page):
+                self.journey.mark("feed_transactions")
+            else:
+                self._feed_url = self.HISTORY_URL
+                if attempt or pilot:
+                    page.goto(self.HISTORY_URL, wait_until="domcontentloaded")
+                if pilot:
+                    self.journey.mark("feed_history_fallback")
+                    self.pause(page, 1500)
+                self.select_pay_card_filter(page)
             today = datetime.now(plan.capabilities.timezone).date()
             result = self._read_period(page, plan, today)
             if result is not None:
@@ -866,13 +1225,13 @@ class YandexPayConnector(PlaywrightConnector):
         Load all lazily rendered history items and parse their visible fields.
         """
         page.goto(self.HISTORY_URL, wait_until="domcontentloaded")
-        page.wait_for_timeout(1500)
+        self.pause(page, 1500)
         self.select_pay_card_filter(page)
         previous = 0
         for _ in range(60):
             count = page.locator("main a[aria-haspopup='true']").count()
-            page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
-            page.wait_for_timeout(750)
+            self._scroll_feed(page)
+            self.pause(page, 750)
             current = page.locator("main a[aria-haspopup='true']").count()
             if current == previous and current == count:
                 break
@@ -918,6 +1277,23 @@ class YandexPayConnector(PlaywrightConnector):
         """
         Return whether the Pay card history filter is active.
         """
+        if page.url.partition("?")[0] == YandexPayConnector.TRANSACTIONS_URL:
+            return bool(
+                page.evaluate(
+                    """
+                () => {
+                    const params = new URL(location.href).searchParams;
+                    const ids = params.getAll('selectedSourceFilterId');
+                    return ids.length === 1 && /^<SOURCE>::WALLET_[a-zA-Z0-9_-]+$/.test(ids[0])
+                        && [...document.querySelectorAll('main button')].some(button =>
+                            button.getClientRects().length &&
+                            ['Pay card', 'Карта Пэй'].includes(button.innerText.trim()) &&
+                            (button.disabled || button.className.includes('isActive') ||
+                                button.getAttribute('aria-pressed') === 'true'));
+                }
+                """
+                )
+            )
         return bool(
             page.evaluate(
                 """

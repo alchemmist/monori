@@ -375,14 +375,14 @@ def test_fail_sanitizes_internal_errors_but_keeps_public_ones(
     monkeypatch.setattr(conns, "_mark_error", fake_mark_error)
 
     with pytest.raises(HTTPException) as excinfo:
-        _fail(sqlite3.connect(":memory:"), 42, RuntimeError("raw internal traceback"))
+        _fail(sqlite3.connect(":memory:"), _row(id=42), RuntimeError("raw internal traceback"))
     assert excinfo.value.status_code == 502
     assert excinfo.value.detail == conns.SYNC_FAILED
     assert seen == [(42, conns.SYNC_FAILED)]
 
     seen.clear()
     with pytest.raises(HTTPException) as excinfo:
-        _fail(sqlite3.connect(":memory:"), 7, PublicConnectorError("bank said no"))
+        _fail(sqlite3.connect(":memory:"), _row(), PublicConnectorError("bank said no"))
     assert excinfo.value.status_code == 502
     assert excinfo.value.detail == "bank said no"
     assert seen == [(7, "bank said no")]

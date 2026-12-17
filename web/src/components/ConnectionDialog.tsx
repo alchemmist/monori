@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
 import { Button, Radio } from "@mantine/core";
 import { useStore } from "../store.js";
 import { previewRequest, standard, selectedRange, submission } from "./syncPeriod.js";
@@ -21,6 +21,8 @@ import type {
     SyncResult,
     SyncCommand,
 } from "../types.js";
+
+const BrowserPreview = lazy(() => import("./BrowserPreview.jsx"));
 
 const STATUS_THEME: Record<string, string> = {
     connected: "success",
@@ -115,6 +117,8 @@ export default function ConnectionDialog({
     const [result, setResult] = useState<SyncResult | null>(null);
     const [error, setError] = useState("");
     const [pendingLink, setPendingLink] = useState<Id | null>(null);
+    const localPreview = import.meta.env.DEV && import.meta.env["VITE_LOCAL_BANK_PREVIEW"] === "1";
+    const [previewEpoch, setPreviewEpoch] = useState(0);
     const [connId, setConnId] = useState<Id | null>(connection?.id ?? null);
 
     useEffect(() => {
@@ -137,12 +141,12 @@ export default function ConnectionDialog({
     const connector = connectors.find((c) => `${c.bank}/${c.kind}` === bankKey) ?? null;
     const isYandexPay = (connection?.bank ?? connector?.bank) === "yandex_pay";
     const isPin = challenge?.kind === "pin";
-    const isAccount = challenge?.kind === "account";
+    const isChoice = challenge?.kind === "account" || challenge?.kind === "year";
     const isCaptcha = challenge?.kind === "captcha";
     const isCodeChallenge = challenge?.kind === "code";
     const yandexCodeLength = challenge?.codeLength ?? 6;
     const captchaUrl = challenge?.imageUrl ?? "";
-    const numericCode = isYandexPay && !isCaptcha && !isAccount;
+    const numericCode = isYandexPay && !isCaptcha && !isChoice;
     const submittedCode = numericCode ? code.replace(/\D/g, "") : code.trim();
     const codeComplete = numericCode
         ? submittedCode.length === yandexCodeLength
@@ -173,7 +177,12 @@ export default function ConnectionDialog({
     const source = connection == null ? connector : readyConnector;
     const calendar = source?.manualPeriods;
     const archiveSync = source?.archiveSync === true;
-    const [selection, setSelection] = useState(standard);
+    const [draftPeriod, setSelection] = useState<typeof standard>();
+    const selection =
+        draftPeriod ??
+        (calendar
+            ? { choice: "custom" as const, start: calendar.today, end: calendar.today }
+            : standard);
     const range = selectedRange(calendar, selection, archiveSync);
     const [preview, setPreview] = useState<{
         timezone: string;
@@ -244,6 +253,7 @@ export default function ConnectionDialog({
         setBusy(true);
         try {
             await cancelConnectionSync(connectionId, runId);
+            setPreviewEpoch((epoch) => epoch + 1);
             const latest = await api.syncProgress(connectionId);
             if (latest?.runId === runId) {
                 setProgress({ ...latest, connectionId });
@@ -448,7 +458,7 @@ export default function ConnectionDialog({
                     value={bankKey}
                     onChange={(key) => {
                         setBankKey(key);
-                        setSelection(standard);
+                        setSelection(undefined);
                     }}
                     data={connectors.map((c) => ({
                         value: `${c.bank}/${c.kind}`,
@@ -653,7 +663,24 @@ export default function ConnectionDialog({
             </div>
         );
         footer = { apply: "Close", onApply: onClose, applyProps: { disabled: true } };
-    } else if (signIn && isAccount) {
+    } else if (
+        signIn &&
+        isYandexPay &&
+        isCodeChallenge &&
+        challenge.codeLength === 4 &&
+        challenge.canResend
+    ) {
+        body = (
+            <div role="alert">
+                <Txt tone="danger">{challenge.prompt}</Txt>
+            </div>
+        );
+        footer = {
+            apply: "Resend SMS",
+            onApply: () => confirmSms(signIn, CODE_RESEND),
+            applyProps: { loading: busy },
+        };
+    } else if (signIn && isChoice) {
         body = (
             <Radio.Group label={challenge.prompt} value={code} onChange={setCode}>
                 {challenge.accounts.map((name, index) => (
@@ -790,7 +817,9 @@ export default function ConnectionDialog({
                     >
                         Source #{accountId} · {requested.start} — {requested.end}:{" "}
                         {outcome === "partial"
-                            ? "Partial — some transactions may be missing"
+                            ? result.inserted === 0 && result.skipped === 0
+                                ? "Partial — no transactions were imported. The bank did not confirm an empty period."
+                                : "Partial — some transactions may be missing"
                             : outcome === "empty"
                               ? "No transactions in this period"
                               : "Complete"}
@@ -832,6 +861,7 @@ export default function ConnectionDialog({
     }
 
     const apply = footer.onApply;
+    const previewRun = signIn && !signIn.background ? signIn.cancelRunId : activeRun?.runId;
     return (
         <Tab
             title={`Bank sync — ${account.name}`}
@@ -886,6 +916,7 @@ export default function ConnectionDialog({
                     <SyncPeriodPicker
                         calendar={calendar}
                         selection={selection}
+                        longHistory={source.bank === "tbank" || source.bank === "yandex_pay"}
                         archiveSync={archiveSync}
                         verifiedRefresh={Boolean(readyConnector?.verifiedRefresh)}
                         onChange={(value) => {
@@ -919,6 +950,15 @@ export default function ConnectionDialog({
                             Requested: {range.start} — {range.end}
                         </Txt>
                     )}
+                {localPreview && connId != null && progress?.stage !== "cancelled" && (
+                    <Suspense fallback={null}>
+                        <BrowserPreview
+                            key={`${connId}:${previewEpoch}`}
+                            id={connId}
+                            runId={previewRun}
+                        />
+                    </Suspense>
+                )}
             </div>
         </Tab>
     );

@@ -29,6 +29,7 @@ followed by ``playwright install chromium``.
 
 import contextlib
 import csv
+import io
 import logging
 import os
 import pathlib
@@ -37,7 +38,7 @@ import tempfile
 from collections import Counter
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
-from typing import ClassVar, override
+from typing import ClassVar, Never, override
 from urllib.parse import parse_qs, quote, urlencode, urlsplit
 from zoneinfo import ZoneInfo
 
@@ -50,6 +51,7 @@ from monori.server.app.connectors.base import (
     SyncRow,
     register,
 )
+from monori.server.app.connectors.diagnostics import Journey, Stage
 from monori.server.app.connectors.periods import PullPlan, SyncBatch, SyncCapabilities
 from monori.server.app.connectors.playwright import (
     Page as _Page,
@@ -63,6 +65,8 @@ from monori.server.app.importer import (
     HEADER_ALIASES,
     HEADER_FIRST_CELLS,
     MIN_STATEMENT_COLUMNS,
+    ImportRow,
+    ParseError,
     parse_statement,
 )
 from monori.server.app.sync_protocol import MAX_BATCH_BYTES
@@ -77,6 +81,14 @@ class _LoginState:
 
 type _LocatorPage = _Page
 
+TLS_ERRORS: dict[str, tuple[Stage, str]] = {
+    "ERR_CERT_AUTHORITY_INVALID": ("tls_untrusted", "untrusted certificate issuer"),
+    "ERR_CERT_DATE_INVALID": ("tls_date", "certificate date invalid; check the system clock"),
+    "ERR_CERT_COMMON_NAME_INVALID": ("tls_hostname", "certificate hostname mismatch"),
+    "ERR_CERT_REVOKED": ("tls_revoked", "certificate revoked"),
+    "ERR_SSL_PROTOCOL_ERROR": ("tls_protocol", "TLS protocol error"),
+    "ERR_SSL_VERSION_OR_CIPHER_MISMATCH": ("tls_version", "TLS version or cipher mismatch"),
+}
 ENTRY_FAILED = "T-Bank sign-in page could not be opened. Try again later."
 LOGIN_BLOCKED = "T-Bank blocked sign-in. Check access in the bank app before retrying."
 LOGIN_FAILED = "T-Bank sign-in did not reach the account page. Check your login and try again."
@@ -134,38 +146,96 @@ def _check_location(page: _Page, expected: str) -> None:
         raise PublicConnectorError(msg)
 
 
-def _validate_export(text: str) -> str:
-    """Use the first separator: the required date header contains none."""
-    lines = (line for line in text.splitlines() if line.strip())
+def _invalid_csv(journey: Journey, stage: Stage) -> Never:
+    journey.mark(stage)
+    raise PublicConnectorError(STATEMENT_INVALID)
+
+
+def _column_name(raw: str) -> str:
+    name = " ".join(raw.strip().lstrip("\ufeff").lower().split())
+    aliases = {
+        "transaction date": "operation date",
+        "transaction date and time": "operation date",
+        "operation date and time": "operation date",
+        "дата и время операции": "дата операции",
+        "transaction amount": "operation amount",
+        "transaction status": "status",
+        "transaction description": "description",
+        "статус операции": "статус",
+        "описание операции": "описание",
+    }
+    return aliases.get(name, name)
+
+
+def _check_columns(header: list[str], journey: Journey) -> int:
+    fields = [HEADER_ALIASES.get(column) for column in header]
+    if not any(fields):
+        _invalid_csv(journey, "csv_header")
+    required: dict[str, Stage] = {
+        "op_date": "csv_date",
+        "amount": "csv_amount",
+        "description": "csv_description",
+        "status": "csv_status",
+    }
+    for name, stage in required.items():
+        if fields.count(name) != 1:
+            _invalid_csv(journey, stage)
+    if len(header) < MIN_STATEMENT_COLUMNS:
+        _invalid_csv(journey, "csv_short")
+    return fields.index("op_date")
+
+
+def _validate_export(text: str, journey: Journey, *, legacy: bool) -> tuple[str, str | None]:
+    """Validate complete CSV records before passing them to the line-oriented importer."""
+    source = io.StringIO(text, newline="")
+    lines = (line for line in source if line.strip())
     first = next(lines, "")
+    if re.fullmatch(r"sep=[;,]", first.strip(), re.IGNORECASE):
+        first = next(lines, "")
+    if not first.strip():
+        _invalid_csv(journey, "csv_empty")
     delimiter = next((char for char in first if char in "\t;,"), ",")
     header = [
-        part.strip().lower() for part in next(csv.reader([first], delimiter=delimiter, strict=True))
+        _column_name(part)
+        for part in next(csv.reader([first.strip()], delimiter=delimiter, strict=True))
     ]
-    fields = [HEADER_ALIASES.get(column) for column in header]
-    required = ("op_date", "amount", "description", "status")
-    if (
-        len(header) < MIN_STATEMENT_COLUMNS
-        or header[0] not in HEADER_FIRST_CELLS
-        or any(fields.count(name) != 1 for name in required)
-    ):
-        raise PublicConnectorError(STATEMENT_INVALID)
-    for line in lines:
-        row = next(csv.reader([line], delimiter=delimiter, strict=True))
-        if len(row) != len(header) or row[0].strip().lower() in HEADER_FIRST_CELLS:
-            raise PublicConnectorError(STATEMENT_INVALID)
-    return delimiter
+    if legacy and not {"op_date", "amount"} <= {HEADER_ALIASES.get(name) for name in header}:
+        return text, None
+    index = _check_columns(header, journey)
+    header.insert(0, header.pop(index))
+    normalized = io.StringIO()
+    writer = csv.writer(normalized, delimiter=delimiter)
+    writer.writerow(header)
+    for row in csv.reader(source, delimiter=delimiter, strict=True):
+        if not row or (len(row) == 1 and not row[0].strip()):
+            continue
+        if len(row) != len(header):
+            _invalid_csv(journey, "csv_width")
+        row.insert(0, row.pop(index))
+        if _column_name(row[0]) in HEADER_FIRST_CELLS:
+            _invalid_csv(journey, "csv_repeated")
+        writer.writerow(" ".join(value.splitlines()) for value in row)
+    return normalized.getvalue(), delimiter
 
 
-def _range_statement(text: str, plan: PullPlan) -> SyncBatch:
-    """Filter dates without claiming that the CSV was not clipped."""
+def _parse_export(
+    text: str, journey: Journey, *, legacy: bool
+) -> tuple[list[ImportRow], list[ParseError]]:
     try:
-        delimiter = _validate_export(text)
-        rows, errors = parse_statement(text, delimiter=delimiter)
+        normalized, delimiter = _validate_export(text, journey, legacy=legacy)
     except csv.Error:
-        raise PublicConnectorError(STATEMENT_INVALID) from None
+        _invalid_csv(journey, "csv_quoting")
+    try:
+        return parse_statement(normalized, delimiter=delimiter)
+    except (ValueError, OverflowError):
+        _invalid_csv(journey, "csv_value")
+
+
+def _range_statement(text: str, plan: PullPlan, journey: Journey) -> SyncBatch:
+    """Filter dates without claiming that the CSV was not clipped."""
+    rows, errors = _parse_export(text, journey, legacy=False)
     if errors:
-        raise PublicConnectorError(STATEMENT_INVALID)
+        _invalid_csv(journey, "csv_value")
     selected = tuple(
         row.to_sync_dict()
         for row in rows
@@ -184,6 +254,7 @@ class TBankPlaywrightConnector(PlaywrightConnector):
     kind = "playwright"
     label = "T-Bank (browser sync)"
     debug_name = "tbank"
+    checkpoint_login = True
     capabilities = range_pilot_capabilities()
     connection_params: ClassVar[list[ConnectorParam]] = [
         ConnectorParam(name="phone", label="Phone", required=True),
@@ -292,13 +363,13 @@ class TBankPlaywrightConnector(PlaywrightConnector):
         with contextlib.suppress(Exception):
             page.locator(self.SEL_PIN).first.click(timeout=5_000)
         page.keyboard.type(digits)
-        page.wait_for_timeout(1_000)
+        self.pause(page, 1_000)
 
     def _dismiss_interstitials(self, page: _Page) -> None:
         for label in ("Не сейчас", "Пропустить", "Позже", "Закрыть"):
             with contextlib.suppress(Exception):
                 page.locator(f"text={label}").first.click(timeout=3_000)
-                page.wait_for_timeout(1_000)
+                self.pause(page, 1_000)
 
     @override
     def ensure_logged_in(self, page: _Page) -> None:
@@ -324,7 +395,15 @@ class TBankPlaywrightConnector(PlaywrightConnector):
         if code == "ERR_NAME_NOT_RESOLVED":
             self.journey.mark("dns_failure")
         elif code.startswith(("ERR_CERT_", "ERR_SSL_")):
-            self.journey.mark("tls_failure")
+            fallback: tuple[Stage, str] = (
+                ("tls_certificate", "certificate validation failed")
+                if code.startswith("ERR_CERT_")
+                else ("tls_failure", "TLS handshake failed")
+            )
+            stage, reason = TLS_ERRORS.get(code, fallback)
+            self.journey.mark(stage)
+            message = f"T-Bank secure connection failed: {reason}."
+            raise PublicConnectorError(message) from None
         else:
             self.journey.mark("entry_failed")
         return False
@@ -350,7 +429,7 @@ class TBankPlaywrightConnector(PlaywrightConnector):
         except PlaywrightError as error:
             if not self._entry_error(error):
                 raise PublicConnectorError(ENTRY_FAILED) from None
-            page.wait_for_timeout(1000)
+            self.pause(page, 1000)
             self._raise_if_auth_error(page)
             self._raise_if_access_denied(page)
             if page.url.startswith(("https://id.tbank.ru/", self.URL_LOGIN)):
@@ -368,7 +447,7 @@ class TBankPlaywrightConnector(PlaywrightConnector):
 
     def _login(self, page: _Page) -> None:
         self._open_home(page)
-        page.wait_for_timeout(1_500)
+        self.pause(page, 1_500)
         self.shot(page, "01-open")
         if self.is_logged_in(page):
             return
@@ -382,7 +461,7 @@ class TBankPlaywrightConnector(PlaywrightConnector):
         )
         if not on_sso:
             page.goto(self.URL_LOGIN, wait_until="domcontentloaded")
-            page.wait_for_timeout(1_500)
+            self.pause(page, 1_500)
         self.shot(page, "02-login")
         self.journey.mark("sso")
         self._drive_sso_login(page)
@@ -404,7 +483,7 @@ class TBankPlaywrightConnector(PlaywrightConnector):
             if self.is_logged_in(page):
                 return
             self._drive_sso_step(page, state)
-            page.wait_for_timeout(self.STEP_PAUSE_MS)
+            self.pause(page, self.STEP_PAUSE_MS)
             self.shot(page, f"step-{step:02d}")
 
     def _drive_sso_step(self, page: _Page, state: _LoginState) -> None:
@@ -528,7 +607,7 @@ class TBankPlaywrightConnector(PlaywrightConnector):
             _check_location(page, url)
             if path.stat().st_size > MAX_BATCH_BYTES:
                 return SyncBatch(window=plan.period, rows=())
-            return _range_statement(decode_statement(path.read_bytes()), plan)
+            return _range_statement(decode_statement(path.read_bytes()), plan, self.journey)
 
     def _download_csv(self, page: _Page, path: pathlib.Path) -> None:
         with page.expect_download(timeout=self.LOGIN_TIMEOUT_MS) as dl:
@@ -543,17 +622,17 @@ class TBankPlaywrightConnector(PlaywrightConnector):
 
         with contextlib.suppress(Exception):
             page.wait_for_load_state("networkidle", timeout=self.LOGIN_TIMEOUT_MS)
-        page.wait_for_timeout(2_500)
+        self.pause(page, 2_500)
         self.shot(page, "08-operations")
 
         page.locator(self.SEL_EXPORT_TRIGGER).first.click(timeout=self.LOGIN_TIMEOUT_MS)
-        page.wait_for_timeout(1_000)
+        self.pause(page, 1_000)
         self.shot(page, "09-export-menu")
         with tempfile.NamedTemporaryFile(suffix=".csv") as tmp:
             path = pathlib.Path(tmp.name)
             self._download_csv(page, path)
             text = decode_statement(path.read_bytes())
-        rows, errors = parse_statement(text)
+        rows, errors = _parse_export(text, self.journey, legacy=True)
         if errors:
             reasons = ", ".join(
                 f"{reason}: {count}" for reason, count in Counter(e.error for e in errors).items()

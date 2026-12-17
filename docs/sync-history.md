@@ -5,7 +5,8 @@ sync** for an existing one. Check which local accounts share this login. A
 request applies to **all linked accounts**, not just the one whose menu you
 opened. Review the bank reference and card routing before importing.
 
-**Standard sync** is the default. It runs the connector's usual import without
+The tab opens with **Last day** when date selection is supported. Otherwise it
+uses **Standard sync**. It runs the connector's usual import without
 a date request. It does not promise a full archive or an incremental read.
 Upgrading an existing connection does not download older statements, mark
 old transactions as verified or turn on a schedule. If a date picker is absent,
@@ -15,17 +16,23 @@ use the standard action or [import a statement](importing.md).
 
 | Goal | Action | What happens |
 | --- | --- | --- |
-| Check a particular week, even if imported before | Start a new sync with **Last 7 days** or **Custom dates** | Reads the requested dates again. A new read can find late postings. |
+| Check a particular week, even if imported before | Start a new sync with **Last week** or type dates in **Sync period** | Reads the requested dates again. A new read can find late postings. |
 | Bring a verified account up to date | **Incremental refresh** → **Preview dates** | Revisits the end of continuous verified history, then reads through today. Check each account's dates before confirming. |
 | Repair a gap in an older month | **Fill next gap** → select dates → **Preview dates** | Requests the earliest uncovered interval per account. Skips covered accounts. Check again for further gaps. |
 | Finish an interrupted download | **Resume sync** | Keeps the original dates and skips saved deliveries. It may ask you to sign in again. |
 | Finish a live login | **Continue sign-in** | Retrieves the current question. Enter the answer only in Monori. |
-| Read the entire archive a bank can prove | **All available history** | The bank must confirm the inclusive start for each account. This is not necessarily the account opening date. Neither browser pilot supports it. |
+| Read the entire archive a bank can prove | **All time** | The bank must confirm the inclusive start for each account. This is not necessarily the account opening date. For T-Bank and Yandex Pay, this shortcut instead fills a finite range from January 1, 2000 through today. The bank may truncate it; results remain partial. |
 
-Dates are inclusive in the bank's timezone. **Last 7 days** includes today;
-**Last 3 calendar months** means this month through today and the previous
-two months, not 90 days. The displayed dates stay fixed through a login
-challenge. Today's statement can change after the sync finishes.
+In **Sync period**, type `DD.MM.YYYY — DD.MM.YYYY` (separators are automatic)
+or open the calendar with the icon and select two days. Shortcuts only change
+the selection. **Reset** returns to standard sync.
+
+Dates are inclusive in the bank's timezone. **Last day** is today, **Last week**
+is seven days including today. **Last month** is the full previous calendar month
+and excludes today. **Last year** covers the trailing twelve months through today,
+not the previous calendar year.
+Dates stay fixed through a login challenge.
+Today's statement can change after the sync finishes.
 
 A verified baseline requires a complete or confirmed empty period ending on
 the bank's day of the request. The last transaction and **Last sync** are not

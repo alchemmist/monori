@@ -773,7 +773,7 @@ def test_fail_logs_the_connection_and_the_error_it_ran_into(
     c = _db(tmp_path)
     caplog.set_level("WARNING", logger="monori.server.app.routers.connections")
     with pytest.raises(HTTPException) as raised:
-        _fail(c, 1, PublicConnectorError("the bank said no"))
+        _fail(c, _connection_row(), PublicConnectorError("the bank said no"))
     message = "the bank said no"
     assert raised.value.status_code == 502
     assert raised.value.detail == message

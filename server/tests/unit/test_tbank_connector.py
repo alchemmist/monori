@@ -40,6 +40,7 @@ from monori.server.app.connectors.fake import FIXTURE_ROWS, _rows
 from monori.server.app.connectors.periods import PullPlan, SyncCapabilities, SyncPeriod
 from monori.server.app.connectors.playwright import Locator
 from monori.server.app.connectors.tbank_playwright import TBankPlaywrightConnector as TBankConnector
+from monori.server.app.importer import tx_hash
 
 STATEMENT = (
     "05.01.2026 10:00:00\t05.01.2026\t*1\tOK\t-100,00\tRUB\t-100,00\tRUB\t\tSuper\t5411\t"
@@ -712,6 +713,9 @@ def test_archive_excludes_cache(tmp_path: Path) -> None:
 
 def _install_fake_playwright(monkeypatch: pytest.MonkeyPatch, page: FakePage) -> None:
     class FakeContext:
+        def cookies(self) -> list[JsonObject]:
+            return []
+
         def __init__(self) -> None:
             self.pages = [page]
 
@@ -1332,8 +1336,14 @@ def test_period_worker_redacts_unexpected_browser_failure(
         ("ERR_CONNECTION_CLOSED", "connection_reset", 2),
         ("ERR_ABORTED", "navigation_interrupted", 2),
         ("ERR_NAME_NOT_RESOLVED", "dns_failure", 1),
-        ("ERR_CERT_DATE_INVALID", "tls_failure", 1),
-        ("ERR_SSL_PROTOCOL_ERROR", "tls_failure", 1),
+        ("ERR_CERT_DATE_INVALID", "tls_date", 1),
+        ("ERR_CERT_AUTHORITY_INVALID", "tls_untrusted", 1),
+        ("ERR_CERT_COMMON_NAME_INVALID", "tls_hostname", 1),
+        ("ERR_CERT_REVOKED", "tls_revoked", 1),
+        ("ERR_CERT_PRIVATE", "tls_certificate", 1),
+        ("ERR_SSL_PROTOCOL_ERROR", "tls_protocol", 1),
+        ("ERR_SSL_VERSION_OR_CIPHER_MISMATCH", "tls_version", 1),
+        ("ERR_SSL_PRIVATE", "tls_failure", 1),
         ("ERR_ABORTED_EXTRA", "entry_failed", 1),
         ("unknown", "entry_failed", 1),
     ],
@@ -1354,7 +1364,11 @@ def test_entry_failure_is_bounded_and_private(
     connector = _connector()
     with pytest.raises(PublicConnectorError) as failed:
         connector.ensure_logged_in(page)
-    assert str(failed.value) == "T-Bank sign-in page could not be opened. Try again later."
+    if stage.startswith("tls_"):
+        assert str(failed.value).startswith("T-Bank secure connection failed: ")
+        assert "private" not in str(failed.value).lower()
+    else:
+        assert str(failed.value) == "T-Bank sign-in page could not be opened. Try again later."
     assert connector.journey.last == stage
     assert "private" not in caplog.text
     assert [event for event in page.log if event.kind == "goto"] == [
@@ -1449,3 +1463,96 @@ def test_entry_retry_timeout_checks_the_rendered_form(*, rendered: bool) -> None
     assert [event for event in page.log if event.kind == "goto"] == [
         PageEvent("goto", TBankConnector.URL_HOME, "domcontentloaded")
     ] * 2
+
+
+def test_header_like_description_is_data(pilot: SyncCapabilities) -> None:
+    label = "дата операции"
+    text = RANGE_HEADER + DEBIT.replace("Cafe", '"' + label.replace(" ", "\n") + '"')
+    page = FakePage(scenario="logged_in", csv=text)
+    connector = TBankConnector(CREDS, account_ref="test")
+    batch = connector.download_period(page, PullPlan.resolve(LEAP_DAY, SNAPSHOT, pilot))
+    assert [row.description for row in batch.rows] == ["дата операции"]
+
+
+def test_quoted_multiline_statement(pilot: SyncCapabilities) -> None:
+    text = "sep=;\r\n" + RANGE_HEADER + "\n" + DEBIT.replace("Cafe", '"Cafe;\r\nShop"') + CREDIT
+    page = FakePage(scenario="logged_in", csv=text)
+    connector = TBankConnector(CREDS, account_ref="test")
+    batch = connector.download_period(page, PullPlan.resolve(LEAP_DAY, SNAPSHOT, pilot))
+    assert [row.amount for row in batch.rows] == [-200, 500]
+    assert batch.rows[0].description == "Cafe; Shop"
+    legacy = connector.download_and_parse(FakePage(scenario="logged_in", csv=text), None)
+    assert [tx_hash(1, row.date, row.amount, row.description) for row in legacy] == [
+        tx_hash(1, row.date, row.amount, row.description) for row in batch.rows
+    ]
+
+
+@pytest.mark.parametrize(
+    ("text", "stage"),
+    [
+        ("", "csv_empty"),
+        ("private", "csv_header"),
+        (RANGE_HEADER.replace("Operation amount", "private"), "csv_amount"),
+        (RANGE_HEADER.replace("Status", "private"), "csv_status"),
+        (RANGE_HEADER.replace(";MCC", ""), "csv_short"),
+        (RANGE_HEADER + DEBIT + "private", "csv_width"),
+        (RANGE_HEADER + RANGE_HEADER, "csv_repeated"),
+        (RANGE_HEADER + DEBIT.replace("Cafe", '"private'), "csv_quoting"),
+        (RANGE_HEADER + DEBIT.replace("-2,00", "private"), "csv_value"),
+        (RANGE_HEADER + DEBIT.replace("29.02", "31.02"), "csv_value"),
+    ],
+)
+def test_private_csv_failure_stage(pilot: SyncCapabilities, text: str, stage: str) -> None:
+    connector = TBankConnector(CREDS, account_ref="test")
+    with pytest.raises(PublicConnectorError, match="could not be parsed"):
+        connector.download_period(
+            FakePage(scenario="logged_in", csv=text), PullPlan.resolve(LEAP_DAY, SNAPSHOT, pilot)
+        )
+    assert connector.journey.last == stage
+
+
+@pytest.mark.parametrize("label", ["Transaction date", "Дата и время операции", "Operation date"])
+def test_date_column_need_not_be_first(pilot: SyncCapabilities, label: str) -> None:
+    header = RANGE_HEADER.replace("Operation date;Payment date", f'Payment date;"{label}"')
+    debit = DEBIT.replace("29.02.2024 00:00:00;01.03.2024", "01.03.2024;29.02.2024 00:00:00")
+    connector = TBankConnector(CREDS, account_ref="test")
+    page = FakePage(scenario="logged_in", csv=header + debit)
+    batch = connector.download_period(page, PullPlan.resolve(LEAP_DAY, SNAPSHOT, pilot))
+    assert [row.amount for row in batch.rows] == [-200]
+
+
+def test_dismissed_interstitials_wait_for_the_page() -> None:
+    class InterstitialPage(FakePage):
+        @override
+        def locator(self, selector: str) -> FakeLocator:
+            if selector == "text=Пропустить":
+                return FakeLocator(self, present=True, on_click=self.advance)
+            return super().locator(selector)
+
+    page = InterstitialPage(scenario="quick")
+    connector = TBankConnector({"phone": "+70000000000"}, account_ref="test")
+    connector.ensure_logged_in(page)
+    assert PageEvent("wait", 1000) in page.log
+    assert page.stage == "in"
+
+
+@pytest.mark.parametrize("separator", [";", ","])
+def test_date_last_preserves_rows_and_rejects_repeated_header(
+    pilot: SyncCapabilities, separator: str
+) -> None:
+    def reorder(line: str) -> str:
+        fields = line.strip().replace(",00", ".00").split(";")
+        fields[4], fields[11] = fields[11], fields[4]
+        fields.append(fields.pop(0))
+        return separator.join(fields) + "\n"
+
+    connector = TBankConnector(CREDS, account_ref="test")
+    plan = PullPlan.resolve(LEAP_DAY, SNAPSHOT, pilot)
+    header = reorder(RANGE_HEADER)
+    text = f"sep={separator}\n\n" + header + reorder(DEBIT) + reorder(CREDIT)
+    page = FakePage(scenario="logged_in", csv=text)
+    rows = connector.download_period(page, plan).rows
+    assert [(row.amount, row.description) for row in rows] == [(-200, "Cafe"), (500, "Refund")]
+    with pytest.raises(PublicConnectorError):
+        connector.download_period(FakePage(scenario="logged_in", csv=text + header), plan)
+    assert connector.journey.last == "csv_repeated"

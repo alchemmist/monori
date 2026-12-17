@@ -35,6 +35,7 @@ def test_tbank_scoped_replay(
     context = (
         factory.return_value.__enter__.return_value.chromium.launch_persistent_context.return_value
     )
+    context.cookies.return_value = [{"name": "fixture", "value": "private-session"}]
     page = MagicMock()
     context.pages = [page]
     page.query_selector.return_value = None
@@ -76,9 +77,12 @@ def test_tbank_scoped_replay(
     )
     path = f"/api/connections/{cid}/sync"
     choice = {"period": {"kind": "custom", "start": "2024-02-29", "end": "2024-02-29"}}
+    _check_failed_csv(context, client, path, choice)
+    assert not api.snapshot().transactions
     for counts in [(3, 0), (0, 3)]:
         response = client.post(path, json=choice)
         assert response.status_code == 200, response.text
+        context.add_cookies.assert_called_with(context.cookies.return_value)
         body = response.json()
         assert (body["inserted"], body["skipped"]) == counts
         assert body["periods"][0]["outcome"] == "partial"
@@ -111,3 +115,19 @@ def _check_stage_errors(
     assert failed_login.json() == {
         "detail": "T-Bank sign-in did not reach the account page. Check your login and try again."
     }
+
+
+def _check_failed_csv(
+    context: MagicMock, client: TestClient, path: str, choice: dict[str, dict[str, str]]
+) -> None:
+    page = context.pages[0]
+    save = page.expect_download.return_value.__enter__.return_value.value.save_as
+    download = save.side_effect
+    save.side_effect = lambda path: Path(path).write_text("invalid header")
+    failed = client.post(path, json=choice)
+    assert failed.status_code == 502
+    assert "could not be parsed" in failed.json()["detail"]
+    assert "private-session" not in failed.text
+    context.add_cookies.assert_not_called()
+    save.side_effect = download
+    page.expect_download.reset_mock()

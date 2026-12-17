@@ -32,6 +32,7 @@ from monori.server.app.connectors.base import (
 )
 from monori.server.app.connectors.diagnostics import Journey
 from monori.server.app.connectors.periods import PullPlan, SyncBatch, SyncPeriod
+from monori.server.app.connectors.preview import Preview, preview_key
 from monori.server.app.sync_protocol import PeriodResult
 
 
@@ -121,6 +122,10 @@ class _Element(Protocol):
 
     def click(self, *, timeout: int) -> None: ...
 
+    def fill(self, value: str, *, timeout: int) -> None: ...
+
+    def type(self, text: str, *, delay: float, timeout: float) -> None: ...
+
     def dispose(self) -> None: ...
 
 
@@ -193,7 +198,18 @@ class _Page(Protocol):
 
     def expect_download(self, *, timeout: int | None = None) -> _DownloadExpectation: ...
 
-    def screenshot(self, *, path: str, full_page: bool = False) -> bytes: ...
+    @property
+    def frames(self) -> list[_FrameLocator]: ...
+
+    def screenshot(
+        self,
+        *,
+        path: str | None = None,
+        full_page: bool = False,
+        mask: list[_Locator] | None = None,
+        style: str | None = None,
+        timeout: int = 0,
+    ) -> bytes: ...
 
     def content(self) -> str: ...
 
@@ -240,6 +256,9 @@ class _Playwright(Protocol):
 
     @property
     def chromium(self) -> _Chromium: ...
+
+    @property
+    def firefox(self) -> _Chromium: ...
 
 
 class _PlaywrightContextManager(Protocol):
@@ -320,7 +339,13 @@ class PlaywrightConnector(Connector):
         """
         super().__init__(credentials, session, account_ref)
         self.journey = Journey()
+        self._tbank_trust = (
+            os.environ.get("MONORI_TBANK_FIREFOX_CERT_DB") if self.bank == "tbank" else None
+        )
+        self._profile_key = "firefox_profile" if self._tbank_trust else "profile"
         self._context: _BrowserContext | None = None
+        self.preview = Preview(PlaywrightError) if preview_key() else None
+        self._page: Page | None = None
         self._checkpoint: JsonObject | None = None
         self._worker: threading.Thread | None = None
         self._plan: PullPlan | None = None
@@ -430,6 +455,29 @@ class PlaywrightConnector(Connector):
             msg = f"unexpected worker message: {kind}"
         raise ConnectorError(msg)
 
+    def pause(self, page: Page, timeout: int) -> None:
+        """
+        Poll preview requests on the page owner thread during waits.
+        """
+        if self.preview is None:
+            page.wait_for_timeout(timeout)
+            return
+        remaining = timeout
+        while remaining > 0:
+            self.preview.serve(page)
+            delay = min(remaining, 200)
+            page.wait_for_timeout(delay)
+            remaining -= delay
+
+    def _wait_for_answer(self) -> ToWorkerMessage:
+        if self.preview is None or self._page is None:
+            return self.to_worker.get()
+        while True:
+            try:
+                return self.to_worker.get(timeout=0.15)
+            except queue.Empty:
+                self.preview.serve(self._page)
+
     def ask_sms(self, challenge: ConnectorChallenge | None = None) -> str:
         """
         Park the browser worker until the user provides challenge input.
@@ -448,7 +496,7 @@ class PlaywrightConnector(Connector):
                 ),
             )
         )
-        kind, code = self.to_worker.get()
+        kind, code = self._wait_for_answer()
         if kind != "sms" or code is None:
             msg = "login aborted"
             raise ConnectorError(msg)
@@ -476,6 +524,29 @@ class PlaywrightConnector(Connector):
         finally:
             self.journey.end()
 
+    def _launch_browser(self, runtime: _Playwright, work_dir: str) -> _BrowserContext:
+        args = ["--disk-cache-size=1"]
+        if getattr(os, "geteuid", lambda: -1)() == 0:
+            args.append("--no-sandbox")
+        launcher = runtime.chromium
+        if self._tbank_trust:
+            launcher = runtime.firefox
+            args = []
+            target = pathlib.Path(work_dir) / "cert9.db"
+            target.unlink(missing_ok=True)
+            try:
+                shutil.copyfile(self._tbank_trust, target)
+            except OSError:
+                msg = "T-Bank browser trust database is unavailable"
+                raise PublicConnectorError(msg) from None
+        return launcher.launch_persistent_context(
+            work_dir,
+            headless=self.headless(),
+            user_agent=USER_AGENT,
+            accept_downloads=True,
+            args=args,
+        )
+
     def _browse(self, request: str | PullPlan | None) -> None:
         try:
             playwright = load_sync_playwright()
@@ -486,21 +557,13 @@ class PlaywrightConnector(Connector):
         try:
             self.restore_profile(work_dir)
             with playwright() as runtime:
-                args = ["--disk-cache-size=1"]
-                if getattr(os, "geteuid", lambda: -1)() == 0:
-                    args.append("--no-sandbox")
-                context = runtime.chromium.launch_persistent_context(
-                    work_dir,
-                    headless=self.headless(),
-                    user_agent=USER_AGENT,
-                    accept_downloads=True,
-                    args=args,
-                )
+                context = self._launch_browser(runtime, work_dir)
                 page = context.pages[0] if context.pages else context.new_page()
                 page.set_default_navigation_timeout(self.LOGIN_TIMEOUT_MS)
                 page.set_default_timeout(self.LOGIN_TIMEOUT_MS)
                 try:
                     self._context = context
+                    self._page = page
                     self._restore_cookies(context)
                     self.journey.mark("login")
                     self.ensure_logged_in(page)
@@ -518,11 +581,12 @@ class PlaywrightConnector(Connector):
                 finally:
                     self.journey.mark("save")
                     self._context = None
+                    self._page = None
                     context.close()
                     if self._checkpoint is not None:
-                        self._checkpoint["profile"] = self.archive_profile(work_dir)
+                        self._checkpoint[self._profile_key] = self.archive_profile(work_dir)
                 session: JsonObject = self._checkpoint or {
-                    "profile": self.archive_profile(work_dir)
+                    self._profile_key: self.archive_profile(work_dir)
                 }
                 result = (
                     PeriodResult(data, session)
@@ -550,7 +614,7 @@ class PlaywrightConnector(Connector):
         """
         Restore the saved Chromium profile.
         """
-        blob = self.session.get("profile") if self.session else None
+        blob = self.session.get(self._profile_key) if self.session else None
         if not isinstance(blob, str) or not blob:
             return
         try:
@@ -566,6 +630,8 @@ class PlaywrightConnector(Connector):
         """
         Archive the Chromium profile for encrypted session storage.
         """
+        if self._tbank_trust:
+            (pathlib.Path(work_dir) / "cert9.db").unlink(missing_ok=True)
         self.prune_cache(work_dir)
         buffer = io.BytesIO()
         with tarfile.open(fileobj=buffer, mode="w:gz") as archive:
@@ -579,6 +645,8 @@ class PlaywrightConnector(Connector):
         """
         junk = {
             "Cache",
+            "cache2",
+            "startupCache",
             "Code Cache",
             "GPUCache",
             "GrShaderCache",

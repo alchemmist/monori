@@ -2,6 +2,7 @@
 """Explicit Chromium contract: run `pytest server/tests/sync_dom.py` with Playwright installed."""
 
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -11,6 +12,7 @@ from playwright.sync_api import Browser, Page, Route, sync_playwright
 from monori.server.app.connectors import yandex_pay
 from monori.server.app.connectors.base import ConnectorChallenge, PublicConnectorError
 from monori.server.app.connectors.periods import PullPlan
+from monori.server.app.connectors.preview import Preview
 from monori.server.app.connectors.tbank_playwright import TBankPlaywrightConnector
 from monori.server.app.connectors.yandex_pay import YandexPayConnector, history_pilot_capabilities
 
@@ -155,6 +157,11 @@ def test_replaced_otp_input_cannot_receive_parked_answer(
         "<div aria-busy=true>Loading</div>",
         "<iframe></iframe>",
         "<!-- silent failure -->",
+        "<p class=error-hint>Invalid code? Request another.</p>",
+        "<div role=alert style='width:10px;height:10px'></div>",
+        "<div role=alert>Срок действия кода истёк</div>",
+        "<div role=alert>Неверный код</div>",
+        "<div role=alert aria-label='Invalid code'></div>",
     ],
 )
 def test_pay_returns_to_history_after_code_form_disappears(
@@ -177,13 +184,14 @@ def test_pay_returns_to_history_after_code_form_disappears(
             route.fulfill(
                 content_type="text/html",
                 body="""
-                <input autocomplete="one-time-code" maxlength="4"
+                <style>[role=alert][aria-label] { min-height: 1px }</style>
+                <meta charset=utf-8><input autocomplete="one-time-code" maxlength="4"
                 oninput="if(this.value.length===4) this.remove()">
                 """
                 + remaining,
             )
         else:
-            card = "" if remaining else "<button>Карта Пэй</button>"
+            card = "" if remaining.startswith("<!--") else "<button>Карта Пэй</button>"
             route.fulfill(content_type="text/html", body=f"<meta charset=utf-8><main>{card}</main>")
 
     monkeypatch.setattr(connector, "ask_sms", answer)
@@ -191,9 +199,24 @@ def test_pay_returns_to_history_after_code_form_disappears(
         context.route("**/*", respond)
         tab = context.new_page()
         monkeypatch.setattr(tab, "wait_for_timeout", lambda _: None)
-        if remaining:
-            with pytest.raises(PublicConnectorError, match="login did not reach"):
+        if remaining and "style=" not in remaining and "error-hint" not in remaining:
+            dialog = "Yandex Pay is waiting for a dialog. Check the Pay app before retrying."
+            busy = "Yandex Pay was still loading. Retry sign-in later."
+            expected = {
+                "<div role=alert>Срок действия кода истёк</div>": yandex_pay.PAY_EXPIRED,
+                "<div role=alert>Неверный код</div>": yandex_pay.PAY_REJECTED,
+                "<div role=alert aria-label='Invalid code'></div>": yandex_pay.PAY_REJECTED,
+                "<input>": "Yandex Pay is waiting for an unrecognized input.",
+                "<div aria-busy=true>Loading</div>": busy,
+                "<iframe></iframe>": "Yandex Pay showed an unrecognized embedded sign-in form.",
+                "<dialog open>Confirm</dialog>": dialog,
+                "<div role=dialog>Prompt</div>": dialog,
+                "<div role=alert>Check</div>": yandex_pay.PAY_ALERT,
+                "<div role=alertdialog>Confirm</div>": yandex_pay.PAY_ALERT,
+            }.get(remaining, yandex_pay.LOGIN_FAILED)
+            with pytest.raises(PublicConnectorError) as failed:
                 connector.ensure_logged_in(tab)
+            assert str(failed.value) == expected
             assert loads == [connector.HISTORY_URL] * (2 if remaining.startswith("<!--") else 1)
             assert prompts == ["code"]
             return
@@ -218,3 +241,278 @@ def test_chromium_entry_error_is_classified_without_network(
             connector.ensure_logged_in(tab)
         assert requests == [connector.URL_HOME]
         assert connector.journey.last == "dns_failure"
+
+
+@pytest.mark.parametrize(
+    ("surface", "stage"),
+    [
+        ("<input>", "pay_other_input"),
+        ("<input type=password>", "pay_password_input"),
+        ("<input inputmode=none>", "pay_keypad_input"),
+        (
+            (
+                "<div class=LoginPage-module__pinAuthContent>"
+                "<section class=authUi><input></section></div>"
+            ),
+            "pay_pin_panel",
+        ),
+        ("<div role=alert>Private</div>", "pay_alert"),
+        ("<dialog open>Private</dialog>", "pay_dialog"),
+        ("<div aria-busy=true>Private</div>", "pay_busy"),
+        ("<iframe></iframe>", "pay_frame"),
+        ("", "pay_prompt_visible"),
+    ],
+)
+def test_pay_blocker_is_a_fixed_stage(page: Page, surface: str, stage: str) -> None:
+    page.set_content(surface)
+    connector = YandexPayConnector({})
+    assert connector.pay_blocker(page) == stage
+
+
+@pytest.mark.parametrize("label", ["Отправить код повторно", "Получить новый код", "Resend SMS"])
+def test_expired_pay_resend_in_same_browser(
+    chromium: Browser, monkeypatch: pytest.MonkeyPatch, label: str
+) -> None:
+    connector = YandexPayConnector({})
+    with chromium.new_context(offline=True, service_workers="block") as context:
+        context.route(
+            "**/*",
+            lambda route: route.fulfill(
+                content_type="text/html",
+                body="""
+            <meta charset=utf-8>
+            <input autocomplete=one-time-code maxlength=4>
+            <script>
+              let sent = 0;
+              document.addEventListener('input', e => {
+                if(e.target.value.length !== 4) return;
+                if (sent === 1 && e.target.value === '0123') {
+                    history.replaceState(null, '', '/my/history');
+                    document.body.innerHTML = '<main>history</main>';
+                } else {
+                    document.body.innerHTML = '<div role=alert>Срок действия кода истёк</div>' +
+                        '<button>LABEL</button>';
+                    document.querySelector('button').onclick = () => {
+                        sent++;
+                        document.body.innerHTML = '<input autocomplete=one-time-code maxlength=4>';
+                    };
+                }
+              });
+            </script>
+            """.replace("LABEL", label),
+            ),
+        )
+        tab = context.new_page()
+        monkeypatch.setattr(tab, "wait_for_timeout", lambda _: None)
+        prompts: list[ConnectorChallenge] = []
+
+        def answer(challenge: ConnectorChallenge) -> str:
+            prompts.append(challenge)
+            if challenge.can_resend:
+                assert "expired" in challenge.prompt
+                assert tab.evaluate("sent") == 0
+                return yandex_pay.CODE_RESEND
+            return "0123" if len(prompts) > 1 else "1234"
+
+        monkeypatch.setattr(connector, "ask_sms", answer)
+        connector.ensure_logged_in(tab)
+        assert tab.evaluate("sent") == 1
+        assert [prompt.can_resend for prompt in prompts] == [False, True, False]
+        assert all(prompt.code_length == 4 for prompt in prompts)
+
+
+@pytest.mark.parametrize(
+    ("heading", "expected"),
+    [
+        ("Введите код доступа", "Enter your Yandex Pay PIN."),
+        ("Введите ПИН-код", "Enter your Yandex Pay PIN."),
+        ("Enter your PIN", "Enter your Yandex Pay PIN."),
+        ("Придумайте код-пароль", "Create a Yandex Pay PIN."),
+        ("Повторите код для входа", "Confirm your Yandex Pay PIN."),
+        ("Введите код из SMS", None),
+    ],
+)
+def test_pay_keypad_without_legacy_css(
+    chromium: Browser, monkeypatch: pytest.MonkeyPatch, heading: str, expected: str | None
+) -> None:
+    connector = YandexPayConnector({})
+    with chromium.new_context(offline=True, service_workers="block") as context:
+        context.route(
+            "**/*",
+            lambda route: route.fulfill(
+                content_type="text/html",
+                body="""
+            <meta charset=utf-8>
+            <input autocomplete=one-time-code maxlength=4>
+            <script>
+              document.addEventListener('input', e => {
+                if(e.target.value.length !== 4) return;
+                if(e.target.value === '1234') {
+                    document.body.innerHTML = '<h2>HEADING</h2><input inputmode=none>';
+                } else if (e.target.value === '0123') {
+                    history.replaceState(null, '', '/my/history');
+                    document.body.innerHTML = '<main>history</main>';
+                }
+              });
+            </script>
+            """.replace("HEADING", heading),
+            ),
+        )
+        tab = context.new_page()
+        monkeypatch.setattr(tab, "wait_for_timeout", lambda _: None)
+        prompts: list[str] = []
+
+        def answer(challenge: ConnectorChallenge) -> str:
+            prompts.append(challenge.kind)
+            if challenge.kind == "pin":
+                assert challenge.prompt == expected
+                return "0123"
+            return "1234"
+
+        monkeypatch.setattr(connector, "ask_sms", answer)
+        if expected is None:
+            with pytest.raises(PublicConnectorError, match="could not verify the PIN"):
+                connector.ensure_logged_in(tab)
+            assert prompts == ["code"]
+            return
+        connector.ensure_logged_in(tab)
+        assert prompts == ["code", "pin"]
+
+
+@pytest.mark.parametrize("unmasked", [False, True])
+def test_preview_masks_form_values_in_the_viewport_and_frames(
+    page: Page, monkeypatch: pytest.MonkeyPatch, *, unmasked: bool
+) -> None:
+    monkeypatch.setenv("MONORI_LOCAL_PREVIEW_KEY", "offline-fixture")
+    monkeypatch.setenv("MONORI_LOCAL_PREVIEW_UNMASKED", "1" if unmasked else "0")
+    page.set_content("<input value=first><iframe srcdoc='<input value=second>'></iframe>")
+    nested = page.frame_locator("iframe").locator("input")
+    nested.wait_for()
+    preview = Preview(RuntimeError)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+
+        def capture() -> bytes:
+            future = pool.submit(preview.request)
+            while not future.done():
+                preview.serve(page)
+                page.wait_for_timeout(10)
+            image = future.result()
+            assert image
+            assert image.startswith(b"\x89PNG")
+            return image
+
+        before = capture()
+        page.locator("input").fill("changed")
+        nested.fill("changed")
+        nested.blur()
+        assert (capture() != before) is unmasked
+        page.set_content("<h1>Another screen</h1>")
+        assert capture() != before
+
+
+@pytest.mark.parametrize(
+    ("surface", "recognized"),
+    [
+        ("<h2>Введите код доступа</h2><input inputmode=none>", True),
+        ("<h2>Введите PIN-код для входа</h2><input inputmode=none>", True),
+        ("<h2>Введите код-пароль Яндекс Пэй</h2><input inputmode=none>", True),
+        ("<h2>Введите пин от Пэй</h2><input inputmode=none>", True),
+        ("<h2>Enter your PIN</h2><input inputmode=none>", True),
+        ("<h2>Введите код из SMS</h2><input inputmode=none>", False),
+        ("<span>Enter PIN</span><h2>Enter SMS code</h2><input inputmode=none>", False),
+        ("<h2>Enter PIN</h2><form><input inputmode=none></form>", False),
+        ("<h2>Enter PIN</h2><input inputmode=none autocomplete=one-time-code>", False),
+        ("<h2>Enter PIN</h2><input inputmode=none><input inputmode=none>", False),
+    ],
+)
+def test_restored_pay_session_can_start_at_keypad(
+    chromium: Browser, monkeypatch: pytest.MonkeyPatch, surface: str, *, recognized: bool
+) -> None:
+    connector = YandexPayConnector({}, session={"cookies": [{"name": "fixture"}]})
+    with chromium.new_context(offline=True, service_workers="block") as context:
+        context.route(
+            "**/*",
+            lambda route: route.fulfill(
+                content_type="text/html",
+                body='<meta charset="utf-8">'
+                + surface
+                + """
+                    <script>
+                      document.addEventListener('input', e => {
+                        if (e.target.value === '0123') {
+                          history.replaceState(null, '', '/my/history');
+                          document.body.innerHTML = '<main>history</main>';
+                        }
+                      });
+                    </script>
+                    """,
+            ),
+        )
+        tab = context.new_page()
+        monkeypatch.setattr(tab, "wait_for_timeout", lambda _: None)
+        prompts: list[str] = []
+
+        def answer(challenge: ConnectorChallenge) -> str:
+            prompts.append(challenge.kind)
+            assert challenge.kind == "pin"
+            return "0123"
+
+        monkeypatch.setattr(connector, "ask_sms", answer)
+        if not recognized:
+            tab.goto("https://bank.yandex.ru/_pay/login")
+            assert not connector.drive_pin_step(tab)
+            assert not prompts
+            return
+        connector.ensure_logged_in(tab)
+        assert prompts == ["pin"]
+        assert tab.locator("main").inner_text() == "history"
+
+
+@pytest.mark.parametrize("fallback", [True, False])
+def test_pay_scrolls_the_inner_list(
+    chromium: Browser, week: PullPlan, monkeypatch: pytest.MonkeyPatch, *, fallback: bool
+) -> None:
+    monkeypatch.setenv("MONORI_YANDEX_TRANSACTIONS_PAGE", "1")
+    monkeypatch.setattr(yandex_pay, "HISTORY_POLL_MS", (50, 100, 200))
+    connector = YandexPayConnector({})
+    start = (FIXTURES / "yandex_pay_week_start.html").read_text()
+    end = (FIXTURES / "yandex_pay_week_end.html").read_text()
+    script = """
+    <style>main {height:100px; overflow:auto}</style>
+    <script>
+    const main = document.querySelector('main');
+    main.querySelector('button').onclick = event => {
+        event.target.setAttribute('aria-pressed', 'true');
+        history.replaceState(null, '', '?selectedSourceFilterId=%3CSOURCE%3E%3A%3AWALLET_fixture');
+    };
+    main.onscroll = () => {
+        main.onscroll = null;
+        main.innerHTML = window.nextPage;
+    };
+    </script>
+    """
+    with chromium.new_context(offline=True, service_workers="block") as context:
+
+        def serve(route: Route) -> None:
+            html = start
+            if route.request.url == connector.TRANSACTIONS_URL:
+                html = html.replace('class="isActive"', 'aria-pressed="false"')
+                if fallback:
+                    html = html.replace("<a ", "<span ")
+            else:
+                assert route.request.url == connector.HISTORY_URL
+            route.fulfill(
+                content_type="text/html; charset=utf-8",
+                body=html + script,
+            )
+
+        context.route("**/*", serve)
+        tab = context.new_page()
+        tab.add_init_script(f"window.nextPage = {end.split('<main>')[1].split('</main>')[0]!r}")
+        batch = connector.download_period(tab, week)
+        assert [row.amount for row in batch.rows] == [500, -200, -200]
+        assert tab.url.partition("?")[0] == (
+            connector.HISTORY_URL if fallback else connector.TRANSACTIONS_URL
+        )
+        assert tab.evaluate("window.scrollY") == 0
+        assert connector.journey.last == "feed_nested_scroll"

@@ -119,7 +119,7 @@ export default function TransactionDateFilter({ value, onChange, latestDate }: P
     );
 }
 
-function maskDate(text: string) {
+export function maskDate(text: string) {
     const raw = text.trim();
     if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return fmtDate(raw);
     // Insert a separator only when the next digit arrives so Backspace works naturally.
@@ -129,11 +129,18 @@ function maskDate(text: string) {
         .replace(/^(\d{1,2}\.\d{2})(?=\d)/, "$1.");
 }
 
-function dateHint(text: string) {
+export function dateHint(text: string, reserveYear = false) {
     const parts = text.split(".");
     const index = parts.length - 1;
-    const slots = ["\u2007\u2007", "\u2007\u2007", ""];
+    const slots = ["\u2007\u2007", "\u2007\u2007", reserveYear ? "\u2007".repeat(4) : ""];
     return slots.slice(index).join(".").slice(parts[index]!.length);
+}
+
+export function parseDateInput(text: string) {
+    const parts = /^(\d{1,2})\.(\d{1,2})\.(\d{4})$/.exec(maskDate(text));
+    if (!parts) return "";
+    const date = `${parts[3]}-${parts[2]!.padStart(2, "0")}-${parts[1]!.padStart(2, "0")}`;
+    return dayjs(date).format("YYYY-MM-DD") === date ? date : "";
 }
 
 export function TransactionDateCell({
@@ -154,10 +161,8 @@ export function TransactionDateCell({
                 mask={maskDate}
                 hint={dateHint}
                 onCommit={(text) => {
-                    const parts = /^(\d{1,2})\.(\d{1,2})\.(\d{4})$/.exec(maskDate(text));
-                    if (!parts) return;
-                    const date = `${parts[3]}-${parts[2]!.padStart(2, "0")}-${parts[1]!.padStart(2, "0")}`;
-                    if (date !== value && dayjs(date).format("YYYY-MM-DD") === date) onChange(date);
+                    const date = parseDateInput(text);
+                    if (date && date !== value) onChange(date);
                 }}
             />
             <Popover

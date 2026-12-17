@@ -320,20 +320,16 @@ def parse_statement(
         if not line.strip():
             continue
         delim = delimiter or ("\t" if "\t" in line else ";" if ";" in line else ",")
-        parts = [p.strip() for p in next(csv.reader([line], delimiter=delim))]
-        normalized = [part.lower() for part in parts]
-        if parts and (
-            parts[0].lower() in HEADER_FIRST_CELLS
-            or (
-                any(part in HEADER_ALIASES for part in normalized) and "дата операции" in normalized
-            )
-        ):
-            header_map = {
+        parts = [p.strip() for p in next(csv.reader([line.lstrip("\ufeff")], delimiter=delim))]
+        if not rows and header_map is None and parts and not DATE_RE.fullmatch(parts[0]):
+            fields = {
                 field: index
-                for index, part in enumerate(normalized)
-                if (field := HEADER_ALIASES.get(part)) is not None
+                for index, part in enumerate(parts)
+                if (field := HEADER_ALIASES.get(part.lower())) is not None
             }
-            continue
+            if parts[0].lower() in HEADER_FIRST_CELLS or {"op_date", "amount"} <= fields.keys():
+                header_map = fields
+                continue
         if len(parts) < MIN_STATEMENT_COLUMNS:
             errors.append(ParseError(ln, f"expected >=12 columns, got {len(parts)}", line[:200]))
             continue

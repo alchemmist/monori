@@ -112,7 +112,7 @@ class ConnectorChallenge:
     Describe user input required to continue a connector run.
     """
 
-    kind: Literal["code", "captcha", "account", "pin"]
+    kind: Literal["code", "captcha", "account", "pin", "year"]
     prompt: str
     accounts: list[str] = Field(default_factory=list)
     code_length: int | None = Field(

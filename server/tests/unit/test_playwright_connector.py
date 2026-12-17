@@ -5,6 +5,7 @@ import builtins
 import importlib
 import queue
 import tarfile
+from concurrent.futures import Future
 from io import BytesIO
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
@@ -15,6 +16,7 @@ import pytest
 
 from monori.common import JsonValue
 from monori.server.app.connectors import playwright as playwright_module
+from monori.server.app.connectors import preview
 from monori.server.app.connectors.base import (
     ConnectorChallenge,
     ConnectorError,
@@ -23,6 +25,7 @@ from monori.server.app.connectors.base import (
     SyncResult,
 )
 from monori.server.app.connectors.playwright import PlaywrightConnector, ToWorkerMessage
+from monori.server.app.sync_runner import browser_preview
 
 
 def test_load_rejects_module_without_factory(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -303,3 +306,74 @@ def test_corrupt_profile_warning_omits_session_data(
     connector.restore_profile(str(tmp_path))
     assert "Saved browser profile could not be restored" in caplog.text
     assert "private-profile" not in caplog.text
+
+
+def test_trust_database_is_only_used_by_tbank(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    db = tmp_path / "cert9.db"
+    db.write_bytes(b"fixture")
+    monkeypatch.setenv("MONORI_TBANK_FIREFOX_CERT_DB", str(db))
+    runtime = Mock()
+    manager = Mock()
+    manager.__enter__ = Mock(return_value=runtime)
+    manager.__exit__ = Mock(return_value=None)
+    monkeypatch.setattr(playwright_module, "load_sync_playwright", lambda: lambda: manager)
+
+    def launch(directory: str, **kwargs: bool | str | list[str]) -> Mock:
+        assert "ignore_https_errors" not in kwargs
+        assert kwargs["args"] == []
+        assert (Path(directory) / "cert9.db").read_bytes() == b"fixture"
+        return Mock(pages=[Mock()])
+
+    runtime.firefox.launch_persistent_context.side_effect = launch
+    runtime.chromium.launch_persistent_context.return_value = Mock(pages=[Mock()])
+    for bank in ("yandex_pay", "tbank"):
+        monkeypatch.setattr(PlaywrightConnector, "bank", bank)
+        connector = PlaywrightConnector({})
+        connector.ensure_logged_in = Mock()
+        connector.download_and_parse = Mock(return_value=[])
+        result = connector.sync()
+        assert result.session is not None
+        profile = result.session["firefox_profile" if bank == "tbank" else "profile"]
+        assert isinstance(profile, str)
+        with tarfile.open(fileobj=BytesIO(base64.b64decode(profile))) as archive:
+            assert not any(name.endswith("cert9.db") for name in archive.getnames())
+    runtime.firefox.launch_persistent_context.assert_called_once()
+    runtime.chromium.launch_persistent_context.assert_called_once()
+    db.unlink()
+    with pytest.raises(PublicConnectorError, match="trust database is unavailable"):
+        PlaywrightConnector({}).sync()
+    runtime.firefox.launch_persistent_context.assert_called_once()
+
+
+def test_preview_timeout_and_unmasked_capture(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("MONORI_LOCAL_PREVIEW_KEY", raising=False)
+    assert browser_preview(PlaywrightConnector({})) is None
+    monkeypatch.setenv("MONORI_LOCAL_PREVIEW_KEY", "fixture")
+    monkeypatch.setenv("MONORI_LOCAL_PREVIEW_UNMASKED", "1")
+    monkeypatch.setattr(preview, "PREVIEW_TIMEOUT", 0)
+    connector = PlaywrightConnector({})
+    assert connector.preview is not None
+    assert connector.preview.request() is None
+    assert connector.preview.pending is None
+    page = Mock()
+    connector.pause(page, 250)
+    assert page.wait_for_timeout.call_args_list == [call(200), call(50)]
+    page.screenshot.assert_not_called()
+    result: Future[bytes | None] = Future()
+    connector.preview.pending = result
+    assert connector.preview.request() is None
+    assert connector.preview.pending is result
+    page.screenshot.return_value = b"fixture"
+    connector.pause(page, 100)
+    assert result.result(timeout=0) == b"fixture"
+    page.screenshot.assert_called_once_with(timeout=3000)
+    failed: Future[bytes | None] = Future()
+    connector.preview.pending = failed
+    page.screenshot.side_effect = ValueError("unexpected capture error")
+    with pytest.raises(ValueError, match="unexpected capture error"):
+        connector.pause(page, 100)
+    assert failed.result(timeout=0) is None
+    connector.cancelled.set()
+    assert browser_preview(connector) is None
