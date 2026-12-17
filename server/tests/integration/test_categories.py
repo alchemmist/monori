@@ -181,3 +181,40 @@ def test_merge_with_empty_keywords(api: Api, client: TestClient) -> None:
     dst2 = api.category("Dst2", g, "")
     client.post(f"/api/categories/{src2}/merge", json={"into": dst2})
     assert api.cat(dst2).keywords == "tea"
+
+
+def test_keyword_history(api: Api, client: TestClient) -> None:
+    group = api.group("Food")
+    target = api.category("Fastfood", group, " cafe | |Теремок ")
+    other = api.category("Other", group)
+    url = f"/api/categories/{target}/keyword-history"
+    empty = api.tx("2020-01-01", -100, TransactionOptions(description="Теремок Moscow".upper()))
+    assigned = api.tx("2025-01-02", -200, TransactionOptions(description="Cafe", category_id=other))
+    api.tx("2025-01-03", 100, TransactionOptions(description="Cafe"))
+    api.tx("2025-01-04", -100, TransactionOptions(description="Market"))
+    preview = client.post(url, json={}).json()
+    assert preview == {"uncategorized": 1, "other": 1, "current": 0, "token": preview["token"]}
+    assert api.tx_by(empty).category_id is None
+    assert client.post(url, json={"token": preview["token"]}).status_code == 200
+    assert api.tx_by(empty).category_id == target
+    assert client.post(url, json={"token": preview["token"], "overwrite": True}).status_code == 409
+    assert api.tx_by(assigned).category_id == other
+    fresh = client.post(url, json={}).json()
+    assert fresh["current"] == 1
+    assert client.post(url, json={"token": fresh["token"], "overwrite": True}).status_code == 200
+    assert api.tx_by(assigned).category_id == target
+
+
+def test_keyword_history_excludes_transfers_and_splits(api: Api, client: TestClient) -> None:
+    group = api.group("Food")
+    target = api.category("Fastfood", group, "Cafe")
+    other = api.category("Other", group)
+    split = api.tx("2025-01-02", -200, TransactionOptions(description="Cafe"))
+    parts = [{"categoryId": cat, "amount": -100} for cat in (other, target)]
+    assert client.put(f"/api/transactions/{split}/splits", json={"parts": parts}).status_code == 200
+    outgoing = api.tx("2025-01-03", -200, TransactionOptions(description="Cafe"))
+    incoming = api.tx("2025-01-03", 200, TransactionOptions(account_id=api.account("Vault")))
+    pair = {"outTxId": outgoing, "inTxId": incoming}
+    assert client.post("/api/transfers/link", json=pair).status_code == 200
+    preview = client.post(f"/api/categories/{target}/keyword-history", json={}).json()
+    assert preview["uncategorized"] == preview["other"] == preview["current"] == 0

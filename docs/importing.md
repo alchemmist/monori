@@ -48,6 +48,18 @@ The rules are a faithful port of the original spreadsheet's `FIND_CATEGORIES`:
 If nothing matches, the row comes in uncategorized and waits for you on the
 Transactions page.
 
+### Apply keywords to past transactions
+
+Saving new keywords offers a preview. To reopen it, edit the category and choose
+**Apply keywords to history**. This checks **all saved keywords** for that category
+across all years, regardless of other categories’ keyword order. Only matching
+expenses for expense categories or inflows for income categories are included.
+Transfers, splits, hidden transactions and linked refund pairs are excluded.
+
+By default, only uncategorized matches change. Opt in to replace existing
+assignments, including manual ones. **Skip** keeps your saved keywords without
+changing past transactions.
+
 ## Deduplication
 
 Every transaction has a content hash — `sha1(date | amount | description)`. A row

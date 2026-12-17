@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { api } from "../api.js";
 import { act } from "@testing-library/react";
 import { renderUI, resetStore, screen, seed, waitFor } from "../test/render.jsx";
 import { useStore } from "../store.js";
@@ -15,6 +16,12 @@ const rent = { id: 3, groupId: 2, name: "Rent", keywords: "cafe|home", sort: 2, 
 describe("category and group dialogs", () => {
     beforeEach(() => {
         resetStore();
+        vi.spyOn(api, "keywordHistory").mockResolvedValue({
+            token: "preview",
+            uncategorized: 2,
+            other: 3,
+            current: 1,
+        });
         seed({
             groups,
             categories: [food, rent],
@@ -38,7 +45,26 @@ describe("category and group dialogs", () => {
                 keywords: "taxi|metro",
             }),
         );
+        expect(api.keywordHistory).toHaveBeenCalledWith(4);
+        expect(close).not.toHaveBeenCalled();
+        await user.click(await screen.findByRole("button", { name: "Skip" }));
         expect(close).toHaveBeenCalled();
+    });
+
+    it("only replaces existing assignments after explicit confirmation", async () => {
+        const load = vi.spyOn(useStore.getState(), "load").mockResolvedValue(null);
+        const { user } = renderUI(
+            <CategoryEditDialog category={food} groups={groups} onClose={vi.fn()} />,
+        );
+        await user.click(screen.getByRole("button", { name: "Apply keywords to history" }));
+        expect(await screen.findByRole("button", { name: "Apply to 2" })).toBeEnabled();
+        await user.click(screen.getByRole("checkbox"));
+        await user.click(screen.getByRole("button", { name: "Apply to 5" }));
+        expect(api.keywordHistory).toHaveBeenLastCalledWith(2, {
+            token: "preview",
+            overwrite: true,
+        });
+        expect(load).toHaveBeenCalled();
     });
 
     it("submits a goal once and closes only after persistence succeeds", async () => {

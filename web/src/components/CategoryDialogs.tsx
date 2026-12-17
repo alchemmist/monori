@@ -1,10 +1,21 @@
 import { useMemo, useRef, useState } from "react";
-import { useStore } from "../store.js";
+import { Button, Checkbox } from "@mantine/core";
+import { api } from "../api.js";
+import { isDemo, useStore } from "../store.js";
 import { orderedGroups, categoriesByGroup } from "../categoryOrder.js";
 import AppDialog from "../ui/AppDialog.jsx";
 import { FSelect, FTextInput } from "../ui/fields.jsx";
 import Txt from "../ui/Txt.jsx";
 import type { Category, CategoryGroup, CategoryPatch } from "../types.js";
+
+const words = (value: string) =>
+    value
+        .toLowerCase()
+        .split("|")
+        .map((word) => word.trim())
+        .filter(Boolean);
+
+type HistoryPreview = Awaited<ReturnType<typeof api.keywordHistory>> & { id: number };
 
 export function CategoryEditDialog({
     category,
@@ -30,12 +41,88 @@ export function CategoryEditDialog({
     const goalGroup = groups.find((g) => String(g.id) === groupId)?.kind === "goal";
     const targetKopecks = Math.round(Number(goalTarget.replace(",", ".")) * 100);
 
+    const [preview, setPreview] = useState<HistoryPreview | null>(null);
+    const [overwrite, setOverwrite] = useState(false);
+    const previous = new Set(words(category.keywords ?? ""));
+    const added = words(keywords).some((word) => !previous.has(word));
+    const saved =
+        keywords === category.keywords &&
+        groupId === String(category.groupId) &&
+        name === category.name;
+
+    const showHistory = async (id: number) => {
+        setBusy(true);
+        try {
+            setPreview({ id, ...(await api.keywordHistory(id)) });
+        } catch (e) {
+            notify({
+                title: "Could not preview saved keywords",
+                theme: "danger",
+                content: String(e),
+            });
+            onClose();
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    const confirmHistory = async (selection: HistoryPreview) => {
+        setBusy(true);
+        try {
+            await api.keywordHistory(selection.id, { token: selection.token, overwrite });
+            const error = await useStore.getState().load({ preserveView: true });
+            if (error !== null)
+                notify({
+                    title: "History updated. Reload to see changes.",
+                    theme: "danger",
+                    content: error,
+                });
+            onClose();
+        } catch (e) {
+            notify({ title: "Could not update history", theme: "danger", content: String(e) });
+            onClose();
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    if (preview) {
+        const count = preview.uncategorized + (overwrite ? preview.other : 0);
+        return (
+            <AppDialog
+                title={`Apply keywords to history: ${name.trim()}`}
+                onClose={onClose}
+                cancelText="Skip"
+                applyText={`Apply to ${count}`}
+                applyDisabled={!count}
+                applyLoading={busy}
+                onApply={() => void confirmHistory(preview)}
+            >
+                <p>All years · All saved keywords: {keywords}</p>
+                <ul>
+                    <li>{preview.uncategorized} uncategorized</li>
+                    <li>{preview.other} in other categories</li>
+                    <li>
+                        {preview.current} already in {name.trim()}
+                    </li>
+                </ul>
+                <Checkbox
+                    disabled={busy || !preview.other}
+                    checked={overwrite}
+                    onChange={(event) => setOverwrite(event.currentTarget.checked)}
+                    label="Also replace existing categories, including manual assignments"
+                />
+            </AppDialog>
+        );
+    }
+
     const apply = async () => {
         if (name.trim() === "") return;
         setBusy(true);
         try {
-            if (category.id == null) {
-                await createCategory({
+            let id = category.id;
+            if (id == null) {
+                id = await createCategory({
                     name: name.trim(),
                     groupId: +groupId,
                     keywords,
@@ -47,14 +134,15 @@ export function CategoryEditDialog({
                         : {}),
                 });
             } else {
-                await patchCategory(category.id, {
+                await patchCategory(id, {
                     name: name.trim(),
                     groupId: +groupId,
                     keywords,
                     ...(goalGroup ? { goalTarget: targetKopecks, goalTargetDate } : {}),
                 });
             }
-            onClose();
+            if (added && !isDemo()) await showHistory(id);
+            else onClose();
         } catch (e) {
             notify({
                 title: isNew ? "Failed to create category" : "Failed to update category",
@@ -94,6 +182,17 @@ export function CategoryEditDialog({
                     onChange={(e) => setKeywords(e.target.value)}
                     placeholder="Substring|Another substring"
                 />
+                {!isDemo() && category.id != null && previous.size > 0 && (
+                    <Button
+                        variant="subtle"
+                        disabled={busy || !saved}
+                        onClick={() => {
+                            if (category.id != null) void showHistory(category.id);
+                        }}
+                    >
+                        Apply keywords to history
+                    </Button>
+                )}
                 {goalGroup && (
                     <>
                         <FTextInput
