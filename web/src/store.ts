@@ -1693,12 +1693,15 @@ export const useStore = create<StoreState>((set, get) => ({
             return;
         }
         const snapshot = requireSnapshot(get().snapshot);
-        const transfers = new Map(snapshot.transfers.map((t) => [t.id, t]));
+        const selectedIds: ReadonlySet<Transaction["transferId"]> = ids;
+        const transfers = new Map<Transaction["transferId"], Snapshot["transfers"][number]>(
+            snapshot.transfers.map((t) => [t.id, t]),
+        );
         set({
             snapshot: {
                 ...snapshot,
                 transactions: snapshot.transactions.map((t) => {
-                    if (t.transferId == null || !ids.has(t.transferId)) return t;
+                    if (!selectedIds.has(t.transferId)) return t;
                     const transfer = transfers.get(t.transferId);
                     const savedCategory =
                         t.id === transfer?.outTxId

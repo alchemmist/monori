@@ -30,10 +30,7 @@ export function useLedgerMotion(
             previous.current = null;
         };
         preference.addEventListener("change", reset);
-        return () => {
-            preference.removeEventListener("change", reset);
-            reset();
-        };
+        return () => preference.removeEventListener("change", reset);
     }, [cancel]);
     useLayoutEffect(() => cancel, [bodyRef, items, start, height, cancel]);
 
@@ -99,8 +96,8 @@ export function useLedgerMotion(
                 body.closest("table")?.querySelectorAll("thead th") ?? [],
                 (th) => th.getBoundingClientRect().width,
             );
-            const ghost = row.cloneNode(true);
-            if (!(ghost instanceof HTMLTableRowElement)) continue;
+            const ghost = document.createElement("tr");
+            for (const cell of row.cells) ghost.append(cell.cloneNode(true));
             ghost.inert = true;
             ghost.className = `${row.className} tx-row-exit`;
             ghost.style.top = `${(start + i) * height}px`;
