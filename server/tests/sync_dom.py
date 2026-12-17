@@ -604,13 +604,15 @@ def test_tbank_csv_controls(
           molecule-export-buttons-operations-menuItem-xlsx">Excel</button>
         <button data-qa-type="molecule-export-buttons-operations-menuItem
           molecule-export-buttons-operations-menuItem-csv" onclick="save()">CSV</button>
-      </div>"""
+      </div>
+    """
     if layout == "dropdown":
         surface = """
         <button data-qa-type="molecule-export-dropdown-operations-button"
           onclick="document.querySelector('#csv').hidden=false">Export</button>
         <button hidden id="csv" data-qa-type="molecule-export-dropdown-operations-menuItem-csv"
-          onclick="save()">CSV</button>"""
+          onclick="save()">CSV</button>
+        """
     else:
         query = "location.search" if layout == "direct" else "'?account=fixture'"
         surface += (
@@ -620,7 +622,8 @@ def test_tbank_csv_controls(
         <script>function save() {
           const link = document.createElement('a');
           link.href = '/fixture.csv'; link.download = 'fixture.csv'; link.click();
-        }</script>"""
+        }</script>
+    """
     with chromium.new_context(offline=True, service_workers="block") as context:
         data = base64.b64encode((FIXTURES / "tbank_period.csv").read_bytes()).decode()
         html = surface.replace("/fixture.csv", f"data:text/csv;base64,{data}")
