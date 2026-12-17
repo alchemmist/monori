@@ -168,6 +168,41 @@ describe("ConnectionDialog", () => {
         },
     );
 
+    it("captures before the first foreground answer and retains it through the prompt", async () => {
+        vi.spyOn(api, "connectionsAvailable").mockResolvedValue([
+            { ...connector, browserPreview: true, manualPeriods },
+        ]);
+        let resolveSync: (result: SyncResult) => void = () => undefined;
+        const pending = new Promise<SyncResult>((resolve) => {
+            resolveSync = resolve;
+        });
+        const sync = vi.spyOn(useStore.getState(), "syncConnection").mockReturnValue(pending);
+        const preview = vi.spyOn(api, "browserPreview").mockResolvedValue(new Blob());
+        const { user } = renderUI(
+            <ConnectionDialog
+                account={account}
+                connection={{
+                    id: 7,
+                    bank: "demo",
+                    kind: "web",
+                    status: "connected",
+                    lastSync: null,
+                }}
+                onClose={vi.fn()}
+            />,
+        );
+        await screen.findByLabelText("Sync period");
+        await user.click(screen.getByRole("button", { name: "Sync now" }));
+        await user.click(await screen.findByRole("button", { name: "Take screenshot" }));
+        const key = sync.mock.calls[0]![2];
+        expect(key).toBeTruthy();
+        expect(preview).toHaveBeenCalledWith(7, `request:${key}`, expect.any(AbortSignal));
+        const image = await screen.findByAltText("Bank browser screenshot");
+        resolveSync({ status: "awaiting_sms", cancelRunId: "issued" });
+        await screen.findByLabelText("SMS code");
+        expect(screen.getByAltText("Bank browser screenshot")).toBe(image);
+    });
+
     it("aborts an in-flight screenshot before capturing a successor run", async () => {
         const preview = vi
             .spyOn(api, "browserPreview")

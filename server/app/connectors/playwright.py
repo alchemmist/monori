@@ -455,6 +455,10 @@ class PlaywrightConnector(Connector):
             msg = f"unexpected worker message: {kind}"
         raise ConnectorError(msg)
 
+    def _serve_preview(self, page: Page) -> None:
+        if self.preview is not None:
+            self.preview.serve(page)
+
     def pause(self, page: Page, timeout: int) -> None:
         """
         Poll preview requests on the page owner thread during waits.
@@ -465,7 +469,7 @@ class PlaywrightConnector(Connector):
         remaining = timeout
         while remaining > 0:
             self.preview.serve(page)
-            delay = min(remaining, 200)
+            delay = min(remaining, 50)
             page.wait_for_timeout(delay)
             remaining -= delay
 
@@ -474,7 +478,7 @@ class PlaywrightConnector(Connector):
             return self.to_worker.get()
         while True:
             try:
-                return self.to_worker.get(timeout=0.15)
+                return self.to_worker.get(timeout=0.05)
             except queue.Empty:
                 self.preview.serve(self._page)
 
@@ -566,7 +570,9 @@ class PlaywrightConnector(Connector):
                     self._page = page
                     self._restore_cookies(context)
                     self.journey.mark("login")
+                    self._serve_preview(page)
                     self.ensure_logged_in(page)
+                    self._serve_preview(page)
                     self._checkpoint_cookies()
                     self.journey.mark("history")
                     data = (
@@ -574,6 +580,7 @@ class PlaywrightConnector(Connector):
                         if isinstance(request, PullPlan)
                         else self.download_and_parse(page, request)
                     )
+                    self._serve_preview(page)
                     self._checkpoint_cookies()
                 except Exception:
                     self._save_debug(page)

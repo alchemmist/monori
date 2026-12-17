@@ -37,7 +37,12 @@ ledger encryption key or expose this value to the frontend. Require HTTPS at
 the public ingress. The API advertises `browserPreview` to authenticated users.
 The worker checks a short-lived encrypted connection ticket and encrypts the
 image bound to that ticket. This does not secure other worker routes; keep the
-worker private. Deployed previews always mask form controls, but bank pages may
+worker private. The foreground Tab can request a screenshot before the first
+challenge using its request UUID (a dedicated preview header for bodyless sync).
+The API checks the active owner and resolves the server run ID for storage;
+the request UUID cannot cancel a run. Browser startup and blocking navigation
+can delay capture. Refresh requests take a new viewport rather than reading storage.
+Deployed previews hide sensitive controls without colored overlays, but bank pages may
 still show private data. Only request screenshots on a private display. Remove
 the key from both services and restart to disable. Never enable local flags in
 production.
@@ -47,10 +52,12 @@ For the private Socrat RustFS service, set `MONORI_PREVIEW_S3_ENDPOINT` to
 Fernet `MONORI_PREVIEW_STORAGE_KEY` and dedicated `MONORI_PREVIEW_S3_ACCESS`
 and `MONORI_PREVIEW_S3_SECRET` with only `s3:PutObject` on
 `monori-bank-previews/v1/*`. Provision the private bucket first, with versioning
-off and an enabled one-day expiration rule on `v1/`. Every successful request
-overwrites the run's opaque object with client-side ciphertext before returning
-the image. Internal S3 uses signed HTTP on the restricted cluster network, never
-an Internet endpoint. Storage errors fail the preview, not the bank sync. No
+off and an enabled one-day expiration rule on `v1/`. The API encrypts each image before returning it and queues only ciphertext.
+One writer replaces the run's opaque object in submission order (eight outstanding
+images maximum). A full queue or encryption failure rejects the preview, never
+the sync. Display does not confirm storage: a later upload failure emits only
+`bank_preview stage=upload_failed`, and an API crash can lose queued uploads.
+Internal S3 uses signed HTTP on the restricted cluster network, never an Internet endpoint. No
 read or public link is provided. Closing the tab clears the local view; server
 expiration runs asynchronously after the lifecycle threshold. Without the S3
 endpoint previews are transient. Local-only mode never writes to the bucket.
@@ -178,7 +185,10 @@ dialog. Disconnect the bank to remove its saved session.
 
 If Yandex changes the page or removes the visible code field while an answer
 is pending, Monori discards that answer and checks the current login step.
-It does not replay the code. A transition to history still requires the
+It does not replay the code. If an existing PIN entry screen stalls without an
+alert or another blocker, Monori can check the history URL once in the same
+session. This check cannot drive sign-in, send a code or submit the PIN again.
+It skips PIN creation and confirmation. A transition to history still requires the
 Pay card filter before importing any rows.
 
 #### Manual period pilot

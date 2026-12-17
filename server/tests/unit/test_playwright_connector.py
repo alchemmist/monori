@@ -359,7 +359,7 @@ def test_preview_timeout_and_unmasked_capture(monkeypatch: pytest.MonkeyPatch) -
     assert connector.preview.pending is None
     page = Mock()
     connector.pause(page, 250)
-    assert page.wait_for_timeout.call_args_list == [call(200), call(50)]
+    assert page.wait_for_timeout.call_args_list == [call(50)] * 5
     page.screenshot.assert_not_called()
     result: Future[bytes | None] = Future()
     connector.preview.pending = result

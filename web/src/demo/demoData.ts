@@ -277,8 +277,7 @@ function build(): Snapshot {
             if (!perMonth) continue;
             const n = Math.max(1, Math.round(perMonth * between(0.7, 1.15)));
             for (let k = 0; k < n; k++) {
-                const rub = Math.round(between(lo, hi));
-                const amount = R(rub);
+                const amount = R(between(lo, hi));
                 const cashCandidate = cashCats.has(name) && rand() < 0.35;
                 const accountId = cashCandidate && cashBalance >= amount ? 2 : 1;
                 if (accountId === 2) cashBalance -= amount;

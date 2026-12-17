@@ -331,6 +331,12 @@ class _Payment:
     anchor: str = field(repr=False)
 
 
+class StalledPinError(PublicConnectorError):
+    """
+    Leave the login loop before checking whether the session was established.
+    """
+
+
 class _UncertainHistoryError(Exception):
     """Stop without certifying an ambiguous year or page transition."""
 
@@ -511,9 +517,44 @@ class YandexPayConnector(PlaywrightConnector):
         """
         try:
             self._login(page)
+        except StalledPinError:
+            if not self._recover_pin_history(page):
+                raise PublicConnectorError(PIN_UNCHANGED) from None
         except PlaywrightError:
             self.journey.mark("browser_error")
             raise PublicConnectorError(LOGIN_FAILED) from None
+
+    def _recover_pin_history(self, page: Page) -> bool:
+        """
+        Probe the same session once, outside the authentication loop. Never drive a new form.
+        """
+        blockers = (
+            "dialog:visible, [role='dialog']:visible, iframe:visible, [aria-busy='true']:visible, "
+            f"[aria-invalid='true']:visible, {PAY_ALERT_SELECTOR}"
+        )
+        try:
+            if (
+                not page.url.startswith("https://bank.yandex.ru/")
+                or page.locator(blockers).count()
+                or self._pin_prompt(page) != "Enter your Yandex Pay PIN."
+            ):
+                return False
+            self.journey.mark("pay_pin_history_check")
+            self._open_login_history(page)
+            for _ in range(10):
+                self.pause(page, 300)
+                if (
+                    page.url.partition("?")[0] != self.HISTORY_URL
+                    or page.locator("input:visible, " + blockers).count()
+                ):
+                    return False
+                labels = page.locator("main:visible button:visible").all_inner_texts()
+                if any(label.strip() in self.PAY_CARD_FILTER_LABELS for label in labels):
+                    self.journey.mark("pay_pin_history_ready")
+                    return True
+        except PlaywrightError:
+            self.journey.mark("pay_pin_browser_error")
+        return False
 
     def _open_login_history(self, page: Page) -> None:
         try:
@@ -785,7 +826,7 @@ class YandexPayConnector(PlaywrightConnector):
             if page.url != url or not node.is_visible() or self._pin_prompt(page) != prompt:
                 return
         self.journey.mark("pay_pin_unchanged")
-        raise PublicConnectorError(PIN_UNCHANGED)
+        raise StalledPinError(PIN_UNCHANGED)
 
     def _keypad_step(self, page: Page) -> bool:
         field = page.locator("input[inputmode='none']:visible:not([autocomplete='one-time-code'])")

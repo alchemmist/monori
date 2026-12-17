@@ -5,7 +5,10 @@ Optional write-only, encrypted storage for masked browser previews.
 
 import hashlib
 import io
+import logging
 import os
+import threading
+from concurrent.futures import Future, ThreadPoolExecutor
 from uuid import UUID
 
 from cryptography.fernet import Fernet
@@ -16,6 +19,10 @@ from urllib3.exceptions import HTTPError
 
 from monori.server.app.connectors.preview import preview_cipher
 
+_writer = ThreadPoolExecutor(max_workers=1, thread_name_prefix="preview-store")
+_capacity = threading.BoundedSemaphore(8)
+_log = logging.getLogger("uvicorn.error.monori")
+
 
 class PreviewStorageError(Exception):
     """
@@ -23,17 +30,27 @@ class PreviewStorageError(Exception):
     """
 
 
-def store_preview(run: UUID, image: bytes) -> None:
+def store_preview(run: UUID, image: bytes) -> Future[bool] | None:
     """
-    Replace one opaque object per run. RustFS expires the unversioned prefix after one day.
+    Queue ciphertext for a single bounded writer to preserve overwrite order.
     """
     endpoint = os.environ.get("MONORI_PREVIEW_S3_ENDPOINT")
     if not endpoint or not preview_cipher():
-        return
+        return None
+    if not _capacity.acquire(blocking=False):
+        raise PreviewStorageError
     try:
         encrypted = Fernet(os.environ["MONORI_PREVIEW_STORAGE_KEY"]).encrypt(image)
+        return _writer.submit(_upload, run, encrypted)
+    except (KeyError, RuntimeError, ValueError):
+        _capacity.release()
+        raise PreviewStorageError from None
+
+
+def _upload(run: UUID, encrypted: bytes) -> bool:
+    try:
         client = Minio(
-            endpoint,
+            os.environ["MONORI_PREVIEW_S3_ENDPOINT"],
             access_key=os.environ["MONORI_PREVIEW_S3_ACCESS"],
             secret_key=os.environ["MONORI_PREVIEW_S3_SECRET"],
             region="us-east-1",
@@ -43,4 +60,8 @@ def store_preview(run: UUID, image: bytes) -> None:
         key = "v1/" + hashlib.sha256(run.bytes).hexdigest()
         client.put_object("monori-bank-previews", key, io.BytesIO(encrypted), len(encrypted))
     except (HTTPError, KeyError, MinioException, OSError, ValueError):
-        raise PreviewStorageError from None
+        _log.warning("bank_preview stage=upload_failed")
+        return False
+    finally:
+        _capacity.release()
+    return True

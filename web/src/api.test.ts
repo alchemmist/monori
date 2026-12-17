@@ -592,6 +592,18 @@ describe("api", () => {
         );
     });
 
+    it("retries a starting browser without resubmitting the sync", async () => {
+        const client = await freshClient();
+        const response = ok();
+        response.headers.set("content-type", "image/png");
+        fetch
+            .mockResolvedValueOnce(new Response(null, { status: 409 }))
+            .mockResolvedValueOnce(response);
+        await client.browserPreview(7, "request:fixture", new AbortController().signal);
+        expect(fetch).toHaveBeenCalledTimes(2);
+        expect(fetch.mock.calls[0]).toEqual(fetch.mock.calls[1]);
+    });
+
     it("previews dates without reserving a request and reports missing sources", async () => {
         const client = await freshClient();
         const period = { kind: "incremental" } as const;
@@ -805,6 +817,9 @@ describe("api", () => {
         expect(fetch.mock.calls[2]![1].headers["Idempotency-Key"]).toBeUndefined();
         expect(fetch.mock.calls[0]![1].headers["Idempotency-Key"]).toBe(key);
         expect(fetch.mock.calls[1]![1].headers["Idempotency-Key"]).toBeUndefined();
+        await client.syncConnection(1, undefined, key);
+        expect(fetch.mock.calls[3]![1].headers["X-Sync-Preview-Key"]).toBe(key);
+        expect(fetch.mock.calls[3]![1].body).toBeUndefined();
     });
 
     it("returns the created transfer identifier after converting a transaction", async () => {
