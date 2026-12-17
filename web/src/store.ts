@@ -1673,12 +1673,23 @@ export const useStore = create<StoreState>((set, get) => ({
     async splitTransfer(transferId) {
         const ids = new Set(Array.isArray(transferId) ? transferId : [transferId]);
         if (!isDemo()) {
-            try {
-                for (const id of ids) await api.splitTransfer(id);
-            } finally {
-                // Refresh even if only part of the selection was split.
-                await get().load();
+            let completed = 0;
+            let failure: string | null = null;
+            for (const id of ids) {
+                try {
+                    await api.splitTransfer(id);
+                    completed++;
+                } catch (error) {
+                    failure = `${completed} of ${ids.size} transfers split. ${String(error)}`;
+                    break;
+                }
             }
+            const refreshError = await get().load();
+            if (refreshError !== null) {
+                const result = failure ?? "All selected transfers were split.";
+                throw new Error(`${result} Refresh failed: ${refreshError}. Reload the page.`);
+            }
+            if (failure !== null) throw new Error(failure);
             return;
         }
         const snapshot = requireSnapshot(get().snapshot);

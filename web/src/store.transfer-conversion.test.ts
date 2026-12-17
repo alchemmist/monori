@@ -894,3 +894,20 @@ it("links loaded remote rows without reloading the ledger", async () => {
     );
     expect(snapshot.transfers).toMatchObject([{ id: "linked", outCategoryId: 3, inCategoryId: 4 }]);
 });
+
+it("distinguishes a failed refresh from a failed split and stops on the first failure", async () => {
+    setPath("/transactions");
+    const load = vi.fn().mockResolvedValue("offline");
+    useStore.setState({ load });
+    const split = vi.spyOn(api, "splitTransfer").mockResolvedValue({ ok: true });
+    await expect(useStore.getState().splitTransfer(["a", "a", "b"])).rejects.toThrow(
+        "All selected transfers were split. Refresh failed: offline. Reload the page.",
+    );
+    expect(split.mock.calls).toEqual([["a"], ["b"]]);
+    split.mockClear().mockRejectedValueOnce(new Error("conflict"));
+    await expect(useStore.getState().splitTransfer(["c", "d"])).rejects.toThrow(
+        "0 of 2 transfers split. Error: conflict Refresh failed: offline. Reload the page.",
+    );
+    expect(split.mock.calls).toEqual([["c"]]);
+    expect(load).toHaveBeenCalledTimes(2);
+});

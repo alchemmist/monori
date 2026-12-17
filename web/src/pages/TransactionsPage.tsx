@@ -399,9 +399,9 @@ export default function TransactionsPage() {
             });
         } catch (e) {
             notify({
-                title: "Could not split all selected transfers",
+                title: "Unmerge needs attention",
                 theme: "danger",
-                content: String(e),
+                content: e instanceof Error ? e.message : String(e),
             });
         } finally {
             setUnmerging(false);

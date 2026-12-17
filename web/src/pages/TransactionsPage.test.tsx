@@ -545,9 +545,9 @@ describe("TransactionsPage", () => {
         expect(api.splitTransfer).toHaveBeenCalledWith("b");
         expect(load).toHaveBeenCalledOnce();
         expect(useStore.getState().toast).toMatchObject({
-            title: "Could not split all selected transfers",
+            title: "Unmerge needs attention",
             theme: "danger",
-            content: "Error: offline",
+            content: "1 of 2 transfers split. Error: offline",
         });
     });
 
