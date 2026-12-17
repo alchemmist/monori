@@ -22,7 +22,7 @@ import {
 } from "@gravity-ui/icons";
 import { useStore } from "../store.js";
 import { orderedGroups, categoriesByGroup } from "../categoryOrder.js";
-import { amountInput, money, fmtDate, parseRub } from "../format.js";
+import { amountInput, fmtDate, parseRub } from "../format.js";
 import { useWindowedRows } from "../useWindowedRows.js";
 import { compareTx } from "../mergeTransactions.js";
 import TransactionAmountFilter, {
@@ -43,6 +43,15 @@ import "./budget.css";
 import "./transfers.css";
 import type { Id, Transaction } from "../types.js";
 import type { SelectOption, SelectSection } from "../ui/InlineSelect.js";
+
+const transactionAmount = new Intl.NumberFormat("ru-RU", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+});
+
+function transactionMoney(kop: number): string {
+    return `${transactionAmount.format(kop / 100)} ₽`;
+}
 
 // td is a fixed 38px + a 1px bottom border; measured for real on mount so zoom
 // or font metrics can't let the windowing math drift over thousands of rows
@@ -436,7 +445,7 @@ export default function TransactionsPage() {
         const transactionId =
             typeof t.id === "number" ? t.id : "parentId" in t ? t.parentId : undefined;
         if (transactionId == null) return null;
-        const amount = amountInput(t.amount) || "0";
+        const amount = transactionMoney(t.amount);
         const hidden = t.hidden === true;
         const visibilityLabel = hidden ? "Unhide transaction" : "Hide transaction";
         const editable = !splitPart && isEditable(t, leg);
@@ -568,8 +577,8 @@ export default function TransactionsPage() {
                                 currency
                                 label="Amount"
                                 align="right"
-                                draft={amount}
-                                display={`${amount} ₽`}
+                                draft={amountInput(t.amount) || "0"}
+                                display={amount}
                                 onCommit={(v) => {
                                     // typed in rubles, stored in kopecks; the sign is
                                     // part of what you type, so an expense keeps its
@@ -581,7 +590,7 @@ export default function TransactionsPage() {
                                 }}
                             />
                         ) : (
-                            `${amount} ₽`
+                            amount
                         )}
                     </span>
                     {!leg && t.refundIds != null && t.refundIds.length > 0 && (
@@ -592,7 +601,7 @@ export default function TransactionsPage() {
                             onClick={() => jumpToTransaction(t.refundIds![0]!)}
                         >
                             refunded ·{" "}
-                            {money(
+                            {transactionMoney(
                                 t.refundIds.reduce(
                                     (total, id) =>
                                         total +

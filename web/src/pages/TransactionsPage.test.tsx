@@ -11,7 +11,6 @@ import {
     within,
 } from "../test/render.jsx";
 import { useStore } from "../store.js";
-import { money } from "../format.js";
 import TransactionsPage from "./TransactionsPage.jsx";
 
 vi.mock("../api.js");
@@ -175,7 +174,7 @@ describe("TransactionsPage", () => {
         expect(updateTransaction).toHaveBeenCalledWith(7, { description: "New" });
         expect(row.getByRole("button", { name: "Amount" })).toHaveClass("tx-edit");
         expect(container.querySelector(".tx-amount")).toHaveClass("money_pos");
-        expect(container.querySelector(".tx-amount")).toHaveTextContent("1 234,5 ₽");
+        expect(container.querySelector(".tx-amount")).toHaveTextContent("1 234,50 ₽");
         await edit("Amount", "-9876,54{Enter}");
         expect(updateTransaction).toHaveBeenCalledWith(7, { amount: -987654 });
         for (const text of ["{Backspace}{Enter}", "-{Enter}", "1234.50{Enter}", "2{Escape}"])
@@ -606,8 +605,8 @@ describe("TransactionsPage", () => {
                 ? ({ scrollIntoView } as unknown as Element)
                 : null,
         );
-        expect(screen.getByText("refunded · 24 ₽")).toBeInTheDocument();
-        await rendered.user.click(screen.getByRole("button", { name: "refunded · 24 ₽" }));
+        expect(screen.getByText("refunded · 24,00 ₽")).toBeInTheDocument();
+        await rendered.user.click(screen.getByRole("button", { name: "refunded · 24,00 ₽" }));
         expect(scrollIntoView).toHaveBeenCalled();
         row = screen.getByText("tx 2").closest<HTMLElement>("tr")!;
         await rendered.user.click(within(row).getByRole("button", { name: "refund" }));
@@ -636,11 +635,11 @@ describe("TransactionsPage", () => {
         const { user } = renderUI(<TransactionsPage />);
         const refunded = () => screen.getAllByRole("button", { name: /refunded/ });
         expect(refunded()).toHaveLength(1);
-        expect(refunded()[0]?.textContent).toBe(`refunded · ${money(5000000)}`);
+        expect(refunded()[0]?.textContent).toBe("refunded · 50\u00a0000,00 ₽");
         await user.type(screen.getByPlaceholderText("Search description or comment"), "Purchase");
         expect(screen.queryByText("tx 2")).not.toBeInTheDocument();
         expect(refunded()).toHaveLength(1);
-        expect(refunded()[0]?.textContent).toBe(`refunded · ${money(5000000)}`);
+        expect(refunded()[0]?.textContent).toBe("refunded · 50\u00a0000,00 ₽");
     });
 
     it.each([undefined, {}])(
@@ -657,7 +656,7 @@ describe("TransactionsPage", () => {
                 ],
             });
             renderUI(<TransactionsPage />);
-            expect(screen.getByRole("button", { name: "refunded · 24 ₽" })).toBeInTheDocument();
+            expect(screen.getByRole("button", { name: "refunded · 24,00 ₽" })).toBeInTheDocument();
         },
     );
 
@@ -674,14 +673,14 @@ describe("TransactionsPage", () => {
         renderUI(<TransactionsPage />);
         const purchase = (id: number) =>
             within(screen.getByText(`tx ${id}`).closest<HTMLElement>("tr")!);
-        expect(purchase(1).getByRole("button", { name: "refunded · 34 ₽" })).toBeInTheDocument();
+        expect(purchase(1).getByRole("button", { name: "refunded · 34,00 ₽" })).toBeInTheDocument();
         await act(() => useStore.getState().updateTransaction(3, { amount: 3000 }));
-        expect(purchase(1).getByRole("button", { name: "refunded · 40 ₽" })).toBeInTheDocument();
+        expect(purchase(1).getByRole("button", { name: "refunded · 40,00 ₽" })).toBeInTheDocument();
         await act(() => useStore.getState().linkRefund(3, 2));
-        expect(purchase(1).getByRole("button", { name: "refunded · 10 ₽" })).toBeInTheDocument();
-        expect(purchase(2).getByRole("button", { name: "refunded · 30 ₽" })).toBeInTheDocument();
+        expect(purchase(1).getByRole("button", { name: "refunded · 10,00 ₽" })).toBeInTheDocument();
+        expect(purchase(2).getByRole("button", { name: "refunded · 30,00 ₽" })).toBeInTheDocument();
         act(() => useStore.getState().hideTx(3));
-        expect(purchase(2).getByRole("button", { name: "refunded · 30 ₽" })).toBeInTheDocument();
+        expect(purchase(2).getByRole("button", { name: "refunded · 30,00 ₽" })).toBeInTheDocument();
         act(() => useStore.getState().unhideTx(3));
         await act(() => useStore.getState().unlinkRefund(3));
         expect(purchase(2).queryByRole("button", { name: /refunded/ })).not.toBeInTheDocument();
@@ -738,7 +737,7 @@ describe("TransactionsPage", () => {
         const scrollTo = vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
         const { user } = renderUI(<TransactionsPage />);
         expect(screen.queryByText("tx 1")).not.toBeInTheDocument();
-        await user.click(screen.getByRole("button", { name: "refunded · 24 ₽" }));
+        await user.click(screen.getByRole("button", { name: "refunded · 24,00 ₽" }));
         expect(scrollTo).toHaveBeenCalledWith({ top: 3700, behavior: "smooth" });
         vi.stubGlobal("scrollY", 3700);
         fireEvent.scroll(window);
@@ -754,7 +753,7 @@ describe("TransactionsPage", () => {
         const scrollTo = vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
         const scrollIntoView = vi.spyOn(HTMLElement.prototype, "scrollIntoView");
         const { user } = renderUI(<TransactionsPage />);
-        await user.click(screen.getByRole("button", { name: "refunded · 24 ₽" }));
+        await user.click(screen.getByRole("button", { name: "refunded · 24,00 ₽" }));
         expect(useStore.getState().toast?.title).toBe(
             "Linked transaction is hidden by the current filters",
         );
@@ -763,7 +762,7 @@ describe("TransactionsPage", () => {
         expect(scrollIntoView).not.toHaveBeenCalled();
         await user.click(screen.getByRole("button", { name: "Hidden" }));
         const refundRow = screen.getByText("tx 2").closest<HTMLElement>("tr")!;
-        await user.click(screen.getByRole("button", { name: "refunded · 24 ₽" }));
+        await user.click(screen.getByRole("button", { name: "refunded · 24,00 ₽" }));
         expect(scrollIntoView).toHaveBeenCalledWith({ behavior: "smooth", block: "center" });
         expect(scrollIntoView.mock.contexts.at(-1)).toBe(refundRow);
     });
@@ -1027,7 +1026,7 @@ describe("TransactionsPage", () => {
         });
         renderUI(<TransactionsPage />);
         expect(screen.getByText("Zero item")).toBeInTheDocument();
-        expect(screen.getByText("0 ₽")).toBeInTheDocument();
+        expect(screen.getByText("0,00 ₽")).toBeInTheDocument();
     });
 
     it("offers income and expense categories for a positive row", async () => {
