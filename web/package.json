@@ -18,7 +18,7 @@
         "@mantine/charts": "9.9.0",
         "@mantine/core": "9.9.0",
         "@mantine/dates": "9.9.0",
-        "@mantine/hooks": "9.9.0",
+        "@mantine/hooks": "9.9.1",
         "@mantine/notifications": "9.9.0",
         "dayjs": "^1.11.23",
         "medium-zoom": "1.1.2",
