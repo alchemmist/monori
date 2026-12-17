@@ -270,4 +270,5 @@ deployment. Mount only the resulting `cert9.db` read-only and set the worker's
 configuration. The root applies to **all sites in that T-Bank browser**, not just
 one hostname. No OS trust changes or HTTPS exceptions are needed. Firefox uses a
 separate session profile and may require fresh sign-in. Unset the variable to
-return to Chromium. The stock production image does not include Firefox.
+return to Chromium. The sync image includes Firefox but does not enable it or
+install any additional trusted roots by default.
