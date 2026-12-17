@@ -400,7 +400,7 @@ def test_preview_is_owner_only_and_does_not_consume_the_question(
     assert "no-store" in response.headers["cache-control"]
     assert "path" not in page.screenshot.call_args.kwargs
     assert "mask" not in page.screenshot.call_args.kwargs
-    assert "visibility: hidden" in page.screenshot.call_args.kwargs["style"]
+    assert "opacity: 0" in page.screenshot.call_args.kwargs["style"]
     assert client.post(image, headers=header).status_code == 200
     assert page.screenshot.call_count == 2
     if mode == "encrypted":

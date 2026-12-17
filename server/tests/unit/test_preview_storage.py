@@ -3,6 +3,8 @@
 Exercise the write-only boundary without a bank or object store.
 """
 
+import io
+from threading import BoundedSemaphore, Event
 from unittest.mock import patch
 from uuid import uuid4
 
@@ -38,7 +40,9 @@ def test_one_encrypted_object_per_run(monkeypatch: pytest.MonkeyPatch) -> None:
         put = client.return_value.put_object
         paths = []
         for run in (first, first, uuid4()):
-            preview_storage.store_preview(run, b"sample")
+            saved = preview_storage.store_preview(run, b"sample")
+            assert saved
+            assert saved.result(timeout=3)
             timeout.assert_called_with(total=4)
             pool.assert_called_with(timeout=timeout.return_value, retries=False)
             client.assert_called_with(
@@ -61,6 +65,44 @@ def test_one_encrypted_object_per_run(monkeypatch: pytest.MonkeyPatch) -> None:
                 Fernet(transport).decrypt(data)
         assert paths[0] == paths[1] != paths[2]
         put.side_effect = OSError("private provider detail")
-        with pytest.raises(preview_storage.PreviewStorageError) as failure:
-            preview_storage.store_preview(first, b"sample")
-        assert "private" not in str(failure.value)
+        failed = preview_storage.store_preview(first, b"sample")
+        assert failed
+        assert not failed.result(timeout=3)
+
+
+def test_busy_storage_does_not_block_display_or_reorder_refreshes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("MONORI_BANK_PREVIEW_KEY", Fernet.generate_key().decode())
+    monkeypatch.setenv("MONORI_PREVIEW_S3_ENDPOINT", "fixture.invalid")
+    monkeypatch.setenv("MONORI_PREVIEW_S3_ACCESS", "writer")
+    monkeypatch.setenv("MONORI_PREVIEW_S3_SECRET", "fixture")
+    cipher = Fernet.generate_key()
+    monkeypatch.setenv("MONORI_PREVIEW_STORAGE_KEY", cipher.decode())
+    monkeypatch.setattr(preview_storage, "_capacity", BoundedSemaphore(2))
+    run = uuid4()
+    started, release = Event(), Event()
+    seen: list[bytes] = []
+
+    def upload(_bucket: str, _key: str, stream: io.BytesIO, _length: int) -> None:
+        started.set()
+        assert release.wait(3)
+        seen.append(Fernet(cipher).decrypt(stream.read()))
+
+    with patch.object(preview_storage, "Minio") as client:
+        client.return_value.put_object.side_effect = upload
+        first = preview_storage.store_preview(run, b"first")
+        try:
+            assert first
+            assert started.wait(1)
+            assert not first.done()
+            second = preview_storage.store_preview(run, b"second")
+            assert second
+            assert not second.done()
+            with pytest.raises(preview_storage.PreviewStorageError):
+                preview_storage.store_preview(run, b"third")
+        finally:
+            release.set()
+        assert first.result(timeout=3)
+        assert second.result(timeout=3)
+        assert seen == [b"first", b"second"]

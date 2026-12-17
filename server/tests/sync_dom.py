@@ -405,7 +405,12 @@ def test_preview_masks_form_values_in_the_viewport_and_frames(
             assert image.startswith(b"\x89PNG")
             return image
 
+        page.locator("input").focus()
+        page.evaluate(
+            "() => { document.querySelector('input').onblur = () => window.lostFocus = true; }"
+        )
         before = capture()
+        assert page.evaluate("document.activeElement.tagName === 'INPUT' && !window.lostFocus")
         page.locator("input").fill("changed")
         nested.fill("changed")
         nested.blur()

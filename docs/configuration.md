@@ -52,10 +52,12 @@ For the private Socrat RustFS service, set `MONORI_PREVIEW_S3_ENDPOINT` to
 Fernet `MONORI_PREVIEW_STORAGE_KEY` and dedicated `MONORI_PREVIEW_S3_ACCESS`
 and `MONORI_PREVIEW_S3_SECRET` with only `s3:PutObject` on
 `monori-bank-previews/v1/*`. Provision the private bucket first, with versioning
-off and an enabled one-day expiration rule on `v1/`. Every successful request
-overwrites the run's opaque object with client-side ciphertext before returning
-the image. Internal S3 uses signed HTTP on the restricted cluster network, never
-an Internet endpoint. Storage errors fail the preview, not the bank sync. No
+off and an enabled one-day expiration rule on `v1/`. The API encrypts each image before returning it and queues only ciphertext.
+One writer replaces the run's opaque object in submission order (eight outstanding
+images maximum). A full queue or encryption failure rejects the preview, never
+the sync. Display does not confirm storage: a later upload failure emits only
+`bank_preview stage=upload_failed`, and an API crash can lose queued uploads.
+Internal S3 uses signed HTTP on the restricted cluster network, never an Internet endpoint. No
 read or public link is provided. Closing the tab clears the local view; server
 expiration runs asynchronously after the lifecycle threshold. Without the S3
 endpoint previews are transient. Local-only mode never writes to the bucket.

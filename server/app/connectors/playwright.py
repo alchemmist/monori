@@ -469,7 +469,7 @@ class PlaywrightConnector(Connector):
         remaining = timeout
         while remaining > 0:
             self.preview.serve(page)
-            delay = min(remaining, 200)
+            delay = min(remaining, 50)
             page.wait_for_timeout(delay)
             remaining -= delay
 
@@ -478,7 +478,7 @@ class PlaywrightConnector(Connector):
             return self.to_worker.get()
         while True:
             try:
-                return self.to_worker.get(timeout=0.15)
+                return self.to_worker.get(timeout=0.05)
             except queue.Empty:
                 self.preview.serve(self._page)
 
