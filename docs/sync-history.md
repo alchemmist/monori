@@ -1,9 +1,11 @@
 # Choosing what to sync
 
 Open **Accounts → Actions → Connect bank** for a new connection, or **Bank
-sync** for an existing one. Check which local accounts share this login. A
-request applies to **all linked accounts**, not just the one whose menu you
-opened. Review the bank reference and card routing before importing.
+sync** for an existing one. For T-Bank, **only the account you opened** is synced.
+Check its bank reference. Other accounts sharing the login are not downloaded,
+and card tails do not move rows out of this account. Start a separate sync
+from another account to import its statement. T-Bank requires date selection;
+other connectors may sync all accounts linked to the login.
 
 The tab opens with **Last day** when date selection is supported. Otherwise it
 uses **Standard sync**. It runs the connector's usual import without
@@ -25,7 +27,7 @@ use the standard action or [import a statement](importing.md).
 
 In **Sync period**, type `DD.MM.YYYY — DD.MM.YYYY` (separators are automatic)
 or open the calendar with the icon and select two days. Shortcuts only change
-the selection. **Reset** returns to standard sync.
+the selection. **Reset** selects Last day for T-Bank and standard sync otherwise.
 
 Dates are inclusive in the bank's timezone. **Last day** is today, **Last week**
 is seven days including today. **Last month** is the full previous calendar month

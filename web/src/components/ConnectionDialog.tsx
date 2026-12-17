@@ -176,14 +176,16 @@ export default function ConnectionDialog({
             : null;
     const source = connection == null ? connector : readyConnector;
     const calendar = source?.manualPeriods;
+    const scoped = (connection?.bank ?? source?.bank) === "tbank";
+    const target: [] | [Id] = scoped ? [account.id] : [];
     const archiveSync = source?.archiveSync === true;
     const [draftPeriod, setSelection] = useState<typeof standard>();
     const selection =
-        draftPeriod ??
+        (scoped && draftPeriod?.choice === "standard" ? undefined : draftPeriod) ??
         (calendar
             ? { choice: "custom" as const, start: calendar.today, end: calendar.today }
             : standard);
-    const range = selectedRange(calendar, selection, archiveSync);
+    const range = scoped && !calendar ? null : selectedRange(calendar, selection, archiveSync);
     const [preview, setPreview] = useState<{
         timezone: string;
         rows: Awaited<ReturnType<typeof api.previewSync>>;
@@ -272,13 +274,17 @@ export default function ConnectionDialog({
     const runSync = async (id: Id) => {
         if (background && range) {
             setProgress(undefined);
-            return dispatch(id, { period: range, key: requestKey });
+            return dispatch(id, {
+                period: range,
+                key: requestKey,
+                ...(scoped ? { accountId: account.id } : {}),
+            });
         }
         setStep("syncing");
         try {
             const period = submission(range);
             const res = period
-                ? await syncConnection(id, period, requestKey)
+                ? await syncConnection(id, period, requestKey, ...target)
                 : await syncConnection(id);
             showResult(res, id, "foreground");
         } catch (e) {
@@ -625,7 +631,11 @@ export default function ConnectionDialog({
                               try {
                                   setPreview({
                                       timezone: request.timezone,
-                                      rows: await api.previewSync(connection.id, request.period),
+                                      rows: await api.previewSync(
+                                          connection.id,
+                                          request.period,
+                                          ...target,
+                                      ),
                                   });
                               } catch (e) {
                                   setError(String(e));
@@ -815,7 +825,8 @@ export default function ConnectionDialog({
                         key={`${accountId}:${requested.start}`}
                         tone={outcome === "partial" ? "warning" : "secondary"}
                     >
-                        Source #{accountId} · {requested.start} — {requested.end}:{" "}
+                        {accountId === account.id && scoped ? account.name : `Source #${accountId}`}{" "}
+                        · {requested.start} — {requested.end}:{" "}
                         {outcome === "partial"
                             ? result.inserted === 0 && result.skipped === 0
                                 ? "Partial — no transactions were imported. The bank did not confirm an empty period."
@@ -911,6 +922,13 @@ export default function ConnectionDialog({
                         available={readyConnector.scheduleSync}
                         disabled={busy || refDirty || active}
                     />
+                )}
+                {scoped && (step === "credentials" || step === "ready") && (
+                    <Txt caption>
+                        {calendar
+                            ? `Only ${account.name} will sync.`
+                            : "Waiting for T-Bank period settings. Sync requires a date range."}
+                    </Txt>
                 )}
                 {!active && calendar && (step === "credentials" || step === "ready") && (
                     <SyncPeriodPicker

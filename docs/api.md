@@ -257,8 +257,8 @@ is idempotent. See [Importing statements](importing.md) for the dedup rules.
 
 A connection is **one bank login owned by the user**; any number of accounts
 link to it (`PATCH /api/accounts/{id}` with `{connectionId, bankRef}` — pass
-`connectionId: 0` to unlink). A sync logs in once and pulls every linked
-account in turn, each landing as its own batch. The routes that handle
+`connectionId: 0` to unlink). By default a sync pulls each linked account in turn.
+T-Bank manual requests can instead select one linked account. The routes that handle
 secrets — create, update, sync and SMS — require `MONORI_ENCRYPTION_KEY` to be
 set (credentials and the cached session are stored encrypted) and return `400`
 without it; delete and cancel do not need the key. Connections also appear in
@@ -419,6 +419,13 @@ and a period-aware connector, send one explicit finite selection instead:
 ```json
 { "period": { "kind": "custom", "start": "2024-02-29", "end": "2024-03-01" } }
 ```
+
+For T-Bank, include a positive integer `accountId` **beside** `period` on
+`/sync` and `/sync/preview` to limit the export and import to that local account.
+The server resolves its bank reference within the authenticated connection;
+card tails cannot redirect these rows. An unlinked ID returns `404`. The choice
+is frozen through challenges, retries and resume. Do not send it with `/sms`.
+Omitting `accountId` preserves connection-wide behavior and card routing.
 
 Allowed presets: `last_7_days`, `last_30_days`, `this_month`, `last_month`,
 `last_3_months` (this month to date and the previous two), and `this_year`.

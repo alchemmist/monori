@@ -374,7 +374,7 @@ export type ManualSyncPeriod =
       };
 
 export type SyncCommand =
-    | { period: ManualSyncPeriod; key: string | undefined }
+    | { period: ManualSyncPeriod; key: string | undefined; accountId?: Id }
     | { runId: string }
     | { challengeId: string; code: string };
 

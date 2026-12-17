@@ -1007,6 +1007,46 @@ describe("Manual sync", () => {
         seed({ accounts: [account] });
         vi.clearAllMocks();
     });
+    it.each([
+        [18, "Piggy"],
+        [1, "Black"],
+    ] as const)("keeps T-Bank account %i selected after Reset", async (id, name) => {
+        const bank = "tbank";
+        vi.spyOn(api, "connectionsAvailable").mockResolvedValue([
+            { ...connector, bank, manualPeriods },
+        ]);
+        const sync = vi.spyOn(useStore.getState(), "syncConnection").mockResolvedValue({
+            status: "connected",
+            inserted: 1,
+            skipped: 0,
+            periods: [
+                {
+                    accountId: id,
+                    requested: { start: manualPeriods.today, end: manualPeriods.today },
+                    outcome: "partial",
+                },
+            ],
+        });
+        const { user } = renderUI(
+            <ConnectionDialog
+                account={{ ...account, id, name }}
+                connection={{ id: 7, bank, kind: "web", status: "connected", lastSync: null }}
+                onClose={vi.fn()}
+            />,
+        );
+        expect(await screen.findByText(`Only ${name} will sync.`)).toBeVisible();
+        await user.click(screen.getByRole("button", { name: "All time" }));
+        await user.click(screen.getByRole("button", { name: "Reset" }));
+        expect(screen.getByLabelText("Sync period")).toHaveValue("06.03.2024 — 06.03.2024");
+        await user.click(screen.getByRole("button", { name: "Sync now" }));
+        expect(sync).toHaveBeenCalledWith(
+            7,
+            { kind: "custom", start: manualPeriods.today, end: manualPeriods.today },
+            expect.any(String),
+            id,
+        );
+        expect(await screen.findByText(new RegExp(`${name} · 2024-03-06`))).toBeVisible();
+    });
     it("edits digits in place and applies shortcuts without starting a sync", async () => {
         vi.spyOn(api, "connectionsAvailable").mockResolvedValue([{ ...connector, manualPeriods }]);
         const sync = vi.spyOn(useStore.getState(), "syncConnection");
@@ -1059,6 +1099,7 @@ describe("Manual sync", () => {
                 7,
                 { kind: "custom", start: "2000-01-01", end: manualPeriods.today },
                 expect.any(String),
+                ...(bank === "tbank" ? [account.id] : []),
             );
         },
     );
@@ -1157,6 +1198,7 @@ describe("Manual sync", () => {
                 7,
                 { kind: "custom", ...requested },
                 expect.any(String),
+                account.id,
             );
             for (const id of ["first", "second"]) {
                 await user.type(await screen.findByLabelText("SMS code"), "1234");
@@ -1319,6 +1361,30 @@ describe("Background manual sync", () => {
             { ...connector, manualPeriods, backgroundSync: true },
         ]);
         vi.spyOn(useStore.getState(), "load").mockResolvedValue(null);
+    });
+    it("keeps the selected T-Bank account in background requests", async () => {
+        const bank = "tbank";
+        vi.spyOn(api, "connectionsAvailable").mockResolvedValue([
+            { ...connector, bank, manualPeriods, backgroundSync: true },
+        ]);
+        vi.spyOn(api, "syncProgress").mockResolvedValue(null);
+        const send = vi.spyOn(useStore.getState(), "backgroundSync").mockResolvedValue(run);
+        const { user } = renderUI(
+            <ConnectionDialog
+                account={account}
+                connection={{ ...connection, bank }}
+                onClose={vi.fn()}
+            />,
+        );
+        await user.click(await screen.findByRole("button", { name: "All time" }));
+        await user.click(screen.getByRole("button", { name: "Sync now" }));
+        expect(send).toHaveBeenCalledWith(
+            7,
+            expect.objectContaining({
+                accountId: account.id,
+                period: { kind: "custom", start: "2000-01-01", end: manualPeriods.today },
+            }),
+        );
     });
     it("requires explicit consent and keeps interval changes separate from manual sync", async () => {
         vi.spyOn(api, "connectionsAvailable").mockResolvedValue([

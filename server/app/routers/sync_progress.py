@@ -158,5 +158,6 @@ def intent(c: DatabaseConnection, uid: int, cid: int, run_id: UUID) -> ManualBod
         raise HTTPException(404, "sync run not found")
     plan = TypeAdapter(RequestPlan).validate_json(row_str(row, "request_plan"))
     body = ManualBody(period=plan.period)
+    body.account_id = plan.account_id
     body.key = UUID(row_str(row, "request_key"))
     return body

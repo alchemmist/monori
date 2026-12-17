@@ -9,7 +9,7 @@ from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
 from fastapi import HTTPException, Request
-from pydantic import ConfigDict, Field, TypeAdapter, ValidationError
+from pydantic import ConfigDict, Field, TypeAdapter, ValidationError, field_validator
 from pydantic.dataclasses import dataclass
 
 from monori.server.app import sync_coverage
@@ -72,7 +72,16 @@ class ManualBody:
     """Accept intent, never a caller-provided snapshot or coverage claim."""
 
     period: Selection
+    account_id: int | None = Field(default=None, validation_alias="accountId", gt=0)
     key: UUID | None = field(default=None, init=False)
+
+    @field_validator("account_id")
+    @classmethod
+    def _no_null_scope(cls, value: int | None) -> int:
+        if value is None:
+            msg = "omit accountId for a connection-wide request"
+            raise ValueError(msg)
+        return value
 
 
 _BODY = TypeAdapter(ManualBody)
@@ -111,6 +120,7 @@ class RequestPlan:
     attempts: list[UUID]
     windows: list[SyncPeriod | None] | None = None
     parts: list[SyncPeriod] | None = Field(default=None, exclude_if=lambda value: value is None)
+    account_id: int | None = Field(default=None, exclude_if=lambda value: value is None)
 
     def deliveries(self, sources: "Sources") -> list[Scope]:
         """Expand persisted attempts without re-splitting dates after a restart."""
@@ -199,13 +209,15 @@ def resolve(
     if saved is not None:
         original = _REQUEST.validate_json(row_str(saved, "request_plan"))
         if (
-            original.period != body.period
+            original.account_id != body.account_id
+            or original.period != body.period
             or original.bindings != sources.bindings
             or original.plan.capabilities != caps
         ):
             raise HTTPException(409, "sync request no longer matches the original scope")
         return original
     request = _plan(c, sources, body.period, caps)
+    request.account_id = body.account_id
     c.execute(
         "INSERT INTO sync_requests (user_id,connection_id,request_key,request_plan)"
         " VALUES (?,?,?,?)",

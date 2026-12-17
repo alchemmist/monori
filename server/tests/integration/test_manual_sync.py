@@ -1959,3 +1959,68 @@ def test_active_login_rejects_duplicate_then_releases(
     assert len(Source.calls) == 1
     assert Source.calls[0][0] == "first"
     assert Source.calls[0][1].period == SyncPeriod(date(2024, 2, 29), date(2024, 3, 1))
+
+
+@pytest.mark.parametrize("mode", ["local", "remote"])
+def test_tbank_selected_account_survives_login_and_replay(
+    mode: str, api: Api, client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class Bank(Source):
+        def pull(self, plan: PullPlan, window: SyncPeriod) -> SyncBatch:
+            super().pull(plan, window)
+            rows = tuple(
+                SyncRow(window.end.isoformat(), -100, "Cafe", "", "", tail)
+                for tail in ("1234", "7777")
+            )
+            return SyncBatch(window=window, rows=rows)
+
+    monkeypatch.setenv("MONORI_MANUAL_PERIODS", "1")
+    monkeypatch.setenv("MONORI_SYNC_BACKGROUND", "1")
+    monkeypatch.setitem(base.REGISTRY, ("tbank", "fake"), Bank)
+    runner = remote_runner() if mode == "remote" else LocalRunner()
+    monkeypatch.setattr(connections, "get_runner", lambda: runner)
+    Bank.calls = []
+    cid = client.post(
+        "/api/connections", json={"bank": "tbank", "kind": "fake", "credentials": {"phone": "+7"}}
+    ).json()["id"]
+    black = api.default_account()
+    piggy = api.account("Piggy")
+    client.patch(f"/api/accounts/{black}", json={"cardTails": ["1234"]}).raise_for_status()
+    _link(client, cid, black, "ask")
+    _link(client, cid, piggy, "savings")
+    path = f"/api/connections/{cid}/sync"
+    first = {**CUSTOM, "accountId": black}
+    second = {**CUSTOM, "accountId": piggy}
+    for invalid in [True, 0, "1", None]:
+        assert client.post(path, json={**CUSTOM, "accountId": invalid}).status_code == 422
+    foreign = api.account("Not linked")
+    assert client.post(path, json={**CUSTOM, "accountId": foreign}).status_code == 404
+    preview = client.post(path + "/preview", json=second).json()
+    assert [item["accountId"] for item in preview] == [piggy]
+    assert not Bank.calls
+    question = client.post(path, json=first, headers=KEY).json()
+    assert client.post(path, json=second, headers=KEY).status_code == 409
+    result = client.post(
+        f"/api/connections/{cid}/sms", json={"challengeId": question["challengeId"], "code": "1234"}
+    ).json()
+    assert [a["accountId"] for a in result["accounts"]] == [black]
+    assert [ref for ref, _ in Bank.calls] == ["ask", "ask"]
+    assert client.post(path, json=second, headers=KEY).status_code == 409
+    assert client.post(path, json=CUSTOM, headers=KEY).status_code == 409
+    run = client.get(path + "/progress").json()["runId"]
+    assert client.post(f"{path}/{run}/resume").json()["inserted"] == 1
+    for inserted, skipped in [(2, 0), (0, 2)]:
+        result = client.post(path, json=second).json()
+        assert [a["accountId"] for a in result["periods"]] == [piggy]
+        assert (result["inserted"], result["skipped"]) == (inserted, skipped)
+        assert result["unmappedTails"] == []
+    assert [ref for ref, _ in Bank.calls] == ["ask", "ask", "savings", "savings"]
+    assert sorted(tx.account_id for tx in api.snapshot().transactions) == [black, piggy, piggy]
+
+
+def test_other_connectors_reject_account_scope(cid: int, client: TestClient, api: Api) -> None:
+    response = client.post(
+        f"/api/connections/{cid}/sync", json={**CUSTOM, "accountId": api.default_account()}
+    )
+    assert response.status_code == 422
+    assert not Source.calls

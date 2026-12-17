@@ -91,11 +91,11 @@ def test_tbank_scoped_replay(
     refresh = client.post(path, json={"period": {"kind": "incremental"}})
     assert refresh.status_code == 409
     assert refresh.json()["detail"]["accountIds"] == [account]
-    assert page.expect_download.call_count == 2
     snapshot = api.snapshot()
     assert sorted(tx.amount for tx in snapshot.transactions) == [-200, -200, 500]
     assert snapshot.connections[0].last_sync is None
 
+    _check_single_account(client, api, cid, page, choice)
     _check_stage_errors(page, client, path, choice)
     assert sorted(tx.amount for tx in api.snapshot().transactions) == [-200, -200, 500]
 
@@ -131,3 +131,20 @@ def _check_failed_csv(
     context.add_cookies.assert_not_called()
     save.side_effect = download
     page.expect_download.reset_mock()
+
+
+def _check_single_account(
+    client: TestClient, api: Api, cid: int, page: MagicMock, choice: dict[str, dict[str, str]]
+) -> None:
+    account = api.default_account()
+    path = f"/api/connections/{cid}/sync"
+    assert page.expect_download.call_count == 2
+    other = api.account("Other")
+    client.patch(
+        f"/api/accounts/{other}", json={"connectionId": cid, "bankRef": "different"}
+    ).raise_for_status()
+    scoped = client.post(path, json={**choice, "accountId": account})
+    assert scoped.status_code == 200
+    assert [item["accountId"] for item in scoped.json()["periods"]] == [account]
+    assert scoped.json()["skipped"] == 3
+    assert page.expect_download.call_count == 3
