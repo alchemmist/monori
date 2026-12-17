@@ -599,51 +599,51 @@ class TBankPlaywrightConnector(PlaywrightConnector):
             self._raise_if_auth_error(page)
             self._raise_if_access_denied(page)
             self._open_export(page, url)
-            _check_location(page, url)
         except PlaywrightError:
             self._raise_if_auth_error(page)
             raise PublicConnectorError(OPERATIONS_FAILED) from None
         with tempfile.NamedTemporaryFile(suffix=".csv") as tmp:
             path = pathlib.Path(tmp.name)
             try:
-                self._download_csv(page, path)
+                self._download_csv(page, path, url)
             except PlaywrightError:
                 raise PublicConnectorError(EXPORT_FAILED) from None
-            _check_location(page, url)
             if path.stat().st_size > MAX_BATCH_BYTES:
                 return SyncBatch(window=plan.period, rows=())
             return _range_statement(decode_statement(path.read_bytes()), plan, self.journey)
 
-    def _open_export(self, page: _Page, url: str | None = None) -> None:
+    def _open_export(self, page: _Page, url: str) -> None:
         ready = page.locator(self.SEL_EXPORT_READY).first
         ready.wait_for(state="visible", timeout=self.LOGIN_TIMEOUT_MS)
-        if url is not None:
-            _check_location(page, url)
+        _check_location(page, url)
         if not page.locator(self.SEL_DIRECT_CSV).count():
             page.locator(self.SEL_EXPORT_TRIGGER).first.click(timeout=self.LOGIN_TIMEOUT_MS)
 
-    def _download_csv(self, page: _Page, path: pathlib.Path) -> None:
+    def _download_csv(self, page: _Page, path: pathlib.Path, url: str) -> None:
+        _check_location(page, url)
         with page.expect_download(timeout=self.LOGIN_TIMEOUT_MS) as dl:
             if not self.click_export_format(page):
                 raise PublicConnectorError(EXPORT_FAILED)
         dl.value.save_as(str(path))
+        _check_location(page, url)
 
     @override
     def download_and_parse(self, page: _Page, _since: str | None) -> list[SyncRow]:
         """Download a CSV statement from operations and parse it to sync rows."""
-        page.goto(self.operations_url(), wait_until="domcontentloaded")
+        url = self.operations_url()
+        page.goto(url, wait_until="domcontentloaded")
 
         with contextlib.suppress(Exception):
             page.wait_for_load_state("networkidle", timeout=self.LOGIN_TIMEOUT_MS)
         self.pause(page, 2_500)
         self.shot(page, "08-operations")
 
-        self._open_export(page)
+        self._open_export(page, url)
         self.pause(page, 1_000)
         self.shot(page, "09-export-menu")
         with tempfile.NamedTemporaryFile(suffix=".csv") as tmp:
             path = pathlib.Path(tmp.name)
-            self._download_csv(page, path)
+            self._download_csv(page, path, url)
             text = decode_statement(path.read_bytes())
         rows, errors = _parse_export(text, self.journey, legacy=True)
         if errors:

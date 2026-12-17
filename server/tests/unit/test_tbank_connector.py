@@ -1600,3 +1600,34 @@ def test_direct_feed_csv_does_not_open_dropdown(pilot: SyncCapabilities) -> None
     assert page.download_triggered
     assert [row.amount for row in batch.rows] == [-200]
     assert batch.status == "partial"
+
+
+@pytest.mark.parametrize("when", ["navigation", "download"])
+def test_standard_direct_export_rejects_lost_account(
+    when: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class Feed(FakePage):
+        @override
+        def goto(self, url: str, wait_until: str | None = None) -> None:
+            super().goto(url, wait_until)
+            if when == "navigation":
+                self.url = TBankConnector.URL_OPERATIONS + "feed/"
+
+        @override
+        def locator(self, selector: str) -> FakeLocator:
+            if selector == TBankConnector.SEL_DIRECT_CSV:
+                self.stage = "export_open"
+                return FakeLocator(self, present=True)
+            return super().locator(selector)
+
+    page = Feed(scenario="logged_in", csv=RANGE_HEADER + DEBIT)
+    save = FakeDownload.save_as
+
+    def redirected(download: FakeDownload, path: str) -> None:
+        save(download, path)
+        page.url = TBankConnector.URL_OPERATIONS + "feed/?account=other"
+
+    monkeypatch.setattr(FakeDownload, "save_as", redirected)
+    with pytest.raises(ConnectorError, match="did not retain"):
+        TBankConnector(CREDS, account_ref="fixture").download_and_parse(page, None)
+    assert page.download_triggered == (when == "download")
