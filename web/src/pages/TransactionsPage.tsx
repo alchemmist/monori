@@ -2,7 +2,7 @@ import MergeTransferDialog from "../components/MergeTransferDialog.jsx";
 import TransactionHeader from "../components/TransactionHeader.jsx";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Dispatch, SetStateAction } from "react";
-import { ActionIcon, Button, CloseButton } from "@mantine/core";
+import { ActionIcon, Button, CloseButton, Tooltip } from "@mantine/core";
 import { FTextInput } from "../ui/fields.jsx";
 import EditableCell from "../ui/EditableCell.jsx";
 import InlineSelect from "../ui/InlineSelect.jsx";
@@ -101,6 +101,7 @@ export default function TransactionsPage() {
     );
     const outgoing = chosen.find((t) => t.amount < 0);
     const incoming = chosen.find((t) => t.amount > 0);
+    const canMerge = Boolean(outgoing && incoming);
     const [suggesting, setSuggesting] = useState(false);
     const [expanded, setExpanded] = useState(() => new Set<string>());
     const [deleting, setDeleting] = useState<Transaction | null>(null);
@@ -833,18 +834,20 @@ export default function TransactionsPage() {
                     </Button>
                     {selected.length > 0 && (
                         <>
-                            <Button
-                                disabled={!outgoing || !incoming}
-                                onClick={() => setMerging(true)}
-                            >
-                                Merge as transfer
-                            </Button>
+                            <Tooltip label="Select one outflow and one inflow" disabled={canMerge}>
+                                <span style={{ display: "inline-flex" }}>
+                                    <Button
+                                        disabled={!canMerge}
+                                        style={{ pointerEvents: canMerge ? "auto" : "none" }}
+                                        onClick={() => setMerging(true)}
+                                    >
+                                        Merge as transfer
+                                    </Button>
+                                </span>
+                            </Tooltip>
                             <Button variant="default" onClick={() => setSelected([])}>
                                 Clear selection ({selected.length})
                             </Button>
-                            {(!outgoing || !incoming) && (
-                                <span>Select one outflow and one inflow</span>
-                            )}
                         </>
                     )}
                     <Button
