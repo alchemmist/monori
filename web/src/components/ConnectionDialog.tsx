@@ -195,6 +195,8 @@ export default function ConnectionDialog({
         typeof crypto.randomUUID === "function" ? crypto.randomUUID() : undefined,
     );
 
+    const previews = localPreview || source?.browserPreview === true;
+    const [previewRequestKey, setPreviewRequestKey] = useState<string>();
     const background = source?.backgroundSync === true;
     const { progress, setProgress, activeRun, pollError, setPollError } = useSyncProgress(
         background && !busy && (step === "ready" || step === "progress") ? connId : null,
@@ -272,7 +274,11 @@ export default function ConnectionDialog({
     };
 
     const runSync = async (id: Id) => {
+        const captureKey = previews ? requestKey : undefined;
+        setPreviewRequestKey(captureKey);
+        setPreviewEpoch((epoch) => epoch + 1);
         if (background && range) {
+            if (captureKey !== undefined) setStep("syncing");
             setProgress(undefined);
             return dispatch(id, {
                 period: range,
@@ -285,7 +291,9 @@ export default function ConnectionDialog({
             const period = submission(range);
             const res = period
                 ? await syncConnection(id, period, requestKey, ...target)
-                : await syncConnection(id);
+                : captureKey !== undefined
+                  ? await syncConnection(id, undefined, captureKey)
+                  : await syncConnection(id);
             showResult(res, id, "foreground");
         } catch (e) {
             setError(String(e));
@@ -872,7 +880,13 @@ export default function ConnectionDialog({
     }
 
     const apply = footer.onApply;
-    const previewRun = signIn && !signIn.background ? signIn.cancelRunId : activeRun?.runId;
+    const foreground = step === "syncing" || signIn?.background === false;
+    const previewRun =
+        foreground && previewRequestKey !== undefined
+            ? `request:${previewRequestKey}`
+            : signIn && !signIn.background
+              ? signIn.cancelRunId
+              : activeRun?.runId;
     return (
         <Tab
             title={`Bank sync — ${account.name}`}
@@ -968,17 +982,15 @@ export default function ConnectionDialog({
                             Requested: {range.start} — {range.end}
                         </Txt>
                     )}
-                {(localPreview || source?.browserPreview === true) &&
-                    connId != null &&
-                    progress?.stage !== "cancelled" && (
-                        <Suspense fallback={null}>
-                            <BrowserPreview
-                                key={`${connId}:${previewEpoch}`}
-                                id={connId}
-                                runId={previewRun}
-                            />
-                        </Suspense>
-                    )}
+                {previews && connId != null && progress?.stage !== "cancelled" && (
+                    <Suspense fallback={null}>
+                        <BrowserPreview
+                            key={`${connId}:${previewEpoch}`}
+                            id={connId}
+                            runId={previewRun}
+                        />
+                    </Suspense>
+                )}
             </div>
         </Tab>
     );

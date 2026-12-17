@@ -459,12 +459,22 @@ export const api = {
         if (response.status !== 204) await json(z.never())(response);
     },
     browserPreview: async (id: Id, runId: string, signal: AbortSignal): Promise<Blob> => {
-        const response = await apiFetch(`/api/connections/${id}/sync/preview-image`, {
-            method: "POST",
-            cache: "no-store",
-            headers: { "X-Sync-Run-Id": runId },
-            signal,
-        });
+        const capture = () =>
+            apiFetch(`/api/connections/${id}/sync/preview-image`, {
+                method: "POST",
+                cache: "no-store",
+                headers: { "X-Sync-Run-Id": runId },
+                signal,
+            });
+        let response = await capture();
+        if (runId.startsWith("request:")) {
+            for (const delay of [200, 500, 1000]) {
+                if (response.status !== 409) break;
+                await new Promise<void>((resolve) => setTimeout(resolve, delay));
+                signal.throwIfAborted();
+                response = await capture();
+            }
+        }
         const mediaType = response.headers
             .get("content-type")
             ?.split(";", 1)[0]
@@ -517,7 +527,9 @@ export const api = {
         apiFetch(`/api/connections/${id}/sync`, {
             method: "POST",
             ...(period === undefined
-                ? {}
+                ? requestKey === undefined
+                    ? {}
+                    : { headers: { "X-Sync-Preview-Key": requestKey } }
                 : {
                       headers: {
                           "Content-Type": "application/json",

@@ -799,6 +799,7 @@ _manual_runs: dict[tuple[int, int], _ManualRun] = {}
 _manual_lock = threading.RLock()
 _legacy_active: set[tuple[int, int]] = set()
 _legacy_runs: dict[tuple[int, int], UUID] = {}
+_legacy_previews: dict[tuple[int, int], UUID] = {}
 
 
 def _require_legacy_idle(identity: tuple[int, int], *, scheduled: bool = False) -> None:
@@ -815,10 +816,15 @@ def _require_legacy_idle(identity: tuple[int, int], *, scheduled: bool = False) 
 
 @contextmanager
 def _legacy_dispatch(
-    c: dbmod.DatabaseConnection, uid: int, cid: int, response: Response, *, answer: bool
+    c: dbmod.DatabaseConnection,
+    identity: tuple[int, int],
+    response: Response,
+    *,
+    answer: bool,
+    preview: UUID | None = None,
 ) -> Iterator[None]:
     """Reserve one legacy HTTP call without holding the registry lock across bank I/O."""
-    identity = (uid, cid)
+    uid, cid = identity
     with _manual_lock:
         _require_legacy_idle(identity)
         if sync_lease.owner(c, cid) is not None:
@@ -826,6 +832,8 @@ def _legacy_dispatch(
             raise HTTPException(409, detail)
         if not answer:
             _forget(uid, cid)
+            if preview:
+                _legacy_previews[identity] = preview
         response.headers[RUN_HEADER] = str(_legacy_runs.setdefault(identity, uuid4()))
         _legacy_active.add(identity)
     try:
@@ -843,6 +851,7 @@ def _forget(uid: int, cid: int) -> None:
     with _manual_lock:
         _manual_runs.pop((uid, cid), None)
         _legacy_runs.pop((uid, cid), None)
+        _legacy_previews.pop((uid, cid), None)
 
 
 def _generations(context: SyncContext) -> dict[int, str]:
@@ -975,6 +984,7 @@ def _claim_manual(
                 raise HTTPException(409, "manual sync already active")
             run = _freeze_sources(context, accounts, caps, choice)
             _legacy_runs.pop(owner, None)
+            _legacy_previews.pop(owner, None)
             _manual_runs[owner] = run
             return run
         manual_sync.require_enabled()
@@ -1457,9 +1467,15 @@ def browser_image(
     """
     if not preview_key():
         raise HTTPException(404)
-    owner = _preview_owner(user.id, cid)
-    if request.headers.get(RUN_HEADER) != str(owner):
-        raise HTTPException(409, "Browser run changed")
+    with _manual_lock:
+        owner = _preview_owner(user.id, cid)
+        supplied = request.headers.get(RUN_HEADER)
+        if supplied != str(owner):
+            identity = (user.id, cid)
+            run = _manual_runs.get(identity)
+            key = run.intent.key if run else _legacy_previews.get(identity)
+            if not key or supplied != f"request:{key}":
+                raise HTTPException(409, "Browser run changed")
     image = get_runner().preview(cid)
     if not image or _preview_owner(user.id, cid) != owner:
         raise HTTPException(409, "Browser preview unavailable")
@@ -1545,16 +1561,31 @@ def preview_sync(
         c.close()
 
 
+async def _sync_start(request: Request) -> manual_sync.ManualBody | UUID | None:
+    """
+    Keep the optional bodyless preview alias separate from manual idempotency.
+    """
+    body = await manual_sync.selection(request)
+    alias = request.headers.get("X-Sync-Preview-Key")
+    if body is not None or not alias:
+        return body
+    try:
+        return UUID(alias)
+    except ValueError:
+        raise HTTPException(422, "invalid preview key") from None
+
+
 @router.post("/{cid}/sync", responses={202: {"model": sync_progress.Progress}})
 def sync_connection(
     cid: int,
     user: Annotated[AuthenticatedUser, Depends(current_user)],
-    body: Annotated[manual_sync.ManualBody | None, Depends(manual_sync.selection)],
+    start: Annotated[manual_sync.ManualBody | UUID | None, Depends(_sync_start)],
     response: Response,
     *,
     background: bool = False,
 ) -> ManualResponse | ManualQuestion | SyncResponse | SyncStatusResponse | sync_progress.Progress:
     """Handle sync connection."""
+    body = start if isinstance(start, manual_sync.ManualBody) else None
     _require_manual(background=background, legacy=body is None)
     _require_crypto()
     uid = user.id
@@ -1587,7 +1618,15 @@ def sync_connection(
                 response,
                 background=background,
             )
-        dispatch.enter_context(_legacy_dispatch(c, uid, cid, response, answer=False))
+        dispatch.enter_context(
+            _legacy_dispatch(
+                c,
+                (uid, cid),
+                response,
+                answer=False,
+                preview=start if isinstance(start, UUID) else None,
+            )
+        )
         try:
             results, unmapped = _sync_accounts(
                 SyncContext(c, row, creds, session, uid),
@@ -1631,7 +1670,7 @@ def submit_sms(
                 response,
                 background=background,
             )
-        dispatch.enter_context(_legacy_dispatch(c, uid, cid, response, answer=True))
+        dispatch.enter_context(_legacy_dispatch(c, (uid, cid), response, answer=True))
         pending_id = (
             row.pending_account_id
             if row.pending_account_id is not None

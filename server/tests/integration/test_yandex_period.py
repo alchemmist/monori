@@ -3,8 +3,10 @@
 
 import logging
 import re
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, tzinfo
 from pathlib import Path
+from threading import Event
 from typing import Self
 from unittest.mock import MagicMock
 from uuid import UUID, uuid4
@@ -298,16 +300,7 @@ def _park_preview(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
     return page
 
 
-@pytest.mark.parametrize("mode", ["local", "remote", "encrypted"])
-def test_preview_is_owner_only_and_does_not_consume_the_question(
-    mode: str, cid: int, client: TestClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    path = f"/api/connections/{cid}/sync"
-    image = path + "/preview-image"
-    monkeypatch.delenv("MONORI_LOCAL_PREVIEW_KEY", raising=False)
-    assert client.post(image).status_code == 404
-    monkeypatch.setenv("MONORI_LOCAL_PREVIEW_KEY", uuid4().hex)
-    _enable_deployed_preview(mode, monkeypatch, client)
+def _preview_runner(mode: str, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     service = TestClient(sync_service.app, base_url="http://127.0.0.1:8010")
 
     def forward(request: httpx.Request) -> httpx.Response:
@@ -325,6 +318,68 @@ def test_preview_is_owner_only_and_does_not_consume_the_question(
     worker = httpx.Client(base_url=url, transport=httpx.MockTransport(forward))
     runner = RemoteRunner(url, client=worker) if mode != "local" else LocalRunner()
     monkeypatch.setattr(connections, "get_runner", lambda: runner)
+    return service
+
+
+@pytest.mark.parametrize("mode", ["local", "encrypted"])
+@pytest.mark.parametrize("legacy", [False, True])
+def test_preview_before_first_question(
+    mode: str, cid: int, client: TestClient, monkeypatch: pytest.MonkeyPatch, *, legacy: bool
+) -> None:
+    _enable_deployed_preview("encrypted", monkeypatch, client)
+    page = _park_preview(monkeypatch)
+    started, release = Event(), Event()
+    key = str(uuid4())
+    path = f"/api/connections/{cid}/sync"
+    image = path + "/preview-image"
+    header = {connections.RUN_HEADER: f"request:{key}"}
+    assert client.post(path, headers={"X-Sync-Preview-Key": "invalid"}).status_code == 422
+
+    def login(connector: YandexPayConnector, browser: playwright.Page) -> None:
+        started.set()
+        while not release.wait(0.01):
+            connector.pause(browser, 1)
+        connector.ask_sms(ConnectorChallenge(kind="code", prompt="Fixture"))
+
+    monkeypatch.setattr(YandexPayConnector, "ensure_logged_in", login)
+    _preview_runner(mode, monkeypatch)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        pending = pool.submit(
+            client.post,
+            path,
+            json=None if legacy else WEEK,
+            headers={"X-Sync-Preview-Key" if legacy else "Idempotency-Key": key},
+        )
+        try:
+            assert started.wait(3)
+            assert (
+                client.post(
+                    image, headers={connections.RUN_HEADER: f"request:{uuid4()}"}
+                ).status_code
+                == 409
+            )
+            page.screenshot.assert_not_called()
+            assert client.post(image, headers=header).content == b"synthetic-png"
+            assert not pending.done()
+        finally:
+            release.set()
+        assert pending.result().json()["status"] == "awaiting_sms"
+    assert client.post(image, headers=header).status_code == 200
+    assert client.post(f"/api/connections/{cid}/cancel").status_code == 200
+    assert client.post(image, headers=header).status_code == 409
+
+
+@pytest.mark.parametrize("mode", ["local", "remote", "encrypted"])
+def test_preview_is_owner_only_and_does_not_consume_the_question(
+    mode: str, cid: int, client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = f"/api/connections/{cid}/sync"
+    image = path + "/preview-image"
+    monkeypatch.delenv("MONORI_LOCAL_PREVIEW_KEY", raising=False)
+    assert client.post(image).status_code == 404
+    monkeypatch.setenv("MONORI_LOCAL_PREVIEW_KEY", uuid4().hex)
+    _enable_deployed_preview(mode, monkeypatch, client)
+    service = _preview_runner(mode, monkeypatch)
     page = _park_preview(monkeypatch)
     assert client.post(image).status_code == 409
     assert service.post(
@@ -344,7 +399,8 @@ def test_preview_is_owner_only_and_does_not_consume_the_question(
     assert response.headers["content-type"] == "image/png"
     assert "no-store" in response.headers["cache-control"]
     assert "path" not in page.screenshot.call_args.kwargs
-    assert page.screenshot.call_args.kwargs["mask"]
+    assert "mask" not in page.screenshot.call_args.kwargs
+    assert "visibility: hidden" in page.screenshot.call_args.kwargs["style"]
     assert client.post(image, headers=header).status_code == 200
     assert page.screenshot.call_count == 2
     if mode == "encrypted":

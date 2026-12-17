@@ -105,8 +105,7 @@ class Preview:
             else:
                 data = page.screenshot(
                     timeout=3000,
-                    mask=[frame.locator(MASK) for frame in page.frames],
-                    style=f"{MASK} {{ visibility: hidden !important; }}",
+                    style=f"{MASK} {{ visibility: hidden !important; opacity: 0 !important; }}",
                 )
             if len(data) <= MAX_PREVIEW_BYTES:
                 image = data

@@ -37,7 +37,12 @@ ledger encryption key or expose this value to the frontend. Require HTTPS at
 the public ingress. The API advertises `browserPreview` to authenticated users.
 The worker checks a short-lived encrypted connection ticket and encrypts the
 image bound to that ticket. This does not secure other worker routes; keep the
-worker private. Deployed previews always mask form controls, but bank pages may
+worker private. The foreground Tab can request a screenshot before the first
+challenge using its request UUID (a dedicated preview header for bodyless sync).
+The API checks the active owner and resolves the server run ID for storage;
+the request UUID cannot cancel a run. Browser startup and blocking navigation
+can delay capture. Refresh requests take a new viewport rather than reading storage.
+Deployed previews hide sensitive controls without colored overlays, but bank pages may
 still show private data. Only request screenshots on a private display. Remove
 the key from both services and restart to disable. Never enable local flags in
 production.
