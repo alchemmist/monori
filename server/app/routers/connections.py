@@ -33,7 +33,7 @@ from pydantic import ConfigDict, Field, TypeAdapter
 from pydantic.dataclasses import dataclass as pydantic_dataclass
 
 from monori.common import JsonObject
-from monori.server.app import crypto, sync_lease, sync_schedule
+from monori.server.app import crypto, preview_storage, sync_lease, sync_schedule
 from monori.server.app import db as dbmod
 from monori.server.app.auth import AuthenticatedUser, current_user
 from monori.server.app.connectors import base as connectors
@@ -1463,6 +1463,12 @@ def browser_image(
     image = get_runner().preview(cid)
     if not image or _preview_owner(user.id, cid) != owner:
         raise HTTPException(409, "Browser preview unavailable")
+    try:
+        preview_storage.store_preview(owner, image)
+    except preview_storage.PreviewStorageError:
+        raise HTTPException(503, "Browser preview storage unavailable") from None
+    if _preview_owner(user.id, cid) != owner:
+        raise HTTPException(409, "Browser run changed")
     return Response(image, media_type="image/png", headers=PREVIEW_HEADERS)
 
 
