@@ -414,18 +414,25 @@ it("splits legacy demo legs even when transfer metadata is unavailable", async (
     seed({
         accounts: [{ id: 1 }, { id: 2 }],
         transactions: [
+            tx(0, { categoryId: 5 }),
             tx(1, { transferId: "legacy", categoryId: 2, amount: -100, accountId: 1 }),
             tx(2, { transferId: "legacy", categoryId: 3, amount: 100, accountId: 2 }),
+            tx(3, { transferId: "other", amount: -100, categoryId: null }),
+            tx(4, { transferId: "other", amount: 100, categoryId: null }),
         ],
-        transfers: [],
+        transfers: [{ id: "other", outTxId: 3, inTxId: 4 }],
     });
     await useStore.getState().splitTransfer("legacy");
     expect(
         useStore.getState().snapshot!.transactions.map((t) => [t.transferId, t.categoryId]),
     ).toEqual([
+        [null, 5],
         [null, 2],
         [null, 3],
+        ["other", null],
+        ["other", null],
     ]);
+    expect(useStore.getState().snapshot!.transfers.map((t) => t.id)).toEqual(["other"]);
 });
 
 it("keeps existing categories when a legacy demo transfer has no saved categories", async () => {

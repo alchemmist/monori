@@ -264,6 +264,8 @@ describe("TransactionsPage", () => {
         await user.click(screen.getByLabelText("Select transaction 3"));
         const mixed = screen.getByRole("button", { name: "Hide transactions" });
         expect(mixed).toBeDisabled();
+        await user.click(mixed);
+        expect(useStore.getState().hiddenTx).toHaveLength(2);
         await user.hover(mixed.parentElement!);
         expect(
             (await screen.findAllByText(/Select either hidden or visible transactions, not both/))
@@ -288,6 +290,17 @@ describe("TransactionsPage", () => {
         expect(useStore.getState().toast?.content).toContain("#2 tx 2");
         expect(useStore.getState().toast?.content).not.toContain("#3");
         expect(useStore.getState().hiddenTx?.map((t) => t.id)).toEqual([3]);
+    });
+
+    it("limits bulk failure notifications to three row labels and the total", async () => {
+        seed({ transactions: [tx(1), tx(2), tx(3), tx(4)] });
+        const hideTx = vi.fn<ReturnType<typeof useStore.getState>["hideTx"]>();
+        useStore.setState({ hideTx });
+        const { user } = renderUI(<TransactionsPage />);
+        await user.click(screen.getByLabelText("Select all transactions"));
+        await user.click(screen.getByRole("button", { name: "Hide transactions" }));
+        const failures = hideTx.mock.calls.map(([, describe]) => describe!("offline"));
+        expect(failures[3]).toBe("Failed (4): #4 tx 4, #3 tx 3, #2 tx 2. offline");
     });
 
     it("refreshes a partial hidden cache on a transaction link", async () => {
@@ -331,6 +344,7 @@ describe("TransactionsPage", () => {
         expect(transfers.querySelector("svg")).toBeNull();
         expect(icon()).toBe(closed);
         await user.click(hidden);
+        expect(loadHiddenTx).toHaveBeenCalledOnce();
         expect(hidden.querySelector("svg")).toBeNull();
         expect(icon()).not.toBe(closed);
         await user.click(transfers);
@@ -874,6 +888,7 @@ describe("TransactionsPage", () => {
         for (const name of ["Savings", "Card"]) {
             const option = screen.getByRole("option", { name });
             expect(option).toHaveAttribute("aria-selected", "true");
+            expect(option).toHaveClass("gsel__multi-option");
             expect(option.querySelector("svg")).not.toBeNull();
         }
         expect(

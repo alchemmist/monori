@@ -97,14 +97,16 @@ export default function TransactionsPage() {
     const [customRange, setDateRange] = useState<DateRange>();
     const dateRange = customRange === undefined ? pairRange : customRange;
     const [acctFilter, setAcctFilter] = useState<string[]>([]);
-    const [showHidden, setShowHidden] = useState(query.startsWith("#"));
-    const [showTransfers, setShowTransfers] = useState(query.startsWith("#"));
+    const [linkedEntry] = useState(query.startsWith("#"));
+    const [showHidden, setShowHidden] = useState(linkedEntry);
+    const [showTransfers, setShowTransfers] = useState(linkedEntry);
     const VisibilityIcon = showHidden && showTransfers ? Eye : EyeSlash;
     const [amountRange, setAmountRange] = useState<AmountRange>([null, null]);
 
     useEffect(() => {
-        if (showHidden) void loadHiddenTx();
-    }, [showHidden, loadHiddenTx]);
+        // Direct links bypass the Hide popover, which normally refreshes the cache.
+        if (linkedEntry) void loadHiddenTx();
+    }, [linkedEntry, loadHiddenTx]);
     const [transferring, setTransferring] = useState(false);
     const [selection, setSelected] = useState<Set<Id | string>>(new Set());
     const [unmerging, setUnmerging] = useState(false);
@@ -369,7 +371,7 @@ export default function TransactionsPage() {
         for (const t of chosen) {
             update(t.id, (error) => {
                 failed.push(`#${t.id} ${t.description}`);
-                return `Failed: ${failed.join(", ")}. ${String(error)}`;
+                return `Failed (${failed.length}): ${failed.slice(0, 3).join(", ")}. ${String(error)}`;
             });
         }
         setSelected(new Set());

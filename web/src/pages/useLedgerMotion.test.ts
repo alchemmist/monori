@@ -184,3 +184,21 @@ it("does not animate sorting, scroll window changes or rows pushed past the wind
     rerender({ start: 1, end: 12, rows: items });
     expect(body.querySelector(".tx-row-exit")).toBeNull();
 });
+
+it("animates a replacement even if the filtered row count stays the same", () => {
+    const body = document.createElement("tbody");
+    Object.defineProperty(body, "clientWidth", { value: 500 });
+    const ref = { current: body };
+    body.insertRow().className = "cat-row";
+    body.insertRow().className = "cat-row";
+    const { rerender } = renderHook((items: number[]) => useLedgerMotion(ref, items, 0, 2, 38), {
+        initialProps: [1, 2],
+    });
+    body.deleteRow(1);
+    const added = body.insertRow();
+    added.className = "cat-row";
+    const enter = vi.spyOn(added, "animate");
+    rerender([1, 3]);
+    expect(enter).toHaveBeenCalledOnce();
+    expect(body.querySelectorAll(".tx-row-exit")).toHaveLength(1);
+});
