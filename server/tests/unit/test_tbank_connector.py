@@ -282,7 +282,10 @@ class FakePage:
 
             if self.stage in ("phone", "password"):
                 on_click = self.advance
-        elif selector == TBankConnector.SEL_EXPORT_TRIGGER and self.stage == "ops":
+        elif (
+            selector in (TBankConnector.SEL_EXPORT_TRIGGER, TBankConnector.SEL_EXPORT_READY)
+            and self.stage == "ops"
+        ):
             present = True
 
             def on_click() -> None:
@@ -1052,11 +1055,25 @@ def test_header_only_is_not_verified_empty(pilot: SyncCapabilities) -> None:
     assert batch.status == "partial"
 
 
-def test_changed_account_aborts_before_download(pilot: SyncCapabilities) -> None:
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        ("private-ref", "other"),
+        ("https://", "http://"),
+        ("www.tbank.ru", "www.tbank.ru.invalid"),
+        ("operations/", "operations/feed/other/"),
+        ("operations/?", "operations/feed/?extra=&"),
+        ("rangeEnd=", "rangeEnd=0&rangeEnd="),
+    ],
+)
+def test_changed_scope_aborts_before_download(
+    pilot: SyncCapabilities, before: str, after: str
+) -> None:
     class Redirect(FakePage):
         @override
         def goto(self, url: str, wait_until: str | None = None) -> None:
-            super().goto(url.replace("private-ref", "other"), wait_until)
+            super().goto(url, wait_until)
+            self.url = url.replace(before, after)
 
     page = Redirect(scenario="logged_in", csv=RANGE_HEADER + DEBIT)
     with pytest.raises(
@@ -1556,3 +1573,80 @@ def test_date_last_preserves_rows_and_rejects_repeated_header(
     with pytest.raises(PublicConnectorError):
         connector.download_period(FakePage(scenario="logged_in", csv=text + header), plan)
     assert connector.journey.last == "csv_repeated"
+
+
+@pytest.mark.parametrize("feed", ["operations/feed/?", "operations/feed?"])
+def test_direct_feed_csv_does_not_open_dropdown(pilot: SyncCapabilities, feed: str) -> None:
+    class Feed(FakePage):
+        @override
+        def goto(self, url: str, wait_until: str | None = None) -> None:
+            super().goto(url, wait_until)
+            self.url = url.replace("operations/?", feed)
+
+        @override
+        def locator(self, selector: str) -> FakeLocator:
+            assert selector != TBankConnector.SEL_EXPORT_TRIGGER
+            if selector in (TBankConnector.SEL_DIRECT_CSV, TBankConnector.SEL_EXPORT_READY):
+                return FakeLocator(self, present=True)
+            if selector == TBankConnector.SEL_EXPORT_CSV:
+                return FakeLocator(self, present=True, on_click=self.download_csv)
+            return super().locator(selector)
+
+        def download_csv(self) -> None:
+            self.download_triggered = True
+
+    page = Feed(scenario="logged_in", csv=RANGE_HEADER + DEBIT)
+    plan = PullPlan.resolve(LEAP_DAY, SNAPSHOT, pilot)
+    batch = TBankConnector(CREDS, account_ref="fixture").download_period(page, plan)
+    assert page.download_triggered
+    assert [row.amount for row in batch.rows] == [-200]
+    assert batch.status == "partial"
+
+
+@pytest.mark.parametrize("when", ["navigation", "download"])
+def test_standard_direct_export_rejects_lost_account(
+    when: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class Feed(FakePage):
+        @override
+        def goto(self, url: str, wait_until: str | None = None) -> None:
+            super().goto(url, wait_until)
+            if when == "navigation":
+                self.url = TBankConnector.URL_OPERATIONS + "feed/"
+
+        @override
+        def locator(self, selector: str) -> FakeLocator:
+            if selector == TBankConnector.SEL_DIRECT_CSV:
+                self.stage = "export_open"
+                return FakeLocator(self, present=True)
+            return super().locator(selector)
+
+    page = Feed(scenario="logged_in", csv=RANGE_HEADER + DEBIT)
+    save = FakeDownload.save_as
+
+    def redirected(download: FakeDownload, path: str) -> None:
+        save(download, path)
+        page.url = TBankConnector.URL_OPERATIONS + "feed/?account=other"
+
+    monkeypatch.setattr(FakeDownload, "save_as", redirected)
+    with pytest.raises(ConnectorError, match="did not retain"):
+        TBankConnector(CREDS, account_ref="fixture").download_and_parse(page, None)
+    assert page.download_triggered == (when == "download")
+
+
+def test_direct_button_remount_does_not_wait_for_missing_menu(pilot: SyncCapabilities) -> None:
+    class Remount(FakePage):
+        @override
+        def locator(self, selector: str) -> FakeLocator:
+            if selector == TBankConnector.SEL_EXPORT_TRIGGER:
+                self.stage = "export_open"
+                return FakeLocator(self, present=False)
+            if selector == TBankConnector.SEL_DIRECT_CSV:
+                return FakeLocator(self, present=self.stage == "export_open")
+            return super().locator(selector)
+
+    page = Remount(scenario="logged_in", csv=RANGE_HEADER + DEBIT)
+    plan = PullPlan.resolve(LEAP_DAY, SNAPSHOT, pilot)
+    batch = TBankConnector(CREDS, account_ref="fixture").download_period(page, plan)
+    assert [row.amount for row in batch.rows] == [-200]
+    assert page.download_triggered

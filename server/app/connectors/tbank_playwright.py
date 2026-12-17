@@ -137,11 +137,12 @@ def range_pilot_capabilities() -> SyncCapabilities | None:
 def _check_location(page: _Page, expected: str) -> None:
     actual = urlsplit(page.url)
     target = urlsplit(expected)
-    if (actual.scheme, actual.netloc, actual.path) != (
-        target.scheme,
-        target.netloc,
-        target.path,
-    ) or parse_qs(actual.query, keep_blank_values=True) != parse_qs(target.query):
+    operations = target.path.removesuffix("/")
+    if (
+        (actual.scheme, actual.netloc) != (target.scheme, target.netloc)
+        or actual.path.removesuffix("/") not in (operations, f"{operations}/feed")
+        or parse_qs(actual.query, keep_blank_values=True) != parse_qs(target.query)
+    ):
         msg = "T-Bank did not retain the requested account and dates."
         raise PublicConnectorError(msg)
 
@@ -287,8 +288,16 @@ class TBankPlaywrightConnector(PlaywrightConnector):
     SEL_ACCESS_DENIED_TITLE = "[automation-id='access-denied-title']"
     SEL_ACCESS_DENIED_DESC = "[automation-id='access-denied-description']"
 
-    SEL_EXPORT_TRIGGER = "[data-qa-type='molecule-export-dropdown-operations-button']"
-    SEL_EXPORT_CSV = "[data-qa-type~='molecule-export-dropdown-operations-menuItem-csv']"
+    SEL_EXPORT_TRIGGER = "[data-qa-type='molecule-export-dropdown-operations-button']:visible"
+    SEL_DIRECT_CSV = (
+        "[data-qa-type='desktop-pumba-export-operations'] "
+        "button[data-qa-type~='molecule-export-buttons-operations-menuItem-csv']:visible"
+    )
+    SEL_EXPORT_READY = f"{SEL_EXPORT_TRIGGER}, {SEL_DIRECT_CSV}"
+    SEL_EXPORT_CSV = (
+        "[data-qa-type~='molecule-export-dropdown-operations-menuItem-csv']:visible, "
+        f"{SEL_DIRECT_CSV}"
+    )
 
     EXPORT_FORMAT_LABELS = (
         "Download CSV",
@@ -590,47 +599,59 @@ class TBankPlaywrightConnector(PlaywrightConnector):
             page.goto(url, wait_until="domcontentloaded")
             self._raise_if_auth_error(page)
             self._raise_if_access_denied(page)
-            trigger = page.locator(self.SEL_EXPORT_TRIGGER).first
-            trigger.wait_for(state="visible", timeout=self.LOGIN_TIMEOUT_MS)
-            _check_location(page, url)
-            trigger.click(timeout=self.LOGIN_TIMEOUT_MS)
-            _check_location(page, url)
+            self._open_export(page, url)
         except PlaywrightError:
             self._raise_if_auth_error(page)
             raise PublicConnectorError(OPERATIONS_FAILED) from None
         with tempfile.NamedTemporaryFile(suffix=".csv") as tmp:
             path = pathlib.Path(tmp.name)
             try:
-                self._download_csv(page, path)
+                self._download_csv(page, path, url)
             except PlaywrightError:
                 raise PublicConnectorError(EXPORT_FAILED) from None
-            _check_location(page, url)
             if path.stat().st_size > MAX_BATCH_BYTES:
                 return SyncBatch(window=plan.period, rows=())
             return _range_statement(decode_statement(path.read_bytes()), plan, self.journey)
 
-    def _download_csv(self, page: _Page, path: pathlib.Path) -> None:
+    def _open_export(self, page: _Page, url: str) -> None:
+        ready = page.locator(self.SEL_EXPORT_READY).first
+        ready.wait_for(state="visible", timeout=self.LOGIN_TIMEOUT_MS)
+        _check_location(page, url)
+        if page.locator(self.SEL_DIRECT_CSV).count():
+            return
+        trigger = page.locator(self.SEL_EXPORT_TRIGGER).first
+        if trigger.count():
+            trigger.click(timeout=self.LOGIN_TIMEOUT_MS)
+        else:
+            page.locator(self.SEL_DIRECT_CSV).first.wait_for(
+                state="visible", timeout=self.LOGIN_TIMEOUT_MS
+            )
+
+    def _download_csv(self, page: _Page, path: pathlib.Path, url: str) -> None:
+        _check_location(page, url)
         with page.expect_download(timeout=self.LOGIN_TIMEOUT_MS) as dl:
             if not self.click_export_format(page):
                 raise PublicConnectorError(EXPORT_FAILED)
         dl.value.save_as(str(path))
+        _check_location(page, url)
 
     @override
     def download_and_parse(self, page: _Page, _since: str | None) -> list[SyncRow]:
         """Download a CSV statement from operations and parse it to sync rows."""
-        page.goto(self.operations_url(), wait_until="domcontentloaded")
+        url = self.operations_url()
+        page.goto(url, wait_until="domcontentloaded")
 
         with contextlib.suppress(Exception):
             page.wait_for_load_state("networkidle", timeout=self.LOGIN_TIMEOUT_MS)
         self.pause(page, 2_500)
         self.shot(page, "08-operations")
 
-        page.locator(self.SEL_EXPORT_TRIGGER).first.click(timeout=self.LOGIN_TIMEOUT_MS)
+        self._open_export(page, url)
         self.pause(page, 1_000)
         self.shot(page, "09-export-menu")
         with tempfile.NamedTemporaryFile(suffix=".csv") as tmp:
             path = pathlib.Path(tmp.name)
-            self._download_csv(page, path)
+            self._download_csv(page, path, url)
             text = decode_statement(path.read_bytes())
         rows, errors = _parse_export(text, self.journey, legacy=True)
         if errors:

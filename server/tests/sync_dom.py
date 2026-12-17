@@ -1,6 +1,7 @@
 # Copyright (c) 2026
 """Explicit Chromium contract: run `pytest server/tests/sync_dom.py` with Playwright installed."""
 
+import base64
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
@@ -13,7 +14,10 @@ from monori.server.app.connectors import yandex_pay
 from monori.server.app.connectors.base import ConnectorChallenge, PublicConnectorError
 from monori.server.app.connectors.periods import PullPlan
 from monori.server.app.connectors.preview import Preview
-from monori.server.app.connectors.tbank_playwright import TBankPlaywrightConnector
+from monori.server.app.connectors.tbank_playwright import (
+    TBankPlaywrightConnector,
+    range_pilot_capabilities,
+)
 from monori.server.app.connectors.yandex_pay import YandexPayConnector, history_pilot_capabilities
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -581,3 +585,58 @@ def test_pay_sms_then_create_and_confirm_pin(
         connector.ensure_logged_in(tab)
         assert prompts == ["code", "Create a Yandex Pay PIN.", "Confirm your Yandex Pay PIN."]
         assert tab.locator("main").inner_text() == "history"
+
+
+@pytest.mark.parametrize("layout", ["direct", "dropdown", "lost_range"])
+def test_tbank_csv_controls(
+    chromium: Browser, monkeypatch: pytest.MonkeyPatch, layout: str
+) -> None:
+    monkeypatch.setenv("MONORI_TBANK_RANGE_PILOT", "1")
+    caps = range_pilot_capabilities()
+    assert caps is not None
+    plan = PullPlan.resolve("last_7_days", datetime(2024, 3, 2, tzinfo=UTC), caps)
+    connector = TBankPlaywrightConnector({}, account_ref="fixture")
+    monkeypatch.setattr(connector, "LOGIN_TIMEOUT_MS", 2000)
+    surface = """
+      <div data-qa-type="desktop-pumba-export-operations">
+        <div data-qa-type="molecule-export-buttons-operations-button">Download</div>
+        <button data-qa-type="molecule-export-buttons-operations-menuItem
+          molecule-export-buttons-operations-menuItem-xlsx">Excel</button>
+        <button data-qa-type="molecule-export-buttons-operations-menuItem
+          molecule-export-buttons-operations-menuItem-csv" onclick="save()">CSV</button>
+      </div>
+    """
+    if layout == "dropdown":
+        surface = """
+        <button data-qa-type="molecule-export-dropdown-operations-button"
+          onclick="document.querySelector('#csv').hidden=false">Export</button>
+        <button hidden id="csv" data-qa-type="molecule-export-dropdown-operations-menuItem-csv"
+          onclick="save()">CSV</button>
+        """
+    else:
+        query = "location.search" if layout == "direct" else "'?account=fixture'"
+        surface += (
+            f"<script>history.replaceState(null,'','/mybank/operations/feed/'+{query})</script>"
+        )
+    surface += """
+        <script>function save() {
+          const link = document.createElement('a');
+          link.href = '/fixture.csv'; link.download = 'fixture.csv'; link.click();
+        }</script>
+    """
+    with chromium.new_context(offline=True, service_workers="block") as context:
+        data = base64.b64encode((FIXTURES / "tbank_period.csv").read_bytes()).decode()
+        html = surface.replace("/fixture.csv", f"data:text/csv;base64,{data}")
+        context.route("**/*", lambda route: route.fulfill(content_type="text/html", body=html))
+        tab = context.new_page()
+        downloads = []
+        tab.on("download", downloads.append)
+        if layout == "lost_range":
+            with pytest.raises(PublicConnectorError, match="did not retain"):
+                connector.download_period(tab, plan)
+            assert not downloads
+        else:
+            batch = connector.download_period(tab, plan)
+            assert batch.rows
+            assert batch.status == "partial"
+            assert len(downloads) == 1
