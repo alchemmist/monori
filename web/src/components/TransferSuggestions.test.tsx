@@ -150,10 +150,17 @@ describe("TransferSuggestions", () => {
 
     it("notifies when a mutation fails and keeps the pair", async () => {
         const s = stub();
-        s.linkTransfer.mockRejectedValue(new Error("offline"));
+        let fail!: (error: Error) => void;
+        s.linkTransfer.mockReturnValue(
+            new Promise((_, reject) => {
+                fail = reject;
+            }),
+        );
         const { user } = render();
         await screen.findByText("Card");
         await user.click(screen.getByRole("button", { name: "Merge" }));
+        expect(screen.queryByText("Card")).toBeNull();
+        fail(new Error("offline"));
         await waitFor(() =>
             expect(s.notify).toHaveBeenCalledWith({
                 title: "Failed to update the pair",

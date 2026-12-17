@@ -33,7 +33,8 @@ export default function TransferSuggestions({ onClose }: { onClose: () => void }
         rows: [],
         byId: new Map(),
     });
-    const [busy, setBusy] = useState<string | null>(null);
+    const [pending, setPending] = useState<Set<Id>>(new Set());
+    const visible = state.rows.filter((pair) => !pending.has(pair.outTxId));
     const [review, setReview] = useState<[Transaction, Transaction] | null>(null);
     const [merged, setMerged] = useState(0);
 
@@ -68,7 +69,7 @@ export default function TransferSuggestions({ onClose }: { onClose: () => void }
     }, []);
 
     const act = (pair: TransferSuggestion, fn: () => Promise<unknown>) => async () => {
-        setBusy(`${pair.outTxId}-${pair.inTxId}`);
+        setPending((ids) => new Set(ids).add(pair.outTxId));
         try {
             await fn();
             setState((s) => ({
@@ -78,7 +79,11 @@ export default function TransferSuggestions({ onClose }: { onClose: () => void }
         } catch (e) {
             notify({ title: "Failed to update the pair", theme: "danger", content: String(e) });
         } finally {
-            setBusy(null);
+            setPending((ids) => {
+                const next = new Set(ids);
+                next.delete(pair.outTxId);
+                return next;
+            });
         }
     };
 
@@ -105,14 +110,14 @@ export default function TransferSuggestions({ onClose }: { onClose: () => void }
                             : `${merged} pairs were merged automatically just now.`}
                     </Txt>
                 )}
-                {!state.loading && state.rows.length === 0 && (
+                {!state.loading && visible.length === 0 && pending.size === 0 && (
                     <Txt caption>
                         {merged > 0
                             ? "Nothing else needs confirming."
                             : "Nothing to merge — a transfer needs its two legs on two different accounts, with opposite amounts within a few days of each other. You can also select two rows in Transactions and choose Merge as transfer."}
                     </Txt>
                 )}
-                {state.rows.map((pair) => {
+                {visible.map((pair) => {
                     const out = state.byId.get(pair.outTxId);
                     const inLeg = state.byId.get(pair.inTxId);
                     if (!out || !inLeg) return null;
@@ -144,7 +149,7 @@ export default function TransferSuggestions({ onClose }: { onClose: () => void }
                                     <Button
                                         size="xs"
                                         variant="filled"
-                                        loading={busy === key}
+
                                         onClick={() =>
                                             void act(pair, () =>
                                                 linkTransfer(pair.outTxId, pair.inTxId),
@@ -157,7 +162,7 @@ export default function TransferSuggestions({ onClose }: { onClose: () => void }
                                 <Button
                                     size="xs"
                                     variant="default"
-                                    loading={busy === key}
+
                                     onClick={() =>
                                         void act(pair, () =>
                                             dismissTransferSuggestion(pair.outTxId, pair.inTxId),
