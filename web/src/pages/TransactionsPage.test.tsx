@@ -44,6 +44,29 @@ describe("TransactionsPage", () => {
         vi.clearAllMocks();
     });
 
+    it.each(["2026-03-01", "2026-03-03"])("focuses both suggested rows through %s", (end) => {
+        window.history.replaceState({}, "", "/transactions?transferPair=10,11");
+        seed({
+            accounts,
+            transactions: [
+                tx(10, { amount: -500, date: end }),
+                tx(11, { amount: 500, date: "2026-03-01" }),
+                tx(12, { date: end }),
+                tx(13, { date: "2026-03-04" }),
+            ],
+        });
+        const scroll = vi.spyOn(HTMLElement.prototype, "scrollIntoView");
+        const { container } = renderUI(<TransactionsPage />);
+        const row = (id: number) => container.querySelector(`[data-transaction-id="${id}"]`);
+        expect(scroll.mock.contexts).toContain(row(10));
+        scroll.mockRestore();
+        expect(row(10)).toHaveAttribute("data-transfer-focus");
+        expect(row(11)).toHaveAttribute("data-transfer-focus");
+        expect(row(12)).not.toHaveAttribute("data-transfer-focus");
+        expect(row(13)).toBeNull();
+        expect(screen.getByText(`01.03.2026 – ${end.slice(-2)}.03.2026`)).toBeInTheDocument();
+    });
+
     it("selects every eligible row and clears full or partial selections", async () => {
         seed({
             accounts,
@@ -187,7 +210,7 @@ describe("TransactionsPage", () => {
         await user.click(screen.getByText(/Transfer with/));
         expect(screen.queryByText(/Transfer with/)).toBeNull();
         await click("Find transfers");
-        expect(await screen.findByText("Possible transfers")).toBeInTheDocument();
+        expect(openTab).toHaveBeenCalledWith("find-transfers", {}, "find-transfers");
     });
 
     it("distinguishes hidden actions, the count and empty loading progress", async () => {

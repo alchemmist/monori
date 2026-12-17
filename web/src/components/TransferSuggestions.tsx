@@ -1,9 +1,11 @@
 import MergeTransferDialog from "./MergeTransferDialog.jsx";
 import { useEffect, useState } from "react";
-import { Button } from "@mantine/core";
-import { useStore } from "../store.js";
+import { Link } from "react-router-dom";
+import { ArrowUpRightFromSquare } from "@gravity-ui/icons";
+import { ActionIcon, Button } from "@mantine/core";
+import { isDemo, useStore } from "../store.js";
 import { money, fmtDate } from "../format.js";
-import AppDialog from "../ui/AppDialog.jsx";
+import Tab from "../ui/Tab.jsx";
 import Txt from "../ui/Txt.jsx";
 import type { Id, Transaction, TransferSuggestion } from "../types.js";
 
@@ -100,7 +102,7 @@ export default function TransferSuggestions({ onClose }: { onClose: () => void }
             />
         );
     return (
-        <AppDialog title="Possible transfers" onClose={onClose} applyText="Done" onApply={onClose}>
+        <Tab title="Possible transfers" strip="Find transfers" onClose={onClose}>
             <div style={{ display: "flex", flexDirection: "column", gap: 10, paddingTop: 4 }}>
                 {state.loading && <Txt caption>Looking for pairs…</Txt>}
                 {!state.loading && merged > 0 && (
@@ -149,7 +151,6 @@ export default function TransferSuggestions({ onClose }: { onClose: () => void }
                                     <Button
                                         size="xs"
                                         variant="filled"
-
                                         onClick={() =>
                                             void act(pair, () =>
                                                 linkTransfer(pair.outTxId, pair.inTxId),
@@ -162,7 +163,6 @@ export default function TransferSuggestions({ onClose }: { onClose: () => void }
                                 <Button
                                     size="xs"
                                     variant="default"
-
                                     onClick={() =>
                                         void act(pair, () =>
                                             dismissTransferSuggestion(pair.outTxId, pair.inTxId),
@@ -171,11 +171,22 @@ export default function TransferSuggestions({ onClose }: { onClose: () => void }
                                 >
                                     Not a transfer
                                 </Button>
+                                <ActionIcon
+                                    component={Link}
+                                    to={`${isDemo() ? "/demo" : ""}/transactions?transferPair=${out.id},${inLeg.id}`}
+                                    aria-label="Show pair in transactions"
+                                    title="Show pair in transactions"
+                                    variant="subtle"
+                                    size="sm"
+                                    ml="auto"
+                                >
+                                    <ArrowUpRightFromSquare width={16} height={16} />
+                                </ActionIcon>
                             </div>
                         </div>
                     );
                 })}
             </div>
-        </AppDialog>
+        </Tab>
     );
 }

@@ -246,7 +246,11 @@ export default function App({
                 )}
                 {page === "transactions" && (
                     <TransactionsPage
-                        key={new URLSearchParams(location.search).get("transactionId")}
+                        key={
+                            new URLSearchParams(location.search).has("transferPair")
+                                ? location.key
+                                : new URLSearchParams(location.search).get("transactionId")
+                        }
                     />
                 )}
                 {page === "accounts" && <AccountsPage />}

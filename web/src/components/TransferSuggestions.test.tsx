@@ -1,3 +1,4 @@
+import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import TransferSuggestions from "./TransferSuggestions.jsx";
 import { renderUI, resetStore, screen, seed, tx, waitFor } from "../test/render.jsx";
@@ -65,7 +66,12 @@ describe("TransferSuggestions", () => {
         seed({ accounts });
     });
 
-    const render = (props = {}) => renderUI(<TransferSuggestions onClose={vi.fn()} {...props} />);
+    const render = (props = {}) =>
+        renderUI(
+            <MemoryRouter>
+                <TransferSuggestions onClose={vi.fn()} {...props} />
+            </MemoryRouter>,
+        );
 
     it.each(["From", "To"])(
         "requires %s account correction before merging a same-account suggestion",
@@ -94,6 +100,10 @@ describe("TransferSuggestions", () => {
         render();
         expect(screen.getByText("Looking for pairs…")).toBeInTheDocument();
         expect(await screen.findByText("Card")).toBeInTheDocument();
+        expect(screen.getByRole("link", { name: "Show pair in transactions" })).toHaveAttribute(
+            "href",
+            expect.stringContaining("/transactions?transferPair=10,11"),
+        );
         expect(screen.getByText("Cash")).toBeInTheDocument();
         expect(screen.getByText("2 days apart", { exact: false })).toBeInTheDocument();
         expect(screen.getByText("ATM out → ATM in")).toBeInTheDocument();
@@ -219,12 +229,12 @@ describe("TransferSuggestions", () => {
         expect(screen.getByRole("button", { name: "Merge" })).toBeInTheDocument();
     });
 
-    it("closes via the Done action", async () => {
+    it("closes via the tab header", async () => {
         stub({ suggestions: { rows: [], transactions: [] } });
         const close = vi.fn();
         const { user } = render({ onClose: close });
         await screen.findByText(/Nothing to merge/);
-        await user.click(screen.getByRole("button", { name: "Done" }));
+        await user.click(screen.getByRole("button", { name: "Close Find transfers" }));
         expect(close).toHaveBeenCalled();
     });
 });
