@@ -439,6 +439,17 @@ class HistoryRequest:
 
     token: str | None = None
     overwrite: bool = False
+    include_conflicts: bool = Field(default=False, alias="includeConflicts")
+
+
+@pydantic_dataclass(config=_CONFIG)
+class HistoryConflict:
+    """One transaction also matched by other active rules."""
+
+    id: int
+    description: str
+    categories: list[str]
+    category_id: int | None = Field(serialization_alias="categoryId")
 
 
 @pydantic_dataclass(config=_CONFIG)
@@ -449,15 +460,32 @@ class HistoryPreview:
     uncategorized: int
     other: int
     current: int
+    conflicts: list[HistoryConflict]
+
+
+def _keywords(text: str) -> set[str]:
+    return {word.strip().lower() for word in text.split("|") if word.strip()}
 
 
 def _history_matches(
     c: DatabaseConnection, uid: int, category: CategoryOwnershipRecord
-) -> dict[int, int | None]:
-    words = {word.strip().lower() for word in category.keywords.split("|") if word.strip()}
+) -> tuple[dict[int, int | None], dict[int, HistoryConflict]]:
+    words = _keywords(category.keywords)
+    conflicts: dict[int, HistoryConflict] = {}
     matches: dict[int, int | None] = {}
     if not words:
-        return matches
+        return matches, conflicts
+    rules = [
+        (row_str(row, "name"), _keywords(row_str(row, "keywords")))
+        for row in c.execute(
+            "SELECT c.name, c.keywords FROM categories c"
+            " JOIN category_groups g ON g.id=c.group_id"
+            " JOIN category_group_types t ON t.id=g.type_id"
+            " WHERE g.user_id=? AND c.id<>? AND c.archived=0 AND c.keywords<>''"
+            " AND t.transaction_sign=? ORDER BY c.id",
+            (uid, category.id, 1 if category.type == "income" else -1),
+        )
+    ]
     for row in c.execute(
         "SELECT t.id, t.description, t.category_id, t.amount FROM transactions t"
         " JOIN accounts a ON a.id=t.account_id WHERE a.user_id=? AND t.hidden=0"
@@ -470,10 +498,16 @@ def _history_matches(
     ):
         if (row_int(row, "amount") > 0) != (category.type == "income"):
             continue
-        description = row_str(row, "description").lower()
-        if any(word in description for word in words):
-            matches[row_int(row, "id")] = row_optional_int(row, "category_id")
-    return matches
+        description = row_str(row, "description")
+        normalized = description.lower()
+        if not any(word in normalized for word in words):
+            continue
+        tx = row_int(row, "id")
+        matches[tx] = row_optional_int(row, "category_id")
+        others = [name for name, keys in rules if any(key in normalized for key in keys)]
+        if others:
+            conflicts[tx] = HistoryConflict(tx, description, others, matches[tx])
+    return matches, conflicts
 
 
 @router.post("/{cat_id}/keyword-history")
@@ -488,12 +522,16 @@ def keyword_history(
         category = _owned_category(c, cat_id, user.id)
         if category is None:
             raise HTTPException(404, "category not found")
-        matches = _history_matches(c, user.id, category)
-        token = hashlib.sha256(repr((cat_id, category.keywords, matches)).encode()).hexdigest()
+        matches, conflicts = _history_matches(c, user.id, category)
+        token = hashlib.sha256(
+            repr((cat_id, category.keywords, matches, conflicts)).encode()
+        ).hexdigest()
         assignments = list(matches.values())
         current = assignments.count(cat_id)
         empty = assignments.count(None)
-        preview = HistoryPreview(token, empty, len(matches) - current - empty, current)
+        preview = HistoryPreview(
+            token, empty, len(matches) - current - empty, current, list(conflicts.values())
+        )
         if body.token is not None:
             if body.token != token:
                 c.rollback()
@@ -501,7 +539,8 @@ def keyword_history(
             updates = [
                 (cat_id, tx)
                 for tx, old in matches.items()
-                if old is None or (body.overwrite and old != cat_id)
+                if (body.include_conflicts or tx not in conflicts)
+                and (old is None or (body.overwrite and old != cat_id))
             ]
             if updates:
                 c.executemany("UPDATE transactions SET category_id=? WHERE id=?", updates)

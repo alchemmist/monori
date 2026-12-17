@@ -61,7 +61,7 @@ const responseFor = (url: string, method?: string): unknown => {
     if (url.startsWith("/api/snapshot")) return snapshotResponse;
     if (url.startsWith("/api/transactions?")) return { total: 0, rows: [] };
     if (url.endsWith("/keyword-history"))
-        return { token: "preview", current: 1, other: 2, uncategorized: 3 };
+        return { token: "preview", current: 1, other: 2, conflicts: [], uncategorized: 3 };
     if (url.endsWith("/splits")) return { splits: [] };
     if (url.includes("/refund-suggestions")) return { rows: [] };
     if (url.endsWith("/refund") && method === "PUT")
@@ -550,6 +550,7 @@ describe("api", () => {
             token: "preview",
             current: 1,
             other: 2,
+            conflicts: [],
             uncategorized: 3,
         });
         fetch.mockResolvedValueOnce(ok({ token: "incomplete" }));

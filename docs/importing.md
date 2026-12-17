@@ -56,7 +56,12 @@ across all years, regardless of other categories’ keyword order. Only matching
 expenses for expense categories or inflows for income categories are included.
 Transfers, splits, hidden transactions and linked refund pairs are excluded.
 
-By default, only uncategorized matches change. Opt in to replace existing
+Expand **Keyword conflicts** to see transactions matching another active category
+of the same transaction sign. The totals include these rows, but **Apply** skips
+them unless you select **Include conflicting transactions**. An existing assignment
+on a conflicting row requires both checkboxes. Already correct rows never change.
+
+By default, only uncategorized, non-conflicting matches change. Opt in to replace existing
 assignments, including manual ones. **Skip** keeps your saved keywords without
 changing past transactions.
 

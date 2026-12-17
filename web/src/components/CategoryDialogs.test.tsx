@@ -18,6 +18,7 @@ describe("category and group dialogs", () => {
         resetStore();
         vi.spyOn(api, "keywordHistory").mockResolvedValue({
             token: "preview",
+            conflicts: [],
             uncategorized: 2,
             other: 3,
             current: 1,
@@ -51,6 +52,46 @@ describe("category and group dialogs", () => {
         expect(close).toHaveBeenCalled();
     });
 
+    it("lists overlapping rules and requires both permissions for assigned conflicts", async () => {
+        const conflicts = [null, rent.id, rent.id, food.id].map((categoryId, id) => ({
+            id,
+            categoryId,
+            description: `Cafe ${id}`,
+            categories: ["Rent", "Dining"],
+        }));
+        const preview = { token: "conflicts", conflicts, uncategorized: 2, other: 3, current: 1 };
+        vi.mocked(api.keywordHistory).mockResolvedValue(preview);
+        const { user } = renderUI(
+            <CategoryEditDialog category={food} groups={groups} onClose={vi.fn()} />,
+        );
+        await user.click(screen.getByRole("button", { name: "Apply keywords to history" }));
+        await user.click(await screen.findByText("Keyword conflicts: 4"));
+        expect(screen.getByText("Cafe 0")).toBeVisible();
+        expect(screen.getAllByText("Food, Rent, Dining")).toHaveLength(4);
+        const include = screen.getByRole("checkbox", { name: "Include conflicting transactions" });
+        const replace = screen.getByRole("checkbox", { name: /Also replace/ });
+        expect(include).not.toBeChecked();
+        expect(screen.getByRole("button", { name: "Apply to 1" })).toBeEnabled();
+        await user.click(replace);
+        expect(screen.getByRole("button", { name: "Apply to 2" })).toBeEnabled();
+        await user.click(include);
+        await user.click(replace);
+        expect(screen.getByRole("button", { name: "Apply to 2" })).toBeEnabled();
+        await user.click(replace);
+        vi.mocked(api.keywordHistory).mockRejectedValueOnce(new Error("Matches changed"));
+        await user.click(screen.getByRole("button", { name: "Apply to 5" }));
+        expect(api.keywordHistory).toHaveBeenLastCalledWith(food.id, {
+            token: "conflicts",
+            overwrite: true,
+            includeConflicts: true,
+        });
+        await user.click(await screen.findByRole("button", { name: "Preview again" }));
+        expect(
+            await screen.findByRole("checkbox", { name: "Include conflicting transactions" }),
+        ).not.toBeChecked();
+        expect(screen.getByRole("button", { name: "Apply to 1" })).toBeEnabled();
+    });
+
     it("only replaces existing assignments after explicit confirmation", async () => {
         const notify = vi.spyOn(useStore.getState(), "notify");
         const close = vi.fn();
@@ -60,10 +101,12 @@ describe("category and group dialogs", () => {
         );
         await user.click(screen.getByRole("button", { name: "Apply keywords to history" }));
         expect(await screen.findByRole("button", { name: "Apply to 2" })).toBeEnabled();
+        expect(screen.queryByText(/Keyword conflicts/)).not.toBeInTheDocument();
         await user.click(screen.getByRole("checkbox"));
         await user.click(screen.getByRole("button", { name: "Apply to 5" }));
         expect(api.keywordHistory).toHaveBeenLastCalledWith(2, {
             token: "preview",
+            includeConflicts: false,
             overwrite: true,
         });
         expect(load).toHaveBeenCalledWith({ preserveView: true });
@@ -119,6 +162,7 @@ describe("category and group dialogs", () => {
         await user.click(screen.getByRole("button", { name: "Apply to 2" }));
         expect(api.keywordHistory).toHaveBeenLastCalledWith(2, {
             token: "preview",
+            includeConflicts: false,
             overwrite: false,
         });
         expect(notify).toHaveBeenCalledWith(expect.objectContaining({ content: "Offline" }));
@@ -183,7 +227,13 @@ describe("category and group dialogs", () => {
     });
 
     it("locks the preview button and checkbox during requests", async () => {
-        const preview = { token: "token", uncategorized: 1, other: 2, current: 0 };
+        const preview = {
+            token: "token",
+            conflicts: [{ id: 12, categoryId: rent.id, description: "Cafe", categories: ["Rent"] }],
+            uncategorized: 1,
+            other: 2,
+            current: 0,
+        };
         let finish: (() => void) | undefined;
         vi.mocked(api.keywordHistory).mockImplementation(
             () =>
@@ -202,7 +252,8 @@ describe("category and group dialogs", () => {
             finish?.();
         });
         await user.click(await screen.findByRole("button", { name: "Apply to 1" }));
-        expect(screen.getByRole("checkbox")).toBeDisabled();
+        expect(screen.getByRole("checkbox", { name: /Also replace/ })).toBeDisabled();
+        expect(screen.getByRole("checkbox", { name: /Include conflicting/ })).toBeDisabled();
         await act(async () => {
             finish?.();
         });
@@ -257,6 +308,7 @@ describe("category and group dialogs", () => {
     it("edits a category in the selected group and preserves its keyword text", async () => {
         vi.mocked(api.keywordHistory).mockResolvedValueOnce({
             token: "token",
+            conflicts: [],
             uncategorized: 0,
             other: 0,
             current: 2,

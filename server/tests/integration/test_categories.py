@@ -193,7 +193,13 @@ def test_keyword_history(api: Api, client: TestClient) -> None:
     api.tx("2025-01-03", 100, TransactionOptions(description="Cafe"))
     api.tx("2025-01-04", -100, TransactionOptions(description="Market"))
     preview = client.post(url, json={}).json()
-    assert preview == {"uncategorized": 1, "other": 1, "current": 0, "token": preview["token"]}
+    assert preview == {
+        "conflicts": [],
+        "uncategorized": 1,
+        "other": 1,
+        "current": 0,
+        "token": preview["token"],
+    }
     assert api.tx_by(empty).category_id is None
     assert client.post(url, json={"token": preview["token"]}).json() == preview
     assert api.tx_by(empty).category_id == target
@@ -216,6 +222,12 @@ def test_keyword_history_excludes_transfers_and_splits(api: Api, client: TestCli
     incoming = api.tx("2025-01-03", 200, TransactionOptions(account_id=api.account("Vault")))
     pair = {"outTxId": outgoing, "inTxId": incoming}
     assert client.post("/api/transfers/link", json=pair).status_code == 200
+    purchase = api.tx("2025-01-04", -300, TransactionOptions(description="Cafe", category_id=other))
+    refund = api.tx("2025-01-05", 100, TransactionOptions(description="Cafe"))
+    assert (
+        client.put(f"/api/transactions/{refund}/refund", json={"originalId": purchase}).status_code
+        == 200
+    )
     preview = client.post(f"/api/categories/{target}/keyword-history", json={}).json()
     assert preview["uncategorized"] == preview["other"] == preview["current"] == 0
 
@@ -234,3 +246,42 @@ def test_history_uses_saved_keywords_after_edit(api: Api, client: TestClient) ->
     assert client.post(history, json={}).json() == saved
     assert client.post(history, json={"token": saved["token"]}).json() == saved
     assert api.tx_by(tx).category_id == target
+
+
+def test_history_conflicts_require_separate_permissions(api: Api, client: TestClient) -> None:
+    group = api.group("Expenses")
+    target = api.category("Fastfood", group, "Теремок")
+    other = api.category("Restaurants", group, "Burger")
+    api.category("Salary", api.group("Income", "income"), "Теремок")
+    archived = api.category("Old", group, "Теремок")
+    assert client.patch(f"/api/categories/{archived}", json={"archived": True}).status_code == 200
+    desc = "Теремок в Бургерной"
+    empty = api.tx("2020-03-01", -100, TransactionOptions(description=desc))
+    assigned = api.tx("2025-03-02", -200, TransactionOptions(description=desc, category_id=other))
+    current = api.tx("2025-03-03", -300, TransactionOptions(description=desc, category_id=target))
+    safe = api.tx("2025-03-04", -400, TransactionOptions(description="Теремок"))
+    url = f"/api/categories/{target}/keyword-history"
+    old = client.post(url, json={}).json()
+    assert old["conflicts"] == []
+    rules = {"keywords": " Бургерной |Бургер".upper()}
+    assert client.patch(f"/api/categories/{other}", json=rules).status_code == 200
+    assert client.post(url, json={"token": old["token"]}).status_code == 409
+    preview = client.post(url, json={}).json()
+    assert preview["conflicts"] == [
+        {"id": tx, "description": desc, "categories": ["Restaurants"], "categoryId": cat}
+        for tx, cat in [(empty, None), (assigned, other), (current, target)]
+    ]
+    assert client.post(url, json={"token": preview["token"], "overwrite": True}).json() == preview
+    assert api.tx_by(safe).category_id == target
+    assert api.tx_by(empty).category_id is None
+    assert api.tx_by(assigned).category_id == other
+    fresh = client.post(url, json={}).json()
+    assert (
+        client.post(url, json={"token": fresh["token"], "includeConflicts": True}).json() == fresh
+    )
+    assert api.tx_by(empty).category_id == target
+    assert api.tx_by(assigned).category_id == other
+    latest = client.post(url, json={}).json()
+    both = {"token": latest["token"], "includeConflicts": True, "overwrite": True}
+    assert client.post(url, json=both).json() == latest
+    assert api.tx_by(assigned).category_id == target

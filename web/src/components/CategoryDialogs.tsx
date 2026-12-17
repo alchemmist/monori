@@ -44,6 +44,7 @@ export function CategoryEditDialog({
 
     const [preview, setPreview] = useState<HistoryPreview | null>(null);
     const [retryId, setRetryId] = useState<number | null>(null);
+    const [includeConflicts, setIncludeConflicts] = useState(false);
     const [overwrite, setOverwrite] = useState(false);
     const previous = new Set(words(category.keywords ?? ""));
     const added = words(keywords).some((word) => !previous.has(word));
@@ -72,7 +73,11 @@ export function CategoryEditDialog({
     const confirmHistory = async (selection: HistoryPreview) => {
         setBusy(true);
         try {
-            await api.keywordHistory(selection.id, { token: selection.token, overwrite });
+            await api.keywordHistory(selection.id, {
+                token: selection.token,
+                overwrite,
+                includeConflicts,
+            });
             const error = await useStore.getState().load({ preserveView: true });
             if (error !== null)
                 notify({
@@ -84,6 +89,7 @@ export function CategoryEditDialog({
         } catch (e) {
             notify({ title: "Could not update history", theme: "danger", content: String(e) });
             setOverwrite(false);
+            setIncludeConflicts(false);
             setRetryId(selection.id);
         } finally {
             setBusy(false);
@@ -107,7 +113,16 @@ export function CategoryEditDialog({
 
     if (preview) {
         const displayName = name.trim();
-        const count = preview.uncategorized + (overwrite ? preview.other : 0);
+        let count = preview.uncategorized + (overwrite ? preview.other : 0);
+        if (!includeConflicts) {
+            for (const conflict of preview.conflicts) {
+                if (
+                    conflict.categoryId === null ||
+                    (overwrite && conflict.categoryId !== preview.id)
+                )
+                    count -= 1;
+            }
+        }
         return (
             <AppDialog
                 title={`Apply keywords to history: ${displayName}`}
@@ -126,6 +141,45 @@ export function CategoryEditDialog({
                         {preview.current} already in {displayName}
                     </li>
                 </ul>
+                {preview.conflicts.length > 0 && (
+                    <>
+                        <details>
+                            <summary>Keyword conflicts: {preview.conflicts.length}</summary>
+                            <p>
+                                These transactions are included in the counts above but skipped by
+                                default.
+                            </p>
+                            <div style={{ maxHeight: 180, overflowY: "auto" }}>
+                                <table>
+                                    <thead>
+                                        <tr>
+                                            <th>Transaction</th>
+                                            <th>Matching categories</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        {preview.conflicts.map((conflict) => (
+                                            <tr key={conflict.id}>
+                                                <td>{conflict.description}</td>
+                                                <td>
+                                                    {[displayName, ...conflict.categories].join(
+                                                        ", ",
+                                                    )}
+                                                </td>
+                                            </tr>
+                                        ))}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </details>
+                        <Checkbox
+                            disabled={busy}
+                            checked={includeConflicts}
+                            onChange={(event) => setIncludeConflicts(event.currentTarget.checked)}
+                            label="Include conflicting transactions"
+                        />
+                    </>
+                )}
                 <Checkbox
                     disabled={busy || !preview.other}
                     checked={overwrite}
