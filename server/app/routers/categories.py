@@ -490,8 +490,13 @@ def keyword_history(
             raise HTTPException(404, "category not found")
         matches = _history_matches(c, user.id, category)
         token = hashlib.sha256(repr((cat_id, category.keywords, matches)).encode()).hexdigest()
+        assignments = list(matches.values())
+        current = assignments.count(cat_id)
+        empty = assignments.count(None)
+        preview = HistoryPreview(token, empty, len(matches) - current - empty, current)
         if body.token is not None:
             if body.token != token:
+                c.rollback()
                 raise HTTPException(409, "Matches changed. Preview the history again.")
             updates = [
                 (cat_id, tx)
@@ -501,9 +506,6 @@ def keyword_history(
             if updates:
                 c.executemany("UPDATE transactions SET category_id=? WHERE id=?", updates)
             c.commit()
-        assignments = list(matches.values())
-        current = assignments.count(cat_id)
-        empty = assignments.count(None)
-        return HistoryPreview(token, empty, len(matches) - current - empty, current)
+        return preview
     finally:
         c.close()

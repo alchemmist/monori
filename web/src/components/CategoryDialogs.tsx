@@ -42,6 +42,7 @@ export function CategoryEditDialog({
     const targetKopecks = Math.round(Number(goalTarget.replace(",", ".")) * 100);
 
     const [preview, setPreview] = useState<HistoryPreview | null>(null);
+    const [retryId, setRetryId] = useState<number | null>(null);
     const [overwrite, setOverwrite] = useState(false);
     const previous = new Set(words(category.keywords ?? ""));
     const added = words(keywords).some((word) => !previous.has(word));
@@ -53,14 +54,16 @@ export function CategoryEditDialog({
     const showHistory = async (id: number) => {
         setBusy(true);
         try {
+            setOverwrite(false);
             setPreview({ id, ...(await api.keywordHistory(id)) });
+            setRetryId(null);
         } catch (e) {
             notify({
                 title: "Could not preview saved keywords",
                 theme: "danger",
                 content: String(e),
             });
-            onClose();
+            setRetryId(id);
         } finally {
             setBusy(false);
         }
@@ -80,11 +83,26 @@ export function CategoryEditDialog({
             onClose();
         } catch (e) {
             notify({ title: "Could not update history", theme: "danger", content: String(e) });
-            onClose();
+            setRetryId(selection.id);
         } finally {
             setBusy(false);
         }
     };
+
+    if (retryId !== null) {
+        return (
+            <AppDialog
+                title="History unavailable"
+                onClose={onClose}
+                cancelText="Close"
+                applyText="Preview again"
+                applyLoading={busy}
+                onApply={() => void showHistory(retryId)}
+            >
+                <p>Your keywords are saved. Check the latest matches before applying changes.</p>
+            </AppDialog>
+        );
+    }
 
     if (preview) {
         const count = preview.uncategorized + (overwrite ? preview.other : 0);

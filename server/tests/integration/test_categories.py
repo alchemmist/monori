@@ -195,13 +195,13 @@ def test_keyword_history(api: Api, client: TestClient) -> None:
     preview = client.post(url, json={}).json()
     assert preview == {"uncategorized": 1, "other": 1, "current": 0, "token": preview["token"]}
     assert api.tx_by(empty).category_id is None
-    assert client.post(url, json={"token": preview["token"]}).status_code == 200
+    assert client.post(url, json={"token": preview["token"]}).json() == preview
     assert api.tx_by(empty).category_id == target
     assert client.post(url, json={"token": preview["token"], "overwrite": True}).status_code == 409
     assert api.tx_by(assigned).category_id == other
     fresh = client.post(url, json={}).json()
     assert fresh["current"] == 1
-    assert client.post(url, json={"token": fresh["token"], "overwrite": True}).status_code == 200
+    assert client.post(url, json={"token": fresh["token"], "overwrite": True}).json() == fresh
     assert api.tx_by(assigned).category_id == target
 
 
@@ -218,3 +218,19 @@ def test_keyword_history_excludes_transfers_and_splits(api: Api, client: TestCli
     assert client.post("/api/transfers/link", json=pair).status_code == 200
     preview = client.post(f"/api/categories/{target}/keyword-history", json={}).json()
     assert preview["uncategorized"] == preview["other"] == preview["current"] == 0
+
+
+def test_history_uses_saved_keywords_after_edit(api: Api, client: TestClient) -> None:
+    assert client.post("/api/categories/999/keyword-history", json={}).status_code == 404
+    target = api.category("Food", api.group("Expenses"), " | ")
+    url = f"/api/categories/{target}"
+    history = f"{url}/keyword-history"
+    tx = api.tx("2026-01-01", -100, TransactionOptions(description="Cafe"))
+    empty = client.post(history, json={}).json()
+    assert empty["uncategorized"] == 0
+    assert client.patch(url, json={"keywords": "Shop|Cafe"}).status_code == 200
+    saved = client.post(history, json={}).json()
+    assert saved["uncategorized"] == 1
+    assert client.post(history, json={}).json() == saved
+    assert client.post(history, json={"token": saved["token"]}).json() == saved
+    assert api.tx_by(tx).category_id == target

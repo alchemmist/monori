@@ -60,6 +60,8 @@ const responseFor = (url: string, method?: string): unknown => {
     if (url.startsWith("/api/transfers/from-transaction/")) return { transfer_id: "converted" };
     if (url.startsWith("/api/snapshot")) return snapshotResponse;
     if (url.startsWith("/api/transactions?")) return { total: 0, rows: [] };
+    if (url.endsWith("/keyword-history"))
+        return { token: "preview", current: 1, other: 2, uncategorized: 3 };
     if (url.endsWith("/splits")) return { splits: [] };
     if (url.includes("/refund-suggestions")) return { rows: [] };
     if (url.endsWith("/refund") && method === "PUT")
@@ -348,6 +350,20 @@ const ENDPOINTS: Endpoint[] = [
         "/api/categories/1",
         "PATCH",
         { name: "Home" },
+    ],
+    [
+        "keywordHistory",
+        () => api.keywordHistory(1),
+        "/api/categories/1/keyword-history",
+        "POST",
+        {},
+    ],
+    [
+        "keywordHistory apply",
+        () => api.keywordHistory(1, { token: "preview", overwrite: true }),
+        "/api/categories/1/keyword-history",
+        "POST",
+        { token: "preview", overwrite: true },
     ],
     ["archiveGoal", () => api.archiveGoal(7), "/api/categories/7/archive-goal", "POST", {}],
     ["deleteCategory", () => api.deleteCategory(1), "/api/categories/1", "DELETE", undefined],

@@ -67,6 +67,41 @@ describe("category and group dialogs", () => {
         expect(load).toHaveBeenCalled();
     });
 
+    it("retries a failed preview without creating the category twice", async () => {
+        const create = vi.spyOn(useStore.getState(), "createCategory").mockResolvedValue(4);
+        vi.mocked(api.keywordHistory).mockRejectedValueOnce(new Error("Offline"));
+        const { user } = renderUI(
+            <CategoryEditDialog category={{ groupId: 2 }} groups={groups} onClose={vi.fn()} />,
+        );
+        await user.type(screen.getByLabelText("Name"), "Transport");
+        await user.type(screen.getByLabelText("Keywords"), "taxi");
+        await user.click(screen.getByRole("button", { name: "Create" }));
+        await user.click(await screen.findByRole("button", { name: "Preview again" }));
+        expect(await screen.findByRole("button", { name: "Apply to 2" })).toBeEnabled();
+        expect(create).toHaveBeenCalledTimes(1);
+        expect(api.keywordHistory).toHaveBeenLastCalledWith(4);
+    });
+
+    it("clears overwrite after stale matches and reports refresh errors separately", async () => {
+        const notify = vi.spyOn(useStore.getState(), "notify");
+        vi.spyOn(useStore.getState(), "load").mockResolvedValue("Offline");
+        const { user } = renderUI(
+            <CategoryEditDialog category={food} groups={groups} onClose={vi.fn()} />,
+        );
+        await user.click(screen.getByRole("button", { name: "Apply keywords to history" }));
+        await user.click(await screen.findByRole("checkbox"));
+        vi.mocked(api.keywordHistory).mockRejectedValueOnce(new Error("Matches changed"));
+        await user.click(screen.getByRole("button", { name: "Apply to 5" }));
+        await user.click(await screen.findByRole("button", { name: "Preview again" }));
+        expect(await screen.findByRole("checkbox")).not.toBeChecked();
+        await user.click(screen.getByRole("button", { name: "Apply to 2" }));
+        expect(api.keywordHistory).toHaveBeenLastCalledWith(2, {
+            token: "preview",
+            overwrite: false,
+        });
+        expect(notify).toHaveBeenCalledWith(expect.objectContaining({ content: "Offline" }));
+    });
+
     it("submits a goal once and closes only after persistence succeeds", async () => {
         let finish: (() => void) | undefined;
         const apply = vi.fn(
