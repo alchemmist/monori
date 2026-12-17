@@ -42,6 +42,19 @@ still show private data. Only request screenshots on a private display. Remove
 the key from both services and restart to disable. Never enable local flags in
 production.
 
+For the private Socrat RustFS service, set `MONORI_PREVIEW_S3_ENDPOINT` to
+`rustfs.rustfs.svc.cluster.local:9000` on the API only. Supply a separate
+Fernet `MONORI_PREVIEW_STORAGE_KEY` and dedicated `MONORI_PREVIEW_S3_ACCESS`
+and `MONORI_PREVIEW_S3_SECRET` with only `s3:PutObject` on
+`monori-bank-previews/v1/*`. Provision the private bucket first, with versioning
+off and an enabled one-day expiration rule on `v1/`. Every successful request
+overwrites the run's opaque object with client-side ciphertext before returning
+the image. Internal S3 uses signed HTTP on the restricted cluster network, never
+an Internet endpoint. Storage errors fail the preview, not the bank sync. No
+read or public link is provided. Closing the tab clears the local view; server
+expiration runs asynchronously after the lifecycle threshold. Without the S3
+endpoint previews are transient. Local-only mode never writes to the bucket.
+
 ## Local bank browser preview
 
 For isolated development only, bind Vite, the API and any separate worker to
