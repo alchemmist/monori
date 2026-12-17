@@ -1999,11 +1999,13 @@ def test_tbank_selected_account_survives_login_and_replay(
     assert [item["accountId"] for item in preview] == [piggy]
     assert not Bank.calls
     question = client.post(path, json=first, headers=KEY).json()
+    assert client.post(path, json=first, headers=KEY).json() == question
     assert client.post(path, json=second, headers=KEY).status_code == 409
     result = client.post(
         f"/api/connections/{cid}/sms", json={"challengeId": question["challengeId"], "code": "1234"}
     ).json()
     assert [a["accountId"] for a in result["accounts"]] == [black]
+    assert client.post(path, json=first, headers=KEY).json() == result
     assert [ref for ref, _ in Bank.calls] == ["ask", "ask"]
     assert client.post(path, json=second, headers=KEY).status_code == 409
     assert client.post(path, json=CUSTOM, headers=KEY).status_code == 409
