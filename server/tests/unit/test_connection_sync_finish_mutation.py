@@ -203,7 +203,7 @@ def test_finish_account_writes_the_synced_account_batch_first(
     _bind_tails(c, 2, "4321")
     _link_account(c, 3, "second", 2, "8888")
     result = SyncResult(rows=_feed(("4321", -100, "alpha"), ("8888", -200, "beta")))
-    summaries, unmapped = _finish_account(c, _connection_row(), 2, result, 1)
+    summaries, unmapped = _finish_account(SyncContext(c, _connection_row(), {}, None, 1), 2, result)
     assert unmapped == {}
     assert [summary.account_id for summary in summaries] == [2, 3]
     assert [row[0] for row in _batch_rows(c)] == [2, 3]
@@ -229,7 +229,7 @@ def test_finish_account_writes_the_synced_batch_first_even_when_it_is_last(
     _link_account(c, 3, "older", 2, "8888")
     _bind_tails(c, 2, "4321")
     result = SyncResult(rows=_feed(("8888", -100, "alpha"), ("4321", -200, "beta")))
-    summaries, unmapped = _finish_account(c, _connection_row(), 3, result, 1)
+    summaries, unmapped = _finish_account(SyncContext(c, _connection_row(), {}, None, 1), 3, result)
     assert unmapped == {}
     assert [summary.account_id for summary in summaries] == [3, 2]
     assert [row[0] for row in _batch_rows(c)] == [3, 2]
@@ -255,7 +255,9 @@ def test_finish_account_stamps_each_transaction_with_its_own_batch(
     _bind_tails(c, 2, "4321")
     _link_account(c, 3, "second", 2, "8888")
     result = SyncResult(rows=_feed(("4321", -100, "alpha"), ("8888", -200, "beta")))
-    summaries, _unmapped = _finish_account(c, _connection_row(), 2, result, 1)
+    summaries, _unmapped = _finish_account(
+        SyncContext(c, _connection_row(), {}, None, 1), 2, result
+    )
     synced, routed = summaries
     assert (synced.inserted, synced.skipped) == (1, 0)
     assert (routed.inserted, routed.skipped) == (1, 0)
@@ -283,7 +285,7 @@ def test_finish_account_writes_the_empty_synced_slice_first(
     c = _db(tmp_path)
     _link_account(c, 3, "second", 2, "8888")
     result = SyncResult(rows=_feed(("8888", -100, "alpha")))
-    summaries, unmapped = _finish_account(c, _connection_row(), 2, result, 1)
+    summaries, unmapped = _finish_account(SyncContext(c, _connection_row(), {}, None, 1), 2, result)
     assert unmapped == {}
     assert [summary.account_id for summary in summaries] == [2, 3]
     assert _batch_rows(c) == [(2, 0, 0, 1), (3, 1, 0, 2)]
@@ -309,7 +311,9 @@ def test_finish_account_counts_redelivered_rows_on_the_synced_account(
     )
     c.commit()
     result = SyncResult(rows=_feed(("4321", -500, "coffee"), ("4321", -700, "groceries")))
-    summaries, _unmapped = _finish_account(c, _connection_row(), 2, result, 1)
+    summaries, _unmapped = _finish_account(
+        SyncContext(c, _connection_row(), {}, None, 1), 2, result
+    )
     assert [summary.account_id for summary in summaries] == [2]
     summary = summaries[0]
     assert (summary.inserted, summary.skipped) == (1, 1)
@@ -349,7 +353,7 @@ def test_finish_account_adds_the_dropped_rows_to_the_batch_it_counted_them(
             _row_on("4444", "2026-01-06", -400, "ECHO"),
         ]
     )
-    summaries, unmapped = _finish_account(c, _connection_row(), 2, result, 1)
+    summaries, unmapped = _finish_account(SyncContext(c, _connection_row(), {}, None, 1), 2, result)
     assert unmapped == {"5150": 1, "4444": 1}
     assert [summary.account_id for summary in summaries] == [2]
     assert [summary.inserted for summary in summaries] == [2]
@@ -368,7 +372,11 @@ def test_finish_account_caches_the_session_the_pull_handed_back(
     connection it would hand one login's cookie to another.
     """
     c = _db(tmp_path)
-    _finish_account(c, _connection_row(), 2, SyncResult(rows=[], session={"token": "cached"}), 1)
+    _finish_account(
+        SyncContext(c, _connection_row(), {}, None, 1),
+        2,
+        SyncResult(rows=[], session={"token": "cached"}),
+    )
     stored = c.execute("SELECT session_encrypted FROM bank_connections WHERE id=1").fetchone()
     assert conns.crypto.decrypt(stored[0]) == {"token": "cached"}
     c.close()
@@ -388,7 +396,7 @@ def test_finish_account_leaves_a_pull_without_a_session_alone(
         (conns.crypto.encrypt({"token": "old"}),),
     )
     c.commit()
-    _finish_account(c, _connection_row(), 2, SyncResult(rows=[]), 1)
+    _finish_account(SyncContext(c, _connection_row(), {}, None, 1), 2, SyncResult(rows=[]))
     stored = c.execute("SELECT session_encrypted FROM bank_connections WHERE id=1").fetchone()
     assert conns.crypto.decrypt(stored[0]) == {"token": "old"}
     c.close()
@@ -414,7 +422,7 @@ def test_finish_account_asks_the_transfer_detector_about_the_owner(
         return [], []
 
     monkeypatch.setattr(conns, "detect", spy)
-    _finish_account(c, _connection_row(), 2, SyncResult(rows=[]), 7)
+    _finish_account(SyncContext(c, _connection_row(), {}, None, 7), 2, SyncResult(rows=[]))
     assert seen == [7]
     c.close()
 
@@ -450,7 +458,7 @@ def test_finish_account_feeds_the_loaded_rules_to_the_categorizer(
     )
     c.commit()
     feed = [_row_on("4321", "2026-01-01", -100, "CAFE")]
-    _finish_account(c, _connection_row(), 2, SyncResult(rows=feed), 1)
+    _finish_account(SyncContext(c, _connection_row(), {}, None, 1), 2, SyncResult(rows=feed))
     assert seen[0] == {
         "IN": [],
         "OUT": [CategoryRule(category_id=9, name="Food", keywords=["cafe"])],
@@ -484,7 +492,7 @@ def test_finish_account_applies_the_rules_under_the_names_the_query_reports(
         _row_on("4321", "2026-01-01", -100, "CAFE MORNING"),
         _row_on("4321", "2026-01-02", -200, "pharmacy"),
     ]
-    _finish_account(c, _connection_row(), 2, SyncResult(rows=rows), 1)
+    _finish_account(SyncContext(c, _connection_row(), {}, None, 1), 2, SyncResult(rows=rows))
     assert [
         (int(entry[0]), entry[1])
         for entry in c.execute("SELECT amount, category_id FROM transactions ORDER BY id")

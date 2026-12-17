@@ -495,18 +495,25 @@ export const api = {
                               : {}),
                       },
                       body: JSON.stringify(
-                          "period" in command ? { period: command.period } : command,
+                          "period" in command
+                              ? { period: command.period, accountId: command.accountId }
+                              : command,
                       ),
                   }),
         }).then(json(syncProgressSchema.or(syncResultSchema)));
     },
-    previewSync: (id: Id, period: ManualSyncPeriod) =>
+    previewSync: (id: Id, period: ManualSyncPeriod, accountId?: Id) =>
         apiFetch(`/api/connections/${id}/sync/preview`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ period }),
+            body: JSON.stringify({ period, accountId }),
         }).then(json(syncPreviewSchema)),
-    syncConnection: (id: Id, period?: ManualSyncPeriod, requestKey?: string): Promise<SyncResult> =>
+    syncConnection: (
+        id: Id,
+        period?: ManualSyncPeriod,
+        requestKey?: string,
+        accountId?: Id,
+    ): Promise<SyncResult> =>
         apiFetch(`/api/connections/${id}/sync`, {
             method: "POST",
             ...(period === undefined
@@ -516,7 +523,7 @@ export const api = {
                           "Content-Type": "application/json",
                           ...(requestKey === undefined ? {} : { "Idempotency-Key": requestKey }),
                       },
-                      body: JSON.stringify({ period }),
+                      body: JSON.stringify({ period, accountId }),
                   }),
         }).then(foregroundResult),
     submitConnectionSms: (id: Id, code: string, challengeId?: string): Promise<SyncResult> =>

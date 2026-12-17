@@ -16,7 +16,6 @@ import type {
     ImportResult,
     ImportRow,
     Snapshot,
-    ManualSyncPeriod,
     SyncResult,
     TabDescriptor,
     ToastMessage,
@@ -124,7 +123,7 @@ interface StoreState {
     }) => Promise<{ id: Id }>;
     deleteConnection: (id: Id) => Promise<void>;
     backgroundSync: typeof api.backgroundSync;
-    syncConnection: (id: Id, period?: ManualSyncPeriod, requestKey?: string) => Promise<SyncResult>;
+    syncConnection: typeof api.syncConnection;
     submitConnectionSms: (id: Id, code: string, challengeId?: string) => Promise<SyncResult>;
     cancelConnectionSync: (id: Id, runId?: string) => Promise<void>;
 }

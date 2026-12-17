@@ -308,6 +308,22 @@ def _validate_credentials(bank: str, kind: str, credentials: JsonObject) -> None
         raise HTTPException(400, f"missing credentials: {missing}")
 
 
+def _selected_accounts(
+    row: ConnectionRow, accounts: list[LinkedAccount], body: manual_sync.ManualBody | None
+) -> list[LinkedAccount]:
+    """
+    Resolve a local account only within this owner's authenticated T-Bank connection.
+    """
+    if body is None or body.account_id is None:
+        return accounts
+    if row.bank != "tbank":
+        raise HTTPException(422, "account selection unavailable")
+    for account in accounts:
+        if account.id == body.account_id:
+            return [account]
+    raise HTTPException(404, "linked account not found")
+
+
 def _require_account_refs(row: ConnectionRow, accounts: list[LinkedAccount]) -> None:
     """
     Handle A connector that declares required account params cannot sync an account.
@@ -428,18 +444,12 @@ def _route_rows(
 
 
 def _finish_account(
-    c: dbmod.DatabaseConnection,
-    row: ConnectionRow,
-    account_id: int,
-    result: SyncResult,
-    uid: int,
+    context: SyncContext, account_id: int, result: SyncResult, *, scoped: bool = False
 ) -> tuple[list[AccountSyncSummary], dict[str, int]]:
     """
-    Categorize, route rows to their bound accounts (falling back to the synced.
-
-    account), stage each slice as its own batch, cache the session. The caller commits. Returns.
-    (per-account summaries, unmapped card tails).
+    Stage the source batch and session. A scoped bank statement never follows card routes.
     """
+    c, row, uid = context.connection, context.row, context.user_id
     rules = _load_user_rules(c, uid)
     categorize_rows(result.rows, rules)
 
@@ -447,7 +457,11 @@ def _finish_account(
     manual = isinstance(result, PeriodResult)
     if not manual:
         rows, redelivered = drop_already_present(rows, historical_day_counts(c, uid))
-    routed, unmapped = _route_rows(c, uid, account_id, rows)
+    unmapped: dict[str, int]
+    if scoped:
+        routed, unmapped = {account_id: rows}, {}
+    else:
+        routed, unmapped = _route_rows(c, uid, account_id, rows)
     routed.setdefault(account_id, [])
     deltas = period_deltas(c, routed, uid=uid, cid=row.id, source_id=account_id) if manual else {}
     summaries: list[AccountSyncSummary] = []
@@ -582,7 +596,7 @@ def _sync_accounts(
             )
             c.commit()
             raise
-        summaries, missed = _finish_account(c, row, acct.id, result, context.user_id)
+        summaries, missed = _finish_account(context, acct.id, result)
         c.commit()
         results.extend(summaries)
         for t, n in missed.items():
@@ -870,7 +884,8 @@ def _freeze_sources(
     token = sync_lease.claim(c, cid)
     context.session = crypto.decrypt(current.session_encrypted)
     generations = _generations(context)
-    for account in accounts:
+    selected = _selected_accounts(current, accounts, choice)
+    for account in selected:
         if account.id not in generations:
             generations[account.id] = str(uuid4())
             c.execute(
@@ -879,7 +894,7 @@ def _freeze_sources(
                 (account.id, uid, cid, generations[account.id]),
             )
     cards = _card_bindings(c, uid)
-    ids = [account.id for account in accounts]
+    ids = [account.id for account in selected]
     fingerprint = _fingerprint(ids, generations, cards)
     sources = manual_sync.Sources(uid, cid, ids, fingerprint)
     if context.scheduled:
@@ -1130,7 +1145,9 @@ def _stage_delivery(
     if delivery.stream_id is not None and outcome.outcome == "partial":
         msg = "Unverified stream delivery"
         raise ConnectorError(msg)
-    summaries, missed = _finish_account(c, row, account_id, result, uid)
+    summaries, missed = _finish_account(
+        context, account_id, result, scoped=run.intent.account_id is not None
+    )
     receipt = _Receipt(outcome, summaries, missed)
     c.execute(
         "INSERT INTO sync_receipts (attempt_id,user_id,connection_id,account_id,"
@@ -1479,7 +1496,7 @@ def resume_sync(
         row = _load(c, cid, user.id)
         body = sync_progress.intent(c, user.id, cid, run_id)
         accounts = _linked_accounts(c, cid, user.id)
-        _require_account_refs(row, accounts)
+        _require_account_refs(row, _selected_accounts(row, accounts, body))
         return _manual_sync(
             SyncContext(c, row, _creds(row), crypto.decrypt(row.session_encrypted), user.id),
             accounts,
@@ -1508,9 +1525,10 @@ def preview_sync(
         accounts = _linked_accounts(c, cid, user.id)
         if not accounts:
             raise HTTPException(400, "no accounts are linked to this connection")
-        _require_account_refs(row, accounts)
+        selected = _selected_accounts(row, accounts, body)
+        _require_account_refs(row, selected)
         caps = manual_sync.capabilities(body, row.bank, row.kind, len(accounts))
-        ids = [account.id for account in accounts]
+        ids = [account.id for account in selected]
         sources = manual_sync.Sources(user.id, cid, ids, "")
         plans = manual_sync.resolve(c, sources, body, caps).plans(ids)
         return [
@@ -1539,7 +1557,7 @@ def sync_connection(
         accounts = _linked_accounts(c, cid, uid)
         if not accounts:
             raise HTTPException(400, "no accounts are linked to this connection")
-        _require_account_refs(row, accounts)
+        _require_account_refs(row, _selected_accounts(row, accounts, body))
         creds = crypto.decrypt(row.credentials_encrypted)
         if not creds:
             raise HTTPException(400, "connection has no credentials")
@@ -1629,7 +1647,8 @@ def submit_sms(
             )
         except ConnectorError as e:
             _fail(c, row, e)
-        results, unmapped = _finish_account(c, row, pending_id, result, uid)
+        context = SyncContext(c, row, {}, None, uid)
+        results, unmapped = _finish_account(context, pending_id, result)
         c.commit()
         session = result.session or crypto.decrypt(row.session_encrypted)
         ids = [a.id for a in accounts]

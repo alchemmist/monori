@@ -444,6 +444,19 @@ const ENDPOINTS: Endpoint[] = [
         { period: { kind: "custom", start: "2024-02-29", end: "2024-03-01" } },
     ],
     [
+        "sync only the selected account",
+        () =>
+            api.syncConnection(
+                1,
+                { kind: "custom", start: "2024-02-29", end: "2024-03-01" },
+                undefined,
+                18,
+            ),
+        "/api/connections/1/sync",
+        "POST",
+        { accountId: 18, period: { kind: "custom", start: "2024-02-29", end: "2024-03-01" } },
+    ],
+    [
         "answer scoped challenge",
         () => api.submitConnectionSms(1, "1234", "question"),
         "/api/connections/1/sms",
@@ -590,6 +603,12 @@ describe("api", () => {
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ period }),
         });
+        fetch.mockResolvedValueOnce(ok(rows));
+        expect(await client.previewSync(7, period, 1)).toEqual(rows);
+        expect(fetch).toHaveBeenLastCalledWith(
+            "/api/connections/7/sync/preview",
+            expect.objectContaining({ body: JSON.stringify({ period, accountId: 1 }) }),
+        );
         fetch.mockResolvedValueOnce({
             ...ok({ detail: { reason: "missing_baseline", accountIds: [1, 3] } }),
             ok: false,
@@ -714,11 +733,13 @@ describe("api", () => {
             .mockResolvedValueOnce(ok(result))
             .mockResolvedValueOnce(ok(result))
             .mockResolvedValueOnce(ok({ ...result, windows: { ...windows, committed: 3 } }));
-        expect(await client.backgroundSync(7, { period, key: runId })).toEqual(result);
+        expect(await client.backgroundSync(7, { period, key: runId, accountId: 18 })).toEqual(
+            result,
+        );
         expect(fetch).toHaveBeenLastCalledWith("/api/connections/7/sync?background=true", {
             method: "POST",
             headers: { "Content-Type": "application/json", "Idempotency-Key": runId },
-            body: JSON.stringify({ period }),
+            body: JSON.stringify({ period, accountId: 18 }),
         });
         await client.backgroundSync(7, answer);
         expect(fetch.mock.calls[1]![1].headers).not.toHaveProperty("Idempotency-Key");
