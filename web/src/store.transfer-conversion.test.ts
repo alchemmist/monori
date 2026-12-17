@@ -875,3 +875,22 @@ it("submits reviewed accounts and reloads the remote ledger", async () => {
     expect(link).toHaveBeenCalledWith({ outTxId: 7, inTxId: 8, ...review });
     expect(load).toHaveBeenCalledOnce();
 });
+
+it("links loaded remote rows without reloading the ledger", async () => {
+    setPath("/transactions");
+    seed({
+        transactions: [
+            tx(7, { accountId: 1, amount: -500, categoryId: 3 }),
+            tx(8, { accountId: 2, amount: 500, categoryId: 4 }),
+        ],
+    });
+    vi.spyOn(api, "linkTransfer").mockResolvedValue({ transferId: "linked" });
+    const load = vi.spyOn(useStore.getState(), "load").mockResolvedValue(null);
+    await useStore.getState().linkTransfer(7, 8);
+    expect(load).not.toHaveBeenCalled();
+    const snapshot = useStore.getState().snapshot!;
+    expect(snapshot.transactions).toMatchObject(
+        [7, 8].map((id) => ({ id, transferId: "linked", categoryId: null })),
+    );
+    expect(snapshot.transfers).toMatchObject([{ id: "linked", outCategoryId: 3, inCategoryId: 4 }]);
+});

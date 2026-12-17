@@ -36,7 +36,6 @@ import DeleteTxDialog from "../components/DeleteTxDialog.jsx";
 import ConvertTransferDialog from "../components/ConvertTransferDialog.jsx";
 import TransferDialog from "../components/TransferDialog.jsx";
 import TransferRow from "../components/TransferRow.jsx";
-import TransferSuggestions from "../components/TransferSuggestions.jsx";
 import RefundDialog from "../components/RefundDialog.jsx";
 import { mergeTransferRows, type LedgerSort, type TransferTableItem } from "../engine/transfers.js";
 import { splitPartTransaction, type EffectiveTransaction } from "../engine/splits.js";
@@ -79,7 +78,21 @@ export default function TransactionsPage() {
     const [query, setQuery] = useState(/^\d+$/.test(linkedId) ? `#${linkedId}` : "");
     const [sort, setSort] = useState<LedgerSort>(null);
     const [catFilter, setCatFilter] = useState("all");
-    const [dateRange, setDateRange] = useState<DateRange>(null);
+    const [pair] = useState(() => {
+        const ids = new URLSearchParams(window.location.search).get("transferPair");
+        if (ids === null || !/^\d+,\d+$/.test(ids)) return null;
+        const [out, incoming] = ids.split(",");
+        return { out: Number(out), incoming: Number(incoming) };
+    });
+    // The ledger may still be loading older rows when the tab links here.
+    const pairRange = useMemo<DateRange>(() => {
+        if (!pair) return null;
+        const a = snapshot.transactions.find((t) => t.id === pair.out)?.date.slice(0, 10);
+        const b = snapshot.transactions.find((t) => t.id === pair.incoming)?.date.slice(0, 10);
+        return a !== undefined && b !== undefined ? (a < b ? [a, b] : [b, a]) : null;
+    }, [pair, snapshot.transactions]);
+    const [customRange, setDateRange] = useState<DateRange>();
+    const dateRange = customRange === undefined ? pairRange : customRange;
     const [acctFilter, setAcctFilter] = useState("all");
     const [showHidden, setShowHidden] = useState(query.startsWith("#"));
     const [amountRange, setAmountRange] = useState<AmountRange>([null, null]);
@@ -91,7 +104,6 @@ export default function TransactionsPage() {
     const [transferring, setTransferring] = useState(false);
     const [selected, setSelected] = useState<Set<Id>>(new Set());
     const [merging, setMerging] = useState(false);
-    const [suggesting, setSuggesting] = useState(false);
     const [expanded, setExpanded] = useState(() => new Set<string>());
     const [deleting, setDeleting] = useState<Transaction | null>(null);
     const [converting, setConverting] = useState<Transaction | null>(null);
@@ -363,6 +375,13 @@ export default function TransactionsPage() {
         });
     };
 
+    const jumped = useRef(false);
+    useEffect(() => {
+        if (jumped.current || !pair || !pairRange || customRange !== undefined) return;
+        jumped.current = true;
+        jumpToTransaction(pair.out);
+    });
+
     const runTransferAction =
         (action: (transferId: string) => Promise<void>, title: string) =>
         async (transferId: string) => {
@@ -429,6 +448,11 @@ export default function TransactionsPage() {
             <tr
                 key={leg ? `l${t.id}` : t.id}
                 data-transaction-id={transactionId}
+                data-transfer-focus={
+                    (customRange === undefined &&
+                        (transactionId === pair?.out || transactionId === pair?.incoming)) ||
+                    undefined
+                }
                 className={`cat-row${leg ? " tx-row_leg" : ""}${splitPart ? " tx-row_leg" : ""}${t.hidden === true ? " tx-hidden-row" : ""}`}
             >
                 <td className="tx-selection">
@@ -844,7 +868,7 @@ export default function TransactionsPage() {
                     label="Find transfers"
                     icon={Binoculars}
                     disabled={activeAccounts.length < 2}
-                    onClick={() => setSuggesting(true)}
+                    onClick={() => openTab("find-transfers", {}, "find-transfers")}
                 />
                 <DockAction
                     label="Import statement"
@@ -988,7 +1012,6 @@ export default function TransactionsPage() {
                     }}
                 />
             )}
-            {suggesting && <TransferSuggestions onClose={() => setSuggesting(false)} />}
             {converting && (
                 <ConvertTransferDialog
                     transaction={converting}

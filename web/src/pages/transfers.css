@@ -227,3 +227,11 @@
         flex-wrap: wrap;
     }
 }
+
+.tx-ledger tr[data-transfer-focus] > td {
+    background: color-mix(in srgb, var(--m-accent) 18%, var(--m-surface));
+}
+
+.tx-ledger tr[data-transfer-focus] > td:first-child {
+    box-shadow: inset 3px 0 var(--m-accent);
+}

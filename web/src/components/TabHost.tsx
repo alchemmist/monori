@@ -3,6 +3,7 @@ import Tab from "../ui/Tab.jsx";
 import { useStore } from "../store.js";
 import { accountBalances } from "../engine/analytics.js";
 import { AccountReconcileTab, AccountEditTab } from "./AccountDialogs.jsx";
+import TransferSuggestions from "./TransferSuggestions.jsx";
 import AddTxTab from "./AddTxTab.jsx";
 import AdminSqlTab from "./AdminSqlTab.jsx";
 import AdminTxTab from "./AdminTxTab.jsx";
@@ -134,6 +135,7 @@ export default function TabHost() {
                 />
             );
         }
+        if (t.kind === "find-transfers") return <TransferSuggestions key={t.id} onClose={close} />;
         if (t.kind === "tx-new") {
             return <AddTxTab key={t.id} onClose={close} />;
         }

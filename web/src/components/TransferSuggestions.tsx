@@ -1,9 +1,11 @@
 import MergeTransferDialog from "./MergeTransferDialog.jsx";
 import { useEffect, useState } from "react";
-import { Button } from "@mantine/core";
-import { useStore } from "../store.js";
+import { Link } from "react-router-dom";
+import { ArrowUpRightFromSquare } from "@gravity-ui/icons";
+import { ActionIcon, Button } from "@mantine/core";
+import { isDemo, useStore } from "../store.js";
 import { money, fmtDate } from "../format.js";
-import AppDialog from "../ui/AppDialog.jsx";
+import Tab from "../ui/Tab.jsx";
 import Txt from "../ui/Txt.jsx";
 import type { Id, Transaction, TransferSuggestion } from "../types.js";
 
@@ -33,7 +35,8 @@ export default function TransferSuggestions({ onClose }: { onClose: () => void }
         rows: [],
         byId: new Map(),
     });
-    const [busy, setBusy] = useState<string | null>(null);
+    const [pending, setPending] = useState<Set<Id>>(new Set());
+    const visible = state.rows.filter((pair) => !pending.has(pair.outTxId));
     const [review, setReview] = useState<[Transaction, Transaction] | null>(null);
     const [merged, setMerged] = useState(0);
 
@@ -68,7 +71,7 @@ export default function TransferSuggestions({ onClose }: { onClose: () => void }
     }, []);
 
     const act = (pair: TransferSuggestion, fn: () => Promise<unknown>) => async () => {
-        setBusy(`${pair.outTxId}-${pair.inTxId}`);
+        setPending((ids) => new Set(ids).add(pair.outTxId));
         try {
             await fn();
             setState((s) => ({
@@ -78,7 +81,11 @@ export default function TransferSuggestions({ onClose }: { onClose: () => void }
         } catch (e) {
             notify({ title: "Failed to update the pair", theme: "danger", content: String(e) });
         } finally {
-            setBusy(null);
+            setPending((ids) => {
+                const next = new Set(ids);
+                next.delete(pair.outTxId);
+                return next;
+            });
         }
     };
 
@@ -95,7 +102,7 @@ export default function TransferSuggestions({ onClose }: { onClose: () => void }
             />
         );
     return (
-        <AppDialog title="Possible transfers" onClose={onClose} applyText="Done" onApply={onClose}>
+        <Tab title="Possible transfers" strip="Find transfers" onClose={onClose}>
             <div style={{ display: "flex", flexDirection: "column", gap: 10, paddingTop: 4 }}>
                 {state.loading && <Txt caption>Looking for pairs…</Txt>}
                 {!state.loading && merged > 0 && (
@@ -105,14 +112,14 @@ export default function TransferSuggestions({ onClose }: { onClose: () => void }
                             : `${merged} pairs were merged automatically just now.`}
                     </Txt>
                 )}
-                {!state.loading && state.rows.length === 0 && (
+                {!state.loading && visible.length === 0 && pending.size === 0 && (
                     <Txt caption>
                         {merged > 0
                             ? "Nothing else needs confirming."
                             : "Nothing to merge — a transfer needs its two legs on two different accounts, with opposite amounts within a few days of each other. You can also select two rows in Transactions and choose Merge as transfer."}
                     </Txt>
                 )}
-                {state.rows.map((pair) => {
+                {visible.map((pair) => {
                     const out = state.byId.get(pair.outTxId);
                     const inLeg = state.byId.get(pair.inTxId);
                     if (!out || !inLeg) return null;
@@ -144,7 +151,6 @@ export default function TransferSuggestions({ onClose }: { onClose: () => void }
                                     <Button
                                         size="xs"
                                         variant="filled"
-                                        loading={busy === key}
                                         onClick={() =>
                                             void act(pair, () =>
                                                 linkTransfer(pair.outTxId, pair.inTxId),
@@ -157,7 +163,6 @@ export default function TransferSuggestions({ onClose }: { onClose: () => void }
                                 <Button
                                     size="xs"
                                     variant="default"
-                                    loading={busy === key}
                                     onClick={() =>
                                         void act(pair, () =>
                                             dismissTransferSuggestion(pair.outTxId, pair.inTxId),
@@ -166,11 +171,22 @@ export default function TransferSuggestions({ onClose }: { onClose: () => void }
                                 >
                                     Not a transfer
                                 </Button>
+                                <ActionIcon
+                                    component={Link}
+                                    to={`${isDemo() ? "/demo" : ""}/transactions?transferPair=${out.id},${inLeg.id}`}
+                                    aria-label="Show pair in transactions"
+                                    title="Show pair in transactions"
+                                    variant="subtle"
+                                    size="sm"
+                                    ml="auto"
+                                >
+                                    <ArrowUpRightFromSquare width={16} height={16} />
+                                </ActionIcon>
                             </div>
                         </div>
                     );
                 })}
             </div>
-        </AppDialog>
+        </Tab>
     );
 }
