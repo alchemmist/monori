@@ -185,7 +185,10 @@ dialog. Disconnect the bank to remove its saved session.
 
 If Yandex changes the page or removes the visible code field while an answer
 is pending, Monori discards that answer and checks the current login step.
-It does not replay the code. A transition to history still requires the
+It does not replay the code. If an existing PIN entry screen stalls without an
+alert or another blocker, Monori can check the history URL once in the same
+session. This check cannot drive sign-in, send a code or submit the PIN again.
+It skips PIN creation and confirmation. A transition to history still requires the
 Pay card filter before importing any rows.
 
 #### Manual period pilot

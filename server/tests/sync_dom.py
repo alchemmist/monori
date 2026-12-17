@@ -680,3 +680,51 @@ def test_slow_pay_pin_transition_never_replays_answer(
         assert connector.drive_pin_step(tab)
         assert prompts == ["pin"]
         assert tab.locator("main").count() == 1
+
+
+@pytest.mark.parametrize(
+    "case", ["ready", "blocked", "login", "missing", "create", "redirect", "offline"]
+)
+def test_stalled_pin_checks_history_once_without_another_login(
+    chromium: Browser, monkeypatch: pytest.MonkeyPatch, case: str
+) -> None:
+    connector = YandexPayConnector({}, session={"cookies": [{"name": "fixture"}]})
+    prompts: list[str] = []
+    requests: list[str] = []
+    caption = "Create PIN" if case == "create" else "Enter PIN"
+    form = f"<h2>{caption}</h2><input inputmode=none>"
+    if case == "blocked":
+        form += "<div role=alert>Rejected</div>"
+
+    def answer(challenge: ConnectorChallenge) -> str:
+        prompts.append(challenge.kind)
+        return "0123"
+
+    def bank(route: Route) -> None:
+        requests.append(route.request.url)
+        body = form
+        if len(requests) > 1:
+            if case == "offline":
+                route.abort()
+                return
+            body = "<main><button>Pay card</button></main>"
+            if case == "login":
+                body += form
+            if case == "missing":
+                body = "<main>Not signed in</main>"
+            if case == "redirect":
+                body += "<script>history.replaceState(null, '', '/_pay/login')</script>"
+        route.fulfill(content_type="text/html", body=body)
+
+    with chromium.new_context(offline=True, service_workers="block") as context:
+        context.route("**/*", bank)
+        tab = context.new_page()
+        monkeypatch.setattr(connector, "ask_sms", answer)
+        monkeypatch.setattr(tab, "wait_for_timeout", lambda _: None)
+        if case == "ready":
+            connector.ensure_logged_in(tab)
+        else:
+            with pytest.raises(PublicConnectorError, match="did not resend"):
+                connector.ensure_logged_in(tab)
+        assert prompts == ["pin"]
+        assert requests == [connector.HISTORY_URL] * (1 if case in ("create", "blocked") else 2)
