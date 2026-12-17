@@ -31,6 +31,7 @@
 }
 
 .balance-card {
+    container-type: inline-size;
     padding: 16px 18px;
     overflow-wrap: anywhere;
 }
@@ -45,7 +46,8 @@
 }
 
 .balance-card__value {
-    font-size: clamp(18px, 2vw, 26px);
+    line-height: 1.2;
+    font-size: clamp(15px, 13cqi, 26px);
     letter-spacing: -0.035em;
     font-weight: var(--m-num-weight);
     font-variant-numeric: tabular-nums;
