@@ -1655,7 +1655,7 @@ def test_pay_recovery_after_submitting_code(case: str) -> None:
     def locate(selector: str) -> Mock:
         if "aria-live" in selector:
             return alerts
-        return code if "one-time-code" in selector else absent
+        return code if selector.startswith("input[autocomplete='one-time-code']") else absent
 
     def open_form(*_args: str, **_kwargs: str) -> None:
         assert connector.drive_code_step(page, page)

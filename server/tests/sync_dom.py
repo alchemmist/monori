@@ -418,6 +418,18 @@ def test_preview_masks_form_values_in_the_viewport_and_frames(
         ("<h2>Введите код-пароль Яндекс Пэй</h2><input inputmode=none>", True),
         ("<h2>Введите пин от Пэй</h2><input inputmode=none>", True),
         ("<h2>Enter your PIN</h2><input inputmode=none>", True),
+        (
+            "<section><div>Придумайте код-пароль</div><div><input inputmode=none></div></section>",
+            True,
+        ),
+        ("<form><span>Enter PIN</span><div><div><input inputmode=none></div></div></form>", True),
+        ("<p>Введите код доступа</p><input inputmode=none>", True),
+        ("<div><span>Enter PIN</span><p>Enter SMS code</p><input inputmode=none></div>", False),
+        (
+            "<div><span>Enter PIN</span><div><h2>SMS</h2><input inputmode=none></div></div>",
+            False,
+        ),
+        ("<div><span>Enter PIN</span><form><div><input inputmode=none></div></form></div>", False),
         ("<h2>Введите код из SMS</h2><input inputmode=none>", False),
         ("<span>Enter PIN</span><h2>Enter SMS code</h2><input inputmode=none>", False),
         ("<h2>Enter PIN</h2><form><input inputmode=none></form>", False),

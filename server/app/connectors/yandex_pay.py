@@ -728,10 +728,22 @@ class YandexPayConnector(PlaywrightConnector):
 
     @staticmethod
     def _pin_prompt(page: Page) -> str | None:
-        labels = page.locator(
-            "input[inputmode='none']:visible >> xpath=.. >> "
-            "css=:is(h1, h2, h3, [role='heading'], label):visible"
-        )
+        scope = "input[inputmode='none']:visible:not([autocomplete='one-time-code']) >> xpath=.."
+        for _ in range(4):
+            labels = page.locator(
+                f"{scope} >> css=:is(h1, h2, h3, [role='heading'], label):visible"
+            )
+            if labels.count():
+                break
+            labels = page.locator(
+                f"{scope} >> css=:is(p, span, div):visible:not(:has(*))"
+                ':text-matches("пин|pin|код|code|sms|смс|пароль|password", "i")'
+            )
+            if labels.count():
+                break
+            scope += " >> xpath=self::div[not(@role='dialog')]/parent::*[not(self::body)]"
+        else:
+            return None
         if labels.count() != 1:
             return None
         for pattern, prompt in (
