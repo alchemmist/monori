@@ -75,18 +75,11 @@
 }
 
 .tx-filters,
-.tx-actions,
 .tx-count {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 12px;
-}
-
-.tx-actions {
-    grid-column: 2;
-    grid-row: 2;
-    justify-content: flex-end;
 }
 
 .tx-count {
@@ -100,35 +93,8 @@
     gap: 4px;
 }
 
-@container (width >= 1330px) {
-    .tx-filters {
-        margin-right: 332px;
-    }
-
-    .tx-actions {
-        grid-row: 1 / 3;
-        place-self: start end;
-    }
-}
-
-@container (1330px <= width < 1600px) or (width < 760px) {
-    .tx-actions {
-        display: grid;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        width: min(312px, 100%);
-        row-gap: 8px;
-    }
-}
-
-@container (width >= 1600px) {
-    .tx-filters {
-        margin-right: 590px;
-    }
-}
-
 @container (width < 760px) {
-    .tx-filters,
-    .tx-actions {
+    .tx-filters {
         grid-column: 1 / -1;
         grid-row: auto;
         gap: 8px;
@@ -141,6 +107,49 @@
         max-width: 100%;
         overflow: hidden;
     }
+}
+
+.tx-ledger {
+    padding-bottom: calc(68px + env(safe-area-inset-bottom));
+}
+
+.tx-dock {
+    position: fixed;
+    z-index: 20;
+    bottom: calc(20px + env(safe-area-inset-bottom));
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    padding: 4px;
+    border-radius: 10px;
+}
+
+.tx-dock-item {
+    display: flex;
+}
+
+.tx-dock-item button:disabled {
+    pointer-events: none;
+    opacity: 0.4;
+}
+
+.tx-dock-item button[aria-pressed="true"],
+.tx-dock-context button:enabled {
+    color: var(--m-accent);
+}
+
+.tx-dock-context {
+    display: flex;
+    align-items: center;
+}
+
+.tx-dock-context::before {
+    content: "";
+    height: 16px;
+    margin-inline: 4px 6px;
+    border-left: 1px solid var(--m-border);
 }
 
 .tx-search .mi-input__wrap {
@@ -437,8 +446,20 @@
     border-bottom: none;
 }
 
-/* transactions reuse the grid, but their first column is a date, not a 40%-wide name */
-.tx-grid td:first-child {
+.ledger-grid th.tx-selection,
+.ledger-grid td.tx-selection {
+    width: auto;
+    text-align: center;
+    padding: 0;
+}
+
+.tx-selection input {
+    margin: 0;
+    vertical-align: middle;
+    cursor: pointer;
+}
+
+.tx-grid td:nth-child(2) {
     color: var(--m-text-dim);
 }
 

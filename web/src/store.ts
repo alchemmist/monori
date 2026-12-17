@@ -25,6 +25,7 @@ import type {
     TransactionPatch,
     TransactionSplit,
     TransferCreate,
+    TransferReview,
     TransferSuggestion,
     User,
 } from "./types.js";
@@ -94,7 +95,7 @@ interface StoreState {
         accountId: Id,
     ) => Promise<{ transferId: string; refreshError: string | null }>;
     createTransfer: (body: TransferCreate) => Promise<string>;
-    linkTransfer: (outTxId: Id, inTxId: Id) => Promise<string>;
+    linkTransfer: (outTxId: Id, inTxId: Id, accounts?: TransferReview) => Promise<string>;
     splitTransfer: (transferId: string) => Promise<void>;
     deleteTransferWithLegs: (transferId: string) => Promise<void>;
     transferSuggestions: () => Promise<{ rows: TransferSuggestion[]; transactions: Transaction[] }>;
@@ -1614,27 +1615,52 @@ export const useStore = create<StoreState>((set, get) => ({
     /** Merge two transactions the ledger already holds. Both rows stay exactly
      * as they are — only the link is new — so the next bank sync still
      * recognizes them and cannot bring in a duplicate. */
-    async linkTransfer(outTxId, inTxId) {
+    async linkTransfer(outTxId, inTxId, accounts) {
         if (isDemo()) {
             const snapshot = requireSnapshot(get().snapshot);
+            const out = snapshot.transactions.find((t) => t.id === outTxId);
+            const incoming = snapshot.transactions.find((t) => t.id === inTxId);
+            if (
+                !out ||
+                !incoming ||
+                (accounts?.fromAccountId ?? out.accountId) ===
+                    (accounts?.toAccountId ?? incoming.accountId)
+            )
+                throw new Error("Choose two different accounts");
             const transferId = `demo-link-${outTxId}-${inTxId}`;
             set({
                 snapshot: {
                     ...snapshot,
                     transactions: snapshot.transactions.map((t) =>
                         t.id === outTxId || t.id === inTxId
-                            ? { ...t, transferId, categoryId: null }
+                            ? {
+                                  ...t,
+                                  accountId:
+                                      (t.id === outTxId
+                                          ? accounts?.fromAccountId
+                                          : accounts?.toAccountId) ?? t.accountId,
+                                  transferId,
+                                  categoryId: null,
+                              }
                             : t,
                     ),
                     transfers: [
                         ...snapshot.transfers,
-                        { id: transferId, outTxId, inTxId, origin: "manual", note: "" },
+                        {
+                            id: transferId,
+                            outTxId,
+                            inTxId,
+                            origin: "manual",
+                            note: "",
+                            outCategoryId: out.categoryId,
+                            inCategoryId: incoming.categoryId,
+                        },
                     ],
                 },
             });
             return transferId;
         }
-        const { transferId } = await api.linkTransfer({ outTxId, inTxId });
+        const { transferId } = await api.linkTransfer({ outTxId, inTxId, ...accounts });
         await get().load();
         return transferId;
     },

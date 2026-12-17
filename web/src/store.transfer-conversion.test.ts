@@ -2,7 +2,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { api } from "./api.js";
 import { useStore } from "./store.js";
 import { buildSnapshot, resetStore, seed, setPath, tx } from "./test/render.js";
-import type { Transaction } from "./types.js";
+import type { Transaction, TransferReview } from "./types.js";
 
 beforeEach(() => {
     resetStore();
@@ -840,4 +840,38 @@ it("retains the original hidden row when a queued unhide is absent from a light 
     expect(useStore.getState().snapshot!.transactions).toEqual([latest]);
     expect(useStore.getState().snapshot!.transactionsTotal).toBe(2);
     expect(useStore.getState().hiddenTx).toEqual([{ ...original, hidden: true }]);
+});
+
+it("corrects demo accounts and restores categories on split", async () => {
+    seed({
+        accounts: [{ id: 1 }, { id: 2 }],
+        transactions: [
+            tx(7, { amount: -500, accountId: 1, categoryId: 3 }),
+            tx(8, { amount: 500, accountId: 1, categoryId: 4 }),
+        ],
+    });
+    const store = useStore.getState();
+    await expect(store.linkTransfer(7, 8)).rejects.toThrow("different accounts");
+    const id = await store.linkTransfer(7, 8, {
+        originalAccounts: [1, 1],
+        accountNames: ["Card", "Cash"],
+        toAccountId: 2,
+    });
+    expect(useStore.getState().snapshot!.transactions.map((t) => t.accountId)).toEqual([1, 2]);
+    await store.splitTransfer(id);
+    expect(useStore.getState().snapshot!.transactions.map((t) => t.categoryId)).toEqual([3, 4]);
+});
+
+it("submits reviewed accounts and reloads the remote ledger", async () => {
+    setPath("/transactions");
+    const link = vi.spyOn(api, "linkTransfer").mockResolvedValue({ transferId: "linked" });
+    const load = vi.spyOn(useStore.getState(), "load").mockResolvedValue(null);
+    const review: TransferReview = {
+        originalAccounts: [1, 1],
+        accountNames: ["Card", "Cash"],
+        toAccountId: 2,
+    };
+    await expect(useStore.getState().linkTransfer(7, 8, review)).resolves.toBe("linked");
+    expect(link).toHaveBeenCalledWith({ outTxId: 7, inTxId: 8, ...review });
+    expect(load).toHaveBeenCalledOnce();
 });

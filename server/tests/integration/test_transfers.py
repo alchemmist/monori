@@ -524,3 +524,31 @@ def test_detection_never_pairs_a_reconcile_adjustment(api: Api, client: TestClie
     assert result["merged"] == []
     assert result["suggested"] == 0
     assert client.get("/api/transfers/suggestions").json()["rows"] == []
+
+
+def test_review_same_account_transfer_and_correct_atomically(api: Api, client: TestClient) -> None:
+    a = api.default_account()
+    b = api.account("Vault")
+    options = TransactionOptions(account_id=a, description="Между своими счетами")
+    out = api.tx("2026-05-02T09:00:00", -1317900, options)
+    incoming = api.tx("2026-05-02T09:01:00", 1317900, options)
+    body = {"outTxId": out, "inTxId": incoming}
+    assert client.post("/api/transfers/detect").json()["merged"] == []
+    assert client.get("/api/transfers/suggestions").json()["rows"] == []
+    url = "/api/transfers/suggestions?reviewAccounts=true"
+    rows = client.get(url).json()["rows"]
+    assert [(row["out_tx_id"], row["in_tx_id"]) for row in rows] == [(out, incoming)]
+    reviewed = {**body, "originalAccounts": [a, a], "accountNames": [api.acct(a).name, "Vault"]}
+    for patch in [
+        {"fromAccountId": b, "toAccountId": -1, "accountNames": ["Vault", "Missing"]},
+        {"toAccountId": b, "originalAccounts": [b, a]},
+        {"toAccountId": b, "accountNames": [api.acct(a).name, "Replaced"]},
+    ]:
+        failed = client.post("/api/transfers/link", json={**reviewed, **patch})
+        assert failed.status_code == 400
+        assert api.tx_by(out).account_id == a
+    linked = client.post("/api/transfers/link", json={**reviewed, "toAccountId": b})
+    assert linked.status_code == 200
+    assert api.tx_by(incoming).account_id == b
+    assert {t.id for t in legs(api, linked.json()["transfer_id"])} == {out, incoming}
+    assert client.get(url).json()["rows"] == []

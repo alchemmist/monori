@@ -68,7 +68,8 @@ const responseFor = (url: string, method?: string): unknown => {
     if (url === "/api/budgets/bulk") return { set: 1 };
     if (url === "/api/accounts/1/reconciles") return [];
     if (url === "/api/accounts/1/reconcile") return { delta: 0 };
-    if (url === "/api/transfers/suggestions") return { rows: [], transactions: [] };
+    if (url === "/api/transfers/suggestions?reviewAccounts=true")
+        return { rows: [], transactions: [] };
     if (url === "/api/transfers/detect") return { merged: [], suggested: 0 };
     if (url.endsWith("/with-legs")) return { deleted: 2 };
     if (url === "/api/transfers" || url === "/api/transfers/link") return { transfer_id: "t" };
@@ -323,7 +324,7 @@ const ENDPOINTS: Endpoint[] = [
     [
         "transferSuggestions",
         () => api.transferSuggestions(),
-        "/api/transfers/suggestions",
+        "/api/transfers/suggestions?reviewAccounts=true",
         undefined,
         undefined,
     ],

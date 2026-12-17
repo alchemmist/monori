@@ -36,6 +36,7 @@ export default function TransferRow({
 
     return (
         <tr className="cat-row tx-row_transfer">
+            <td className="tx-selection" />
             <td style={{ textAlign: "left" }} className="num">
                 {fmtDate(item.out.date)}
                 {!sameDay && (

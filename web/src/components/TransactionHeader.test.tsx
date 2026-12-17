@@ -17,20 +17,22 @@ afterEach(() => {
     localStorage.removeItem(key);
 });
 function mount(width = 1200) {
-    vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(width);
+    vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(width + 36);
     const { container, unmount } = renderUI(
         <table>
             <TransactionHeader sort={null} onSort={vi.fn()} />
         </table>,
     );
-    const cells = Array.from(container.querySelectorAll("th"));
+    const [selection, ...cells] = Array.from(container.querySelectorAll("th"));
+    expect(selection).toBeEmptyDOMElement();
+    expect(selection).toHaveStyle({ width: "36px" });
     const handles = Array.from(container.querySelectorAll<HTMLElement>(".tx-resizer"));
     const capture = vi.fn();
     for (const handle of handles) handle.setPointerCapture = capture;
     function pixels() {
         return cells.map((cell, i) =>
             cell.style.width.endsWith("%")
-                ? Math.round((parseFloat(cell.style.width) * width) / 100)
+                ? Math.round((parseFloat(cell.style.width) * (width + 36)) / 100)
                 : initial[i]!,
         );
     }

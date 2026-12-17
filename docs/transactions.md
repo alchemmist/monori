@@ -132,6 +132,17 @@ for pairs the bank delivered as two rows and offers to merge them; monori also
 does this by itself after every import and sync. The row menu splits a transfer
 back into two ordinary transactions, or deletes both.
 
+To link two existing rows manually, select an outflow and an inflow using the
+checkboxes beside their descriptions and choose **Merge as transfer**. Check
+both accounts before confirming. Changing an account moves that row and affects
+balances. Splitting later restores categories, not the previous accounts.
+
+**Find transfers** also offers **Review accounts** for an unmatched pair on
+one account when both descriptions suggest transfers, the amounts are opposite
+and the dates match. It never moves money to another account automatically.
+If the rows came from an import, check the card mapping or fallback account
+before importing again: duplicate detection depends on the account.
+
 If only one side is present (for example, an imported incoming bank transfer),
 choose **Convert to transfer** in that transaction's action menu. Select the
 opposite account and confirm **Create transfer**. The original amount and date

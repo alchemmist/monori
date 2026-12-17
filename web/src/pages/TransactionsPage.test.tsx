@@ -44,6 +44,87 @@ describe("TransactionsPage", () => {
         vi.clearAllMocks();
     });
 
+    it("selects every eligible row and clears full or partial selections", async () => {
+        seed({
+            accounts,
+            transactions: [
+                tx(1, { amount: 500 }),
+                tx(2, { amount: -500 }),
+                tx(3, { amount: 800 }),
+                tx(4, { amount: 0 }),
+            ],
+        });
+        const { user } = renderUI(<TransactionsPage />);
+        const all = screen.getByLabelText("Select all transactions");
+        await user.click(all);
+        expect(all).toBeChecked();
+        expect(screen.getAllByLabelText(/^Select transaction /)).toHaveLength(3);
+        expect(screen.getByRole("button", { name: "Merge as transfer" })).toBeDisabled();
+        await user.click(all);
+        expect(all).not.toBeChecked();
+        await user.click(screen.getByLabelText("Select transaction 1"));
+        expect(all).toBePartiallyChecked();
+        await user.click(screen.getByLabelText("Select transaction 1"));
+        expect(all).not.toBeChecked();
+        await user.click(screen.getByLabelText("Select transaction 1"));
+        await user.click(all);
+        expect(screen.getByLabelText("Select transaction 1")).not.toBeChecked();
+    });
+
+    it("clears stale selection, exposes the dock hint and preserves archived accounts", async () => {
+        seed({
+            accounts,
+            transactions: [
+                tx(7, { amount: 5000, accountId: 2, description: "Saving" }),
+                tx(8, { amount: -6000, accountId: 3, description: "Old" }),
+            ],
+        });
+        const linkTransfer = vi.fn().mockRejectedValue(new Error("offline"));
+        const notify = vi.fn();
+        useStore.setState({ linkTransfer, notify });
+        const { user } = renderUI(<TransactionsPage />);
+        await user.click(screen.getByLabelText("Select transaction 7"));
+        const merge = screen.getByRole("button", { name: "Merge as transfer" });
+        await user.hover(merge.parentElement!);
+        expect(
+            (await screen.findAllByText(/Select one outflow and one inflow/)).length,
+        ).toBeGreaterThan(0);
+        const search = screen.getByLabelText("Search description or comment");
+        await user.type(search, "Old");
+        await user.clear(search);
+        expect(screen.getByLabelText("Select transaction 7")).not.toBeChecked();
+        await user.click(screen.getByLabelText("Select all transactions"));
+        await user.click(screen.getByRole("button", { name: "Merge as transfer" }));
+        expect(screen.getByText(/Amounts differ/)).toBeInTheDocument();
+        await user.click(screen.getByRole("button", { name: "Merge" }));
+        expect(notify).toHaveBeenCalledWith(
+            expect.objectContaining({ title: "Failed to merge transfer" }),
+        );
+        await user.click(screen.getByRole("button", { name: "Cancel" }));
+    });
+
+    it("links two selected rows in outflow order without creating a third", async () => {
+        seed({
+            accounts,
+            transactions: [
+                tx(7, { amount: 5000, accountId: 2 }),
+                tx(8, { amount: -5000, accountId: 1 }),
+            ],
+        });
+        const linkTransfer = vi.fn().mockResolvedValue("manual");
+        useStore.setState({ linkTransfer });
+        const { user } = renderUI(<TransactionsPage />);
+        await user.click(screen.getByLabelText("Select transaction 7"));
+        expect(screen.getByRole("button", { name: "Merge as transfer" })).toBeDisabled();
+        await user.click(screen.getByLabelText("Select transaction 8"));
+        await user.click(screen.getByRole("button", { name: "Merge as transfer" }));
+        await user.click(await screen.findByRole("button", { name: "Merge" }));
+        expect(linkTransfer).toHaveBeenCalledWith(8, 7, {
+            originalAccounts: [1, 2],
+            accountNames: ["Card", "Savings"],
+        });
+    });
+
     it("edits a row without dropping its timestamp, sign or fractional amount", async () => {
         seed({
             accounts,

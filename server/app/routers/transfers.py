@@ -60,6 +60,16 @@ class PairBody:
 
 
 @pydantic_dataclass(config=ConfigDict(extra="forbid", populate_by_name=True))
+class LinkBody(PairBody):
+    """Optional account corrections for an existing pair."""
+
+    original_accounts: tuple[int, int] | None = Field(default=None, alias="originalAccounts")
+    account_names: tuple[str, str] | None = Field(default=None, alias="accountNames")
+    from_account_id: int | None = Field(default=None, alias="fromAccountId")
+    to_account_id: int | None = Field(default=None, alias="toAccountId")
+
+
+@pydantic_dataclass(config=ConfigDict(extra="forbid", populate_by_name=True))
 class ConvertBody:
     """
     Select the account for the missing transfer leg.
@@ -146,6 +156,8 @@ def get_transfers(user: Annotated[AuthenticatedUser, Depends(current_user)]) -> 
 def get_suggestions(
     user: Annotated[AuthenticatedUser, Depends(current_user)],
     max_days: Annotated[int, Query(ge=0, le=31, alias="maxDays")] = SUGGEST_DAYS,
+    *,
+    review_accounts: Annotated[bool, Query(alias="reviewAccounts")] = False,
 ) -> SuggestionsResponse:
     """
     Pairs that look like a transfer but that detection would not merge unasked.
@@ -157,7 +169,10 @@ def get_suggestions(
     uid = user.id
     c = conn()
     try:
-        _, pairs = split_confident(candidates(c, uid, max_days))
+        if review_accounts:
+            pairs = candidates(c, uid, max_days, review=True)
+        else:
+            _, pairs = split_confident(candidates(c, uid, max_days))
         ids = sorted({p.out_tx_id for p in pairs} | {p.in_tx_id for p in pairs})
         legs = (
             [
@@ -297,21 +312,29 @@ def convert_transaction(
 
 @router.post("/link")
 def link_transactions(
-    body: PairBody,
+    body: LinkBody,
     user: Annotated[AuthenticatedUser, Depends(current_user)],
 ) -> TransferIdResponse:
     """
     Merge a pair that is already in the ledger — the usual case for rows the.
 
     bank sent us itself. Nothing is inserted or deleted: both transactions keep.
-    their id and hash, so the next sync still recognizes them.
+    their IDs. Moving a leg recomputes its account-dependent hash.
     """
     c = conn()
     try:
         transfer_id = link_pair(
             c,
             user.id,
-            LinkRequest(body.out_tx_id, body.in_tx_id, note=body.note),
+            LinkRequest(
+                body.out_tx_id,
+                body.in_tx_id,
+                note=body.note,
+                original_accounts=body.original_accounts,
+                account_names=body.account_names,
+                from_account_id=body.from_account_id,
+                to_account_id=body.to_account_id,
+            ),
         )
         c.commit()
         return TransferIdResponse(transfer_id=transfer_id)

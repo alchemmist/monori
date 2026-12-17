@@ -26,20 +26,26 @@ from monori.server.app.db_records import (
     db_str,
 )
 from monori.server.app.db_types import DatabaseConnection
+from monori.server.app.importer import tx_hash
 from monori.server.app.transfer_match import (
     AUTO_DAYS,
     SUGGEST_DAYS,
     TransferCandidate,
     TransferMatchRow,
     find_pairs,
+    has_hint,
     split_confident,
 )
+
+PAIR_SIZE = 2
 
 LINKABLE_COLUMNS = (
     "SELECT t.id, t.date, t.amount, t.description, t.account_id, t.transfer_id"
     " FROM transactions t JOIN accounts a ON a.id = t.account_id"
     " WHERE a.user_id=? AND t.transfer_id IS NULL"
     " AND t.source != 'adjustment'"
+    " AND NOT EXISTS (SELECT 1 FROM splits WHERE transaction_id=t.id)"
+    " AND NOT EXISTS (SELECT 1 FROM refund_links WHERE refund_tx_id=t.id OR original_tx_id=t.id)"
 )
 
 
@@ -114,6 +120,42 @@ class LinkRequest:
     in_tx_id: int
     origin: str = "manual"
     note: str = ""
+    original_accounts: tuple[int, int] | None = None
+    account_names: tuple[str, str] | None = None
+    from_account_id: int | None = None
+    to_account_id: int | None = None
+
+
+def _validate_review(
+    c: DatabaseConnection,
+    uid: int,
+    request: LinkRequest,
+    current: tuple[int, int],
+    targets: tuple[int, int],
+) -> None:
+    """Check both reviewed assignments under the write lock before moving either leg."""
+    if request.original_accounts is None and request.account_names is None and current == targets:
+        return
+    if request.original_accounts != current or request.account_names is None:
+        msg = "transaction accounts changed; review the pair again"
+        raise LinkError(msg)
+    for previous, account, name in zip(current, targets, request.account_names, strict=True):
+        if not c.execute(
+            "SELECT 1 FROM accounts WHERE id=? AND user_id=? AND name=? AND (archived=0 OR id=?)",
+            (account, uid, name, previous),
+        ).fetchone():
+            msg = "unknown, renamed or archived account; review the pair again"
+            raise LinkError(msg)
+
+
+def _move_leg(c: DatabaseConnection, row: TransactionRecord, account: int) -> None:
+    """Apply an explicit account correction in the link transaction."""
+    if account == row.account_id:
+        return
+    c.execute(
+        "UPDATE transactions SET account_id=?, hash=? WHERE id=?",
+        (account, tx_hash(account, row.date, row.amount, row.description), row.id),
+    )
 
 
 def link(
@@ -136,7 +178,9 @@ def link(
     if out_row.amount >= 0 or in_row.amount <= 0:
         msg = "a transfer needs one outflow and one inflow"
         raise LinkError(msg)
-    if out_row.account_id == in_row.account_id:
+    source = out_row.account_id if request.from_account_id is None else request.from_account_id
+    target = in_row.account_id if request.to_account_id is None else request.to_account_id
+    if source == target:
         msg = "both legs are on the same account"
         raise LinkError(msg)
     if out_row.transfer_id or in_row.transfer_id:
@@ -149,6 +193,18 @@ def link(
         msg = "split transactions cannot be linked as a transfer"
         raise LinkError(msg)
 
+    if (
+        any(row.source == "adjustment" for row in (out_row, in_row))
+        or c.execute(
+            "SELECT 1 FROM refund_links WHERE refund_tx_id IN (?, ?) OR original_tx_id IN (?, ?)",
+            (out_row.id, in_row.id, out_row.id, in_row.id),
+        ).fetchone()
+    ):
+        msg = "adjustments and linked refunds cannot become transfers"
+        raise LinkError(msg)
+    _validate_review(c, uid, request, (out_row.account_id, in_row.account_id), (source, target))
+    _move_leg(c, out_row, source)
+    _move_leg(c, in_row, target)
     transfer_id = uuid.uuid4().hex
 
     try:
@@ -250,10 +306,32 @@ def rejections(c: DatabaseConnection, uid: int) -> set[tuple[int, int]]:
     }
 
 
+def _account_reviews(
+    rows: list[TransferMatchRow],
+    used: set[int],
+    rejected: set[tuple[int, int]],
+) -> list[TransferCandidate]:
+    """Review only unique, explicitly hinted same-day pairs left over after normal matching."""
+    groups: dict[tuple[int, str, int], list[TransferMatchRow]] = {}
+    for row in rows:
+        if row.id not in used and row.amount and has_hint(row.description):
+            groups.setdefault((row.account_id, row.date[:10], abs(row.amount)), []).append(row)
+    reviews = []
+    for group in groups.values():
+        if len(group) != PAIR_SIZE:
+            continue
+        out, incoming = sorted(group, key=lambda row: row.amount)
+        if out.amount < 0 < incoming.amount and (out.id, incoming.id) not in rejected:
+            reviews.append(TransferCandidate(out.id, incoming.id, incoming.amount, 0, hint=True))
+    return reviews
+
+
 def candidates(
     c: DatabaseConnection,
     uid: int,
     max_days: int = SUGGEST_DAYS,
+    *,
+    review: bool = False,
 ) -> list[TransferCandidate]:
     """Handle candidates."""
     rows = [
@@ -267,7 +345,13 @@ def candidates(
         )
         for row in c.execute(LINKABLE_COLUMNS, (uid,))
     ]
-    return find_pairs(rows, max_days, rejections(c, uid))
+    rejected = rejections(c, uid)
+    pairs = find_pairs(rows, max_days, rejected)
+    if not review:
+        return pairs
+    used = {leg for pair in pairs for leg in (pair.out_tx_id, pair.in_tx_id)}
+    _, suggestions = split_confident(pairs)
+    return suggestions + _account_reviews(rows, used, rejected)
 
 
 def detect(
