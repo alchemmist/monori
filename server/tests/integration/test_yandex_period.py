@@ -7,7 +7,7 @@ from datetime import UTC, datetime, tzinfo
 from pathlib import Path
 from typing import Self
 from unittest.mock import MagicMock
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import httpx
 import pytest
@@ -280,6 +280,24 @@ def _enable_deployed_preview(
         assert client.get("/api/connections/available").json()[0]["browserPreview"]
 
 
+def _park_preview(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
+    factory = MagicMock()
+    context = (
+        factory.return_value.__enter__.return_value.chromium.launch_persistent_context.return_value
+    )
+    page = MagicMock()
+    context.pages = [page]
+    page.frames = [page]
+    page.screenshot.return_value = b"synthetic-png"
+    monkeypatch.setattr(playwright, "load_sync_playwright", lambda: factory)
+
+    def park(connector: YandexPayConnector, _page: playwright.Page) -> None:
+        connector.ask_sms(ConnectorChallenge(kind="code", prompt="Fixture"))
+
+    monkeypatch.setattr(YandexPayConnector, "ensure_logged_in", park)
+    return page
+
+
 @pytest.mark.parametrize("mode", ["local", "remote", "encrypted"])
 def test_preview_is_owner_only_and_does_not_consume_the_question(
     mode: str, cid: int, client: TestClient, monkeypatch: pytest.MonkeyPatch
@@ -307,20 +325,7 @@ def test_preview_is_owner_only_and_does_not_consume_the_question(
     worker = httpx.Client(base_url=url, transport=httpx.MockTransport(forward))
     runner = RemoteRunner(url, client=worker) if mode != "local" else LocalRunner()
     monkeypatch.setattr(connections, "get_runner", lambda: runner)
-    factory = MagicMock()
-    context = (
-        factory.return_value.__enter__.return_value.chromium.launch_persistent_context.return_value
-    )
-    page = MagicMock()
-    context.pages = [page]
-    page.frames = [page]
-    page.screenshot.return_value = b"synthetic-png"
-    monkeypatch.setattr(playwright, "load_sync_playwright", lambda: factory)
-
-    def park(connector: YandexPayConnector, _page: playwright.Page) -> None:
-        connector.ask_sms(ConnectorChallenge(kind="code", prompt="Fixture"))
-
-    monkeypatch.setattr(YandexPayConnector, "ensure_logged_in", park)
+    page = _park_preview(monkeypatch)
     assert client.post(image).status_code == 409
     assert service.post(
         f"/runs/{cid}/preview", headers={"X-Monori-Preview": preview_key()}
@@ -342,6 +347,24 @@ def test_preview_is_owner_only_and_does_not_consume_the_question(
     assert page.screenshot.call_args.kwargs["mask"]
     assert client.post(image, headers=header).status_code == 200
     assert page.screenshot.call_count == 2
+    if mode == "encrypted":
+        monkeypatch.setenv("MONORI_PREVIEW_S3_ENDPOINT", "fixture.invalid")
+        monkeypatch.delenv("MONORI_PREVIEW_STORAGE_KEY", raising=False)
+        assert client.post(image, headers=header).status_code == 503
+        with monkeypatch.context() as scoped:
+            scoped.setattr(connections.preview_storage, "store_preview", lambda *_: None)
+            scoped.setattr(
+                connections,
+                "_preview_owner",
+                MagicMock(
+                    side_effect=[
+                        UUID(header[connections.RUN_HEADER]),
+                        UUID(header[connections.RUN_HEADER]),
+                        uuid4(),
+                    ]
+                ),
+            )
+            assert client.post(image, headers=header).status_code == 409
     page.screenshot.side_effect = RuntimeError("closed")
     assert client.post(image, headers=header).status_code == 409
     assert client.post(f"/api/connections/{cid}/cancel").status_code == 200
