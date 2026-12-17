@@ -137,9 +137,10 @@ def range_pilot_capabilities() -> SyncCapabilities | None:
 def _check_location(page: _Page, expected: str) -> None:
     actual = urlsplit(page.url)
     target = urlsplit(expected)
+    operations = target.path.removesuffix("/")
     if (
         (actual.scheme, actual.netloc) != (target.scheme, target.netloc)
-        or actual.path not in (target.path, f"{target.path}feed/")
+        or actual.path.removesuffix("/") not in (operations, f"{operations}/feed")
         or parse_qs(actual.query, keep_blank_values=True) != parse_qs(target.query)
     ):
         msg = "T-Bank did not retain the requested account and dates."

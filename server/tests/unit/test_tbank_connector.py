@@ -1575,12 +1575,13 @@ def test_date_last_preserves_rows_and_rejects_repeated_header(
     assert connector.journey.last == "csv_repeated"
 
 
-def test_direct_feed_csv_does_not_open_dropdown(pilot: SyncCapabilities) -> None:
+@pytest.mark.parametrize("feed", ["operations/feed/?", "operations/feed?"])
+def test_direct_feed_csv_does_not_open_dropdown(pilot: SyncCapabilities, feed: str) -> None:
     class Feed(FakePage):
         @override
         def goto(self, url: str, wait_until: str | None = None) -> None:
             super().goto(url, wait_until)
-            self.url = url.replace("operations/?", "operations/feed/?")
+            self.url = url.replace("operations/?", feed)
 
         @override
         def locator(self, selector: str) -> FakeLocator:
