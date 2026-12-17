@@ -80,10 +80,7 @@ describe("TransferSuggestions", () => {
                 suggestions: { rows: [pair], transactions: [outTx, { ...inTx, accountId: 1 }] },
             });
             const { user } = render();
-            await user.click(await screen.findByRole("button", { name: "Review accounts" }));
-            expect(screen.getByRole("button", { name: "Merge" })).toBeDisabled();
-            await user.click(screen.getByRole("button", { name: "Cancel" }));
-            await user.click(await screen.findByRole("button", { name: "Review accounts" }));
+            expect(await screen.findByRole("button", { name: "Merge" })).toBeDisabled();
             await user.click(screen.getByRole("button", { name: new RegExp(`${side} account`) }));
             await user.click(await screen.findByRole("option", { name: "Cash", hidden: true }));
             await user.click(screen.getByRole("button", { name: "Merge" }));
@@ -94,6 +91,35 @@ describe("TransferSuggestions", () => {
             });
         },
     );
+
+    it("explains why a same-account pair cannot be merged", async () => {
+        stub({ suggestions: { rows: [pair], transactions: [outTx, { ...inTx, accountId: 1 }] } });
+        const { user } = render();
+        const merge = await screen.findByRole("button", { name: "Merge" });
+        await user.hover(merge.parentElement!);
+        expect(await screen.findByRole("tooltip")).toHaveTextContent(
+            "Choose two different accounts to merge",
+        );
+    });
+
+    it("keeps both edits inline and submits only the final route", async () => {
+        const { linkTransfer } = stub();
+        const { user } = render();
+        const merge = await screen.findByRole("button", { name: "Merge" });
+        await user.click(screen.getByRole("button", { name: /From account/ }));
+        await user.click(await screen.findByRole("option", { name: "Cash", hidden: true }));
+        expect(merge).toBeDisabled();
+        await user.click(screen.getByRole("button", { name: /To account/ }));
+        await user.click(await screen.findByRole("option", { name: "Card", hidden: true }));
+        expect(linkTransfer).not.toHaveBeenCalled();
+        await user.click(merge);
+        expect(linkTransfer).toHaveBeenCalledWith(10, 11, {
+            originalAccounts: [1, 2],
+            accountNames: ["Cash", "Card"],
+            fromAccountId: 2,
+            toAccountId: 1,
+        });
+    });
 
     it("scans, then lists a suggested pair with its route and dates", async () => {
         stub();
@@ -169,7 +195,7 @@ describe("TransferSuggestions", () => {
         const { user } = render();
         await screen.findByText("Card");
         await user.click(screen.getByRole("button", { name: "Merge" }));
-        expect(screen.queryByText("Card")).toBeNull();
+        expect(screen.getByRole("button", { name: "Merge" })).toBeDisabled();
         fail(new Error("offline"));
         await waitFor(() =>
             expect(s.notify).toHaveBeenCalledWith({
@@ -178,7 +204,7 @@ describe("TransferSuggestions", () => {
                 content: "Error: offline",
             }),
         );
-        expect(screen.getByRole("button", { name: "Merge" })).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Merge" })).toBeEnabled();
     });
 
     it("notifies when the suggestion fetch fails", async () => {

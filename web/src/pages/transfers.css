@@ -85,7 +85,27 @@
     padding-left: 22px;
 }
 
+/* One normal-order list in a bottom-origin scroller: shrinking a slot moves
+   the cards above it, without overriding user scroll during the animation. */
+.ui-tab__content:has(> .tx-suggestions) {
+    flex-direction: column-reverse;
+    overflow-anchor: none;
+    overflow-x: hidden;
+}
+
+.tx-suggestions {
+    flex: none;
+    margin-bottom: auto;
+}
+
+.tx-suggestion-slot:not([hidden]) {
+    overflow: clip;
+    display: flow-root;
+}
+
 .tx-suggestion {
+    margin-top: 10px;
+    overflow-wrap: anywhere;
     display: flex;
     flex-direction: column;
     gap: 6px;
@@ -95,13 +115,26 @@
 }
 
 .tx-suggestion__route {
-    display: flex;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
     align-items: center;
-    gap: 8px;
+    gap: 6px;
 }
 
-.tx-suggestion__route .money {
-    margin-left: auto;
+.tx-suggestion__route .gsel__label {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+}
+
+.tx-suggestion__details {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 4px;
 }
 
 .tx-suggestion__actions {
