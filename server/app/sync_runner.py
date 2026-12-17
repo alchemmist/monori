@@ -24,6 +24,7 @@ from time import monotonic
 from uuid import UUID
 
 import httpx
+from cryptography.fernet import Fernet, InvalidToken
 from pydantic import ValidationError
 
 from monori.common import JsonObject
@@ -39,7 +40,12 @@ from monori.server.app.connectors.base import (
     SyncResult,
 )
 from monori.server.app.connectors.playwright import PlaywrightConnector
-from monori.server.app.connectors.preview import MAX_PREVIEW_BYTES, PREVIEW_TIMEOUT, preview_key
+from monori.server.app.connectors.preview import (
+    MAX_PREVIEW_BYTES,
+    PREVIEW_TIMEOUT,
+    preview_cipher,
+    preview_key,
+)
 from monori.server.app.sync_protocol import (
     ACK,
     ANSWER,
@@ -255,6 +261,20 @@ class LocalRunner:
             old.close()
 
 
+def _decrypt_preview(response: httpx.Response, cipher: Fernet, ticket: str) -> bytes | None:
+    """
+    Reject expired or substituted snapshots, including those from earlier requests.
+    """
+    if response.status_code != httpx.codes.OK:
+        return None
+    try:
+        payload = cipher.decrypt(response.content, ttl=15)
+    except InvalidToken:
+        return None
+    data = payload[len(ticket) :]
+    return data if payload.startswith(ticket.encode()) and len(data) <= MAX_PREVIEW_BYTES else None
+
+
 class RemoteRunner:
     """Represent RemoteRunner."""
 
@@ -274,7 +294,10 @@ class RemoteRunner:
         base = self._client.base_url
         if not key:
             return None
-        if base.host != "127.0.0.1" or base.scheme != "http":
+        cipher = preview_cipher()
+        if cipher:
+            key = cipher.encrypt(f"preview:{cid}".encode()).decode()
+        elif base.host != "127.0.0.1" or base.scheme != "http":
             logging.getLogger(__name__).warning(
                 "Browser preview requires an http://127.0.0.1 worker"
             )
@@ -287,6 +310,8 @@ class RemoteRunner:
             )
         except httpx.HTTPError:
             return None
+        if cipher:
+            return _decrypt_preview(response, cipher, key)
         if (
             response.status_code != httpx.codes.OK
             or response.headers.get("content-type", "").partition(";")[0].strip().lower()

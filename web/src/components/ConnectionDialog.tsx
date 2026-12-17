@@ -950,15 +950,17 @@ export default function ConnectionDialog({
                             Requested: {range.start} — {range.end}
                         </Txt>
                     )}
-                {localPreview && connId != null && progress?.stage !== "cancelled" && (
-                    <Suspense fallback={null}>
-                        <BrowserPreview
-                            key={`${connId}:${previewEpoch}`}
-                            id={connId}
-                            runId={previewRun}
-                        />
-                    </Suspense>
-                )}
+                {(localPreview || source?.browserPreview === true) &&
+                    connId != null &&
+                    progress?.stage !== "cancelled" && (
+                        <Suspense fallback={null}>
+                            <BrowserPreview
+                                key={`${connId}:${previewEpoch}`}
+                                id={connId}
+                                runId={previewRun}
+                            />
+                        </Suspense>
+                    )}
             </div>
         </Tab>
     );

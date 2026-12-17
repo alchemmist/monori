@@ -87,8 +87,8 @@ export default function BrowserPreview({ id, runId }: { id: Id; runId: string | 
             {image && <Snapshot image={image} />}
             <Txt caption tone="secondary">
                 {active
-                    ? "Local only · May show private bank details"
-                    : "Last screenshot · Local only"}
+                    ? "May show private bank details"
+                    : "Last screenshot · Close tab to discard"}
             </Txt>
         </div>
     );

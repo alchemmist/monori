@@ -11,11 +11,13 @@ from uuid import uuid4
 
 import httpx
 import pytest
+from cryptography.fernet import Fernet
 from fastapi.testclient import TestClient
 
 from monori.server.app import sync_service
 from monori.server.app.connectors import playwright, yandex_pay
 from monori.server.app.connectors.base import ConnectorChallenge
+from monori.server.app.connectors.preview import preview_key
 from monori.server.app.connectors.yandex_pay import YandexPayConnector, history_pilot_capabilities
 from monori.server.app.routers import connections, manual_sync
 from monori.server.app.sync_runner import LocalRunner, RemoteRunner
@@ -269,7 +271,16 @@ def test_pay_session_survives_login_failure(
     ]
 
 
-@pytest.mark.parametrize("mode", ["local", "remote"])
+def _enable_deployed_preview(
+    mode: str, monkeypatch: pytest.MonkeyPatch, client: TestClient
+) -> None:
+    if mode == "encrypted":
+        monkeypatch.setenv("MONORI_BANK_PREVIEW_KEY", Fernet.generate_key().decode())
+        monkeypatch.setenv("MONORI_LOCAL_PREVIEW_UNMASKED", "1")
+        assert client.get("/api/connections/available").json()[0]["browserPreview"]
+
+
+@pytest.mark.parametrize("mode", ["local", "remote", "encrypted"])
 def test_preview_is_owner_only_and_does_not_consume_the_question(
     mode: str, cid: int, client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -278,19 +289,23 @@ def test_preview_is_owner_only_and_does_not_consume_the_question(
     monkeypatch.delenv("MONORI_LOCAL_PREVIEW_KEY", raising=False)
     assert client.post(image).status_code == 404
     monkeypatch.setenv("MONORI_LOCAL_PREVIEW_KEY", uuid4().hex)
+    _enable_deployed_preview(mode, monkeypatch, client)
     service = TestClient(sync_service.app, base_url="http://127.0.0.1:8010")
 
     def forward(request: httpx.Request) -> httpx.Response:
         result = service.request(
             request.method, request.url.path, content=request.content, headers=dict(request.headers)
         )
+        if mode == "encrypted" and request.url.path.endswith("/preview"):
+            assert b"synthetic-png" not in result.content
+            assert request.headers["X-Monori-Preview"] != preview_key()
         return httpx.Response(
             result.status_code, content=result.content, headers=dict(result.headers)
         )
 
-    url = "http://127.0.0.1:8010"
+    url = "http://worker" if mode == "encrypted" else "http://127.0.0.1:8010"
     worker = httpx.Client(base_url=url, transport=httpx.MockTransport(forward))
-    runner = RemoteRunner(url, client=worker) if mode == "remote" else LocalRunner()
+    runner = RemoteRunner(url, client=worker) if mode != "local" else LocalRunner()
     monkeypatch.setattr(connections, "get_runner", lambda: runner)
     factory = MagicMock()
     context = (
@@ -307,12 +322,9 @@ def test_preview_is_owner_only_and_does_not_consume_the_question(
 
     monkeypatch.setattr(YandexPayConnector, "ensure_logged_in", park)
     assert client.post(image).status_code == 409
-    assert (
-        service.post(
-            f"/runs/{cid}/preview", headers={"X-Monori-Preview": sync_service.preview_key()}
-        ).status_code
-        == 409
-    )
+    assert service.post(
+        f"/runs/{cid}/preview", headers={"X-Monori-Preview": preview_key()}
+    ).status_code == (404 if mode == "encrypted" else 409)
     question = client.post(path, json=WEEK)
     assert question.json()["status"] == "awaiting_sms"
     other = login_as(client, "another@example.com")

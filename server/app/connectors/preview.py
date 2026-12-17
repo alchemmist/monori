@@ -1,12 +1,15 @@
 # Copyright (c) 2026
-"""Opt-in, transient local browser previews. Only the browser thread touches the page."""
+"""Opt-in, transient browser previews. Only the browser thread touches the page."""
 
 from __future__ import annotations
 
 import os
+import secrets
 import threading
 from concurrent.futures import Future
 from typing import TYPE_CHECKING
+
+from cryptography.fernet import Fernet, InvalidToken
 
 if TYPE_CHECKING:
     from monori.server.app.connectors.playwright import Page
@@ -25,11 +28,31 @@ MASK = (
 )
 
 
+def preview_cipher() -> Fernet | None:
+    """Use a separate authenticated encryption key for deployed previews."""
+    key = os.environ.get("MONORI_BANK_PREVIEW_KEY")
+    return Fernet(key) if key else None
+
+
+def authorized_preview(cid: int, supplied: str) -> bool:
+    """Accept only a short-lived request for this connection in deployed mode."""
+    cipher = preview_cipher()
+    if cipher:
+        try:
+            return cipher.decrypt(supplied.encode(), ttl=15) == f"preview:{cid}".encode()
+        except InvalidToken:
+            return False
+    key = preview_key()
+    return bool(key) and secrets.compare_digest(key.encode(), supplied.encode())
+
+
 def preview_key() -> str:
     """
-    Require a dedicated local capability separate from bank and authentication secrets.
+    Require a dedicated capability separate from bank and authentication secrets.
     """
-    return os.environ.get("MONORI_LOCAL_PREVIEW_KEY", "")
+    return os.environ.get("MONORI_BANK_PREVIEW_KEY") or os.environ.get(
+        "MONORI_LOCAL_PREVIEW_KEY", ""
+    )
 
 
 class Preview:
@@ -73,7 +96,11 @@ class Preview:
 
         image = None
         try:
-            if preview_key() and os.environ.get("MONORI_LOCAL_PREVIEW_UNMASKED") == "1":
+            if (
+                not preview_cipher()
+                and preview_key()
+                and os.environ.get("MONORI_LOCAL_PREVIEW_UNMASKED") == "1"
+            ):
                 data = page.screenshot(timeout=3000)
             else:
                 data = page.screenshot(

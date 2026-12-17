@@ -116,11 +116,13 @@ describe("ConnectionDialog", () => {
     it.each(["success", "error"])(
         "keeps the local screenshot through %s until the tab closes",
         async (outcome) => {
-            vi.stubEnv("VITE_LOCAL_BANK_PREVIEW", "1");
+            vi.stubEnv("VITE_LOCAL_BANK_PREVIEW", outcome === "success" ? "1" : "0");
             const revoke = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
             const create = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:local");
             try {
-                vi.spyOn(api, "connectionsAvailable").mockResolvedValue([connector]);
+                vi.spyOn(api, "connectionsAvailable").mockResolvedValue([
+                    { ...connector, browserPreview: outcome === "error" },
+                ]);
                 vi.spyOn(useStore.getState(), "createConnection").mockResolvedValue({ id: 7 });
                 vi.spyOn(useStore.getState(), "patchAccount").mockResolvedValue();
                 vi.spyOn(useStore.getState(), "syncConnection").mockResolvedValue({

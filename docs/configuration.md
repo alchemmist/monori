@@ -29,6 +29,19 @@ The production back container sets `MONORI_DB=/app/data/monori.db` in
 front (nginx) container. Outside Docker the server also auto-detects a bundled
 frontend at `server/static` (populated by `make build`).
 
+## Deployed bank browser preview
+
+Opt in by injecting the same dedicated Fernet key (`MONORI_BANK_PREVIEW_KEY`)
+into the API and worker only, after both have been upgraded. Never reuse the
+ledger encryption key or expose this value to the frontend. Require HTTPS at
+the public ingress. The API advertises `browserPreview` to authenticated users.
+The worker checks a short-lived encrypted connection ticket and encrypts the
+image bound to that ticket. This does not secure other worker routes; keep the
+worker private. Deployed previews always mask form controls, but bank pages may
+still show private data. Only request screenshots on a private display. Remove
+the key from both services and restart to disable. Never enable local flags in
+production.
+
 ## Local bank browser preview
 
 For isolated development only, bind Vite, the API and any separate worker to

@@ -47,7 +47,7 @@ from monori.server.app.connectors.base import (
     SyncRow,
 )
 from monori.server.app.connectors.periods import SyncCapabilities
-from monori.server.app.connectors.preview import PREVIEW_HEADERS, preview_key
+from monori.server.app.connectors.preview import PREVIEW_HEADERS, preview_cipher, preview_key
 from monori.server.app.db_records import (
     RowTypeError,
     row_enum,
@@ -597,6 +597,7 @@ def available(_user: Annotated[AuthenticatedUser, Depends(current_user)]) -> lis
     offered = connectors.available_connectors()
     for info in offered:
         manual_sync.advertise(info)
+        info.browser_preview = preview_cipher() is not None
         if connectors.get_connector_class(info.bank, info.kind).scheduled_session:
             info.schedule_sync = sync_schedule.enabled()
     return offered

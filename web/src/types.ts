@@ -341,6 +341,7 @@ export interface AvailableConnector {
     backgroundSync?: boolean;
     archiveSync?: boolean;
     verifiedRefresh?: boolean;
+    browserPreview?: boolean;
     manualPeriods?: PeriodCalendar;
     bank: string;
     kind: string;

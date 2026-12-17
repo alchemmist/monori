@@ -289,6 +289,7 @@ export const availableConnectorsSchema = z.array(
         backgroundSync: z.boolean().exactOptional(),
         archiveSync: z.boolean().exactOptional(),
         verifiedRefresh: z.boolean().exactOptional(),
+        browserPreview: z.boolean().exactOptional(),
         manualPeriods: z
             .strictObject({
                 timezone: z.string(),

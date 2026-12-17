@@ -7,6 +7,7 @@ from zoneinfo import ZoneInfo
 
 import httpx
 import pytest
+from cryptography.fernet import Fernet
 from fastapi.testclient import TestClient
 from pydantic import TypeAdapter
 
@@ -859,3 +860,24 @@ def test_remote_preview_refuses_nonlocal_workers_and_network_errors(
         with httpx.Client(base_url=url, transport=httpx.MockTransport(fail)) as client:
             assert RemoteRunner(url, client=client).preview(1) is None
     assert "preview requires an http://127.0.0.1 worker" in caplog.text
+
+
+def test_deployed_preview_rejects_replayed_or_invalid_images(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    key = Fernet.generate_key()
+    monkeypatch.setenv("MONORI_BANK_PREVIEW_KEY", key.decode())
+    cipher = Fernet(key)
+    results = iter(
+        [
+            httpx.Response(409),
+            httpx.Response(200, content=b"plaintext"),
+            httpx.Response(200, content=cipher.encrypt(b"unrelated")),
+        ]
+    )
+    with httpx.Client(
+        base_url="http://worker", transport=httpx.MockTransport(lambda _: next(results))
+    ) as client:
+        runner = RemoteRunner("http://worker", client=client)
+        for _ in range(3):
+            assert runner.preview(1) is None

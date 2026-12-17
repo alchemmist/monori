@@ -13,7 +13,6 @@ on ``/runs/{cid}/sms``, the run is cancelled, or it is replaced by a new run.
 
 import contextlib
 import logging
-import secrets
 import threading
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -33,7 +32,7 @@ from monori.server.app.connectors.base import (
     SyncResult,
 )
 from monori.server.app.connectors.periods import UnsupportedPeriodError
-from monori.server.app.connectors.preview import PREVIEW_HEADERS, preview_key
+from monori.server.app.connectors.preview import PREVIEW_HEADERS, authorized_preview, preview_cipher
 from monori.server.app.sync_protocol import (
     SCOPE,
     AnswerKey,
@@ -246,11 +245,10 @@ def start_run(cid: int, body: RunBody) -> RunDoneResponse | RunStatusResponse:
 @app.post("/runs/{cid}/preview", include_in_schema=False)
 def preview_run(cid: int, request: Request) -> Response:
     """
-    Return a single transient image to the local API.
+    Return a single transient image to the authorized API.
     """
-    key = preview_key()
     supplied = request.headers.get("X-Monori-Preview", "")
-    if not key or not secrets.compare_digest(key.encode(), supplied.encode()):
+    if not authorized_preview(cid, supplied):
         raise HTTPException(404)
     with PENDING_LOCK:
         pending = PENDING.get(cid)
@@ -260,6 +258,13 @@ def preview_run(cid: int, request: Request) -> Response:
     with PENDING_LOCK:
         if not image or PENDING.get(cid) is not pending or pending.expires_at <= monotonic():
             raise HTTPException(409)
+    cipher = preview_cipher()
+    if cipher:
+        return Response(
+            cipher.encrypt(supplied.encode() + image),
+            media_type="application/octet-stream",
+            headers=PREVIEW_HEADERS,
+        )
     return Response(image, media_type="image/png", headers=PREVIEW_HEADERS)
 
 

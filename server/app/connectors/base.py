@@ -52,6 +52,9 @@ class ConnectorInfo:
     archive_sync: bool = Field(
         default=False, serialization_alias="archiveSync", exclude_if=lambda value: not value
     )
+    browser_preview: bool = Field(
+        default=False, serialization_alias="browserPreview", exclude_if=lambda value: not value
+    )
     verified_refresh: bool = Field(
         default=False, serialization_alias="verifiedRefresh", exclude_if=lambda value: not value
     )
