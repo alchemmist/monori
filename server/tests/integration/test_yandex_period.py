@@ -349,14 +349,10 @@ def test_preview_is_owner_only_and_does_not_consume_the_question(
 
 
 @pytest.mark.usefixtures("pay_runner")
-@pytest.mark.parametrize(
-    "case", [(start, answer) for start in ("2000-01-01", "2026-01-01") for answer in ("1", "2")]
-)
-def test_owner_confirms_year_only_for_this_run(
-    case: tuple[str, str], cid: int, client: TestClient, api: Api, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("start", ["2000-01-01", "2026-01-01"])
+def test_current_year_needs_no_challenge(
+    start: str, cid: int, client: TestClient, api: Api, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    start, choice = case
-
     class Calendar(datetime):
         @classmethod
         def now(cls, tz: tzinfo | None = None) -> Self:
@@ -378,7 +374,7 @@ def test_owner_confirms_year_only_for_this_run(
         + "".join(
             f'<h3>{heading}</h3><a aria-haspopup="true" href="#{index}"><p>X</p><p>-100 ₽</p></a>'
             for index, heading in enumerate(
-                ["Сегодня", "Вчера", "14 декабря", "2 января", "31 декабря"]
+                ["Сегодня", "Вчера", "14 декабря", "2 января", "31 декабря 2025", "30 декабря 2025"]
             )
         )
         + "</main>"
@@ -388,18 +384,12 @@ def test_owner_confirms_year_only_for_this_run(
     payload = {"period": {"kind": "custom", "start": start, "end": "2026-12-16"}}
     monkeypatch.setattr(manual_sync, "datetime", Calendar)
     for _ in range(2):
-        question = client.post(path + "/sync", json=payload).json()
-        assert question["challenge"]["kind"] == "year"
-        assert "2026" in question["challenge"]["prompt"]
-        assert len(question["challenge"]["accounts"]) == 2
-        answer = client.post(
-            path + "/sms", json={"challengeId": question["challengeId"], "code": choice}
-        )
+        answer = client.post(path + "/sync", json=payload)
         assert answer.status_code == 200
         assert answer.json()["periods"][0]["outcome"] == "partial"
     assert answer.json()["inserted"] == 0
-    assert answer.json()["skipped"] == (3 if choice == "1" else 1)
-    assert len(api.snapshot().transactions) == (3 if choice == "1" else 1)
+    assert answer.json()["skipped"] == (5 if start == "2000-01-01" else 4)
+    assert len(api.snapshot().transactions) == (5 if start == "2000-01-01" else 4)
 
 
 def test_legacy_preview_requires_active_local_browser(

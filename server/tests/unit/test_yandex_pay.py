@@ -935,6 +935,14 @@ def week(monkeypatch: pytest.MonkeyPatch) -> PullPlan:
     return PullPlan.resolve("last_7_days", datetime(2024, 3, 6, 12, tzinfo=UTC), caps)
 
 
+@pytest.fixture
+def march_week(week: PullPlan, monkeypatch: pytest.MonkeyPatch) -> PullPlan:
+    clock = Mock()
+    clock.now.return_value = week.snapshot_at.astimezone(week.capabilities.timezone)
+    monkeypatch.setattr(yandex_pay_module, "datetime", clock)
+    return week
+
+
 def test_history_pilot_off_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("MONORI_YANDEX_HISTORY_PILOT", raising=False)
     assert history_pilot_capabilities() is None
@@ -1006,9 +1014,9 @@ def test_source_stall_withholds_open_day(week: PullPlan, caplog: pytest.LogCaptu
     ],
 )
 def test_unverified_empty_or_uncertain_date_never_certifies_history(
-    week: PullPlan, view: str
+    march_week: PullPlan, view: str
 ) -> None:
-    batch = YandexPayConnector({}).download_period(FeedPage(view), week)
+    batch = YandexPayConnector({}).download_period(FeedPage(view), march_week)
     assert not batch.rows
     assert batch.status == "partial"
 
@@ -1583,28 +1591,27 @@ def test_login_resets_prior_pay_answer_before_polling() -> None:
     idle.goto.assert_called_once_with(connector.HISTORY_URL, wait_until="domcontentloaded")
 
 
-def test_yearless_heading_stops_after_closed_days_only(week: PullPlan) -> None:
+def test_yearless_heading_closes_previous_day_without_a_prompt(march_week: PullPlan) -> None:
     page = FeedPage(_view(("a", "March 5, 2024"), ("b", "March 4, 2024"), ("c", "March 3")))
     connector = YandexPayConnector({})
-    batch = connector.download_period(page, week)
+    batch = connector.download_period(page, march_week)
     assert batch.status == "partial"
-    assert [row.date[:10] for row in batch.rows] == ["2024-03-05"]
-    assert connector.journey.last == "feed_year_missing"
-    assert not page.scrolls
+    assert [row.date[:10] for row in batch.rows] == ["2024-03-05", "2024-03-04"]
+    assert page.scrolls
 
 
 @pytest.mark.parametrize(
     ("stamp", "stage"),
-    [("2024-03-05", None), ("2024-03-04", "feed_date_conflict"), ("", "feed_year_missing")],
+    [("2024-03-05", None), ("2024-03-04", "feed_date_conflict"), ("", None)],
 )
 def test_heading_time_must_confirm_visible_date(
-    week: PullPlan, stamp: str, stage: str | None
+    march_week: PullPlan, stamp: str, stage: str | None
 ) -> None:
     page = FeedPage(
         _view(("a", f'<time datetime="{stamp}">5 марта</time>'), ("b", "February 28, 2024"))
     )
     connector = YandexPayConnector({})
-    batch = connector.download_period(page, week)
+    batch = connector.download_period(page, march_week)
     assert batch.status == "partial"
     assert [row.date[:10] for row in batch.rows] == ([] if stage else ["2024-03-05"])
     assert connector.journey.last == stage
@@ -1729,14 +1736,25 @@ def test_restored_keypad_checks_prompt_and_original_input(case: str) -> None:
     page.locator.side_effect = locate
     connector = ConnectorWithAnswer("bad" if case == "invalid" else "0212")
     connector.session = {"cookies": [{"name": "fixture"}]}
+    events = Mock()
+    connector.journey = events
     if case in ("invalid", "broken", "stuck"):
-        with pytest.raises(PublicConnectorError, match="PIN"):
+        expected = {"invalid": "PIN", "broken": "input is unavailable", "stuck": "did not resend"}
+        with pytest.raises(PublicConnectorError, match=expected[case]):
             connector.drive_pin_step(page)
     elif case in ("missing", "ambiguous"):
         assert not connector.drive_pin_step(page)
         assert not connector.messages
     else:
         assert connector.drive_pin_step(page)
+    if case in ("keyboard", "buttons", "broken", "stuck"):
+        method = "pay_pin_buttons" if case == "buttons" else "pay_pin_keyboard"
+        outcome = "pay_pin_browser_error" if case == "broken" else "pay_pin_wait"
+        stages = [call("pin"), call(method), call(outcome)]
+        if case == "stuck":
+            stages.append(call("pay_pin_unchanged"))
+            assert page.wait_for_timeout.call_args_list == [call(500)] * 40
+        assert events.mark.call_args_list == stages
     if case in ("keyboard", "stuck"):
         assert len(connector.messages) == 1
         node.type.assert_called_once_with("0212", delay=100, timeout=5000)
@@ -1788,8 +1806,8 @@ def test_transactions_surface_selection(
     )
 
 
-def test_year_prompt_not_needed_below_requested_range(week: PullPlan) -> None:
-    feed = _Feed(week.period, offer_year=True)
+def test_older_yearless_date_below_range_stops_read(week: PullPlan) -> None:
+    feed = _Feed(week.period)
     html = _view(("a", "March 5, 2024"), ("b", "February 28, 2024"), ("c", "February 27"))
     assert feed.observe(html, date(2024, 3, 6)) == "stop"
     assert [row.date[:10] for row in feed.result().rows] == ["2024-03-05"]

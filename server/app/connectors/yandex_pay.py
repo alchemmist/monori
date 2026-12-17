@@ -93,6 +93,10 @@ ACCOUNT_NOT_FOUND = "Yandex could not find the requested account"
 AUTH_REJECTED = "Yandex rejected the password — check it and try again"
 PIN_INVALID = "Yandex Pay PIN must contain exactly four digits"
 PIN_UNRECOGNIZED = "Yandex Pay showed a keypad, but Monori could not verify the PIN prompt."
+PIN_UNCHANGED = (
+    "Yandex Pay still shows the same PIN prompt. Monori did not resend the PIN. "
+    "Check the Pay app before retrying."
+)
 PIN_INPUT_FAILED = "Yandex Pay PIN input is unavailable"
 CODE_INPUT_FAILED = "Yandex Pay confirmation is no longer available. Restart sign-in."
 HISTORY_READ_FAILED = "Yandex Pay could not read the history page. Retry the requested period."
@@ -335,9 +339,9 @@ class _UncertainHistoryError(Exception):
         self.stage = stage
 
 
-def _dated_heading(heading: str, today: date, machine: str, confirmed_year: int | None) -> date:
+def _dated_heading(heading: str, today: date, machine: str) -> date:
     """
-    Accept a date-only time element when it agrees with the visible calendar label.
+    Use the current Moscow year for unlabelled dates unless a matching date stamp exists.
     """
     label = heading.lower()
     stamp = (
@@ -350,27 +354,16 @@ def _dated_heading(heading: str, today: date, machine: str, confirmed_year: int 
         match = DATE_RE.fullmatch(label) or EN_DATE_RE.fullmatch(label)
         if match is None:
             raise _UncertainHistoryError(stage="feed_heading_unknown")
-        if not match.group(3):
-            chosen = stamp.year if stamp else confirmed_year
-            if chosen is None:
-                raise _UncertainHistoryError(stage="feed_year_missing")
-            year = chosen
+        if not match.group(3) and stamp:
+            year = stamp.year
     parsed = date.fromisoformat(parse_date(label, year=year, reference_date=today)[:10])
     if stamp is not None and stamp != parsed:
         raise _UncertainHistoryError(stage="feed_date_conflict")
     return parsed
 
 
-def _order_boundary(
-    items: list[_Payment], confirmed_year: int | None
-) -> tuple[list[_Payment], Stage]:
-    if confirmed_year is None:
-        raise _UncertainHistoryError(stage="feed_order")
-    return items, "feed_order"
-
-
 def _viewport(
-    html: str, today: date, previous: list[_Payment], confirmed_year: int | None
+    html: str, today: date, previous: list[_Payment]
 ) -> tuple[list[_Payment], Stage | None]:
     parser = _HistoryHtmlParser()
     parser.feed(html)
@@ -393,7 +386,7 @@ def _viewport(
             raise PublicConnectorError(HISTORY_FORMAT_CHANGED)
         try:
             if heading:
-                day = _dated_heading(heading, today, machine, confirmed_year)
+                day = _dated_heading(heading, today, machine)
             elif day is None:
                 day = known.get(anchor)
             if day is None:
@@ -406,7 +399,7 @@ def _viewport(
         except (ValueError, ConnectorError):
             raise PublicConnectorError(HISTORY_FORMAT_CHANGED) from None
         if day > today or (items and day > items[-1].day):
-            return _order_boundary(items, confirmed_year)
+            return items, "feed_order"
         items.append(_Payment(day, row, anchor))
     return items, None
 
@@ -438,12 +431,10 @@ class _Feed:
     previous: list[_Payment] = field(default_factory=list)
     rows: list[SyncRow] = field(default_factory=list, repr=False)
     closed: int = 0
-    confirmed_year: int | None = None
-    offer_year: bool = False
     day_anchors: set[str] = field(default_factory=set, repr=False)
 
     def observe(self, html: str, today: date) -> Literal["wait", "scroll", "stop"]:
-        current, boundary = _viewport(html, today, self.previous, self.confirmed_year)
+        current, boundary = _viewport(html, today, self.previous)
         action = self._consume(current)
         if boundary and action != "stop":
             raise _UncertainHistoryError(boundary)
@@ -788,11 +779,13 @@ class YandexPayConnector(PlaywrightConnector):
         return None
 
     def _wait_for_keypad_change(self, page: Page, node: Element, url: str, prompt: str) -> None:
-        for _ in range(10):
+        self.journey.mark("pay_pin_wait")
+        for _ in range(40):
+            self.pause(page, 500)
             if page.url != url or not node.is_visible() or self._pin_prompt(page) != prompt:
                 return
-            self.pause(page, 500)
-        raise PublicConnectorError(PIN_INPUT_FAILED)
+        self.journey.mark("pay_pin_unchanged")
+        raise PublicConnectorError(PIN_UNCHANGED)
 
     def _keypad_step(self, page: Page) -> bool:
         field = page.locator("input[inputmode='none']:visible:not([autocomplete='one-time-code'])")
@@ -817,16 +810,19 @@ class YandexPayConnector(PlaywrightConnector):
                 buttons = page.locator("button:visible, [role='button']:visible")
                 keys = [label.strip() for label in buttons.all_inner_texts()]
                 if all(keys.count(key) == 1 for key in "0123456789"):
+                    self.journey.mark("pay_pin_buttons")
                     for digit in value:
                         if page.url != url or not node.is_visible():
                             return True
                         buttons.filter(has_text=re.compile(rf"^\s*{digit}\s*$")).click(timeout=5000)
                 else:
+                    self.journey.mark("pay_pin_keyboard")
                     node.type(value, delay=100, timeout=5000)
                 self._wait_for_keypad_change(page, node, url, prompt)
             finally:
                 node.dispose()
         except PlaywrightError:
+            self.journey.mark("pay_pin_browser_error")
             raise PublicConnectorError(PIN_INPUT_FAILED) from None
         return True
 
@@ -1103,7 +1099,7 @@ class YandexPayConnector(PlaywrightConnector):
 
     def _observe_history(
         self, page: Page, feed: _Feed, today: date, zone: ZoneInfo
-    ) -> Literal["wait", "scroll", "stop", "midnight", "year"]:
+    ) -> Literal["wait", "scroll", "stop", "midnight"]:
         if not self._history_ready(page):
             self.journey.mark("feed_busy")
             return "wait"
@@ -1120,25 +1116,7 @@ class YandexPayConnector(PlaywrightConnector):
             return feed.observe(html, today)
         except _UncertainHistoryError as error:
             self.journey.mark(error.stage)
-            return "year" if feed.offer_year and error.stage == "feed_year_missing" else "stop"
-
-    def _confirm_year(self, feed: _Feed, today: date) -> None:
-        feed.offer_year = False
-        choice = self.ask_sms(
-            ConnectorChallenge(
-                kind="year",
-                prompt=(
-                    "Yandex Pay omitted the year. Only continue if the dates without a year "
-                    f"belong to {today.year}. This applies to this sync only."
-                ),
-                accounts=[
-                    f"Use {today.year} for dates without a year",
-                    "Stop at the first uncertain date",
-                ],
-            )
-        )
-        if choice == "1":
-            feed.confirmed_year = today.year
+            return "stop"
 
     def _mark_stalled(self, feed: _Feed) -> None:
         if self.journey.last != "feed_busy":
@@ -1146,15 +1124,7 @@ class YandexPayConnector(PlaywrightConnector):
         logging.getLogger(__name__).info("Yandex Pay history: source_stalled")
 
     def _read_period(self, page: Page, plan: PullPlan, today: date) -> SyncBatch | None:
-        feed = _Feed(
-            plan.period,
-            offer_year=(
-                os.environ.get("MONORI_YANDEX_CONFIRM_YEAR") == "1"
-                and plan.period.start is not None
-                and plan.period.end.year == today.year
-                and (plan.period.start.year == today.year or plan.period.end == today)
-            ),
-        )
+        feed = _Feed(plan.period)
         deadline = monotonic() + HISTORY_TIMEOUT_SECONDS
         for view in range(HISTORY_VIEW_LIMIT):
             for delay in HISTORY_POLL_MS:
@@ -1166,15 +1136,6 @@ class YandexPayConnector(PlaywrightConnector):
                     return feed.result()
                 self.pause(page, delay)
                 action = self._observe_history(page, feed, today, plan.capabilities.timezone)
-                if action == "year":
-                    started = monotonic()
-                    self._confirm_year(feed, today)
-                    deadline += monotonic() - started
-                    action = (
-                        "stop"
-                        if feed.confirmed_year is None
-                        else self._observe_history(page, feed, today, plan.capabilities.timezone)
-                    )
                 if action == "midnight":
                     return None
                 if action == "stop":
