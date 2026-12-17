@@ -10,6 +10,7 @@ import {
     waitFor,
     within,
 } from "../test/render.jsx";
+import { api } from "../api.js";
 import { useStore } from "../store.js";
 import { money } from "../format.js";
 import TransactionsPage from "./TransactionsPage.jsx";
@@ -481,6 +482,38 @@ describe("TransactionsPage", () => {
         expect(screen.queryByRole("button", { name: "Unmerge" })).toBeNull();
     });
 
+    it("reloads once and reports a partial failure when unmerging multiple pairs", async () => {
+        seed({
+            accounts,
+            transactions: [
+                tx(1, { transferId: "a", amount: -100 }),
+                tx(2, { transferId: "a", amount: 100, accountId: 2 }),
+                tx(3, { transferId: "b", amount: -200 }),
+                tx(4, { transferId: "b", amount: 200, accountId: 2 }),
+            ],
+        });
+        const load = vi.fn().mockResolvedValue(null);
+        useStore.setState({ load, loadHiddenTx: vi.fn() });
+        vi.mocked(api.splitTransfer)
+            .mockResolvedValueOnce({ ok: true })
+            .mockRejectedValueOnce(new Error("offline"));
+        const { user } = renderUI(<TransactionsPage />);
+        await user.click(screen.getByRole("button", { name: "Hide" }));
+        await user.click(screen.getByRole("checkbox", { name: "Transfers (2)" }));
+        await user.keyboard("{Escape}");
+        await user.click(screen.getByLabelText("Select all transactions"));
+        await user.click(screen.getByRole("button", { name: "Unmerge" }));
+        expect(api.splitTransfer).toHaveBeenCalledTimes(2);
+        expect(api.splitTransfer).toHaveBeenCalledWith("a");
+        expect(api.splitTransfer).toHaveBeenCalledWith("b");
+        expect(load).toHaveBeenCalledOnce();
+        expect(useStore.getState().toast).toMatchObject({
+            title: "Could not split all selected transfers",
+            theme: "danger",
+            content: "Error: offline",
+        });
+    });
+
     it("shows a neutral category for expanded transfer legs", async () => {
         seed({
             accounts,
@@ -609,7 +642,11 @@ describe("TransactionsPage", () => {
             transactions: [
                 tx(1, { accountId: 1, categoryId: 2 }),
                 tx(2, { accountId: 2, categoryId: null }),
-                tx(3, { accountId: 3, categoryId: 2 }),
+                tx(3, {
+                    accountId: 3,
+                    categoryId: null,
+                    splits: [{ id: 11, categoryId: 2, amount: -1000, comment: "" }],
+                }),
                 tx(4, { accountId: 1, categoryId: 3 }),
             ],
         });
@@ -617,6 +654,7 @@ describe("TransactionsPage", () => {
         const toggle = async (name: string) => user.click(screen.getByRole("option", { name }));
         await user.click(screen.getByRole("button", { name: "All categories" }));
         await toggle("Food");
+        expect(screen.getByText("tx 3")).toBeInTheDocument();
         await toggle("Uncategorized");
         expect(screen.getByRole("option", { name: "Food" })).toHaveAttribute(
             "aria-selected",
