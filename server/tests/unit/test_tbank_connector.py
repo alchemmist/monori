@@ -282,7 +282,10 @@ class FakePage:
 
             if self.stage in ("phone", "password"):
                 on_click = self.advance
-        elif selector == TBankConnector.SEL_EXPORT_TRIGGER and self.stage == "ops":
+        elif (
+            selector in (TBankConnector.SEL_EXPORT_TRIGGER, TBankConnector.SEL_EXPORT_READY)
+            and self.stage == "ops"
+        ):
             present = True
 
             def on_click() -> None:
@@ -1556,3 +1559,30 @@ def test_date_last_preserves_rows_and_rejects_repeated_header(
     with pytest.raises(PublicConnectorError):
         connector.download_period(FakePage(scenario="logged_in", csv=text + header), plan)
     assert connector.journey.last == "csv_repeated"
+
+
+def test_direct_feed_csv_does_not_open_dropdown(pilot: SyncCapabilities) -> None:
+    class Feed(FakePage):
+        @override
+        def goto(self, url: str, wait_until: str | None = None) -> None:
+            super().goto(url, wait_until)
+            self.url = url.replace("operations/?", "operations/feed/?")
+
+        @override
+        def locator(self, selector: str) -> FakeLocator:
+            assert selector != TBankConnector.SEL_EXPORT_TRIGGER
+            if selector in (TBankConnector.SEL_DIRECT_CSV, TBankConnector.SEL_EXPORT_READY):
+                return FakeLocator(self, present=True)
+            if selector == TBankConnector.SEL_EXPORT_CSV:
+                return FakeLocator(self, present=True, on_click=self.download_csv)
+            return super().locator(selector)
+
+        def download_csv(self) -> None:
+            self.download_triggered = True
+
+    page = Feed(scenario="logged_in", csv=RANGE_HEADER + DEBIT)
+    plan = PullPlan.resolve(LEAP_DAY, SNAPSHOT, pilot)
+    batch = TBankConnector(CREDS, account_ref="fixture").download_period(page, plan)
+    assert page.download_triggered
+    assert [row.amount for row in batch.rows] == [-200]
+    assert batch.status == "partial"
