@@ -910,4 +910,7 @@ it("distinguishes a failed refresh from a failed split and stops on the first fa
     );
     expect(split.mock.calls).toEqual([["c"]]);
     expect(load).toHaveBeenCalledTimes(2);
+    expect(load).toHaveBeenCalledWith({ preserveView: true });
+    load.mockResolvedValue(null);
+    await expect(useStore.getState().splitTransfer("e")).resolves.toBeUndefined();
 });

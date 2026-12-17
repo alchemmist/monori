@@ -168,7 +168,7 @@ const CATS: CategorySeed[] = [
     [7, "Photography", "photo", 2300, 1, [800, 2900], ["Photo Lab"]],
 ];
 
-function build(env?: ImportMetaEnv): Snapshot {
+function build(): Snapshot {
     const categories = CATS.map(([groupId, name, keywords], i) => ({
         id: i + 1,
         groupId,
@@ -235,22 +235,17 @@ function build(env?: ImportMetaEnv): Snapshot {
         // monthly cash withdrawal, represented as a transfer T-Bank -> Cash
         const withdrawal = R(Math.round(between(6000, 12000)));
         const transferId = `demo-tr-${y}-${m}`;
-        // Keep three pairs at the top of the local demo for selection previews.
-        const transferDate =
-            env?.MODE === "development" && y === 2026 && m >= 10
-                ? `2026-12-${18 + m}`
-                : `${y}-${day2(m)}-03`;
         transfers.push({
             id: transferId,
             outTxId: tid,
             inTxId: tid + 1,
             origin: "matched",
             note: "Cash withdrawal",
-            createdAt: transferDate,
+            createdAt: `${y}-${day2(m)}-03`,
         });
         transactions.push({
             id: tid++,
-            date: transferDate,
+            date: `${y}-${day2(m)}-03`,
             amount: -withdrawal,
             description: "Transfer",
             bankCategory: "",
@@ -264,7 +259,7 @@ function build(env?: ImportMetaEnv): Snapshot {
         cashBalance += withdrawal;
         transactions.push({
             id: tid++,
-            date: transferDate,
+            date: `${y}-${day2(m)}-03`,
             amount: withdrawal,
             description: "Transfer",
             bankCategory: "",
@@ -307,4 +302,22 @@ function build(env?: ImportMetaEnv): Snapshot {
     return { accounts: ACCOUNTS, groups: GROUPS, categories, budgets, transactions, transfers };
 }
 
-export const demoSnapshot = build(import.meta.env);
+export const demoSnapshot = build();
+
+// The signed-in seeder uses dates to deduplicate transfers. Only change the
+// isolated preview copy, never the canonical data used for persistent imports.
+export function createDemoView(mode: string): Snapshot {
+    const view = structuredClone(demoSnapshot);
+    if (mode === "development") {
+        const dates = new Map<number, string>();
+        view.transfers.slice(-3).forEach((transfer, i) => {
+            const date = `2026-12-${28 + i}`;
+            transfer.createdAt = date;
+            dates.set(transfer.outTxId, date);
+            dates.set(transfer.inTxId, date);
+        });
+        for (const row of view.transactions) row.date = dates.get(row.id) ?? row.date;
+        view.transactions.sort(compareTx);
+    }
+    return view;
+}

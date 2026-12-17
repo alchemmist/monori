@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { seedDemoData } from "./seedDemo.js";
-import { demoSnapshot } from "./demoData.js";
+import { createDemoView, demoSnapshot } from "./demoData.js";
 import { api } from "../api.js";
 import { buildSnapshot, tx as makeTx } from "../test/render.js";
 import type { Transaction } from "../types.js";
@@ -23,6 +23,21 @@ vi.mock("../api.js", () => ({
 const emptySnapshot = () => buildSnapshot({ accounts: [], groups: [], categories: [] });
 
 describe("demo snapshot", () => {
+    it("moves only local preview pairs, keeping persistent seed identities unchanged", () => {
+        const original = structuredClone(demoSnapshot);
+        const preview = createDemoView("development");
+        expect(preview.transactions.slice(-6).map((t) => t.date)).toEqual([
+            "2026-12-28",
+            "2026-12-28",
+            "2026-12-29",
+            "2026-12-29",
+            "2026-12-30",
+            "2026-12-30",
+        ]);
+        expect(demoSnapshot).toEqual(original);
+        expect(createDemoView("production")).toEqual(original);
+    });
+
     it("does not overdraw the cash account", () => {
         const cash = demoSnapshot.accounts.find((account) => account.name === "Cash");
         if (!cash) throw new Error("demo cash account is missing");

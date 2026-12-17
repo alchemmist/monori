@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { api } from "./api.js";
-import { demoSnapshot } from "./demo/demoData.js";
+import { createDemoView } from "./demo/demoData.js";
 import { mergeCategories } from "./mergeCategories.js";
 import { compareTx, mergeTransactions } from "./mergeTransactions.js";
 import { refundMerchantKey } from "./engine/refunds.js";
@@ -81,8 +81,8 @@ interface StoreState {
     unlinkRefund: (txId: Id) => Promise<void>;
     deleteTransaction: (txId: Id) => Promise<boolean>;
     loadHiddenTx: () => Promise<void>;
-    hideTx: (txId: Id) => void;
-    unhideTx: (txId: Id) => void;
+    hideTx: (txId: Id, describeError?: (error: unknown) => string) => void;
+    unhideTx: (txId: Id, describeError?: (error: unknown) => string) => void;
     setTxAccount: (txId: Id, accountId: Id) => void;
     createAccount: (body: AccountCreate) => Promise<Id>;
     patchAccount: (id: Id, patch: AccountPatch) => Promise<void>;
@@ -378,7 +378,7 @@ export const useStore = create<StoreState>((set, get) => ({
         }
         if (isDemo()) {
             fillGeneration = {};
-            const snapshot = structuredClone(demoSnapshot);
+            const snapshot = createDemoView(import.meta.env.MODE);
             snapshotReplacementEpoch = {};
             set({
                 snapshot: { ...snapshot, transactionsTotal: snapshot.transactions.length },
@@ -1117,7 +1117,7 @@ export const useStore = create<StoreState>((set, get) => ({
         }
     },
 
-    hideTx(txId) {
+    hideTx(txId, describeError = String) {
         const stamp = sessionStamp();
         const replacementEpoch = snapshotReplacementEpoch;
         const { hiddenTx } = get();
@@ -1208,7 +1208,7 @@ export const useStore = create<StoreState>((set, get) => ({
                             toast: {
                                 title: "Failed to hide transaction",
                                 theme: "danger",
-                                content: String(e),
+                                content: describeError(e),
                             },
                         });
                         hiddenRevisions.delete(txId);
@@ -1229,7 +1229,7 @@ export const useStore = create<StoreState>((set, get) => ({
                         toast: {
                             title: "Failed to hide transaction",
                             theme: "danger",
-                            content: String(e),
+                            content: describeError(e),
                         },
                     });
                 }
@@ -1240,7 +1240,7 @@ export const useStore = create<StoreState>((set, get) => ({
         })();
     },
 
-    unhideTx(txId) {
+    unhideTx(txId, describeError = String) {
         const stamp = sessionStamp();
         let replacementEpoch = snapshotReplacementEpoch;
         const { hiddenTx } = get();
@@ -1335,7 +1335,7 @@ export const useStore = create<StoreState>((set, get) => ({
                             toast: {
                                 title: "Failed to unhide transaction",
                                 theme: "danger",
-                                content: String(e),
+                                content: describeError(e),
                             },
                         });
                         hiddenRevisions.delete(txId);
@@ -1364,7 +1364,7 @@ export const useStore = create<StoreState>((set, get) => ({
                         toast: {
                             title: "Failed to unhide transaction",
                             theme: "danger",
-                            content: String(e),
+                            content: describeError(e),
                         },
                     });
                 }
@@ -1684,7 +1684,7 @@ export const useStore = create<StoreState>((set, get) => ({
                     break;
                 }
             }
-            const refreshError = await get().load();
+            const refreshError = await get().load({ preserveView: true });
             if (refreshError !== null) {
                 const result = failure ?? "All selected transfers were split.";
                 throw new Error(`${result} Refresh failed: ${refreshError}. Reload the page.`);

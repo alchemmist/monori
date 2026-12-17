@@ -271,6 +271,37 @@ describe("TransactionsPage", () => {
         expect(screen.getAllByLabelText(/^Select transaction /)).toHaveLength(3);
     });
 
+    it("identifies each failed row in a bulk visibility change", async () => {
+        seed({ transactions: [tx(1), tx(2), tx(3)] });
+        vi.mocked(api.patchTx)
+            .mockResolvedValueOnce({})
+            .mockRejectedValueOnce(new Error("offline"))
+            .mockRejectedValueOnce(new Error("offline"));
+        const { user } = renderUI(<TransactionsPage />);
+        await user.click(screen.getByLabelText("Select all transactions"));
+        await user.click(screen.getByRole("button", { name: "Hide transactions" }));
+        await waitFor(() => expect(useStore.getState().toast?.content).toContain("#1 tx 1"));
+        expect(useStore.getState().toast?.content).toContain("#2 tx 2");
+        expect(useStore.getState().toast?.content).not.toContain("#3");
+        expect(useStore.getState().hiddenTx?.map((t) => t.id)).toEqual([3]);
+    });
+
+    it("refreshes a partial hidden cache on a transaction link", async () => {
+        window.history.replaceState({}, "", "/transactions?transactionId=22");
+        seed({ transactions: [tx(1)] });
+        const loadHiddenTx = vi
+            .fn()
+            .mockImplementation(() =>
+                useStore.setState({
+                    hiddenTx: [tx(5, { hidden: true }), tx(22, { hidden: true })],
+                }),
+            );
+        useStore.setState({ hiddenTx: [tx(5, { hidden: true })], loadHiddenTx });
+        renderUI(<TransactionsPage />);
+        expect(loadHiddenTx).toHaveBeenCalledOnce();
+        expect(await screen.findByText("tx 22")).toBeInTheDocument();
+    });
+
     it("distinguishes hidden actions, the count and empty loading progress", async () => {
         seed({ accounts, transactions: [tx(1, { amount: -234 })] });
         const hideTx = vi.fn(),
@@ -295,7 +326,7 @@ describe("TransactionsPage", () => {
         expect(screen.queryByText("hidden", { exact: true })).toBeNull();
         expect(screen.queryByRole("button", { name: /split ·/ })).toBeNull();
         await user.click(hideButton);
-        expect(hideTx).toHaveBeenCalledWith(1);
+        expect(hideTx).toHaveBeenCalledWith(1, expect.any(Function));
         await user.click(screen.getByRole("button", { name: "Hide" }));
         await user.click(screen.getByRole("checkbox", { name: /^Hidden/ }));
         expect(container.querySelector(".tx-count")).not.toHaveTextContent("hidden");
@@ -307,7 +338,7 @@ describe("TransactionsPage", () => {
         expect(unhideButton.innerHTML).not.toBe(icon);
         expect(screen.getByText("hidden", { exact: true })).toBeInTheDocument();
         await user.click(unhideButton);
-        expect(unhideTx).toHaveBeenCalledWith(2);
+        expect(unhideTx).toHaveBeenCalledWith(2, expect.any(Function));
     });
 
     it("cycles numeric and chronological ordering independently and restores the ledger", async () => {

@@ -27,7 +27,7 @@ import { orderedGroups, categoriesByGroup } from "../categoryOrder.js";
 import { amountInput, money, fmtDate, parseRub } from "../format.js";
 import { useWindowedRows } from "../useWindowedRows.js";
 import { useLedgerMotion } from "./useLedgerMotion.js";
-import { compareTx } from "../mergeTransactions.js";
+import { mergeTransactions } from "../mergeTransactions.js";
 import TransactionAmountFilter, {
     type AmountRange,
 } from "../components/TransactionAmountFilter.jsx";
@@ -103,8 +103,8 @@ export default function TransactionsPage() {
     const [amountRange, setAmountRange] = useState<AmountRange>([null, null]);
 
     useEffect(() => {
-        if (showHidden && hiddenTx == null) void loadHiddenTx();
-    }, [showHidden, hiddenTx, loadHiddenTx]);
+        if (showHidden) void loadHiddenTx();
+    }, [showHidden, loadHiddenTx]);
     const [transferring, setTransferring] = useState(false);
     const [selection, setSelected] = useState<Set<Id | string>>(new Set());
     const [unmerging, setUnmerging] = useState(false);
@@ -219,12 +219,10 @@ export default function TransactionsPage() {
         return [uncategorized, ...clone];
     };
 
-    // merged (and sorted) once here, so typing in the search box only refilters
-    // instead of re-sorting the whole ledger on every keystroke
-    const combined = useMemo(() => {
-        if (hiddenTx == null || hiddenTx.length === 0) return snapshot.transactions;
-        return [...snapshot.transactions, ...hiddenTx].sort(compareTx);
-    }, [snapshot.transactions, hiddenTx]);
+    const combined = useMemo(
+        () => mergeTransactions(snapshot.transactions, hiddenTx ?? []),
+        [snapshot.transactions, hiddenTx],
+    );
 
     const transactionAmounts = useMemo(
         () => new Map([...snapshot.transactions, ...(hiddenTx ?? [])].map((t) => [t.id, t.amount])),
@@ -366,10 +364,13 @@ export default function TransactionsPage() {
     const mixedVisibility = !restore && chosen.some((t) => t.hidden === true);
     const visibilityDisabled = mixedVisibility || transferIds.length > 0;
     const changeVisibility = () => {
-        if (visibilityDisabled) return;
+        const update = restore ? unhideTx : hideTx;
+        const failed: string[] = [];
         for (const t of chosen) {
-            if (restore) unhideTx(t.id);
-            else hideTx(t.id);
+            update(t.id, (error) => {
+                failed.push(`#${t.id} ${t.description}`);
+                return `Failed: ${failed.join(", ")}. ${String(error)}`;
+            });
         }
         setSelected(new Set());
     };
@@ -521,10 +522,7 @@ export default function TransactionsPage() {
                 className={`cat-row${leg ? " tx-row_leg" : ""}${splitPart ? " tx-row_leg" : ""}${t.hidden === true ? " tx-hidden-row" : ""}`}
             >
                 <td className="tx-selection">
-                    {!splitPart &&
-                        !leg &&
-                        selectableIds.has(transactionId) &&
-                        selectionBox(transactionId)}
+                    {!leg && selectableIds.has(transactionId) && selectionBox(transactionId)}
                 </td>
                 <td style={{ textAlign: "left" }} className="tx-cell num">
                     {editable ? (
@@ -796,9 +794,7 @@ export default function TransactionsPage() {
 
     // measure a real row once it's on screen so the spacer math matches the DOM
     useLayoutEffect(() => {
-        const row = bodyRef.current?.querySelector<HTMLTableRowElement>(
-            "tr.cat-row:not(.tx-row-exit)",
-        );
+        const row = bodyRef.current?.querySelector("tr.cat-row");
         const h = row?.getBoundingClientRect().height;
         if (h != null && h !== 0 && Math.abs(h - rowH) > 0.5) setRowH(h);
     }, [items.length, rowH]);
