@@ -940,11 +940,7 @@ export const useStore = create<StoreState>((set, get) => ({
         return chainedRefundMutation(txId, async () => {
             if (stamp.epoch !== sessionEpoch || replacementEpoch !== snapshotReplacementEpoch)
                 return;
-            const before = requireSnapshot(get().snapshot);
-            const refund = before.transactions.find((transaction) => transaction.id === txId);
-            const result = isDemo()
-                ? { categoryId: refund?.categoryId ?? null }
-                : await api.unlinkRefund(txId);
+            const result = isDemo() ? { categoryId: null } : await api.unlinkRefund(txId);
             if (stamp.epoch !== sessionEpoch || replacementEpoch !== snapshotReplacementEpoch)
                 return;
             set((state) => {
@@ -985,7 +981,8 @@ export const useStore = create<StoreState>((set, get) => ({
                 .filter((t) => t.id !== txId)
                 .map((transaction) => {
                     let updated = transaction;
-                    if (transaction.refundOfId === txId) updated = { ...updated, refundOfId: null };
+                    if (transaction.refundOfId === txId)
+                        updated = { ...updated, refundOfId: null, categoryId: null };
                     if ((transaction.refundIds ?? []).includes(txId))
                         updated = {
                             ...updated,

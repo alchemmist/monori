@@ -270,20 +270,15 @@ def test_categorize_guards_on_empty_desc_and_zero_amount() -> None:
     assert categorize("", -500, rules) is None
 
 
-def test_categorize_files_a_refund_back_into_its_expense_envelope() -> None:
-    """
-    A merchant's money coming back is a refund: it must land in the envelope.
-
-    it left, not drift to uncategorized where the budget cannot see it. Income.
-    keywords still win first, so a real inflow is never mistaken for a refund.
-    """
+def test_categorize_does_not_infer_refunds() -> None:
+    """Only linked refunds inherit expense categories."""
     groups = {1: "expense", 2: "income"}
     cats: list[CategoryDefinition] = [
         CategoryDefinition(10, "Groceries", "Pyaterochka", 1),
         CategoryDefinition(20, "Cashback", "Cashback|pyaterochka cashback", 2),
     ]
     rules = build_rules(cats, groups)
-    assert categorize("Pyaterochka refund", 8470, rules) == 10
+    assert categorize("Pyaterochka refund", 8470, rules) is None
     assert categorize("Pyaterochka cashback", 100, rules) == 20
     assert categorize("Transfer from mom", 5000, rules) is None
     assert categorize("Pyaterochka", -100, rules) == 10

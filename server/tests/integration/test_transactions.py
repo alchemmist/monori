@@ -1,4 +1,6 @@
 # Copyright (c) 2026
+import sqlite3
+
 import pytest
 from fastapi.testclient import TestClient
 from pydantic import TypeAdapter, ValidationError
@@ -170,17 +172,19 @@ def test_transaction_category_must_match_amount_direction(api: Api, client: Test
         client.patch(f"/api/transactions/{expense}", json={"categoryId": salary}).status_code == 400
     )
     assert (
-        client.patch(f"/api/transactions/{income_tx}", json={"categoryId": food}).status_code == 200
+        client.patch(f"/api/transactions/{income_tx}", json={"categoryId": food}).status_code == 400
     )
-    assert client.patch(f"/api/transactions/{expense}", json={"amount": 100}).status_code == 200
+    assert client.patch(f"/api/transactions/{expense}", json={"amount": 100}).status_code == 400
 
     bulk = client.post(
         "/api/transactions/bulk",
         json={"action": "categorize", "ids": [expense, income_tx], "categoryId": food},
     )
-    assert bulk.status_code == 200
+    assert bulk.status_code == 400
     assert api.tx_by(expense).category_id == food
-    assert api.tx_by(income_tx).category_id == food
+    assert api.tx_by(income_tx).category_id == salary
+    assert client.patch(f"/api/groups/{expenses}", json={"kind": "income"}).status_code == 409
+    assert client.patch(f"/api/categories/{food}", json={"groupId": income}).status_code == 409
 
 
 def test_partial_refunds_link_to_purchase_and_inherit_category(
@@ -266,25 +270,19 @@ def test_partial_refunds_link_to_purchase_and_inherit_category(
     )
 
 
-def test_link_refund_rejects_legacy_income_category(api: Api, client: TestClient) -> None:
-    income = api.group("Income", "income")
-    salary = api.category("Salary", income)
-    purchase = api.tx("2026-01-01", -30_00)
-    refund = api.tx("2026-01-02", 10_00)
-    c = conn()
-    try:
-        c.execute("UPDATE transactions SET category_id=? WHERE id=?", (salary, purchase))
-        c.commit()
-    finally:
-        c.close()
-
-    suggestions = client.get(f"/api/transactions/{refund}/refund-suggestions").json()["rows"]
-    assert all(row["id"] != purchase for row in suggestions)
-
-    response = client.put(f"/api/transactions/{refund}/refund", json={"originalId": purchase})
-
-    assert response.status_code == 400
-    assert response.json()["detail"] == "expense transaction requires an expense category"
+def test_category_sign_enforced_on_patch_and_direct_sql(api: Api, client: TestClient) -> None:
+    salary = api.category("Salary", api.group("Income", "income"))
+    food = api.category("Food", api.group("Spending", "expense"))
+    for amount, wrong in [(-3000, salary), (1000, food)]:
+        tx = api.tx("2026-01-01", amount)
+        response = client.patch(f"/api/transactions/{tx}", json={"categoryId": wrong})
+        assert response.status_code == 400
+        c = conn()
+        try:
+            with pytest.raises(sqlite3.IntegrityError):
+                c.execute("UPDATE transactions SET category_id=? WHERE id=?", (wrong, tx))
+        finally:
+            c.close()
 
 
 def test_refund_suggestions_validation_and_unlink(api: Api, client: TestClient) -> None:
@@ -442,7 +440,7 @@ def test_refund_suggestions_validation_and_unlink(api: Api, client: TestClient) 
 
     assert client.delete(f"/api/transactions/{refund}/refund").status_code == 200
     assert api.tx_by(refund).refund_of_id is None
-    assert api.tx_by(refund).category_id == food
+    assert api.tx_by(refund).category_id is None
     assert api.tx_by(purchase).refund_ids == []
 
     assert client.delete(f"/api/transactions/{refund}/refund").status_code == 404

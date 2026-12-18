@@ -1,6 +1,7 @@
 # Copyright (c) 2026
 """Provide backend functionality."""
 
+import sqlite3
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -156,10 +157,13 @@ def patch_group(
             ).fetchone()
             if not group_type:
                 raise HTTPException(400, "kind must be 'income', 'expense', or 'goal'")
-            c.execute(
-                "UPDATE category_groups SET type_id=? WHERE id=?",
-                (row_int(group_type, "id"), group_id),
-            )
+            try:
+                c.execute(
+                    "UPDATE category_groups SET type_id=? WHERE id=?",
+                    (row_int(group_type, "id"), group_id),
+                )
+            except sqlite3.IntegrityError:
+                raise HTTPException(409, "cannot change the direction of a used group") from None
         c.commit()
         return {"ok": True}
     finally:

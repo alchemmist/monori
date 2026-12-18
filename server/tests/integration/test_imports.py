@@ -208,7 +208,7 @@ def test_import_commit_accepts_goal_category(api: Api, client: TestClient) -> No
     assert imported.total == 1
 
 
-def test_import_commit_allows_expense_category_for_positive_refund(
+def test_import_commit_rejects_expense_category_for_inflow(
     api: Api,
     client: TestClient,
 ) -> None:
@@ -234,7 +234,7 @@ def test_import_commit_allows_expense_category_for_positive_refund(
         "/api/import/commit",
         json={"accountId": api.default_account(), "rows": payload},
     )
-    assert refund.status_code == 200
+    assert refund.status_code == 400
 
 
 def test_commit_rejects_unknown_account(client: TestClient) -> None:
@@ -250,18 +250,10 @@ def test_preview_rejects_oversized_statement(api: Api, client: TestClient) -> No
     assert r.json()["detail"] == "statement is too large"
 
 
-def test_import_preview_preserves_expense_category_for_refund(
-    api: Api,
-) -> None:
-    """
-    The refund fallback in the categorizer would happily file "Lenta +100" into.
-
-    Groceries — but the commit rejects wrong-direction categories, so a preview.
-    proposing one would make the whole statement unimportable.
-    """
+def test_import_preview_does_not_infer_a_refund(api: Api) -> None:
     expenses = api.group("Expenses")
-    groceries = api.category("Groceries", expenses, keywords="lenta")
+    api.category("Groceries", expenses, keywords="lenta")
     refund = api.statement.splitlines()[0].replace("-100,00", "100,00") + "\n"
     rows = api.preview(refund)
     assert rows[0].amount > 0
-    assert rows[0].category_id == groceries
+    assert rows[0].category_id is None

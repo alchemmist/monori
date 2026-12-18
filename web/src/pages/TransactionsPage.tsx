@@ -209,15 +209,15 @@ export default function TransactionsPage() {
             return cur
                 ? [{ value: String(cur.id), label: cur.name }]
                 : [{ value: "", label: "Uncategorized" }];
-        const kinds = t.amount < 0 ? ["expense"] : t.amount > 0 ? ["income", "expense"] : null;
-        const matchingSections = kinds
-            ? catSections.filter((section) => kinds.includes(section.kind ?? ""))
+        const kind = t.amount < 0 ? "expense" : t.amount > 0 ? "income" : null;
+        const matchingSections = kind
+            ? catSections.filter((section) => section.kind === kind)
             : catSections;
         if (!cur || !cur.archived) return [uncategorized, ...matchingSections];
         const g = groupById.get(cur.groupId);
         const opt = { value: String(cur.id), label: cur.name };
         const clone = matchingSections.map((s) => ({ ...s, options: [...s.options] }));
-        if (kinds && !kinds.includes(g?.kind ?? "")) return [uncategorized, ...clone];
+        if (kind && g?.kind !== kind) return [uncategorized, ...clone];
         const sec = clone.find((s) => s.id === cur.groupId);
         if (sec) sec.options.push(opt);
         else

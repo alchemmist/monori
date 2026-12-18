@@ -303,6 +303,8 @@ def _validate_import_categories(c: DatabaseConnection, uid: int, rows: list[Comm
         if category is None:
             raise HTTPException(400, "unknown category")
         sign = row_int(category, "transaction_sign")
+        if row.amount > 0 and sign != 1:
+            raise HTTPException(400, "income transaction requires an income category")
         if row.amount < 0 and sign != -1:
             raise HTTPException(400, "expense transaction requires an expense category")
 

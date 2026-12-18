@@ -378,8 +378,7 @@ def test_load_rules_rules_route_money_by_direction(tmp_path: Path) -> None:
     """
     The rules the builder returns really do split income from expense.
 
-    A positive amount matching an expense keyword is a refund and belongs to the
-    expense side, which only the kind read from the group type can express.
+    A merchant keyword alone does not establish a refund link.
     """
     c = _db(tmp_path / "categorize")
     _seed(c, [("Inc", "income", "salary", 1), ("Exp", "expense", "cafe", 2)])
@@ -387,7 +386,7 @@ def test_load_rules_rules_route_money_by_direction(tmp_path: Path) -> None:
 
     assert categorize("salary transfer in", 500, rules) == _cat_id(c, "inc_cat")
     assert categorize("cafe lunch", -500, rules) == _cat_id(c, "exp_cat")
-    assert categorize("cafe refund", 500, rules) == _cat_id(c, "exp_cat")
+    assert categorize("cafe refund", 500, rules) is None
     assert categorize("salary", -500, rules) is None
     assert categorize("", -500, rules) is None
 

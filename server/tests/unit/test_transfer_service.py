@@ -31,11 +31,11 @@ def ledger() -> Iterator[sqlite3.Connection]:
     )
     c.execute(
         "INSERT INTO category_groups (id, user_id, name, sort, type_id)"
-        " VALUES (30, 1, 'Spending', 0, 2)",
+        " VALUES (30, 1, 'Spending', 0, 2), (40, 1, 'Income', 1, 1)",
     )
     c.executemany(
-        "INSERT INTO categories (id, group_id, name) VALUES (?, 30, ?)",
-        [(31, "Outgoing category"), (32, "Incoming category")],
+        "INSERT INTO categories (id, group_id, name) VALUES (?, ?, ?)",
+        [(31, 30, "Outgoing category"), (32, 40, "Incoming category")],
     )
     try:
         yield c
@@ -76,6 +76,15 @@ def tx_state(c: sqlite3.Connection) -> list[tuple[int, int, int | None, str | No
             "SELECT id, amount, category_id, transfer_id FROM transactions ORDER BY id"
         )
     ]
+
+
+def test_split_does_not_restore_category_moved_to_income(ledger: sqlite3.Connection) -> None:
+    pair = add_pair(ledger)
+    ledger.execute("UPDATE transactions SET category_id=31 WHERE id=101")
+    transfer_id = service.link(ledger, 1, pair)
+    ledger.execute("UPDATE categories SET group_id=40 WHERE id=31")
+    assert service.split(ledger, 1, transfer_id)
+    assert tx_state(ledger)[0] == (101, -5000, None, None)
 
 
 def test_link_and_split_preserve_legs_categories_and_metadata(
@@ -187,8 +196,8 @@ def test_link_rejects_either_already_linked_leg(ledger: sqlite3.Connection, leg:
 def test_link_rejects_either_split_leg(ledger: sqlite3.Connection, leg: int) -> None:
     pair = add_pair(ledger)
     ledger.execute(
-        "INSERT INTO splits (transaction_id, category_id, amount) VALUES (?, 31, 5000)",
-        (leg,),
+        "INSERT INTO splits (transaction_id, category_id, amount) VALUES (?, ?, ?)",
+        (leg, 31, -5000) if leg == 101 else (leg, 32, 5000),
     )
     before = tx_state(ledger)
     with pytest.raises(

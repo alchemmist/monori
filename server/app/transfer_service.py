@@ -253,14 +253,18 @@ def split(c: DatabaseConnection, uid: int, transfer_id: str) -> bool:
     if raw_row is None:
         return False
     row = TransferSplitRecord.from_row(raw_row)
-    c.execute(
-        "UPDATE transactions SET transfer_id=NULL, category_id=? WHERE id=?",
-        (row.out_category_id, row.out_tx_id),
-    )
-    c.execute(
-        "UPDATE transactions SET transfer_id=NULL, category_id=? WHERE id=?",
-        (row.in_category_id, row.in_tx_id),
-    )
+    # A saved category may have moved or been deleted while the legs were linked.
+    for category, tx_id, sign in (
+        (row.out_category_id, row.out_tx_id, -1),
+        (row.in_category_id, row.in_tx_id, 1),
+    ):
+        c.execute(
+            "UPDATE transactions SET transfer_id=NULL, category_id=("
+            " SELECT c.id FROM categories c JOIN category_groups g ON g.id=c.group_id"
+            " JOIN category_group_types t ON t.id=g.type_id"
+            " WHERE c.id=? AND g.user_id=? AND t.transaction_sign=?) WHERE id=?",
+            (category, uid, sign, tx_id),
+        )
     c.execute("DELETE FROM transfers WHERE id=?", (transfer_id,))
     return True
 

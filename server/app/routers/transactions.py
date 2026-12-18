@@ -177,6 +177,8 @@ class RefundSuggestionsResponse:
 def _validate_category_type(transaction_sign: int, amount: int, *, is_refund: bool = False) -> None:
     if amount < 0 and transaction_sign != -1:
         raise HTTPException(400, "expense transaction requires an expense category")
+    if amount > 0 and not is_refund and transaction_sign != 1:
+        raise HTTPException(400, "income transaction requires an income category")
     if amount > 0 and is_refund and transaction_sign != -1:
         raise HTTPException(400, "linked refund requires an expense category")
 
@@ -635,10 +637,6 @@ def link_refund(
             " ON CONFLICT(refund_tx_id) DO UPDATE SET original_tx_id=excluded.original_tx_id",
             (refund_tx_id, body.original_id),
         )
-        c.execute(
-            "UPDATE transactions SET category_id=? WHERE id=?",
-            (original.category_id, refund_tx_id),
-        )
         c.commit()
         return RefundLinkResponse(
             ok=True,
@@ -655,7 +653,7 @@ def unlink_refund(
     user: Annotated[AuthenticatedUser, Depends(current_user)],
 ) -> RefundUnlinkResponse:
     """
-    Remove a refund link while preserving its category.
+    Remove a refund link and clear its inherited category.
     """
     uid = user.id
     c = conn()
@@ -671,7 +669,7 @@ def unlink_refund(
         if not deleted:
             raise HTTPException(404, "refund link not found")
         c.commit()
-        return RefundUnlinkResponse(ok=True, category_id=refund.category_id)
+        return RefundUnlinkResponse(ok=True, category_id=None)
     finally:
         c.close()
 

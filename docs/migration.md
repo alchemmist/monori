@@ -168,7 +168,8 @@ something ambiguous. The ones a hand-kept workbook usually raises:
   a fifth of everything.
 - **`N category names in the sheet match nothing in monori`** — raised on the
   result screen, not the preview: those rows were imported uncategorized rather
-  than filed under a guess. Re-running the
+  than filed under a guess. This includes names that only match categories of
+  the opposite direction. Re-running the
   migration will not fix them: the rows already exist and get skipped as
   duplicates, so categorize them in monori instead.
 - **`opening balance: N was already there …`** — the spreadsheet's first month

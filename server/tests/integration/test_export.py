@@ -5,8 +5,6 @@ import pytest
 from fastapi.testclient import TestClient
 from openpyxl import Workbook, load_workbook
 
-from monori.server.app.db import connect
-from monori.server.app.importer import tx_hash
 from monori.server.app.workbook.parser import parse_workbook
 from monori.server.tests.conftest import AccountOptions, Api, TransactionOptions
 
@@ -477,23 +475,12 @@ def test_export_zero_balance_is_grey(api: Api, client: TestClient) -> None:
 
 
 def test_export_dashdata_refund_reduces_expense(api: Api, client: TestClient) -> None:
-    """
-    Direction enforcement keeps the API from filing an inflow into an expense.
-
-    category, but migrated workbooks and old synced statements carry such.
-    refund rows — DashData must still net them out of the category's spend.
-    """
+    """Only a linked inflow reduces the purchase's category spend."""
     cat, acct = _setup(api, client)
-    date, amount, desc = "2026-01-20T10:00:00", 2550, "Refund"
-    db = connect()
-    db.execute(
-        "INSERT INTO transactions"
-        " (date, amount, description, account_id, category_id, hash, source)"
-        " VALUES (?, ?, ?, ?, ?, ?, 'sync')",
-        (date, amount, desc, acct, cat, tx_hash(acct, date, amount, desc)),
-    )
-    db.commit()
-    db.close()
+    purchase = next(t for t in api.snapshot().transactions if t.category_id == cat)
+    refund = api.tx("2026-01-20T10:00:00", 2550, TransactionOptions(account_id=acct))
+    response = client.put(f"/api/transactions/{refund}/refund", json={"originalId": purchase.id})
+    assert response.status_code == 200
     ws = _export(client)["DashData"]
     row = [c.value for c in ws[2]]
     assert row[1] == 5000.0

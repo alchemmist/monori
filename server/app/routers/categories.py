@@ -256,7 +256,10 @@ def _move_category(
     target = GoalGroupRecord.from_row(target_group)
     if target.is_goal and not patch.goal_target_provided and category.goal_target is None:
         raise HTTPException(400, "goalTarget is required for goal categories")
-    c.execute("UPDATE categories SET group_id=? WHERE id=?", (patch.group_id, cat_id))
+    try:
+        c.execute("UPDATE categories SET group_id=? WHERE id=?", (patch.group_id, cat_id))
+    except sqlite3.IntegrityError:
+        raise HTTPException(409, "cannot change the direction of a used category") from None
     if not target.is_goal:
         c.execute(
             "UPDATE categories SET goal_target=NULL, goal_status=NULL,"

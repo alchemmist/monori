@@ -236,6 +236,18 @@ def test_named_category_outside_the_sheet_beats_keywords(tmp_path: Path) -> None
     assert named == "Pets"
 
 
+def test_workbook_inflow_does_not_infer_a_refund(tmp_path: Path) -> None:
+    c, uid, acct = _db(tmp_path)
+    parsed = _parsed()
+    parsed.transactions[0] = replace(parsed.transactions[0], amount=12550)
+    result = apply_workbook(c, uid, parsed, {"RUB:": acct})
+    row = c.execute("SELECT category_id FROM transactions WHERE amount=12550").fetchone()
+    assert row is not None
+    assert row[0] is None
+    assert any("Groceries" in warning for warning in result.warnings)
+    c.close()
+
+
 def test_unknown_named_category_is_left_uncategorized_not_guessed(tmp_path: Path) -> None:
     c, uid, acct = _db(tmp_path)
     parsed = _parsed()

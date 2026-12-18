@@ -36,9 +36,9 @@ from monori.server.app.workbook.models import (
 
 _LABEL_RE = re.compile("SQL column '([^']*)'")
 _NUMERIC = 7
-_NUMERIC_NAMES = frozenset({"id", "group_id", "s", "year", "month"})
+_NUMERIC_NAMES = frozenset({"id", "group_id", "s", "year", "month", "transaction_sign"})
 _ANSWER_NAMES = {
-    "index": ("name", "id"),
+    "index": ("name", "id", "transaction_sign"),
     "groups": ("id", "name"),
     "upsert": ("id", "group_id", "name"),
     "max": ("group_id", "s"),
@@ -46,7 +46,7 @@ _ANSWER_NAMES = {
 }
 _TEXT_NAMES = frozenset({"name", "kind", "keywords", "day", "description", "hash"})
 _STATEMENTS = {
-    "index": "SELECT c.id, c.name FROM categories c",
+    "index": "SELECT c.id, c.name, t.transaction_sign FROM categories c",
     "groups": "SELECT id, name FROM category_groups",
     "upsert": "SELECT c.id, c.group_id, c.name FROM categories c",
     "max": "SELECT c.group_id, MAX(c.sort) s FROM categories c",
@@ -213,7 +213,7 @@ def test_index_validates_name_before_reaching_for_the_id() -> None:
     healthy = _outcome("index", index, (1,), healthy_rest)
 
     assert broken == "name"
-    assert healthy == "{'text': [7]}"
+    assert healthy == "({'text': [7]}, {7: 7})"
 
 
 def test_readers_ask_for_the_catalog_their_probes_depend_on() -> None:
@@ -243,6 +243,7 @@ def test_readers_ask_for_the_catalog_their_probes_depend_on() -> None:
         ("groups", _reader("_upsert_groups"), (1, []), "id", "id"),
         ("index", _reader("_category_index"), (1,), "name", "name"),
         ("index", _reader("_category_index"), (1,), "id", "id"),
+        ("index", _reader("_category_index"), (1,), "transaction_sign", "transaction_sign"),
         (
             "upsert",
             _reader("_upsert_categories"),

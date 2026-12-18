@@ -354,3 +354,104 @@ CREATE TABLE IF NOT EXISTS sync_schedules (
   enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
   retry_count INTEGER NOT NULL DEFAULT 0 CHECK (retry_count BETWEEN 0 AND 3)
 );
+
+CREATE TRIGGER IF NOT EXISTS transactions_sign_insert
+BEFORE INSERT ON transactions
+WHEN NEW.amount <> 0 AND (SELECT gt.transaction_sign FROM categories c
+    JOIN category_groups g ON g.id=c.group_id
+    JOIN category_group_types gt ON gt.id=g.type_id
+    WHERE c.id=NEW.category_id) <>
+    CASE WHEN NEW.amount < 0
+        OR EXISTS (SELECT 1 FROM refund_links WHERE refund_tx_id=NEW.id)
+        THEN -1 ELSE 1 END
+BEGIN
+    SELECT RAISE(ABORT, 'category sign mismatch');
+END;
+
+CREATE TRIGGER IF NOT EXISTS transactions_sign_update
+BEFORE UPDATE OF category_id, amount ON transactions
+WHEN NEW.amount <> 0 AND (SELECT gt.transaction_sign FROM categories c
+    JOIN category_groups g ON g.id=c.group_id
+    JOIN category_group_types gt ON gt.id=g.type_id
+    WHERE c.id=NEW.category_id) <>
+    CASE WHEN NEW.amount < 0
+        OR EXISTS (SELECT 1 FROM refund_links WHERE refund_tx_id=NEW.id)
+        THEN -1 ELSE 1 END
+BEGIN
+    SELECT RAISE(ABORT, 'category sign mismatch');
+END;
+
+CREATE TRIGGER IF NOT EXISTS splits_sign_insert
+BEFORE INSERT ON splits
+WHEN NEW.amount <> 0 AND (SELECT gt.transaction_sign FROM categories c
+    JOIN category_groups g ON g.id=c.group_id
+    JOIN category_group_types gt ON gt.id=g.type_id
+    WHERE c.id=NEW.category_id) <>
+    CASE WHEN NEW.amount < 0 THEN -1 ELSE 1 END
+BEGIN
+    SELECT RAISE(ABORT, 'category sign mismatch');
+END;
+
+CREATE TRIGGER IF NOT EXISTS splits_sign_update
+BEFORE UPDATE OF category_id, amount ON splits
+WHEN NEW.amount <> 0 AND (SELECT gt.transaction_sign FROM categories c
+    JOIN category_groups g ON g.id=c.group_id
+    JOIN category_group_types gt ON gt.id=g.type_id
+    WHERE c.id=NEW.category_id) <>
+    CASE WHEN NEW.amount < 0 THEN -1 ELSE 1 END
+BEGIN
+    SELECT RAISE(ABORT, 'category sign mismatch');
+END;
+
+CREATE TRIGGER IF NOT EXISTS categories_sign
+BEFORE UPDATE OF group_id ON categories
+WHEN (SELECT transaction_sign FROM category_group_types t JOIN category_groups g
+    ON g.type_id=t.id WHERE g.id=OLD.group_id) <>
+    (SELECT transaction_sign FROM category_group_types t JOIN category_groups g
+    ON g.type_id=t.id WHERE g.id=NEW.group_id)
+    AND (EXISTS (SELECT 1 FROM transactions WHERE category_id=OLD.id)
+    OR EXISTS (SELECT 1 FROM splits WHERE category_id=OLD.id))
+BEGIN
+    SELECT RAISE(ABORT, 'category sign mismatch');
+END;
+
+CREATE TRIGGER IF NOT EXISTS groups_sign
+BEFORE UPDATE OF type_id ON category_groups
+WHEN (SELECT transaction_sign FROM category_group_types WHERE id=OLD.type_id) <>
+    (SELECT transaction_sign FROM category_group_types WHERE id=NEW.type_id)
+    AND EXISTS (SELECT 1 FROM categories c WHERE group_id=OLD.id
+    AND (EXISTS (SELECT 1 FROM transactions WHERE category_id=c.id)
+    OR EXISTS (SELECT 1 FROM splits WHERE category_id=c.id)))
+BEGIN
+    SELECT RAISE(ABORT, 'category sign mismatch');
+END;
+
+CREATE TRIGGER IF NOT EXISTS types_sign
+BEFORE UPDATE OF transaction_sign ON category_group_types
+WHEN NEW.transaction_sign <> OLD.transaction_sign
+BEGIN
+    SELECT RAISE(ABORT, 'category sign mismatch');
+END;
+
+CREATE TRIGGER IF NOT EXISTS inherit_refund_insert
+AFTER INSERT ON refund_links
+BEGIN
+    UPDATE transactions SET category_id=(
+        SELECT category_id FROM transactions WHERE id=NEW.original_tx_id
+    ) WHERE id=NEW.refund_tx_id;
+END;
+
+CREATE TRIGGER IF NOT EXISTS inherit_refund_update
+AFTER UPDATE ON refund_links
+BEGIN
+    UPDATE transactions SET category_id=NULL WHERE id=OLD.refund_tx_id;
+    UPDATE transactions SET category_id=(
+        SELECT category_id FROM transactions WHERE id=NEW.original_tx_id
+    ) WHERE id=NEW.refund_tx_id;
+END;
+
+CREATE TRIGGER IF NOT EXISTS clear_refund_category
+AFTER DELETE ON refund_links
+BEGIN
+    UPDATE transactions SET category_id=NULL WHERE id=OLD.refund_tx_id;
+END;

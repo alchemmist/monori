@@ -190,7 +190,7 @@ describe("ImportPanel", () => {
         expect(screen.getByRole("button", { name: "Uncategorized" })).toBeInTheDocument();
     });
 
-    it("offers income and expense categories for positive amounts", async () => {
+    it("offers only income categories for positive amounts", async () => {
         seed({
             accounts,
             transactions: [
@@ -223,7 +223,7 @@ describe("ImportPanel", () => {
 
         await user.click(screen.getByRole("button", { name: "Uncategorized" }));
         expect(await screen.findByRole("option", { name: "Salary" })).toBeInTheDocument();
-        expect(screen.getByRole("option", { name: "Groceries" })).toBeInTheDocument();
+        expect(screen.queryByRole("option", { name: "Groceries" })).not.toBeInTheDocument();
     });
 
     it("does not overbook a purchase across import refund hints", async () => {

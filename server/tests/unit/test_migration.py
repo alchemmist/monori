@@ -17,7 +17,7 @@ from monori.server.app.importer import tx_hash
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-HEAD = "0032"
+HEAD = "0033"
 assert LEGACY_REVISIONS[-1] == "0006"
 
 OLD_SCHEMA = """
@@ -757,3 +757,43 @@ INSERT INTO sync_schedules VALUES (1,1,'scope','UTC',6,100,'key','scheduled',1);
             0,
         )
     prior.close()
+
+
+def test_0033_preserves_linked_refunds_and_rejects_mismatches(tmp_path: pathlib.Path) -> None:
+    path = tmp_path / "sign.db"
+    cfg = _alembic_config(path)
+    command.upgrade(cfg, "0032")
+    with sqlite3.connect(path) as old:
+        old.executescript("""
+INSERT INTO accounts (id,name) VALUES (10,'Card');
+INSERT INTO category_groups (id,name,sort,type_id) VALUES (10,'Food',0,2),(11,'Inflow',1,1);
+INSERT INTO categories (id,group_id,name) VALUES (10,10,'Cafe'),(11,11,'Salary');
+INSERT INTO transactions (id,date,amount,category_id,account_id,hash) VALUES
+    (1,'2026-01-01',-100,10,10,'a'),(2,'2026-01-02',50,10,10,'b'),
+    (3,'2026-01-03',100,10,10,'c'),(4,'2026-01-04',-50,11,10,'d');
+INSERT INTO refund_links VALUES (2,1);
+INSERT INTO splits (transaction_id,category_id,amount) VALUES (3,10,100);
+""")
+    old.close()
+    with pytest.raises(RuntimeError, match="incompatible split"):
+        command.upgrade(cfg, "head")
+    with sqlite3.connect(path) as old:
+        old.execute("UPDATE splits SET category_id=11")
+    old.close()
+    command.upgrade(cfg, "head")
+    with sqlite3.connect(path) as db:
+        db.execute("PRAGMA foreign_keys=ON")
+        categories = db.execute("SELECT category_id FROM transactions ORDER BY id").fetchall()
+        assert categories == [(10,), (10,), (None,), (None,)]
+        for statement in (
+            "UPDATE transactions SET amount=100 WHERE id=1",
+            "UPDATE categories SET group_id=11 WHERE id=10",
+            "UPDATE category_groups SET type_id=2 WHERE id=11",
+            "UPDATE splits SET category_id=10",
+        ):
+            with pytest.raises(sqlite3.IntegrityError, match="category sign mismatch"):
+                db.execute(statement)
+        db.execute("DELETE FROM transactions WHERE id=1")
+        assert db.execute("SELECT category_id FROM transactions WHERE id=2").fetchone() == (None,)
+    db.close()
+    command.downgrade(cfg, "0032")

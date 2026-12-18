@@ -86,6 +86,14 @@ quietly wrong until the next reload.
 Rows that belong to a transfer, and hidden rows, are read-only: split the
 transfer or unhide the row first.
 
+The category picker and its search only offer expense categories for outflows
+and income categories for inflows. A linked refund inherits the purchase's
+category instead. Removing the link or deleting the purchase clears it.
+
+Before upgrading to schema 0033, back up the ledger. The migration clears
+incompatible category assignments without deleting transactions or inferring
+refunds. Incompatible split categories must be corrected before upgrading.
+
 ### Refunds
 
 Choose **Mark as refund** from an incoming transaction's row menu to link it to

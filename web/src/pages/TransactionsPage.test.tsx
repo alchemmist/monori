@@ -1429,34 +1429,38 @@ describe("TransactionsPage", () => {
         expect(screen.getByText("0,00 ₽")).toBeInTheDocument();
     });
 
-    it("offers income and expense categories for a positive row", async () => {
-        seed({
-            accounts,
-            groups: [
-                { id: 1, name: "Income", kind: "income", sort: 1 },
-                { id: 2, name: "Spending", kind: "expense", sort: 2 },
-            ],
-            categories: [
-                { id: 1, groupId: 1, name: "Salary", archived: false },
-                { id: 2, groupId: 2, name: "Food", archived: false },
-            ],
-            transactions: [
-                tx(1, { description: "Income tx", amount: 1000_00, date: "2026-03-01" }),
-            ],
-        });
-        const { user } = renderUI(<TransactionsPage />);
-        const row = screen.getByText("Income tx").closest<HTMLElement>("tr")!;
-        const selects = row.querySelectorAll<HTMLElement>("button.gsel");
+    it.each([
+        [1000, "Salary", "Food"],
+        [-1000, "Food", "Salary"],
+    ] as const)(
+        "filters category choices and search for amount %i",
+        async (amount, allowed, forbidden) => {
+            seed({
+                accounts,
+                groups: [
+                    { id: 1, name: "Income", kind: "income", sort: 1 },
+                    { id: 2, name: "Spending", kind: "expense", sort: 2 },
+                ],
+                categories: [
+                    { id: 1, groupId: 1, name: "Salary", archived: false },
+                    { id: 2, groupId: 2, name: "Food", archived: false },
+                ],
+                transactions: [tx(1, { description: "Income tx", amount, date: "2026-03-01" })],
+            });
+            const { user } = renderUI(<TransactionsPage />);
+            const row = screen.getByText("Income tx").closest<HTMLElement>("tr")!;
+            const selects = row.querySelectorAll<HTMLElement>("button.gsel");
 
-        await user.click(selects[1]!);
+            await user.click(selects[1]!);
 
-        const salary = screen.getByRole("option", { name: "Salary", hidden: true });
-        const dropdown = salary.closest<HTMLElement>(".gsel__drop")!;
-        expect(salary).toBeInTheDocument();
-        expect(
-            within(dropdown).getByRole("option", { name: "Food", hidden: true }),
-        ).toBeInTheDocument();
-    });
+            const option = screen.getByRole("option", { name: allowed, hidden: true });
+            const dropdown = within(option.closest<HTMLElement>(".gsel__drop")!);
+            const wrong = () => dropdown.queryByRole("option", { name: forbidden, hidden: true });
+            expect(wrong()).not.toBeInTheDocument();
+            await user.type(dropdown.getByPlaceholderText("Search"), forbidden);
+            expect(wrong()).not.toBeInTheDocument();
+        },
+    );
 
     it("shows the back-to-top button after scrolling", async () => {
         seed({ transactions: [tx(1, { description: "Item", date: "2026-03-01" })] });
