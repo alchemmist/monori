@@ -29,6 +29,22 @@ const norm = (option: string | SelectOption): SelectOption =>
 const isSection = (datum: SelectDatum): datum is SelectSection =>
     typeof datum === "object" && "options" in datum && Array.isArray(datum.options);
 
+// Lower ranks win. Preserve source order for equally strong matches.
+function searchRank(label: string, query: string) {
+    const text = label.toLowerCase();
+    if (text === query) return 0;
+    if (text.startsWith(query)) return 1;
+    if (text.includes(query)) return 2;
+
+    let cursor = 0;
+    for (const char of query) {
+        const index = text.indexOf(char, cursor);
+        if (index < 0) return Infinity;
+        cursor = index + char.length;
+    }
+    return 3;
+}
+
 type InlineSelectProps = (
     | { multiple?: false; value: string | null; onChange: (value: string) => void }
     | { multiple: true; value: string[]; onChange: (value: string[]) => void; resetValue: string }
@@ -87,36 +103,38 @@ export default function InlineSelect(props: InlineSelectProps) {
     });
 
     const inputSections = data.filter(isSection);
-    const grouped = inputSections.length > 0;
     const q = search.trim().toLowerCase();
-    const match = (option: string | SelectOption) => norm(option).label.toLowerCase().includes(q);
-
-    // every option flattened, for the button label lookup regardless of shape
-    const loose = grouped
-        ? data.filter((datum): datum is string | SelectOption => !isSection(datum)).map(norm)
-        : [];
-    const allOpts = grouped
-        ? [...loose, ...inputSections.flatMap((section) => section.options.map(norm))]
-        : data.filter((datum): datum is string | SelectOption => !isSection(datum)).map(norm);
+    const loose = data
+        .filter((datum): datum is string | SelectOption => !isSection(datum))
+        .map(norm);
+    const allOpts = [...loose, ...inputSections.flatMap((section) => section.options.map(norm))];
     const currentValue = multiple === true ? (value[0] ?? props.resetValue) : value;
     const current = allOpts.find((o) => o.value === currentValue);
 
-    // while searching keep a section whose group name matches (show all its
-    // options), otherwise filter its options; drop sections left empty
-    const sections = grouped
-        ? inputSections
-              .map((s) => {
-                  const groupHit = q !== "" && s.group !== "" && s.group.toLowerCase().includes(q);
-                  const options = (groupHit ? s.options : s.options.filter(match)).map(norm);
-                  return { ...s, options };
-              })
-              .filter((s) => s.options.length > 0)
-        : null;
-    const looseShown = q ? loose.filter(match) : loose;
-    const flat = grouped ? null : q ? allOpts.filter(match) : allOpts;
-    const nothing = grouped
-        ? (sections?.length ?? 0) + looseShown.length === 0
-        : (flat?.length ?? 0) === 0;
+    // Keep groups intact, ranking each by its best option. A group name
+    // match also reveals its remaining options after direct label hits.
+    const blocks: { section?: SelectSection; options: SelectOption[]; rank: number }[] = [];
+    for (const option of loose) {
+        const rank = q ? searchRank(option.label, q) : 0;
+        if (rank !== Infinity) blocks.push({ options: [option], rank });
+    }
+    for (const section of inputSections) {
+        if (!q) {
+            if (section.options.length)
+                blocks.push({ section, options: section.options.map(norm), rank: 0 });
+            continue;
+        }
+        const groupHit = searchRank(section.group, q) !== Infinity;
+        const matches = section.options
+            .map(norm)
+            .map((option) => ({ option, rank: searchRank(option.label, q) }))
+            .filter(({ rank }) => groupHit || rank !== Infinity)
+            .sort((a, b) => a.rank - b.rank);
+        if (matches[0]) {
+            blocks.push({ section, options: matches.map((m) => m.option), rank: matches[0].rank });
+        }
+    }
+    if (q) blocks.sort((a, b) => a.rank - b.rank);
 
     const { dropdownOpened, resetSelectedOption, selectFirstOption } = combobox;
     useLayoutEffect(() => {
@@ -223,24 +241,25 @@ export default function InlineSelect(props: InlineSelectProps) {
                             aria-multiselectable={multiple}
                             style={{ maxHeight: 264, overflowY: "auto" }}
                         >
-                            {nothing && <Combobox.Empty>Nothing found</Combobox.Empty>}
-                            {grouped && looseShown.map(renderOption)}
-                            {grouped
-                                ? sections?.map((s) => (
-                                      <Combobox.Group
-                                          key={s.id ?? s.group}
-                                          label={
-                                              <span
-                                                  className={`gsel__grp gsel__grp_${s.kind ?? "neutral"}`}
-                                              >
-                                                  {s.group}
-                                              </span>
-                                          }
-                                      >
-                                          {s.options.map(renderOption)}
-                                      </Combobox.Group>
-                                  ))
-                                : flat?.map(renderOption)}
+                            {!blocks.length && <Combobox.Empty>Nothing found</Combobox.Empty>}
+                            {blocks.map(({ section, options }) =>
+                                section ? (
+                                    <Combobox.Group
+                                        key={section.id ?? section.group}
+                                        label={
+                                            <span
+                                                className={`gsel__grp gsel__grp_${section.kind ?? "neutral"}`}
+                                            >
+                                                {section.group}
+                                            </span>
+                                        }
+                                    >
+                                        {options.map(renderOption)}
+                                    </Combobox.Group>
+                                ) : (
+                                    options.map(renderOption)
+                                ),
+                            )}
                         </Combobox.Options>
                     </>
                 )}

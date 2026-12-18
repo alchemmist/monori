@@ -3,6 +3,45 @@ import { fireEvent, renderUI, screen, waitFor } from "../test/render.jsx";
 import InlineSelect from "./InlineSelect.jsx";
 
 describe("InlineSelect", () => {
+    it.each(["AI", "ai", "Ai"])(
+        "prioritizes the exact category for %s across groups",
+        async (query) => {
+            const onChange = vi.fn();
+            const { user } = renderUI(
+                <InlineSelect
+                    value="Domain"
+                    data={[
+                        "Mail",
+                        { group: "Domains", options: ["Domain"] },
+                        { group: "Tools", options: ["AI tools", "AI"] },
+                    ]}
+                    onChange={onChange}
+                />,
+            );
+            await user.click(screen.getByRole("button"));
+            await user.type(screen.getByRole("textbox"), `${query}{Enter}`);
+            expect(onChange).toHaveBeenCalledWith("AI");
+        },
+    );
+
+    it("ranks flat matches and allows gaps but not reversed letters", async () => {
+        const { user } = renderUI(
+            <InlineSelect
+                value={null}
+                data={["Taxi", "Domain", "IA", "Air", "AI"]}
+                onChange={vi.fn()}
+            />,
+        );
+        await user.click(screen.getByRole("button"));
+        await user.type(screen.getByRole("textbox"), "ai");
+        expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual([
+            "AI",
+            "Air",
+            "Domain",
+            "Taxi",
+        ]);
+    });
+
     it("focuses search and submits the first matching year without submitting the parent", async () => {
         const onChange = vi.fn();
         const onEnter = vi.fn();
