@@ -145,7 +145,12 @@ export default function TransactionAmountFilter({
                     onChange={(mode) => {
                         setExact(mode === "Exact");
                         if (mode === "Exact") {
-                            const value = draft[0] || draft[1];
+                            const applied = range[0] ?? range[1];
+                            const value = invalid
+                                ? applied === null
+                                    ? ""
+                                    : exactAmount(applied)
+                                : draft[0] || draft[1];
                             updateDraft([value, value]);
                         }
                     }}

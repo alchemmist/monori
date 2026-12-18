@@ -72,14 +72,13 @@ export function useLedgerReloadScroll(loading: boolean) {
         if (pending.current === null) return;
         // Never clamp the target to an intermediate page. Wait for the final
         // virtual spacers and the measured row height to reach the DOM.
-        if (!loading) {
-            const frame = requestAnimationFrame(() => {
-                if (pending.current === null) return;
-                window.scrollTo({ top: pending.current, behavior: "instant" });
-                pending.current = null;
-            });
-            return () => cancelAnimationFrame(frame);
-        }
+        const frame = loading
+            ? null
+            : requestAnimationFrame(() => {
+                  if (pending.current === null) return;
+                  window.scrollTo({ top: pending.current, behavior: "instant" });
+                  pending.current = null;
+              });
         // If the user starts working while older rows load, do not move them later.
         const controller = new AbortController();
         const cancel = () => {
@@ -108,7 +107,10 @@ export function useLedgerReloadScroll(loading: boolean) {
             },
             { signal: controller.signal },
         );
-        return () => controller.abort();
+        return () => {
+            if (frame !== null) cancelAnimationFrame(frame);
+            controller.abort();
+        };
     }, [loading]);
     return initial !== null;
 }

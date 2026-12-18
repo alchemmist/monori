@@ -80,7 +80,11 @@ interface StoreState {
     refundSuggestions: (txId: Id, includeAll?: boolean) => Promise<Transaction[]>;
     linkRefund: (txId: Id, originalId: Id) => Promise<void>;
     unlinkRefund: (txId: Id) => Promise<void>;
-    bulkTransactions: (action: "hide" | "unhide" | "delete", ids: Id[]) => Promise<void>;
+    bulkTransactions: (
+        action: "hide" | "unhide" | "delete",
+        ids: Id[],
+        expected: (string | null)[],
+    ) => Promise<void>;
     deleteTransaction: (txId: Id) => Promise<boolean>;
     loadHiddenTx: () => Promise<void>;
     hideTx: (txId: Id, describeError?: (error: unknown) => string) => void;
@@ -1038,7 +1042,7 @@ export const useStore = create<StoreState>((set, get) => ({
         });
     },
 
-    async bulkTransactions(action, ids) {
+    async bulkTransactions(action, ids, expected) {
         const selected = new Set(ids);
         if (!isDemo()) {
             const stamp = sessionStamp();
@@ -1046,7 +1050,7 @@ export const useStore = create<StoreState>((set, get) => ({
                 ids.flatMap((id) => txPatchChain.get(id) ?? []),
             ).then(() => {
                 assertCurrentSession(stamp);
-                return api.bulkTransactions(action, ids);
+                return api.bulkTransactions(action, ids, expected);
             });
             const [result] = await Promise.all([
                 request,
@@ -1054,14 +1058,24 @@ export const useStore = create<StoreState>((set, get) => ({
             ]);
             assertCurrentSession(stamp);
             if (result.affected !== selected.size) {
-                await get().load({ preserveView: true });
+                const error = await get().load({ preserveView: true });
                 throw new Error(
-                    `Updated ${result.affected} of ${selected.size} transactions. Refresh to check the selection.`,
+                    `Updated ${result.affected} of ${selected.size} transactions. ${error ?? "Refresh to check the selection."}`,
                 );
             }
         }
         const snapshot = requireSnapshot(get().snapshot);
         const hiddenTx = get().hiddenTx;
+        if (
+            action === "unhide" &&
+            snapshot.transactions.length <
+                (snapshot.transactionsTotal ?? snapshot.transactions.length)
+        ) {
+            const error = await get().load({ preserveView: true });
+            if (error !== null)
+                throw new Error(`Transactions restored, but refresh failed: ${error}`);
+            return;
+        }
         if (action === "delete") {
             set(removeTransactions(snapshot, hiddenTx, selected));
         } else {
@@ -1077,9 +1091,11 @@ export const useStore = create<StoreState>((set, get) => ({
                 snapshot: {
                     ...snapshot,
                     transactions: hide ? remaining : mergeTransactions(visible, moved),
-                    transactionsTotal:
+                    transactionsTotal: Math.max(
+                        0,
                         (snapshot.transactionsTotal ?? visible.length) +
-                        (hide ? -moved.length : moved.length),
+                            (hide ? -moved.length : moved.length),
+                    ),
                 },
                 hiddenTx: hide ? mergeTransactions(hidden, moved) : remaining,
             });

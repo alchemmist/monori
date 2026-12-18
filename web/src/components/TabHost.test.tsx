@@ -4,7 +4,10 @@ import { fireEvent, renderUI, screen, waitFor, resetStore, seed, tx } from "../t
 import { useStore } from "../store.js";
 import type { TabDescriptor } from "../types.js";
 
+vi.mock("./AddTxTab.jsx", () => ({ default: () => <span>Add entry</span> }));
+vi.mock("./ImportPanel.jsx", () => ({ default: () => <span>Import entries</span> }));
 type StubProps = {
+    collapse?: { onChange: (collapsed: boolean) => void };
     onClose: () => void;
     account?: { name?: string };
     user?: { email?: string };
@@ -48,6 +51,7 @@ vi.mock("./MigratePanel.jsx", () => ({
 vi.mock("./SplitTransactionTab.jsx", () => ({
     default: (props: StubProps) => (
         <div data-testid="tx-split" data-transaction={props.transaction?.description ?? ""}>
+            <button onClick={() => props.collapse?.onChange(false)}>Expand split</button>
             <button onClick={props.onClose}>close tx-split</button>
         </div>
     ),
@@ -61,6 +65,25 @@ describe("TabHost", () => {
         seed();
     });
 
+    it("opens new records without IDs and mounts only the visible split strips", () => {
+        const ids = Array.from({ length: 80 }, (_, i) => i + 1);
+        seed({ transactions: ids.map((id) => tx(id)) });
+        for (const kind of ["account-edit", "tx-new", "statement-import", "tx-split"])
+            useStore.getState().openTab(kind);
+        useStore.getState().openSplitTabs(ids);
+        useStore.getState().openSplitTabs([2, 1, ...ids.slice(2)]);
+        renderUI(<TabHost />);
+        expect(screen.getByText("Add entry")).toBeVisible();
+        expect(screen.getByText("Import entries")).toBeVisible();
+        expect(screen.getByTestId("account-edit")).toBeVisible();
+        expect(screen.getAllByTestId("tx-split").length).toBeLessThan(ids.length);
+        fireEvent.click(screen.getAllByText("Expand split")[2]!);
+        expect(
+            useStore
+                .getState()
+                .tabs.some((t) => t.props["visited"] === true && t.props["collapsed"] === false),
+        ).toBe(true);
+    });
     it("can close a bank tab while its code is still loading", () => {
         openTabs({ id: 1, kind: "bank-sync", props: { accountId: 1 }, key: "bank-sync:1" });
         renderUI(<TabHost />);

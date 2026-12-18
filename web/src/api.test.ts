@@ -67,6 +67,7 @@ const responseFor = (url: string, method?: string): unknown => {
     if (url.endsWith("/refund") && method === "PUT")
         return { ok: true, refundOfId: 1, categoryId: 2 };
     if (url.endsWith("/refund") && method === "DELETE") return { ok: true, categoryId: 2 };
+    if (url === "/api/transactions/bulk") return { affected: 2 };
     if (url === "/api/budgets/bulk") return { set: 1 };
     if (url === "/api/accounts/1/reconciles") return [];
     if (url === "/api/accounts/1/reconcile") return { delta: 0 };
@@ -178,6 +179,13 @@ const ENDPOINTS: Endpoint[] = [
         "/api/budgets",
         "PUT",
         { categoryId: 1, year: 2026, month: 1, amount: 10 },
+    ],
+    [
+        "bulkTransactions",
+        () => api.bulkTransactions("delete", [1, 2], [null, null]),
+        "/api/transactions/bulk",
+        "POST",
+        { action: "delete", ids: [1, 2], expected: [null, null] },
     ],
     [
         "bulkBudgets",

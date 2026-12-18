@@ -190,7 +190,7 @@ function SplitEditor({ transaction, onClose }: { transaction: Transaction; onClo
                 ...part,
                 amount: exactAmountInput(amounts[index]!),
             })),
-            { ...blankPart(), amount: exactAmountInput(amounts.at(-1) ?? 0) },
+            { ...blankPart(), amount: exactAmountInput(amounts[parts.length]!) },
         ]);
     };
     const removePart = (index: number) => {

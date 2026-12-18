@@ -31,6 +31,18 @@ function layout(from: number, animate: boolean) {
     }
 }
 
+export function syncTabOrder() {
+    const ordered = [...tabs].sort((a, b) => {
+        if (!a.element || !b.element || a === b) return 0;
+        return a.element.compareDocumentPosition(b.element) & Node.DOCUMENT_POSITION_PRECEDING
+            ? 1
+            : -1;
+    });
+    if (ordered.every((tab, i) => tabs[i] === tab)) return;
+    tabs.splice(0, tabs.length, ...ordered);
+    layout(0, false);
+}
+
 /** Right-edge offset of tab `id`: earlier-mounted tabs sit at the edge, so a
  * later tab is pushed left by the summed widths of everything before it. */
 export function computeOffset(tabs: StackTab[], id: string | number) {

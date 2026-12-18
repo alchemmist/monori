@@ -178,6 +178,10 @@ export default function Tab({
     const widthVar =
         dragged != null ? `${dragged}px` : width != null && width !== 0 ? `${width}vw` : null;
 
+    const finishSlide = (event: React.TransitionEvent<HTMLElement>) => {
+        if (event.currentTarget === event.target && event.propertyName === "transform")
+            setAnimating(false);
+    };
     return (
         <aside
             ref={ref}
@@ -188,14 +192,8 @@ export default function Tab({
                     ...(widthVar == null ? null : { "--ui-tab-w": widthVar }),
                 } as TabStyle
             }
-            onTransitionEnd={(e) => {
-                if (e.target === e.currentTarget && e.propertyName === "transform")
-                    setAnimating(false);
-            }}
-            onTransitionCancel={(e) => {
-                if (e.target === e.currentTarget && e.propertyName === "transform")
-                    setAnimating(false);
-            }}
+            onTransitionEnd={finishSlide}
+            onTransitionCancel={finishSlide}
         >
             <div className="ui-tab__face">
                 {!collapsed && (

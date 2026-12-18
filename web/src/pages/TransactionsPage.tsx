@@ -124,8 +124,11 @@ export default function TransactionsPage() {
     const [customRange, setDateRange] = useState<DateRange | undefined>(() => {
         const from = params.get("from") ?? "";
         const to = params.get("to") ?? "";
-        const iso = /^\d{4}-\d{2}-\d{2}$/;
-        return iso.test(from) && iso.test(to) && from <= to ? [from, to] : undefined;
+        const valid = (date: string) =>
+            /^\d{4}-\d{2}-\d{2}$/.test(date) &&
+            Number.isFinite(Date.parse(date)) &&
+            new Date(date).toISOString().slice(0, 10) === date;
+        return valid(from) && valid(to) && from <= to ? [from, to] : undefined;
     });
     const dateRange = customRange === undefined ? pairRange : customRange;
     const [acctFilter, setAcctFilter] = useState(() =>
@@ -150,9 +153,11 @@ export default function TransactionsPage() {
         return min !== null && max !== null && min > max ? [null, null] : [min, max];
     });
 
+    const [loadingHidden, setLoadingHidden] = useState(showHidden);
     useEffect(() => {
-        if (linkedEntry || params.get("hidden") === "1") void loadHiddenTx();
-    }, [linkedEntry, params, loadHiddenTx]);
+        if (!loadingHidden) return;
+        void Promise.resolve(loadHiddenTx()).finally(() => setLoadingHidden(false));
+    }, [loadingHidden, loadHiddenTx]);
 
     useEffect(() => {
         const url = new URL(window.location.href);
@@ -488,6 +493,7 @@ export default function TransactionsPage() {
                 await bulkTransactions(
                     action,
                     rows.map((t) => t.id),
+                    rows.map((t) => t.transferId ?? null),
                 );
             }
             setSelected(new Set());
@@ -498,6 +504,7 @@ export default function TransactionsPage() {
                     theme: "success",
                 });
         } catch (error) {
+            setDeleting(null);
             notify({
                 title: `Failed to ${action} transactions`,
                 theme: "danger",
@@ -595,7 +602,9 @@ export default function TransactionsPage() {
     };
 
     const restoring = useLedgerReloadScroll(
-        txProgress !== null || (showHidden && hiddenTx === null),
+        txProgress !== null ||
+            (showHidden && loadingHidden && hiddenTx === null) ||
+            snapshot.transactions.length < (snapshot.transactionsTotal ?? 0),
     );
     const jumped = useRef(restoring);
     useEffect(() => {
@@ -915,13 +924,24 @@ export default function TransactionsPage() {
                         onChange={resetScroll(setDateRange)}
                         latestDate={latestDate}
                     />
-                    {activeAccounts.length > 1 && (
+                    {(activeAccounts.length > 1 || acctFilter.length > 0) && (
                         <InlineSelect
                             multiple
                             resetValue="all"
                             value={acctFilter}
                             onChange={resetScroll(setAcctFilter)}
-                            data={[{ value: "all", label: "All accounts" }, ...acctOptions]}
+                            data={[
+                                { value: "all", label: "All accounts" },
+                                ...acctOptions,
+                                ...acctFilter
+                                    .filter(
+                                        (id) => !acctOptions.some((option) => option.value === id),
+                                    )
+                                    .map((value) => ({
+                                        value,
+                                        label: acctName.get(Number(value)) ?? `Account #${value}`,
+                                    })),
+                            ]}
                         />
                     )}
                     <TransactionAmountFilter

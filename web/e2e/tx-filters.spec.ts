@@ -91,6 +91,10 @@ test("search, category, date range and account each narrow the ledger on their o
     await pickFilter(page, "All accounts", "Travel Card");
     await expect(rowCount(page)).toHaveCount(1);
     await expect(row(page, "AIRLINE TICKET")).toBeVisible();
+    await expect(page).toHaveURL(/[?&]account=\d+/);
+    await page.reload();
+    await expect(rowCount(page)).toHaveCount(1);
+    await expect(row(page, "AIRLINE TICKET")).toBeVisible();
     await pickFilter(page, "Travel Card", "All accounts");
     await expect(rowCount(page)).toHaveCount(5);
 });

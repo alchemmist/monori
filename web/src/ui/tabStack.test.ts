@@ -5,6 +5,7 @@ import {
     computeOffset,
     offsetOf,
     registerTab,
+    syncTabOrder,
     resizeTab,
     unregisterTab,
 } from "./tabStack.js";
@@ -21,6 +22,19 @@ afterEach(() => {
     while (mounted.length) unregisterTab(mounted.pop()!);
 });
 
+it("reorders mounted cards without discarding their widths", () => {
+    const host = document.createElement("div");
+    const a = document.createElement("aside");
+    const b = document.createElement("aside");
+    host.append(a, b);
+    registerTab("a", 100, a);
+    registerTab("b", 35, b);
+    mounted.push("a", "b");
+    host.prepend(b);
+    syncTabOrder();
+    expect(offsetOf("a")).toBe(35);
+    expect(b.style.transform).toBe("translateX(-35px)");
+});
 describe("computeOffset", () => {
     it("puts the first tab at the edge and pushes later ones left", () => {
         const tabs = [

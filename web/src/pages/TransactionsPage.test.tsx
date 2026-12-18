@@ -309,7 +309,7 @@ describe("TransactionsPage", () => {
         await user.click(screen.getByLabelText("Select all transactions"));
         await user.click(screen.getByRole("button", { name: "Hide transactions" }));
         await waitFor(() => expect(useStore.getState().toast?.content).toContain("offline"));
-        expect(api.bulkTransactions).toHaveBeenCalledWith("hide", [2, 1]);
+        expect(api.bulkTransactions).toHaveBeenCalledWith("hide", [2, 1], [null, null]);
         expect(screen.getByLabelText("Deselect all transactions")).toBeChecked();
     });
 
@@ -322,7 +322,7 @@ describe("TransactionsPage", () => {
         await user.click(screen.getByRole("button", { name: "Delete transactions" }));
         expect(screen.getByRole("dialog")).toHaveAccessibleName("Delete 2 transactions?");
         await user.click(screen.getByRole("button", { name: "Delete" }));
-        expect(api.bulkTransactions).toHaveBeenCalledWith("delete", [2, 1]);
+        expect(api.bulkTransactions).toHaveBeenCalledWith("delete", [2, 1], [null, null]);
         expect(screen.getAllByLabelText(/^Select transaction /)).toHaveLength(1);
         expect(screen.getByText("tx 3")).toBeInTheDocument();
     });
@@ -1558,11 +1558,130 @@ describe("TransactionsPage", () => {
         ).not.toBeInTheDocument();
     });
 
+    it("keeps archived filters clearable and rejects invalid calendar days", async () => {
+        window.history.replaceState(
+            {},
+            "",
+            "/transactions?hidden=0&transfers=0&account=3&source=mail&from=2026-02-30&to=2026-02-30",
+        );
+        seed({
+            accounts: [accounts[0]!, accounts[2]!],
+            transactions: [tx(1, { accountId: 3 }), tx(2)],
+        });
+        const { user } = renderUI(<TransactionsPage />);
+        expect(screen.getByText("tx 1")).toBeVisible();
+        expect(location.search).toContain("source=mail");
+        expect(location.search).not.toContain("from=");
+        await user.click(screen.getAllByText("Old card", { selector: "button *" })[0]!);
+        await user.click(screen.getByText("All accounts"));
+        expect(screen.getByText("tx 2")).toBeVisible();
+    });
+    it("deletes a complete transfer by identity", async () => {
+        window.history.replaceState({}, "", "/transactions?transfers=1");
+        seed({
+            accounts,
+            transactions: [
+                tx(1, { transferId: "p", amount: -1000 }),
+                tx(2, { transferId: "p", accountId: 2, amount: 1000 }),
+            ],
+        });
+        const remove = vi.fn().mockResolvedValue(undefined);
+        useStore.setState({ deleteTransferWithLegs: remove });
+        const { user } = renderUI(<TransactionsPage />);
+        await user.click(screen.getByLabelText("Select all transactions"));
+        expect(screen.queryByRole("button", { name: "Convert to transfer" })).toBeNull();
+        await user.click(screen.getByRole("button", { name: "Delete both transactions" }));
+        await user.click(screen.getByRole("button", { name: "Delete" }));
+        expect(remove).toHaveBeenCalledWith("p");
+    });
+    it("closes stale confirmations after a short count and reports a failed reload", async () => {
+        seed({ transactions: [tx(1), tx(2), tx(3), tx(4)] });
+        vi.mocked(api.bulkTransactions).mockResolvedValueOnce({ affected: 3 });
+        const load = vi.fn().mockResolvedValue("offline");
+        useStore.setState({ load });
+        const { user } = renderUI(<TransactionsPage />);
+        await user.click(screen.getByLabelText("Select all transactions"));
+        const remove = screen.getByRole("button", { name: "Delete transactions" });
+        await user.click(remove);
+        expect(screen.getByText("and 1 more")).toBeVisible();
+        await user.keyboard("{Escape}");
+        await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+        await user.click(remove);
+        await user.click(screen.getByRole("button", { name: "Delete" }));
+        await waitFor(() => expect(useStore.getState().toast?.content).toContain("offline"));
+        expect(load).toHaveBeenCalledWith({ preserveView: true });
+        expect(screen.queryByRole("dialog")).toBeNull();
+    });
+    it("reloads before restoring into a partial ledger", async () => {
+        const snapshot = seed({ transactions: [tx(1)] });
+        useStore.setState({ snapshot: { ...snapshot, transactionsTotal: 3 } });
+        const load = vi.fn().mockResolvedValue(null);
+        useStore.setState({ hiddenTx: [tx(4), tx(5)], load });
+        vi.mocked(api.bulkTransactions).mockResolvedValue({ affected: 2 });
+        await useStore.getState().bulkTransactions("unhide", [4, 5], [null, null]);
+        expect(load).toHaveBeenCalledWith({ preserveView: true });
+        expect(useStore.getState().snapshot?.transactions).toHaveLength(1);
+        load.mockResolvedValue("offline");
+        await expect(
+            useStore.getState().bulkTransactions("unhide", [4, 5], [null, null]),
+        ).rejects.toThrow("refresh failed");
+    });
+    it("reconciles a partial response and does not apply an optimistic delete", async () => {
+        seed({ transactions: [tx(1), tx(2)] });
+        useStore.setState({ load: vi.fn().mockResolvedValue(null) });
+        vi.mocked(api.bulkTransactions).mockResolvedValueOnce({ affected: 1 });
+        await expect(
+            useStore.getState().bulkTransactions("delete", [1, 2], [null, null]),
+        ).rejects.toThrow("Updated 1 of 2");
+        expect(useStore.getState().snapshot?.transactions).toHaveLength(2);
+    });
+    it("removes a mixed transfer selection and moves hidden rows when totals are absent", async () => {
+        const snapshot = seed({
+            transactions: [tx(1), tx(2), tx(3), tx(6, { refundIds: [3] })],
+            transfers: [{ id: "p", outTxId: 1, inTxId: 2, note: "", origin: "manual" }],
+        });
+        delete snapshot.transactionsTotal;
+        useStore.setState({ snapshot, hiddenTx: [tx(4, { hidden: true })] });
+        vi.mocked(api.bulkTransactions)
+            .mockResolvedValueOnce({ affected: 1 })
+            .mockResolvedValueOnce({ affected: 3 });
+        await useStore.getState().bulkTransactions("unhide", [4], [null]);
+        expect(useStore.getState().snapshot?.transactionsTotal).toBe(5);
+        await useStore.getState().bulkTransactions("delete", [1, 2, 3], ["p", "p", null]);
+        expect(useStore.getState().snapshot?.transfers).toEqual([]);
+        expect(
+            useStore.getState().snapshot?.transactions.find((t) => t.id === 6)?.refundIds,
+        ).toEqual([]);
+    });
+    it("labels unknown accounts in old links", () => {
+        window.history.replaceState({}, "", "/transactions?account=999");
+        seed({ accounts });
+        renderUI(<TransactionsPage />);
+        expect(screen.getByText("Account #999")).toBeVisible();
+    });
+    it("confirms one hidden deletion and labels an empty description", async () => {
+        window.history.replaceState({}, "", "/transactions?hidden=1");
+        seed({ accounts, transactions: [] });
+        useStore.setState({
+            hiddenTx: [tx(5, { hidden: true, description: "" })],
+            loadHiddenTx: vi.fn().mockResolvedValue(undefined),
+        });
+        vi.mocked(api.bulkTransactions).mockResolvedValueOnce({ affected: 1 });
+        const { user } = renderUI(<TransactionsPage />);
+        fireEvent.click(screen.getByLabelText("Select transaction 5"));
+        await user.click(screen.getByRole("button", { name: "Delete transaction" }));
+        expect(screen.getByRole("dialog")).toHaveAccessibleName("Delete 1 transaction?");
+        await user.click(screen.getByRole("button", { name: "Delete" }));
+        await waitFor(() => expect(useStore.getState().toast?.title).toBe("1 transaction deleted"));
+    });
     it("offers delete in the dock instead of a row menu", async () => {
         seed({ transactions: [tx(1)] });
         const { user } = renderUI(<TransactionsPage />);
         expect(screen.queryByRole("button", { name: "Transaction actions" })).toBeNull();
         await user.click(screen.getByLabelText("Select transaction 1"));
-        expect(screen.getByRole("button", { name: "Delete transaction" })).toBeEnabled();
+        await user.click(screen.getByRole("button", { name: "Delete transaction" }));
+        expect(screen.getByRole("dialog")).toBeVisible();
+        await user.keyboard("{Escape}");
+        await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     });
 });

@@ -58,6 +58,12 @@ describe("SplitTransactionTab", () => {
         expect(screen.getByLabelText("Part 2 amount")).toHaveValue("4");
     });
 
+    it("uses the id for a blank description and ignores a plain pointer down", () => {
+        renderDialog(expense({ description: "" }));
+        expect(screen.getByTitle("Expand Split · #42")).toBeInTheDocument();
+        fireEvent.pointerDown(screen.getByRole("slider"), { button: 0 });
+        expect(screen.getByLabelText("Part 1 amount")).toHaveValue("5");
+    });
     it("moves all dividers together with Shift and stops at one kopeck on either side", async () => {
         const { user } = renderDialog();
         const add = screen.getByRole("button", { name: "Add part" });
@@ -91,6 +97,9 @@ describe("SplitTransactionTab", () => {
         await user.click(screen.getByRole("button", { name: "Add part" }));
         expect(screen.getByLabelText("Part 3 amount")).toHaveValue("3,34");
         expect(screen.getAllByRole("slider")).toHaveLength(2);
+        fireEvent.change(screen.getByLabelText("Part 3 amount"), {
+            target: { value: "99999999999999999999" },
+        });
         await user.click(screen.getByLabelText("Remove part 2"));
         expect(screen.queryByLabelText("Part 3 amount")).not.toBeInTheDocument();
         await user.click(screen.getByRole("button", { name: "Split evenly" }));

@@ -1,5 +1,5 @@
-import { lazy, memo, Suspense, useEffect } from "react";
-import { TAB_STRIP_WIDTH } from "../ui/tabStack.js";
+import { lazy, memo, Suspense, useEffect, useLayoutEffect } from "react";
+import { syncTabOrder, TAB_STRIP_WIDTH } from "../ui/tabStack.js";
 import Tab, { type TabCollapse } from "../ui/Tab.jsx";
 import { useStore } from "../store.js";
 import { accountBalances } from "../engine/analytics.js";
@@ -184,6 +184,7 @@ const HostedTab = memo(function HostedTab({ tab: t }: { tab: TabDescriptor }) {
 
 export default function TabHost() {
     const tabs = useStore((s) => s.tabs);
+    useLayoutEffect(syncTabOrder, [tabs]);
     // Only mount as many unopened strips as could fit across the screen.
     // Closing a tab frees a slot; never discard an editor with a live draft.
     let stripSlots = Math.ceil((window.screen.width || window.innerWidth) / TAB_STRIP_WIDTH);

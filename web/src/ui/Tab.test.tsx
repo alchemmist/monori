@@ -2,6 +2,28 @@ import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import Tab from "./Tab.jsx";
 import { act, renderUI, screen, fireEvent, waitFor } from "../test/render.jsx";
 
+it("observes width changes with a stable mounted element", () => {
+    let notify = () => {};
+    vi.stubGlobal(
+        "ResizeObserver",
+        class {
+            constructor(callback: () => void) {
+                notify = callback;
+            }
+            observe() {}
+            disconnect() {}
+        },
+    );
+    const { container } = renderUI(
+        <Tab strip="" title="Resize" onClose={vi.fn()}>
+            <span>Content</span>
+        </Tab>,
+    );
+    const card = container.querySelector<HTMLElement>(".ui-tab")!;
+    Object.defineProperty(card, "offsetWidth", { value: 450 });
+    notify();
+    expect(card.style.transform).toBe("translateX(-450px)");
+});
 const fakeStorage = () => {
     const map = new Map<string, string>();
     return {

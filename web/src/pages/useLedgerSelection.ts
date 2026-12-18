@@ -19,6 +19,7 @@ export function useLedgerSelection(
         frame: number;
     } | null>(null);
     const handled = useRef(false);
+    const suppressed = useRef<Event | null>(null);
     const stop = () => {
         if (drag.current) cancelAnimationFrame(drag.current.frame);
         drag.current = null;
@@ -93,6 +94,9 @@ export function useLedgerSelection(
     function onClickCapture(event: MouseEvent<HTMLTableSectionElement>) {
         // A pointer selection must not also open the cell editor or toggle twice.
         if (!handled.current || event.detail === 0) return;
+        handled.current = false;
+        suppressed.current = event.nativeEvent;
+        event.preventDefault();
         event.stopPropagation();
     }
 
@@ -106,7 +110,7 @@ export function useLedgerSelection(
             onLostPointerCapture: stop,
         },
         onCheckboxChange: (id: Key, event: Event) => {
-            if (handled.current && event instanceof window.MouseEvent && event.detail > 0) return;
+            if (event === suppressed.current) return;
             toggle(id);
         },
     };

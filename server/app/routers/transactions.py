@@ -72,6 +72,7 @@ class BulkBody:
 
     action: str
     ids: list[int]
+    expected: list[str | None] | None = None
     category_id: int | None = Field(default=None, alias="categoryId")
 
 
@@ -785,6 +786,21 @@ def delete_transaction(
         c.close()
 
 
+def _check_selection(c: dbmod.DatabaseConnection, uid: int, body: BulkBody) -> None:
+    if body.expected is None:
+        return
+    if len(body.expected) != len(body.ids):
+        raise HTTPException(400, "expected one transfer reference per transaction")
+    for tx_id, expected in zip(body.ids, body.expected, strict=True):
+        row = c.execute(
+            "SELECT transfer_id FROM transactions WHERE id=?"
+            " AND account_id IN (SELECT id FROM accounts WHERE user_id=?)",
+            (tx_id, uid),
+        ).fetchone()
+        if row is None or row["transfer_id"] != expected:
+            raise HTTPException(409, "Selection changed. Reload and select transactions again.")
+
+
 def _bulk_visibility(c: dbmod.DatabaseConnection, uid: int, body: BulkBody) -> int:
     affected = 0
     for tx_id in dict.fromkeys(body.ids):
@@ -808,6 +824,7 @@ def bulk_transactions(
     c = conn()
     try:
         begin_write(c)
+        _check_selection(c, uid, body)
         affected = 0
         if body.action in ("hide", "unhide"):
             affected = _bulk_visibility(c, uid, body)

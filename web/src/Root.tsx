@@ -66,7 +66,7 @@ export default function Root() {
 }
 
 function ThemedSite() {
-    const demo = useMatch("/demo/*") !== null;
+    const demo = useMatch({ path: "/demo/*", caseSensitive: true }) !== null;
     const [saved, setPreference] = useState(readTheme);
     const preference = demo ? "system" : saved;
     const systemTheme = useColorScheme(undefined, { getInitialValueInEffect: false });
