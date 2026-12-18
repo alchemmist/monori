@@ -116,3 +116,23 @@ the administrator has paused the scheduler.
 See [operator setup](configuration.md#bank-sync-connectors), the
 [period API](api.md#manual-period-pilot) and the
 [connector guide](connector-guide.md) for technical limits and verification.
+
+## Developer check: transaction detail links (#668)
+
+Before enabling a bank icon, check whether a detail page survives navigation.
+In a local development environment with Playwright Chromium installed, run
+`python scripts/probe_bank_links.py tbank` or `python scripts/probe_bank_links.py yandex_pay`.
+Use a test account. Sign in only inside Chromium, never in the terminal.
+Follow the prompts in the same tab, returning to the list between A, B and A.
+The probe compares addresses in memory and reports only which URL components
+vary and whether each destination appeared once in the initial list. Do not
+share raw URLs, browser logs, statements or credentials.
+
+A candidate is not proof. Independently confirm that a clean link without
+session data opens the same operation in another authenticated session. If a
+popup has no address, leave the feature unavailable for that bank. For Pay,
+verify the exact anchor on the parsed payment, not just scroll overlap. For
+T-Bank, look for a common operation identifier in the CSV and the detail route;
+never match by list position, amount or date alone. Before shipping, persist
+only the validated bank and opaque operation identifier on the inserted row,
+construct links from fixed bank routes and omit ambiguous matches on replay.
