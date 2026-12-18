@@ -602,8 +602,8 @@ export default function TransactionsPage() {
     };
 
     const restoring = useLedgerReloadScroll(
-        txProgress !== null ||
-            (showHidden && loadingHidden && hiddenTx === null) ||
+        txProgress !== null || (showHidden && loadingHidden && hiddenTx === null),
+        (showHidden && hiddenTx === null) ||
             snapshot.transactions.length < (snapshot.transactionsTotal ?? 0),
     );
     const jumped = useRef(restoring);

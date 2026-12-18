@@ -61,3 +61,18 @@ it("records the actual offset on ordinary page exit", () => {
     window.dispatchEvent(new Event("pagehide"));
     expect(sessionStorage.getItem(key)).toContain("418");
 });
+it.each([180, 720])("keeps unreachable offsets when hidden loading fails at %i", (actual) => {
+    reload();
+    vi.stubGlobal("scrollY", actual);
+    const hook = renderHook(({ busy, missing }) => useLedgerReloadScroll(busy, missing), {
+        initialProps: { busy: true, missing: true },
+    });
+    hook.rerender({ busy: false, missing: true });
+    vi.advanceTimersByTime(40);
+    expect(scrollMock).toHaveBeenCalledWith({ top: 720, behavior: "instant" });
+    window.dispatchEvent(new Event("pagehide"));
+    expect(sessionStorage.getItem(key)).toContain("720");
+    hook.rerender({ busy: false, missing: false });
+    vi.advanceTimersByTime(40);
+    expect(scrollMock).toHaveBeenCalledTimes(actual === 720 ? 1 : 2);
+});

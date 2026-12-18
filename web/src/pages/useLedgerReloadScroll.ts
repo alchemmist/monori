@@ -28,7 +28,7 @@ function reloadPosition(): number | null {
 }
 
 /** A document reload, unlike a router navigation, fires pagehide before mounting a new ledger. */
-export function useLedgerReloadScroll(loading: boolean) {
+export function useLedgerReloadScroll(loading: boolean, incomplete = false) {
     const [initial] = useState(reloadPosition);
     const pending = useRef(initial);
     useLayoutEffect(() => {
@@ -77,7 +77,8 @@ export function useLedgerReloadScroll(loading: boolean) {
             : requestAnimationFrame(() => {
                   if (pending.current === null) return;
                   window.scrollTo({ top: pending.current, behavior: "instant" });
-                  pending.current = null;
+                  if (!incomplete || Math.abs(window.scrollY - pending.current) < 1)
+                      pending.current = null;
               });
         // If the user starts working while older rows load, do not move them later.
         const controller = new AbortController();
@@ -111,6 +112,6 @@ export function useLedgerReloadScroll(loading: boolean) {
             if (frame !== null) cancelAnimationFrame(frame);
             controller.abort();
         };
-    }, [loading]);
+    }, [loading, incomplete]);
     return initial !== null;
 }

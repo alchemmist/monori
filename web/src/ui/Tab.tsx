@@ -32,7 +32,7 @@ const MAX_TAB_RATIO = 0.9;
  * Tab — a dockable side panel that behaves like a real tab: it pins to the
  * right edge, collapses to a labeled strip and expands back, and the app stays
  * interactive behind it. Open tabs form a stack of cards along the right edge
- * (mount order: the first tab sits at the edge, later ones line up to its
+ * (DOM order in TabHost: the first tab sits at the edge, later ones line up to its
  * left); collapsing one reflows the rest, since a collapsed tab only occupies
  * its strip width.
  *

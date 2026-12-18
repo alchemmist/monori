@@ -43,8 +43,8 @@ export function syncTabOrder() {
     layout(0, false);
 }
 
-/** Right-edge offset of tab `id`: earlier-mounted tabs sit at the edge, so a
- * later tab is pushed left by the summed widths of everything before it. */
+/** The offset is the sum of preceding widths in registry order. TabHost
+ * synchronizes that order with the DOM when keyed editors move. */
 export function computeOffset(tabs: StackTab[], id: string | number) {
     let offset = 0;
     for (const t of tabs) {
