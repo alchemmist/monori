@@ -47,7 +47,7 @@ export default function BankOperationLink({ url }: { url: string | null | undefi
                 radius="xl"
                 variant="subtle"
             >
-                <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
+                <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
                     <circle cx="12" cy="12" r="12" fill={bank.color} />
                     {bank.letter === "Я" ? (
                         <path
