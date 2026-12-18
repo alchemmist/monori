@@ -1,6 +1,7 @@
 # Copyright (c) 2026
 """Stateless MCP transport over an isolated copy of the financial routes."""
 
+import os
 import re
 from collections.abc import Awaitable, Callable
 from contextvars import ContextVar
@@ -104,14 +105,27 @@ async def list_tools() -> list[types.Tool]:
     return [op.tool for op in catalogue().values()]
 
 
+def _parameter(value: JsonValue) -> str:
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, float) and value.is_integer():
+        return str(int(value))
+    return str(value)
+
+
 async def call_tool(name: str, arguments: JsonObject) -> types.CallToolResult:
     """Preserve application validation and ownership checks on every action."""
-    op = catalogue()[name]
-    ids = {key: str(arguments[key]) for key in op.path_keys}
+    op = catalogue().get(name)
+    if op is None:
+        message = f"Unknown tool: {name}"
+        raise ValueError(message)
+    ids = {key: _parameter(arguments[key]) for key in op.path_keys}
     if any(not re.fullmatch(r"[A-Za-z0-9_-]+", value) for value in ids.values()):
         message = "Invalid financial record ID"
         raise ValueError(message)
-    query = {key: str(arguments[key]) for key in op.query_keys if arguments.get(key) is not None}
+    query = {
+        key: _parameter(arguments[key]) for key in op.query_keys if arguments.get(key) is not None
+    }
     async with AsyncClient(
         transport=ASGITransport(app=finance, raise_app_exceptions=False),
         base_url="http://monori.local",
@@ -152,7 +166,8 @@ class TransportResponse(Response):
 
 
 def endpoint(request: Request, token: Annotated[str, Depends(oauth2_scheme)]) -> Response:
-    """Only non-browser clients with personal credentials may connect."""
-    if "origin" in request.headers:
-        raise HTTPException(403, "Browser origins are not supported")
+    """Reject untrusted or ambiguous origins before checking the bearer token."""
+    origins = request.headers.getlist("origin")
+    if origins and origins != [os.getenv("MONORI_MCP_ORIGIN")]:
+        raise HTTPException(403, "Untrusted MCP origin")
     return TransportResponse(authenticate(token))

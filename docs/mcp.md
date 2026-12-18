@@ -40,7 +40,11 @@ unset MONORI_MCP_TOKEN
 For other clients select Streamable HTTP, use the same URL and set the
 `Authorization` header to `Bearer <personal token>` through the client's secret
 settings. The endpoint is stateless and POST-only, not a legacy SSE server.
-Browser-origin requests are rejected.
+Requests carrying `Origin` are rejected by default. If a trusted native client
+or proxy sets it, configure the API with `MONORI_MCP_ORIGIN` set to that exact
+origin (for example `https://budget.example.com`, without a trailing slash)
+and restart the API. Only a single matching origin is accepted. This does not
+enable cross-origin browser access or replace the bearer token.
 
 ## Verify and use
 

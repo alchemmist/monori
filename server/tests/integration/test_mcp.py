@@ -4,6 +4,7 @@
 import asyncio
 import json
 
+import pytest
 from fastapi.testclient import TestClient
 from httpx import ASGITransport, AsyncClient
 from httpx2 import Response
@@ -169,3 +170,42 @@ def test_transport_limits(client: TestClient) -> None:
         response = client.request(method, "/api/mcp")
         assert response.status_code == 405
         assert response.headers["Allow"] == "POST"
+
+
+def test_origin_allowlist(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A configured native client may set exactly one trusted Origin."""
+    origin = "https://trusted.example"
+    token = client.post("/api/mcp-token").json()["token"]
+    monkeypatch.setenv("MONORI_MCP_ORIGIN", origin)
+    client.headers["Origin"] = origin
+    assert _rpc(client, token, "tools/list", {}).status_code == 200
+    assert _rpc(client, "wrong", "tools/list", {}).status_code == 401
+    client.headers["Origin"] = origin + ".evil.example"
+    assert _rpc(client, token, "tools/list", {}).status_code == 403
+    assert (
+        client.post("/api/mcp", headers=[("Origin", origin), ("Origin", origin)]).status_code == 403
+    )
+
+
+def test_tool_arguments(client: TestClient) -> None:
+    """Accept integral JSON numbers but never round IDs or infer missing arguments."""
+    token = client.post("/api/mcp-token").json()["token"]
+
+    def call(name: str, arguments: JsonObject, *, error: bool = False) -> str:
+        result = _rpc(client, token, "tools/call", {"name": name, "arguments": arguments}).json()[
+            "result"
+        ]
+        assert result["isError"] is error, result
+        return str(result["content"][0]["text"])
+
+    account = client.post("/api/accounts", json={"name": "Numeric"}).json()["id"]
+    assert "rows" in call(
+        "list_transactions", {"accountId": float(account), "limit": 10.0, "hidden": False}
+    )
+    assert "transactionsTotal" in call("get_snapshot", {"limit": 1.0, "light": True})
+    call("patch_account", {"account_id": float(account), "body": {"name": "Renamed"}})
+    assert "Renamed" in call("list_accounts", {})
+    for value in (1.5, "1", True):
+        call("list_transactions", {"limit": value}, error=True)
+    assert "required" in call("delete_account", {}, error=True)
+    assert "Unknown tool: unknown" in call("unknown", {}, error=True)
