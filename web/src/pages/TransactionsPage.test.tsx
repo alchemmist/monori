@@ -125,13 +125,27 @@ describe("TransactionsPage", () => {
         },
     );
 
+    it("does not scroll when the only linked transaction disappeared", async () => {
+        const scroll = vi.spyOn(HTMLElement.prototype, "scrollIntoView");
+        try {
+            vi.mocked(api.resolveTransactionLink).mockResolvedValueOnce({ ids: [], size: 1 });
+            openLink();
+            const notify = vi.fn();
+            act(() => useStore.setState({ notify }));
+            await screen.findByText("2 transactions");
+            expect(scroll).not.toHaveBeenCalled();
+            expect(notify).not.toHaveBeenCalled();
+        } finally {
+            scroll.mockRestore();
+        }
+    });
     it("does not report missing members of a complete selection", async () => {
         vi.mocked(api.resolveTransactionLink).mockResolvedValueOnce({ ids: [1, 2], size: 2 });
         openLink();
         expect(await screen.findByText("2 transactions")).toHaveAttribute("aria-live", "polite");
         expect(screen.queryByText(/unavailable/)).toBeNull();
         const reset = screen.getByRole("link", { name: "Show all" });
-        fireEvent.focus(reset);
+        fireEvent.mouseEnter(reset);
         expect(await screen.findByRole("tooltip", {}, { timeout: 3000 })).toHaveTextContent(
             "Only transactions from this link",
         );
@@ -180,6 +194,7 @@ describe("TransactionsPage", () => {
         useStore.setState({ notify });
         vi.mocked(api.createTransactionLink)
             .mockResolvedValueOnce({ link: key })
+            .mockResolvedValueOnce({ link: key })
             .mockRejectedValueOnce(new Error("offline"));
         const { user } = renderUI(<TransactionsPage />);
         const row = screen.getByLabelText("Select transaction 1");
@@ -195,7 +210,17 @@ describe("TransactionsPage", () => {
             expect(notify).toHaveBeenCalledWith({ title: "Link to 1 transaction copied" });
             expect(copy).toHaveAccessibleName("Transaction link copied");
             act(() => {
-                vi.advanceTimersByTime(1800);
+                vi.advanceTimersByTime(1200);
+            });
+            await act(async () => {
+                fireEvent.click(copy);
+            });
+            act(() => {
+                vi.advanceTimersByTime(600);
+            });
+            expect(copy).toHaveAccessibleName("Transaction link copied");
+            act(() => {
+                vi.advanceTimersByTime(1200);
             });
             expect(copy).toHaveAccessibleName("Copy transaction link");
         } finally {

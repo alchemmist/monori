@@ -1,7 +1,7 @@
 import { useTimeout } from "@mantine/hooks";
 import MergeTransferDialog from "../components/MergeTransferDialog.jsx";
 import TransactionHeader from "../components/TransactionHeader.jsx";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffectEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Dispatch, SetStateAction } from "react";
 import { ActionIcon, Button, CloseButton, Popover, Tooltip, UnstyledButton } from "@mantine/core";
 import { FTextInput } from "../ui/fields.jsx";
@@ -377,15 +377,17 @@ export default function TransactionsPage() {
     }, [filtered, snapshot.transactions, expanded, sort]);
 
     // Numeric keys select ordinary transactions; string keys select whole pairs.
-    const selectableIds = useMemo(() => {
-        const ids = new Set<Id | string>(selectable.map((t) => t.id));
-        for (const item of items) if (item.kind === "transfer") ids.add(item.transferId);
+    const selectionMembers = useMemo(() => {
+        const ids = new Map<Id | string, Id[]>();
+        for (const t of selectable) ids.set(t.id, [t.id]);
+        for (const item of items)
+            if (item.kind === "transfer") ids.set(item.transferId, [item.out.id, item.in.id]);
         return ids;
     }, [selectable, items]);
     const selected = useMemo(() => {
-        const visible = new Set([...selection].filter((id) => selectableIds.has(id)));
+        const visible = new Set([...selection].filter((id) => selectionMembers.has(id)));
         return visible.size === selection.size ? selection : visible;
-    }, [selection, selectableIds]);
+    }, [selection, selectionMembers]);
     if (selected !== selection) setSelected(selected);
     const transferIds = useMemo(
         () => [...selected].filter((id) => typeof id === "string"),
@@ -423,16 +425,7 @@ export default function TransactionsPage() {
         setSelected(new Set());
     };
     const copyLink = async () => {
-        const ids = [
-            ...new Set([
-                ...chosen.map((t) => t.id),
-                ...items.flatMap((item) =>
-                    item.kind === "transfer" && selected.has(item.transferId)
-                        ? [item.out.id, item.in.id]
-                        : [],
-                ),
-            ]),
-        ];
+        const ids = [...selected].flatMap((id) => selectionMembers.get(id)!);
         try {
             const { link: key } = await api.createTransactionLink(ids);
             const url = new URL("/transactions", window.location.origin);
@@ -498,28 +491,26 @@ export default function TransactionsPage() {
             return next;
         });
 
-    const jumpToTransaction = useCallback(
-        (txId: Id) => {
-            const target = document.querySelector(`[data-transaction-id="${txId}"]`);
-            if (target) {
-                target.scrollIntoView({ behavior: "smooth", block: "center" });
-                return;
-            }
-            const index = items.findIndex((item) => item.kind === "tx" && item.tx.id === txId);
-            const body = bodyRef.current;
-            if (index < 0 || !body) {
-                notify({ title: "Linked transaction is hidden by the current filters" });
-                return;
-            }
-            const rowsTop = body.getBoundingClientRect().top + window.scrollY;
-            window.scrollTo({
-                top: rowsTop + index * rowH - window.innerHeight / 2,
-                behavior: "smooth",
-            });
-        },
-        [items, notify, rowH],
-    );
+    const jumpToTransaction = (txId: Id) => {
+        const target = document.querySelector(`[data-transaction-id="${txId}"]`);
+        if (target) {
+            target.scrollIntoView({ behavior: "smooth", block: "center" });
+            return;
+        }
+        const index = items.findIndex((item) => item.kind === "tx" && item.tx.id === txId);
+        const body = bodyRef.current;
+        if (index < 0 || !body) {
+            notify({ title: "Linked transaction is hidden by the current filters" });
+            return;
+        }
+        const rowsTop = body.getBoundingClientRect().top + window.scrollY;
+        window.scrollTo({
+            top: rowsTop + index * rowH - window.innerHeight / 2,
+            behavior: "smooth",
+        });
+    };
 
+    const jumpToLinkedRow = useEffectEvent(jumpToTransaction);
     const jumped = useRef(false);
     useEffect(() => {
         if (jumped.current || linkedRows?.size !== 1 || txProgress || hiddenTx === null) return;
@@ -528,8 +519,8 @@ export default function TransactionsPage() {
         jumped.current = true;
         setFocusId(id);
         clearFocusLater();
-        jumpToTransaction(id);
-    }, [linkedRows, txProgress, hiddenTx, jumpToTransaction, clearFocusLater]);
+        jumpToLinkedRow(id);
+    }, [linkedRows, txProgress, hiddenTx, clearFocusLater]);
 
     useEffect(() => {
         if (jumped.current || !pair || !pairRange || customRange !== undefined) return;
@@ -612,7 +603,7 @@ export default function TransactionsPage() {
                 className={`cat-row${leg ? " tx-row_leg" : ""}${splitPart ? " tx-row_leg" : ""}${t.hidden === true ? " tx-hidden-row" : ""}`}
             >
                 <td className="tx-selection">
-                    {!leg && selectableIds.has(transactionId) && selectionBox(transactionId)}
+                    {!leg && selectionMembers.has(transactionId) && selectionBox(transactionId)}
                 </td>
                 <td style={{ textAlign: "left" }} className="tx-cell num">
                     {editable ? (
@@ -1022,11 +1013,11 @@ export default function TransactionsPage() {
                             position="bottom"
                             multiline
                             w={250}
-                            events={{ hover: true, focus: true, touch: false }}
                         >
                             <Button
                                 component="a"
                                 href="/transactions"
+                                aria-description="Return to the full transaction list"
                                 variant="default"
                                 leftSection={<Link width={14} height={14} aria-hidden />}
                             >
@@ -1135,15 +1126,17 @@ export default function TransactionsPage() {
                                         ? "Deselect all transactions"
                                         : "Select all transactions"
                                 }
-                                disabled={!selectableIds.size}
-                                checked={hasSelection && selected.size === selectableIds.size}
+                                disabled={!selectionMembers.size}
+                                checked={hasSelection && selected.size === selectionMembers.size}
                                 ref={(node) => {
                                     if (node)
                                         node.indeterminate =
-                                            hasSelection && selected.size < selectableIds.size;
+                                            hasSelection && selected.size < selectionMembers.size;
                                 }}
                                 onChange={() =>
-                                    setSelected(hasSelection ? new Set() : selectableIds)
+                                    setSelected(
+                                        hasSelection ? new Set() : new Set(selectionMembers.keys()),
+                                    )
                                 }
                             />
                         }
