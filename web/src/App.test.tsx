@@ -415,8 +415,8 @@ it.each([false, true])(
             .spyOn(api, "convertToTransfer")
             .mockResolvedValue({ transferId: "committed" });
         const { user } = renderRoute("/transactions");
-        await user.click(await screen.findByRole("button", { name: "Transaction actions" }));
-        await user.click(await screen.findByText("Convert to transfer"));
+        await user.click(await screen.findByLabelText(/^Select transaction /));
+        await user.click(await screen.findByRole("button", { name: "Convert to transfer" }));
         await user.click(screen.getByRole("button", { name: /From account/ }));
         await user.click(await screen.findByRole("option", { name: "Bank B", hidden: true }));
         await user.click(screen.getByRole("button", { name: "Create transfer" }));

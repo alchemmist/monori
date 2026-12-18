@@ -18,8 +18,6 @@ const row = (item: MergedTransfer, props: Partial<ComponentProps<typeof Transfer
                     accountName={accountName}
                     expanded={false}
                     onToggle={vi.fn()}
-                    onSplit={vi.fn()}
-                    onDelete={vi.fn()}
                     {...props}
                 />
             </tbody>
@@ -107,8 +105,6 @@ describe("TransferRow", () => {
                         accountName={accountName}
                         expanded
                         onToggle={vi.fn()}
-                        onSplit={vi.fn()}
-                        onDelete={vi.fn()}
                     />
                 </tbody>
             </table>,

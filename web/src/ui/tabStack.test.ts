@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import {
     TAB_STRIP_WIDTH,
     TAB_WIDTH,
@@ -6,7 +6,6 @@ import {
     offsetOf,
     registerTab,
     resizeTab,
-    subscribe,
     unregisterTab,
 } from "./tabStack.js";
 
@@ -122,28 +121,20 @@ describe("tab registry", () => {
         expect(offsetOf("b")).toBe(TAB_WIDTH);
     });
 
-    it("notifies subscribers on every mutation and stops after unsubscribe", () => {
-        const fn = vi.fn();
-        const off = subscribe(fn);
-        mount("a");
-        expect(fn).toHaveBeenCalledTimes(1);
-        resizeTab("a", 100);
-        expect(fn).toHaveBeenCalledTimes(2);
-        off();
-        unregisterTab("a");
-        mounted.pop();
-        expect(fn).toHaveBeenCalledTimes(2);
-    });
-
-    it("fans out to several subscribers at once", () => {
-        const one = vi.fn();
-        const two = vi.fn();
-        const offOne = subscribe(one);
-        const offTwo = subscribe(two);
-        mount("a");
-        expect(one).toHaveBeenCalledTimes(1);
-        expect(two).toHaveBeenCalledTimes(1);
-        offOne();
-        offTwo();
+    it("moves only the affected suffix in one transition and snaps on manual resize", () => {
+        const cards = Array.from({ length: 7 }, () => document.createElement("aside"));
+        cards.forEach((card, i) => {
+            registerTab(String(i), 35, card);
+            mounted.push(String(i));
+        });
+        resizeTab("3", 635, true);
+        cards.forEach((card, i) => {
+            expect(card.style.transform).toBe(
+                `translateX(-${35 * (i + 1) + (i >= 3 ? 600 : 0)}px)`,
+            );
+            expect(card.style.transitionProperty).toBe(i >= 3 ? "transform" : "none");
+        });
+        resizeTab("3", 600);
+        expect(cards[6]!.style.transitionProperty).toBe("none");
     });
 });

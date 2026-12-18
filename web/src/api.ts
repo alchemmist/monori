@@ -243,6 +243,12 @@ export const api = {
         apiFetch(`/api/transactions/${id}/refund`, { method: "DELETE" }).then(
             json(refundUnlinkResponseSchema),
         ),
+    bulkTransactions: (action: "hide" | "unhide" | "delete", ids: Id[]) =>
+        apiFetch("/api/transactions/bulk", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ action, ids }),
+        }).then(json(z.object({ affected: z.number().int() }))),
     deleteTx: (id: Id): Promise<OkResponse> =>
         apiFetch(`/api/transactions/${id}`, { method: "DELETE" }).then(json(okResponseSchema)),
     createAccount: (body: AccountCreate): Promise<IdResponse> =>

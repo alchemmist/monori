@@ -78,7 +78,7 @@ worth being wrong about. Merge those yourself from **Find transfers**.
 
 ### Splitting one apart
 
-**Split into two transactions** in the transfer's row menu undoes the merge:
+Select the transfer and click **Unmerge** in the dock to undo the merge:
 both transactions stay in the ledger and get back whatever categories they
 carried before. Removing the money as well is **Delete both transactions**,
 which is deliberately a separate action.

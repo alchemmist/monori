@@ -1,18 +1,16 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { CSSProperties, PointerEvent as ReactPointerEvent, ReactNode } from "react";
 import { ChevronLeft, ChevronRight, Xmark } from "@gravity-ui/icons";
-import {
-    TAB_WIDTH,
-    layerOf,
-    offsetOf,
-    registerTab,
-    resizeTab,
-    subscribe,
-    unregisterTab,
-} from "./tabStack.js";
+import { TAB_WIDTH, TAB_STRIP_WIDTH, registerTab, resizeTab, unregisterTab } from "./tabStack.js";
 import { loadCollapsed, loadWidth, saveCollapsed, saveWidth } from "./tabPersist.js";
 
+export interface TabCollapse {
+    collapsed: boolean;
+    onChange: (collapsed: boolean) => void;
+}
+
 interface TabProps {
+    collapse?: TabCollapse | undefined;
     title: ReactNode;
     strip?: string;
     onClose: () => void;
@@ -67,6 +65,7 @@ export default function Tab({
     onClose,
     footer,
     defaultCollapsed = false,
+    collapse,
     persistKey,
     width,
     children,
@@ -75,31 +74,37 @@ export default function Tab({
     const ref = useRef<HTMLElement>(null);
     const stateKey = persistKey ?? strip;
     const accessibleTitle = strip || (typeof title === "string" ? title : "Tab");
-    const [collapsed, setCollapsed] = useState(() => loadCollapsed(stateKey, defaultCollapsed));
+    const [localCollapsed, setCollapsed] = useState(() =>
+        loadCollapsed(stateKey, defaultCollapsed),
+    );
+    const collapsed = collapse?.collapsed ?? localCollapsed;
     const [animating, setAnimating] = useState(false);
     // null means "never dragged" — the tab then keeps whatever width its own
     // `width` prop (or the CSS default) asks for
     const [dragged, setDragged] = useState(() => loadWidth(stateKey, null));
     const [resizing, setResizing] = useState(false);
 
-    // register before paint (so co-mounting tabs never flash overlapped) with
-    // the real rendered width — CSS caps the tab at 90vw, so the 420px constant
-    // can overstate the slot on narrow viewports; a ResizeObserver keeps the
-    // slot honest through collapse/expand transitions and window resizes
+    // Park collapsed cards at strip width after the slide.
+    // ResizeObserver tracks real resizes, never intermediate animation frames.
+    const folded = useRef(collapsed);
     useLayoutEffect(() => {
-        registerTab(id, ref.current?.offsetWidth ?? TAB_WIDTH);
+        const element = ref.current!;
+        registerTab(id, folded.current ? TAB_STRIP_WIDTH + 1 : element.offsetWidth, element);
         const ro = new ResizeObserver(() => {
-            if (ref.current) resizeTab(id, ref.current.offsetWidth);
+            if (!folded.current) resizeTab(id, element.offsetWidth);
         });
-        if (ref.current) ro.observe(ref.current);
+        ro.observe(element);
         return () => {
             ro.disconnect();
             unregisterTab(id);
         };
     }, [id]);
 
-    const offset = useSyncExternalStore(subscribe, () => offsetOf(id));
-    const layer = useSyncExternalStore(subscribe, () => layerOf(id));
+    useLayoutEffect(() => {
+        if (folded.current === collapsed) return;
+        folded.current = collapsed;
+        resizeTab(id, collapsed ? TAB_STRIP_WIDTH + 1 : ref.current!.offsetWidth, true);
+    }, [id, collapsed]);
 
     // closing the tab mid-drag must not leave the page unselectable
     useEffect(
@@ -111,23 +116,25 @@ export default function Tab({
     );
 
     const toggle = (next: boolean) => {
-        setCollapsed(next);
-        saveCollapsed(stateKey, next);
-        setAnimating(true);
+        if (collapse) collapse.onChange(next);
+        else {
+            setCollapsed(next);
+            saveCollapsed(stateKey, next);
+        }
+        setAnimating(!window.matchMedia("(prefers-reduced-motion: reduce)").matches);
     };
 
     // `animating` gates pointer input; transitionend can be missed entirely
     // (reduced motion, interrupted/overridden transition), so never leave the
-    // tab inert longer than the 0.25s transition could possibly last
+    // tab inert longer than the 0.16s transition could possibly last
     useEffect(() => {
         if (!animating) return undefined;
-        const t = setTimeout(() => setAnimating(false), 400);
+        const t = setTimeout(() => setAnimating(false), 220);
         return () => clearTimeout(t);
     }, [animating]);
 
     // dragging the left edge: the tab is pinned right, so pulling the pointer
-    // left by N px widens it by N; the width transition is dropped mid-drag so
-    // the edge tracks the cursor instead of lagging a quarter second behind
+    // left by N px widens it by N. The stack snaps to manual width changes.
     const startResize = (e: ReactPointerEvent<HTMLDivElement>) => {
         if (collapsed) return;
         e.preventDefault();
@@ -177,73 +184,76 @@ export default function Tab({
             className={cls}
             style={
                 {
-                    right: offset,
-                    zIndex: 120 + layer,
+                    "--tab-strip": `${TAB_STRIP_WIDTH}px`,
                     ...(widthVar == null ? null : { "--ui-tab-w": widthVar }),
                 } as TabStyle
             }
             onTransitionEnd={(e) => {
-                if (e.propertyName === "width") setAnimating(false);
+                if (e.target === e.currentTarget && e.propertyName === "transform")
+                    setAnimating(false);
             }}
             onTransitionCancel={(e) => {
-                if (e.propertyName === "width") setAnimating(false);
+                if (e.target === e.currentTarget && e.propertyName === "transform")
+                    setAnimating(false);
             }}
         >
-            {!collapsed && (
-                <div
-                    className="ui-tab__grip"
-                    onPointerDown={startResize}
-                    onDoubleClick={() => {
-                        setDragged(null);
-                        saveWidth(stateKey, null);
-                    }}
-                    title="Drag to resize — double-click to reset"
-                    role="separator"
-                    aria-orientation="vertical"
-                />
-            )}
-            <button
-                type="button"
-                className="ui-tab__strip"
-                onClick={() => toggle(false)}
-                title={`Expand ${accessibleTitle}`}
-                aria-label={`Expand ${accessibleTitle}`}
-                aria-hidden={!collapsed}
-                tabIndex={collapsed ? 0 : -1}
-            >
-                <ChevronLeft width={16} height={16} />
-                <span className="ui-tab__strip-label">{strip || title}</span>
-            </button>
-            {/* collapsed content is only clipped visually — inert keeps keyboard
-                focus and assistive tech out of the invisible controls */}
-            <div className="ui-tab__inner" inert={collapsed || undefined}>
-                <div className="ui-tab__head">
-                    <div className="ui-tab__title">{title}</div>
-                    <div className="ui-tab__head-actions">
-                        <button
-                            type="button"
-                            className="ui-tab__icon-btn"
-                            onClick={() => toggle(true)}
-                            title="Collapse — the app stays usable behind the tab"
-                            aria-label={`Collapse ${accessibleTitle}`}
-                        >
-                            <ChevronRight width={16} height={16} />
-                        </button>
-                        <button
-                            type="button"
-                            className="ui-tab__icon-btn"
-                            onClick={onClose}
-                            title="Close"
-                            aria-label={`Close ${accessibleTitle}`}
-                        >
-                            <Xmark width={16} height={16} />
-                        </button>
-                    </div>
-                </div>
-                <div className="ui-tab__content">{children}</div>
-                {footer != null && footer !== false && (
-                    <div className="ui-tab__footer">{footer}</div>
+            <div className="ui-tab__face">
+                {!collapsed && (
+                    <div
+                        className="ui-tab__grip"
+                        onPointerDown={startResize}
+                        onDoubleClick={() => {
+                            setDragged(null);
+                            saveWidth(stateKey, null);
+                        }}
+                        title="Drag to resize — double-click to reset"
+                        role="separator"
+                        aria-orientation="vertical"
+                    />
                 )}
+                <button
+                    type="button"
+                    className="ui-tab__strip"
+                    onClick={() => toggle(false)}
+                    title={`Expand ${accessibleTitle}`}
+                    aria-label={`Expand ${accessibleTitle}`}
+                    aria-hidden={!collapsed}
+                    tabIndex={collapsed ? 0 : -1}
+                >
+                    <ChevronLeft width={16} height={16} />
+                    <span className="ui-tab__strip-label">{strip || title}</span>
+                </button>
+                {/* collapsed content is only clipped visually — inert keeps keyboard
+                focus and assistive tech out of the invisible controls */}
+                <div className="ui-tab__inner" inert={collapsed || undefined}>
+                    <div className="ui-tab__head">
+                        <div className="ui-tab__title">{title}</div>
+                        <div className="ui-tab__head-actions">
+                            <button
+                                type="button"
+                                className="ui-tab__icon-btn"
+                                onClick={() => toggle(true)}
+                                title="Collapse — the app stays usable behind the tab"
+                                aria-label={`Collapse ${accessibleTitle}`}
+                            >
+                                <ChevronRight width={16} height={16} />
+                            </button>
+                            <button
+                                type="button"
+                                className="ui-tab__icon-btn"
+                                onClick={onClose}
+                                title="Close"
+                                aria-label={`Close ${accessibleTitle}`}
+                            >
+                                <Xmark width={16} height={16} />
+                            </button>
+                        </div>
+                    </div>
+                    <div className="ui-tab__content">{children}</div>
+                    {footer != null && footer !== false && (
+                        <div className="ui-tab__footer">{footer}</div>
+                    )}
+                </div>
             </div>
         </aside>
     );

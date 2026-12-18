@@ -14,8 +14,8 @@ const juneBaseCell = 1 + (MONTH - 1) * 3;
 const openSplitEditor = async (page: Page, description: string, action = "Split transaction") => {
     const row = page.locator(".tx-grid .cat-row", { hasText: description });
     await row.hover();
-    await row.getByRole("button", { name: "Transaction actions" }).click();
-    await page.getByRole("menuitem", { name: action }).click();
+    await row.getByRole("checkbox").check();
+    await page.getByRole("button", { name: action }).click();
     return row;
 };
 

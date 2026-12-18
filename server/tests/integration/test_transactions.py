@@ -556,6 +556,15 @@ def test_transaction_bulk_actions(api: Api, client: TestClient) -> None:
     assert r.json()["affected"] == 3
     assert client.get(f"/api/transactions?categoryId={food}").json()["total"] == 3
 
+    for action, count in (("hide", 2), ("unhide", 0)):
+        result = client.post(
+            "/api/transactions/bulk",
+            json={"action": action, "ids": [*ids[:2], ids[0], 999]},
+        )
+        assert result.json() == {"affected": 2}
+        assert client.get("/api/transactions?hidden=true").json()["total"] == count
+        assert client.get("/api/transactions").json()["total"] == 3 - count
+
     moved = client.post(
         "/api/transactions/bulk",
         json={"action": "move", "ids": [ids[0], 999], "categoryId": 0},

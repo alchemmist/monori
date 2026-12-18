@@ -58,6 +58,28 @@ describe("SplitTransactionTab", () => {
         expect(screen.getByLabelText("Part 2 amount")).toHaveValue("4");
     });
 
+    it("moves all dividers together with Shift and stops at one kopeck on either side", async () => {
+        const { user } = renderDialog();
+        const add = screen.getByRole("button", { name: "Add part" });
+        await user.click(add);
+        await user.click(add);
+        const sliders = screen.getAllByRole<HTMLInputElement>("slider");
+        const positions = () => sliders.map((input) => input.valueAsNumber);
+        const middle = sliders[1]!;
+        vi.spyOn(middle, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 1018, 20));
+        fireEvent.pointerDown(middle, { shiftKey: true, button: 0, clientX: 500 });
+        fireEvent.pointerMove(middle, { clientX: 600 });
+        expect(positions()).toEqual([350, 600, 850]);
+        fireEvent.pointerMove(middle, { clientX: 999 });
+        expect(positions()).toEqual([499, 749, 999]);
+        expect(screen.getByLabelText("Part 4 amount")).toHaveValue("0,01");
+        fireEvent.pointerMove(middle, { clientX: 1 });
+        expect(positions()).toEqual([1, 251, 501]);
+        fireEvent.pointerUp(middle);
+        fireEvent.change(middle, { target: { value: "300" } });
+        expect(positions()).toEqual([1, 300, 501]);
+    });
+
     it("updates numeric fields from the bar and manages extra parts", async () => {
         const { user } = renderDialog();
         fireEvent.change(screen.getByLabelText("Boundary between parts 1 and 2"), {

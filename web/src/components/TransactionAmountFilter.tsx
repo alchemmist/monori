@@ -1,5 +1,13 @@
 import { useId, useRef, useState } from "react";
-import { Button, Group, Popover, RangeSlider, Text, TextInput } from "@mantine/core";
+import {
+    Button,
+    Group,
+    Popover,
+    SegmentedControl,
+    RangeSlider,
+    Text,
+    TextInput,
+} from "@mantine/core";
 import { CircleInfo, Sliders } from "@gravity-ui/icons";
 
 export type AmountRange = [number | null, number | null];
@@ -33,6 +41,7 @@ export default function TransactionAmountFilter({
     total,
 }: Props) {
     const [draft, setDraft] = useState<[string, string]>(["", ""]);
+    const [exact, setExact] = useState(range[0] !== null && range[0] === range[1]);
     const drag = useRef<{
         index: 0 | 1;
         x: number;
@@ -65,6 +74,7 @@ export default function TransactionAmountFilter({
                 ? 100
                 : 1;
     const applyRange = (next: AmountRange) => {
+        setExact(false);
         setDraft([
             next[0] === null ? "" : exactAmount(next[0]),
             next[1] === null ? "" : exactAmount(next[1]),
@@ -127,34 +137,62 @@ export default function TransactionAmountFilter({
                         Negative
                     </Button>
                 </Group>
-                <div className="tx-filter__fields">
+                <SegmentedControl
+                    fullWidth
+                    mt="sm"
+                    data={["Range", "Exact"]}
+                    value={exact ? "Exact" : "Range"}
+                    onChange={(mode) => {
+                        setExact(mode === "Exact");
+                        if (mode === "Exact") {
+                            const value = draft[0] || draft[1];
+                            updateDraft([value, value]);
+                        }
+                    }}
+                />
+                {exact ? (
                     <TextInput
-                        label="From, ₽"
-                        aria-label="Minimum amount"
-                        placeholder="No minimum"
+                        my="sm"
+                        label="Exact amount, ₽"
+                        aria-label="Exact amount"
+                        autoFocus
                         inputMode="decimal"
+                        placeholder="0.00"
                         value={draft[0]}
-                        onChange={(event) => updateDraft([event.currentTarget.value, draft[1]])}
+                        onChange={({ currentTarget: { value } }) => updateDraft([value, value])}
                         error={Boolean(error)}
                         aria-errormessage={error ? errorId : undefined}
                     />
-                    <TextInput
-                        label="To, ₽"
-                        aria-label="Maximum amount"
-                        placeholder="No maximum"
-                        inputMode="decimal"
-                        value={draft[1]}
-                        onChange={(event) => updateDraft([draft[0], event.currentTarget.value])}
-                        error={Boolean(error)}
-                        aria-errormessage={error ? errorId : undefined}
-                    />
-                </div>
+                ) : (
+                    <div className="tx-filter__fields">
+                        <TextInput
+                            label="From, ₽"
+                            aria-label="Minimum amount"
+                            placeholder="No minimum"
+                            inputMode="decimal"
+                            value={draft[0]}
+                            onChange={(event) => updateDraft([event.currentTarget.value, draft[1]])}
+                            error={Boolean(error)}
+                            aria-errormessage={error ? errorId : undefined}
+                        />
+                        <TextInput
+                            label="To, ₽"
+                            aria-label="Maximum amount"
+                            placeholder="No maximum"
+                            inputMode="decimal"
+                            value={draft[1]}
+                            onChange={(event) => updateDraft([draft[0], event.currentTarget.value])}
+                            error={Boolean(error)}
+                            aria-errormessage={error ? errorId : undefined}
+                        />
+                    </div>
+                )}
                 {error && (
                     <p id={errorId} className="tx-filter__error" role="alert">
                         {error} The last valid filter is still applied.
                     </p>
                 )}
-                {sliderBounds && sliderBounds[0] < sliderBounds[1] && (
+                {!exact && sliderBounds && sliderBounds[0] < sliderBounds[1] && (
                     <>
                         <RangeSlider
                             min={sliderBounds[0]}
