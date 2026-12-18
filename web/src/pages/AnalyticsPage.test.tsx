@@ -467,6 +467,29 @@ describe("AnalyticsPage", () => {
                 .querySelectorAll<HTMLElement>("td")[1]!
                 .querySelector<HTMLElement>(".disc-cell")!;
 
+        it("compares net purchase cost with the envelope available on the purchase date", () => {
+            render(
+                seed({
+                    budgets: [{ categoryId: 2, year: YEAR, month: 1, amount: 1000_00 }],
+                    transactions: [
+                        txn(1, { categoryId: 2, amount: -2000_00, date: `${YEAR}-01-10` }),
+                        txn(2, {
+                            categoryId: 2,
+                            amount: 1000_00,
+                            date: `${YEAR}-02-01`,
+                            refundOfId: 1,
+                        }),
+                    ],
+                }),
+            );
+            expect(januaryCell("Groceries")).toHaveAttribute(
+                "aria-label",
+                n("Groceries · Jan: 1 000 / 1 000 ₽ (100%)"),
+            );
+            expect(kpiValue("Expenses")).toBe(n("1 000 ₽"));
+            expect(kpiValue("Over budget")).toBe("0 ₽");
+        });
+
         it("paints a mild overrun amber and a heavy one red", () => {
             render(disciplineSeed());
 

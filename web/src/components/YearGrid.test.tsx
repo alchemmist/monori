@@ -22,6 +22,7 @@ function renderGrid({
     const res = {
         year,
         available: Array.from({ length: 12 }, (): number => 0),
+        refunds: Array.from({ length: 12 }, (): number => 0),
         overspent: Array.from({ length: 12 }, (): number => 0),
         income: Array.from({ length: 12 }, (): number => 0),
         budgetedTotal: Array.from({ length: 12 }, (): number => 0),
@@ -176,10 +177,12 @@ describe("YearGrid", () => {
         props.res.income[0] = 700_00;
         props.res.budgetedTotal[0] = 300_00;
         props.res.income[1] = 800_00;
+        props.res.refunds[1] = 350_00;
         props.res.budgetedTotal[1] = 400_00;
         const prevRes = {
             year: year - 1,
             available: Array.from({ length: 12 }, (): number => 0),
+            refunds: Array.from({ length: 12 }, (): number => 0),
             overspent: Array.from({ length: 12 }, (): number => 0),
             income: Array.from({ length: 12 }, (): number => 0),
             budgetedTotal: Array.from({ length: 12 }, (): number => 0),
@@ -193,6 +196,9 @@ describe("YearGrid", () => {
         expect(screen.getByText("Not budgeted in Dec").previousSibling).toHaveTextContent("600");
         expect(screen.getByText("Overspent in Dec").previousSibling).toHaveTextContent("-40");
         expect(screen.getByText("Not budgeted in Jan").previousSibling).toHaveTextContent("1 100");
+        expect(screen.getByText("Prior purchase refunds in Feb").previousSibling).toHaveTextContent(
+            "350",
+        );
         expect(screen.getByText("Income for Feb").previousSibling).toHaveTextContent("800");
         expect(screen.getByText("Budgeted in Feb").previousSibling).toHaveTextContent("-400");
     });

@@ -129,6 +129,7 @@ export default function BudgetPage({
     const available = res.available[month]!;
     const overspent = res.overspent[month]!;
     const income = res.income[month]!;
+    const refunds = res.refunds[month]!;
     const budgetedTotal = res.budgetedTotal[month]!;
 
     // any navigation cancels an in-flight celebration
@@ -342,7 +343,10 @@ export default function BudgetPage({
                             >
                                 {rub(available)} ₽
                             </div>
-                            <div className="hero-card__hint">end of {MONTHS[month]}</div>
+                            <div className="hero-card__hint">
+                                end of {MONTHS[month]}
+                                {refunds > 0 && ` · includes ${rub(refunds)} ₽ in refunds`}
+                            </div>
                         </div>
                         <div className="card hero-card">
                             <div className="hero-card__label">Income</div>

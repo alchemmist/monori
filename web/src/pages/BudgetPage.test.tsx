@@ -43,6 +43,7 @@ function result({
     return {
         year: YEAR,
         available: Array.from({ length: 12 }, (): number => 10_000_00),
+        refunds: Array.from({ length: 12 }, (): number => 0),
         overspent: Array.from({ length: 12 }, (): number => -500_00),
         income: Array.from({ length: 12 }, (): number => 50_000_00),
         budgetedTotal: Array.from({ length: 12 }, (): number => 20_000_00),

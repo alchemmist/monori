@@ -402,3 +402,49 @@ describe("firstBudgetYear", () => {
         expect(firstBudgetYear(snapshot, 2020)).toBe(2020);
     });
 });
+
+describe("linked refunds and budgeting", () => {
+    it("restores available funds, not income or an envelope, after an overspent month", () => {
+        const ledger = buildSnapshot({
+            accounts: [{ id: 1, openingBalance: 0 }],
+            budgets: [11, 12].map((month) => ({
+                year: 2026,
+                month,
+                categoryId: 2,
+                amount: 1000_00,
+            })),
+            transactions: [
+                { id: 1, date: "2026-11-02", amount: -2000_00 },
+                { id: 2, date: "2026-12-01", amount: 1000_00, refundOfId: 1 },
+                { id: 3, date: "2026-11-01", amount: 3000_00, categoryId: 1 },
+            ],
+        });
+        const year = computeRange(ledger, 2026, 2026).get(2026)!;
+        expect(year.byCategory.get(2)!.slice(10)).toEqual([
+            { budgeted: 1000_00, outflows: -2000_00, balance: -1000_00 },
+            { budgeted: 1000_00, outflows: 0, balance: 1000_00 },
+        ]);
+        expect(year.overspent.slice(10)).toEqual([-1000_00, 0]);
+        expect(year.refunds.slice(10)).toEqual([0, 1000_00]);
+        expect(year.income.slice(10)).toEqual([3000_00, 0]);
+        expect(year.available.slice(10)).toEqual([2000_00, 1000_00]);
+    });
+
+    it("separates same-month and later partial refunds across years regardless of row order", () => {
+        const ledger = buildSnapshot({
+            accounts: [{ id: 1, openingBalance: 0 }],
+            transactions: [
+                { id: 4, date: "2026-01-03", amount: 200, refundOfId: 1 },
+                { id: 3, date: "2026-01-01", amount: 300, refundOfId: 1 },
+                { id: 2, date: "2025-12-31", amount: 500, refundOfId: 1 },
+                { id: 1, date: "2025-12-30", amount: -1000 },
+            ],
+        });
+        const years = computeRange(ledger, 2025, 2026);
+        expect(years.get(2025)!.byCategory.get(2)![11]!.outflows).toBe(-500);
+        expect(years.get(2025)!.refunds[11]).toBe(0);
+        expect(years.get(2026)!.refunds[0]).toBe(500);
+        expect(years.get(2026)!.byCategory.get(2)![0]!.balance).toBe(0);
+        expect(years.get(2026)!.available.slice(0, 2)).toEqual([0, 0]);
+    });
+});

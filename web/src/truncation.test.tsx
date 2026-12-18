@@ -93,6 +93,7 @@ describe("long names never break the layout", () => {
             res: {
                 year: 2026,
                 available: Array.from({ length: 12 }, (): number => 0),
+                refunds: Array.from({ length: 12 }, (): number => 0),
                 overspent: Array.from({ length: 12 }, (): number => 0),
                 income: Array.from({ length: 12 }, (): number => 0),
                 budgetedTotal: Array.from({ length: 12 }, (): number => 0),

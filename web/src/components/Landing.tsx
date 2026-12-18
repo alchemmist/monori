@@ -181,7 +181,7 @@ export default function Landing() {
                         {`balance(cat, m)  = max(balance(cat, m-1), 0) + budgeted + outflows
 overspent(m)     = Σ min(balance(cat, m), 0)   over expenses
 available(m)     = available(m-1) + overspent(m-1)
-                 + income(m) - budgetedTotal(m)`}
+                 + income(m) + refunds(m) - budgetedTotal(m)`}
                     </code>
                 </pre>
             </section>

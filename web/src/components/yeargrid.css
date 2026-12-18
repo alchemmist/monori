@@ -102,7 +102,7 @@
     color: var(--m-text-dim);
 }
 
-/* the four components that add up to Available, under the hero number */
+/* the components that add up to Available, under the hero number */
 .yg-msum__break {
     display: inline-flex;
     flex-direction: column;

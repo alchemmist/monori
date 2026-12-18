@@ -1,7 +1,8 @@
+import { netPurchases } from "./refunds.js";
 import { isTransfer } from "./transfers.js";
 import { effectiveTransactions } from "./splits.js";
 import type { Category, CategoryGroup, Id, Snapshot } from "../types.js";
-import type { BudgetYearResult } from "./budget.js";
+import { txKey, type BudgetYearResult } from "./budget.js";
 
 export interface MonthlyValue {
     income: number;
@@ -69,7 +70,7 @@ export function monthlySeries(snapshot: Snapshot): MonthlySeries {
     const incomeIds = incomeGroupIdSet(snapshot.groups);
     const catById = new Map(snapshot.categories.map((c) => [c.id, c]));
     const map = new Map<string, MonthlyValue>();
-    for (const t of effectiveTransactions(snapshot.transactions)) {
+    for (const t of effectiveTransactions(netPurchases(snapshot.transactions))) {
         if (isTransfer(t)) continue; // transfers never count as income/expense
         if (t.categoryId == null) continue;
         const cat = catById.get(t.categoryId);
@@ -134,13 +135,8 @@ export function weekdayProfile(snapshot: Snapshot, year: string): number[] {
     const incomeIds = incomeGroupIdSet(snapshot.groups);
     const catById = new Map(snapshot.categories.map((c) => [c.id, c]));
     const sums = Array.from({ length: 7 }, (): number => 0);
-    for (const t of effectiveTransactions(snapshot.transactions)) {
-        if (
-            !t.date.startsWith(year) ||
-            t.categoryId == null ||
-            (t.amount >= 0 && t.refundOfId == null)
-        )
-            continue;
+    for (const t of effectiveTransactions(netPurchases(snapshot.transactions))) {
+        if (!t.date.startsWith(year) || t.categoryId == null || t.amount >= 0) continue;
         if (isTransfer(t)) continue;
         const cat = catById.get(t.categoryId);
         if (!cat || incomeIds.has(cat.groupId)) continue;
@@ -155,13 +151,8 @@ export function dayOfMonthProfile(snapshot: Snapshot, year: string): number[] {
     const incomeIds = incomeGroupIdSet(snapshot.groups);
     const catById = new Map(snapshot.categories.map((c) => [c.id, c]));
     const sums = Array.from({ length: 31 }, (): number => 0);
-    for (const t of effectiveTransactions(snapshot.transactions)) {
-        if (
-            !t.date.startsWith(year) ||
-            t.categoryId == null ||
-            (t.amount >= 0 && t.refundOfId == null)
-        )
-            continue;
+    for (const t of effectiveTransactions(netPurchases(snapshot.transactions))) {
+        if (!t.date.startsWith(year) || t.categoryId == null || t.amount >= 0) continue;
         if (isTransfer(t)) continue;
         const cat = catById.get(t.categoryId);
         if (!cat || incomeIds.has(cat.groupId)) continue;
@@ -194,7 +185,7 @@ export function categoryYearMatrix(
     const incomeIds = incomeGroupIdSet(snapshot.groups);
     const catById = new Map<Id | null, Category>(snapshot.categories.map((c) => [c.id, c]));
     const rows = new Map<Id, CategoryMatrixRow>();
-    for (const t of effectiveTransactions(snapshot.transactions)) {
+    for (const t of effectiveTransactions(netPurchases(snapshot.transactions))) {
         if (t.transferId != null) continue;
         const index = annual
             ? annual.get(t.date.slice(0, 4))
@@ -248,7 +239,7 @@ export function categoryTotals(
     const incomeIds = incomeGroupIdSet(snapshot.groups);
     const catById = new Map(snapshot.categories.map((c) => [c.id, c]));
     const rows = new Map<Id, CategoryTotal>();
-    for (const t of effectiveTransactions(snapshot.transactions)) {
+    for (const t of effectiveTransactions(netPurchases(snapshot.transactions))) {
         if (isTransfer(t) || t.categoryId == null) continue;
         const cat = catById.get(t.categoryId);
         if (!cat || (kind === "income" ? !incomeIds.has(cat.groupId) : incomeIds.has(cat.groupId)))
@@ -282,27 +273,20 @@ export function merchantKey(description: string): string {
 export function topMerchants(snapshot: Snapshot, year: string, limit = 10, categoryId?: Id) {
     const incomeIds = incomeGroupIdSet(snapshot.groups);
     const catById = new Map(snapshot.categories.map((c) => [c.id, c]));
-    const txById = new Map(
-        snapshot.transactions.map((transaction) => [transaction.id, transaction]),
-    );
     const sums = new Map<string, { fullName: string; total: number; count: number }>();
-    for (const t of effectiveTransactions(snapshot.transactions)) {
+    for (const t of effectiveTransactions(netPurchases(snapshot.transactions))) {
         if (!t.date.startsWith(year) || t.categoryId == null) continue;
         if (categoryId != null && t.categoryId !== categoryId) continue;
         if (isTransfer(t)) continue;
         const cat = catById.get(t.categoryId);
         if (!cat || incomeIds.has(cat.groupId)) continue;
-        const original =
-            t.amount > 0 && "refundOfId" in t && t.refundOfId != null
-                ? txById.get(t.refundOfId)
-                : undefined;
-        if (t.amount >= 0 && !original) continue;
-        const description = original?.description ?? t.description;
+        if (t.amount >= 0) continue;
+        const description = t.description;
         const key = merchantKey(description) || "(no description)";
         let e = sums.get(key);
         if (!e) sums.set(key, (e = { fullName: description || key, total: 0, count: 0 }));
         e.total += -t.amount;
-        if (t.amount < 0) e.count += 1;
+        e.count += 1;
     }
     return [...sums.entries()]
         .map(([name, v]) => ({ name, ...v }))
@@ -319,7 +303,7 @@ export function txStats(snapshot: Snapshot, year: string) {
     const catById = new Map(snapshot.categories.map((c) => [c.id, c]));
     const amounts: number[] = [];
     let largest: LargestTransaction | null = null;
-    for (const t of effectiveTransactions(snapshot.transactions)) {
+    for (const t of effectiveTransactions(netPurchases(snapshot.transactions))) {
         if (!t.date.startsWith(year) || t.amount >= 0) continue;
         if (isTransfer(t)) continue; // moving money is not spending
         if (t.categoryId == null) continue;
@@ -343,7 +327,7 @@ export function incomeStats(snapshot: Snapshot, year: string) {
     const catById = new Map(snapshot.categories.map((c) => [c.id, c]));
     const amounts: number[] = [];
     let largest: LargestTransaction | null = null;
-    for (const t of effectiveTransactions(snapshot.transactions)) {
+    for (const t of effectiveTransactions(netPurchases(snapshot.transactions))) {
         if (!t.date.startsWith(year) || t.amount <= 0 || t.categoryId == null) continue;
         if (isTransfer(t)) continue;
         const cat = catById.get(t.categoryId);
@@ -372,13 +356,13 @@ export function incomeStats(snapshot: Snapshot, year: string) {
  *
  * ratio = spent / available; null when nothing is available and nothing spent.
  * Also aggregates hitRate (share of active months with spent <= available),
- * totalOverrun (kopecks the envelopes went negative by) and the worst category.
+ * totalOverrun (net costs above available funds) and the worst category.
  */
 export function disciplineMatrix(
     yearResult: BudgetYearResult | BudgetYearResult[],
     categories: Array<Pick<Category, "id" | "groupId" | "name">>,
     groups: CategoryGroup[],
-    { upToMonth = 11 }: { upToMonth?: number } = {},
+    { upToMonth = 11, netActivity }: { upToMonth?: number; netActivity?: Map<string, number> } = {},
 ) {
     const incomeIds = incomeGroupIdSet(groups);
     // upToMonth applies only to the last year in a chronological range.
@@ -402,8 +386,12 @@ export function disciplineMatrix(
             catOverrun = 0;
         for (let m = 0; m < months.length; m++) {
             const { budgeted, balance } = months[m]!;
-            const spent = -months[m]!.outflows;
-            const availableThisMonth = balance + spent;
+            // Compare the final purchase cost to the envelope actually available at the time.
+            const availableThisMonth = balance - months[m]!.outflows;
+            const year = results[Math.floor(m / 12)]!.year;
+            const spent = netActivity
+                ? -(netActivity.get(txKey(year, (m % 12) + 1, c.id)) ?? 0)
+                : -months[m]!.outflows;
             if (m > lastMonth) {
                 cells.push({ budgeted: 0, available: 0, spent: 0, ratio: null });
                 continue;

@@ -485,3 +485,17 @@ def test_export_dashdata_refund_reduces_expense(api: Api, client: TestClient) ->
     row = [c.value for c in ws[2]]
     assert row[1] == 5000.0
     assert row[2] == 100.0
+
+
+def test_export_later_refund_only_reduces_dashdata_purchase(api: Api, client: TestClient) -> None:
+    cat, acct = _setup(api, client)
+    purchase = next(t for t in api.snapshot().transactions if t.category_id == cat)
+    refund = api.tx("2026-02-20T10:00:00", 2550, TransactionOptions(account_id=acct))
+    response = client.put(f"/api/transactions/{refund}/refund", json={"originalId": purchase.id})
+    assert response.status_code == 200
+    wb = _export(client)
+    assert wb["2026"]["C3"].value == 125.5
+    assert wb["2026"]["F3"].value == 0
+    assert wb["DashData"]["C2"].value == 100
+    assert wb["DashData"]["A3"].value is None
+    assert wb["Transactions"].max_row == 4

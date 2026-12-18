@@ -13,9 +13,11 @@ import TimeNavigator from "../components/TimeNavigator.jsx";
 import { Button } from "@mantine/core";
 import InlineSelect from "../ui/InlineSelect.jsx";
 import { useStore } from "../store.js";
+import { netPurchases } from "../engine/refunds.js";
 import { effectiveTransactions } from "../engine/splits.js";
 import {
     accountBalances,
+    monthlySeries,
     categoryMonthlySeries,
     categoryTotals,
     categoryYearMatrix,
@@ -117,14 +119,17 @@ export default function DashboardPage({
 
     const accounts = snapshot.accounts;
     const balances = useMemo(() => accountBalances(snapshot), [snapshot]);
-    const accountTransactions = useMemo(() => {
-        return acctFilter === "all"
-            ? snapshot.transactions
-            : snapshot.transactions.filter((transaction) => transaction.accountId === +acctFilter);
-    }, [snapshot.transactions, acctFilter]);
-    const txns = useMemo(() => effectiveTransactions(accountTransactions), [accountTransactions]);
-
-    const excludedIds = useMemo(() => new Set<Id>(), []);
+    // A refund on another account still reduces the original purchase's cost.
+    const scopedSnapshot: Snapshot = useMemo(() => {
+        const net = netPurchases(snapshot.transactions);
+        const transactions =
+            acctFilter === "all" ? net : net.filter((t) => t.accountId === +acctFilter);
+        return { ...snapshot, transactions };
+    }, [snapshot, acctFilter]);
+    const txns = useMemo(
+        () => effectiveTransactions(scopedSnapshot.transactions),
+        [scopedSnapshot],
+    );
     const incomeGroupIds = useMemo(
         () => new Set(snapshot.groups.filter((g) => g.kind === "income").map((g) => g.id)),
         [snapshot.groups],
@@ -134,21 +139,7 @@ export default function DashboardPage({
         [snapshot.categories],
     );
 
-    // Monthly series over full history: real income / expenses (kopecks, positive numbers)
-    const monthly = useMemo(() => {
-        const map = new Map<string, { income: number; expense: number }>(); // 'y-m' -> {income, expense}
-        for (const t of txns) {
-            if (t.categoryId == null || excludedIds.has(t.categoryId)) continue;
-            const cat = catById.get(t.categoryId);
-            if (!cat) continue;
-            const key = t.date.slice(0, 7);
-            let e = map.get(key);
-            if (!e) map.set(key, (e = { income: 0, expense: 0 }));
-            if (incomeGroupIds.has(cat.groupId)) e.income += t.amount;
-            else e.expense += -t.amount;
-        }
-        return [...map.entries()].sort(([a], [b]) => a.localeCompare(b));
-    }, [txns, excludedIds, incomeGroupIds, catById]);
+    const monthly = useMemo(() => monthlySeries(scopedSnapshot), [scopedSnapshot]);
 
     const nowKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
     const closed = useMemo(() => monthly.filter(([k]) => k < nowKey), [monthly, nowKey]); // full months only
@@ -174,14 +165,6 @@ export default function DashboardPage({
         return { netYtd, savingsRate, exp12avg, cur, dailyRate, forecast, prev, saved12, runway };
     }, [monthly, last12, nowKey, now]);
 
-    // The engine's category matrix nets refunds and excludes transfer legs the
-    // same way the budget table does, so every chart built on it agrees with
-    // the budget page to the kopeck — a hand-rolled reducer here once counted
-    // gross outflows and quietly disagreed with the table it sits next to
-    const scopedSnapshot: Snapshot = useMemo(
-        () => ({ ...snapshot, transactions: accountTransactions }),
-        [accountTransactions, snapshot],
-    );
     const categoryColors = useMemo(() => buildCategoryColors(snapshot), [snapshot]);
     const donutData = useMemo(() => {
         const rows =

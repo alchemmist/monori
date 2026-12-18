@@ -167,7 +167,7 @@ export default function YearGrid({
                                       ? "yg-num_neg"
                                       : "yg-num_zero";
                             // the pieces that sum to Available: carry-in + last month's overspend
-                            // + this month's income − this month's budgeted
+                            // + income + refunds from earlier purchases − this month's budgeted
                             const prevName = i > 0 ? MONTHS_SHORT[i - 1] : "Dec";
                             const prevAvail =
                                 i > 0
@@ -204,6 +204,12 @@ export default function YearGrid({
                                             value={res.income[i]!}
                                             label={`Income for ${m}`}
                                         />
+                                        {res.refunds[i]! > 0 && (
+                                            <BreakLine
+                                                value={res.refunds[i]!}
+                                                label={`Prior purchase refunds in ${m}`}
+                                            />
+                                        )}
                                         <BreakLine
                                             value={-res.budgetedTotal[i]!}
                                             label={`Budgeted in ${m}`}

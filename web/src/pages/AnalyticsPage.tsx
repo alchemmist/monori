@@ -22,7 +22,8 @@ import {
 import { PALETTE, SERIES, buildCategoryColors, cartesian } from "./chartTheme.js";
 import "./dashboard.css";
 import "./analytics.css";
-import type { BudgetYearResult } from "../engine/budget.js";
+import { netPurchases } from "../engine/refunds.js";
+import { buildTxIndex, type BudgetYearResult } from "../engine/budget.js";
 import type { Id, Snapshot } from "../types.js";
 
 const ALL_TIME = "All time";
@@ -151,14 +152,15 @@ export default function AnalyticsPage({
     const [year, setYear] = useState(String(now.getFullYear()));
     const fullHistory = year === ALL_TIME;
     // Align all history queries with the final month included in the budget.
-    const snapshot = useMemo(() => {
-        if (!fullHistory) return ledger;
+    const visible = useMemo(() => {
+        if (!fullHistory) return ledger.transactions;
         const cutoff = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
-        return {
-            ...ledger,
-            transactions: ledger.transactions.filter((t) => t.date.slice(0, 7) <= cutoff),
-        };
-    }, [ledger, fullHistory, now]);
+        return ledger.transactions.filter((t) => t.date.slice(0, 7) <= cutoff);
+    }, [ledger.transactions, fullHistory, now]);
+    const snapshot = useMemo(
+        () => ({ ...ledger, transactions: netPurchases(visible) }),
+        [ledger, visible],
+    );
     // Profile and merchant queries match ISO date prefixes.
     const prefix = fullHistory ? "" : year;
     const [catShape, setCatShape] = useState("stacked");
@@ -255,8 +257,13 @@ export default function AnalyticsPage({
     );
     const discipline = useMemo(() => {
         const upToMonth = selectedYears.at(-1) === String(now.getFullYear()) ? now.getMonth() : 11;
-        return disciplineMatrix(budgets, snapshot.categories, snapshot.groups, { upToMonth });
-    }, [budgets, snapshot.categories, snapshot.groups, now, selectedYears]);
+        return disciplineMatrix(budgets, snapshot.categories, snapshot.groups, {
+            upToMonth,
+            ...(visible !== snapshot.transactions && {
+                netActivity: buildTxIndex(snapshot.transactions),
+            }),
+        });
+    }, [budgets, snapshot, visible, now, selectedYears]);
 
     const planFact = useMemo(() => {
         const point = (month: string, budget: number, expense: number) => {

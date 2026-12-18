@@ -12,7 +12,7 @@ rather than a raw dump.
 
 import datetime as dt
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from io import BytesIO
 
 from openpyxl import Workbook
@@ -207,6 +207,28 @@ def _transactions_sheet(
         ws.cell(row=row, column=17, value=_text(tx.comment))
         row += 1
     ws.freeze_panes = "A2"
+
+
+def _refund_views(snap: SnapshotResponse) -> tuple[SnapshotResponse, SnapshotResponse]:
+    """Project envelopes and spending without changing the Transactions sheet."""
+    if not any(tx.refund_of_id is not None for tx in snap.transactions):
+        return snap, snap
+    dates = {tx.id: tx.date[:7] for tx in snap.transactions}
+    budget: list[TransactionResponse] = []
+    refunds: defaultdict[int, int] = defaultdict(int)
+    for tx in snap.transactions:
+        if tx.refund_of_id is None:
+            budget.append(tx)
+        else:
+            refunds[tx.refund_of_id] += tx.amount
+            if dates.get(tx.refund_of_id) == tx.date[:7]:
+                budget.append(tx)
+    spending = [
+        replace(tx, amount=tx.amount + refunds[tx.id]) if tx.id in refunds else tx
+        for tx in snap.transactions
+        if tx.refund_of_id is None
+    ]
+    return replace(snap, transactions=budget), replace(snap, transactions=spending)
 
 
 def _month_activity(snap: SnapshotResponse) -> dict[tuple[int, int, int], int]:
@@ -436,7 +458,8 @@ def build_workbook(snap: SnapshotResponse) -> Workbook:
     }
     acct_names = {a.id: a.name for a in snap.accounts}
     acct_currency = {a.id: a.currency for a in snap.accounts}
-    activity = _month_activity(snap)
+    budget_view, spending = _refund_views(snap)
+    activity = _month_activity(budget_view)
     budgets = _budget_index(snap)
 
     wb = Workbook()
@@ -455,7 +478,8 @@ def build_workbook(snap: SnapshotResponse) -> Workbook:
     years = sorted({y for (_, y, _m) in activity} | {b.year for b in snap.budgets})
     for year in years:
         _year_sheet(wb.create_sheet(str(year)), year, snap, activity, budgets)
-    _dashdata_sheet(wb.create_sheet(spec.SHEET_DASHDATA), snap, activity)
+    net = activity if spending is snap else _month_activity(spending)
+    _dashdata_sheet(wb.create_sheet(spec.SHEET_DASHDATA), spending, net)
     return wb
 
 

@@ -246,6 +246,23 @@ describe("DashboardPage", () => {
         expect(trendRow(`${prevYear}-03`)!["Savings rate %"]).toBeNull();
     });
 
+    it("nets a later refund before filtering the purchase account, without moving cash", async () => {
+        seed({
+            accounts: [account(1, "Card", 0), account(2, "Cash", 0)],
+            transactions: [
+                txn(1, { amount: -2000_00, date: `${prevYear}-11-10` }),
+                txn(2, { accountId: 2, amount: 1000_00, date: `${year}-01-02`, refundOfId: 1 }),
+            ],
+        });
+        const { user } = renderUI(<DashboardPage firstYear={prevYear} lastYear={year} />);
+        expect(trendRow(`${prevYear}-11`)).toMatchObject({ Expenses: 1000, Income: 0 });
+        expect(trendRow(`${year}-01`)).toBeUndefined();
+        expect(screen.getByText("Cash").closest(".balance-card")).toHaveTextContent("1 000 ₽");
+        await user.click(screen.getByRole("button", { name: "All accounts" }));
+        await user.click(document.querySelector<HTMLElement>('[role="option"][value="1"]')!);
+        expect(trendRow(`${prevYear}-11`)!.Expenses).toBe(1000);
+    });
+
     it("restricts every chart to the picked account", async () => {
         seed({
             accounts: [account(1, "Card", 0), account(2, "Cash", 0)],

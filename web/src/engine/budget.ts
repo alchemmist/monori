@@ -6,7 +6,7 @@
  *
  *   balance(cat, m)  = max(balance(cat, m-1), 0) + budgeted(cat, m) + outflows(cat, m)
  *   overspent(m)     = sum over expense categories of min(balance(cat, m), 0)
- *   available(m)     = available(m-1) + overspent(m-1) + income(m) - budgetedTotal(m)
+ *   available(m)     = available(m-1) + overspent(m-1) + income(m) + refunds(m) - budgetedTotal(m)
  *
  * income(m) counts account opening balances too — money that sits on an account
  * before its first transaction is still money to budget.
@@ -17,7 +17,7 @@
 import type { Account, BudgetCell, Category, Id, Snapshot, Transaction } from "../types.js";
 
 type BudgetTransaction = Pick<Transaction, "date" | "amount" | "categoryId"> &
-    Partial<Pick<Transaction, "transferId" | "splits">>;
+    Partial<Pick<Transaction, "id" | "refundOfId" | "transferId" | "splits">>;
 type OpeningAccount = Pick<Account, "id" | "openingBalance"> &
     Partial<Pick<Account, "openingDate">>;
 type AccountTransaction = Pick<Transaction, "accountId" | "date">;
@@ -33,6 +33,7 @@ export interface BudgetYearResult {
     year: number;
     byCategory: Map<Id, BudgetMonth[]>;
     income: number[];
+    refunds: number[];
     budgetedTotal: number[];
     overspent: number[];
     available: number[];
@@ -52,9 +53,19 @@ export function txKey(year: number, month: number, categoryId: Id | null): strin
     return `${year}-${month}-${categoryId}`;
 }
 
-/** Sum transaction amounts into a Map keyed by year-month-categoryId. */
+function refundKey(year: number, month: number): string {
+    return `refund-${year}-${month}`;
+}
+
+/** Same-month returns refill an envelope; later returns go to the unassigned pool. */
 export function buildTxIndex(transactions: BudgetTransaction[]): Map<string, number> {
     const index = new Map<string, number>();
+    const purchaseMonths = new Map<Id, string>();
+    if (transactions.some((t) => t.refundOfId != null)) {
+        for (const t of transactions) {
+            if (t.id != null && t.amount < 0) purchaseMonths.set(t.id, t.date.slice(0, 7));
+        }
+    }
     const effective = transactions.flatMap((transaction) =>
         transaction.splits != null && transaction.splits.length > 0
             ? transaction.splits.map((part) => ({
@@ -71,7 +82,9 @@ export function buildTxIndex(transactions: BudgetTransaction[]): Map<string, num
         if (t.categoryId == null || t.transferId != null) continue;
         const year = +t.date.slice(0, 4);
         const month = +t.date.slice(5, 7);
-        const key = txKey(year, month, t.categoryId);
+        const laterRefund =
+            t.refundOfId != null && purchaseMonths.get(t.refundOfId) !== t.date.slice(0, 7);
+        const key = laterRefund ? refundKey(year, month) : txKey(year, month, t.categoryId);
         index.set(key, (index.get(key) ?? 0) + t.amount);
     }
     return index;
@@ -139,7 +152,7 @@ export function buildBudgetIndex(budgets: BudgetCell[]): Map<string, number> {
  * Compute one year.
  * @param prev — result of computeYear for the previous year, or null.
  * @returns {year, byCategory: Map(catId -> months[12] of {budgeted, outflows, balance}),
- *           income[12], budgetedTotal[12], overspent[12], available[12]}
+ *           income[12], refunds[12], budgetedTotal[12], overspent[12], available[12]}
  */
 export function computeYear({
     year,
@@ -152,6 +165,7 @@ export function computeYear({
 }: ComputeYearInput): BudgetYearResult {
     const byCategory = new Map<Id, BudgetMonth[]>();
     const income = Array<number>(12).fill(0);
+    const refunds = Array.from({ length: 12 }, (_, m) => txIndex.get(refundKey(year, m + 1)) ?? 0);
     const budgetedTotal = Array<number>(12).fill(0);
     const overspent = Array<number>(12).fill(0);
     const available = Array<number>(12).fill(0);
@@ -192,12 +206,12 @@ export function computeYear({
     let prevAvailable = prev ? prev.available[11]! : 0;
     let prevOverspent = prev ? prev.overspent[11]! : 0;
     for (let m = 0; m < 12; m++) {
-        available[m] = prevAvailable + prevOverspent + income[m]! - budgetedTotal[m]!;
+        available[m] = prevAvailable + prevOverspent + income[m]! + refunds[m]! - budgetedTotal[m]!;
         prevAvailable = available[m]!;
         prevOverspent = overspent[m]!;
     }
 
-    return { year, byCategory, income, budgetedTotal, overspent, available };
+    return { year, byCategory, income, refunds, budgetedTotal, overspent, available };
 }
 
 /**

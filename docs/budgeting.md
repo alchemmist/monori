@@ -46,8 +46,15 @@ envelope had covered.
 And the pool you have left to assign — "to be budgeted":
 
 ```text
-available(m) = available(m-1) + overspent(m-1) + income(m) - budgetedTotal(m)
+available(m) = available(m-1) + overspent(m-1) + income(m) + refunds(m) - budgetedTotal(m)
 ```
+
+A linked refund received in the purchase month reduces that envelope's spending.
+`refunds(m)` includes only refunds of earlier purchases. They restore money to
+Available to Budget when received, without increasing income or changing a past
+budget. Spending analytics instead subtract each linked refund from the original
+purchase on its original date, including across years. Account balances use the
+actual transactions. Unlinked historical credits keep their original treatment.
 
 Each month starts with last month's leftover pool, is *reduced* by last month's
 overspending (you have to make it up), grows by this month's income, and shrinks
