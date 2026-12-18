@@ -400,6 +400,12 @@ through the same `/sms` endpoint. CAPTCHA challenges carry `imageUrl`,
 while code challenges may declare `codeLength` and whether the UI may offer a
 resend action through `canResend`.
 
+For a recognized Yandex Pay PIN entry or creation challenge, the optional
+`remember:` prefix on the four-digit answer requests encrypted retention
+with this connection's session after Pay card history is visible. Without it
+the PIN is transient. Never prefix SMS, CAPTCHA or confirmation answers.
+Older workers reject prefixed answers; upgrade the worker before opting in.
+
 ```json
 { "status": "connected", "inserted": 12, "skipped": 3,
   "accounts": [{ "accountId": 1, "inserted": 8, "skipped": 2, "batchId": 8,

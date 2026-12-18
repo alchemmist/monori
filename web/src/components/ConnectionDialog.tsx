@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
-import { Button, Radio } from "@mantine/core";
+import { Button, Checkbox, Radio } from "@mantine/core";
 import { useStore } from "../store.js";
 import { previewRequest, standard, selectedRange, submission } from "./syncPeriod.js";
 import { RUN_CHANGED, useSyncProgress, type TrackedRun } from "./useSyncProgress.js";
@@ -95,12 +95,14 @@ export default function ConnectionDialog({
         account: account.bankRef == null || account.bankRef === "" ? "" : account.bankRef,
     });
     const [step, setStep] = useState<DialogStep>(connection == null ? "credentials" : "ready");
+    const [rememberPin, setRememberPin] = useState(false);
     const [code, setCode] = useState("");
     const [reportedChallenge, setReportedChallenge] = useState<SyncChallenge | null>(null);
     const [codeMode, setCodeMode] = useState<"id" | "pay">("id");
     const usePayCode = codeMode === "pay";
     const setChallenge = (next: SyncChallenge | null) => {
         setCodeMode("id");
+        setRememberPin(false);
         setReportedChallenge(next);
     };
     const challenge =
@@ -141,6 +143,10 @@ export default function ConnectionDialog({
     const connector = connectors.find((c) => `${c.bank}/${c.kind}` === bankKey) ?? null;
     const isYandexPay = (connection?.bank ?? connector?.bank) === "yandex_pay";
     const isPin = challenge?.kind === "pin";
+    const canRememberPin =
+        isYandexPay &&
+        isPin &&
+        ["Enter your Yandex Pay PIN.", "Create a Yandex Pay PIN."].includes(challenge.prompt);
     const isChoice = challenge?.kind === "account" || challenge?.kind === "year";
     const isCaptcha = challenge?.kind === "captcha";
     const isCodeChallenge = challenge?.kind === "code";
@@ -343,7 +349,10 @@ export default function ConnectionDialog({
         { connectionId, challengeId, background: parked }: SignIn,
         overrideCode?: string,
     ) => {
-        const value = overrideCode ?? submittedCode;
+        const value =
+            overrideCode ??
+            (canRememberPin && rememberPin ? `remember:${submittedCode}` : submittedCode);
+        if (isPin) setCode("");
         if (parked) return dispatch(connectionId, { challengeId, code: value });
         setError("");
         setBusy(true);
@@ -768,6 +777,14 @@ export default function ConnectionDialog({
                     }
                     ref={focusChallenge}
                 />
+                {canRememberPin && (
+                    <Checkbox
+                        label="Remember PIN for future syncs (stored encrypted)"
+                        checked={rememberPin}
+                        onChange={(event) => setRememberPin(event.currentTarget.checked)}
+                        disabled={busy}
+                    />
+                )}
                 {isCaptcha && (
                     <Button
                         variant="subtle"

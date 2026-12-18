@@ -488,3 +488,67 @@ def test_legacy_preview_requires_active_local_browser(
     )
     assert response.status_code == 409
     assert response.json()["detail"] == "Browser preview unavailable"
+
+
+@pytest.mark.usefixtures("pay_runner")
+def test_remembered_pay_pin_is_consumed_once_then_forgotten_on_failure(
+    cid: int, client: TestClient, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    factory = MagicMock()
+    context = (
+        factory.return_value.__enter__.return_value.chromium.launch_persistent_context.return_value
+    )
+    monkeypatch.setattr(playwright, "load_sync_playwright", lambda: factory)
+    context.cookies.return_value = [{"name": "fixture", "value": "session"}]
+    page = MagicMock(url=YandexPayConnector.HISTORY_URL)
+    context.pages = [page]
+    page.locator.return_value.count.return_value = 0
+    field = MagicMock()
+    field.count.return_value = 1
+    node = field.element_handle.return_value
+    node.get_attribute.return_value = "none"
+    card = MagicMock()
+    card.all_inner_texts.return_value = ["Pay card"]
+    history = False
+
+    def locate(selector: str) -> MagicMock:
+        if selector.startswith("input[inputmode='none']:visible:") and not history:
+            return field
+        if selector.startswith("input:visible") and not history:
+            return field
+        return card if selector == "main:visible button:visible" else page.locator.return_value
+
+    def typed(value: str, **_kwargs: int) -> None:
+        nonlocal history
+        assert value == "0347"
+        history = node.type.call_count != 2
+
+    page.locator.side_effect = locate
+    node.type.side_effect = typed
+    page.evaluate.side_effect = lambda script: (
+        "enter" if "field.closest" in script and not history else True
+    )
+    fixtures = Path(__file__).parents[1] / "fixtures"
+    page.content.side_effect = [
+        (fixtures / f"yandex_pay_week_{part}.html").read_text() for part in ("start", "end")
+    ] * 3
+    path = f"/api/connections/{cid}"
+    history = True
+    assert client.post(path + "/sync", json=WEEK).status_code == 200
+    for index in range(3):
+        history = False
+        result = client.post(path + "/sync", json=WEEK)
+        if index == 1:
+            assert result.status_code == 502
+        else:
+            assert result.json()["challenge"]["kind"] == "pin"
+            result = client.post(
+                path + "/sms",
+                json={"challengeId": result.json()["challengeId"], "code": "remember:0347"},
+            )
+            assert result.status_code == 200
+        assert '"0347"' not in result.text
+        assert "remember:0347" not in result.text
+        assert 'pay_pin"' not in result.text
+    assert node.type.call_count == 3
+    assert "remember:0347" not in caplog.text

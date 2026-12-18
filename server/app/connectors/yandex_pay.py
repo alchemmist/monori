@@ -92,11 +92,15 @@ LOGIN_CREDENTIAL_MISSING = "Yandex Pay login credential is missing"
 ACCOUNT_NOT_FOUND = "Yandex could not find the requested account"
 AUTH_REJECTED = "Yandex rejected the password — check it and try again"
 PIN_RESET_POLLS = 6
+PIN_ENTER = "Enter your Yandex Pay PIN."
+PIN_CONFIRM = "Confirm your Yandex Pay PIN."
+PIN_REMEMBER = "remember:"
 PIN_CREATE = "Create a Yandex Pay PIN."
 PIN_REPEAT = (
     "Confirm your new PIN only if Yandex Pay asks you to repeat it. "
     "Check the screenshot first. Otherwise, cancel."
 )
+PIN_MISMATCH = "The PIN confirmation did not match. Restart sign-in."
 PIN_INVALID = "Yandex Pay PIN must contain exactly four digits"
 PIN_UNRECOGNIZED = "Yandex Pay showed a keypad, but Monori could not verify the PIN prompt."
 PIN_UNCHANGED = (
@@ -491,6 +495,9 @@ class YandexPayConnector(PlaywrightConnector):
     label = "Yandex Pay (browser sync)"
     debug_name = "yandex-pay"
     checkpoint_login = True
+    _pending_pin: str | None = None
+    _created_pin: str | None = None
+    _submitted_pin = False
     _pay_typed = False
     capabilities = history_pilot_capabilities()
     single_source = True
@@ -521,6 +528,25 @@ class YandexPayConnector(PlaywrightConnector):
         """
         Authenticate with Yandex ID when the saved browser session expired.
         """
+        self._submitted_pin = False
+        try:
+            self._authenticate(page)
+            if (
+                self._pending_pin
+                and page.url.partition("?")[0] == self.HISTORY_URL
+                and not page.locator(
+                    "input:visible, [aria-invalid='true']:visible, " + PAY_ALERT_SELECTOR
+                ).count()
+                and any(
+                    label.strip() in self.PAY_CARD_FILTER_LABELS
+                    for label in page.locator("main:visible button:visible").all_inner_texts()
+                )
+            ):
+                self.session = {**(self.session or {}), "pay_pin": self._pending_pin}
+        finally:
+            self._pending_pin = self._created_pin = None
+
+    def _authenticate(self, page: Page) -> None:
         try:
             self._login(page)
         except StalledPinError:
@@ -734,6 +760,7 @@ class YandexPayConnector(PlaywrightConnector):
             if self._login_history_ready(page, reopened=reopened):
                 return
             if self._handle_login_form(page):
+                self._created_pin = self._pending_pin = None
                 idle = 0
                 continue
             if self._pay_typed and not reopened:
@@ -817,24 +844,32 @@ class YandexPayConnector(PlaywrightConnector):
                     '(?: (?:в |для |от )?(?:яндекс пэй|пэй|yandex pay))?[.!:]?$', 'i'
                 );
                 const actions = new Set();
+                let repeat = false;
                 for (const raw of captions) {
                     const text = raw.replace(/[\u2010-\u2014]/g, '-').replace(/\s+/g,' ').trim();
                     if (/(?:sms|смс|код из|verification code|one[- ]time code)/i.test(text))
                         return null;
+                    const again = /^введите (?:тот же )?(?:код|код-пароль|пин|pin) /i;
+                    if ((again.test(text) && /^ещ[её] раз[.!:]?$/i.test(text.replace(again,''))) ||
+                        /^(?:повторите код|enter (?:your )?pin again)[.!:]?$/i.test(text))
+                        repeat = true;
                     for (const [action, verb] of rules) {
                         if (verb.test(text) && pin.test(text.replace(verb, '')))
                             actions.add(action);
                     }
                 }
+                if (actions.has('create') && !actions.has('enter') &&
+                    (repeat || actions.has('confirm')))
+                    return 'confirm';
                 return actions.size === 1 ? [...actions][0] : null;
             }"""
         )
         if action == "enter":
-            return "Enter your Yandex Pay PIN."
+            return PIN_ENTER
         if action == "create":
             return PIN_CREATE
         if action == "confirm":
-            return "Confirm your Yandex Pay PIN."
+            return PIN_CONFIRM
         return None
 
     @staticmethod
@@ -853,7 +888,9 @@ class YandexPayConnector(PlaywrightConnector):
             )
             is True
             and not page.locator(
-                f"[aria-invalid='true']:visible, [aria-busy='true']:visible, {PAY_ALERT_SELECTOR}"
+                "iframe:visible, [aria-invalid='true']:visible, [aria-busy='true']:visible, "
+                ":is(dialog,[role='dialog']):visible:not(:has(input[inputmode='none']:visible)), "
+                f"{PAY_ALERT_SELECTOR}"
             ).count()
         )
 
@@ -885,6 +922,36 @@ class YandexPayConnector(PlaywrightConnector):
             self.journey.mark("pay_pin_keyboard")
             node.type(value, delay=100, timeout=5000)
 
+    def _pin_answer(self, page: Page, prompt: str) -> str:
+        created, self._created_pin = self._created_pin, None
+        if self._submitted_pin and prompt != PIN_REPEAT:
+            if prompt != PIN_CONFIRM or not created or not self._empty_pin_field(page):
+                raise PublicConnectorError(PIN_UNCHANGED)
+            return created
+        saved = (self.session or {}).get("pay_pin")
+        if prompt in (PIN_ENTER, PIN_CREATE) and saved is not None:
+            if self.session:
+                self.session.pop("pay_pin", None)
+            self._checkpoint_cookies()
+            if self._checkpoint:
+                self._checkpoint.pop("pay_pin", None)
+            if (
+                prompt == PIN_ENTER
+                and not self._pay_typed
+                and isinstance(saved, str)
+                and re.fullmatch(r"[0-9]{4}", saved)
+                and self._empty_pin_field(page)
+            ):
+                self._pending_pin = saved
+                return saved
+        value = self.ask_sms(ConnectorChallenge(kind="pin", prompt=prompt, code_length=4))
+        if prompt == PIN_REPEAT and created and value != created:
+            raise PublicConnectorError(PIN_MISMATCH)
+        if prompt in (PIN_ENTER, PIN_CREATE) and value.startswith(PIN_REMEMBER):
+            value = value.removeprefix(PIN_REMEMBER)
+            self._pending_pin = value
+        return value
+
     def _keypad_step(self, page: Page) -> bool:
         field = page.locator("input[inputmode='none']:visible:not([autocomplete='one-time-code'])")
         if field.count() != 1:
@@ -900,9 +967,7 @@ class YandexPayConnector(PlaywrightConnector):
                 for repeat in (False, True):
                     self.journey.mark("pay_pin_repeat" if repeat else "pin")
                     question = PIN_REPEAT if repeat else prompt
-                    value = self.ask_sms(
-                        ConnectorChallenge(kind="pin", prompt=question, code_length=4)
-                    )
+                    value = self._pin_answer(page, question)
                     if re.fullmatch(r"[0-9]{4}", value) is None:
                         raise PublicConnectorError(PIN_INVALID)
                     if (
@@ -913,9 +978,13 @@ class YandexPayConnector(PlaywrightConnector):
                         or node.get_attribute("inputmode") != "none"
                         or (repeat and not self._empty_pin_field(page))
                     ):
+                        self._pending_pin = None
                         if repeat:
                             raise PublicConnectorError(PIN_INPUT_FAILED)
                         return True
+                    self._submitted_pin = True
+                    if question == PIN_CREATE:
+                        self._created_pin = value
                     self._type_pin(page, node, url, value)
                     del value
                     if not self._wait_for_keypad_change(

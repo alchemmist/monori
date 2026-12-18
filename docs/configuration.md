@@ -176,23 +176,27 @@ details are limited to what the web interface currently exposes. Its encrypted
 browser profile is reused between syncs. Monori also saves an encrypted cookie
 checkpoint before a recognized Pay SMS or PIN prompt. For a manually selected
 four-digit format it checkpoints when the answer arrives. The checkpoint can
-survive a failed import; codes are not saved as session fields. A redirect to
+survive a failed import; SMS codes are not saved as session fields. A redirect to
 the bank landing page without a visible login step can reopen history once.
 Yandex may still require reauthentication. Leave the optional Yandex login
 blank to select an account in Monori when Yandex offers multiple accounts.
 Enter CAPTCHA answers, SMS codes and the separate Pay PIN only in the sync
-dialog. Disconnect the bank to remove its saved session.
+dialog. **Remember PIN for future syncs** is optional. Only after reaching Pay
+card history does Monori retain the PIN with the encrypted bank session. This
+is recoverable by the server, not a password hash. A restored session can use
+it once on a verified existing-PIN screen, not to create a PIN or handle SMS.
+Disconnect the bank or replace credentials to remove the saved session and PIN.
 
 If Yandex changes the page or removes the visible code field while an answer
 is pending, Monori discards that answer and checks the current login step.
 It does not replay the code. If an existing PIN entry screen stalls without an
 alert or another blocker, Monori can check the history URL once in the same
 session. This check cannot drive sign-in, send a code or submit the PIN again.
-It skips PIN creation and confirmation. When creating a PIN, Pay can reuse the
-same field and heading. After three seconds of an empty field without an alert,
-Monori offers one manual confirmation. Check the bank screenshot and enter the
-PIN again only if Pay requests confirmation. Cancel otherwise. Monori does not
-reuse the previous answer. A transition to history still requires the
+It skips PIN creation and confirmation. When creating a PIN, Monori can confirm
+the new PIN once if Pay explicitly requests repetition, even if the original
+heading remains. If the field clears without an identifiable repeat prompt,
+Monori offers one manual confirmation after three seconds. Check the screenshot
+and cancel unless Pay actually requests confirmation. History still requires the
 Pay card filter before importing any rows.
 
 #### Manual period pilot

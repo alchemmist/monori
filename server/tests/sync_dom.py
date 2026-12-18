@@ -588,7 +588,7 @@ def test_pay_sms_then_create_and_confirm_pin(
 
         monkeypatch.setattr(connector, "ask_sms", answer)
         connector.ensure_logged_in(tab)
-        assert prompts == ["code", "Create a Yandex Pay PIN.", "Confirm your Yandex Pay PIN."]
+        assert prompts == ["code", "Create a Yandex Pay PIN."]
         assert tab.locator("main").inner_text() == "history"
 
 
@@ -800,7 +800,7 @@ def test_pay_reuses_create_pin_field(
         else:
             with pytest.raises(PublicConnectorError):
                 connector.ensure_logged_in(tab)
-        assert len(prompts) == (1 if case in ("filled", "alert") else 2)
+        assert len(prompts) == (1 if case in ("filled", "alert", "repeat") else 2)
         if len(prompts) == 2:
             assert "Confirm" in prompts[1]
         assert tab.evaluate("window.submissions") == (

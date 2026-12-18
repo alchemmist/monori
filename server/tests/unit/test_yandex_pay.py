@@ -1884,3 +1884,61 @@ def test_create_pin_reset_requires_a_fresh_answer(case: str) -> None:
         assert "Confirm" in connector.messages[1].prompt
     assert node.type.call_count == (2 if case in ("confirmed", "stuck") else 1)
     node.dispose.assert_called_once_with()
+
+
+@pytest.mark.parametrize(
+    "case", ["enter", "create", "rejected", "repeat", "different", "blocked", "invalid"]
+)
+def test_opt_in_pin_requires_authenticated_history(case: str) -> None:
+    page = Mock(url=YandexPayConnector.HISTORY_URL)
+    connector = ConnectorWithAnswer("remember:0123")
+    connector.session = {"cookies": [{"name": "fixture"}]}
+    if case not in ("create", "repeat", "different"):
+        connector.session["pay_pin"] = "bad" if case == "invalid" else "0123"
+    field = Mock()
+    field.count.return_value = 1
+    node = field.element_handle.return_value
+    node.get_attribute.return_value = "none"
+    node.is_visible.return_value = True
+    buttons = Mock()
+    buttons.all_inner_texts.return_value = []
+    card = Mock()
+    card.all_inner_texts.return_value = ["Pay card"]
+    other = Mock()
+    other.count.return_value = 0
+    action = "create" if case in ("create", "repeat", "different") else "enter"
+
+    def locate(selector: str) -> Mock:
+        if selector.startswith("input[inputmode='none']:visible:") and action:
+            return field
+        if selector.startswith("button"):
+            return buttons
+        return {"main:visible button:visible": card}.get(selector, other)
+
+    def typed(value: str, **_kwargs: int) -> None:
+        nonlocal action
+        assert value == "0123"
+        if case == "rejected":
+            node.is_visible.return_value = False
+        elif action == "create" and case == "create":
+            action = "confirm"
+        elif action == "create" and case in ("repeat", "different") and node.type.call_count == 1:
+            connector.answer = "0123" if case == "repeat" else "1234"
+        else:
+            action = ""
+
+    node.type.side_effect = typed
+    page.locator.side_effect = locate
+    page.evaluate.side_effect = lambda script: (
+        action if "field.closest" in script else case != "blocked"
+    )
+    if case in ("rejected", "different"):
+        with pytest.raises(PublicConnectorError):
+            connector.ensure_logged_in(page)
+        assert "pay_pin" not in connector.session
+    else:
+        connector.ensure_logged_in(page)
+        assert connector.session["pay_pin"] == "0123"
+    assert node.type.call_count == (2 if case in ("create", "repeat") else 1)
+    questions = {"enter": 0, "rejected": 0, "repeat": 2, "different": 2}
+    assert len(connector.messages) == questions.get(case, 1)

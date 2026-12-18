@@ -540,7 +540,7 @@ describe("ConnectionDialog", () => {
         expect(sms).toHaveBeenLastCalledWith(7, "0123", "fresh");
     });
 
-    it("accepts the separate four-digit Yandex Pay confirmation code", async () => {
+    it.each([true, false])("keeps SMS separate from PIN retention (%s)", async (remember) => {
         const yandexPay = { ...connector, bank: "yandex_pay" };
         vi.spyOn(api, "connectionsAvailable").mockResolvedValue([yandexPay]);
         vi.spyOn(useStore.getState(), "createConnection").mockResolvedValue({ id: 7 });
@@ -551,7 +551,7 @@ describe("ConnectionDialog", () => {
         });
         const sms = vi.spyOn(useStore.getState(), "submitConnectionSms").mockResolvedValue({
             status: "awaiting_sms",
-            challenge: { ...payChallenge, kind: "pin", prompt: "Enter your PIN" },
+            challenge: { ...payChallenge, kind: "pin", prompt: "Enter your Yandex Pay PIN." },
         });
         const { user } = renderUI(<ConnectionDialog account={account} onClose={vi.fn()} />);
         await user.type(await screen.findByLabelText("Login"), "alice");
@@ -572,7 +572,7 @@ describe("ConnectionDialog", () => {
         try {
             await user.click(screen.getByRole("button", { name: "Confirm" }));
             await waitFor(() => expect(sms).toHaveBeenCalledWith(7, "1234"));
-            expect(await screen.findByText("Enter your PIN")).toBeVisible();
+            expect(await screen.findByText("Enter your Yandex Pay PIN.")).toBeVisible();
             const pin = screen.getByLabelText("Yandex Pay PIN");
             expect(pin).toHaveValue("");
             expect(pin).toHaveAttribute("type", "password");
@@ -580,6 +580,17 @@ describe("ConnectionDialog", () => {
             expect(
                 timer.mock.calls.filter((call) => String(call[0]).includes("setResendSeconds")),
             ).toHaveLength(0);
+            const choice = screen.getByRole("checkbox", {
+                name: "Remember PIN for future syncs (stored encrypted)",
+            });
+            expect(choice).not.toBeChecked();
+            if (remember) await user.click(choice);
+            await user.type(pin, "0123");
+            await user.click(screen.getByRole("button", { name: "Confirm" }));
+            await waitFor(() =>
+                expect(sms).toHaveBeenLastCalledWith(7, remember ? "remember:0123" : "0123"),
+            );
+            await waitFor(() => expect(screen.getByRole("checkbox")).not.toBeChecked());
         } finally {
             timer.mockRestore();
         }
