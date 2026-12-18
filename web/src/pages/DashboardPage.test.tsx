@@ -62,6 +62,7 @@ vi.mock("../components/TimeNavigator.jsx", () => ({
     ),
 }));
 
+import { PALETTE } from "./chartTheme.js";
 import DashboardPage from "./DashboardPage.jsx";
 import { renderUI, resetStore, screen, seed } from "../test/render.jsx";
 import type { Account, Transaction } from "../types.js";
@@ -396,6 +397,7 @@ describe("DashboardPage", () => {
 
         const donut = series("donut-chart");
         expect(donut).toHaveLength(12);
+        expect(donut.map((row) => row["color"])).toEqual(PALETTE);
         expect(donut[11]).toMatchObject({ name: "Other", value: 300 }); // 100 + 200
     });
 

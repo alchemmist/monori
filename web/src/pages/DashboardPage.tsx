@@ -182,10 +182,7 @@ export default function DashboardPage({
         () => ({ ...snapshot, transactions: accountTransactions }),
         [accountTransactions, snapshot],
     );
-    const categoryColors = useMemo(
-        () => buildCategoryColors(snapshot.categories, snapshot.groups),
-        [snapshot.categories, snapshot.groups],
-    );
+    const categoryColors = useMemo(() => buildCategoryColors(snapshot), [snapshot]);
     const donutData = useMemo(() => {
         const rows =
             donutYear === "all"

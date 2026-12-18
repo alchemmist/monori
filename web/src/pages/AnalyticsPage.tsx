@@ -320,10 +320,7 @@ export default function AnalyticsPage({
         return [comparison("expense"), comparison("income")] as const;
     }, [monthly, year, fullHistory, selectedYears, firstYear]);
 
-    const categoryColors = useMemo(
-        () => buildCategoryColors(snapshot.categories, snapshot.groups),
-        [snapshot.categories, snapshot.groups],
-    );
+    const categoryColors = useMemo(() => buildCategoryColors(ledger), [ledger]);
     const byCategory = useMemo(() => {
         return categoryChartData(
             snapshot,
