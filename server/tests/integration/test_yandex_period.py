@@ -74,11 +74,12 @@ def test_week_replay_across_recycled_views(
     page.locator.return_value.count.return_value = 0
     page.evaluate.return_value = True
     fixtures = Path(__file__).parents[1] / "fixtures"
-    monkeypatch.setenv("MONORI_BANK_LINKS", "1")
+    monkeypatch.delenv("MONORI_BANK_LINKS", raising=False)
     page.content.side_effect = [
         (fixtures / f"yandex_pay_week_{part}.html")
         .read_text()
-        .replace("#credit", "/my/transactions-history/123")
+        .replace("#credit", "/my/history?filterId=pay-card_1&amp;modal=detail%3Aabc%2F123")
+        .replace("#another", "/my/history?filterId=pay-card_1&amp;modal=detail%3Aabc%2F124")
         for part in ("start", "end")
     ] * 2
     monkeypatch.setattr(playwright, "load_sync_playwright", lambda: factory)
@@ -90,6 +91,7 @@ def test_week_replay_across_recycled_views(
         assert body["periods"][0]["outcome"] == "partial"
         assert "#edge" not in response.text
         assert "profile" not in response.text
+        monkeypatch.setenv("MONORI_BANK_LINKS", "1")
     monkeypatch.setenv("MONORI_VERIFIED_REFRESH", "1")
     refresh = client.post(f"/api/connections/{cid}/sync", json={"period": {"kind": "incremental"}})
     assert refresh.status_code == 409
@@ -99,7 +101,7 @@ def test_week_replay_across_recycled_views(
     assert sorted(tx.amount for tx in api.snapshot().transactions) == [-200, -200, 500]
     assert api.snapshot().connections[0].last_sync is None
     assert [tx.bank_url for tx in api.snapshot().transactions if tx.bank_url] == [
-        "https://bank.yandex.ru/my/transactions-history/123"
+        "https://bank.yandex.ru/my/history?filterId=pay-card_1&modal=detail%3Aabc%2F123"
     ]
 
 

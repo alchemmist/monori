@@ -173,6 +173,45 @@ def _match_destination(
     return unmatched
 
 
+def _attach_pay_links(
+    c: DatabaseConnection, pending: _Routed, *, uid: int, cid: int, source_id: int
+) -> None:
+    """Attach a Pay link only for one exact source/destination match on both sides."""
+    counts = Counter((target, row.date, row.amount, row.description) for target, row in pending)
+    refs = Counter(row.bank_operation for _, row in pending)
+    for target, row in pending:
+        ref = row.bank_operation
+        if not ref or not ref.startswith("yandex_pay:history:") or refs[ref] != 1:
+            continue
+        if counts[target, row.date, row.amount, row.description] != 1:
+            continue
+        c.execute(
+            """
+            UPDATE transactions SET bank_operation=?
+            WHERE bank_operation IS NULL AND id=(
+                SELECT MIN(t.id) FROM transactions t
+                JOIN sync_receipt_batches b ON b.batch_id=t.batch_id
+                JOIN sync_receipts s ON s.attempt_id=b.attempt_id
+                WHERE s.user_id=? AND s.connection_id=? AND s.account_id=?
+                  AND t.source='sync' AND t.account_id=? AND t.date=? AND t.amount=?
+                  AND t.description=? AND t.hash=?
+                HAVING COUNT(*)=1
+            )
+            """,
+            (
+                ref,
+                uid,
+                cid,
+                source_id,
+                target,
+                row.date,
+                row.amount,
+                row.description,
+                tx_hash(target, row.date, row.amount, row.description),
+            ),
+        )
+
+
 def _existing_operations(
     c: DatabaseConnection, pending: _Routed, *, uid: int, cid: int, source_id: int
 ) -> tuple[set[str], Counter[_Occurrence]]:
@@ -197,7 +236,11 @@ def _existing_operations(
         (uid, min(days), max(days), uid, cid, source_id),
     ):
         reference = db_optional_str(r["bank_operation"])
-        if reference is not None and r["origin"] is not None:
+        if (
+            reference is not None
+            and r["origin"] is not None
+            and not reference.startswith("yandex_pay:history:")
+        ):
             if reference in incoming:
                 linked.add(reference)
                 continue
@@ -217,6 +260,7 @@ def period_deltas(
     deltas = {target: PeriodDelta([], len(rows)) for target, rows in routed.items()}
     if not pending:
         return deltas
+    _attach_pay_links(c, pending, uid=uid, cid=cid, source_id=source_id)
     linked, exact = _existing_operations(c, pending, uid=uid, cid=cid, source_id=source_id)
     pending = [(target, row) for target, row in pending if row.bank_operation not in linked]
     pending = _match_destination(pending, exact, normalized=False)

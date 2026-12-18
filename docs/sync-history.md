@@ -127,13 +127,15 @@ checks account and dates, samples before scrolling, requires overlapping views,
 and stops after five unchanged reads, 200 views or 120 seconds. It never
 claims complete coverage. Disable the flag to return to the export reader.
 
-`MONORI_BANK_LINKS=1` on both services enables the link pilot. The UI shows
-an external bank link only for newly imported operations with a recognized
-reference. Existing anonymous rows are not assigned links by similarity.
-The browser opens a new tab without sharing the sync worker's session.
-Both paths and the T-Bank DOM contract are **synthetic test assumptions**,
-not verified live bank routes. Keep these flags off in production until the
-checks below pass. URL parameters, fragments and offsite links are rejected.
+`MONORI_BANK_LINKS=1` on both services enables the link pilot. Select one linked transaction to see the round bank icon in the bottom dock.
+It opens the operation in a separate tab using your own bank session.
+For Pay, a new period read can populate a missing reference on a previously
+synced row only for an unambiguous exact match within the same connection,
+source and destination. The history link allows only `filterId` and `modal`;
+these are navigation data, not a stable deduplication key. Offsite links,
+fragments and extra parameters are rejected. The T-Bank DOM contract and
+numeric routes are synthetic. Confirm the destination in a separate bank
+session before enabling either pilot in production.
 
 With Chromium installed, run `MONORI_TEST_CHROMIUM=1 python -m pytest -q
 server/tests/integration/test_tbank_dom.py` for an offline browser test. It

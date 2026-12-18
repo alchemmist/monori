@@ -3,19 +3,41 @@
 
 import os
 import re
+from urllib.parse import parse_qsl, urlencode
 
+MAX_QUERY_LENGTH = 16384
 ROUTES = {
     "tbank": ("https://www.tbank.ru", "/mybank/operations/"),
     "yandex_pay": ("https://bank.yandex.ru", "/my/transactions-history/"),
 }
 
 
+def _pay_reference(local: str) -> str | None:
+    """Keep only the card filter and opaque detail modal on the Pay history page."""
+    path, _, query = local.partition("?")
+    if path != "/my/history" or len(query) > MAX_QUERY_LENGTH or "#" in query:
+        return None
+    try:
+        values = dict(parse_qsl(query, strict_parsing=True, max_num_fields=2))
+    except ValueError:
+        return None
+    card = values.get("filterId", "")
+    modal = values.get("modal", "")
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", card):
+        return None
+    if not re.fullmatch(r"[A-Za-z0-9_:/+=.-]{1,4096}", modal) or "://" in modal:
+        return None
+    return f"yandex_pay:history:{card}:{modal}"
+
+
 def operation_ref(bank: str, href: str) -> str | None:
-    """Accept only a single numeric or UUID detail key on the bank's own path."""
+    """Accept recognized operation links only on the bank's own path."""
     if bank == "yandex_pay" and os.getenv("MONORI_BANK_LINKS") != "1":
         return None
     origin, path = ROUTES[bank]
     local = href.removeprefix(origin)
+    if bank == "yandex_pay" and local.startswith("/my/history?"):
+        return _pay_reference(local)
     if not local.startswith(path):
         return None
     key = local[len(path) :].removesuffix("/")
@@ -32,5 +54,10 @@ def detail_url(ref: str | None) -> str | None:
     if bank not in ROUTES:
         return None
     origin, path = ROUTES[bank]
-    url = origin + path + key
+    if bank == "yandex_pay" and key.startswith("history:"):
+        card, _, modal = key.removeprefix("history:").partition(":")
+        query = urlencode({"filterId": card, "modal": modal})
+        url = f"{origin}/my/history?{query}"
+    else:
+        url = origin + path + key
     return url if operation_ref(bank, url) == ref else None

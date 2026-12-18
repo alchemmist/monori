@@ -8,7 +8,7 @@ const routes = [
         color: "#ffdd2d",
     },
     {
-        prefix: "https://bank.yandex.ru/my/transactions-history/",
+        prefix: "https://bank.yandex.ru/my/",
         name: "Yandex Pay",
         letter: "Я",
         color: "#fc3f1d",
@@ -18,11 +18,20 @@ const routes = [
 export default function BankOperationLink({ url }: { url: string | null | undefined }) {
     if (url == null || url === "") return null;
     const bank = routes.find(({ prefix }) => url.startsWith(prefix));
+    if (!bank) return null;
+    const path = url.slice(bank.prefix.length);
+    const pay = bank.letter === "Я";
+    const modal =
+        pay &&
+        /^history\?filterId=[a-zA-Z0-9_-]{1,128}&modal=(?:[a-zA-Z0-9_.-]|%3A|%2F|%2B|%3D){1,4096}$/.test(
+            path,
+        ) &&
+        !path.includes("%3A%2F%2F");
+    const id = pay ? path.replace(/^transactions-history\//, "") : path;
     if (
-        !bank ||
-        !/^(?:[0-9]{1,32}|[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12})$/i.test(
-            url.slice(bank.prefix.length),
-        )
+        !modal &&
+        ((pay && id === path) ||
+            !/^(?:[0-9]{1,32}|[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12})$/i.test(id))
     )
         return null;
     const label = `Open transaction in ${bank.name} (new tab)`;
