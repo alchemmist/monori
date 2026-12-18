@@ -564,7 +564,7 @@ def test_transaction_bulk_actions(api: Api, client: TestClient) -> None:
         assert stale.status_code == status
         assert client.get("/api/transactions").json()["total"] == 3
 
-    for action, count in (("hide", 2), ("unhide", 0)):
+    for action, count in (("hide", 2), ("hide", 2), ("unhide", 0)):
         result = client.post(
             "/api/transactions/bulk",
             json={"action": action, "ids": [*ids[:2], ids[0], 999]},
@@ -596,7 +596,8 @@ def test_transaction_bulk_actions(api: Api, client: TestClient) -> None:
     )
     assert (
         client.post(
-            "/api/transactions/bulk", json={"action": "delete", "ids": ids, "expected": [None] * 3}
+            "/api/transactions/bulk",
+            json={"action": "delete", "ids": [*ids, ids[0]], "expected": [None] * 4},
         ).json()["affected"]
         == 3
     )

@@ -77,6 +77,13 @@ describe("TabHost", () => {
         expect(screen.getByText("Import entries")).toBeVisible();
         expect(screen.getByTestId("account-edit")).toBeVisible();
         expect(screen.getAllByTestId("tx-split").length).toBeLessThan(ids.length);
+        vi.stubGlobal("innerWidth", 350);
+        try {
+            fireEvent(window, new Event("resize"));
+            expect(screen.getAllByTestId("tx-split")).toHaveLength(13);
+        } finally {
+            vi.unstubAllGlobals();
+        }
         fireEvent.click(screen.getAllByText("Expand split")[2]!);
         expect(
             useStore

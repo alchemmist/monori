@@ -1654,10 +1654,10 @@ describe("TransactionsPage", () => {
         ).toEqual([]);
     });
     it("labels unknown accounts in old links", () => {
-        window.history.replaceState({}, "", "/transactions?account=999");
+        window.history.replaceState({}, "", "/transactions?account=12345");
         seed({ accounts });
         renderUI(<TransactionsPage />);
-        expect(screen.getByText("Account #999")).toBeVisible();
+        expect(screen.getByText("Account #12345")).toBeVisible();
     });
     it("confirms one hidden deletion and labels an empty description", async () => {
         window.history.replaceState({}, "", "/transactions?hidden=1");

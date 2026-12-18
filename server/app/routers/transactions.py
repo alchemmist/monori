@@ -829,7 +829,7 @@ def bulk_transactions(
         if body.action in ("hide", "unhide"):
             affected = _bulk_visibility(c, uid, body)
         elif body.action == "delete":
-            for tx_id in body.ids:
+            for tx_id in dict.fromkeys(body.ids):
                 detach_leg(c, uid, tx_id)
                 affected += c.execute(
                     "DELETE FROM transactions WHERE id=?"
