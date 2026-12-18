@@ -781,7 +781,6 @@ INSERT INTO splits (transaction_id,category_id,amount) VALUES (3,10,100);
         categories = db.execute("SELECT category_id FROM transactions ORDER BY id").fetchall()
         assert categories == [(10,), (10,), (10,), (11,)]
         assert db.execute("SELECT category_id FROM splits").fetchall() == [(10,)]
-        # The API writes back amount and category even when only editing a memo.
         db.execute("UPDATE transactions SET category_id=11,amount=-50,comment='ok' WHERE id=4")
         db.execute("UPDATE splits SET category_id=11")
         db.execute("UPDATE transactions SET category_id=10 WHERE id=4")

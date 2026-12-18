@@ -785,6 +785,17 @@ def delete_transaction(
         c.close()
 
 
+def _bulk_visibility(c: dbmod.DatabaseConnection, uid: int, body: BulkBody) -> int:
+    affected = 0
+    for tx_id in dict.fromkeys(body.ids):
+        affected += c.execute(
+            "UPDATE transactions SET hidden=? WHERE id=? AND transfer_id IS NULL"
+            " AND account_id IN (SELECT id FROM accounts WHERE user_id=?)",
+            (int(body.action == "hide"), tx_id, uid),
+        ).rowcount
+    return affected
+
+
 @router.post("/bulk")
 def bulk_transactions(
     body: BulkBody,
@@ -799,12 +810,7 @@ def bulk_transactions(
         begin_write(c)
         affected = 0
         if body.action in ("hide", "unhide"):
-            for tx_id in dict.fromkeys(body.ids):
-                affected += c.execute(
-                    "UPDATE transactions SET hidden=? WHERE id=? AND transfer_id IS NULL"
-                    " AND account_id IN (SELECT id FROM accounts WHERE user_id=?)",
-                    (int(body.action == "hide"), tx_id, uid),
-                ).rowcount
+            affected = _bulk_visibility(c, uid, body)
         elif body.action == "delete":
             for tx_id in body.ids:
                 detach_leg(c, uid, tx_id)
