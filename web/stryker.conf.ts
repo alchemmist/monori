@@ -1,5 +1,15 @@
 const threshold = Number(process.env["MUTATION_THRESHOLD"] ?? 85);
 
+// a class name, a label or a palette entry blanked out is a mutant no
+// sensible test kills — asserting every literal in the markup is how a
+// suite becomes a change detector. What is left is the bug-shaped set:
+// conditionals, comparisons, arithmetic, booleans and dropped statements.
+const mutator = {
+    plugins: [],
+    legacyDecorators: false,
+    excludedMutations: ["StringLiteral", "ObjectLiteral", "ArrayDeclaration"],
+};
+
 export default {
     $schema: "./node_modules/@stryker-mutator/core/schema/stryker-schema.json",
     testRunner: "vitest",
@@ -19,14 +29,7 @@ export default {
         // bundled sample data, not logic
         "!src/demo/**",
     ],
-    // a class name, a label or a palette entry blanked out is a mutant no
-    // sensible test kills — asserting every literal in the markup is how a
-    // suite becomes a change detector. What is left is the bug-shaped set:
-    // conditionals, comparisons, arithmetic, booleans and dropped statements.
-    mutator: {
-        plugins: [],
-        excludedMutations: ["StringLiteral", "ObjectLiteral", "ArrayDeclaration"],
-    },
+    mutator,
     // module-level mutants (nav tables, theme objects) cannot be attributed to
     // a single test, so stryker would rerun the entire suite for each one —
     // hours of wall clock for constants no assertion is meant to pin
