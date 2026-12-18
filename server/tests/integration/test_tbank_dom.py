@@ -2,6 +2,7 @@
 """Exercise the full sync pipeline in local Chromium with all requests intercepted."""
 
 import os
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 from urllib.parse import quote
@@ -9,6 +10,7 @@ from urllib.parse import quote
 import pytest
 from fastapi.testclient import TestClient
 
+from monori.server.app.connectors.periods import PullPlan, SyncPeriod
 from monori.server.app.connectors.tbank_playwright import (
     TBankPlaywrightConnector,
     range_pilot_capabilities,
@@ -87,3 +89,24 @@ def test_dom_sync(client: TestClient, api: Api, monkeypatch: pytest.MonkeyPatch)
     assert replay.status_code == 200, replay.text
     assert (replay.json()["inserted"], replay.json()["skipped"]) == (0, 3)
     assert {tx.bank_url: tx.amount for tx in api.snapshot().transactions} == expected
+
+
+@pytest.mark.skipif(os.getenv("MONORI_TEST_CHROMIUM") != "1", reason="Requires Playwright Chromium")
+def test_grouped_feed_without_links_or_initial_heading(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("MONORI_TBANK_DOM", "1")
+    monkeypatch.setenv("MONORI_TBANK_RANGE_PILOT", "1")
+    caps = range_pilot_capabilities()
+    assert caps is not None
+    day = date(2024, 2, 29)
+    plan = PullPlan.resolve(SyncPeriod(start=day, end=day), datetime(2024, 3, 1, tzinfo=UTC), caps)
+    html = (Path(__file__).parents[1] / "fixtures" / "tbank_grouped.html").read_text()
+    with pytest.importorskip("playwright.sync_api").sync_playwright() as runtime:
+        browser = runtime.chromium.launch()
+        page = browser.new_page()
+        page.route("**/*", lambda route: route.fulfill(content_type="text/html", body=html))
+        connector = TBankPlaywrightConnector({}, account_ref="fixture")
+        batch = connector.download_period(page, plan)
+        browser.close()
+    assert batch.evidence is None
+    assert [row.amount for row in batch.rows] == [-200, -200, 500]
+    assert all(row.bank_operation is None for row in batch.rows)

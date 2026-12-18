@@ -1,0 +1,31 @@
+<!doctype html>
+<meta charset="utf-8" />
+<main data-qa-type="atom-operations-feed-root" style="height: 140px; overflow: auto">
+    <ul></ul>
+</main>
+<script>
+    const feed = document.querySelector("main");
+    const list = feed.querySelector("ul");
+    const item = (
+        amount,
+    ) => `<li><div data-qa-type="atom-operations-feed-operation-root" data-interactive="true" style="height: 100px">
+        <span data-qa-type="atom-operations-feed-operation-title">Cafe</span>
+        <span data-qa-type="atom-operations-feed-operation-amount">${amount} ₽</span>
+    </div></li>`;
+    const header = `<li><div data-qa-type="atom-operations-feed-header">
+        <h2>29 февраля 2024</h2><span data-qa-type="atom-operations-feed-header-amount">−999 ₽</span>
+    </div></li>`;
+    list.innerHTML = item("−99") + header + item("−2") + item("−2");
+    feed.addEventListener(
+        "scroll",
+        () => {
+            list.innerHTML =
+                header +
+                item("−2") +
+                item("+5") +
+                `<li><div data-qa-type="atom-operations-feed-header"></div></li>` +
+                item("−77");
+        },
+        { once: true },
+    );
+</script>

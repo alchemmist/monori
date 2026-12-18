@@ -37,23 +37,36 @@ READ = (
     + _SELECTORS
     + """
  const result = [];
+ const copies = new Map();
  let day = '';
  for (const r of scope.querySelectorAll(`${header},${selector}`)) {
-   if (!r.getClientRects().length) continue;
    if (r.matches(header)) {
-     day = r.querySelector('h2')?.innerText.trim() || '';
+     const heading = r.querySelector('h2, [role="heading"], h3');
+     day = r.querySelector('time[datetime]')?.dateTime || heading?.textContent.trim() || '';
+     if (!day) {
+       const label = r.cloneNode(true);
+       label.querySelectorAll(hook('header-amount')).forEach(el => el.remove());
+       day = label.textContent.trim();
+     }
+     if (!/^(сегодня|вчера|[0-9]{4}-)|[0-9]{1,2}\\s+[\u0430-\u044f]+/i.test(day)) day = '';
      continue;
    }
-   if (r.parentElement?.closest(selector)) continue;
+   if (!r.getClientRects().length || r.parentElement?.closest(selector)) continue;
    const text = key => r.querySelector(hook('operation-' + key) +
      `,[data-qa-type="${key}"],[data-field="${key}"]`)?.textContent.trim() || '';
    const link = r.closest('a[href]') || r.querySelector('a[href*="/mybank/operations/"]');
    const title = text('title') || text('description');
    const amount = text('amount');
    const stamp = r.querySelector('time')?.dateTime || r.dataset.date || day;
-   if (!title || !amount) return [];
+   if (!stamp || !title || !amount) continue;
    const href = link?.href || '';
-   const key = r.dataset.operationId || (feed && !href ? `slot:${result.length}` : '');
+   let key = r.dataset.operationId || '';
+   if (feed && !key && !href) {
+     const group = JSON.stringify([stamp, title, amount]);
+     const occurrence = copies.get(group) || 0;
+     copies.set(group, occurrence + 1);
+     key = `anonymous:${occurrence}:${group}`;
+   }
    result.push({href, key, stamp, title, amount,
      category: text('category') || text('subtitle'), mcc: text('mcc'),
      card: text('card').slice(-4), status: r.dataset.status || ''});
@@ -167,7 +180,7 @@ def check_location(page: Page, expected: str) -> None:
 def _read_view(
     page: Page, seen: dict[str, SyncRow], prior: set[str], today: date, end: date
 ) -> set[str]:
-    """Reject non-overlapping views and conflicting versions of the same operation."""
+    """Reject conflicting versions; only stable IDs can prove a missing overlap."""
     try:
         entries = _ENTRIES.validate_python(page.evaluate(READ))
         current: set[str] = set()
@@ -179,7 +192,11 @@ def _read_view(
                 raise PublicConnectorError(ERROR)
             current.add(key)
         if current:
-            if prior and prior.isdisjoint(current):
+            if (
+                prior
+                and prior.isdisjoint(current)
+                and not any(k.startswith("anonymous:") for k in current)
+            ):
                 raise PublicConnectorError(ERROR)
             prior = current
     except (ValueError, OverflowError):
