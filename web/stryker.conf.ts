@@ -6,7 +6,7 @@ const threshold = Number(process.env["MUTATION_THRESHOLD"] ?? 85);
 // conditionals, comparisons, arithmetic, booleans and dropped statements.
 const mutator = {
     plugins: [],
-    legacyDecorators: false,
+    legacyDecorators: true,
     excludedMutations: ["StringLiteral", "ObjectLiteral", "ArrayDeclaration"],
 };
 
