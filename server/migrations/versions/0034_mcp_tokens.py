@@ -11,10 +11,11 @@ depends_on = None
 
 def upgrade() -> None:
     """Enable personal MCP access."""
-    op.execute("""CREATE TABLE mcp_tokens (
-    user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
-    digest TEXT NOT NULL UNIQUE
-)""")
+    op.execute(
+        "CREATE TABLE mcp_tokens ("
+        "user_id INTEGER PRIMARY KEY REFERENCES users (id) ON DELETE CASCADE, "
+        "digest TEXT NOT NULL UNIQUE)"
+    )
 
 
 def downgrade() -> None:
