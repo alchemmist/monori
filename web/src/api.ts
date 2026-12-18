@@ -175,6 +175,16 @@ function deleteTransferWithLegs(transferId: string): Promise<{ deleted: number }
 }
 
 export const api = {
+    createTransactionLink: (ids: Id[]) =>
+        apiFetch("/api/transaction-links", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ ids }),
+        }).then(json(z.object({ link: z.string() }))),
+    resolveTransactionLink: (link: string) =>
+        apiFetch(`/api/transaction-links/${encodeURIComponent(link)}`).then(
+            json(z.object({ ids: z.array(z.number().int()), size: z.number().int() })),
+        ),
     snapshot: ({
         light = false,
         limit,

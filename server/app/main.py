@@ -31,6 +31,7 @@ from monori.server.app.routers import (
     groups,
     imports,
     oidc,
+    transaction_links,
     transactions,
     transfers,
 )
@@ -104,6 +105,7 @@ for _router in (
     accounts.router,
     groups.router,
     categories.router,
+    transaction_links.router,
     transactions.router,
     transfers.router,
     budgets.router,

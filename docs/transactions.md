@@ -200,3 +200,13 @@ preview → commit flow.
 Bulk categorization, moves and deletion are available in the [REST API](api.md#transactions) and an
 advanced search-and-bulk-edit explorer is tracked in issue #17. Until it ships,
 a mass change is a call away through the API.
+
+### Private transaction links
+
+Select one or more rows and choose **Copy transaction link** in the dock.
+A single link focuses its transaction in the ledger. A group link displays
+only the linked rows, without selecting them for bulk actions. Choose **Show
+all** beside **Hide** to return to the full ledger. Selections retain their
+membership, not a copy of the data: edits appear immediately and deleted rows
+become unavailable. A link does not grant another account access. This action
+requires a signed-in ledger and is unavailable in the public demo.
