@@ -1,6 +1,7 @@
 # Copyright (c) 2026
 """Stateless MCP transport over an isolated copy of the financial routes."""
 
+import re
 from collections.abc import Awaitable, Callable
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -106,9 +107,9 @@ async def list_tools() -> list[types.Tool]:
 async def call_tool(name: str, arguments: JsonObject) -> types.CallToolResult:
     """Preserve application validation and ownership checks on every action."""
     op = catalogue()[name]
-    ids = {key: arguments[key] for key in op.path_keys}
-    if any(type(value) is not int for value in ids.values()):
-        message = "Expected integer IDs"
+    ids = {key: str(arguments[key]) for key in op.path_keys}
+    if any(not re.fullmatch(r"[A-Za-z0-9_-]+", value) for value in ids.values()):
+        message = "Invalid financial record ID"
         raise ValueError(message)
     query = {key: str(arguments[key]) for key in op.query_keys if arguments.get(key) is not None}
     async with AsyncClient(

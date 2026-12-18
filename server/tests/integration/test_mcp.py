@@ -113,3 +113,59 @@ def test_sdk_client(client: TestClient) -> None:
             assert invalid.isError
 
     asyncio.run(connect())
+
+
+def test_transfer_ids(client: TestClient) -> None:
+    """String transfer identifiers cannot change the route being dispatched."""
+    token = client.post("/api/mcp-token").json()["token"]
+    source = client.post("/api/accounts", json={"name": "Source"}).json()["id"]
+    target = client.post("/api/accounts", json={"name": "Target"}).json()["id"]
+    result = _rpc(
+        client,
+        token,
+        "tools/call",
+        {
+            "name": "create_transfer",
+            "arguments": {
+                "body": {
+                    "fromAccountId": source,
+                    "toAccountId": target,
+                    "date": "2026-01-02",
+                    "amount": 345,
+                }
+            },
+        },
+    ).json()["result"]
+    transfer_id = json.loads(result["content"][0]["text"])["transfer_id"]
+    rejected = _rpc(
+        client,
+        token,
+        "tools/call",
+        {"name": "delete_transfer", "arguments": {"transfer_id": f"../accounts/{source}"}},
+    ).json()["result"]
+    assert rejected["isError"]
+    assert rejected["content"][0]["text"] == "Invalid financial record ID"
+    deleted = _rpc(
+        client,
+        token,
+        "tools/call",
+        {"name": "delete_transfer_with_legs", "arguments": {"transfer_id": transfer_id}},
+    ).json()["result"]
+    assert not deleted["isError"]
+    assert client.get("/api/transfers").json() == {"rows": []}
+
+
+def test_transport_limits(client: TestClient) -> None:
+    """Disallow browser origins and stateful session endpoints."""
+    token = client.post("/api/mcp-token").json()["token"]
+    assert (
+        client.post(
+            "/api/mcp",
+            headers={"Authorization": f"Bearer {token}", "Origin": "https://example.com"},
+        ).status_code
+        == 403
+    )
+    for method in ("GET", "DELETE"):
+        response = client.request(method, "/api/mcp")
+        assert response.status_code == 405
+        assert response.headers["Allow"] == "POST"

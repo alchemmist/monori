@@ -49,6 +49,30 @@ describe("SettingsPage", () => {
         expect(screen.queryByDisplayValue("test-secret")).not.toBeInTheDocument();
     });
 
+    it("copies and hides the personal token and reports failed updates", async () => {
+        useStore.setState({ user: { id: 1, email: "me@example.com" } });
+        vi.mocked(api.rotateMcpToken)
+            .mockResolvedValueOnce({ token: "personal" })
+            .mockRejectedValueOnce(new Error("offline"));
+        const { user } = renderSettings(
+            <SettingsPage theme="light" onThemeChange={vi.fn()} onMigrate={vi.fn()} />,
+        );
+        const create = screen.getByRole("button", { name: "Create MCP token" });
+        await user.click(create);
+        const secret = await screen.findByDisplayValue("personal");
+        expect(secret).toHaveAttribute("readonly");
+        await user.click(screen.getByRole("button", { name: "Copy token" }));
+        expect(await screen.findByText("Copied")).toBeInTheDocument();
+        expect(await navigator.clipboard.readText()).toBe("personal");
+        await user.click(screen.getByRole("button", { name: "Hide token" }));
+        expect(secret).not.toBeInTheDocument();
+        await user.click(create);
+        expect(
+            await screen.findByText("Could not update MCP access. Please try again."),
+        ).toBeInTheDocument();
+        expect(create).toBeEnabled();
+    });
+
     it("starts migration through its control", async () => {
         useStore.setState({ user: { id: 1, email: "me@example.com" } });
         const migrate = vi.fn();
