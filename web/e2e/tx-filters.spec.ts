@@ -269,7 +269,8 @@ test("a failed calendar download preserves the ledger and typed dates until relo
         page.getByRole("button", { name: "Reload page" }).click(),
     ]);
     await expect(page.getByRole("heading", { name: "Transactions" })).toBeVisible();
-    await page.getByRole("button", { name: "Date range", exact: true }).click();
+    await expect(rowCount(page)).toHaveCount(4);
+    await page.getByRole("button", { name: `01.06.${YEAR} – 10.06.${YEAR}` }).click();
     await expect(page.getByRole("button", { name: "Choose month" })).toBeVisible();
     await expect(page.getByRole("alert")).toHaveCount(0);
 });
