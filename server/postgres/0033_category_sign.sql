@@ -1,26 +1,10 @@
-DO $$
-BEGIN
-    IF EXISTS (SELECT 1 FROM splits
-WHERE splits.amount <> 0 AND
-    (SELECT gt.transaction_sign FROM categories c
-    JOIN category_groups g ON g.id=c.group_id
-    JOIN category_group_types gt ON gt.id=g.type_id
-    WHERE c.id=splits.category_id) <>
-    CASE WHEN splits.amount < 0 THEN -1 ELSE 1 END) THEN
-        RAISE EXCEPTION 'Correct incompatible split categories before upgrading';
-    END IF;
-END $$;
-UPDATE transactions SET category_id=NULL
-WHERE transactions.amount <> 0 AND (SELECT gt.transaction_sign FROM categories c
-    JOIN category_groups g ON g.id=c.group_id
-    JOIN category_group_types gt ON gt.id=g.type_id
-    WHERE c.id=transactions.category_id) <>
-    CASE WHEN transactions.amount < 0
-        OR EXISTS (SELECT 1 FROM refund_links WHERE refund_tx_id=transactions.id)
-        THEN -1 ELSE 1 END;
-
+-- Keep all existing assignments, including historical refunds without a link.
 CREATE FUNCTION check_transactions_sign() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
+    IF TG_OP = 'UPDATE' AND NEW.category_id IS NOT DISTINCT FROM OLD.category_id
+        AND NEW.amount = OLD.amount THEN
+        RETURN NEW;
+    END IF;
     IF NEW.amount <> 0 AND (SELECT gt.transaction_sign FROM categories c
     JOIN category_groups g ON g.id=c.group_id
     JOIN category_group_types gt ON gt.id=g.type_id
@@ -37,6 +21,10 @@ FOR EACH ROW EXECUTE FUNCTION check_transactions_sign();
 
 CREATE FUNCTION check_splits_sign() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
+    IF TG_OP = 'UPDATE' AND NEW.category_id IS NOT DISTINCT FROM OLD.category_id
+        AND NEW.amount = OLD.amount THEN
+        RETURN NEW;
+    END IF;
     IF NEW.amount <> 0 AND (SELECT gt.transaction_sign FROM categories c
     JOIN category_groups g ON g.id=c.group_id
     JOIN category_group_types gt ON gt.id=g.type_id

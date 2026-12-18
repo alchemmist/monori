@@ -23,7 +23,8 @@ BEGIN
 END""",
     "transactions_sign_update": """CREATE TRIGGER transactions_sign_update
 BEFORE UPDATE OF category_id, amount ON transactions
-WHEN NEW.amount <> 0 AND (SELECT gt.transaction_sign FROM categories c
+WHEN (new.category_id IS NOT old.category_id OR new.amount <> old.amount)
+    AND NEW.amount <> 0 AND (SELECT gt.transaction_sign FROM categories c
     JOIN category_groups g ON g.id=c.group_id
     JOIN category_group_types gt ON gt.id=g.type_id
     WHERE c.id=NEW.category_id) <>
@@ -45,7 +46,8 @@ BEGIN
 END""",
     "splits_sign_update": """CREATE TRIGGER splits_sign_update
 BEFORE UPDATE OF category_id, amount ON splits
-WHEN NEW.amount <> 0 AND (SELECT gt.transaction_sign FROM categories c
+WHEN (new.category_id IS NOT old.category_id OR new.amount <> old.amount)
+    AND NEW.amount <> 0 AND (SELECT gt.transaction_sign FROM categories c
     JOIN category_groups g ON g.id=c.group_id
     JOIN category_group_types gt ON gt.id=g.type_id
     WHERE c.id=NEW.category_id) <>
@@ -104,33 +106,12 @@ END""",
 
 
 def upgrade() -> None:
-    """Detach invalid assignments; splits require a manual replacement category."""
-    if (
-        op.get_bind()
-        .exec_driver_sql("""SELECT 1 FROM splits
-WHERE splits.amount <> 0 AND
-    (SELECT gt.transaction_sign FROM categories c
-    JOIN category_groups g ON g.id=c.group_id
-    JOIN category_group_types gt ON gt.id=g.type_id
-    WHERE c.id=splits.category_id) <>
-    CASE WHEN splits.amount < 0 THEN -1 ELSE 1 END LIMIT 1""")
-        .first()
-    ):
-        msg = "Correct incompatible split categories before upgrading"
-        raise RuntimeError(msg)
-    op.execute("""UPDATE transactions SET category_id=NULL
-WHERE transactions.amount <> 0 AND (SELECT gt.transaction_sign FROM categories c
-    JOIN category_groups g ON g.id=c.group_id
-    JOIN category_group_types gt ON gt.id=g.type_id
-    WHERE c.id=transactions.category_id) <>
-    CASE WHEN transactions.amount < 0
-        OR EXISTS (SELECT 1 FROM refund_links WHERE refund_tx_id=transactions.id)
-        THEN -1 ELSE 1 END""")
+    """Guard future assignments without rewriting existing transactions or splits."""
     for statement in TRIGGERS.values():
         op.execute(statement)
 
 
 def downgrade() -> None:
-    """Remove direction checks without inventing previous assignments."""
+    """Remove the direction checks."""
     for name in TRIGGERS:
         op.execute(f"DROP TRIGGER {name}")

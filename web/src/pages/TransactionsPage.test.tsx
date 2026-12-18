@@ -1445,12 +1445,20 @@ describe("TransactionsPage", () => {
                     { id: 1, groupId: 1, name: "Salary", archived: false },
                     { id: 2, groupId: 2, name: "Food", archived: false },
                 ],
-                transactions: [tx(1, { description: "Income tx", amount, date: "2026-03-01" })],
+                transactions: [
+                    tx(1, {
+                        description: "Income tx",
+                        amount,
+                        categoryId: amount > 0 ? 2 : 1,
+                        date: "2026-03-01",
+                    }),
+                ],
             });
             const { user } = renderUI(<TransactionsPage />);
             const row = screen.getByText("Income tx").closest<HTMLElement>("tr")!;
             const selects = row.querySelectorAll<HTMLElement>("button.gsel");
 
+            expect(selects[1]).toHaveTextContent(forbidden);
             await user.click(selects[1]!);
 
             const option = screen.getByRole("option", { name: allowed, hidden: true });

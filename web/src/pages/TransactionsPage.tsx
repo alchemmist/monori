@@ -516,6 +516,8 @@ export default function TransactionsPage() {
             typeof t.id === "number" ? t.id : "parentId" in t ? t.parentId : undefined;
         if (transactionId == null) return null;
         const amount = transactionMoney(t.amount);
+        // Historical assignments stay visible without becoming searchable choices.
+        const categoryLabel = t.categoryId != null ? catById.get(t.categoryId)?.name : undefined;
         const editable = !splitPart && isEditable(t, leg);
         const splits = t.splits ?? [];
         const sourceTransaction = snapshot.transactions.find(
@@ -672,7 +674,7 @@ export default function TransactionsPage() {
                             small
                             borderless
                             searchable
-                            placeholder="—"
+                            placeholder={categoryLabel ?? "—"}
                             value={t.categoryId != null ? String(t.categoryId) : null}
                             onChange={(value) => {
                                 if (value !== "") void setSplitCategory(t, +value);
@@ -696,7 +698,7 @@ export default function TransactionsPage() {
                             small
                             borderless
                             searchable
-                            placeholder="—"
+                            placeholder={categoryLabel ?? "—"}
                             value={t.categoryId != null ? String(t.categoryId) : null}
                             onChange={(v) => setTxCategory(transactionId, v ? +v : null)}
                             data={catSectionsFor(t)}

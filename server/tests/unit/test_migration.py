@@ -775,17 +775,18 @@ INSERT INTO refund_links VALUES (2,1);
 INSERT INTO splits (transaction_id,category_id,amount) VALUES (3,10,100);
 """)
     old.close()
-    with pytest.raises(RuntimeError, match="incompatible split"):
-        command.upgrade(cfg, "head")
-    with sqlite3.connect(path) as old:
-        old.execute("UPDATE splits SET category_id=11")
-    old.close()
     command.upgrade(cfg, "head")
     with sqlite3.connect(path) as db:
         db.execute("PRAGMA foreign_keys=ON")
         categories = db.execute("SELECT category_id FROM transactions ORDER BY id").fetchall()
-        assert categories == [(10,), (10,), (None,), (None,)]
+        assert categories == [(10,), (10,), (10,), (11,)]
+        assert db.execute("SELECT category_id FROM splits").fetchall() == [(10,)]
+        # The API writes back amount and category even when only editing a memo.
+        db.execute("UPDATE transactions SET category_id=11,amount=-50,comment='ok' WHERE id=4")
+        db.execute("UPDATE splits SET category_id=11")
+        db.execute("UPDATE transactions SET category_id=10 WHERE id=4")
         for statement in (
+            "UPDATE transactions SET category_id=11 WHERE id=4",
             "UPDATE transactions SET amount=100 WHERE id=1",
             "UPDATE categories SET group_id=11 WHERE id=10",
             "UPDATE category_groups SET type_id=2 WHERE id=11",
