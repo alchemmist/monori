@@ -13,6 +13,7 @@ Full docs live in [`docs/`](docs/README.md):
 - [Budgeting](docs/budgeting.md) — the envelope model and the budget grid.
 - [Transactions](docs/transactions.md) and [Importing statements](docs/importing.md).
 - [Dashboard & analytics](docs/dashboard-analytics.md).
+- [Connect an MCP agent](docs/mcp.md) — personal tokens, setup and revocation.
 - [REST API](docs/api.md) and [Data model](docs/data-model.md).
 - [Development](docs/development.md) — the stack, the `make` targets, testing.
 

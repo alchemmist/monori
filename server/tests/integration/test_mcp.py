@@ -1,0 +1,211 @@
+# Copyright (c) 2026
+"""Exercise MCP through the real HTTP transport and user database."""
+
+import asyncio
+import json
+
+import pytest
+from fastapi.testclient import TestClient
+from httpx import ASGITransport, AsyncClient
+from httpx2 import Response
+from mcp import ClientSession
+from mcp.client.streamable_http import streamable_http_client
+
+from monori.common.json_values import JsonObject
+from monori.server.app.main import app
+from monori.server.tests.conftest import login_as
+
+
+def _rpc(client: TestClient, token: str, method: str, params: JsonObject) -> Response:
+    return client.post(
+        "/api/mcp",
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Accept": "application/json, text/event-stream",
+        },
+        json={"jsonrpc": "2.0", "id": 1, "method": method, "params": params},
+    )
+
+
+def test_tools(client: TestClient) -> None:
+    """Discover, write and read without crossing the account boundary."""
+    issued = client.post("/api/mcp-token")
+    assert issued.headers["cache-control"] == "no-store"
+    token = issued.json()["token"]
+    init = _rpc(
+        client,
+        token,
+        "initialize",
+        {
+            "protocolVersion": "2025-06-18",
+            "capabilities": {},
+            "clientInfo": {"name": "test", "version": "1"},
+        },
+    )
+    assert init.json()["result"]["serverInfo"]["name"] == "monori"
+    tools = _rpc(client, token, "tools/list", {}).json()["result"]["tools"]
+    names = {tool["name"] for tool in tools}
+    assert {
+        "get_snapshot",
+        "list_transactions",
+        "put_budget",
+        "create_transfer",
+        "create_category",
+        "list_groups",
+    } <= names
+    assert not {"rotate_token", "revoke_token", "register", "login"} & names
+    result = _rpc(
+        client,
+        token,
+        "tools/call",
+        {"name": "create_account", "arguments": {"body": {"name": "Private wallet"}}},
+    ).json()["result"]
+    assert not result["isError"], result
+    account = json.loads(result["content"][0]["text"])["id"]
+    assert "Private wallet" in client.get("/api/snapshot").text
+    other = login_as(client, "other@example.com")
+    second = client.post("/api/mcp-token", headers=other).json()["token"]
+    assert "Private wallet" not in _rpc(client, second, "tools/call", {"name": "get_snapshot"}).text
+    assert _rpc(
+        client,
+        second,
+        "tools/call",
+        {"name": "delete_account", "arguments": {"account_id": account}},
+    ).json()["result"]["isError"]
+    assert "Private wallet" in _rpc(client, token, "tools/call", {"name": "list_accounts"}).text
+
+
+def test_token_boundary(client: TestClient) -> None:
+    """Credentials cannot mint credentials or survive rotation/revocation."""
+    token = client.post("/api/mcp-token").json()["token"]
+    assert (
+        client.post("/api/mcp-token", headers={"Authorization": f"Bearer {token}"}).status_code
+        == 401
+    )
+    assert client.post("/api/mcp").status_code == 401
+    new = client.post("/api/mcp-token").json()["token"]
+    assert _rpc(client, token, "tools/list", {}).status_code == 401
+    assert client.delete("/api/mcp-token").status_code == 204
+    assert _rpc(client, new, "tools/list", {}).status_code == 401
+
+
+def test_sdk_client(client: TestClient) -> None:
+    """Use a standard client for the full initialization and discovery flow."""
+    token = client.post("/api/mcp-token").json()["token"]
+
+    async def connect() -> None:
+        async with (
+            AsyncClient(
+                transport=ASGITransport(app=app), headers={"Authorization": f"Bearer {token}"}
+            ) as http,
+            streamable_http_client("https://testserver/api/mcp", http_client=http) as (
+                read,
+                write,
+                _,
+            ),
+            ClientSession(read, write) as session,
+        ):
+            await session.initialize()
+            tools = await session.list_tools()
+            assert any(tool.name == "get_snapshot" for tool in tools.tools)
+            result = await session.call_tool("get_snapshot", {"light": True, "limit": 1})
+            assert not result.isError
+            invalid = await session.call_tool("delete_account", {"account_id": "../admin"})
+            assert invalid.isError
+
+    asyncio.run(connect())
+
+
+def test_transfer_ids(client: TestClient) -> None:
+    """String transfer identifiers cannot change the route being dispatched."""
+    token = client.post("/api/mcp-token").json()["token"]
+    source = client.post("/api/accounts", json={"name": "Source"}).json()["id"]
+    target = client.post("/api/accounts", json={"name": "Target"}).json()["id"]
+    result = _rpc(
+        client,
+        token,
+        "tools/call",
+        {
+            "name": "create_transfer",
+            "arguments": {
+                "body": {
+                    "fromAccountId": source,
+                    "toAccountId": target,
+                    "date": "2026-01-02",
+                    "amount": 345,
+                }
+            },
+        },
+    ).json()["result"]
+    transfer_id = json.loads(result["content"][0]["text"])["transfer_id"]
+    rejected = _rpc(
+        client,
+        token,
+        "tools/call",
+        {"name": "delete_transfer", "arguments": {"transfer_id": f"../accounts/{source}"}},
+    ).json()["result"]
+    assert rejected["isError"]
+    assert rejected["content"][0]["text"] == "Invalid financial record ID"
+    deleted = _rpc(
+        client,
+        token,
+        "tools/call",
+        {"name": "delete_transfer_with_legs", "arguments": {"transfer_id": transfer_id}},
+    ).json()["result"]
+    assert not deleted["isError"]
+    assert client.get("/api/transfers").json() == {"rows": []}
+
+
+def test_transport_limits(client: TestClient) -> None:
+    """Disallow browser origins and stateful session endpoints."""
+    token = client.post("/api/mcp-token").json()["token"]
+    assert (
+        client.post(
+            "/api/mcp",
+            headers={"Authorization": f"Bearer {token}", "Origin": "https://example.com"},
+        ).status_code
+        == 403
+    )
+    for method in ("GET", "DELETE"):
+        response = client.request(method, "/api/mcp")
+        assert response.status_code == 405
+        assert response.headers["Allow"] == "POST"
+
+
+def test_origin_allowlist(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A configured native client may set exactly one trusted Origin."""
+    origin = "https://trusted.example"
+    token = client.post("/api/mcp-token").json()["token"]
+    monkeypatch.setenv("MONORI_MCP_ORIGIN", origin)
+    client.headers["Origin"] = origin
+    assert _rpc(client, token, "tools/list", {}).status_code == 200
+    assert _rpc(client, "wrong", "tools/list", {}).status_code == 401
+    client.headers["Origin"] = origin + ".evil.example"
+    assert _rpc(client, token, "tools/list", {}).status_code == 403
+    assert (
+        client.post("/api/mcp", headers=[("Origin", origin), ("Origin", origin)]).status_code == 403
+    )
+
+
+def test_tool_arguments(client: TestClient) -> None:
+    """Accept integral JSON numbers but never round IDs or infer missing arguments."""
+    token = client.post("/api/mcp-token").json()["token"]
+
+    def call(name: str, arguments: JsonObject, *, error: bool = False) -> str:
+        result = _rpc(client, token, "tools/call", {"name": name, "arguments": arguments}).json()[
+            "result"
+        ]
+        assert result["isError"] is error, result
+        return str(result["content"][0]["text"])
+
+    account = client.post("/api/accounts", json={"name": "Numeric"}).json()["id"]
+    assert "rows" in call(
+        "list_transactions", {"accountId": float(account), "limit": 10.0, "hidden": False}
+    )
+    assert "transactionsTotal" in call("get_snapshot", {"limit": 1.0, "light": True})
+    call("patch_account", {"account_id": float(account), "body": {"name": "Renamed"}})
+    assert "Renamed" in call("list_accounts", {})
+    for value in (1.5, "1", True):
+        call("list_transactions", {"limit": value}, error=True)
+    assert "required" in call("delete_account", {}, error=True)
+    assert "Unknown tool: unknown" in call("unknown", {}, error=True)

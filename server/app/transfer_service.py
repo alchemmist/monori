@@ -253,7 +253,6 @@ def split(c: DatabaseConnection, uid: int, transfer_id: str) -> bool:
     if raw_row is None:
         return False
     row = TransferSplitRecord.from_row(raw_row)
-    # A saved category may have moved or been deleted while the legs were linked.
     for category, tx_id, sign in (
         (row.out_category_id, row.out_tx_id, -1),
         (row.in_category_id, row.in_tx_id, 1),
