@@ -40,13 +40,13 @@ def upgrade() -> None:
     Populate UUIDs and preserve existing foreign keys.
     """
     for table in TABLES:
-        op.execute(f"ALTER TABLE {table} ADD COLUMN uid TEXT")
+        op.execute(f"ALTER TABLE {table} ADD COLUMN uid TEXT NOT NULL DEFAULT ''")
         update = Template("UPDATE $table SET uid=$value").substitute(table=table, value=UUID7)
         op.execute(update)
         op.execute(f"CREATE UNIQUE INDEX idx_{table}_uid ON {table}(uid)")
         op.execute(
             f"CREATE TRIGGER {table}_assign_uid AFTER INSERT ON {table}\n"
-            "WHEN NEW.uid IS NULL BEGIN\n"
+            "WHEN NEW.uid = '' BEGIN\n"
             f"  {update} WHERE id=NEW.id;\nEND"
         )
     op.execute("""

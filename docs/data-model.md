@@ -32,7 +32,7 @@ erDiagram
         TEXT type "required"
         INTEGER transaction_sign "required"
         INTEGER is_goal "required"
-        TEXT uid
+        TEXT uid "required"
     }
     category_groups {
         INTEGER id PK
@@ -40,7 +40,7 @@ erDiagram
         TEXT name "required"
         INTEGER sort "required"
         INTEGER type_id FK "-> category_group_types.id, required"
-        TEXT uid
+        TEXT uid "required"
     }
     categories {
         INTEGER id PK
@@ -52,7 +52,7 @@ erDiagram
         INTEGER goal_target
         TEXT goal_status
         TEXT goal_target_date
-        TEXT uid
+        TEXT uid "required"
     }
     accounts {
         INTEGER id PK
@@ -70,7 +70,7 @@ erDiagram
         INTEGER connection_id FK "-> bank_connections.id"
         TEXT bank_ref "required"
         TEXT card_tails "required"
-        TEXT uid
+        TEXT uid "required"
     }
     bank_connections {
         INTEGER id PK
@@ -85,7 +85,7 @@ erDiagram
         INTEGER pending_account_id FK "-> accounts.id"
         TEXT created_at "required"
         TEXT updated_at "required"
-        TEXT uid
+        TEXT uid "required"
     }
     import_batches {
         INTEGER id PK
@@ -95,7 +95,7 @@ erDiagram
         INTEGER inserted "required"
         INTEGER skipped "required"
         TEXT created_at "required"
-        TEXT uid
+        TEXT uid "required"
     }
     transactions {
         INTEGER id PK
@@ -112,7 +112,7 @@ erDiagram
         TEXT source "required"
         INTEGER batch_id FK "-> import_batches.id"
         INTEGER hidden "required"
-        TEXT uid
+        TEXT uid "required"
     }
     splits {
         INTEGER id PK
@@ -121,7 +121,7 @@ erDiagram
         INTEGER amount "required"
         TEXT comment "required"
         INTEGER sort "required"
-        TEXT uid
+        TEXT uid "required"
     }
     refund_links {
         INTEGER refund_tx_id PK, FK "-> transactions.id"
@@ -157,7 +157,7 @@ erDiagram
         INTEGER is_admin "required"
         TEXT last_login
         INTEGER default_account_id FK "-> accounts.id"
-        TEXT uid
+        TEXT uid "required"
     }
     activity_events {
         INTEGER id PK
@@ -165,7 +165,7 @@ erDiagram
         TEXT kind "required"
         TEXT created_at "required"
         TEXT detail
-        TEXT uid
+        TEXT uid "required"
     }
     feature_usage {
         INTEGER user_id PK, FK "-> users.id"
@@ -187,7 +187,7 @@ erDiagram
         INTEGER computed_balance "required"
         INTEGER delta "required"
         INTEGER adjustment_tx_id FK "-> transactions.id"
-        TEXT uid
+        TEXT uid "required"
     }
     sync_coverage {
         INTEGER batch_id PK, FK "-> import_batches.id"

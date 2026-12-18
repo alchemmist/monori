@@ -521,7 +521,7 @@ UPDATE transactions SET category_id = NULL
 WHERE id = old.refund_tx_id;
 END;
 
-ALTER TABLE category_group_types ADD COLUMN uid TEXT;
+ALTER TABLE category_group_types ADD COLUMN uid TEXT NOT NULL DEFAULT '';
 UPDATE category_group_types SET uid=lower(printf('%08x-%04x-7%s-%s%s-%s',
     CAST(round((julianday('now')-2440587.5)*86400000) AS INTEGER) >> 16,
     CAST(round((julianday('now')-2440587.5)*86400000) AS INTEGER) & 65535,
@@ -529,14 +529,14 @@ UPDATE category_group_types SET uid=lower(printf('%08x-%04x-7%s-%s%s-%s',
     substr(hex(randomblob(2)),2), hex(randomblob(6))));
 CREATE UNIQUE INDEX idx_category_group_types_uid ON category_group_types(uid);
 CREATE TRIGGER category_group_types_assign_uid AFTER INSERT ON category_group_types
-WHEN NEW.uid IS NULL BEGIN
+WHEN NEW.uid = '' BEGIN
   UPDATE category_group_types SET uid=lower(printf('%08x-%04x-7%s-%s%s-%s',
     CAST(round((julianday('now')-2440587.5)*86400000) AS INTEGER) >> 16,
     CAST(round((julianday('now')-2440587.5)*86400000) AS INTEGER) & 65535,
     substr(hex(randomblob(2)),2), substr('89ab',1+(random() & 3),1),
     substr(hex(randomblob(2)),2), hex(randomblob(6)))) WHERE id=NEW.id;
 END;
-ALTER TABLE category_groups ADD COLUMN uid TEXT;
+ALTER TABLE category_groups ADD COLUMN uid TEXT NOT NULL DEFAULT '';
 UPDATE category_groups SET uid=lower(printf('%08x-%04x-7%s-%s%s-%s',
     CAST(round((julianday('now')-2440587.5)*86400000) AS INTEGER) >> 16,
     CAST(round((julianday('now')-2440587.5)*86400000) AS INTEGER) & 65535,
@@ -544,14 +544,14 @@ UPDATE category_groups SET uid=lower(printf('%08x-%04x-7%s-%s%s-%s',
     substr(hex(randomblob(2)),2), hex(randomblob(6))));
 CREATE UNIQUE INDEX idx_category_groups_uid ON category_groups(uid);
 CREATE TRIGGER category_groups_assign_uid AFTER INSERT ON category_groups
-WHEN NEW.uid IS NULL BEGIN
+WHEN NEW.uid = '' BEGIN
   UPDATE category_groups SET uid=lower(printf('%08x-%04x-7%s-%s%s-%s',
     CAST(round((julianday('now')-2440587.5)*86400000) AS INTEGER) >> 16,
     CAST(round((julianday('now')-2440587.5)*86400000) AS INTEGER) & 65535,
     substr(hex(randomblob(2)),2), substr('89ab',1+(random() & 3),1),
     substr(hex(randomblob(2)),2), hex(randomblob(6)))) WHERE id=NEW.id;
 END;
-ALTER TABLE categories ADD COLUMN uid TEXT;
+ALTER TABLE categories ADD COLUMN uid TEXT NOT NULL DEFAULT '';
 UPDATE categories SET uid=lower(printf('%08x-%04x-7%s-%s%s-%s',
     CAST(round((julianday('now')-2440587.5)*86400000) AS INTEGER) >> 16,
     CAST(round((julianday('now')-2440587.5)*86400000) AS INTEGER) & 65535,
@@ -559,14 +559,14 @@ UPDATE categories SET uid=lower(printf('%08x-%04x-7%s-%s%s-%s',
     substr(hex(randomblob(2)),2), hex(randomblob(6))));
 CREATE UNIQUE INDEX idx_categories_uid ON categories(uid);
 CREATE TRIGGER categories_assign_uid AFTER INSERT ON categories
-WHEN NEW.uid IS NULL BEGIN
+WHEN NEW.uid = '' BEGIN
   UPDATE categories SET uid=lower(printf('%08x-%04x-7%s-%s%s-%s',
     CAST(round((julianday('now')-2440587.5)*86400000) AS INTEGER) >> 16,
     CAST(round((julianday('now')-2440587.5)*86400000) AS INTEGER) & 65535,
     substr(hex(randomblob(2)),2), substr('89ab',1+(random() & 3),1),
     substr(hex(randomblob(2)),2), hex(randomblob(6)))) WHERE id=NEW.id;
 END;
-ALTER TABLE accounts ADD COLUMN uid TEXT;
+ALTER TABLE accounts ADD COLUMN uid TEXT NOT NULL DEFAULT '';
 UPDATE accounts SET uid=lower(printf('%08x-%04x-7%s-%s%s-%s',
     CAST(round((julianday('now')-2440587.5)*86400000) AS INTEGER) >> 16,
     CAST(round((julianday('now')-2440587.5)*86400000) AS INTEGER) & 65535,
@@ -574,14 +574,14 @@ UPDATE accounts SET uid=lower(printf('%08x-%04x-7%s-%s%s-%s',
     substr(hex(randomblob(2)),2), hex(randomblob(6))));
 CREATE UNIQUE INDEX idx_accounts_uid ON accounts(uid);
 CREATE TRIGGER accounts_assign_uid AFTER INSERT ON accounts
-WHEN NEW.uid IS NULL BEGIN
+WHEN NEW.uid = '' BEGIN
   UPDATE accounts SET uid=lower(printf('%08x-%04x-7%s-%s%s-%s',
     CAST(round((julianday('now')-2440587.5)*86400000) AS INTEGER) >> 16,
     CAST(round((julianday('now')-2440587.5)*86400000) AS INTEGER) & 65535,
     substr(hex(randomblob(2)),2), substr('89ab',1+(random() & 3),1),
     substr(hex(randomblob(2)),2), hex(randomblob(6)))) WHERE id=NEW.id;
 END;
-ALTER TABLE bank_connections ADD COLUMN uid TEXT;
+ALTER TABLE bank_connections ADD COLUMN uid TEXT NOT NULL DEFAULT '';
 UPDATE bank_connections SET uid=lower(printf('%08x-%04x-7%s-%s%s-%s',
     CAST(round((julianday('now')-2440587.5)*86400000) AS INTEGER) >> 16,
     CAST(round((julianday('now')-2440587.5)*86400000) AS INTEGER) & 65535,
@@ -589,14 +589,14 @@ UPDATE bank_connections SET uid=lower(printf('%08x-%04x-7%s-%s%s-%s',
     substr(hex(randomblob(2)),2), hex(randomblob(6))));
 CREATE UNIQUE INDEX idx_bank_connections_uid ON bank_connections(uid);
 CREATE TRIGGER bank_connections_assign_uid AFTER INSERT ON bank_connections
-WHEN NEW.uid IS NULL BEGIN
+WHEN NEW.uid = '' BEGIN
   UPDATE bank_connections SET uid=lower(printf('%08x-%04x-7%s-%s%s-%s',
     CAST(round((julianday('now')-2440587.5)*86400000) AS INTEGER) >> 16,
     CAST(round((julianday('now')-2440587.5)*86400000) AS INTEGER) & 65535,
     substr(hex(randomblob(2)),2), substr('89ab',1+(random() & 3),1),
     substr(hex(randomblob(2)),2), hex(randomblob(6)))) WHERE id=NEW.id;
 END;
-ALTER TABLE import_batches ADD COLUMN uid TEXT;
+ALTER TABLE import_batches ADD COLUMN uid TEXT NOT NULL DEFAULT '';
 UPDATE import_batches SET uid=lower(printf('%08x-%04x-7%s-%s%s-%s',
     CAST(round((julianday('now')-2440587.5)*86400000) AS INTEGER) >> 16,
     CAST(round((julianday('now')-2440587.5)*86400000) AS INTEGER) & 65535,
@@ -604,14 +604,14 @@ UPDATE import_batches SET uid=lower(printf('%08x-%04x-7%s-%s%s-%s',
     substr(hex(randomblob(2)),2), hex(randomblob(6))));
 CREATE UNIQUE INDEX idx_import_batches_uid ON import_batches(uid);
 CREATE TRIGGER import_batches_assign_uid AFTER INSERT ON import_batches
-WHEN NEW.uid IS NULL BEGIN
+WHEN NEW.uid = '' BEGIN
   UPDATE import_batches SET uid=lower(printf('%08x-%04x-7%s-%s%s-%s',
     CAST(round((julianday('now')-2440587.5)*86400000) AS INTEGER) >> 16,
     CAST(round((julianday('now')-2440587.5)*86400000) AS INTEGER) & 65535,
     substr(hex(randomblob(2)),2), substr('89ab',1+(random() & 3),1),
     substr(hex(randomblob(2)),2), hex(randomblob(6)))) WHERE id=NEW.id;
 END;
-ALTER TABLE transactions ADD COLUMN uid TEXT;
+ALTER TABLE transactions ADD COLUMN uid TEXT NOT NULL DEFAULT '';
 UPDATE transactions SET uid=lower(printf('%08x-%04x-7%s-%s%s-%s',
     CAST(round((julianday('now')-2440587.5)*86400000) AS INTEGER) >> 16,
     CAST(round((julianday('now')-2440587.5)*86400000) AS INTEGER) & 65535,
@@ -619,14 +619,14 @@ UPDATE transactions SET uid=lower(printf('%08x-%04x-7%s-%s%s-%s',
     substr(hex(randomblob(2)),2), hex(randomblob(6))));
 CREATE UNIQUE INDEX idx_transactions_uid ON transactions(uid);
 CREATE TRIGGER transactions_assign_uid AFTER INSERT ON transactions
-WHEN NEW.uid IS NULL BEGIN
+WHEN NEW.uid = '' BEGIN
   UPDATE transactions SET uid=lower(printf('%08x-%04x-7%s-%s%s-%s',
     CAST(round((julianday('now')-2440587.5)*86400000) AS INTEGER) >> 16,
     CAST(round((julianday('now')-2440587.5)*86400000) AS INTEGER) & 65535,
     substr(hex(randomblob(2)),2), substr('89ab',1+(random() & 3),1),
     substr(hex(randomblob(2)),2), hex(randomblob(6)))) WHERE id=NEW.id;
 END;
-ALTER TABLE splits ADD COLUMN uid TEXT;
+ALTER TABLE splits ADD COLUMN uid TEXT NOT NULL DEFAULT '';
 UPDATE splits SET uid=lower(printf('%08x-%04x-7%s-%s%s-%s',
     CAST(round((julianday('now')-2440587.5)*86400000) AS INTEGER) >> 16,
     CAST(round((julianday('now')-2440587.5)*86400000) AS INTEGER) & 65535,
@@ -634,14 +634,14 @@ UPDATE splits SET uid=lower(printf('%08x-%04x-7%s-%s%s-%s',
     substr(hex(randomblob(2)),2), hex(randomblob(6))));
 CREATE UNIQUE INDEX idx_splits_uid ON splits(uid);
 CREATE TRIGGER splits_assign_uid AFTER INSERT ON splits
-WHEN NEW.uid IS NULL BEGIN
+WHEN NEW.uid = '' BEGIN
   UPDATE splits SET uid=lower(printf('%08x-%04x-7%s-%s%s-%s',
     CAST(round((julianday('now')-2440587.5)*86400000) AS INTEGER) >> 16,
     CAST(round((julianday('now')-2440587.5)*86400000) AS INTEGER) & 65535,
     substr(hex(randomblob(2)),2), substr('89ab',1+(random() & 3),1),
     substr(hex(randomblob(2)),2), hex(randomblob(6)))) WHERE id=NEW.id;
 END;
-ALTER TABLE users ADD COLUMN uid TEXT;
+ALTER TABLE users ADD COLUMN uid TEXT NOT NULL DEFAULT '';
 UPDATE users SET uid=lower(printf('%08x-%04x-7%s-%s%s-%s',
     CAST(round((julianday('now')-2440587.5)*86400000) AS INTEGER) >> 16,
     CAST(round((julianday('now')-2440587.5)*86400000) AS INTEGER) & 65535,
@@ -649,14 +649,14 @@ UPDATE users SET uid=lower(printf('%08x-%04x-7%s-%s%s-%s',
     substr(hex(randomblob(2)),2), hex(randomblob(6))));
 CREATE UNIQUE INDEX idx_users_uid ON users(uid);
 CREATE TRIGGER users_assign_uid AFTER INSERT ON users
-WHEN NEW.uid IS NULL BEGIN
+WHEN NEW.uid = '' BEGIN
   UPDATE users SET uid=lower(printf('%08x-%04x-7%s-%s%s-%s',
     CAST(round((julianday('now')-2440587.5)*86400000) AS INTEGER) >> 16,
     CAST(round((julianday('now')-2440587.5)*86400000) AS INTEGER) & 65535,
     substr(hex(randomblob(2)),2), substr('89ab',1+(random() & 3),1),
     substr(hex(randomblob(2)),2), hex(randomblob(6)))) WHERE id=NEW.id;
 END;
-ALTER TABLE activity_events ADD COLUMN uid TEXT;
+ALTER TABLE activity_events ADD COLUMN uid TEXT NOT NULL DEFAULT '';
 UPDATE activity_events SET uid=lower(printf('%08x-%04x-7%s-%s%s-%s',
     CAST(round((julianday('now')-2440587.5)*86400000) AS INTEGER) >> 16,
     CAST(round((julianday('now')-2440587.5)*86400000) AS INTEGER) & 65535,
@@ -664,14 +664,14 @@ UPDATE activity_events SET uid=lower(printf('%08x-%04x-7%s-%s%s-%s',
     substr(hex(randomblob(2)),2), hex(randomblob(6))));
 CREATE UNIQUE INDEX idx_activity_events_uid ON activity_events(uid);
 CREATE TRIGGER activity_events_assign_uid AFTER INSERT ON activity_events
-WHEN NEW.uid IS NULL BEGIN
+WHEN NEW.uid = '' BEGIN
   UPDATE activity_events SET uid=lower(printf('%08x-%04x-7%s-%s%s-%s',
     CAST(round((julianday('now')-2440587.5)*86400000) AS INTEGER) >> 16,
     CAST(round((julianday('now')-2440587.5)*86400000) AS INTEGER) & 65535,
     substr(hex(randomblob(2)),2), substr('89ab',1+(random() & 3),1),
     substr(hex(randomblob(2)),2), hex(randomblob(6)))) WHERE id=NEW.id;
 END;
-ALTER TABLE reconcile_events ADD COLUMN uid TEXT;
+ALTER TABLE reconcile_events ADD COLUMN uid TEXT NOT NULL DEFAULT '';
 UPDATE reconcile_events SET uid=lower(printf('%08x-%04x-7%s-%s%s-%s',
     CAST(round((julianday('now')-2440587.5)*86400000) AS INTEGER) >> 16,
     CAST(round((julianday('now')-2440587.5)*86400000) AS INTEGER) & 65535,
@@ -679,7 +679,7 @@ UPDATE reconcile_events SET uid=lower(printf('%08x-%04x-7%s-%s%s-%s',
     substr(hex(randomblob(2)),2), hex(randomblob(6))));
 CREATE UNIQUE INDEX idx_reconcile_events_uid ON reconcile_events(uid);
 CREATE TRIGGER reconcile_events_assign_uid AFTER INSERT ON reconcile_events
-WHEN NEW.uid IS NULL BEGIN
+WHEN NEW.uid = '' BEGIN
   UPDATE reconcile_events SET uid=lower(printf('%08x-%04x-7%s-%s%s-%s',
     CAST(round((julianday('now')-2440587.5)*86400000) AS INTEGER) >> 16,
     CAST(round((julianday('now')-2440587.5)*86400000) AS INTEGER) & 65535,

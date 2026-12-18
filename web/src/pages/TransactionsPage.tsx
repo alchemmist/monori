@@ -93,7 +93,8 @@ export default function TransactionsPage() {
     const [linkFailed, setLinkFailed] = useState(false);
     const [copied, setCopied] = useState(false);
     const [focusId, setFocusId] = useState<number>();
-    const collection = link !== null && linkedRows?.size !== 1;
+    const loadingLink = link !== null && !linkFailed && linkedRows === null;
+    const collection = linkedRows !== null && linkedRows.size !== 1;
     useEffect(() => {
         if (link === null) return;
         let active = true;
@@ -283,9 +284,10 @@ export default function TransactionsPage() {
 
     const amountSourceRows = useMemo(() => {
         const q = query.trim().toLowerCase();
-        let rows = collection
-            ? combined.filter((t) => linkedRows?.ids.has(t.id) === true)
-            : combined;
+        let rows =
+            link !== null && linkedRows?.size !== 1
+                ? combined.filter((t) => linkedRows?.ids.has(t.id) === true)
+                : combined;
         if (dateRange !== null) {
             rows = rows.filter((t) => {
                 const date = t.date.slice(0, 10);
@@ -316,7 +318,7 @@ export default function TransactionsPage() {
                     (t.splits?.some((part) => part.comment.toLowerCase().includes(q)) ?? false),
             );
         return [...rows].reverse(); // newest first
-    }, [collection, linkedRows, combined, query, catFilter, dateRange, acctFilter]);
+    }, [link, linkedRows, combined, query, catFilter, dateRange, acctFilter]);
 
     // signed, not absolute: income and expenses live on opposite sides of zero,
     // and a range that ignores the sign cannot tell "-500 ₽" from "+500 ₽"
@@ -1010,9 +1012,13 @@ export default function TransactionsPage() {
                             ))}
                         </Popover.Dropdown>
                     </Popover>
-                    {collection && (
+                    {(collection || linkFailed) && (
                         <Tooltip
-                            label="Only transactions from this link are shown. Select Show all to return to the full transaction list."
+                            label={
+                                linkFailed
+                                    ? "Return to the full transaction list."
+                                    : "Only transactions from this link are shown. Select Show all to return to the full transaction list."
+                            }
                             openDelay={700}
                             position="bottom"
                             multiline
@@ -1031,14 +1037,14 @@ export default function TransactionsPage() {
                     )}
                 </div>
                 <div className="tx-count">
-                    <span aria-live={collection ? "polite" : undefined}>
-                        {collection && linkFailed
+                    <span aria-live={link !== null ? "polite" : undefined}>
+                        {linkFailed
                             ? "Link unavailable"
-                            : collection && !linkedRows
+                            : loadingLink
                               ? "Loading selection…"
                               : `${filtered.length} transactions`}
                     </span>
-                    {collection && linkedRows && linkedRows.ids.size < linkedRows.size && (
+                    {collection && linkedRows.ids.size < linkedRows.size && (
                         <span>· {linkedRows.size - linkedRows.ids.size} unavailable</span>
                     )}
                     {showHidden && hiddenCount > 0 && <span>· {hiddenCount} hidden</span>}

@@ -5,6 +5,7 @@ import threading
 import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
+from uuid import UUID
 
 import pytest
 from alembic import command
@@ -797,3 +798,31 @@ INSERT INTO splits (transaction_id,category_id,amount) VALUES (3,10,100);
         assert db.execute("SELECT category_id FROM transactions WHERE id=2").fetchone() == (None,)
     db.close()
     command.downgrade(cfg, "0032")
+
+
+@pytest.mark.parametrize("upgrade", [False, True])
+def test_uuid_backfill_and_insert_defaults(tmp_path: pathlib.Path, *, upgrade: bool) -> None:
+    path = tmp_path / "ledger.db"
+    if upgrade:
+        command.upgrade(_alembic_config(path), "0033")
+        with sqlite3.connect(path) as old:
+            old.execute("INSERT INTO accounts(name) VALUES ('original')")
+        old.close()
+    db = connect(path)
+    try:
+        if upgrade:
+            name, uid = db.execute(
+                "SELECT name, uid FROM accounts WHERE name='original'"
+            ).fetchone()
+            assert name == "original"
+            assert UUID(uid).version == 7
+        db.execute("INSERT INTO accounts(name) VALUES ('second'), ('third')")
+        ids = [UUID(row[0]) for row in db.execute("SELECT uid FROM accounts")]
+        assert len(set(ids)) == len(ids)
+        assert all(key.version == 7 for key in ids)
+        with pytest.raises(sqlite3.IntegrityError, match="NOT NULL"):
+            db.execute("INSERT INTO accounts(name, uid) VALUES ('bad', NULL)")
+        with pytest.raises(sqlite3.IntegrityError, match="NOT NULL"):
+            db.execute("UPDATE accounts SET uid=NULL")
+    finally:
+        db.close()

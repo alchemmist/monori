@@ -66,6 +66,8 @@ describe("TransactionsPage", () => {
     it("focuses a single linked transaction in context", async () => {
         vi.mocked(api.resolveTransactionLink).mockResolvedValueOnce({ ids: [2], size: 1 });
         const { container } = openLink();
+        expect(screen.getByText("Loading selection…")).toBeInTheDocument();
+        expect(screen.queryByRole("link", { name: "Show all" })).toBeNull();
         await waitFor(() =>
             expect(container.querySelector('[data-transaction-id="2"]')).toHaveAttribute(
                 "data-transfer-focus",
