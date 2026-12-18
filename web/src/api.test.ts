@@ -562,12 +562,13 @@ describe("api", () => {
         fetch
             .mockResolvedValueOnce(ok({ link: "selection" }))
             .mockResolvedValueOnce(ok({ ids: [3, 4], size: 2 }));
-        const { link } = await api.createTransactionLink([3, 4]);
+        const client = await freshClient();
+        const { link } = await client.createTransactionLink([3, 4]);
         expect(fetch).toHaveBeenCalledWith(
             "/api/transaction-links",
             expect.objectContaining({ method: "POST", body: JSON.stringify({ ids: [3, 4] }) }),
         );
-        expect(await api.resolveTransactionLink(link)).toEqual({ ids: [3, 4], size: 2 });
+        expect(await client.resolveTransactionLink(link)).toEqual({ ids: [3, 4], size: 2 });
         expect(fetch.mock.calls[1]?.[0]).toBe("/api/transaction-links/selection");
     });
 

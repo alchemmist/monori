@@ -1,3 +1,4 @@
+import { useTimeout } from "@mantine/hooks";
 import MergeTransferDialog from "../components/MergeTransferDialog.jsx";
 import TransactionHeader from "../components/TransactionHeader.jsx";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -93,12 +94,17 @@ export default function TransactionsPage() {
     const [linkFailed, setLinkFailed] = useState(false);
     const [copied, setCopied] = useState(false);
     const [focusId, setFocusId] = useState<number>();
-    const loadingLink = link !== null && !linkFailed && linkedRows === null;
+    const { start: clearFocusLater } = useTimeout(() => setFocusId(undefined), 4500);
+    const { start: clearCopyLater, clear: cancelCopyTimer } = useTimeout(
+        () => setCopied(false),
+        1800,
+    );
+    const loadingLink = link !== null && linkedRows === null;
     const collection = linkedRows !== null && linkedRows.size !== 1;
     useEffect(() => {
         if (link === null) return;
         let active = true;
-        if (isDemo() || !/^(?:[a-zA-Z0-9_-]{22}|[0-9a-f-]{36})$/.test(link)) {
+        if (isDemo() || ![22, 36].includes(link.length)) {
             setLinkFailed(true);
             return;
         }
@@ -114,11 +120,6 @@ export default function TransactionsPage() {
             active = false;
         };
     }, [link]);
-    useEffect(() => {
-        if (!copied) return;
-        const timer = window.setTimeout(() => setCopied(false), 1800);
-        return () => window.clearTimeout(timer);
-    }, [copied]);
     const linkedId = String(new URLSearchParams(window.location.search).get("transactionId"));
     const [query, setQuery] = useState(/^\d+$/.test(linkedId) ? `#${linkedId}` : "");
     const [sort, setSort] = useState<LedgerSort>(null);
@@ -438,6 +439,8 @@ export default function TransactionsPage() {
             url.searchParams.set("selection", key);
             await navigator.clipboard.writeText(url.href);
             setCopied(true);
+            cancelCopyTimer();
+            clearCopyLater();
             notify({
                 title: `Link to ${ids.length} transaction${ids.length === 1 ? "" : "s"} copied`,
             });
@@ -524,13 +527,9 @@ export default function TransactionsPage() {
         if (id === undefined) return;
         jumped.current = true;
         setFocusId(id);
+        clearFocusLater();
         jumpToTransaction(id);
-    }, [linkedRows, txProgress, hiddenTx, jumpToTransaction]);
-    useEffect(() => {
-        if (focusId === undefined) return;
-        const timer = window.setTimeout(() => setFocusId(undefined), 4500);
-        return () => window.clearTimeout(timer);
-    }, [focusId]);
+    }, [linkedRows, txProgress, hiddenTx, jumpToTransaction, clearFocusLater]);
 
     useEffect(() => {
         if (jumped.current || !pair || !pairRange || customRange !== undefined) return;
@@ -1085,7 +1084,7 @@ export default function TransactionsPage() {
                     <div className="tx-dock-context">
                         {!isDemo() && (
                             <DockAction
-                                label="Copy transaction link"
+                                label={copied ? "Transaction link copied" : "Copy transaction link"}
                                 icon={copied ? Check : Link}
                                 onClick={() => void copyLink()}
                             />

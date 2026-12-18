@@ -45,10 +45,14 @@ describe("TransactionsPage", () => {
     });
 
     const key = "a".repeat(22);
-    function openLink(link = key) {
-        window.history.replaceState({}, "", `/transactions?selection=${link}`);
+    function openLink(
+        link = key,
+        hiddenTx: ReturnType<typeof tx>[] | null = [],
+        path = "/transactions",
+    ) {
+        window.history.replaceState({}, "", `${path}?selection=${link}`);
         seed({ accounts, transactions: [tx(1), tx(2)] });
-        useStore.setState({ loadHiddenTx: vi.fn(), hiddenTx: [] });
+        useStore.setState({ loadHiddenTx: vi.fn(), hiddenTx });
         return renderUI(<TransactionsPage />);
     }
 
@@ -63,39 +67,111 @@ describe("TransactionsPage", () => {
             "/transactions",
         );
     });
-    it("focuses a single linked transaction in context", async () => {
-        vi.mocked(api.resolveTransactionLink).mockResolvedValueOnce({ ids: [2], size: 1 });
-        const { container } = openLink();
-        expect(screen.getByText("Loading selection…")).toBeInTheDocument();
-        expect(screen.queryByRole("link", { name: "Show all" })).toBeNull();
-        await waitFor(() =>
-            expect(container.querySelector('[data-transaction-id="2"]')).toHaveAttribute(
-                "data-transfer-focus",
-            ),
-        );
-        expect(screen.getByLabelText("Select transaction 1")).not.toBeChecked();
+    it("waits for the hidden ledger before focusing a direct link once", async () => {
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+        const scroll = vi.spyOn(HTMLElement.prototype, "scrollIntoView");
+        try {
+            const uuid = "0195a72c-8e42-7b31-a5f0-92c8e71d460a";
+            vi.mocked(api.resolveTransactionLink).mockResolvedValueOnce({ ids: [2], size: 1 });
+            const { container } = openLink(uuid, null);
+            expect(screen.getByText("Loading selection…")).toHaveAttribute("aria-live", "polite");
+            expect(screen.queryByRole("link", { name: "Show all" })).toBeNull();
+            await act(async () => {
+                await Promise.resolve();
+            });
+            expect(api.resolveTransactionLink).toHaveBeenCalledWith(uuid);
+            expect(useStore.getState().loadHiddenTx).toHaveBeenCalled();
+            expect(screen.queryByText("Loading selection…")).toBeNull();
+            expect(screen.queryByRole("link", { name: "Show all" })).toBeNull();
+            expect(screen.getByLabelText("Select transaction 1")).not.toBeChecked();
+            expect(scroll).not.toHaveBeenCalled();
+            act(() => useStore.setState({ hiddenTx: [] }));
+            const row = container.querySelector('[data-transaction-id="2"]');
+            expect(scroll.mock.contexts).toContain(row);
+            expect(row).toHaveAttribute("data-transfer-focus");
+            act(() => {
+                vi.advanceTimersByTime(4500);
+            });
+            act(() => useStore.setState({ hiddenTx: [] }));
+            expect(row).not.toHaveAttribute("data-transfer-focus");
+            expect(scroll).toHaveBeenCalledTimes(1);
+        } finally {
+            scroll.mockRestore();
+            vi.useRealTimers();
+        }
     });
-    it.each([key, "invalid"])("does not expose rows for unavailable link %s", async (link) => {
-        vi.mocked(api.resolveTransactionLink).mockRejectedValue(new Error("unavailable"));
-        openLink(link);
+    it.each([true, false])(
+        "ignores a stale resolution after changing links (success: %s)",
+        async (success) => {
+            let finish!: () => void;
+            const pending = new Promise<{ ids: number[]; size: number }>((resolve, reject) => {
+                finish = () => {
+                    if (success) resolve({ ids: [1], size: 2 });
+                    else reject(new Error("expired"));
+                };
+            });
+            vi.mocked(api.resolveTransactionLink)
+                .mockReturnValueOnce(pending)
+                .mockResolvedValueOnce({ ids: [1, 2], size: 2 });
+            const { rerender } = openLink();
+            window.history.replaceState({}, "", `/transactions?selection=${"b".repeat(22)}`);
+            rerender(<TransactionsPage />);
+            expect(await screen.findByText("2 transactions")).toBeInTheDocument();
+            await act(async () => {
+                finish();
+                await Promise.resolve();
+            });
+            expect(screen.getByText("2 transactions")).toBeInTheDocument();
+        },
+    );
+
+    it("does not report missing members of a complete selection", async () => {
+        vi.mocked(api.resolveTransactionLink).mockResolvedValueOnce({ ids: [1, 2], size: 2 });
+        openLink();
+        expect(await screen.findByText("2 transactions")).toHaveAttribute("aria-live", "polite");
+        expect(screen.queryByText(/unavailable/)).toBeNull();
+        const reset = screen.getByRole("link", { name: "Show all" });
+        fireEvent.focus(reset);
+        expect(await screen.findByRole("tooltip", {}, { timeout: 3000 })).toHaveTextContent(
+            "Only transactions from this link",
+        );
+    });
+    it.each([
+        ["invalid", "/transactions"],
+        [key, "/demo/transactions"],
+    ])("rejects %s locally on %s", (link, path) => {
+        openLink(link, [], path);
+        expect(screen.getByText("Link unavailable")).toBeInTheDocument();
+        expect(api.resolveTransactionLink).not.toHaveBeenCalled();
+    });
+    it("does not expose rows for unavailable links", async () => {
+        vi.mocked(api.resolveTransactionLink).mockRejectedValueOnce(new Error("unavailable"));
+        openLink();
         expect(await screen.findByText("Link unavailable")).toBeInTheDocument();
         expect(screen.queryByLabelText("Select transaction 1")).toBeNull();
     });
     it("includes both legs when copying a selected transfer", async () => {
-        window.history.replaceState({}, "", "/transactions?transactionId=12");
+        window.history.replaceState({}, "", `/transactions?selection=${key}`);
+        vi.mocked(api.resolveTransactionLink).mockResolvedValueOnce({
+            ids: [11, 12, 13, 14],
+            size: 4,
+        });
         seed({
             accounts,
             transactions: [
                 tx(11, { amount: -300, transferId: "p" }),
                 tx(12, { amount: 300, accountId: 2, transferId: "p" }),
+                tx(13, { amount: -15, transferId: "other" }),
+                tx(14, { amount: 15, accountId: 2, transferId: "other" }),
             ],
         });
         useStore.setState({ loadHiddenTx: vi.fn() });
         vi.mocked(api.createTransactionLink).mockResolvedValueOnce({ link: key });
         const { user } = renderUI(<TransactionsPage />);
-        await user.click(screen.getByLabelText("Select transfer p"));
+        await user.click(await screen.findByLabelText("Select transfer p"));
         await user.click(screen.getByRole("button", { name: "Copy transaction link" }));
         expect(api.createTransactionLink).toHaveBeenCalledWith([11, 12]);
+        expect(useStore.getState().toast?.title).toBe("Link to 2 transactions copied");
     });
 
     it("copies selected rows without dropping the selection on failure", async () => {
@@ -109,7 +185,22 @@ describe("TransactionsPage", () => {
         const row = screen.getByLabelText("Select transaction 1");
         await user.click(row);
         const copy = screen.getByRole("button", { name: "Copy transaction link" });
-        await user.click(copy);
+        expect(screen.getByText("1 transactions")).not.toHaveAttribute("aria-live");
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+        try {
+            await act(async () => {
+                fireEvent.click(copy);
+            });
+            expect(api.createTransactionLink).toHaveBeenCalledWith([1]);
+            expect(notify).toHaveBeenCalledWith({ title: "Link to 1 transaction copied" });
+            expect(copy).toHaveAccessibleName("Transaction link copied");
+            act(() => {
+                vi.advanceTimersByTime(1800);
+            });
+            expect(copy).toHaveAccessibleName("Copy transaction link");
+        } finally {
+            vi.useRealTimers();
+        }
         expect(await navigator.clipboard.readText()).toBe(
             `${location.origin}/transactions?selection=${key}`,
         );
