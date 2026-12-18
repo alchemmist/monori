@@ -514,13 +514,14 @@ export default function TransactionsPage() {
     const jumped = useRef(false);
     useEffect(() => {
         if (jumped.current || linkedRows?.size !== 1 || txProgress || hiddenTx === null) return;
-        const id = [...linkedRows.ids][0];
-        if (id === undefined) return;
+        const target = combined.find((t) => linkedRows.ids.has(t.id));
+        if (!target) return;
+        const { id } = target;
         jumped.current = true;
         setFocusId(id);
         clearFocusLater();
         jumpToLinkedRow(id);
-    }, [linkedRows, txProgress, hiddenTx, clearFocusLater]);
+    }, [linkedRows, txProgress, hiddenTx, clearFocusLater, combined]);
 
     useEffect(() => {
         if (jumped.current || !pair || !pairRange || customRange !== undefined) return;

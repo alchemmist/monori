@@ -125,6 +125,23 @@ describe("TransactionsPage", () => {
         },
     );
 
+    it("waits for the linked row to enter the snapshot before jumping", async () => {
+        vi.mocked(api.resolveTransactionLink).mockResolvedValueOnce({ ids: [3], size: 1 });
+        const { container } = openLink();
+        const notify = vi.fn();
+        act(() => useStore.setState({ notify }));
+        await screen.findByText("2 transactions");
+        expect(notify).not.toHaveBeenCalled();
+        const snapshot = useStore.getState().snapshot!;
+        act(() =>
+            useStore.setState({
+                snapshot: { ...snapshot, transactions: [...snapshot.transactions, tx(3)] },
+            }),
+        );
+        expect(container.querySelector('[data-transaction-id="3"]')).toHaveAttribute(
+            "data-transfer-focus",
+        );
+    });
     it("does not scroll when the only linked transaction disappeared", async () => {
         const scroll = vi.spyOn(HTMLElement.prototype, "scrollIntoView");
         try {

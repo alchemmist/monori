@@ -387,6 +387,15 @@ def test_schema_sql_matches_migration_chain(tmp_path: pathlib.Path) -> None:
     command.upgrade(_alembic_config(chained), "head")
 
     assert _describe(fresh) == _describe(chained)
+    triggers = (
+        "SELECT name, sql FROM sqlite_master WHERE type='trigger' AND name GLOB '*_assign_uid'"
+    )
+    with sqlite3.connect(fresh) as installed, sqlite3.connect(chained) as upgraded:
+        generated = dict(installed.execute(triggers))
+        assert len(generated) == 11
+        assert generated == dict(upgraded.execute(triggers))
+    installed.close()
+    upgraded.close()
 
 
 def test_migration_0011_backfills_and_enforces_canonical(tmp_path: pathlib.Path) -> None:
