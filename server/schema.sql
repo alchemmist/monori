@@ -520,3 +520,8 @@ BEGIN
 UPDATE transactions SET category_id = NULL
 WHERE id = old.refund_tx_id;
 END;
+
+CREATE TABLE mcp_tokens (
+    user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    digest TEXT NOT NULL UNIQUE
+);

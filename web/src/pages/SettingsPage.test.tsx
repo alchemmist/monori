@@ -5,7 +5,9 @@ import { fireEvent, renderUI, resetStore, screen, setPath, waitFor } from "../te
 import { useStore } from "../store.js";
 import SettingsPage from "./SettingsPage.jsx";
 
-vi.mock("../api.js", () => ({ api: { exportXlsx: vi.fn() } }));
+vi.mock("../api.js", () => ({
+    api: { exportXlsx: vi.fn(), rotateMcpToken: vi.fn(), revokeMcpToken: vi.fn() },
+}));
 import { api } from "../api.js";
 
 function renderSettings(page: ReactElement) {
@@ -30,6 +32,21 @@ describe("SettingsPage", () => {
         expect(
             screen.getByRole("button", { name: /migrate from spreadsheet/i }),
         ).toBeInTheDocument();
+    });
+
+    it("shows a new MCP credential once and clears it on revocation", async () => {
+        useStore.setState({ user: { id: 1, email: "me@example.com" } });
+        vi.mocked(api.rotateMcpToken).mockResolvedValue({ token: "test-secret" });
+        vi.mocked(api.revokeMcpToken).mockResolvedValue(undefined);
+        const { user } = renderSettings(
+            <SettingsPage theme="light" onThemeChange={vi.fn()} onMigrate={vi.fn()} />,
+        );
+        expect(screen.getByDisplayValue(`${window.location.origin}/api/mcp`)).toBeInTheDocument();
+        await user.click(screen.getByRole("button", { name: "Create MCP token" }));
+        expect(await screen.findByDisplayValue("test-secret")).toBeInTheDocument();
+        await user.click(screen.getByRole("button", { name: "Revoke access" }));
+        expect(await screen.findByText("MCP access revoked.")).toBeInTheDocument();
+        expect(screen.queryByDisplayValue("test-secret")).not.toBeInTheDocument();
     });
 
     it("starts migration through its control", async () => {

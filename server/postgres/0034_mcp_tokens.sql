@@ -1,0 +1,5 @@
+CREATE TABLE mcp_tokens (
+    user_id BIGINT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED,
+    digest TEXT NOT NULL UNIQUE
+);
+UPDATE alembic_version SET version_num='0034' WHERE version_num='0033';
