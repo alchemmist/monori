@@ -393,7 +393,11 @@ def test_preview_is_owner_only_and_does_not_consume_the_question(
     header = {connections.RUN_HEADER: question.headers[connections.RUN_HEADER]}
     assert client.post(image, headers={connections.RUN_HEADER: str(uuid4())}).status_code == 409
     page.screenshot.assert_not_called()
-    response = client.post(image, headers=header)
+    with monkeypatch.context() as scoped:
+        scoped.setattr(
+            connections, "_load", MagicMock(side_effect=AssertionError("full session read"))
+        )
+        response = client.post(image, headers=header)
     assert response.status_code == 200
     assert response.content == b"synthetic-png"
     assert response.headers["content-type"] == "image/png"

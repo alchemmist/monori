@@ -529,23 +529,35 @@ class YandexPayConnector(PlaywrightConnector):
         Probe the same session once, outside the authentication loop. Never drive a new form.
         """
         blockers = (
-            "dialog:visible, [role='dialog']:visible, iframe:visible, [aria-busy='true']:visible, "
+            "iframe:visible, [aria-busy='true']:visible, "
             f"[aria-invalid='true']:visible, {PAY_ALERT_SELECTOR}"
         )
+        dialogs = ":is(dialog, [role='dialog']):visible"
         try:
-            if (
-                not page.url.startswith("https://bank.yandex.ru/")
-                or page.locator(blockers).count()
-                or self._pin_prompt(page) != "Enter your Yandex Pay PIN."
-            ):
+            if not page.url.startswith("https://bank.yandex.ru/"):
+                self.journey.mark("pay_offsite")
                 return False
+            if self._pin_prompt(page) != "Enter your Yandex Pay PIN.":
+                self.journey.mark("pay_pin_not_entry")
+                return False
+            guards: tuple[tuple[str, Stage], ...] = (
+                (f"[aria-invalid='true']:visible, {PAY_ALERT_SELECTOR}", "pay_alert"),
+                ("[aria-busy='true']:visible", "pay_busy"),
+                ("iframe:visible", "pay_frame"),
+                (f"{dialogs}:not(:has(input[inputmode='none']:visible))", "pay_dialog"),
+                ("input:not([inputmode='none']):visible", "pay_other_input"),
+            )
+            for selector, stage in guards:
+                if page.locator(selector).count():
+                    self.journey.mark(stage)
+                    return False
             self.journey.mark("pay_pin_history_check")
             self._open_login_history(page)
             for _ in range(10):
                 self.pause(page, 300)
                 if (
                     page.url.partition("?")[0] != self.HISTORY_URL
-                    or page.locator("input:visible, " + blockers).count()
+                    or page.locator(f"input:visible, {dialogs}, {blockers}").count()
                 ):
                     return False
                 labels = page.locator("main:visible button:visible").all_inner_texts()

@@ -682,8 +682,31 @@ def test_slow_pay_pin_transition_never_replays_answer(
         assert tab.locator("main").count() == 1
 
 
+def _pin_fixture(case: str) -> str:
+    caption = "Create PIN" if case == "create" else "Enter PIN"
+    form = f"<h2>{caption}</h2><input inputmode=none>"
+    if case == "dialog":
+        form = f"<div role=dialog>{form}</div>"
+    if case == "other_dialog":
+        form += "<dialog open>Other confirmation</dialog>"
+    if case == "blocked":
+        form += "<div role=alert>Rejected</div>"
+    return form
+
+
 @pytest.mark.parametrize(
-    "case", ["ready", "blocked", "login", "missing", "create", "redirect", "offline"]
+    "case",
+    [
+        "ready",
+        "blocked",
+        "login",
+        "missing",
+        "create",
+        "redirect",
+        "offline",
+        "dialog",
+        "other_dialog",
+    ],
 )
 def test_stalled_pin_checks_history_once_without_another_login(
     chromium: Browser, monkeypatch: pytest.MonkeyPatch, case: str
@@ -691,10 +714,7 @@ def test_stalled_pin_checks_history_once_without_another_login(
     connector = YandexPayConnector({}, session={"cookies": [{"name": "fixture"}]})
     prompts: list[str] = []
     requests: list[str] = []
-    caption = "Create PIN" if case == "create" else "Enter PIN"
-    form = f"<h2>{caption}</h2><input inputmode=none>"
-    if case == "blocked":
-        form += "<div role=alert>Rejected</div>"
+    form = _pin_fixture(case)
 
     def answer(challenge: ConnectorChallenge) -> str:
         prompts.append(challenge.kind)
@@ -721,10 +741,12 @@ def test_stalled_pin_checks_history_once_without_another_login(
         tab = context.new_page()
         monkeypatch.setattr(connector, "ask_sms", answer)
         monkeypatch.setattr(tab, "wait_for_timeout", lambda _: None)
-        if case == "ready":
+        if case in ("ready", "dialog"):
             connector.ensure_logged_in(tab)
         else:
             with pytest.raises(PublicConnectorError, match="did not resend"):
                 connector.ensure_logged_in(tab)
         assert prompts == ["pin"]
-        assert requests == [connector.HISTORY_URL] * (1 if case in ("create", "blocked") else 2)
+        assert requests == [connector.HISTORY_URL] * (
+            1 if case in ("create", "blocked", "other_dialog") else 2
+        )

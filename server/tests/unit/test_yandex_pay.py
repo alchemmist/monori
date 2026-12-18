@@ -1813,17 +1813,19 @@ def test_older_yearless_date_below_range_stops_read(week: PullPlan) -> None:
     assert [row.date[:10] for row in feed.result().rows] == ["2024-03-05"]
 
 
-@pytest.mark.parametrize("case", ["ready", "blocked", "login", "missing", "offline", "foreign"])
+@pytest.mark.parametrize(
+    "case", ["ready", "blocked", "login", "missing", "offline", "foreign", "create"]
+)
 def test_stalled_pin_session_probe(case: str, monkeypatch: pytest.MonkeyPatch) -> None:
     connector = ConnectorWithAnswer("0123")
     page = Mock(url="https://other.invalid/" if case == "foreign" else connector.HISTORY_URL)
-    page.locator.return_value.count.side_effect = [int(case == "blocked")] + [
+    page.locator.return_value.count.side_effect = [int(case == "blocked")] * 5 + [
         int(case == "login")
     ] * 10
     page.locator.return_value.all_inner_texts.return_value = (
         [] if case == "missing" else ["Pay card"]
     )
-    page.evaluate.return_value = "enter"
+    page.evaluate.return_value = "create" if case == "create" else "enter"
     if case == "offline":
         page.goto.side_effect = yandex_pay_module.PlaywrightError("offline")
     login = Mock(side_effect=yandex_pay_module.StalledPinError("stalled"))
@@ -1835,7 +1837,7 @@ def test_stalled_pin_session_probe(case: str, monkeypatch: pytest.MonkeyPatch) -
             connector.ensure_logged_in(page)
     login.assert_called_once_with(page)
     assert not connector.messages
-    if case in ("blocked", "foreign"):
+    if case in ("blocked", "foreign", "create"):
         page.goto.assert_not_called()
     else:
         page.goto.assert_called_once_with(connector.HISTORY_URL, wait_until="domcontentloaded")
