@@ -74,7 +74,7 @@ def test_skip_ambiguous_and_missing_references(
     assert plan(c, statement) == []
     statement.operations.pop()
     first.original_bank_id = None
-    second.original_bank_id = other.bank_id  # A purchase after the refund.
+    second.original_bank_id = other.bank_id
     assert plan(c, statement) == []
     second.original_bank_id = purchase.bank_id
     assert plan(c, statement) == [(3, 1)]

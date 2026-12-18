@@ -25,6 +25,7 @@ export default {
     // conditionals, comparisons, arithmetic, booleans and dropped statements.
     mutator: {
         plugins: [],
+        legacyDecorators: true,
         excludedMutations: ["StringLiteral", "ObjectLiteral", "ArrayDeclaration"],
     },
     // module-level mutants (nav tables, theme objects) cannot be attributed to
