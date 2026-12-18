@@ -15,7 +15,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
 from starlette.responses import Response
 
-from monori.server.app import sync_schedule
+from monori.server.app import mcp_server, sync_schedule
 from monori.server.app.admin import record_api_usage
 from monori.server.app.auth import AuthenticatedUser, current_user
 from monori.server.app.deps import LIGHT_SNAPSHOT_TX_LIMIT, SnapshotResponse, conn, snapshot
@@ -30,6 +30,7 @@ from monori.server.app.routers import (
     export,
     groups,
     imports,
+    mcp_access,
     oidc,
     transaction_links,
     transactions,
@@ -136,6 +137,19 @@ def get_snapshot(
         return snapshot(c, user.id, tx_limit=limit if light else None)
     finally:
         c.close()
+
+
+app.include_router(mcp_access.router)
+for _financial in (accounts, groups, categories, transactions, transfers, budgets, imports):
+    mcp_server.finance.include_router(_financial.router)
+mcp_server.finance.get("/api/snapshot")(get_snapshot)
+app.add_api_route("/api/mcp", mcp_server.endpoint, methods=["POST"], include_in_schema=False)
+
+
+@app.api_route("/api/mcp", methods=["GET", "DELETE"], include_in_schema=False)
+def mcp_unsupported() -> None:
+    """Stateless clients have no event stream or session to close."""
+    raise HTTPException(405, headers={"Allow": "POST"})
 
 
 @app.api_route(

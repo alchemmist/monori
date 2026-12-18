@@ -18,7 +18,7 @@ from monori.server.app.importer import tx_hash
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-HEAD = "0034"
+HEAD = "0035"
 assert LEGACY_REVISIONS[-1] == "0006"
 
 OLD_SCHEMA = """
@@ -813,7 +813,7 @@ INSERT INTO splits (transaction_id,category_id,amount) VALUES (3,10,100);
 def test_uuid_backfill_and_insert_defaults(tmp_path: pathlib.Path, *, upgrade: bool) -> None:
     path = tmp_path / "ledger.db"
     if upgrade:
-        command.upgrade(_alembic_config(path), "0033")
+        command.upgrade(_alembic_config(path), "0034")
         with sqlite3.connect(path) as old:
             old.execute("INSERT INTO accounts(name) VALUES ('original')")
         old.close()

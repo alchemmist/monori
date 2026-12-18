@@ -255,6 +255,10 @@ erDiagram
         INTEGER enabled "required"
         INTEGER retry_count "required"
     }
+    mcp_tokens {
+        INTEGER user_id PK, FK "-> users.id"
+        TEXT digest "required"
+    }
     transaction_selections {
         TEXT id PK
         INTEGER user_id FK "-> users.id, required"
@@ -314,6 +318,7 @@ erDiagram
     sync_requests ||--o{ sync_runs : "request_key"
     users ||--o{ sync_schedules : "user_id"
     bank_connections |o--o{ sync_schedules : "connection_id"
+    users |o--o{ mcp_tokens : "user_id"
     users ||--o{ transaction_selections : "user_id"
     transactions ||--o{ transaction_selection_items : "transaction_uid"
     transaction_selections ||--o{ transaction_selection_items : "selection_id"

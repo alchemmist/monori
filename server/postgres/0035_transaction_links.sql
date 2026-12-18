@@ -15,14 +15,15 @@ ALTER TABLE activity_events ADD COLUMN uid UUID UNIQUE NOT NULL DEFAULT monori_u
 ALTER TABLE reconcile_events ADD COLUMN uid UUID UNIQUE NOT NULL DEFAULT monori_uuid7();
 CREATE TABLE transaction_selections (
   id UUID PRIMARY KEY NOT NULL,
-  user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED,
   digest TEXT NOT NULL,
   size BIGINT NOT NULL,
   UNIQUE(user_id, digest)
 );
 CREATE TABLE transaction_selection_items (
-  selection_id UUID NOT NULL REFERENCES transaction_selections(id) ON DELETE CASCADE,
-  transaction_uid UUID NOT NULL REFERENCES transactions(uid) ON DELETE CASCADE,
+  selection_id UUID NOT NULL REFERENCES transaction_selections(id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED,
+  transaction_uid UUID NOT NULL REFERENCES transactions(uid) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED,
   PRIMARY KEY(selection_id, transaction_uid)
 );
 CREATE INDEX idx_selection_transaction ON transaction_selection_items(transaction_uid);
+UPDATE alembic_version SET version_num='0035' WHERE version_num='0034';

@@ -521,6 +521,11 @@ UPDATE transactions SET category_id = NULL
 WHERE id = old.refund_tx_id;
 END;
 
+CREATE TABLE mcp_tokens (
+  user_id INTEGER PRIMARY KEY REFERENCES users (id) ON DELETE CASCADE,
+  digest TEXT NOT NULL UNIQUE
+);
+
 ALTER TABLE category_group_types ADD COLUMN uid TEXT NOT NULL DEFAULT '';
 UPDATE category_group_types SET uid=lower(printf('%08x-%04x-7%s-%s%s-%s',
     CAST(round((julianday('now')-2440587.5)*86400000) AS INTEGER) >> 16,

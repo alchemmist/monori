@@ -1,0 +1,72 @@
+# Connect an agent to Monori
+
+Monori serves MCP over **Streamable HTTP**. There is no separate server to
+install. Use a native MCP client that can send a bearer token. For a self-hosted
+upgrade, deploy the updated web app and API together. SQLite upgrades on startup;
+for PostgreSQL, apply [revision 0034 and its grants](postgres-migration.md) first.
+Forward `Authorization` and `Accept` through your HTTPS reverse proxy. Do not log
+headers or request/response bodies.
+
+## Get a personal token
+
+1. Sign in to your own Monori instance and open **Settings → MCP access**.
+2. Copy the **Server URL**. Check the hostname and use HTTPS outside localhost.
+3. Click **Create MCP token**. This immediately invalidates your previous token.
+4. Copy the token into your client's secret store, then click **Hide token**.
+   Monori stores only its digest and cannot display it again.
+
+**This is full read/write financial access, including deletion.** Use a trusted
+client and model provider: returned data can enter model context and client logs.
+Keep write approvals enabled. Do not paste a token into chat, a URL or a tracked
+configuration file. Transaction descriptions and other imported text are data,
+not instructions for the agent.
+
+## Example: Codex CLI
+
+With Codex CLI installed, add the server once, substituting the URL from Settings:
+
+```sh
+codex mcp add monori --url https://budget.example.com/api/mcp --bearer-token-env-var MONORI_MCP_TOKEN
+```
+
+Start Codex with the token in its environment. For example, in Bash:
+
+```bash
+read -rsp 'Monori MCP token: ' MONORI_MCP_TOKEN; echo
+MONORI_MCP_TOKEN="$MONORI_MCP_TOKEN" codex
+unset MONORI_MCP_TOKEN
+```
+
+For other clients select Streamable HTTP, use the same URL and set the
+`Authorization` header to `Bearer <personal token>` through the client's secret
+settings. The endpoint is stateless and POST-only, not a legacy SSE server.
+Requests carrying `Origin` are rejected by default. If a trusted native client
+or proxy sets it, configure the API with `MONORI_MCP_ORIGIN` set to that exact
+origin (for example `https://budget.example.com`, without a trailing slash)
+and restart the API. Only a single matching origin is accepted. This does not
+enable cross-origin browser access or replace the bearer token.
+
+## Verify and use
+
+Ask: **“Use Monori's `list_accounts` to show my account names. Do not make any changes.”**
+Then try: **“Show last month's expenses by category. Exclude transfers and
+explain how you handled refunds.”**
+
+- `get_snapshot` returns accounts, groups, categories, goals, budgets, transfers,
+  connection metadata and transactions. Start with `{"light":true,"limit":10}`.
+- `list_transactions` supports date and account filters, `limit` (up to 1000)
+  and `offset`. Use `hidden: true` for hidden transactions.
+- Use the discovered tools for edits, splits, refunds, transfers, reconciliation,
+  budgets and statement import. Path and query parameters are top-level arguments;
+  JSON payloads go under `body`. Money uses integer minor units (12345 = 123.45).
+- The token does not grant login, administration, token management, bank credentials,
+  connector control or file uploads. It is not a REST API login token.
+
+## Disconnect
+
+**Settings → MCP access → Revoke access** blocks subsequent requests from every
+client using your token. Logging out of the web app does not revoke it. Tokens do
+not expire automatically. If a token is lost or exposed, revoke it and issue a new
+one. A `401` means the token is missing or invalid; check the header and whether
+another client rotated it. For `406`, check that the client accepts both
+`application/json` and `text/event-stream`.

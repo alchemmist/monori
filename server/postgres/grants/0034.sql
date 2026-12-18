@@ -1,3 +1,1 @@
-GRANT SELECT, INSERT, UPDATE, DELETE
-ON public.transaction_selections, public.transaction_selection_items
-TO monori_app;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.mcp_tokens TO monori_app;

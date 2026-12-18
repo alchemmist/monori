@@ -185,6 +185,12 @@ export const api = {
         apiFetch(`/api/transaction-links/${encodeURIComponent(link)}`).then(
             json(z.object({ ids: z.array(z.number().int()), size: z.number().int() })),
         ),
+    rotateMcpToken: () =>
+        apiFetch("/api/mcp-token", { method: "POST" }).then(json(z.object({ token: z.string() }))),
+    revokeMcpToken: async () => {
+        const response = await apiFetch("/api/mcp-token", { method: "DELETE" });
+        if (!response.ok) throw new Error("Could not revoke MCP access");
+    },
     snapshot: ({
         light = false,
         limit,
