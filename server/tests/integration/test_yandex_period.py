@@ -74,8 +74,12 @@ def test_week_replay_across_recycled_views(
     page.locator.return_value.count.return_value = 0
     page.evaluate.return_value = True
     fixtures = Path(__file__).parents[1] / "fixtures"
+    monkeypatch.setenv("MONORI_BANK_LINKS", "1")
     page.content.side_effect = [
-        (fixtures / f"yandex_pay_week_{part}.html").read_text() for part in ("start", "end")
+        (fixtures / f"yandex_pay_week_{part}.html")
+        .read_text()
+        .replace("#credit", "/my/transactions-history/123")
+        for part in ("start", "end")
     ] * 2
     monkeypatch.setattr(playwright, "load_sync_playwright", lambda: factory)
     for counts in [(3, 0), (0, 3)]:
@@ -94,6 +98,9 @@ def test_week_replay_across_recycled_views(
     assert page.content.call_count == 4
     assert sorted(tx.amount for tx in api.snapshot().transactions) == [-200, -200, 500]
     assert api.snapshot().connections[0].last_sync is None
+    assert [tx.bank_url for tx in api.snapshot().transactions if tx.bank_url] == [
+        "https://bank.yandex.ru/my/transactions-history/123"
+    ]
 
 
 def test_ambiguous_pay_card_target_is_rejected(

@@ -279,6 +279,7 @@ class TransactionRecord:
     comment: str
     source: TransactionSource
     hidden: bool
+    bank_operation: str | None = None
 
     @classmethod
     def from_row(cls, row: DatabaseRow) -> "TransactionRecord":
@@ -296,6 +297,9 @@ class TransactionRecord:
             comment=row_str(row, "comment"),
             source=row_enum(row, "source", TransactionSource),
             hidden=row_bool(row, "hidden"),
+            bank_operation=row_optional_str(row, "bank_operation")
+            if "bank_operation" in row.keys()  # noqa: SIM118 - sqlite rows iterate values
+            else None,
         )
 
 

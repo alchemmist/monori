@@ -90,6 +90,7 @@ export const transactionSchema = z.strictObject({
     amount: z.number(),
     description: z.string(),
     bankCategory: z.string(),
+    bankUrl: z.string().optional(),
     mcc: z.string(),
     categoryId: nullableId,
     accountId: id,

@@ -560,9 +560,10 @@ def refund_suggestions(
         current_id = row_int(current, "original_tx_id") if current is not None else None
         rows = c.execute(
             "SELECT id, date, amount, description, bank_category, mcc, category_id,"
-            " account_id, transfer_id, comment, source, hidden FROM ("
+            " account_id, transfer_id, comment, source, hidden, bank_operation FROM ("
             " SELECT t.id, t.date, t.amount, t.description, t.bank_category, t.mcc,"
             " t.category_id, t.account_id, t.transfer_id, t.comment, t.source, t.hidden,"
+            " t.bank_operation,"
             " COALESCE((SELECT SUM(rt.amount)"
             " FROM refund_links rl JOIN transactions rt ON rt.id=rl.refund_tx_id"
             " WHERE rl.original_tx_id=t.id AND rl.refund_tx_id<>?), 0) AS used_refund"

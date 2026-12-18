@@ -17,6 +17,7 @@ from time import monotonic
 from typing import TYPE_CHECKING, ClassVar, Literal, cast, override
 from zoneinfo import ZoneInfo
 
+from monori.server.app.connectors.bank_links import operation_ref
 from monori.server.app.connectors.base import (
     ConnectorChallenge,
     ConnectorError,
@@ -408,7 +409,13 @@ def _viewport(
             if day is None:
                 return items, "feed_heading_missing"
             row = SyncRow(
-                f"{day.isoformat()}T00:00:00", parse_amount(amount), str(titles[0]), "", "", ""
+                f"{day.isoformat()}T00:00:00",
+                parse_amount(amount),
+                str(titles[0]),
+                "",
+                "",
+                "",
+                bank_operation=operation_ref("yandex_pay", anchor),
             )
         except _UncertainHistoryError as error:
             return items, error.stage
@@ -1405,12 +1412,14 @@ class YandexPayConnector(PlaywrightConnector):
             if current == previous and current == count:
                 break
             previous = current
-        payload = parse_history_html(page.content())
+        parser = _HistoryHtmlParser()
+        parser.feed(page.content())
+        payload = parser.items
         today = datetime.now(UTC).date()
         date_texts = [str(item.get("date", "")) for item in payload]
         years = history_years(date_texts, year=today.year, reference_date=today)
         rows: list[SyncRow] = []
-        for item, item_year in zip(payload, years, strict=True):
+        for item, item_year, anchor in zip(payload, years, parser.anchors, strict=True):
             titles = [str(value) for value in cast("list[JsonValue]", item.get("titles", []))]
             amount = str(item.get("amount", ""))
             date_text = str(item.get("date", ""))
@@ -1419,6 +1428,7 @@ class YandexPayConnector(PlaywrightConnector):
             titles.append(amount)
             try:
                 row = parse_payment_item(titles, [date_text], year=item_year, reference_date=today)
+                row.bank_operation = operation_ref("yandex_pay", anchor)
             except (ConnectorError, ValueError) as error:
                 raise PublicConnectorError(HISTORY_FORMAT_CHANGED) from error
             rows.append(row)

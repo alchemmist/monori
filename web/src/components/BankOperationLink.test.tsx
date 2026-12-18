@@ -1,0 +1,23 @@
+import { it, expect } from "vitest";
+import { renderUI, screen } from "../test/render.jsx";
+import BankOperationLink from "./BankOperationLink.jsx";
+
+it.each([
+    ["T-Bank", "https://www.tbank.ru/mybank/operations/123"],
+    ["Yandex Pay", "https://bank.yandex.ru/my/transactions-history/456"],
+])("opens exact %s transaction privately", (name, url) => {
+    renderUI(<BankOperationLink url={url} />);
+    const link = screen.getByRole("link", { name: `Open transaction in ${name} (new tab)` });
+    expect(link.getAttribute("href")).toBe(url);
+    expect(link.getAttribute("target")).toBe("_blank");
+    expect(link.getAttribute("rel")).toBe("noopener noreferrer");
+});
+it.each([
+    undefined,
+    "javascript:alert(1)",
+    "https://www.tbank.ru/mybank/operations/123?token=x",
+    "https://bank.yandex.ru.evil.invalid/my/transactions-history/1",
+])("hides unsupported destinations", (url) => {
+    renderUI(<BankOperationLink url={url} />);
+    expect(screen.queryByRole("link")).toBeNull();
+});

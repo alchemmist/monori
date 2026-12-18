@@ -430,6 +430,7 @@ def test_commit_rows_dedupes_against_hashes_written_by_other_write_paths(tmp_pat
             None,
             tx_hash(acct, "2026-03-05T00:00:00", -100, "A"),
             "manual",
+            None,
         ),
     )
     c.commit()

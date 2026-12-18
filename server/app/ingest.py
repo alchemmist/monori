@@ -25,8 +25,8 @@ from monori.server.app.importer import (
 
 INSERT_SQL = """INSERT INTO transactions
    (date, amount, description, bank_category, mcc, category_id, account_id,
-    batch_id, hash, source)
-   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"""
+    batch_id, hash, source, bank_operation)
+   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"""
 
 
 def load_rules(c: DatabaseConnection) -> dict[str, list[CategoryRule]]:
@@ -173,6 +173,42 @@ def _match_destination(
     return unmatched
 
 
+def _existing_operations(
+    c: DatabaseConnection, pending: _Routed, *, uid: int, cid: int, source_id: int
+) -> tuple[set[str], Counter[_Occurrence]]:
+    """Reserve known bank identities before comparing anonymous occurrences."""
+    days = [row.date[:10] for _, row in pending]
+    incoming = {row.bank_operation for _, row in pending}
+    linked: set[str] = set()
+    exact: Counter[_Occurrence] = Counter()
+    for r in c.execute(
+        """
+        SELECT t.account_id, t.date, t.amount, t.description, s.account_id AS origin,
+               t.bank_operation, COUNT(*) AS n
+        FROM transactions t
+        JOIN accounts a ON a.id=t.account_id
+        LEFT JOIN sync_receipt_batches b ON b.batch_id=t.batch_id
+        LEFT JOIN sync_receipts s ON s.attempt_id=b.attempt_id
+        WHERE a.user_id=? AND substr(t.date,1,10) BETWEEN ? AND ?
+          AND t.source IN ('sync','import','workbook','sheets')
+          AND (s.attempt_id IS NULL OR (s.user_id=? AND s.connection_id=? AND s.account_id=?))
+        GROUP BY t.account_id, t.date, t.amount, t.description, s.account_id, t.bank_operation
+        """,
+        (uid, min(days), max(days), uid, cid, source_id),
+    ):
+        reference = db_optional_str(r["bank_operation"])
+        if reference is not None and r["origin"] is not None:
+            if reference in incoming:
+                linked.add(reference)
+                continue
+            if None not in incoming:
+                continue
+        target = db_int(r["account_id"])
+        stamp, amount, text = db_str(r["date"]), db_int(r["amount"]), db_str(r["description"])
+        exact[target, r["origin"] is not None, stamp, amount, text] += db_int(r["n"])
+    return linked, exact
+
+
 def period_deltas(
     c: DatabaseConnection, routed: dict[int, list[SyncRow]], *, uid: int, cid: int, source_id: int
 ) -> dict[int, PeriodDelta]:
@@ -181,25 +217,8 @@ def period_deltas(
     deltas = {target: PeriodDelta([], len(rows)) for target, rows in routed.items()}
     if not pending:
         return deltas
-    days = [row.date[:10] for _, row in pending]
-    exact: Counter[_Occurrence] = Counter()
-    for r in c.execute(
-        """
-        SELECT t.account_id, t.date, t.amount, t.description, s.account_id AS origin, COUNT(*) AS n
-        FROM transactions t
-        JOIN accounts a ON a.id=t.account_id
-        LEFT JOIN sync_receipt_batches b ON b.batch_id=t.batch_id
-        LEFT JOIN sync_receipts s ON s.attempt_id=b.attempt_id
-        WHERE a.user_id=? AND substr(t.date,1,10) BETWEEN ? AND ?
-          AND t.source IN ('sync','import','workbook','sheets')
-          AND (s.attempt_id IS NULL OR (s.user_id=? AND s.connection_id=? AND s.account_id=?))
-        GROUP BY t.account_id, t.date, t.amount, t.description, s.account_id
-        """,
-        (uid, min(days), max(days), uid, cid, source_id),
-    ):
-        target = db_int(r["account_id"])
-        stamp, amount, text = db_str(r["date"]), db_int(r["amount"]), db_str(r["description"])
-        exact[target, r["origin"] is not None, stamp, amount, text] += db_int(r["n"])
+    linked, exact = _existing_operations(c, pending, uid=uid, cid=cid, source_id=source_id)
+    pending = [(target, row) for target, row in pending if row.bank_operation not in linked]
     pending = _match_destination(pending, exact, normalized=False)
     normalized: Counter[_Occurrence] = Counter()
     for (target, known, stamp, amount, text), n in exact.items():
@@ -256,6 +275,7 @@ def commit_rows(
                 batch_id,
                 h,
                 source,
+                r.bank_operation if source == TransactionSource.SYNC else None,
             ),
         )
         inserted += 1

@@ -1,0 +1,89 @@
+# Copyright (c) 2026
+"""Exercise the full sync pipeline in local Chromium with all requests intercepted."""
+
+import os
+from pathlib import Path
+from typing import TYPE_CHECKING
+from urllib.parse import quote
+
+import pytest
+from fastapi.testclient import TestClient
+
+from monori.server.app.connectors.tbank_playwright import (
+    TBankPlaywrightConnector,
+    range_pilot_capabilities,
+)
+from monori.server.app.routers import connections
+from monori.server.app.sync_runner import LocalRunner
+from monori.server.tests.conftest import Api
+
+if TYPE_CHECKING:
+    from playwright.sync_api import Page, Route
+
+
+@pytest.mark.skipif(os.getenv("MONORI_TEST_CHROMIUM") != "1", reason="Requires Playwright Chromium")
+def test_dom_sync(client: TestClient, api: Api, monkeypatch: pytest.MonkeyPatch) -> None:
+    for flag in (
+        "MONORI_MANUAL_PERIODS",
+        "MONORI_TBANK_RANGE_PILOT",
+        "MONORI_TBANK_DOM",
+        "MONORI_BANK_LINKS",
+    ):
+        monkeypatch.setenv(flag, "1")
+    monkeypatch.delenv("MONORI_TBANK_FIREFOX_CERT_DB", raising=False)
+    monkeypatch.setattr(TBankPlaywrightConnector, "capabilities", range_pilot_capabilities())
+    runner = LocalRunner()
+    monkeypatch.setattr(connections, "get_runner", lambda: runner)
+    html = (Path(__file__).parents[1] / "fixtures" / "tbank_feed.html").read_text()
+
+    def offline(_connector: TBankPlaywrightConnector, page: "Page") -> None:
+        def serve(route: "Route") -> None:
+            route.fulfill(content_type="text/html", body=html)
+
+        page.route("**/*", serve)
+
+    monkeypatch.setattr(TBankPlaywrightConnector, "ensure_logged_in", offline)
+    cid = client.post(
+        "/api/connections",
+        json={
+            "bank": "tbank",
+            "kind": "playwright",
+            "credentials": {"phone": "+70000000000", "password": "test"},
+        },
+    ).json()["id"]
+    account = api.default_account()
+    assert (
+        client.patch(
+            f"/api/accounts/{account}", json={"connectionId": cid, "bankRef": "fixture"}
+        ).status_code
+        == 200
+    )
+    choice = {
+        "accountId": account,
+        "period": {"kind": "custom", "start": "2024-02-29", "end": "2024-02-29"},
+    }
+    for counts in [(3, 0), (0, 3)]:
+        response = client.post(f"/api/connections/{cid}/sync", json=choice)
+        assert response.status_code == 200, response.text
+        body = response.json()
+        assert (body["inserted"], body["skipped"]) == counts
+        assert body["periods"][0]["outcome"] == "partial"
+    expected = {
+        f"https://www.tbank.ru/mybank/operations/{n}": amount
+        for n, amount in [(11, -200), (12, -200), (13, 500)]
+    }
+    assert {tx.bank_url: tx.amount for tx in api.snapshot().transactions} == expected
+    assert {
+        tx["bankUrl"]: tx["amount"] for tx in client.get("/api/transactions").json()["rows"]
+    } == expected
+
+    monkeypatch.delenv("MONORI_TBANK_DOM")
+    csv = (Path(__file__).parents[1] / "fixtures" / "tbank_period.csv").read_text()
+    html = f"""<div data-qa-type="desktop-pumba-export-operations">
+        <a download="fixture.csv" href="data:text/csv,{quote(csv)}">
+        <button data-qa-type="molecule-export-buttons-operations-menuItem-csv">CSV</button>
+        </a></div>"""
+    replay = client.post(f"/api/connections/{cid}/sync", json=choice)
+    assert replay.status_code == 200, replay.text
+    assert (replay.json()["inserted"], replay.json()["skipped"]) == (0, 3)
+    assert {tx.bank_url: tx.amount for tx in api.snapshot().transactions} == expected

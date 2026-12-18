@@ -1,0 +1,95 @@
+# Copyright (c) 2026
+"""Exercise feed drift, account boundaries and untrusted navigation data."""
+
+from unittest.mock import MagicMock
+
+import pytest
+
+from monori.server.app.connectors.bank_links import detail_url, operation_ref
+from monori.server.app.connectors.base import PublicConnectorError
+from monori.server.app.connectors.tbank_feed import READ, read_feed
+
+URL = "https://www.tbank.ru/mybank/operations/?account=fixture"
+
+
+def _item(key: str = "1") -> dict[str, str]:
+    return {
+        "href": f"/mybank/operations/{key}",
+        "key": key,
+        "stamp": "2024-02-28T22:00:00Z",
+        "title": "Cafe",
+        "amount": "-1 234,56 ₽",
+        "category": "Food",
+        "mcc": "5411",
+        "card": "1234",
+        "status": "OK",
+    }
+
+
+def _page(*views: list[dict[str, str]]) -> MagicMock:
+    page = MagicMock()
+    page.url = URL
+    iterator = iter(views)
+    page.evaluate.side_effect = lambda js: next(iterator, views[-1]) if js == READ else None
+    return page
+
+
+def test_amount_and_moscow_time() -> None:
+    page = _page([], [_item(), _item("2") | {"status": "declined"}])
+    (row,) = read_feed(page, None, URL)
+    assert (row.date, row.amount, row.description, row.bank_operation) == (
+        "2024-02-29T01:00:00",
+        -123456,
+        "Cafe",
+        "tbank:1",
+    )
+    page.expect_download.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        [],
+        [_item(), _item()],
+        [_item("2")],
+        [_item() | {"amount": "+1 ₽"}],
+        [_item() | {"amount": "100 USD"}],
+        [_item() | {"key": "3"}],
+        [_item() | {"stamp": ""}],
+    ],
+)
+def test_reject_ambiguous_feed(bad: list[dict[str, str]]) -> None:
+    page = _page([_item()], bad) if bad else _page([])
+    with pytest.raises(PublicConnectorError):
+        read_feed(page, None, URL)
+
+
+def test_account_change() -> None:
+    page = _page([_item()])
+    page.url = URL + "2"
+    with pytest.raises(PublicConnectorError):
+        read_feed(page, None, URL)
+    page.evaluate.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "#popup",
+        "//evil.invalid/mybank/operations/1",
+        "https://www.tbank.ru.evil.invalid/mybank/operations/1",
+        "/mybank/operations/1?session=secret",
+        "/mybank/operations/1#secret",
+        "/mybank/operations/../other",
+    ],
+)
+def test_reject_links(value: str) -> None:
+    assert operation_ref("tbank", value) is None
+
+
+def test_disable_links(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("MONORI_BANK_LINKS", raising=False)
+    assert detail_url("tbank:1") is None
+    monkeypatch.setenv("MONORI_BANK_LINKS", "1")
+    assert detail_url("unknown:1") is None
+    assert detail_url("tbank:1?session=secret") is None

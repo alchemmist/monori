@@ -1,3 +1,4 @@
+import BankOperationLink from "../components/BankOperationLink.jsx";
 import MergeTransferDialog from "../components/MergeTransferDialog.jsx";
 import TransactionHeader from "../components/TransactionHeader.jsx";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -562,6 +563,7 @@ export default function TransactionsPage() {
                     }}
                 >
                     <div className="tx-description">
+                        <BankOperationLink url={t.bankUrl} />
                         {editable ? (
                             <EditableCell
                                 label="Description"

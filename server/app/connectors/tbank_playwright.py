@@ -2,9 +2,9 @@
 """
 T-Bank connector that drives the real web cabinet with Playwright.
 
-This logs into ``www.tbank.ru`` **as you**, downloads the operations export, and
-feeds it through the same statement parser as the manual paste import. It talks
-to no undocumented JSON API — it clicks the same buttons a person clicks.
+This logs into ``www.tbank.ru`` **as you** and reads the operations list when
+MONORI_TBANK_DOM is enabled. Otherwise it downloads the operations export.
+Neither path uses undocumented JSON APIs.
 
 To avoid an SMS on every sync it uses a **persistent browser profile** (a
 directory kept next to the database): cookies and the "this browser is trusted"
@@ -39,7 +39,7 @@ from collections import Counter
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from typing import ClassVar, Never, override
-from urllib.parse import parse_qs, quote, urlencode, urlsplit
+from urllib.parse import quote, urlencode
 from zoneinfo import ZoneInfo
 
 from monori.common import JsonValue
@@ -61,6 +61,8 @@ from monori.server.app.connectors.playwright import (
     PlaywrightError,
     PlaywrightTimeoutError,
 )
+from monori.server.app.connectors.tbank_feed import check_location as _check_location
+from monori.server.app.connectors.tbank_feed import read_feed
 from monori.server.app.importer import (
     HEADER_ALIASES,
     HEADER_FIRST_CELLS,
@@ -132,19 +134,6 @@ def range_pilot_capabilities() -> SyncCapabilities | None:
     return SyncCapabilities(
         timezone=ZoneInfo("Europe/Moscow"), selection="range", history="unknown", resume="window"
     )
-
-
-def _check_location(page: _Page, expected: str) -> None:
-    actual = urlsplit(page.url)
-    target = urlsplit(expected)
-    operations = target.path.removesuffix("/")
-    if (
-        (actual.scheme, actual.netloc) != (target.scheme, target.netloc)
-        or actual.path.removesuffix("/") not in (operations, f"{operations}/feed")
-        or parse_qs(actual.query, keep_blank_values=True) != parse_qs(target.query)
-    ):
-        msg = "T-Bank did not retain the requested account and dates."
-        raise PublicConnectorError(msg)
 
 
 def _invalid_csv(journey: Journey, stage: Stage) -> Never:
@@ -593,12 +582,14 @@ class TBankPlaywrightConnector(PlaywrightConnector):
 
     @override
     def download_period(self, page: _Page, plan: PullPlan) -> SyncBatch:
-        """Attempt one scoped CSV without claiming verified coverage."""
+        """Read a scoped feed or export without claiming verified coverage."""
         url = self.operations_url(plan)
         try:
             page.goto(url, wait_until="domcontentloaded")
             self._raise_if_auth_error(page)
             self._raise_if_access_denied(page)
+            if os.getenv("MONORI_TBANK_DOM") == "1":
+                return SyncBatch(window=plan.period, rows=tuple(read_feed(page, plan, url)))
             self._open_export(page, url)
         except PlaywrightError:
             self._raise_if_auth_error(page)
@@ -637,13 +628,15 @@ class TBankPlaywrightConnector(PlaywrightConnector):
 
     @override
     def download_and_parse(self, page: _Page, _since: str | None) -> list[SyncRow]:
-        """Download a CSV statement from operations and parse it to sync rows."""
+        """Read operations using the configured source."""
         url = self.operations_url()
         page.goto(url, wait_until="domcontentloaded")
 
         with contextlib.suppress(Exception):
             page.wait_for_load_state("networkidle", timeout=self.LOGIN_TIMEOUT_MS)
         self.pause(page, 2_500)
+        if os.getenv("MONORI_TBANK_DOM") == "1":
+            return read_feed(page, None, url)
         self.shot(page, "08-operations")
 
         self._open_export(page, url)

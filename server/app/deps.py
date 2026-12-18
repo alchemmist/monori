@@ -9,6 +9,7 @@ from pydantic import ConfigDict, Field
 from pydantic.dataclasses import dataclass as pydantic_dataclass
 
 from monori.server.app import db as dbmod
+from monori.server.app.connectors.bank_links import detail_url
 from monori.server.app.db_records import (
     AccountRecord,
     BudgetRecord,
@@ -139,6 +140,12 @@ class TransactionResponse:
     )
     refund_amounts: dict[int, int] = Field(
         ..., serialization_alias="refundAmounts", validation_alias="refundAmounts"
+    )
+    bank_url: str | None = Field(
+        default=None,
+        serialization_alias="bankUrl",
+        validation_alias="bankUrl",
+        exclude_if=lambda value: value is None,
     )
 
 
@@ -276,6 +283,7 @@ def serialize_tx(
         comment=transaction.comment,
         source=transaction.source,
         hidden=transaction.hidden,
+        bank_url=detail_url(transaction.bank_operation),
         refund_of_id=refund_of_id,
         refund_ids=list(refund_ids),
         refund_amounts=refund_amounts if refund_amounts is not None else {},
@@ -385,7 +393,7 @@ LIGHT_SNAPSHOT_TX_LIMIT = 500
 
 TX_COLUMNS = (
     "SELECT t.id, t.date, t.amount, t.description, t.bank_category, t.mcc,"
-    " t.category_id, t.account_id, t.transfer_id, t.comment, t.source, t.hidden"
+    " t.category_id, t.account_id, t.transfer_id, t.comment, t.source, t.hidden, t.bank_operation"
     " FROM transactions t JOIN accounts a ON a.id = t.account_id"
     " WHERE a.user_id=? AND t.hidden = 0"
 )

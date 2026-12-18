@@ -76,7 +76,7 @@ they are not official bank APIs. Experimental modes are off by default.
 
 | Source | Account and dates | What can be saved | What remains unknown or unavailable |
 | --- | --- | --- | --- |
-| T-Bank browser | One bank account number per linked account. Optional finite CSV request; assumes Europe/Moscow. | Rows filtered by operation date. Even a header-only export is partial. | Live parameter handling, timezone, export caps, depth and empty evidence are unverified. No verified refresh, archive or schedule. |
+| T-Bank browser | One bank account number per linked account. Finite CSV or experimental scrolling DOM reader; assumes Europe/Moscow. | Rows filtered by operation date. Even a header-only export is partial. | Live parameter handling, timezone, export caps, depth and empty evidence are unverified. No verified refresh, archive or schedule. |
 | Yandex Pay browser | Link one local account to the Pay card. Optional newest-first reader; assumes Europe/Moscow. | Reads before scrolling. Keeps whole observed days and withholds an unfinished trailing day. Always partial. | Live order, link stability, year labels, history depth and end markers are unverified. No verified refresh, archive or schedule. |
 | Cursor example (tests only) | One synthetic statement per source, UTC. | Verified finite pages, empty statements, incremental refresh and opt-in schedules. | No real authorization, durable page cursor or archive boundary. |
 | Bounded archive example (tests only) | Independent start per synthetic account. | Verified archive in a single bounded response, including empty history. | No real bank or unlimited stream. |
@@ -117,7 +117,29 @@ See [operator setup](configuration.md#bank-sync-connectors), the
 [period API](api.md#manual-period-pilot) and the
 [connector guide](connector-guide.md) for technical limits and verification.
 
-## Developer check: transaction detail links (#668)
+## Experimental interface sync and transaction links (#668)
+
+For a local test deployment with schema 0034, set `MONORI_MANUAL_PERIODS=1`
+and `MONORI_TBANK_RANGE_PILOT=1` on the API and worker. Set
+`MONORI_TBANK_DOM=1` on the browser worker to read T-Bank from the interface
+instead of downloading CSV. There is no CSV fallback in this mode. The reader
+checks account and dates, samples before scrolling, requires overlapping views,
+and stops after five unchanged reads, 200 views or 120 seconds. It never
+claims complete coverage. Disable the flag to return to the export reader.
+
+`MONORI_BANK_LINKS=1` on both services enables the link pilot. The UI shows
+an external bank link only for newly imported operations with a recognized
+reference. Existing anonymous rows are not assigned links by similarity.
+The browser opens a new tab without sharing the sync worker's session.
+Both paths and the T-Bank DOM contract are **synthetic test assumptions**,
+not verified live bank routes. Keep these flags off in production until the
+checks below pass. URL parameters, fragments and offsite links are rejected.
+
+With Chromium installed, run `MONORI_TEST_CHROMIUM=1 python -m pytest -q
+server/tests/integration/test_tbank_dom.py` for an offline browser test. It
+intercepts all page requests, replays a virtual list and switches back to CSV.
+
+### Live route verification
 
 Before enabling a bank icon, check whether a detail page survives navigation.
 In a local development environment with Playwright Chromium installed, run
