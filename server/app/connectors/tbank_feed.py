@@ -3,7 +3,7 @@
 
 import re
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from time import monotonic
 from urllib.parse import parse_qs, urlsplit
 from zoneinfo import ZoneInfo
@@ -22,32 +22,94 @@ INITIAL_POLLS = 39
 POLL_MS = 400
 NOT_READY = "T-Bank showed no recognizable operations in 15 seconds. Check the selected dates."
 MAX_SECONDS = 120
-READ = """() => {
- const selector = '[data-operation-id], [data-qa-type="operation"]' +
-   ', a[href*="/mybank/operations/"]';
- const rows = document.querySelectorAll(selector);
- return Array.from(rows).filter(r => r.getClientRects().length &&
-   !r.parentElement?.closest(selector))
- .map(r => {
-   const text = key =>
-     r.querySelector(`[data-qa-type="${key}"], [data-field="${key}"]`)?.innerText.trim() || '';
-   const link = r.matches('a') ? r : r.querySelector('a[href*="/mybank/operations/"]');
-   return {href: link?.href || '', key: r.dataset.operationId || '',
-     stamp: r.querySelector('time')?.dateTime || r.dataset.date || '',
-     title: text('title') || text('description'), amount: text('amount'),
-     category: text('category'), mcc: text('mcc'), card: text('card').slice(-4),
-     status: r.dataset.status || ''};
- });
+_SELECTORS = """
+ const hook = suffix => ['data-qa-type','automation-id','data-testid']
+   .map(attr => `[${attr}~="atom-operations-feed-${suffix}"]`).join(',');
+ const header = hook('header');
+ const operation = hook('operation-root');
+ const feed = Array.from(document.querySelectorAll(hook('root')))
+   .find(el => el.getClientRects().length);
+ const scope = feed || document;
+ const selector = feed ? operation : '[data-operation-id], [data-qa-type="operation"]';
+"""
+READ = (
+    "() => {"
+    + _SELECTORS
+    + """
+ const result = [];
+ let day = '';
+ for (const r of scope.querySelectorAll(`${header},${selector}`)) {
+   if (!r.getClientRects().length) continue;
+   if (r.matches(header)) {
+     day = r.querySelector('h2')?.innerText.trim() || '';
+     continue;
+   }
+   if (r.parentElement?.closest(selector)) continue;
+   const text = key => r.querySelector(hook('operation-' + key) +
+     `,[data-qa-type="${key}"],[data-field="${key}"]`)?.textContent.trim() || '';
+   const link = r.closest('a[href]') || r.querySelector('a[href*="/mybank/operations/"]');
+   const title = text('title') || text('description');
+   const amount = text('amount');
+   const stamp = r.querySelector('time')?.dateTime || r.dataset.date || day;
+   if (!title || !amount) return [];
+   const href = link?.href || '';
+   const key = r.dataset.operationId || (feed && !href ? `slot:${result.length}` : '');
+   result.push({href, key, stamp, title, amount,
+     category: text('category') || text('subtitle'), mcc: text('mcc'),
+     card: text('card').slice(-4), status: r.dataset.status || ''});
+ }
+ return result;
 }"""
-SCROLL = """() => {
- const selector = '[data-operation-id], [data-qa-type="operation"]' +
-   ', a[href*="/mybank/operations/"]';
- let box = document.querySelector(selector)?.parentElement;
+)
+SCROLL = (
+    "() => {"
+    + _SELECTORS
+    + """
+ let box = scope.querySelector(selector)?.parentElement;
  while (box && !(box.scrollHeight > box.clientHeight &&
     /auto|scroll/.test(getComputedStyle(box).overflowY))) box = box.parentElement;
  box ||= document.scrollingElement;
  box.scrollBy(0, Math.max(1, Math.floor(box.clientHeight * 0.7)));
 }"""
+)
+_MOSCOW = ZoneInfo("Europe/Moscow")
+_MONTHS = [
+    "января",
+    "февраля",
+    "марта",
+    "апреля",
+    "мая",
+    "июня",
+    "июля",
+    "августа",
+    "сентября",
+    "октября",
+    "ноября",
+    "декабря",
+]
+_DAY = re.compile(r"\b(\d{1,2})\s+(" + "|".join(_MONTHS) + r")\b(?:,?\s+(\d{4})\b)?")
+
+
+def _timestamp(label: str, today: date, end: date) -> datetime:
+    """Use a bank-local heading for operations without a machine timestamp."""
+    text = label.strip().lower()
+    relative = re.match(r"(сегодня|вчера)\b", text)
+    if relative:
+        day = today - timedelta(days=int(relative[1] == "вчера"))
+        return datetime.combine(day, datetime.min.time())
+    match = _DAY.search(text)
+    if match:
+        month, day_number = _MONTHS.index(match[2]) + 1, int(match[1])
+        year = (
+            int(match[3])
+            if match[3]
+            else end.year - int((month, day_number) > (end.month, end.day))
+        )
+        return datetime.combine(date(year, month, day_number), datetime.min.time())
+    stamp = datetime.fromisoformat(label)
+    if stamp.tzinfo is not None:
+        return stamp.astimezone(_MOSCOW).replace(tzinfo=None)
+    return stamp
 
 
 @dataclass(frozen=True, slots=True)
@@ -62,9 +124,9 @@ class _Entry:
     card: str
     status: str
 
-    def parse(self) -> tuple[str, SyncRow]:
+    def parse(self, today: date, end: date) -> tuple[str, SyncRow]:
         ref = operation_ref("tbank", self.href)
-        key = self.key or (ref.partition(":")[2] if ref else "")
+        key = self.key or (ref.partition(":")[2] if ref else self.href)
         if not key or not self.title or (ref and ref != f"tbank:{key}"):
             raise PublicConnectorError(ERROR)
         match = re.fullmatch(
@@ -73,9 +135,7 @@ class _Entry:
         if not match:
             raise PublicConnectorError(ERROR)
         cents = int("".join(match[2].split())) * 100 + int((match[3] or "").ljust(2, "0"))
-        stamp = datetime.fromisoformat(self.stamp)
-        if stamp.tzinfo is not None:
-            stamp = stamp.astimezone(ZoneInfo("Europe/Moscow")).replace(tzinfo=None)
+        stamp = _timestamp(self.stamp, today, end)
         return key, SyncRow(
             stamp.isoformat(),
             cents if match[1] == "+" else -cents,
@@ -104,7 +164,9 @@ def check_location(page: Page, expected: str) -> None:
         raise PublicConnectorError(msg)
 
 
-def _read_view(page: Page, seen: dict[str, SyncRow], prior: set[str]) -> set[str]:
+def _read_view(
+    page: Page, seen: dict[str, SyncRow], prior: set[str], today: date, end: date
+) -> set[str]:
     """Reject non-overlapping views and conflicting versions of the same operation."""
     try:
         entries = _ENTRIES.validate_python(page.evaluate(READ))
@@ -112,7 +174,7 @@ def _read_view(page: Page, seen: dict[str, SyncRow], prior: set[str]) -> set[str
         for entry in entries:
             if entry.status and entry.status not in {"OK", "completed", "success"}:
                 continue
-            key, row = entry.parse()
+            key, row = entry.parse(today, end)
             if key in current or seen.setdefault(key, row) != row:
                 raise PublicConnectorError(ERROR)
             current.add(key)
@@ -128,13 +190,15 @@ def _read_view(page: Page, seen: dict[str, SyncRow], prior: set[str]) -> set[str
 def read_feed(page: Page, plan: PullPlan | None, expected: str) -> list[SyncRow]:
     """Keep distinct operations, including identical payments, across recycled views."""
     seen: dict[str, SyncRow] = {}
+    today = datetime.now(_MOSCOW).date()
+    end = plan.period.end if plan else today
     deadline = monotonic() + MAX_SECONDS
     idle = 0
     prior: set[str] = set()
     for _ in range(MAX_VIEWS):
         check_location(page, expected)
         before = len(seen)
-        prior = _read_view(page, seen, prior)
+        prior = _read_view(page, seen, prior, today, end)
         check_location(page, expected)
         idle = idle + 1 if before == len(seen) else 0
         limit = MAX_IDLE if seen else INITIAL_POLLS

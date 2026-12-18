@@ -1,13 +1,14 @@
 # Copyright (c) 2026
 """Exercise feed drift, account boundaries and untrusted navigation data."""
 
+from datetime import date, timedelta
 from unittest.mock import MagicMock
 
 import pytest
 
 from monori.server.app.connectors.bank_links import detail_url, operation_ref
 from monori.server.app.connectors.base import PublicConnectorError
-from monori.server.app.connectors.tbank_feed import READ, read_feed
+from monori.server.app.connectors.tbank_feed import READ, _timestamp, read_feed
 
 URL = "https://www.tbank.ru/mybank/operations/?account=fixture"
 
@@ -106,3 +107,22 @@ def test_disable_links(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("MONORI_BANK_LINKS", "1")
     assert detail_url("unknown:1") is None
     assert detail_url("tbank:1?session=secret") is None
+
+
+@pytest.mark.parametrize(
+    ("heading", "days"), [("Сегодня", 0), ("Вчера, вторник", 1), ("31 декабря, вторник", 1)]
+)
+def test_group_headings(heading: str, days: int) -> None:
+    today = date(2025, 1, 1)
+    assert _timestamp(heading, today, today).date() == today - timedelta(days=days)
+
+
+def test_unrecognized_links_only_anchor_overlapping_views() -> None:
+    item = _item() | {
+        "href": "https://www.tbank.ru/mybank/operations/feed/?operationId=1",
+        "key": "",
+        "stamp": "29 февраля 2024",
+    }
+    (row,) = read_feed(_page([item]), None, URL)
+    assert row.date == "2024-02-29T00:00:00"
+    assert row.bank_operation is None
