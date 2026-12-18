@@ -1446,12 +1446,22 @@ def _check_current(context: SyncContext, run: _ManualRun) -> None:
 
 def _preview_owner(uid: int, cid: int) -> UUID:
     with _manual_lock, closing(conn()) as c:
-        _load(c, cid, uid)
         run = _manual_runs.get((uid, cid))
-        if run and sync_lease.owner(c, cid) == run.token:
-            progress = sync_progress.latest(c, uid, cid)
-            if progress:
-                return progress.run_id
+        row = c.execute(
+            """
+            SELECT r.run_id FROM bank_connections b
+            LEFT JOIN sync_leases l ON l.connection_id=b.id AND l.token=? AND l.expires_at>?
+            LEFT JOIN sync_runs r ON r.connection_id=b.id AND r.user_id=b.user_id
+                AND r.lease_token=l.token AND r.stage IN ('running','awaiting_user')
+            WHERE b.id=? AND b.user_id=?
+            """,
+            (run.token if run else None, sync_lease.database_time(c), cid, uid),
+        ).fetchone()
+        if row is None:
+            raise HTTPException(404, "unknown connection")
+        run_id = row_optional_str(row, "run_id")
+        if run_id:
+            return UUID(run_id)
         legacy = _legacy_runs.get((uid, cid))
         if legacy:
             return legacy
@@ -1467,6 +1477,7 @@ def browser_image(
     """
     if not preview_key():
         raise HTTPException(404)
+    started = monotonic()
     with _manual_lock:
         owner = _preview_owner(user.id, cid)
         supplied = request.headers.get(RUN_HEADER)
@@ -1476,7 +1487,9 @@ def browser_image(
             key = run.intent.key if run else _legacy_previews.get(identity)
             if not key or supplied != f"request:{key}":
                 raise HTTPException(409, "Browser run changed")
+    dispatched = monotonic()
     image = get_runner().preview(cid)
+    captured = monotonic()
     if not image or _preview_owner(user.id, cid) != owner:
         raise HTTPException(409, "Browser preview unavailable")
     try:
@@ -1485,6 +1498,12 @@ def browser_image(
         raise HTTPException(503, "Browser preview storage unavailable") from None
     if _preview_owner(user.id, cid) != owner:
         raise HTTPException(409, "Browser run changed")
+    logging.getLogger("uvicorn.error.monori").info(
+        "bank_preview stage=served owner_ms=%d worker_ms=%d finish_ms=%d",
+        (dispatched - started) * 1000,
+        (captured - dispatched) * 1000,
+        (monotonic() - captured) * 1000,
+    )
     return Response(image, media_type="image/png", headers=PREVIEW_HEADERS)
 
 
