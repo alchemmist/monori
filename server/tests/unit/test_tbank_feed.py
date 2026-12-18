@@ -34,6 +34,19 @@ def _page(*views: list[dict[str, str]]) -> MagicMock:
     return page
 
 
+def test_slow_initial_render_does_not_consume_scroll_budget() -> None:
+    page = _page(*([[]] * 12), [_item()], [_item(), _item("2")])
+    assert [row.bank_operation for row in read_feed(page, None, URL)] == ["tbank:1", "tbank:2"]
+    page.expect_download.assert_not_called()
+
+
+def test_empty_view_times_out_without_claiming_coverage() -> None:
+    page = _page([])
+    with pytest.raises(PublicConnectorError, match="no recognizable operations"):
+        read_feed(page, None, URL)
+    assert page.wait_for_timeout.call_count == 38
+
+
 def test_amount_and_moscow_time() -> None:
     page = _page([], [_item(), _item("2") | {"status": "declined"}])
     (row,) = read_feed(page, None, URL)

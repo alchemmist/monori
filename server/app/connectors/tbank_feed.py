@@ -18,6 +18,9 @@ from monori.server.app.connectors.playwright import Page
 ERROR = "T-Bank operation list could not be read safely. Check the account and period."
 MAX_VIEWS = 200
 MAX_IDLE = 5
+INITIAL_POLLS = 39
+POLL_MS = 400
+NOT_READY = "T-Bank showed no recognizable operations in 15 seconds. Check the selected dates."
 MAX_SECONDS = 120
 READ = """() => {
  const selector = '[data-operation-id], [data-qa-type="operation"]' +
@@ -134,13 +137,14 @@ def read_feed(page: Page, plan: PullPlan | None, expected: str) -> list[SyncRow]
         prior = _read_view(page, seen, prior)
         check_location(page, expected)
         idle = idle + 1 if before == len(seen) else 0
-        if idle >= MAX_IDLE or monotonic() >= deadline:
+        limit = MAX_IDLE if seen else INITIAL_POLLS
+        if idle >= limit or monotonic() >= deadline:
             break
         if prior:
             page.evaluate(SCROLL)
-        page.wait_for_timeout(400)
+        page.wait_for_timeout(POLL_MS)
     if not seen:
-        raise PublicConnectorError(ERROR)
+        raise PublicConnectorError(NOT_READY)
     return [
         row
         for row in seen.values()
