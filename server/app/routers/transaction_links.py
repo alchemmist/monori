@@ -1,5 +1,7 @@
 # Copyright (c) 2026
-"""Private links to live ledger rows. Links grant no additional access."""
+"""
+Private links to live ledger rows. Links grant no additional access.
+"""
 
 import base64
 import hashlib
@@ -10,7 +12,8 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import ConfigDict, Field
+from pydantic.dataclasses import dataclass as pydantic_dataclass
 
 from monori.server.app.auth import AuthenticatedUser, current_user
 from monori.server.app.db import begin_write
@@ -25,8 +28,11 @@ UUID_LENGTH = 36
 SLUG_LENGTH = 22
 
 
-class Selection(BaseModel):
-    """Transaction IDs selected in the authenticated ledger."""
+@pydantic_dataclass(config=ConfigDict(extra="forbid"))
+class Selection:
+    """
+    Transaction IDs selected in the authenticated ledger.
+    """
 
     ids: list[Annotated[int, Field(gt=0, le=9223372036854775807)]] = Field(
         min_length=1, max_length=10000
@@ -34,7 +40,9 @@ class Selection(BaseModel):
 
 
 def new_uuid7() -> str:
-    """Generate an RFC 9562 section 5.7 random-suffix UUID on Python 3.13."""
+    """
+    Generate an RFC 9562 section 5.7 random-suffix UUID on Python 3.13.
+    """
     return str(
         UUID(
             int=((time.time_ns() // 1000000) << 80)
@@ -48,7 +56,9 @@ def new_uuid7() -> str:
 
 @router.post("")
 def create_link(body: Selection, user: User) -> dict[str, str]:
-    """Reuse a private selection or return a direct UUID for one row."""
+    """
+    Reuse a private selection or return a direct UUID for one row.
+    """
     ids = sorted(set(body.ids))
     c = conn()
     try:
@@ -90,7 +100,9 @@ def create_link(body: Selection, user: User) -> dict[str, str]:
 
 @router.get("/{link}")
 def resolve_link(link: str, user: User) -> dict[str, list[int] | int]:
-    """Resolve only rows that still belong to the authenticated user."""
+    """
+    Resolve only rows that still belong to the authenticated user.
+    """
     c = conn()
     try:
         if len(link) == UUID_LENGTH:

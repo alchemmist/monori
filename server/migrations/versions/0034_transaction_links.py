@@ -1,5 +1,7 @@
 # Copyright (c) 2026
-"""Backfill stable UUIDv7 keys and add private ledger selections."""
+"""
+Backfill stable UUIDv7 keys and add private ledger selections.
+"""
 
 from string import Template
 
@@ -24,15 +26,19 @@ TABLES = (
     "activity_events",
     "reconcile_events",
 )
-UUID7 = """lower(printf('%08x-%04x-7%s-%s%s-%s',
+UUID7 = """
+lower(printf('%08x-%04x-7%s-%s%s-%s',
     CAST(round((julianday('now')-2440587.5)*86400000) AS INTEGER) >> 16,
     CAST(round((julianday('now')-2440587.5)*86400000) AS INTEGER) & 65535,
     substr(hex(randomblob(2)),2), substr('89ab',1+(random() & 3),1),
-    substr(hex(randomblob(2)),2), hex(randomblob(6))))"""
+    substr(hex(randomblob(2)),2), hex(randomblob(6))))
+""".strip()
 
 
 def upgrade() -> None:
-    """Populate UUIDs and preserve existing foreign keys."""
+    """
+    Populate UUIDs and preserve existing foreign keys.
+    """
     for table in TABLES:
         op.execute(f"ALTER TABLE {table} ADD COLUMN uid TEXT")
         update = Template("UPDATE $table SET uid=$value").substitute(table=table, value=UUID7)
@@ -43,25 +49,31 @@ def upgrade() -> None:
             "WHEN NEW.uid IS NULL BEGIN\n"
             f"  {update} WHERE id=NEW.id;\nEND"
         )
-    op.execute("""CREATE TABLE transaction_selections (
+    op.execute("""
+CREATE TABLE transaction_selections (
   id TEXT PRIMARY KEY NOT NULL,
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   digest TEXT NOT NULL,
   size INTEGER NOT NULL,
   UNIQUE(user_id, digest)
-)""")
-    op.execute("""CREATE TABLE transaction_selection_items (
+)
+""")
+    op.execute("""
+CREATE TABLE transaction_selection_items (
   selection_id TEXT NOT NULL REFERENCES transaction_selections(id) ON DELETE CASCADE,
   transaction_uid TEXT NOT NULL REFERENCES transactions(uid) ON DELETE CASCADE,
   PRIMARY KEY(selection_id, transaction_uid)
-)""")
+)
+""")
     op.execute(
-        """CREATE INDEX idx_selection_transaction ON transaction_selection_items(transaction_uid)"""
+        "CREATE INDEX idx_selection_transaction ON transaction_selection_items(transaction_uid)"
     )
 
 
 def downgrade() -> None:
-    """Remove links before dropping the referenced UUIDs."""
+    """
+    Remove links before dropping the referenced UUIDs.
+    """
     op.execute("DROP TABLE transaction_selection_items")
     op.execute("DROP TABLE transaction_selections")
     for table in TABLES:
