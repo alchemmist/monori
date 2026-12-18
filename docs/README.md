@@ -20,6 +20,7 @@ end, so there is no floating-point rounding anywhere.
 - [Bank sync design](bank-sync.md) — proposed period contract and legacy import limitations.
 - [Migrating from a spreadsheet](migration.md) — one-shot import of a YNAB-style workbook.
 - [Dashboard & analytics](dashboard-analytics.md) — charts and the annual report.
+- [Connect an MCP agent](mcp.md) — personal tokens, setup and revocation.
 - [REST API](api.md) — every endpoint, request and response shapes, auth.
 - [Data model](data-model.md) — the SQLite schema and the money representation.
 - [Development](development.md) — the tech stack, the `make` targets, testing.

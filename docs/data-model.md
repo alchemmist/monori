@@ -244,6 +244,10 @@ erDiagram
         INTEGER enabled "required"
         INTEGER retry_count "required"
     }
+    mcp_tokens {
+        INTEGER user_id PK, FK "-> users.id"
+        TEXT digest "required"
+    }
     category_group_types ||--o{ category_groups : "type_id"
     users |o--o{ category_groups : "user_id"
     category_groups ||--o{ categories : "group_id"
@@ -293,6 +297,7 @@ erDiagram
     sync_requests ||--o{ sync_runs : "request_key"
     users ||--o{ sync_schedules : "user_id"
     bank_connections |o--o{ sync_schedules : "connection_id"
+    users |o--o{ mcp_tokens : "user_id"
 ```
 
 <!-- schema-diagram:end -->

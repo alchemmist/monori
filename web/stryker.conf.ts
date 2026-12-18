@@ -1,11 +1,5 @@
 const threshold = Number(process.env["MUTATION_THRESHOLD"] ?? 85);
 
-const mutator = {
-    legacyDecorators: false,
-    plugins: [],
-    excludedMutations: ["StringLiteral", "ObjectLiteral", "ArrayDeclaration"],
-};
-
 export default {
     $schema: "./node_modules/@stryker-mutator/core/schema/stryker-schema.json",
     testRunner: "vitest",
@@ -29,7 +23,11 @@ export default {
     // sensible test kills — asserting every literal in the markup is how a
     // suite becomes a change detector. What is left is the bug-shaped set:
     // conditionals, comparisons, arithmetic, booleans and dropped statements.
-    mutator,
+    mutator: {
+        plugins: [],
+        legacyDecorators: true,
+        excludedMutations: ["StringLiteral", "ObjectLiteral", "ArrayDeclaration"],
+    },
     // module-level mutants (nav tables, theme objects) cannot be attributed to
     // a single test, so stryker would rerun the entire suite for each one —
     // hours of wall clock for constants no assertion is meant to pin

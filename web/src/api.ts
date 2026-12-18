@@ -175,6 +175,12 @@ function deleteTransferWithLegs(transferId: string): Promise<{ deleted: number }
 }
 
 export const api = {
+    rotateMcpToken: () =>
+        apiFetch("/api/mcp-token", { method: "POST" }).then(json(z.object({ token: z.string() }))),
+    revokeMcpToken: async () => {
+        const response = await apiFetch("/api/mcp-token", { method: "DELETE" });
+        if (!response.ok) throw new Error("Could not revoke MCP access");
+    },
     snapshot: ({
         light = false,
         limit,
