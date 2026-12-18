@@ -1843,3 +1843,44 @@ def test_stalled_pin_session_probe(case: str, monkeypatch: pytest.MonkeyPatch) -
         page.goto.assert_called_once_with(connector.HISTORY_URL, wait_until="domcontentloaded")
     if case == "missing":
         assert page.wait_for_timeout.call_args_list == [call(300)] * 10
+
+
+@pytest.mark.parametrize("case", ["confirmed", "changed", "alert", "filled", "stuck"])
+def test_create_pin_reset_requires_a_fresh_answer(case: str) -> None:
+    page = Mock(url=YandexPayConnector.HISTORY_URL)
+    connector = ConnectorWithAnswer("0123")
+    connector.session = {"cookies": [{"name": "fixture"}]}
+    field = Mock()
+    field.count.return_value = 1
+    node = field.element_handle.return_value
+    node.get_attribute.return_value = "none"
+    node.is_visible.side_effect = lambda: node.type.call_count < 2 or case == "stuck"
+    buttons = Mock()
+    buttons.all_inner_texts.return_value = []
+
+    def locate(selector: str) -> Mock:
+        if selector.startswith("input["):
+            return field
+        if selector.startswith("button"):
+            return buttons
+        return Mock(count=lambda: int(case == "alert" and "aria-invalid" in selector))
+
+    def evaluate(script: str) -> str | bool:
+        if "field.closest" in script:
+            return "create"
+        return case != "filled" and not (case == "changed" and len(connector.messages) == 2)
+
+    page.locator.side_effect = locate
+    page.evaluate.side_effect = evaluate
+    if case == "confirmed":
+        assert connector.drive_pin_step(page)
+        assert page.wait_for_timeout.call_args_list == [call(500)] * 7
+    else:
+        with pytest.raises(PublicConnectorError):
+            connector.drive_pin_step(page)
+    assert len(connector.messages) == (1 if case in ("alert", "filled") else 2)
+    assert connector.messages[0].prompt == "Create a Yandex Pay PIN."
+    if len(connector.messages) == 2:
+        assert "Confirm" in connector.messages[1].prompt
+    assert node.type.call_count == (2 if case in ("confirmed", "stuck") else 1)
+    node.dispose.assert_called_once_with()

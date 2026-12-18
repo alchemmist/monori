@@ -91,6 +91,12 @@ PHONE_MISSING = "Yandex Pay phone is missing"
 LOGIN_CREDENTIAL_MISSING = "Yandex Pay login credential is missing"
 ACCOUNT_NOT_FOUND = "Yandex could not find the requested account"
 AUTH_REJECTED = "Yandex rejected the password — check it and try again"
+PIN_RESET_POLLS = 6
+PIN_CREATE = "Create a Yandex Pay PIN."
+PIN_REPEAT = (
+    "Confirm your new PIN only if Yandex Pay asks you to repeat it. "
+    "Check the screenshot first. Otherwise, cancel."
+)
 PIN_INVALID = "Yandex Pay PIN must contain exactly four digits"
 PIN_UNRECOGNIZED = "Yandex Pay showed a keypad, but Monori could not verify the PIN prompt."
 PIN_UNCHANGED = (
@@ -826,19 +832,58 @@ class YandexPayConnector(PlaywrightConnector):
         if action == "enter":
             return "Enter your Yandex Pay PIN."
         if action == "create":
-            return "Create a Yandex Pay PIN."
+            return PIN_CREATE
         if action == "confirm":
             return "Confirm your Yandex Pay PIN."
         return None
 
-    def _wait_for_keypad_change(self, page: Page, node: Element, url: str, prompt: str) -> None:
+    @staticmethod
+    def _empty_pin_field(page: Page) -> bool:
+        return (
+            page.evaluate(
+                """
+            () => {
+                const visible = el => el.getClientRects().length &&
+                    getComputedStyle(el).visibility === 'visible';
+                const fields = [...document.querySelectorAll('input')].filter(visible);
+                return fields.length === 1 && fields[0].inputMode === 'none' &&
+                    fields[0].value === '' && !fields[0].disabled;
+            }
+            """
+            )
+            is True
+            and not page.locator(
+                f"[aria-invalid='true']:visible, [aria-busy='true']:visible, {PAY_ALERT_SELECTOR}"
+            ).count()
+        )
+
+    def _wait_for_keypad_change(
+        self, page: Page, node: Element, url: str, prompt: str, *, creating: bool
+    ) -> bool:
         self.journey.mark("pay_pin_wait")
+        empty_polls = 0
         for _ in range(40):
             self.pause(page, 500)
             if page.url != url or not node.is_visible() or self._pin_prompt(page) != prompt:
-                return
+                return False
+            empty_polls = empty_polls + 1 if creating and self._empty_pin_field(page) else 0
+            if empty_polls >= PIN_RESET_POLLS:
+                return True
         self.journey.mark("pay_pin_unchanged")
         raise StalledPinError(PIN_UNCHANGED)
+
+    def _type_pin(self, page: Page, node: Element, url: str, value: str) -> None:
+        buttons = page.locator("button:visible, [role='button']:visible")
+        keys = [label.strip() for label in buttons.all_inner_texts()]
+        if all(keys.count(key) == 1 for key in "0123456789"):
+            self.journey.mark("pay_pin_buttons")
+            for digit in value:
+                if page.url != url or not node.is_visible():
+                    return
+                buttons.filter(has_text=re.compile(rf"^\s*{digit}\s*$")).click(timeout=5000)
+        else:
+            self.journey.mark("pay_pin_keyboard")
+            node.type(value, delay=100, timeout=5000)
 
     def _keypad_step(self, page: Page) -> bool:
         field = page.locator("input[inputmode='none']:visible:not([autocomplete='one-time-code'])")
@@ -852,26 +897,31 @@ class YandexPayConnector(PlaywrightConnector):
         try:
             node = field.element_handle(timeout=2000)
             try:
-                self.journey.mark("pin")
-                value = self.ask_sms(ConnectorChallenge(kind="pin", prompt=prompt, code_length=4))
-                if re.fullmatch(r"[0-9]{4}", value) is None:
-                    raise PublicConnectorError(PIN_INVALID)
-                if page.url != url or not node.is_visible() or self._pin_prompt(page) != prompt:
-                    return True
-                if field.count() != 1 or node.get_attribute("inputmode") != "none":
-                    return True
-                buttons = page.locator("button:visible, [role='button']:visible")
-                keys = [label.strip() for label in buttons.all_inner_texts()]
-                if all(keys.count(key) == 1 for key in "0123456789"):
-                    self.journey.mark("pay_pin_buttons")
-                    for digit in value:
-                        if page.url != url or not node.is_visible():
-                            return True
-                        buttons.filter(has_text=re.compile(rf"^\s*{digit}\s*$")).click(timeout=5000)
-                else:
-                    self.journey.mark("pay_pin_keyboard")
-                    node.type(value, delay=100, timeout=5000)
-                self._wait_for_keypad_change(page, node, url, prompt)
+                for repeat in (False, True):
+                    self.journey.mark("pay_pin_repeat" if repeat else "pin")
+                    question = PIN_REPEAT if repeat else prompt
+                    value = self.ask_sms(
+                        ConnectorChallenge(kind="pin", prompt=question, code_length=4)
+                    )
+                    if re.fullmatch(r"[0-9]{4}", value) is None:
+                        raise PublicConnectorError(PIN_INVALID)
+                    if (
+                        page.url != url
+                        or not node.is_visible()
+                        or self._pin_prompt(page) != prompt
+                        or field.count() != 1
+                        or node.get_attribute("inputmode") != "none"
+                        or (repeat and not self._empty_pin_field(page))
+                    ):
+                        if repeat:
+                            raise PublicConnectorError(PIN_INPUT_FAILED)
+                        return True
+                    self._type_pin(page, node, url, value)
+                    del value
+                    if not self._wait_for_keypad_change(
+                        page, node, url, prompt, creating=not repeat and prompt == PIN_CREATE
+                    ):
+                        break
             finally:
                 node.dispose()
         except PlaywrightError:

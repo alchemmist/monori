@@ -188,7 +188,11 @@ is pending, Monori discards that answer and checks the current login step.
 It does not replay the code. If an existing PIN entry screen stalls without an
 alert or another blocker, Monori can check the history URL once in the same
 session. This check cannot drive sign-in, send a code or submit the PIN again.
-It skips PIN creation and confirmation. A transition to history still requires the
+It skips PIN creation and confirmation. When creating a PIN, Pay can reuse the
+same field and heading. After three seconds of an empty field without an alert,
+Monori offers one manual confirmation. Check the bank screenshot and enter the
+PIN again only if Pay requests confirmation. Cancel otherwise. Monori does not
+reuse the previous answer. A transition to history still requires the
 Pay card filter before importing any rows.
 
 #### Manual period pilot

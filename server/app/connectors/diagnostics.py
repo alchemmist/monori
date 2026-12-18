@@ -55,6 +55,7 @@ Stage = Literal[
     "pay_pin_buttons",
     "pay_pin_keyboard",
     "pay_pin_wait",
+    "pay_pin_repeat",
     "pay_pin_unchanged",
     "pay_pin_not_entry",
     "pay_pin_history_check",

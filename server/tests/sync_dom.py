@@ -750,3 +750,59 @@ def test_stalled_pin_checks_history_once_without_another_login(
         assert requests == [connector.HISTORY_URL] * (
             1 if case in ("create", "blocked", "other_dialog") else 2
         )
+
+
+@pytest.mark.parametrize("case", ["repeat", "reset", "filled", "alert", "changed", "stuck"])
+def test_pay_reuses_create_pin_field(
+    chromium: Browser, monkeypatch: pytest.MonkeyPatch, case: str
+) -> None:
+    connector = YandexPayConnector({}, session={"cookies": [{"name": "fixture"}]})
+    with chromium.new_context(offline=True, service_workers="block") as context:
+        context.route(
+            "**/*",
+            lambda route: route.fulfill(
+                content_type="text/html",
+                body="""
+            <meta charset=utf-8><h2>Придумайте код доступа</h2><p></p><input inputmode=none>
+            <script>
+              window.submissions = 0;
+              document.querySelector('input').oninput = ({target}) => {
+                if (target.value.length !== 4) return;
+                window.submissions++;
+                if ('CASE' === 'filled') return;
+                target.value = '';
+                if (window.submissions === 2 && 'CASE' !== 'stuck') {
+                    document.body.innerHTML = '<main>history</main>';
+                } else if ('CASE' === 'repeat') {
+                    document.querySelector('p').textContent = 'Введите код ещё раз';
+                } else if ('CASE' === 'alert') {
+                    document.querySelector('p').outerHTML = '<p role=alert>Rejected</p>';
+                }
+              };
+            </script>
+            """.replace("CASE", case),
+            ),
+        )
+        tab = context.new_page()
+        monkeypatch.setattr(tab, "wait_for_timeout", lambda _: None)
+        prompts: list[str] = []
+
+        def answer(challenge: ConnectorChallenge) -> str:
+            prompts.append(challenge.prompt)
+            if len(prompts) == 2 and case == "changed":
+                tab.locator("input").evaluate("el => el.outerHTML = el.outerHTML")
+            return "0123"
+
+        monkeypatch.setattr(connector, "ask_sms", answer)
+        if case in ("repeat", "reset"):
+            connector.ensure_logged_in(tab)
+            assert tab.locator("main").count() == 1
+        else:
+            with pytest.raises(PublicConnectorError):
+                connector.ensure_logged_in(tab)
+        assert len(prompts) == (1 if case in ("filled", "alert") else 2)
+        if len(prompts) == 2:
+            assert "Confirm" in prompts[1]
+        assert tab.evaluate("window.submissions") == (
+            2 if case in ("repeat", "reset", "stuck") else 1
+        )
