@@ -49,6 +49,19 @@ LINKABLE_COLUMNS = (
 )
 
 
+OWNED_TRANSFER_LEGS = (
+    "SELECT out_tx_id, in_tx_id, out_category_id, in_category_id FROM transfers"
+    " WHERE id=? AND user_id=?"
+)
+
+RESTORE_COMPATIBLE_CATEGORY = (
+    "UPDATE transactions SET transfer_id=NULL, category_id=("
+    " SELECT c.id FROM categories c JOIN category_groups g ON g.id=c.group_id"
+    " JOIN category_group_types t ON t.id=g.type_id"
+    " WHERE c.id=? AND g.user_id=? AND t.transaction_sign=?) WHERE id=?"
+)
+
+
 @pydantic_dataclass(config=ConfigDict(extra="forbid", populate_by_name=True))
 class TransferResponse:
     """Represent TransferResponse."""
@@ -245,11 +258,7 @@ def split(c: DatabaseConnection, uid: int, transfer_id: str) -> bool:
 
     pointing at the transfer. Returns False when the transfer is not the user's.
     """
-    raw_row = c.execute(
-        "SELECT out_tx_id, in_tx_id, out_category_id, in_category_id FROM transfers"
-        " WHERE id=? AND user_id=?",
-        (transfer_id, uid),
-    ).fetchone()
+    raw_row = c.execute(OWNED_TRANSFER_LEGS, (transfer_id, uid)).fetchone()
     if raw_row is None:
         return False
     row = TransferSplitRecord.from_row(raw_row)
@@ -257,13 +266,7 @@ def split(c: DatabaseConnection, uid: int, transfer_id: str) -> bool:
         (row.out_category_id, row.out_tx_id, -1),
         (row.in_category_id, row.in_tx_id, 1),
     ):
-        c.execute(
-            "UPDATE transactions SET transfer_id=NULL, category_id=("
-            " SELECT c.id FROM categories c JOIN category_groups g ON g.id=c.group_id"
-            " JOIN category_group_types t ON t.id=g.type_id"
-            " WHERE c.id=? AND g.user_id=? AND t.transaction_sign=?) WHERE id=?",
-            (category, uid, sign, tx_id),
-        )
+        c.execute(RESTORE_COMPATIBLE_CATEGORY, (category, uid, sign, tx_id))
     c.execute("DELETE FROM transfers WHERE id=?", (transfer_id,))
     return True
 
