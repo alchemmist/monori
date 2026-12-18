@@ -1,3 +1,5 @@
+import type { Category, CategoryGroup, Id } from "../types.js";
+
 // monori "Mono" categorical palette — an Observable-10 style qualitative set,
 // orange-led so the brand accent leads the series, then distinct hues that stay
 // legible against the near-monochrome UI in both light and dark themes.
@@ -53,3 +55,22 @@ export const cartesian = {
        card edge; "auto" sizes the axis to the longest label */
     yAxisProps: { width: "auto", tickMargin: 6 },
 } as const;
+
+// Assign colors before filtering or ranking so both pages use the same swatches.
+export function buildCategoryColors(categories: Category[], groups: CategoryGroup[]) {
+    const incomeGroupIds = new Set(groups.filter((g) => g.kind === "income").map((g) => g.id));
+    const colors = new Map<Id, string>();
+    let income = 0;
+    let expense = 0;
+    for (const cat of [...categories].sort((a, b) => a.id - b.id)) {
+        const index = incomeGroupIds.has(cat.groupId) ? income++ : expense++;
+        // Reserve the last swatch for Other and avoid repeating swatches.
+        colors.set(
+            cat.id,
+            index < PALETTE.length - 1
+                ? PALETTE[index]!
+                : `hsl(${(index * 137.508) % 360} 60% 50%)`,
+        );
+    }
+    return colors;
+}

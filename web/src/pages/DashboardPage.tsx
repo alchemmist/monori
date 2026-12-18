@@ -22,7 +22,7 @@ import {
 } from "../engine/analytics.js";
 import AccountBadge from "../components/AccountBadge.jsx";
 import { rub, money, MONTHS_SHORT } from "../format.js";
-import { PALETTE, SERIES, cartesian, chartMoney } from "./chartTheme.js";
+import { PALETTE, SERIES, buildCategoryColors, cartesian, chartMoney } from "./chartTheme.js";
 import "./dashboard.css";
 import type { Category, CategoryGroup, Id, Snapshot } from "../types.js";
 
@@ -84,7 +84,7 @@ function donutDataFromRows(
     return top.map((row) => ({
         name: row.label,
         value: Math.round(row.total / 100),
-        color: row.id == null ? PALETTE[11]! : colors.get(row.id)!,
+        color: row.id == null ? PALETTE[PALETTE.length - 1]! : colors.get(row.id)!,
     }));
 }
 
@@ -182,21 +182,10 @@ export default function DashboardPage({
         () => ({ ...snapshot, transactions: accountTransactions }),
         [accountTransactions, snapshot],
     );
-    // Allocate each donut's palette before account/year filters and ranking.
-    const categoryColors = useMemo(() => {
-        const colors = new Map<Id, string>();
-        let income = 0;
-        let expense = 0;
-        for (const cat of [...snapshot.categories].sort((a, b) => a.id - b.id)) {
-            const index = incomeGroupIds.has(cat.groupId) ? income++ : expense++;
-            // Reserve the last swatch for Other and avoid repeating swatches.
-            colors.set(
-                cat.id,
-                index < 11 ? PALETTE[index]! : `hsl(${(index * 137.508) % 360} 60% 50%)`,
-            );
-        }
-        return colors;
-    }, [snapshot.categories, incomeGroupIds]);
+    const categoryColors = useMemo(
+        () => buildCategoryColors(snapshot.categories, snapshot.groups),
+        [snapshot.categories, snapshot.groups],
+    );
     const donutData = useMemo(() => {
         const rows =
             donutYear === "all"

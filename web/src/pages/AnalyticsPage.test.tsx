@@ -840,6 +840,35 @@ describe("AnalyticsPage", () => {
             expect(jan![rent!.name]).toBe(0);
         });
 
+        it("keeps income and expense colors when the leading categories disappear", async () => {
+            const { user } = render(
+                seed({
+                    categories: [
+                        { id: 1, groupId: 1, name: "Salary" },
+                        { id: 2, groupId: 2, name: "Groceries" },
+                        { id: 3, groupId: 2, name: "Rent" },
+                        { id: 4, groupId: 1, name: "Bonus" },
+                    ],
+                    transactions: [
+                        txn(1, { categoryId: 1, amount: 300_00, date: `${YEAR}-01-01` }),
+                        txn(2, { categoryId: 2, amount: -300_00, date: `${YEAR}-01-01` }),
+                        txn(3, { categoryId: 3, amount: -100_00, date: `${YEAR}-01-01` }),
+                        txn(4, { categoryId: 4, amount: 100_00, date: `${YEAR}-01-01` }),
+                        txn(5, { categoryId: 3, amount: -100_00, date: `${PREV}-01-01` }),
+                        txn(6, { categoryId: 4, amount: 100_00, date: `${PREV}-01-01` }),
+                    ],
+                }),
+            );
+            const expense = "Categories through the year";
+            const income = "Income sources through the year";
+            const rent = cardChart(expense).cols.find((c) => c.label === "Rent");
+            const bonus = cardChart(income).cols.find((c) => c.label === "Bonus");
+            await user.click(screen.getByRole("button", { name: String(YEAR) }));
+            await user.click(screen.getByRole("option", { name: String(PREV) }));
+            expect(cardChart(expense).cols).toEqual([rent]);
+            expect(cardChart(income).cols).toEqual([bonus]);
+        });
+
         it("keys named categories as cat-<id> and colors them from the palette", () => {
             render(catSeed());
 
@@ -1113,8 +1142,7 @@ describe("AnalyticsPage", () => {
 
         it("assigns the neutral hint color to the folded Other band", () => {
             // More categories than the palette holds forces an "other" fold; its
-            // series uses SERIES.hint, not a palette hue. Pins the
-            // `r.id == null ? SERIES.hint : PALETTE[...]` branch.
+            // series uses SERIES.hint, not a palette hue.
             const cats = [{ id: 1, groupId: 1, name: "Salary", sort: 1, archived: false }];
             const txs = [];
             const limit = PALETTE.length;

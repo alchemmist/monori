@@ -19,11 +19,11 @@ import {
     categoryYearMatrix,
     categoryMonthlySeries,
 } from "../engine/analytics.js";
-import { PALETTE, SERIES, cartesian } from "./chartTheme.js";
+import { PALETTE, SERIES, buildCategoryColors, cartesian } from "./chartTheme.js";
 import "./dashboard.css";
 import "./analytics.css";
 import type { BudgetYearResult } from "../engine/budget.js";
-import type { Snapshot } from "../types.js";
+import type { Id, Snapshot } from "../types.js";
 
 const ALL_TIME = "All time";
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -63,6 +63,7 @@ function categoryChartData(
     year: string | string[],
     now: Date,
     kind: "expense" | "income",
+    colors: ReadonlyMap<Id, string>,
 ) {
     const rows = categoryYearMatrix(snapshot, year, { limit: CATEGORY_LIMIT, kind });
     const groupName = new Map(snapshot.groups.map((g) => [g.id, g.name]));
@@ -85,10 +86,10 @@ function categoryChartData(
         }
         return row;
     });
-    const series = named.map((r, i) => ({
+    const series = named.map((r) => ({
         name: r.key,
         label: r.label,
-        color: r.id == null ? SERIES.hint : PALETTE[i % PALETTE.length]!,
+        color: r.id == null ? SERIES.hint : colors.get(r.id)!,
     }));
     return { data, series, hasData: named.length > 0 };
 }
@@ -319,13 +320,29 @@ export default function AnalyticsPage({
         return [comparison("expense"), comparison("income")] as const;
     }, [monthly, year, fullHistory, selectedYears, firstYear]);
 
+    const categoryColors = useMemo(
+        () => buildCategoryColors(snapshot.categories, snapshot.groups),
+        [snapshot.categories, snapshot.groups],
+    );
     const byCategory = useMemo(() => {
-        return categoryChartData(snapshot, fullHistory ? selectedYears : year, now, "expense");
-    }, [snapshot, fullHistory, selectedYears, year, now]);
+        return categoryChartData(
+            snapshot,
+            fullHistory ? selectedYears : year,
+            now,
+            "expense",
+            categoryColors,
+        );
+    }, [snapshot, fullHistory, selectedYears, year, now, categoryColors]);
 
     const incomeByCategory = useMemo(() => {
-        return categoryChartData(snapshot, fullHistory ? selectedYears : year, now, "income");
-    }, [snapshot, fullHistory, selectedYears, year, now]);
+        return categoryChartData(
+            snapshot,
+            fullHistory ? selectedYears : year,
+            now,
+            "income",
+            categoryColors,
+        );
+    }, [snapshot, fullHistory, selectedYears, year, now, categoryColors]);
 
     const weekdayData = useMemo(() => {
         const sums = weekdayProfile(snapshot, prefix);
