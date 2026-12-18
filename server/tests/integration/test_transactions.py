@@ -796,3 +796,9 @@ def test_private_transaction_links(api: Api, client: TestClient) -> None:
     client.headers.update(login_as(client, "outsider@example.com"))
     assert client.get(f"{path}/{group}").status_code == 404
     assert client.post(path, json={"ids": [second]}).status_code == 404
+
+
+def test_invalid_transaction_links(client: TestClient) -> None:
+    for link in ("short", "!" * 22, "z" * 36):
+        assert client.get(f"/api/transaction-links/{link}").status_code == 404
+    assert client.post("/api/transaction-links", json={"ids": []}).status_code == 422

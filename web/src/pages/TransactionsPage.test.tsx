@@ -44,6 +44,78 @@ describe("TransactionsPage", () => {
         vi.clearAllMocks();
     });
 
+    const key = "a".repeat(22);
+    function openLink(link = key) {
+        window.history.replaceState({}, "", `/transactions?selection=${link}`);
+        seed({ accounts, transactions: [tx(1), tx(2)] });
+        useStore.setState({ loadHiddenTx: vi.fn(), hiddenTx: [] });
+        return renderUI(<TransactionsPage />);
+    }
+
+    it("shows only surviving members without checking them", async () => {
+        vi.mocked(api.resolveTransactionLink).mockResolvedValueOnce({ ids: [1], size: 2 });
+        openLink();
+        expect(await screen.findByText(/1 unavailable/)).toBeInTheDocument();
+        expect(screen.getByLabelText("Select transaction 1")).not.toBeChecked();
+        expect(screen.queryByLabelText("Select transaction 2")).toBeNull();
+        expect(screen.getByRole("link", { name: "Show all" })).toHaveAttribute(
+            "href",
+            "/transactions",
+        );
+    });
+    it("focuses a single linked transaction in context", async () => {
+        vi.mocked(api.resolveTransactionLink).mockResolvedValueOnce({ ids: [2], size: 1 });
+        const { container } = openLink();
+        await waitFor(() =>
+            expect(container.querySelector('[data-transaction-id="2"]')).toHaveAttribute(
+                "data-transfer-focus",
+            ),
+        );
+        expect(screen.getByLabelText("Select transaction 1")).not.toBeChecked();
+    });
+    it.each([key, "invalid"])("does not expose rows for unavailable link %s", async (link) => {
+        vi.mocked(api.resolveTransactionLink).mockRejectedValue(new Error("unavailable"));
+        openLink(link);
+        expect(await screen.findByText("Link unavailable")).toBeInTheDocument();
+        expect(screen.queryByLabelText("Select transaction 1")).toBeNull();
+    });
+    it("includes both legs when copying a selected transfer", async () => {
+        window.history.replaceState({}, "", "/transactions?transactionId=12");
+        seed({
+            accounts,
+            transactions: [
+                tx(11, { amount: -300, transferId: "p" }),
+                tx(12, { amount: 300, accountId: 2, transferId: "p" }),
+            ],
+        });
+        useStore.setState({ loadHiddenTx: vi.fn() });
+        vi.mocked(api.createTransactionLink).mockResolvedValueOnce({ link: key });
+        const { user } = renderUI(<TransactionsPage />);
+        await user.click(screen.getByLabelText("Select transfer p"));
+        await user.click(screen.getByRole("button", { name: "Copy transaction link" }));
+        expect(api.createTransactionLink).toHaveBeenCalledWith([11, 12]);
+    });
+
+    it("copies selected rows without dropping the selection on failure", async () => {
+        seed({ accounts, transactions: [tx(1)] });
+        const notify = vi.fn();
+        useStore.setState({ notify });
+        vi.mocked(api.createTransactionLink)
+            .mockResolvedValueOnce({ link: key })
+            .mockRejectedValueOnce(new Error("offline"));
+        const { user } = renderUI(<TransactionsPage />);
+        const row = screen.getByLabelText("Select transaction 1");
+        await user.click(row);
+        const copy = screen.getByRole("button", { name: "Copy transaction link" });
+        await user.click(copy);
+        expect(await navigator.clipboard.readText()).toBe(
+            `${location.origin}/transactions?selection=${key}`,
+        );
+        await user.click(copy);
+        expect(notify).toHaveBeenCalledWith({ title: "Could not copy transaction link" });
+        expect(row).toBeChecked();
+    });
+
     it.each(["2026-03-01", "2026-03-03"])("focuses both suggested rows through %s", (end) => {
         window.history.replaceState({}, "", "/transactions?transferPair=10,11");
         seed({

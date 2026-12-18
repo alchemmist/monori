@@ -1031,7 +1031,7 @@ export default function TransactionsPage() {
                     )}
                 </div>
                 <div className="tx-count">
-                    <span role="status">
+                    <span aria-live={collection ? "polite" : undefined}>
                         {collection && linkFailed
                             ? "Link unavailable"
                             : collection && !linkedRows
