@@ -563,7 +563,6 @@ export default function TransactionsPage() {
                     }}
                 >
                     <div className="tx-description">
-                        <BankOperationLink url={t.bankUrl} />
                         {editable ? (
                             <EditableCell
                                 label="Description"
@@ -975,6 +974,7 @@ export default function TransactionsPage() {
                 />
                 {hasSelection && (
                     <div className="tx-dock-context">
+                        {selected.size === 1 && <BankOperationLink url={chosen[0]?.bankUrl} />}
                         <DockAction
                             label={`${restore ? "Unhide" : "Hide"} transaction${selected.size === 1 ? "" : "s"}`}
                             icon={restore ? Eye : EyeSlash}
