@@ -63,7 +63,11 @@ interface DonutSourceRow {
     total: number;
 }
 
-function donutDataFromRows(rows: DonutSourceRow[], groups: CategoryGroup[]): DonutChartCell[] {
+function donutDataFromRows(
+    rows: DonutSourceRow[],
+    groups: CategoryGroup[],
+    colors: ReadonlyMap<Id, string>,
+): DonutChartCell[] {
     const groupName = new Map(groups.map((g) => [g.id, g.name]));
     const nameCount = new Map<string, number>();
     for (const row of rows) nameCount.set(row.name, (nameCount.get(row.name) ?? 0) + 1);
@@ -77,10 +81,10 @@ function donutDataFromRows(rows: DonutSourceRow[], groups: CategoryGroup[]): Don
     const top: Array<DonutSourceRow & { label: string }> = named.slice(0, 11);
     const rest = named.slice(11).reduce((sum, row) => sum + row.total, 0);
     if (rest > 0) top.push({ id: null, groupId: null, name: "Other", label: "Other", total: rest });
-    return top.map((row, i) => ({
+    return top.map((row) => ({
         name: row.label,
         value: Math.round(row.total / 100),
-        color: PALETTE[i % PALETTE.length]!,
+        color: row.id == null ? PALETTE[11]! : colors.get(row.id)!,
     }));
 }
 
@@ -178,13 +182,28 @@ export default function DashboardPage({
         () => ({ ...snapshot, transactions: accountTransactions }),
         [accountTransactions, snapshot],
     );
+    // Allocate each donut's palette before account/year filters and ranking.
+    const categoryColors = useMemo(() => {
+        const colors = new Map<Id, string>();
+        let income = 0;
+        let expense = 0;
+        for (const cat of [...snapshot.categories].sort((a, b) => a.id - b.id)) {
+            const index = incomeGroupIds.has(cat.groupId) ? income++ : expense++;
+            // Reserve the last swatch for Other and avoid repeating swatches.
+            colors.set(
+                cat.id,
+                index < 11 ? PALETTE[index]! : `hsl(${(index * 137.508) % 360} 60% 50%)`,
+            );
+        }
+        return colors;
+    }, [snapshot.categories, incomeGroupIds]);
     const donutData = useMemo(() => {
         const rows =
             donutYear === "all"
                 ? categoryTotals(scopedSnapshot)
                 : categoryYearMatrix(scopedSnapshot, donutYear, { limit: Infinity });
-        return donutDataFromRows(rows, snapshot.groups);
-    }, [donutYear, scopedSnapshot, snapshot.groups]);
+        return donutDataFromRows(rows, snapshot.groups, categoryColors);
+    }, [donutYear, scopedSnapshot, snapshot.groups, categoryColors]);
 
     const incomeDonutData = useMemo(() => {
         const rows =
@@ -194,8 +213,8 @@ export default function DashboardPage({
                       limit: Infinity,
                       kind: "income",
                   });
-        return donutDataFromRows(rows, snapshot.groups);
-    }, [incomeYear, scopedSnapshot, snapshot.groups]);
+        return donutDataFromRows(rows, snapshot.groups, categoryColors);
+    }, [incomeYear, scopedSnapshot, snapshot.groups, categoryColors]);
 
     // Chart 3: selected category by month
     const drillName = drillCat ? catById.get(+drillCat)?.name : "";

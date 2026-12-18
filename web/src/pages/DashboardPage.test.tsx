@@ -559,6 +559,31 @@ describe("DashboardPage", () => {
         ).toHaveTextContent("vs 90 ₽ last month");
     });
 
+    it("keeps income colors when categories swap ranks across years", async () => {
+        seed({
+            accounts: [account(1, "Card", 0)],
+            categories: [
+                { id: 1, groupId: 1, name: "Salary" },
+                { id: 12, groupId: 1, name: "Bonus" },
+            ],
+            transactions: [
+                txn(1, { categoryId: 1, amount: 300_00, date: `${year}-01-01` }),
+                txn(2, { categoryId: 12, amount: 100_00, date: `${year}-01-02` }),
+                txn(3, { categoryId: 1, amount: 100_00 }),
+                txn(4, { categoryId: 12, amount: 300_00 }),
+            ],
+        });
+        const { user } = renderUI(<DashboardPage firstYear={prevYear} lastYear={year} />);
+        const [salary, bonus] = series("donut-chart");
+        expect(salary!["color"]).not.toBe(bonus!["color"]);
+        await user.click(screen.getAllByRole("button", { name: String(year) })[1]!);
+        await user.click(screen.getByRole("option", { name: String(prevYear) }));
+        expect(series("donut-chart")).toMatchObject([
+            { name: "Bonus", color: bonus!["color"] },
+            { name: "Salary", color: salary!["color"] },
+        ]);
+    });
+
     it("keeps income and expense separated in the all-time category charts", async () => {
         seed({
             accounts: [account(1, "Card", 0)],
