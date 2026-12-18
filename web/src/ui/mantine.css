@@ -339,6 +339,21 @@ textarea.mi-input__field {
     color: var(--m-text);
 }
 
+.mantine-Combobox-option.gsel__multi-option {
+    display: grid;
+    grid-template-columns: 14px 1fr;
+    align-items: center;
+    gap: 6px;
+}
+
+.gsel__multi-option > span {
+    display: flex;
+}
+
+.mantine-Combobox-option.gsel__multi-option[data-selected]:not(:hover, [data-combobox-selected]) {
+    background: transparent;
+}
+
 .mantine-Combobox-search {
     border: none;
     border-bottom: 1px solid var(--g-color-line-generic);

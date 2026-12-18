@@ -135,9 +135,8 @@
     opacity: 0.4;
 }
 
-.tx-dock-item button[aria-pressed="true"],
 .tx-dock-context button:enabled {
-    color: var(--m-accent);
+    color: var(--m-text);
 }
 
 .tx-dock-context {
@@ -212,6 +211,27 @@
     min-width: 104px;
     max-width: 260px;
     font-variant-numeric: tabular-nums;
+}
+
+.tx-visibility-option {
+    display: grid;
+    grid-template-columns: 14px 1fr;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+    padding: 4px 8px;
+    border-radius: 4px;
+    color: var(--m-text);
+    font-size: 13px;
+    line-height: 18px;
+}
+
+.tx-visibility-option > span {
+    display: flex;
+}
+
+.tx-visibility-option:hover {
+    background: var(--g-color-base-simple-hover);
 }
 
 .tx-amount-filter__scale,
@@ -576,14 +596,6 @@
 .tx-hidden-row .money {
     color: var(--m-text-dim);
     text-decoration: line-through;
-}
-
-/* the hide control stays out of the way until the row is pointed at (always
-   visible on hidden rows, or the way back would be invisible too) */
-@media (hover: hover) {
-    .tx-grid tr:not(:hover, :focus-within, .tx-hidden-row) .tx-row-action {
-        opacity: 0;
-    }
 }
 
 .tx-table {
@@ -1060,4 +1072,19 @@
     .scroll-top {
         animation: none;
     }
+}
+
+.ledger-grid tbody {
+    position: relative;
+    overflow-anchor: none;
+}
+
+.ledger-grid .tx-row-exit {
+    position: absolute;
+    left: 0;
+    display: table;
+    table-layout: fixed;
+    border-spacing: 0;
+    width: 100%;
+    pointer-events: none;
 }

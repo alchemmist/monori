@@ -74,7 +74,8 @@ test("hiding a transaction removes it everywhere and the toggle brings it back",
         (r) => r.request().method() === "PATCH" && r.url().includes("/api/transactions/") && r.ok(),
     );
     await junk.hover();
-    await junk.getByRole("button", { name: "Hide transaction" }).click();
+    await junk.getByRole("checkbox").check();
+    await page.getByRole("button", { name: "Hide transaction", exact: true }).click();
     await expect(junk).toHaveCount(0);
     await hidden;
 
@@ -86,13 +87,16 @@ test("hiding a transaction removes it everywhere and the toggle brings it back",
     await expect(page.locator(".tx-grid .cat-row", { hasText: "JUNK ROW" })).toHaveCount(0);
 
     // the toggle surfaces it, highlighted, with a way back
-    await page.getByRole("button", { name: "Hidden" }).click();
+    await page.getByRole("button", { name: "Hide", exact: true }).click();
+    await page.getByRole("checkbox", { name: /^Hidden/ }).click();
+    await page.keyboard.press("Escape");
     const back = page.locator(".tx-grid .tx-hidden-row", { hasText: "JUNK ROW" });
     await expect(back).toBeVisible();
     const unhidden = page.waitForResponse(
         (r) => r.request().method() === "PATCH" && r.url().includes("/api/transactions/") && r.ok(),
     );
-    await back.getByRole("button", { name: "Unhide transaction" }).click();
+    await back.getByRole("checkbox").check();
+    await page.getByRole("button", { name: "Unhide transaction", exact: true }).click();
     await unhidden;
     await expect(page.locator(".tx-grid .tx-hidden-row")).toHaveCount(0);
     await expect(page.locator(".tx-grid .cat-row", { hasText: "JUNK ROW" })).toBeVisible();

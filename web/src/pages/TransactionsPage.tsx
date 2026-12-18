@@ -2,7 +2,7 @@ import MergeTransferDialog from "../components/MergeTransferDialog.jsx";
 import TransactionHeader from "../components/TransactionHeader.jsx";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Dispatch, SetStateAction } from "react";
-import { ActionIcon, Button, CloseButton, Tooltip } from "@mantine/core";
+import { ActionIcon, Button, CloseButton, Popover, Tooltip, UnstyledButton } from "@mantine/core";
 import { FTextInput } from "../ui/fields.jsx";
 import EditableCell from "../ui/EditableCell.jsx";
 import InlineSelect from "../ui/InlineSelect.jsx";
@@ -13,6 +13,8 @@ import {
     ArrowDownToLine,
     ArrowRightArrowLeft,
     Binoculars,
+    Check,
+    CodeFork,
     CodeMerge,
     ArrowUpToLine,
     Eye,
@@ -24,7 +26,8 @@ import { useStore } from "../store.js";
 import { orderedGroups, categoriesByGroup } from "../categoryOrder.js";
 import { amountInput, fmtDate, parseRub } from "../format.js";
 import { useWindowedRows } from "../useWindowedRows.js";
-import { compareTx } from "../mergeTransactions.js";
+import { useLedgerMotion } from "./useLedgerMotion.js";
+import { mergeTransactions } from "../mergeTransactions.js";
 import TransactionAmountFilter, {
     type AmountRange,
 } from "../components/TransactionAmountFilter.jsx";
@@ -86,7 +89,7 @@ export default function TransactionsPage() {
     const linkedId = String(new URLSearchParams(window.location.search).get("transactionId"));
     const [query, setQuery] = useState(/^\d+$/.test(linkedId) ? `#${linkedId}` : "");
     const [sort, setSort] = useState<LedgerSort>(null);
-    const [catFilter, setCatFilter] = useState("all");
+    const [catFilter, setCatFilter] = useState<string[]>([]);
     const [pair] = useState(() => {
         const ids = new URLSearchParams(window.location.search).get("transferPair");
         if (ids === null || !/^\d+,\d+$/.test(ids)) return null;
@@ -102,16 +105,20 @@ export default function TransactionsPage() {
     }, [pair, snapshot.transactions]);
     const [customRange, setDateRange] = useState<DateRange>();
     const dateRange = customRange === undefined ? pairRange : customRange;
-    const [acctFilter, setAcctFilter] = useState("all");
-    const [showHidden, setShowHidden] = useState(query.startsWith("#"));
+    const [acctFilter, setAcctFilter] = useState<string[]>([]);
+    const [linkedEntry] = useState(query.startsWith("#"));
+    const [showHidden, setShowHidden] = useState(linkedEntry);
+    const [showTransfers, setShowTransfers] = useState(linkedEntry);
+    const VisibilityIcon = showHidden && showTransfers ? Eye : EyeSlash;
     const [amountRange, setAmountRange] = useState<AmountRange>([null, null]);
 
-    // hidden rows are not in the snapshot at all; the first toggle fetches them
     useEffect(() => {
-        if (showHidden) void loadHiddenTx();
-    }, [showHidden, loadHiddenTx]);
+        // Direct links bypass the Hide popover, which normally refreshes the cache.
+        if (linkedEntry) void loadHiddenTx();
+    }, [linkedEntry, loadHiddenTx]);
     const [transferring, setTransferring] = useState(false);
-    const [selected, setSelected] = useState<Set<Id>>(new Set());
+    const [selection, setSelected] = useState<Set<Id | string>>(new Set());
+    const [unmerging, setUnmerging] = useState(false);
     const [merging, setMerging] = useState(false);
     const [expanded, setExpanded] = useState(() => new Set<string>());
     const [deleting, setDeleting] = useState<Transaction | null>(null);
@@ -223,12 +230,10 @@ export default function TransactionsPage() {
         return [uncategorized, ...clone];
     };
 
-    // merged (and sorted) once here, so typing in the search box only refilters
-    // instead of re-sorting the whole ledger on every keystroke
-    const combined = useMemo(() => {
-        if (!showHidden || hiddenTx == null || hiddenTx.length === 0) return snapshot.transactions;
-        return [...snapshot.transactions, ...hiddenTx].sort(compareTx);
-    }, [snapshot.transactions, hiddenTx, showHidden]);
+    const combined = useMemo(
+        () => mergeTransactions(snapshot.transactions, hiddenTx ?? []),
+        [snapshot.transactions, hiddenTx],
+    );
 
     const transactionAmounts = useMemo(
         () => new Map([...snapshot.transactions, ...(hiddenTx ?? [])].map((t) => [t.id, t.amount])),
@@ -253,17 +258,20 @@ export default function TransactionsPage() {
                 return date >= dateRange[0] && date <= dateRange[1];
             });
         }
-        if (acctFilter !== "all") rows = rows.filter((t) => t.accountId === +acctFilter);
-        if (catFilter === "none")
-            rows = rows.filter(
-                (t) => t.categoryId == null && (t.splits == null || t.splits.length === 0),
-            );
-        else if (catFilter !== "all")
-            rows = rows.filter(
-                (t) =>
-                    t.categoryId === +catFilter ||
-                    (t.splits?.some((part) => part.categoryId === +catFilter) ?? false),
-            );
+        if (acctFilter.length) {
+            const ids = new Set(acctFilter.map(Number));
+            rows = rows.filter((t) => ids.has(t.accountId));
+        }
+        if (catFilter.length) {
+            const ids = new Set(catFilter);
+            rows = rows.filter((t) => {
+                if (t.categoryId == null && (t.splits?.length ?? 0) === 0) return ids.has("none");
+                return (
+                    ids.has(String(t.categoryId)) ||
+                    (t.splits?.some((part) => ids.has(String(part.categoryId))) ?? false)
+                );
+            });
+        }
         if (/^#\d+$/.test(q)) return rows.filter((t) => t.id === Number(q.slice(1)));
         if (q !== "")
             rows = rows.filter(
@@ -278,53 +286,34 @@ export default function TransactionsPage() {
 
     // signed, not absolute: income and expenses live on opposite sides of zero,
     // and a range that ignores the sign cannot tell "-500 ₽" from "+500 ₽"
-    const amountBounds = useMemo<[number, number] | null>(() => {
-        if (!amountSourceRows.length) return null;
+    const { filtered, transferCount, hiddenCount, amountBounds, total } = useMemo(() => {
+        const transfers = new Set<string>();
+        let hiddenCount = 0;
+        let total = 0;
         let min = Infinity;
         let max = -Infinity;
-        for (const t of amountSourceRows) {
-            min = Math.min(min, t.amount);
-            max = Math.max(max, t.amount);
-        }
-        return [min, max];
-    }, [amountSourceRows]);
+        const filtered = amountSourceRows.filter((t) => {
+            const visible =
+                (showHidden || t.hidden !== true) && (showTransfers || t.transferId == null);
+            if (visible) {
+                total++;
+                min = Math.min(min, t.amount);
+                max = Math.max(max, t.amount);
+            }
+            if (
+                (amountRange[0] !== null && t.amount < amountRange[0]) ||
+                (amountRange[1] !== null && t.amount > amountRange[1])
+            )
+                return false;
+            if (t.transferId != null) transfers.add(t.transferId);
+            if (t.hidden === true) hiddenCount++;
+            return visible;
+        });
+        const amountBounds: [number, number] | null = total ? [min, max] : null;
+        return { filtered, transferCount: transfers.size, hiddenCount, amountBounds, total };
+    }, [amountSourceRows, amountRange, showHidden, showTransfers]);
 
-    const filtered = useMemo(
-        () =>
-            amountSourceRows.filter(
-                (t) =>
-                    (amountRange[0] === null || t.amount >= amountRange[0]) &&
-                    (amountRange[1] === null || t.amount <= amountRange[1]),
-            ),
-        [amountSourceRows, amountRange],
-    );
-
-    const selectable = useMemo(
-        () =>
-            filtered.filter(
-                (t) =>
-                    t.transferId == null &&
-                    t.hidden !== true &&
-                    (t.splits?.length ?? 0) === 0 &&
-                    t.amount !== 0 &&
-                    t.source !== "adjustment" &&
-                    t.refundOfId == null &&
-                    (t.refundIds?.length ?? 0) === 0,
-            ),
-        [filtered],
-    );
-    const selectableIds = useMemo(() => new Set(selectable.map((t) => t.id)), [selectable]);
-    const chosen = useMemo(
-        () => selectable.filter((t) => selected.has(t.id)),
-        [selectable, selected],
-    );
-    const outgoing = chosen.find((t) => t.amount < 0);
-    const incoming = chosen.find((t) => t.amount > 0);
-    const canMerge = chosen.length === 2 && Boolean(outgoing && incoming);
-    const hasSelection = chosen.length > 0;
-    if (selected.size !== chosen.length) setSelected(new Set(chosen.map((t) => t.id)));
-    if (merging && !canMerge) setMerging(false);
-
+    const selectable = useMemo(() => filtered.filter((t) => t.transferId == null), [filtered]);
     // the two legs of a transfer are one row here; every item is still exactly
     // one row tall, so the windowing math below stays on a fixed row height
     const items = useMemo<LedgerItem[]>(() => {
@@ -349,6 +338,87 @@ export default function TransactionsPage() {
         }
         return result;
     }, [filtered, snapshot.transactions, expanded, sort]);
+
+    // Numeric keys select ordinary transactions; string keys select whole pairs.
+    const selectableIds = useMemo(() => {
+        const ids = new Set<Id | string>(selectable.map((t) => t.id));
+        for (const item of items) if (item.kind === "transfer") ids.add(item.transferId);
+        return ids;
+    }, [selectable, items]);
+    const selected = useMemo(() => {
+        const visible = new Set([...selection].filter((id) => selectableIds.has(id)));
+        return visible.size === selection.size ? selection : visible;
+    }, [selection, selectableIds]);
+    if (selected !== selection) setSelected(selected);
+    const transferIds = useMemo(
+        () => [...selected].filter((id) => typeof id === "string"),
+        [selected],
+    );
+    const chosen = useMemo(
+        () => selectable.filter((t) => selected.has(t.id)),
+        [selectable, selected],
+    );
+    const outgoing = chosen.find((t) => t.amount < 0);
+    const incoming = chosen.find((t) => t.amount > 0);
+    const canMerge =
+        selected.size === 2 &&
+        Boolean(outgoing && incoming) &&
+        chosen.every(
+            (t) =>
+                t.hidden !== true &&
+                (t.splits?.length ?? 0) === 0 &&
+                t.source !== "adjustment" &&
+                t.refundOfId == null &&
+                (t.refundIds?.length ?? 0) === 0,
+        );
+    const restore = chosen.length > 0 && chosen.every((t) => t.hidden === true);
+    const mixedVisibility = !restore && chosen.some((t) => t.hidden === true);
+    const visibilityDisabled = mixedVisibility || transferIds.length > 0;
+    const changeVisibility = () => {
+        const update = restore ? unhideTx : hideTx;
+        const failed: string[] = [];
+        for (const t of chosen) {
+            update(t.id, (error) => {
+                failed.push(`#${t.id} ${t.description}`);
+                return `Failed (${failed.length}): ${failed.slice(0, 3).join(", ")}. ${String(error)}`;
+            });
+        }
+        setSelected(new Set());
+    };
+    const hasSelection = selected.size > 0;
+    if (merging && !canMerge) setMerging(false);
+
+    const selectionBox = (id: Id | string) => (
+        <input
+            type="checkbox"
+            aria-label={`Select ${typeof id === "string" ? "transfer" : "transaction"} ${id}`}
+            checked={selected.has(id)}
+            onChange={() => {
+                const next = new Set(selected);
+                if (!next.delete(id)) next.add(id);
+                setSelected(next);
+            }}
+        />
+    );
+
+    const unmerge = async () => {
+        setUnmerging(true);
+        try {
+            await splitTransfer(transferIds);
+            notify({
+                title: transferIds.length === 1 ? "Transfer split" : "Transfers split",
+                theme: "success",
+            });
+        } catch (e) {
+            notify({
+                title: "Unmerge needs attention",
+                theme: "danger",
+                content: e instanceof Error ? e.message : String(e),
+            });
+        } finally {
+            setUnmerging(false);
+        }
+    };
 
     const toggleTransfer = (transferId: string) =>
         setExpanded((prev) => {
@@ -446,8 +516,6 @@ export default function TransactionsPage() {
             typeof t.id === "number" ? t.id : "parentId" in t ? t.parentId : undefined;
         if (transactionId == null) return null;
         const amount = transactionMoney(t.amount);
-        const hidden = t.hidden === true;
-        const visibilityLabel = hidden ? "Unhide transaction" : "Hide transaction";
         const editable = !splitPart && isEditable(t, leg);
         const splits = t.splits ?? [];
         const sourceTransaction = snapshot.transactions.find(
@@ -465,19 +533,7 @@ export default function TransactionsPage() {
                 className={`cat-row${leg ? " tx-row_leg" : ""}${splitPart ? " tx-row_leg" : ""}${t.hidden === true ? " tx-hidden-row" : ""}`}
             >
                 <td className="tx-selection">
-                    {editable && selectableIds.has(transactionId) && (
-                        <input
-                            type="checkbox"
-                            aria-label={`Select transaction ${transactionId}`}
-                            checked={selected.has(transactionId)}
-                            onChange={(e) => {
-                                const next = new Set(chosen.map((t) => t.id));
-                                if (e.currentTarget.checked) next.add(transactionId);
-                                else next.delete(transactionId);
-                                setSelected(next);
-                            }}
-                        />
-                    )}
+                    {!leg && selectableIds.has(transactionId) && selectionBox(transactionId)}
                 </td>
                 <td style={{ textAlign: "left" }} className="tx-cell num">
                     {editable ? (
@@ -548,26 +604,6 @@ export default function TransactionsPage() {
                             </Button>
                         )}
                         {t.hidden === true && <Tag style={{ marginLeft: 8 }}>hidden</Tag>}
-                        {t.transferId == null && !leg && (
-                            <ActionIcon
-                                className="tx-row-action"
-                                size={24}
-                                variant="subtle"
-                                aria-label={visibilityLabel}
-                                title={visibilityLabel}
-                                onClick={() =>
-                                    t.hidden === true
-                                        ? unhideTx(transactionId)
-                                        : hideTx(transactionId)
-                                }
-                            >
-                                {hidden ? (
-                                    <Eye width={14} height={14} />
-                                ) : (
-                                    <EyeSlash width={14} height={14} />
-                                )}
-                            </ActionIcon>
-                        )}
                     </div>
                 </td>
                 <td className="tx-cell">
@@ -779,6 +815,7 @@ export default function TransactionsPage() {
         rowHeight: rowH,
         anchorRef: bodyRef,
     });
+    useLedgerMotion(bodyRef, items, start, end, rowH);
     const visibleRows = items.slice(start, end);
 
     // a new filter/search jumps back to the top so you're never left staring at
@@ -817,6 +854,8 @@ export default function TransactionsPage() {
                         style={{ width: 260 }}
                     />
                     <InlineSelect
+                        multiple
+                        resetValue="all"
                         value={catFilter}
                         onChange={resetScroll(setCatFilter)}
                         data={[
@@ -833,6 +872,8 @@ export default function TransactionsPage() {
                     />
                     {activeAccounts.length > 1 && (
                         <InlineSelect
+                            multiple
+                            resetValue="all"
                             value={acctFilter}
                             onChange={resetScroll(setAcctFilter)}
                             data={[{ value: "all", label: "All accounts" }, ...acctOptions]}
@@ -843,14 +884,58 @@ export default function TransactionsPage() {
                         range={amountRange}
                         onRangeChange={resetScroll(setAmountRange)}
                         count={filtered.length}
-                        total={amountSourceRows.length}
+                        total={total}
                     />
+                    <Popover
+                        position="bottom-end"
+                        trapFocus
+                        width={158}
+                        onOpen={() => {
+                            void loadHiddenTx();
+                        }}
+                    >
+                        <Popover.Target>
+                            <Button
+                                variant="default"
+                                leftSection={<VisibilityIcon width={14} height={14} />}
+                            >
+                                Hide
+                            </Button>
+                        </Popover.Target>
+                        <Popover.Dropdown className="glass" p={4}>
+                            {[
+                                {
+                                    label: "Transfers",
+                                    count: transferCount,
+                                    shown: showTransfers,
+                                    setShown: setShowTransfers,
+                                },
+                                {
+                                    label: "Hidden",
+                                    count: hiddenTx == null ? "…" : hiddenCount,
+                                    shown: showHidden,
+                                    setShown: setShowHidden,
+                                },
+                            ].map(({ label, count, shown, setShown }) => (
+                                <UnstyledButton
+                                    key={label}
+                                    className="tx-visibility-option"
+                                    role="checkbox"
+                                    aria-checked={!shown}
+                                    onClick={() => resetScroll(setShown)(!shown)}
+                                >
+                                    <span>
+                                        {!shown && <Check width={14} height={14} aria-hidden />}
+                                    </span>
+                                    {label} ({count})
+                                </UnstyledButton>
+                            ))}
+                        </Popover.Dropdown>
+                    </Popover>
                 </div>
                 <div className="tx-count">
                     <span>{filtered.length} transactions</span>
-                    {showHidden && hiddenTx && hiddenTx.length > 0 && (
-                        <span>· {hiddenTx.length} hidden</span>
-                    )}
+                    {showHidden && hiddenCount > 0 && <span>· {hiddenCount} hidden</span>}
                     {txProgress && (
                         <ProgressRing
                             value={txProgress.total ? txProgress.loaded / txProgress.total : 0}
@@ -884,21 +969,39 @@ export default function TransactionsPage() {
                     icon={ArrowDownToLine}
                     onClick={() => openTab("statement-import", {}, "statement-import")}
                 />
-                <DockAction
-                    label="Hidden"
-                    icon={showHidden ? Eye : EyeSlash}
-                    pressed={showHidden}
-                    onClick={() => setShowHidden((v) => !v)}
-                />
                 {hasSelection && (
                     <div className="tx-dock-context">
                         <DockAction
-                            label="Merge as transfer"
-                            icon={CodeMerge}
-                            disabled={!canMerge}
-                            hint="Select one outflow and one inflow"
-                            onClick={() => setMerging(true)}
+                            label={`${restore ? "Unhide" : "Hide"} transaction${selected.size === 1 ? "" : "s"}`}
+                            icon={restore ? Eye : EyeSlash}
+                            disabled={visibilityDisabled}
+                            hint={
+                                mixedVisibility
+                                    ? "Select either hidden or visible transactions, not both"
+                                    : "Deselect transfers to change transaction visibility"
+                            }
+                            onClick={changeVisibility}
                         />
+                        {transferIds.length === selected.size ? (
+                            <DockAction
+                                label="Unmerge"
+                                icon={CodeFork}
+                                disabled={unmerging}
+                                onClick={() => void unmerge()}
+                            />
+                        ) : (
+                            <DockAction
+                                label="Merge as transfer"
+                                icon={CodeMerge}
+                                disabled={!canMerge}
+                                hint={
+                                    transferIds.length
+                                        ? "Select only transfers to unmerge, or only transactions to merge"
+                                        : "Select one outflow and one inflow"
+                                }
+                                onClick={() => setMerging(true)}
+                            />
+                        )}
                     </div>
                 )}
             </div>
@@ -914,12 +1017,12 @@ export default function TransactionsPage() {
                                         ? "Deselect all transactions"
                                         : "Select all transactions"
                                 }
-                                disabled={!selectable.length}
-                                checked={hasSelection && chosen.length === selectable.length}
+                                disabled={!selectableIds.size}
+                                checked={hasSelection && selected.size === selectableIds.size}
                                 ref={(node) => {
                                     if (node)
                                         node.indeterminate =
-                                            hasSelection && chosen.length < selectable.length;
+                                            hasSelection && selected.size < selectableIds.size;
                                 }}
                                 onChange={() =>
                                     setSelected(hasSelection ? new Set() : selectableIds)
@@ -940,6 +1043,7 @@ export default function TransactionsPage() {
                                 <TransferRow
                                     key={item.key}
                                     item={item}
+                                    selection={selectionBox(item.transferId)}
                                     accountName={(id) => acctName.get(id) ?? "—"}
                                     expanded={expanded.has(item.transferId)}
                                     onToggle={() => toggleTransfer(item.transferId)}
@@ -1040,14 +1144,12 @@ function DockAction({
     label,
     icon: Icon,
     disabled = false,
-    pressed,
     hint,
     onClick,
 }: {
     label: string;
     icon: typeof Plus;
     disabled?: boolean;
-    pressed?: boolean;
     hint?: string;
     onClick: () => void;
 }) {
@@ -1069,7 +1171,6 @@ function DockAction({
                     variant="subtle"
                     size={30}
                     aria-label={label}
-                    aria-pressed={pressed}
                     disabled={disabled}
                     onClick={onClick}
                 >

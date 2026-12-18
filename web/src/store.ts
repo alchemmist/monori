@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { api } from "./api.js";
-import { demoSnapshot } from "./demo/demoData.js";
+import { createDemoView } from "./demo/demoData.js";
 import { mergeCategories } from "./mergeCategories.js";
 import { compareTx, mergeTransactions } from "./mergeTransactions.js";
 import { refundMerchantKey } from "./engine/refunds.js";
@@ -81,8 +81,8 @@ interface StoreState {
     unlinkRefund: (txId: Id) => Promise<void>;
     deleteTransaction: (txId: Id) => Promise<boolean>;
     loadHiddenTx: () => Promise<void>;
-    hideTx: (txId: Id) => void;
-    unhideTx: (txId: Id) => void;
+    hideTx: (txId: Id, describeError?: (error: unknown) => string) => void;
+    unhideTx: (txId: Id, describeError?: (error: unknown) => string) => void;
     setTxAccount: (txId: Id, accountId: Id) => void;
     createAccount: (body: AccountCreate) => Promise<Id>;
     patchAccount: (id: Id, patch: AccountPatch) => Promise<void>;
@@ -95,7 +95,7 @@ interface StoreState {
     ) => Promise<{ transferId: string; refreshError: string | null }>;
     createTransfer: (body: TransferCreate) => Promise<string>;
     linkTransfer: (outTxId: Id, inTxId: Id, accounts?: TransferReview) => Promise<string>;
-    splitTransfer: (transferId: string) => Promise<void>;
+    splitTransfer: (transferId: string | string[]) => Promise<void>;
     deleteTransferWithLegs: (transferId: string) => Promise<void>;
     transferSuggestions: () => Promise<{ rows: TransferSuggestion[]; transactions: Transaction[] }>;
     dismissTransferSuggestion: (outTxId: Id, inTxId: Id) => Promise<void>;
@@ -378,7 +378,7 @@ export const useStore = create<StoreState>((set, get) => ({
         }
         if (isDemo()) {
             fillGeneration = {};
-            const snapshot = structuredClone(demoSnapshot);
+            const snapshot = createDemoView(import.meta.env.MODE);
             snapshotReplacementEpoch = {};
             set({
                 snapshot: { ...snapshot, transactionsTotal: snapshot.transactions.length },
@@ -1117,7 +1117,7 @@ export const useStore = create<StoreState>((set, get) => ({
         }
     },
 
-    hideTx(txId) {
+    hideTx(txId, describeError = String) {
         const stamp = sessionStamp();
         const replacementEpoch = snapshotReplacementEpoch;
         const { hiddenTx } = get();
@@ -1208,7 +1208,7 @@ export const useStore = create<StoreState>((set, get) => ({
                             toast: {
                                 title: "Failed to hide transaction",
                                 theme: "danger",
-                                content: String(e),
+                                content: describeError(e),
                             },
                         });
                         hiddenRevisions.delete(txId);
@@ -1229,7 +1229,7 @@ export const useStore = create<StoreState>((set, get) => ({
                         toast: {
                             title: "Failed to hide transaction",
                             theme: "danger",
-                            content: String(e),
+                            content: describeError(e),
                         },
                     });
                 }
@@ -1240,7 +1240,7 @@ export const useStore = create<StoreState>((set, get) => ({
         })();
     },
 
-    unhideTx(txId) {
+    unhideTx(txId, describeError = String) {
         const stamp = sessionStamp();
         let replacementEpoch = snapshotReplacementEpoch;
         const { hiddenTx } = get();
@@ -1335,7 +1335,7 @@ export const useStore = create<StoreState>((set, get) => ({
                             toast: {
                                 title: "Failed to unhide transaction",
                                 theme: "danger",
-                                content: String(e),
+                                content: describeError(e),
                             },
                         });
                         hiddenRevisions.delete(txId);
@@ -1364,7 +1364,7 @@ export const useStore = create<StoreState>((set, get) => ({
                         toast: {
                             title: "Failed to unhide transaction",
                             theme: "danger",
-                            content: String(e),
+                            content: describeError(e),
                         },
                     });
                 }
@@ -1671,18 +1671,38 @@ export const useStore = create<StoreState>((set, get) => ({
     /** Split a transfer back into two ordinary transactions. Nothing is
      * deleted: to remove the money as well, delete the two rows afterwards. */
     async splitTransfer(transferId) {
+        const ids = new Set(Array.isArray(transferId) ? transferId : [transferId]);
         if (!isDemo()) {
-            await api.splitTransfer(transferId);
-            await get().load();
+            let completed = 0;
+            let failure: string | null = null;
+            for (const id of ids) {
+                try {
+                    await api.splitTransfer(id);
+                    completed++;
+                } catch (error) {
+                    failure = `${completed} of ${ids.size} transfers split. ${String(error)}`;
+                    break;
+                }
+            }
+            const refreshError = await get().load({ preserveView: true });
+            if (refreshError !== null) {
+                const result = failure ?? "All selected transfers were split.";
+                throw new Error(`${result} Refresh failed: ${refreshError}. Reload the page.`);
+            }
+            if (failure !== null) throw new Error(failure);
             return;
         }
         const snapshot = requireSnapshot(get().snapshot);
-        const transfer = snapshot.transfers.find((t) => t.id === transferId);
+        const selectedIds: ReadonlySet<Transaction["transferId"]> = ids;
+        const transfers = new Map<Transaction["transferId"], Snapshot["transfers"][number]>(
+            snapshot.transfers.map((t) => [t.id, t]),
+        );
         set({
             snapshot: {
                 ...snapshot,
                 transactions: snapshot.transactions.map((t) => {
-                    if (t.transferId !== transferId) return t;
+                    if (!selectedIds.has(t.transferId)) return t;
+                    const transfer = transfers.get(t.transferId);
                     const savedCategory =
                         t.id === transfer?.outTxId
                             ? transfer.outCategoryId
@@ -1695,7 +1715,7 @@ export const useStore = create<StoreState>((set, get) => ({
                         categoryId: savedCategory === undefined ? t.categoryId : savedCategory,
                     };
                 }),
-                transfers: snapshot.transfers.filter((x) => x.id !== transferId),
+                transfers: snapshot.transfers.filter((x) => !ids.has(x.id)),
             },
         });
     },

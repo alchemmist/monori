@@ -20,7 +20,13 @@ describe("InlineSelect", () => {
             </div>,
         );
         screen.getByRole("button", { name: "All time" }).focus();
+        const trigger = screen.getByRole("button", { name: "All time" });
+        for (const modifier of ["gsel_field", "gsel_s", "gsel_borderless", "gsel_full"])
+            expect(trigger).not.toHaveClass(modifier);
         await user.keyboard("{Enter}");
+        const single = screen.getByRole("option", { name: "All time" });
+        expect(single).not.toHaveClass("gsel__multi-option");
+        expect(single.querySelector("span")).toBeNull();
         expect(screen.getByRole("textbox")).toHaveFocus();
         await user.keyboard("202");
         expect(screen.getByRole("option", { name: "2024" })).toHaveAttribute(

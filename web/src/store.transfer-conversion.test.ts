@@ -414,18 +414,25 @@ it("splits legacy demo legs even when transfer metadata is unavailable", async (
     seed({
         accounts: [{ id: 1 }, { id: 2 }],
         transactions: [
+            tx(0, { categoryId: 5 }),
             tx(1, { transferId: "legacy", categoryId: 2, amount: -100, accountId: 1 }),
             tx(2, { transferId: "legacy", categoryId: 3, amount: 100, accountId: 2 }),
+            tx(3, { transferId: "other", amount: -100, categoryId: null }),
+            tx(4, { transferId: "other", amount: 100, categoryId: null }),
         ],
-        transfers: [],
+        transfers: [{ id: "other", outTxId: 3, inTxId: 4 }],
     });
     await useStore.getState().splitTransfer("legacy");
     expect(
         useStore.getState().snapshot!.transactions.map((t) => [t.transferId, t.categoryId]),
     ).toEqual([
+        [null, 5],
         [null, 2],
         [null, 3],
+        ["other", null],
+        ["other", null],
     ]);
+    expect(useStore.getState().snapshot!.transfers.map((t) => t.id)).toEqual(["other"]);
 });
 
 it("keeps existing categories when a legacy demo transfer has no saved categories", async () => {
@@ -893,4 +900,24 @@ it("links loaded remote rows without reloading the ledger", async () => {
         [7, 8].map((id) => ({ id, transferId: "linked", categoryId: null })),
     );
     expect(snapshot.transfers).toMatchObject([{ id: "linked", outCategoryId: 3, inCategoryId: 4 }]);
+});
+
+it("distinguishes a failed refresh from a failed split and stops on the first failure", async () => {
+    setPath("/transactions");
+    const load = vi.fn().mockResolvedValue("offline");
+    useStore.setState({ load });
+    const split = vi.spyOn(api, "splitTransfer").mockResolvedValue({ ok: true });
+    await expect(useStore.getState().splitTransfer(["a", "a", "b"])).rejects.toThrow(
+        "All selected transfers were split. Refresh failed: offline. Reload the page.",
+    );
+    expect(split.mock.calls).toEqual([["a"], ["b"]]);
+    split.mockClear().mockRejectedValueOnce(new Error("conflict"));
+    await expect(useStore.getState().splitTransfer(["c", "d"])).rejects.toThrow(
+        "0 of 2 transfers split. Error: conflict Refresh failed: offline. Reload the page.",
+    );
+    expect(split.mock.calls).toEqual([["c"]]);
+    expect(load).toHaveBeenCalledTimes(2);
+    expect(load).toHaveBeenCalledWith({ preserveView: true });
+    load.mockResolvedValue(null);
+    await expect(useStore.getState().splitTransfer("e")).resolves.toBeUndefined();
 });

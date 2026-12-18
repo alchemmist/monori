@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { Combobox, useCombobox } from "@mantine/core";
-import { ChevronDown } from "@gravity-ui/icons";
+import { Check, ChevronDown } from "@gravity-ui/icons";
 import type { CSSProperties } from "react";
 
 export interface SelectOption {
@@ -29,9 +29,10 @@ const norm = (option: string | SelectOption): SelectOption =>
 const isSection = (datum: SelectDatum): datum is SelectSection =>
     typeof datum === "object" && "options" in datum && Array.isArray(datum.options);
 
-interface InlineSelectProps {
-    value: string | null;
-    onChange: (value: string) => void;
+type InlineSelectProps = (
+    | { multiple?: false; value: string | null; onChange: (value: string) => void }
+    | { multiple: true; value: string[]; onChange: (value: string[]) => void; resetValue: string }
+) & {
     data: SelectDatum[];
     label?: string;
     field?: boolean;
@@ -43,7 +44,7 @@ interface InlineSelectProps {
     fullWidth?: boolean;
     className?: string;
     style?: CSSProperties;
-}
+};
 
 /* THE select of this app — every dropdown goes through it and opens the same
  * frosted-glass surface (see .glass in theme.css).
@@ -52,21 +53,21 @@ interface InlineSelectProps {
  * forms), `borderless` drops the border for table rows, `small` is the compact
  * 24px size, search is enabled by default. Pass
  * grouped data (`[{ group, kind, options }]`) to render labelled sections. */
-export default function InlineSelect({
-    value,
-    onChange,
-    data,
-    label,
-    field = false,
-    searchable = true,
-    placeholder = "—",
-    small = false,
-    disabled = false,
-    borderless = false,
-    fullWidth = false,
-    className = "",
-    style,
-}: InlineSelectProps) {
+export default function InlineSelect(props: InlineSelectProps) {
+    const { value, onChange, multiple } = props;
+    const {
+        data,
+        label,
+        field = false,
+        searchable = true,
+        placeholder = "—",
+        small = false,
+        disabled = false,
+        borderless = false,
+        fullWidth = false,
+        className = "",
+        style,
+    } = props;
     const [search, setSearch] = useState("");
     const optionsRef = useRef<HTMLDivElement>(null);
     const combobox = useCombobox({
@@ -97,7 +98,8 @@ export default function InlineSelect({
     const allOpts = grouped
         ? [...loose, ...inputSections.flatMap((section) => section.options.map(norm))]
         : data.filter((datum): datum is string | SelectOption => !isSection(datum)).map(norm);
-    const current = allOpts.find((o) => o.value === value);
+    const currentValue = multiple === true ? (value[0] ?? props.resetValue) : value;
+    const current = allOpts.find((o) => o.value === currentValue);
 
     // while searching keep a section whose group name matches (show all its
     // options), otherwise filter its options; drop sections left empty
@@ -128,15 +130,26 @@ export default function InlineSelect({
         }
     }, [dropdownOpened, q, resetSelectedOption, selectFirstOption]);
 
-    const renderOption = (option: SelectOption) => (
-        <Combobox.Option
-            key={option.value}
-            value={option.value}
-            data-selected={option.value === value || undefined}
-        >
-            {option.label}
-        </Combobox.Option>
-    );
+    const renderOption = (option: SelectOption) => {
+        const selected =
+            multiple === true && value.length
+                ? value.includes(option.value)
+                : option.value === currentValue;
+        return (
+            <Combobox.Option
+                key={option.value}
+                value={option.value}
+                data-selected={selected || undefined}
+                aria-selected={selected}
+                className={multiple === true ? "gsel__multi-option" : undefined}
+            >
+                {multiple === true && (
+                    <span>{selected && <Check width={14} height={14} aria-hidden />}</span>
+                )}
+                {option.label}
+            </Combobox.Option>
+        );
+    };
 
     return (
         <Combobox
@@ -146,6 +159,12 @@ export default function InlineSelect({
             offset={4}
             width={field ? "target" : 220}
             onOptionSubmit={(v) => {
+                if (multiple === true) {
+                    if (v === props.resetValue) onChange([]);
+                    else if (value.includes(v)) onChange(value.filter((id) => id !== v));
+                    else onChange([...value, v]);
+                    return;
+                }
                 combobox.focusTarget();
                 onChange(v);
                 combobox.closeDropdown();
@@ -174,6 +193,7 @@ export default function InlineSelect({
                     {label != null && label !== "" && <span className="gsel__label">{label}</span>}
                     <span className={`gsel__text${current ? "" : " gsel__text_empty"}`}>
                         {current?.label ?? placeholder}
+                        {multiple === true && value.length > 1 && ` +${value.length - 1}`}
                     </span>
                     <ChevronDown width={14} height={14} className="gsel__chev" />
                 </button>
@@ -200,6 +220,7 @@ export default function InlineSelect({
                         )}
                         <Combobox.Options
                             ref={optionsRef}
+                            aria-multiselectable={multiple}
                             style={{ maxHeight: 264, overflowY: "auto" }}
                         >
                             {nothing && <Combobox.Empty>Nothing found</Combobox.Empty>}

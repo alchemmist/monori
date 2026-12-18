@@ -302,3 +302,21 @@ function build(): Snapshot {
 }
 
 export const demoSnapshot = build();
+
+// The signed-in seeder uses dates to deduplicate transfers. Only change the
+// isolated preview copy, never the canonical data used for persistent imports.
+export function createDemoView(mode: string): Snapshot {
+    const view = structuredClone(demoSnapshot);
+    if (mode === "development") {
+        const dates = new Map<number, string>();
+        view.transfers.slice(-3).forEach((transfer, i) => {
+            const date = `2026-12-${28 + i}`;
+            transfer.createdAt = date;
+            dates.set(transfer.outTxId, date);
+            dates.set(transfer.inTxId, date);
+        });
+        for (const row of view.transactions) row.date = dates.get(row.id) ?? row.date;
+        view.transactions.sort(compareTx);
+    }
+    return view;
+}

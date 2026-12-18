@@ -15,6 +15,7 @@ type MergedTransfer = Extract<TransferTableItem, { kind: "transfer" }>;
  */
 export default function TransferRow({
     item,
+    selection,
     accountName,
     expanded,
     onToggle,
@@ -22,6 +23,7 @@ export default function TransferRow({
     onDelete,
 }: {
     item: MergedTransfer;
+    selection?: React.ReactNode;
     accountName: (accountId: number) => string;
     expanded: boolean;
     onToggle: () => void;
@@ -36,7 +38,7 @@ export default function TransferRow({
 
     return (
         <tr className="cat-row tx-row_transfer">
-            <td className="tx-selection" />
+            <td className="tx-selection">{selection}</td>
             <td style={{ textAlign: "left" }} className="num">
                 {fmtDate(item.out.date)}
                 {!sameDay && (

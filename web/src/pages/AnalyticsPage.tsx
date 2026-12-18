@@ -983,7 +983,10 @@ function DisciplineSurface({ children }: { children: React.ReactNode }) {
                 );
             }}
             onMouseLeave={() => setTarget(null)}
-            onScroll={() => setTarget(null)}
+            onScroll={({ currentTarget }) => {
+                currentTarget.toggleAttribute("data-scrolled", currentTarget.scrollLeft > 0);
+                setTarget(null);
+            }}
         >
             {children}
             {target && <Tooltip opened target={target} label={target.getAttribute("aria-label")} />}
