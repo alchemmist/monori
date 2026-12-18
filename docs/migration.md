@@ -203,3 +203,50 @@ something ambiguous. The ones a hand-kept workbook usually raises:
   computed wrong. `scripts/verify_migration.py` imports a workbook into a
   throwaway database and lists every such cell, marking the ones where the sheet
   contradicts itself.
+
+## Backfill historical refunds from bank references
+
+Schema 0033 does not guess which purchases were refunded. The historical ledger
+has no bank operation IDs. A merchant, an amount, a category or even a unique
+ledger hash **does not establish a refund**. Without authoritative references,
+leave the assignments untouched and use **Mark as refund** when appropriate.
+
+For an offline backfill, first back up the database and stop other writers.
+Prepare a private JSON file for one owner and account, using a complete trusted
+bank export that explicitly identifies each refund's original operation:
+
+```json
+{
+    "user_id": 7,
+    "account_id": 12,
+    "operations": [
+        { "bank_id": "purchase-1", "ledger_hash": "<64 lowercase hex characters>" },
+        {
+            "bank_id": "return-1",
+            "original_bank_id": "purchase-1",
+            "ledger_hash": "<64 lowercase hex characters>"
+        }
+    ]
+}
+```
+
+Use the actual bank IDs, not generated IDs. Compute `ledger_hash` for each
+bank row with `monori.server.app.importer.tx_hash(account_id, date_iso,
+amount_kop, description)` using the exact import normalization. The tool trusts
+the supplied mapping; it cannot authenticate the file or reconstruct bank IDs.
+Do not commit the file or put its contents into logs.
+
+Set only `MONORI_DB` (existing SQLite file) or `MONORI_DATABASE_URL` (PostgreSQL).
+Run with the server installed, first without and then with `--apply`:
+
+```sh
+python -m monori.server.app.backfill_refunds /private/references.json
+python -m monori.server.app.backfill_refunds /private/references.json --apply
+```
+
+The preview counts eligible links without writing. Apply rechecks under the
+application write lock and inserts `refund_links` atomically. Both transactions
+must map uniquely, belong to the same account and already have the same expense
+category. Splits, transfers, adjustments, stale hashes and existing links are
+skipped. A group exceeding the remaining purchase amount is skipped as a whole.
+Rerunning does not duplicate links. No operation is recategorized.
