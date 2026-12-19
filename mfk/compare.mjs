@@ -174,6 +174,7 @@ for (const n of [1000, 10000, 100000]) {
         for (const row of baseline.totals)
             equal(analytics.categories[row.id].total, String(row.total));
         equal(analytics.expense.merchants[0].total, String(baseline.merchants[0].total));
+        const trip = old.categories.find((category) => category.id === "trip");
         for (let i = 0; i < 12; i++) {
             const month = budget.months[`2026-${String(i + 1).padStart(2, "0")}`];
             for (const key of ["available", "overspent", "refunds"])
@@ -184,7 +185,7 @@ for (const n of [1000, 10000, 100000]) {
             }
             equal(
                 month.categories.trip.goal.percent,
-                goalProgress(old.categories[2], old.budgets, 2026, i + 1).percent,
+                goalProgress(trip, old.budgets, 2026, i + 1).percent,
             );
         }
         console.log({

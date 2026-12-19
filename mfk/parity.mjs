@@ -22,9 +22,9 @@ const runtimes = {
 for (const { id, facts, expected, checks } of catalog) {
     const variants = new Map([["original", facts]]);
     if (facts.refunds?.length > 1)
-        variants.set("reversed", { ...facts, refunds: [...facts.refunds].reverse() });
+        variants.set("reversed-refunds", { ...facts, refunds: [...facts.refunds].reverse() });
     if (facts.state?.facts.length > 1)
-        variants.set("reversed", {
+        variants.set("reversed-facts", {
             ...facts,
             state: { ...facts.state, facts: [...facts.state.facts].reverse() },
         });
@@ -32,15 +32,16 @@ for (const { id, facts, expected, checks } of catalog) {
         variants.set("apply", { ...facts, action: { apply: facts.action.preview } });
     const reference = checks ? JSON.parse(runtimes.CLI(JSON.stringify(facts))) : expected;
     if (checks) {
-        for (const [path, value] of Object.entries(checks))
-            deepStrictEqual(
-                path
-                    .slice(1)
-                    .split("/")
-                    .reduce((o, k) => o?.[k], reference),
-                value,
-                `${id}: ${path}`,
-            );
+        deepStrictEqual(Object.keys(checks).length > 0, true, `${id}: empty checks`);
+        for (const [path, value] of Object.entries(checks)) {
+            let actual = reference;
+            for (const token of path.slice(1).split("/")) {
+                const key = token.replaceAll("~1", "/").replaceAll("~0", "~");
+                deepStrictEqual(Object.hasOwn(actual, key), true, `${id}: missing ${path}`);
+                actual = actual[key];
+            }
+            deepStrictEqual(actual, value, `${id}: ${path}`);
+        }
         if (reference.effects) {
             const native = execFileSync(
                 "target/mfk-env/bin/python",

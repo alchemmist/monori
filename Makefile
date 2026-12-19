@@ -499,11 +499,12 @@ mfk-wasm:
 	wasm-bindgen --target web --out-dir target/mfk-web target/wasm32-unknown-unknown/release/mfk_wasm.wasm
 
 mfk-wheel:
-	uvx maturin@1.16.0 build --locked --release -m mfk/python/Cargo.toml -i "$(MFK_PYTHON)"
+	rm -f target/mfk-wheels/monori_mfk-*.whl
+	uvx maturin@1.16.0 build --out target/mfk-wheels --locked --release -m mfk/python/Cargo.toml -i "$(MFK_PYTHON)"
 
 mfk-parity: mfk-test mfk-wasm mfk-wheel
 	uv venv --clear --python "$(MFK_PYTHON)" target/mfk-env
-	uv pip install --no-cache --python target/mfk-env/bin/python --no-index --find-links target/wheels monori-mfk==0.2.0
+	uv pip install --no-cache --python target/mfk-env/bin/python --no-index target/mfk-wheels/monori_mfk-*.whl
 	node mfk/parity.mjs
 
 .PHONY: mfk-proofs

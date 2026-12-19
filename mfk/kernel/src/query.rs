@@ -194,7 +194,10 @@ impl Book {
         } else if !detail && self.cache.get().is_none() {
             let new = self.summarize(c)?;
             match self.cache.set(new) {
-                Ok(()) => self.cache.get().expect("summary was just initialized"),
+                Ok(()) => self
+                    .cache
+                    .get()
+                    .ok_or_else(|| err("missing_summary", "state"))?,
                 Err(value) => {
                     local = value;
                     &local
@@ -292,7 +295,7 @@ impl Book {
             {
                 return Err(m.error("unavailable_target"));
             }
-            for post in self.postings(i).into_iter().flatten() {
+            for post in self.postings(i)?.into_iter().flatten() {
                 balance[1] += post.bank;
                 match post.kind {
                     Kind::Transfer => transit += post.offset(),

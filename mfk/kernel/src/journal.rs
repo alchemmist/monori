@@ -1,4 +1,4 @@
-use crate::model::{Book, Operation};
+use crate::model::{Book, Operation, Result};
 use serde::Serialize;
 
 #[derive(Clone, Copy, Serialize)]
@@ -30,12 +30,12 @@ impl Posting {
     }
 }
 impl Book {
-    pub fn postings(&self, i: usize) -> [Option<Posting>; 2] {
+    pub fn postings(&self, i: usize) -> Result<[Option<Posting>; 2]> {
         let entry = &self.entries[i];
         let bank = i128::from(entry.amount.minor());
         if entry.peer.is_some() {
             let fee = i128::from(entry.fee);
-            return [
+            return Ok([
                 Some(Posting {
                     kind: Kind::Transfer,
                     bank: bank + fee,
@@ -44,17 +44,19 @@ impl Book {
                     kind: Kind::Expense,
                     bank: -fee,
                 }),
-            ];
+            ]);
         }
         let kind = match self.state.facts[i].operation {
-            None => return [None, None],
+            None => return Ok([None, None]),
             Some(Operation::Income { .. }) => Kind::Income,
             Some(Operation::Expense { .. }) => Kind::Expense,
             Some(Operation::Refund { .. }) => Kind::Refund,
             Some(Operation::OpeningBalance) => Kind::OpeningBalance,
             Some(Operation::Adjustment) => Kind::Adjustment,
-            Some(Operation::Transfer { .. }) => unreachable!("validated transfers have two legs"),
+            Some(Operation::Transfer { .. }) => {
+                return Err(self.state.facts[i].movement.error("missing_leg"));
+            }
         };
-        [Some(Posting { kind, bank }), None]
+        Ok([Some(Posting { kind, bank }), None])
     }
 }

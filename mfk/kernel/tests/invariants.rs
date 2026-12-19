@@ -79,6 +79,7 @@ fn malformed_links() {
         ("/1/operation/refund/part", "lost", "missing_target"),
         ("/1/movement/date", "2025-12-01", "refund_before_purchase"),
         ("/1/movement/amount", "0", "invalid_credit"),
+        ("/1/movement/amount", "-1", "invalid_credit"),
         ("/1/movement/account", "unknown", "missing_account"),
         ("/1/movement/amount", "+1", "invalid_minor_units"),
     ] {
@@ -292,4 +293,39 @@ fn lifetime_assignments_are_not_a_goal_balance() {
         v["effects"]["budget"]["months"]["2026-01"]["categories"]["food"]["balance"],
         "1"
     );
+}
+
+#[test]
+fn mixed_commands_are_atomic() {
+    let mut r = fixture("RECONCILE-001");
+    let commands = &mut r["action"]["preview"]["commands"];
+    commands
+        .as_array_mut()
+        .unwrap()
+        .insert(0, json!({"delete":"missing"}));
+    assert_eq!(run(&r)["error"]["code"], "reconcile_alone");
+    let mut mixed = fixture("CLASSIFY-001");
+    mixed["action"]["preview"]["commands"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"assign":{"category":"food","period":"2025-11","amount":"4000"}}));
+    let output = run(&mixed);
+    assert_eq!(output["state"]["assignments"][0]["amount"], "4000");
+    assert_eq!(
+        output["effects"]["budget"]["months"]["2026-01"]["categories"]["food"]["balance"],
+        "1000"
+    );
+}
+#[test]
+fn disjoint_contracts_and_signed_openings() {
+    let mut r = fixture("RECONCILE-001");
+    r["action"] = json!("validate");
+    r["state"]["facts"][0]["movement"]["amount"] = json!(i64::MIN.to_string());
+    assert_eq!(run(&r)["error"]["code"], "overflow");
+    r["state"]["facts"][0]["movement"]["amount"] = json!("-1");
+    assert_eq!(run(&r)["valid"], true);
+    r["purchase"] = r["state"]["facts"][0]["movement"].clone();
+    r["refunds"] = json!([]);
+    r["category"] = json!("food");
+    assert_eq!(run(&r)["error"]["code"], "invalid_request");
 }

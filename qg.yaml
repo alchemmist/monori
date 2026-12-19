@@ -70,6 +70,7 @@ operations:
     finance-kernel:
         title: Finance kernel verification
         run: |
+            set -euo pipefail
             rustup toolchain install 1.100.0 --profile minimal --component rustfmt,clippy --target wasm32-unknown-unknown
             export RUSTUP_TOOLCHAIN=1.100.0
             cargo install --locked wasm-bindgen-cli --version 0.2.130

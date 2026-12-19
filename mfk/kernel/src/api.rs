@@ -129,6 +129,18 @@ impl Book {
         }
     }
     fn transition(&self, change: Change) -> Result<Value> {
+        if change.commands.is_empty() {
+            return Err(err("empty_command", "commands"));
+        }
+        let reconcile = change.commands.iter().find_map(|command| match command {
+            Command::Reconcile { id, .. } => Some(id),
+            _ => None,
+        });
+        if let Some(id) = reconcile
+            && change.commands.len() != 1
+        {
+            return Err(err("reconcile_alone", &id.0));
+        }
         let planning = change.commands.iter().all(|c| {
             matches!(
                 c,
@@ -150,19 +162,11 @@ impl Book {
         let ctx = change.context;
         let before = self.project(&ctx);
         if let Err(e) = &before
-            && (!matches!(e.code, "overflow" | "unavailable_target")
-                || change
-                    .commands
-                    .iter()
-                    .any(|c| matches!(c, Command::Reconcile { .. })))
+            && (!matches!(e.code, "overflow" | "unavailable_target") || reconcile.is_some())
         {
             return Err(err(e.code, &e.fact));
         }
         let missing = |id: &str| err("missing_fact", id);
-        let count = change.commands.len();
-        if count == 0 {
-            return Err(err("empty_command", "commands"));
-        }
         for command in change.commands {
             match command {
                 Command::Insert(f) => state.facts.push(f),
@@ -285,9 +289,6 @@ impl Book {
                     account,
                     target,
                 } => {
-                    if count != 1 {
-                        return Err(err("reconcile_alone", &id.0));
-                    }
                     let baseline = before.as_ref().map_err(|e| err(e.code, &e.fact))?;
                     let accepted = baseline["ledger"]["accounts"][&account.0]["accepted"]
                         .as_str()
