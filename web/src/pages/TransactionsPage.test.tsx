@@ -44,6 +44,66 @@ describe("TransactionsPage", () => {
         vi.clearAllMocks();
     });
 
+    function copy(target: HTMLElement = document.body) {
+        const setData = vi.fn();
+        fireEvent.copy(target, { clipboardData: { setData } });
+        return setData.mock.calls[0]?.[1] as string | undefined;
+    }
+
+    it("selects and copies the full filtered ledger across virtual windows", async () => {
+        seed({
+            accounts,
+            transactions: [
+                ...Array.from({ length: 100 }, (_, i) => tx(i + 1)),
+                tx(101, { description: "excluded" }),
+            ],
+        });
+        const { container } = renderUI(<TransactionsPage />);
+        const search = screen.getByPlaceholderText("Search description or comment");
+        fireEvent.change(search, { target: { value: "tx" } });
+        expect(fireEvent.keyDown(search, { ctrlKey: true, key: "a" })).toBe(true);
+        expect(screen.getByLabelText("Select all transactions")).not.toBeChecked();
+        expect(fireEvent.keyDown(document.body, { ctrlKey: true, key: "ф", code: "KeyA" })).toBe(
+            false,
+        );
+        expect(screen.getByLabelText("Deselect all transactions")).toBeChecked();
+        expect(copy(search)).toBeUndefined();
+        const csv = copy()!;
+        expect(csv.split("\r\n")).toHaveLength(101);
+        expect(csv).not.toContain("excluded");
+        const first = screen.getAllByLabelText(/^Select transaction /)[0]!;
+        const body = container.querySelector("tbody")!;
+        vi.spyOn(body, "getBoundingClientRect").mockReturnValue(
+            DOMRect.fromRect({ y: -50 * first.closest("tr")!.getBoundingClientRect().height }),
+        );
+        fireEvent.scroll(window);
+        await waitFor(() => expect(first).not.toBeInTheDocument());
+        expect(screen.getAllByLabelText(/^Select transaction /)[0]).toBeChecked();
+        expect(copy()).toBe(csv);
+    });
+
+    it("copies only checked transactions as escaped CSV and leaves native copy alone otherwise", () => {
+        seed({
+            accounts,
+            groups,
+            categories,
+            transactions: [
+                tx(1, { description: 'Cafe, "A"', amount: -1234, comment: "one\ntwo" }),
+                tx(2, { comment: "=1+2" }),
+                tx(3),
+            ],
+        });
+        renderUI(<TransactionsPage />);
+        expect(copy()).toBeUndefined();
+        fireEvent.keyDown(document.body, { metaKey: true, key: "a" });
+        const box = screen.getByLabelText("Select transaction 3");
+        fireEvent.click(box);
+        const csv = copy(box)!;
+        expect(csv).toContain('2026-03-05,"Cafe, ""A""",-12.34,,Card,Food,"one\ntwo"');
+        expect(csv).toContain("tx 2,-10.00,,Card,Food,'=1+2");
+        expect(csv).not.toContain("tx 3");
+    });
+
     it("shows a bank action in the dock only for a single linked transaction", async () => {
         const bankUrl = "https://bank.yandex.ru/my/transactions-history/123";
         seed({ accounts, transactions: [tx(1, { bankUrl }), tx(2), tx(3)] });

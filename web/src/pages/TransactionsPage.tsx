@@ -36,6 +36,7 @@ import { orderedGroups, categoriesByGroup } from "../categoryOrder.js";
 import { amountInput, fmtDate, parseRub } from "../format.js";
 import { useWindowedRows } from "../useWindowedRows.js";
 import { useLedgerReloadScroll } from "./useLedgerReloadScroll.js";
+import { transactionCsv } from "./transactionCsv.js";
 import { useLedgerSelection } from "./useLedgerSelection.js";
 import { useLedgerMotion } from "./useLedgerMotion.js";
 import { mergeTransactions } from "../mergeTransactions.js";
@@ -77,6 +78,22 @@ interface SplitTableItem {
     tx: EffectiveTransaction;
 }
 type LedgerItem = TransferTableItem | SplitTableItem;
+
+function ledgerShortcut(event: Event) {
+    if (
+        event.defaultPrevented ||
+        document.querySelector('[role="dialog"], [role="alertdialog"], dialog[open]')
+    )
+        return false;
+    const target = event.target;
+    return !(
+        target instanceof HTMLElement &&
+        (target.isContentEditable ||
+            target.closest(
+                'input:not([type="checkbox"]), textarea, select, [role="textbox"], [contenteditable="true"]',
+            ))
+    );
+}
 
 export default function TransactionsPage() {
     const snapshot = useStore((s) => s.snapshot);
@@ -659,13 +676,53 @@ export default function TransactionsPage() {
         });
     };
 
-    const restoring = useLedgerReloadScroll(
+    const pending =
         txProgress !== null ||
-            (showHidden && loadingHidden && hiddenTx === null) ||
-            (loadingLink && !linkFailed),
+        (showHidden && loadingHidden && hiddenTx === null) ||
+        (loadingLink && !linkFailed);
+    const incomplete =
         (showHidden && hiddenTx === null) ||
-            snapshot.transactions.length < (snapshot.transactionsTotal ?? 0),
-    );
+        snapshot.transactions.length < (snapshot.transactionsTotal ?? 0);
+    const restoring = useLedgerReloadScroll(pending, incomplete);
+
+    const selectAll = useEffectEvent((event: KeyboardEvent) => {
+        if (
+            !(event.ctrlKey || event.metaKey) ||
+            event.altKey ||
+            event.shiftKey ||
+            (event.code !== "KeyA" && event.key.toLowerCase() !== "a") ||
+            !ledgerShortcut(event)
+        )
+            return;
+        event.preventDefault();
+        if (event.repeat) return;
+        window.getSelection()?.removeAllRanges();
+        if (pending || incomplete) {
+            notify({ title: "Select all is unavailable until all transactions are loaded" });
+            return;
+        }
+        setSelected(new Set(selectionMembers.keys()));
+    });
+    const copySelected = useEffectEvent((event: ClipboardEvent) => {
+        if (!selected.size || !event.clipboardData || !ledgerShortcut(event)) return;
+        // Walk the full sorted ledger, never the mounted window or expanded child rows.
+        const rows: Transaction[] = [];
+        for (const item of items) {
+            if (item.kind === "transfer" && selected.has(item.transferId))
+                rows.push(item.out, item.in);
+            if (item.kind === "tx" && selected.has(item.tx.id)) rows.push(item.tx);
+        }
+        event.clipboardData.setData("text/plain", transactionCsv(rows, acctById, catById));
+        event.preventDefault();
+    });
+    useEffect(() => {
+        document.addEventListener("keydown", selectAll);
+        document.addEventListener("copy", copySelected);
+        return () => {
+            document.removeEventListener("keydown", selectAll);
+            document.removeEventListener("copy", copySelected);
+        };
+    }, []);
     const jumped = useRef(restoring);
     const jumpToLinkedRow = useEffectEvent(jumpToTransaction);
     useEffect(() => {
