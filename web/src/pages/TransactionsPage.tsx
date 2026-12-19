@@ -848,7 +848,7 @@ export default function TransactionsPage() {
                             className="tx-refund-amount"
                             onClick={() => jumpToTransaction(t.refundIds![0]!)}
                         >
-                            refunded · {transactionMoney(refundTotals[t.id] ?? 0)}
+                            refunded · {transactionMoney(refundTotals[t.id]!)}
                         </Button>
                     )}
                 </td>

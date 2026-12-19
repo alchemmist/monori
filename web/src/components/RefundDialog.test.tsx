@@ -51,7 +51,7 @@ describe("RefundDialog", () => {
         const receipt = {
             ...purchase,
             splits: [
-                { id: 8, uid: "books", categoryId: 4, amount: -6000, comment: "Paperback" },
+                { id: 8, categoryId: 4, amount: -6000, comment: "Paperback" },
                 { id: 9, uid: "food", categoryId: 5, amount: -4000, comment: "Groceries" },
             ],
         };

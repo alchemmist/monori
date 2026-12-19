@@ -482,3 +482,42 @@ it("does not render a retained previous-user ledger when a new user's load fails
     ).toBeInTheDocument();
     expect(screen.queryByText("Private previous ledger")).not.toBeInTheDocument();
 });
+
+it.each(["mixed", "incomplete", "loading", "dashboard", "accounts"])(
+    "withholds projections for %s history",
+    async (mode) => {
+        localStorage.setItem("monori_token", "session");
+        const user = { id: 1, email: "test@example.com" };
+        vi.mocked(api.authMe).mockResolvedValue(user);
+        useStore.setState({ user, authChecked: true });
+        const snapshot = seed({
+            accounts: [
+                { id: 1, currency: "RUB" },
+                { id: 2, currency: "USD" },
+            ],
+        });
+        vi.mocked(api.snapshot).mockResolvedValue({
+            ...snapshot,
+            transactionsTotal: mode === "mixed" ? 0 : 10,
+        });
+        if (mode === "loading") vi.mocked(api.transactions).mockReturnValue(new Promise(() => {}));
+        else vi.mocked(api.transactions).mockRejectedValue(new Error("offline"));
+        renderRoute(
+            mode === "dashboard"
+                ? "/dashboard"
+                : mode === "loading" || mode === "accounts"
+                  ? "/accounts"
+                  : "/budget",
+        );
+        if (mode === "loading")
+            expect(
+                await screen.findByRole("progressbar", { name: "Loading transactions" }),
+            ).toBeInTheDocument();
+        else
+            expect(
+                await screen.findByText(
+                    mode === "mixed" ? /require accounts in one currency/ : /history is incomplete/,
+                ),
+            ).toBeInTheDocument();
+    },
+);

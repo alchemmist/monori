@@ -1,3 +1,5 @@
+import { decimalMinor } from "./engine/kernel.js";
+
 export const MONTHS = [
     "January",
     "February",
@@ -77,17 +79,17 @@ export function exactAmountInput(kop: number | null): string {
 
 /** "12 345,50" or "12345.5" -> kopecks (integer), null if invalid */
 export function parseRub(input: unknown): number | null {
-    const value = Number(String(input).trim().replace(/\s/g, "").replace(",", "."));
-    return Number.isFinite(value) ? normalizeKop(Math.round(value * 100)) : null;
+    return normalizeKop(parseExactRub(input));
 }
 
 export function parseExactRub(input: unknown): number | null {
-    const s = String(input).trim().replace(/\s| /g, "").replace(",", ".");
-    if (!s) return 0;
-    if (!/^[+-]?(?:\d+(?:\.\d{0,2})?|\.\d{1,2})$/.test(s)) return null;
-    const [whole, fraction = ""] = s.split(".");
-    const kop = Number(`${whole}${fraction.padEnd(2, "0")}`);
-    return Number.isSafeInteger(kop) ? kop : null;
+    const text = String(input).replace(/\s/g, "").replace(",", ".");
+    if (!text) return 0;
+    // The editor permits a leading decimal point or a separator awaiting digits.
+    const decimal = text
+        .replace(/^([+-]?)\.(?=\d)/, (_, sign: string) => `${sign}0.`)
+        .replace(/^([+-]?\d+)\.$/, "$1");
+    return decimalMinor(decimal);
 }
 
 export function fmtDate(iso: string): string {

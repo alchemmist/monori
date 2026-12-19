@@ -10,7 +10,7 @@ export const fraction = z.tuple([minor, minor]).nullable();
 const totals = z.object({ income: minor, expense: minor, net: minor, savings: fraction });
 export const annual = z.record(
     z.string(),
-    totals.extend({ average_expense: fraction, months: z.number().int() }),
+    totals.extend({ average_expense: fraction.unwrap(), months: z.number().int().positive() }),
 );
 const matrix = z.object({ top: z.array(z.string()), other: amounts, years: amounts, total: minor });
 const stats = z.object({
@@ -86,6 +86,16 @@ function read(result: string) {
     if (error.success)
         throw new Error(`MFK ${error.data.error.code}: ${error.data.error.fact ?? "request"}`);
     return parsed;
+}
+const decimalResult = z.union([
+    z.object({ value: minor }),
+    z.object({ error: z.object({ code: z.enum(["invalid_amount", "overflow"]) }) }),
+]);
+export function decimalMinor(decimal: string): number | null {
+    const result = decimalResult.parse(JSON.parse(calculate(encode({ decimal }))));
+    if ("error" in result) return null;
+    const amount = Number(result.value);
+    return Number.isSafeInteger(amount) ? amount : null;
 }
 export function utility<T>(schema: z.ZodType<T>, input: unknown): T {
     const result = z.object({ value: z.unknown() }).parse(read(calculate(encode(input))));

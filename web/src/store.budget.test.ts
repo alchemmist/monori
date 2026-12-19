@@ -827,3 +827,14 @@ describe("copyBudgetYear", () => {
         expect(useStore.getState().snapshot!.budgets).toBe(before);
     });
 });
+
+it("retains a newer optimistic edit and submits the completed bulk value as its baseline", async () => {
+    vi.spyOn(api, "bulkBudgets").mockResolvedValue({ set: 1 });
+    const put = vi.spyOn(api, "putBudget").mockResolvedValue({ ok: true });
+    const cell = { categoryId: 7, year: 2027, month: 3 };
+    const bulk = useStore.getState().setBudgets([{ ...cell, amount: 30000 }]);
+    const single = useStore.getState().setBudget(7, 2027, 3, 40000);
+    await Promise.all([bulk, single]);
+    expect(put).toHaveBeenCalledWith({ ...cell, amount: 40000, expectedAmount: 30000 });
+    expect(useStore.getState().snapshot?.budgets).toContainEqual({ ...cell, amount: 40000 });
+});

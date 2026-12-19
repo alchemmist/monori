@@ -79,7 +79,7 @@ export function yearTotals(monthly: MonthlySeries) {
         net: number(v.net),
         months: v.months,
         savingsRate: v.savings ? ratio(v.savings)! * 100 : null,
-        avgExpense: ratio(v.average_expense) ?? 0,
+        avgExpense: ratio(v.average_expense)!,
     }));
 }
 export function weekdayProfile(snapshot: Snapshot, year: string) {

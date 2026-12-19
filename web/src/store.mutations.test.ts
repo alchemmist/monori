@@ -809,3 +809,26 @@ describe("store remote mutations", () => {
         expect(refreshCount()).toBe(5);
     });
 });
+
+it("limits demo refund choices to the exact parts with remaining capacity", async () => {
+    const parts = [
+        { id: 1, uid: "small", categoryId: 2, amount: -100, comment: "" },
+        { id: 2, uid: "large", categoryId: 3, amount: -900, comment: "" },
+    ];
+    useStore.setState({
+        snapshot: buildSnapshot({
+            transactions: [
+                { id: 1, date: "2026-01-01", amount: -1000, description: "Shop", splits: parts },
+                { id: 2, date: "2026-01-02", amount: 500, description: "Shop refund" },
+            ],
+        }),
+    });
+    const store = useStore.getState();
+    const choices = await store.refundSuggestions(2);
+    expect(choices[0]?.splits).toEqual([parts[1]]);
+    await store.linkRefund(2, 1, "large");
+    expect(useStore.getState().snapshot?.transactions[1]).toMatchObject({
+        refundPartId: "large",
+        categoryId: 3,
+    });
+});

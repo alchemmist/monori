@@ -103,3 +103,9 @@ sha256sum -c SHA256SUMS
 cat manifest.json
 ./mfk-cli replay scenarios/refunds.json REFUND-002
 ```
+
+### Browser entry and concurrent writes
+
+The browser passes normalized decimal text to MFK rather than multiplying a JavaScript number by 100. The editor still accepts a leading separator (`.5`), a trailing separator (`12,`) and an empty draft. The parser rejects unsafe integers and excess fractional digits. Existing field grouping and sub-ruble display rules remain separate: ordinary fields normalize amounts below one ruble to zero, while split editing preserves individual kopecks. The CSV importer has a separate compatibility decision above.
+
+`server/tests/integration/test_financial_writes.py` races independent HTTP requests against the same ledger. Run it on SQLite with `uv run --group test pytest server/tests/integration/test_financial_writes.py`, or on a disposable local PostgreSQL cluster with `bash scripts/pgtests/run.sh -k test_financial_writes`. The checks cover batch rollback, contested refund capacity, replacement of linked identities and duplicate reconciliation attempts. They do not establish serializability for every application command.
