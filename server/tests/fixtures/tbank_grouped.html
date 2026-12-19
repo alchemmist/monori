@@ -8,24 +8,26 @@
     const list = feed.querySelector("ul");
     const item = (
         amount,
-    ) => `<li><div data-qa-type="atom-operations-feed-operation-root" data-interactive="true" style="height: 100px">
+        id,
+    ) => `<li><div data-qa-type="atom-operations-feed-operation-root" ${id ? `data-interactive="true" data-fixture-id="${id}"` : ""} style="height: 100px">
         <span data-qa-type="atom-operations-feed-operation-title">Cafe</span>
         <span data-qa-type="atom-operations-feed-operation-amount">${amount} ₽</span>
     </div></li>`;
     const header = `<li><div data-qa-type="atom-operations-feed-header">
         <h2>29 февраля 2024</h2><span data-qa-type="atom-operations-feed-header-amount">−999 ₽</span>
     </div></li>`;
-    list.innerHTML = item("−99") + header + item("−2") + item("−2");
+    list.innerHTML = item("−99", 9) + header + item("−2", 2) + item("−2", 3);
     feed.addEventListener(
         "scroll",
         () => {
             list.innerHTML =
                 header +
-                item("−2") +
-                item("−2") +
-                item("+5") +
+                item("−2", 4) +
+                item("−2", 2) +
+                item("+5", 5) +
+                item("−3") +
                 `<li><div data-qa-type="atom-operations-feed-header"></div></li>` +
-                item("−77");
+                item("−77", 7);
         },
         { once: true },
     );
@@ -36,9 +38,7 @@
         const row = event.target.closest("[data-interactive]");
         if (!row) return;
         const url = new URL(base);
-        const position = Array.from(list.children).indexOf(row.parentElement);
-        const ids = list.textContent.includes("+5") ? [0, 4, 2, 5] : [0, 0, 2, 3];
-        url.searchParams.set("operationId", String(100000000000 + ids[position]));
+        url.searchParams.set("operationId", String(100000000000 + Number(row.dataset.fixtureId)));
         url.searchParams.set("operationTime", String(Date.UTC(2024, 1, 29)));
         history.replaceState(null, "", url);
     });

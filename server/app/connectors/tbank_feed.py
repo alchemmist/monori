@@ -63,17 +63,19 @@ READ = (
    const stamp = r.querySelector('time')?.dateTime || r.dataset.date || day;
    if (!stamp || !title || !amount) continue;
    const href = link?.href || '';
+   const interactive = feed && !href &&
+     r.matches('[data-qa-type="atom-operations-feed-operation-root"]') &&
+     r.hasAttribute('data-interactive') && r.dataset.interactive !== 'false';
    let key = r.dataset.operationId || '';
    if (feed && !key && !href) {
      const group = JSON.stringify([stamp, title, amount, text('card').slice(-4),
        text('category') || text('subtitle'), text('mcc'), r.dataset.status || '']);
      const occurrence = copies.get(group) || 0;
      copies.set(group, occurrence + 1);
-     key = `anonymous:${occurrence}:${group}`;
+     key = `anonymous:${interactive ? 'detail' : 'static'}:${occurrence}:${group}`;
    }
    if (target === key) {
-     if (!feed || href || !r.matches('[data-qa-type="atom-operations-feed-operation-root"]') ||
-         !r.hasAttribute('data-interactive')) return null;
+     if (!interactive) return null;
      r.click();
      return key;
    }
@@ -263,7 +265,9 @@ def _resolve_view(
             msg = "T-Bank detail time limit reached. Retry with a shorter period."
             raise PublicConnectorError(msg)
         identity = key
-        if key.startswith("anonymous:") and plan.period.contains(date.fromisoformat(row.date[:10])):
+        if key.startswith("anonymous:detail:") and plan.period.contains(
+            date.fromisoformat(row.date[:10])
+        ):
             ref = _detail_ref(page, key)
             identity = ref.removeprefix("tbank:")
             resolved_row = replace(row, bank_operation=ref)
