@@ -104,6 +104,21 @@ describe("SplitTransactionTab", () => {
         expect(positions()).toEqual([1, 300, 501]);
     });
 
+    it("moves a removed middle amount to its actual successor, not the old array index", async () => {
+        const { user } = renderDialog(
+            expense({
+                splits: [
+                    { id: 1, categoryId: 2, amount: -100, comment: "first" },
+                    { id: 2, categoryId: 3, amount: -200, comment: "middle" },
+                    { id: 3, categoryId: 2, amount: -700, comment: "last" },
+                ],
+            }),
+        );
+        await user.click(screen.getByLabelText("Remove part 2"));
+        expect(screen.getByLabelText("Part 1 amount")).toHaveValue("1");
+        expect(screen.getByLabelText("Part 2 amount")).toHaveValue("9");
+    });
+
     it("updates numeric fields from the bar and manages extra parts", async () => {
         const { user } = renderDialog();
         fireEvent.change(screen.getByLabelText("Boundary between parts 1 and 2"), {

@@ -622,21 +622,22 @@ def link_refund(
         if c.execute("SELECT 1 FROM splits WHERE transaction_id=?", (refund_tx_id,)).fetchone():
             raise HTTPException(400, "split transactions cannot be refunds")
         parts = {
-            row_str(r, "uid"): row_int(r, "category_id")
+            row_str(r, "uid"): (row_int(r, "category_id"), row_int(r, "amount"))
             for r in c.execute(
-                "SELECT CAST(uid AS TEXT) AS uid, category_id FROM splits WHERE transaction_id=?",
+                "SELECT CAST(uid AS TEXT) AS uid, category_id, amount"
+                " FROM splits WHERE transaction_id=?",
                 (body.original_id,),
             )
         }
-        category = original.category_id
+        category, debit = original.category_id, original.amount
         if body.part_uid is not None:
             if body.part_uid not in parts:
                 raise HTTPException(409, "split part not found on this purchase")
-            category = parts[body.part_uid]
+            category, debit = parts[body.part_uid]
         elif parts:
             raise HTTPException(400, "select one split part for the refund")
         if category is not None:
-            _resolve_category(c, category, uid, original.amount)
+            _resolve_category(c, category, uid, debit)
         c.execute(
             "INSERT INTO refund_links (refund_tx_id,original_tx_id,part_uid) VALUES (?,?,?)"
             " ON CONFLICT(refund_tx_id) DO UPDATE SET original_tx_id=excluded.original_tx_id,"

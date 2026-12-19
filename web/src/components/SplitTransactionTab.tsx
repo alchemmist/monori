@@ -201,7 +201,9 @@ function SplitEditor({ transaction, onClose }: { transaction: Transaction; onClo
                 partIndex === recipient
                     ? {
                           ...part,
-                          amount: exactAmountInput(reshape(removed, parsed[partIndex] ?? 0, 0)),
+                          amount: exactAmountInput(
+                              reshape(removed, Math.abs(parseExactRub(part.amount) ?? 0), 0),
+                          ),
                       }
                     : part,
             );
