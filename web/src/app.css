@@ -507,6 +507,7 @@
 /* pinned to the expanded width so collapsing slides the card out of view
    instead of reflowing its content mid-animation */
 .ui-tab__inner {
+    container: tab / inline-size;
     flex: none;
     width: min(var(--ui-tab-w, 420px), 90vw);
     display: flex;
@@ -553,6 +554,8 @@
 }
 
 .ui-tab__content {
+    container: tab-content / inline-size;
+    overflow-wrap: anywhere;
     flex: 1;
     overflow-y: auto;
     display: flex;
@@ -563,10 +566,44 @@
 
 .ui-tab__footer {
     display: flex;
+    flex-wrap: wrap;
     justify-content: flex-end;
     gap: 8px;
     padding: 14px 20px;
     border-top: 1px solid var(--m-border-soft);
+}
+
+.ui-tab__content > *,
+.ui-tab__footer > * {
+    min-width: 0;
+    max-width: 100%;
+}
+
+@container tab (width < 300px) {
+    .ui-tab__head,
+    .ui-tab__content,
+    .ui-tab__footer {
+        padding-inline: 10px;
+    }
+
+    .ui-tab__head {
+        flex-wrap: wrap;
+    }
+
+    .ui-tab__head-actions {
+        margin-left: auto;
+    }
+
+    .ui-tab__title {
+        white-space: normal;
+        overflow-wrap: anywhere;
+    }
+}
+
+@container tab-content (width < 210px) {
+    .ui-tab__content .mantine-SegmentedControl-root {
+        flex-direction: column;
+    }
 }
 
 /* the running echo of what the add-transaction tab has just entered */
@@ -581,6 +618,7 @@
 
 .addtx-recent__row {
     display: flex;
+    flex-wrap: wrap;
     align-items: baseline;
     justify-content: space-between;
     gap: 12px;

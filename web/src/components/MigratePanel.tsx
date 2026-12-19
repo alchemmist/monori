@@ -106,7 +106,7 @@ export default function MigratePanel({ onClose }: { onClose: () => void }) {
                 style={{ display: "none" }}
                 onChange={(e) => void pick(e.target.files?.[0])}
             />
-            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+            <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 10 }}>
                 <Button
                     variant="default"
                     loading={busy && !preview}
@@ -185,7 +185,14 @@ export default function MigratePanel({ onClose }: { onClose: () => void }) {
                             value={budgetPolicy}
                             onChange={setBudgetPolicy}
                         >
-                            <div style={{ display: "flex", gap: 16, paddingTop: 6 }}>
+                            <div
+                                style={{
+                                    display: "flex",
+                                    flexWrap: "wrap",
+                                    gap: 16,
+                                    paddingTop: 6,
+                                }}
+                            >
                                 <Radio value="overwrite" label="Overwrite" />
                                 <Radio value="skip" label="Keep mine" />
                             </div>

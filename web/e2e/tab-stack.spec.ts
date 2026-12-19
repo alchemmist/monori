@@ -85,3 +85,22 @@ test("split controls fit as the middle of three expanded tabs narrows", async ({
         expect(await content.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
     }
 });
+
+test("a narrow add tab keeps its title, controls and footer in view", async ({ page }) => {
+    await page.goto("/demo/transactions");
+    await page.getByRole("button", { name: "Add transaction" }).click();
+    const tab = page.locator(".ui-tab");
+    await tab.evaluate((card) => card.style.setProperty("--ui-tab-w", "160px"));
+    for (const selector of [
+        ".ui-tab__title",
+        ".ui-tab__content",
+        "[role=radiogroup]",
+        ".ui-tab__footer",
+    ]) {
+        await expect
+            .poll(() => tab.locator(selector).evaluate((el) => el.scrollWidth - el.clientWidth))
+            .toBe(0);
+    }
+    await tab.getByText("Income", { exact: true }).click();
+    await expect(tab.getByRole("radio", { name: "Income" })).toBeChecked();
+});
