@@ -1,0 +1,2317 @@
+[
+    {
+        "id": "SPLIT-001",
+        "facts": {
+            "version": 1,
+            "state": {
+                "currency": "RUB",
+                "accounts": ["a", "b"],
+                "groups": {
+                    "x": "expense",
+                    "y": "income",
+                    "z": "goal"
+                },
+                "categories": [
+                    {
+                        "id": "food",
+                        "group": "x"
+                    },
+                    {
+                        "id": "home",
+                        "group": "x"
+                    },
+                    {
+                        "id": "cashback",
+                        "group": "y"
+                    },
+                    {
+                        "id": "holiday",
+                        "group": "z",
+                        "goal": "6000"
+                    }
+                ],
+                "facts": [
+                    {
+                        "movement": {
+                            "id": "opening",
+                            "amount": "200000",
+                            "date": "2026-01-01",
+                            "account": "a",
+                            "currency": "RUB"
+                        },
+                        "operation": "opening_balance"
+                    },
+                    {
+                        "movement": {
+                            "id": "purchase",
+                            "amount": "-5000",
+                            "date": "2026-01-15",
+                            "account": "a",
+                            "currency": "RUB"
+                        },
+                        "operation": {
+                            "expense": {
+                                "parts": [
+                                    {
+                                        "id": "left",
+                                        "category": "food",
+                                        "amount": "3000"
+                                    },
+                                    {
+                                        "id": "right",
+                                        "category": "home",
+                                        "amount": "2000"
+                                    }
+                                ]
+                            }
+                        },
+                        "description": "Market 123 * Shop"
+                    },
+                    {
+                        "movement": {
+                            "id": "r",
+                            "amount": "1000",
+                            "date": "2026-02-01",
+                            "account": "b",
+                            "currency": "RUB"
+                        },
+                        "operation": {
+                            "refund": {
+                                "purchase": "purchase",
+                                "part": "right"
+                            }
+                        }
+                    },
+                    {
+                        "movement": {
+                            "id": "s",
+                            "amount": "500",
+                            "date": "2026-01-15",
+                            "account": "a",
+                            "currency": "RUB"
+                        },
+                        "operation": {
+                            "refund": {
+                                "purchase": "purchase",
+                                "part": "left"
+                            }
+                        }
+                    }
+                ],
+                "assignments": [
+                    {
+                        "category": "food",
+                        "period": "2026-01",
+                        "amount": "2500"
+                    },
+                    {
+                        "category": "home",
+                        "period": "2026-01",
+                        "amount": "1500"
+                    },
+                    {
+                        "category": "holiday",
+                        "period": "2026-01",
+                        "amount": "4000"
+                    }
+                ]
+            },
+            "action": {
+                "project": {
+                    "as_of": "2026-02-28",
+                    "known_at": "2026-03-01",
+                    "from": "2026-01",
+                    "journal": true,
+                    "explain": true
+                }
+            },
+            "partial": false
+        },
+        "checks": {
+            "/effects/ledger/accounts/a/accepted": "195500",
+            "/effects/ledger/accounts/b/accepted": "1000",
+            "/effects/ledger/bank": "196500",
+            "/effects/budget/months/2026-01/income": "0",
+            "/effects/budget/months/2026-01/available": "192000",
+            "/effects/budget/months/2026-01/overspent": "-500",
+            "/effects/budget/months/2026-01/categories/food/balance": "0",
+            "/effects/budget/months/2026-01/categories/home/outflow": "-2000",
+            "/effects/budget/months/2026-01/groups/x/outflow": "-4500",
+            "/effects/budget/months/2026-02/available": "192500",
+            "/effects/budget/months/2026-02/refunds": "1000",
+            "/effects/budget/months/2026-02/categories/holiday/goal/percent": 67,
+            "/effects/analytics/categories/home/total": "1000",
+            "/effects/analytics/categories/food/total": "2500",
+            "/effects/analytics/expense/count": 2,
+            "/effects/analytics/expense/median": "2500",
+            "/effects/analytics/expense/merchants/0/name": "MARKET SHOP",
+            "/effects/analytics/monthly/2026-01/expense": "3500",
+            "/effects/analytics/expense/weekday/3": "3500",
+            "/effects/analytics/expense/day/14": "3500",
+            "/effects/budget/discipline/overrun": "0"
+        }
+    },
+    {
+        "id": "SPLIT-002",
+        "facts": {
+            "version": 1,
+            "state": {
+                "currency": "RUB",
+                "accounts": ["a", "b"],
+                "groups": {
+                    "x": "expense",
+                    "y": "income",
+                    "z": "goal"
+                },
+                "categories": [
+                    {
+                        "id": "food",
+                        "group": "x"
+                    },
+                    {
+                        "id": "home",
+                        "group": "x"
+                    },
+                    {
+                        "id": "cashback",
+                        "group": "y"
+                    },
+                    {
+                        "id": "holiday",
+                        "group": "z",
+                        "goal": "6000"
+                    }
+                ],
+                "facts": [
+                    {
+                        "movement": {
+                            "id": "purchase",
+                            "amount": "-5000",
+                            "date": "2026-01-15",
+                            "account": "a",
+                            "currency": "RUB"
+                        },
+                        "operation": {
+                            "expense": {
+                                "parts": [
+                                    {
+                                        "id": "left",
+                                        "category": "food",
+                                        "amount": "3000"
+                                    },
+                                    {
+                                        "id": "right",
+                                        "category": "home",
+                                        "amount": "2000"
+                                    }
+                                ]
+                            }
+                        },
+                        "description": "Market 123 * Shop"
+                    },
+                    {
+                        "movement": {
+                            "id": "r",
+                            "amount": "1000",
+                            "date": "2026-02-01",
+                            "account": "b",
+                            "currency": "RUB"
+                        },
+                        "operation": {
+                            "refund": {
+                                "purchase": "purchase",
+                                "part": "right"
+                            }
+                        }
+                    }
+                ],
+                "assignments": []
+            },
+            "action": {
+                "preview": {
+                    "context": {
+                        "as_of": "2026-02-28",
+                        "known_at": "2026-03-01",
+                        "from": "2026-01",
+                        "journal": true,
+                        "explain": true
+                    },
+                    "commands": [
+                        {
+                            "replace": {
+                                "movement": {
+                                    "id": "purchase",
+                                    "amount": "-5000",
+                                    "date": "2026-01-15",
+                                    "account": "a",
+                                    "currency": "RUB"
+                                },
+                                "operation": {
+                                    "expense": {
+                                        "category": "food"
+                                    }
+                                }
+                            }
+                        }
+                    ]
+                }
+            },
+            "partial": false
+        },
+        "checks": {
+            "/error/code": "missing_target"
+        }
+    },
+    {
+        "id": "SPLIT-003",
+        "facts": {
+            "version": 1,
+            "state": {
+                "currency": "RUB",
+                "accounts": ["a", "b"],
+                "groups": {
+                    "x": "expense",
+                    "y": "income",
+                    "z": "goal"
+                },
+                "categories": [
+                    {
+                        "id": "food",
+                        "group": "x"
+                    },
+                    {
+                        "id": "home",
+                        "group": "x"
+                    },
+                    {
+                        "id": "cashback",
+                        "group": "y"
+                    },
+                    {
+                        "id": "holiday",
+                        "group": "z",
+                        "goal": "6000"
+                    }
+                ],
+                "facts": [
+                    {
+                        "movement": {
+                            "id": "purchase",
+                            "amount": "-5000",
+                            "date": "2026-01-15",
+                            "account": "a",
+                            "currency": "RUB"
+                        },
+                        "operation": {
+                            "expense": {
+                                "parts": [
+                                    {
+                                        "id": "left",
+                                        "category": "food",
+                                        "amount": "3000"
+                                    },
+                                    {
+                                        "id": "right",
+                                        "category": "home",
+                                        "amount": "2000"
+                                    }
+                                ]
+                            }
+                        },
+                        "description": "Market 123 * Shop"
+                    },
+                    {
+                        "movement": {
+                            "id": "r",
+                            "amount": "1000",
+                            "date": "2026-02-01",
+                            "account": "b",
+                            "currency": "RUB"
+                        },
+                        "operation": {
+                            "refund": {
+                                "purchase": "purchase",
+                                "part": "right"
+                            }
+                        }
+                    },
+                    {
+                        "movement": {
+                            "id": "other",
+                            "amount": "1001",
+                            "date": "2026-01-15",
+                            "account": "a",
+                            "currency": "RUB"
+                        },
+                        "operation": {
+                            "refund": {
+                                "purchase": "purchase",
+                                "part": "right"
+                            }
+                        }
+                    }
+                ],
+                "assignments": []
+            },
+            "action": {
+                "project": {
+                    "as_of": "2026-02-28",
+                    "known_at": "2026-03-01",
+                    "from": "2026-01",
+                    "journal": true,
+                    "explain": true
+                }
+            },
+            "partial": false
+        },
+        "checks": {
+            "/error/code": "refund_exceeds_purchase"
+        }
+    },
+    {
+        "id": "SPLIT-004",
+        "facts": {
+            "version": 1,
+            "state": {
+                "currency": "RUB",
+                "accounts": ["a", "b"],
+                "groups": {
+                    "x": "expense",
+                    "y": "income",
+                    "z": "goal"
+                },
+                "categories": [
+                    {
+                        "id": "food",
+                        "group": "x"
+                    },
+                    {
+                        "id": "home",
+                        "group": "x"
+                    },
+                    {
+                        "id": "cashback",
+                        "group": "y"
+                    },
+                    {
+                        "id": "holiday",
+                        "group": "z",
+                        "goal": "6000"
+                    }
+                ],
+                "facts": [
+                    {
+                        "movement": {
+                            "id": "bad",
+                            "amount": "-5001",
+                            "date": "2026-01-15",
+                            "account": "a",
+                            "currency": "RUB"
+                        },
+                        "operation": {
+                            "expense": {
+                                "parts": [
+                                    {
+                                        "id": "left",
+                                        "category": "food",
+                                        "amount": "3000"
+                                    },
+                                    {
+                                        "id": "right",
+                                        "category": "home",
+                                        "amount": "2000"
+                                    }
+                                ]
+                            }
+                        }
+                    }
+                ],
+                "assignments": []
+            },
+            "action": {
+                "project": {
+                    "as_of": "2026-02-28",
+                    "known_at": "2026-03-01",
+                    "from": "2026-01",
+                    "journal": true,
+                    "explain": true
+                }
+            },
+            "partial": false
+        },
+        "checks": {
+            "/error/code": "split_mismatch"
+        }
+    },
+    {
+        "id": "GOAL-001",
+        "facts": {
+            "version": 1,
+            "state": {
+                "currency": "RUB",
+                "accounts": ["a", "b"],
+                "groups": {
+                    "x": "expense",
+                    "y": "income",
+                    "z": "goal"
+                },
+                "categories": [
+                    {
+                        "id": "food",
+                        "group": "x"
+                    },
+                    {
+                        "id": "home",
+                        "group": "x"
+                    },
+                    {
+                        "id": "cashback",
+                        "group": "y"
+                    },
+                    {
+                        "id": "holiday",
+                        "group": "z",
+                        "goal": "6000"
+                    }
+                ],
+                "facts": [
+                    {
+                        "movement": {
+                            "id": "opening",
+                            "amount": "200000",
+                            "date": "2026-01-01",
+                            "account": "a",
+                            "currency": "RUB"
+                        },
+                        "operation": "opening_balance"
+                    },
+                    {
+                        "movement": {
+                            "id": "trip",
+                            "amount": "-7000",
+                            "date": "2026-01-15",
+                            "account": "a",
+                            "currency": "RUB"
+                        },
+                        "operation": {
+                            "expense": {
+                                "category": "holiday"
+                            }
+                        }
+                    }
+                ],
+                "assignments": [
+                    {
+                        "category": "food",
+                        "period": "2026-01",
+                        "amount": "2500"
+                    },
+                    {
+                        "category": "home",
+                        "period": "2026-01",
+                        "amount": "1500"
+                    },
+                    {
+                        "category": "holiday",
+                        "period": "2026-01",
+                        "amount": "4000"
+                    },
+                    {
+                        "category": "holiday",
+                        "period": "2026-02",
+                        "amount": "2000"
+                    }
+                ]
+            },
+            "action": {
+                "project": {
+                    "as_of": "2026-02-28",
+                    "known_at": "2026-03-01",
+                    "from": "2026-01",
+                    "journal": true,
+                    "explain": true
+                }
+            },
+            "partial": false
+        },
+        "checks": {
+            "/effects/budget/months/2026-01/categories/holiday/goal/status": "active",
+            "/effects/budget/months/2026-02/categories/holiday/goal/status": "achieved",
+            "/effects/budget/months/2026-02/categories/holiday/goal/funded": "6000",
+            "/effects/budget/months/2026-01/overspent": "0",
+            "/effects/budget/months/2026-02/available": "190000"
+        }
+    },
+    {
+        "id": "RECONCILE-001",
+        "facts": {
+            "version": 1,
+            "state": {
+                "currency": "RUB",
+                "accounts": ["a", "b"],
+                "groups": {
+                    "x": "expense",
+                    "y": "income",
+                    "z": "goal"
+                },
+                "categories": [
+                    {
+                        "id": "food",
+                        "group": "x"
+                    },
+                    {
+                        "id": "home",
+                        "group": "x"
+                    },
+                    {
+                        "id": "cashback",
+                        "group": "y"
+                    },
+                    {
+                        "id": "holiday",
+                        "group": "z",
+                        "goal": "6000"
+                    }
+                ],
+                "facts": [
+                    {
+                        "movement": {
+                            "id": "first",
+                            "amount": "100000",
+                            "date": "2026-01-15",
+                            "account": "a",
+                            "currency": "RUB"
+                        },
+                        "operation": "opening_balance"
+                    },
+                    {
+                        "movement": {
+                            "id": "unknown",
+                            "amount": "-5000",
+                            "date": "2026-01-15",
+                            "account": "a",
+                            "currency": "RUB"
+                        },
+                        "operation": null
+                    }
+                ],
+                "assignments": []
+            },
+            "action": {
+                "preview": {
+                    "context": {
+                        "as_of": "2026-02-28",
+                        "known_at": "2026-03-01",
+                        "from": "2026-01",
+                        "journal": true,
+                        "explain": true
+                    },
+                    "commands": [
+                        {
+                            "reconcile": {
+                                "id": "adj",
+                                "account": "a",
+                                "target": "97000"
+                            }
+                        }
+                    ]
+                }
+            },
+            "partial": false
+        },
+        "checks": {
+            "/effects/ledger/accounts/a/observed": "92000",
+            "/effects/ledger/accounts/a/accepted": "97000",
+            "/effects/budget/months/2026-02/available": "100000",
+            "/effects/analytics/monthly": {},
+            "/effects/journal/1/offset": "3000",
+            "/state/facts/2/hidden": true
+        }
+    },
+    {
+        "id": "TRANSFER-001",
+        "facts": {
+            "version": 1,
+            "state": {
+                "currency": "RUB",
+                "accounts": ["a", "b"],
+                "groups": {
+                    "x": "expense",
+                    "y": "income",
+                    "z": "goal"
+                },
+                "categories": [
+                    {
+                        "id": "food",
+                        "group": "x"
+                    },
+                    {
+                        "id": "home",
+                        "group": "x"
+                    },
+                    {
+                        "id": "cashback",
+                        "group": "y"
+                    },
+                    {
+                        "id": "holiday",
+                        "group": "z",
+                        "goal": "6000"
+                    }
+                ],
+                "facts": [
+                    {
+                        "movement": {
+                            "id": "out",
+                            "amount": "-10100",
+                            "date": "2026-01-31",
+                            "account": "a",
+                            "currency": "RUB"
+                        },
+                        "operation": {
+                            "transfer": {
+                                "credit": "in",
+                                "fee": {
+                                    "id": "fee",
+                                    "category": "home",
+                                    "amount": "100"
+                                }
+                            }
+                        }
+                    },
+                    {
+                        "movement": {
+                            "id": "in",
+                            "amount": "10000",
+                            "date": "2026-02-01",
+                            "account": "b",
+                            "currency": "RUB"
+                        },
+                        "operation": null
+                    }
+                ],
+                "assignments": []
+            },
+            "action": {
+                "project": {
+                    "as_of": "2026-02-28",
+                    "known_at": "2026-03-01",
+                    "from": "2026-01",
+                    "journal": true,
+                    "explain": true
+                }
+            },
+            "partial": false
+        },
+        "checks": {
+            "/effects/ledger/bank": "-100",
+            "/effects/ledger/clearing": "0",
+            "/effects/analytics/expense/count": 1,
+            "/effects/analytics/annual/2026/expense": "100",
+            "/effects/budget/months/2026-01/overspent": "-100",
+            "/effects/budget/months/2026-02/available": "-100",
+            "/effects/journal/1/bank": "-100"
+        }
+    },
+    {
+        "id": "TRANSFER-002",
+        "facts": {
+            "version": 1,
+            "state": {
+                "currency": "RUB",
+                "accounts": ["a", "b"],
+                "groups": {
+                    "x": "expense",
+                    "y": "income",
+                    "z": "goal"
+                },
+                "categories": [
+                    {
+                        "id": "food",
+                        "group": "x"
+                    },
+                    {
+                        "id": "home",
+                        "group": "x"
+                    },
+                    {
+                        "id": "cashback",
+                        "group": "y"
+                    },
+                    {
+                        "id": "holiday",
+                        "group": "z",
+                        "goal": "6000"
+                    }
+                ],
+                "facts": [
+                    {
+                        "movement": {
+                            "id": "out",
+                            "amount": "-10100",
+                            "date": "2026-01-31",
+                            "account": "a",
+                            "currency": "RUB"
+                        },
+                        "operation": {
+                            "transfer": {
+                                "credit": "in",
+                                "fee": {
+                                    "id": "fee",
+                                    "category": "home",
+                                    "amount": "100"
+                                }
+                            }
+                        }
+                    }
+                ],
+                "assignments": []
+            },
+            "action": {
+                "project": {
+                    "as_of": "2026-02-28",
+                    "known_at": "2026-03-01",
+                    "from": "2026-01",
+                    "journal": true,
+                    "explain": true
+                }
+            },
+            "partial": false
+        },
+        "checks": {
+            "/error/code": "missing_leg"
+        }
+    },
+    {
+        "id": "TRANSFER-003",
+        "facts": {
+            "version": 1,
+            "state": {
+                "currency": "RUB",
+                "accounts": ["a", "b"],
+                "groups": {
+                    "x": "expense",
+                    "y": "income",
+                    "z": "goal"
+                },
+                "categories": [
+                    {
+                        "id": "food",
+                        "group": "x"
+                    },
+                    {
+                        "id": "home",
+                        "group": "x"
+                    },
+                    {
+                        "id": "cashback",
+                        "group": "y"
+                    },
+                    {
+                        "id": "holiday",
+                        "group": "z",
+                        "goal": "6000"
+                    }
+                ],
+                "facts": [
+                    {
+                        "movement": {
+                            "id": "out",
+                            "amount": "-10100",
+                            "date": "2026-01-31",
+                            "account": "a",
+                            "currency": "RUB"
+                        },
+                        "operation": {
+                            "transfer": {
+                                "credit": "in",
+                                "fee": {
+                                    "id": "fee",
+                                    "category": "home",
+                                    "amount": "100"
+                                }
+                            }
+                        }
+                    }
+                ],
+                "assignments": []
+            },
+            "action": {
+                "project": {
+                    "as_of": "2026-02-28",
+                    "known_at": "2026-03-01",
+                    "from": "2026-01",
+                    "journal": true,
+                    "explain": true
+                }
+            },
+            "partial": true
+        },
+        "checks": {
+            "/status": "incomplete",
+            "/error/code": "incomplete_snapshot"
+        }
+    },
+    {
+        "id": "TRANSFER-004",
+        "facts": {
+            "version": 1,
+            "state": {
+                "currency": "RUB",
+                "accounts": ["a", "b"],
+                "groups": {
+                    "x": "expense",
+                    "y": "income",
+                    "z": "goal"
+                },
+                "categories": [
+                    {
+                        "id": "food",
+                        "group": "x"
+                    },
+                    {
+                        "id": "home",
+                        "group": "x"
+                    },
+                    {
+                        "id": "cashback",
+                        "group": "y"
+                    },
+                    {
+                        "id": "holiday",
+                        "group": "z",
+                        "goal": "6000"
+                    }
+                ],
+                "facts": [
+                    {
+                        "movement": {
+                            "id": "out",
+                            "amount": "-10100",
+                            "date": "2026-01-15",
+                            "account": "a",
+                            "currency": "RUB"
+                        },
+                        "operation": {
+                            "transfer": {
+                                "credit": "in"
+                            }
+                        }
+                    },
+                    {
+                        "movement": {
+                            "id": "in",
+                            "amount": "10000",
+                            "date": "2026-02-01",
+                            "account": "b",
+                            "currency": "RUB"
+                        },
+                        "operation": null
+                    }
+                ],
+                "assignments": []
+            },
+            "action": {
+                "project": {
+                    "as_of": "2026-02-28",
+                    "known_at": "2026-03-01",
+                    "from": "2026-01",
+                    "journal": true,
+                    "explain": true
+                }
+            },
+            "partial": false
+        },
+        "checks": {
+            "/error/code": "transfer_mismatch"
+        }
+    },
+    {
+        "id": "TRANSFER-005",
+        "facts": {
+            "version": 1,
+            "state": {
+                "currency": "RUB",
+                "accounts": ["a", "b"],
+                "groups": {
+                    "x": "expense",
+                    "y": "income",
+                    "z": "goal"
+                },
+                "categories": [
+                    {
+                        "id": "food",
+                        "group": "x"
+                    },
+                    {
+                        "id": "home",
+                        "group": "x"
+                    },
+                    {
+                        "id": "cashback",
+                        "group": "y"
+                    },
+                    {
+                        "id": "holiday",
+                        "group": "z",
+                        "goal": "6000"
+                    }
+                ],
+                "facts": [
+                    {
+                        "movement": {
+                            "id": "opening",
+                            "amount": "200000",
+                            "date": "2026-01-01",
+                            "account": "a",
+                            "currency": "RUB"
+                        },
+                        "operation": "opening_balance"
+                    },
+                    {
+                        "movement": {
+                            "id": "out",
+                            "amount": "-10000",
+                            "date": "2026-01-31",
+                            "account": "a",
+                            "currency": "RUB"
+                        },
+                        "operation": {
+                            "transfer": {
+                                "credit": "in"
+                            }
+                        }
+                    },
+                    {
+                        "movement": {
+                            "id": "in",
+                            "amount": "10000",
+                            "date": "2026-02-01",
+                            "account": "b",
+                            "currency": "RUB"
+                        },
+                        "operation": null
+                    }
+                ],
+                "assignments": []
+            },
+            "action": {
+                "project": {
+                    "as_of": "2026-01-31",
+                    "known_at": "2026-03-01",
+                    "from": "2026-01",
+                    "journal": true,
+                    "explain": true
+                }
+            },
+            "partial": false
+        },
+        "checks": {
+            "/effects/ledger/bank": "190000",
+            "/effects/ledger/clearing": "10000",
+            "/effects/ledger/with_clearing": "200000",
+            "/effects/budget/months/2026-01/available": "200000",
+            "/effects/analytics/monthly": {}
+        }
+    },
+    {
+        "id": "INCOME-001",
+        "facts": {
+            "version": 1,
+            "state": {
+                "currency": "RUB",
+                "accounts": ["a", "b"],
+                "groups": {
+                    "x": "expense",
+                    "y": "income",
+                    "z": "goal"
+                },
+                "categories": [
+                    {
+                        "id": "food",
+                        "group": "x"
+                    },
+                    {
+                        "id": "home",
+                        "group": "x"
+                    },
+                    {
+                        "id": "cashback",
+                        "group": "y"
+                    },
+                    {
+                        "id": "holiday",
+                        "group": "z",
+                        "goal": "6000"
+                    }
+                ],
+                "facts": [
+                    {
+                        "movement": {
+                            "id": "cash",
+                            "amount": "9007199254740993",
+                            "date": "2026-01-15",
+                            "account": "a",
+                            "currency": "RUB"
+                        },
+                        "operation": {
+                            "income": {
+                                "category": "cashback"
+                            }
+                        }
+                    }
+                ],
+                "assignments": []
+            },
+            "action": {
+                "project": {
+                    "as_of": "2026-02-28",
+                    "known_at": "2026-03-01",
+                    "from": "2026-01",
+                    "journal": true,
+                    "explain": true
+                }
+            },
+            "partial": false
+        },
+        "checks": {
+            "/effects/analytics/annual/2026/income": "9007199254740993",
+            "/effects/analytics/annual/2026/savings": ["9007199254740993", "9007199254740993"],
+            "/effects/budget/months/2026-01/available": "9007199254740993"
+        }
+    },
+    {
+        "id": "OVERFLOW-001",
+        "facts": {
+            "version": 1,
+            "state": {
+                "currency": "RUB",
+                "accounts": ["a", "b"],
+                "groups": {
+                    "x": "expense",
+                    "y": "income",
+                    "z": "goal"
+                },
+                "categories": [
+                    {
+                        "id": "food",
+                        "group": "x"
+                    },
+                    {
+                        "id": "home",
+                        "group": "x"
+                    },
+                    {
+                        "id": "cashback",
+                        "group": "y"
+                    },
+                    {
+                        "id": "holiday",
+                        "group": "z",
+                        "goal": "6000"
+                    }
+                ],
+                "facts": [
+                    {
+                        "movement": {
+                            "id": "cash",
+                            "amount": "9007199254740993",
+                            "date": "2026-01-15",
+                            "account": "a",
+                            "currency": "RUB"
+                        },
+                        "operation": {
+                            "income": {
+                                "category": "cashback"
+                            }
+                        }
+                    },
+                    {
+                        "movement": {
+                            "id": "opening",
+                            "amount": "9223372036854775807",
+                            "date": "2026-01-15",
+                            "account": "a",
+                            "currency": "RUB"
+                        },
+                        "operation": "opening_balance"
+                    }
+                ],
+                "assignments": []
+            },
+            "action": {
+                "project": {
+                    "as_of": "2026-02-28",
+                    "known_at": "2026-03-01",
+                    "from": "2026-01",
+                    "journal": true,
+                    "explain": true
+                }
+            },
+            "partial": false
+        },
+        "checks": {
+            "/error/code": "overflow"
+        }
+    },
+    {
+        "id": "CURRENCY-001",
+        "facts": {
+            "version": 1,
+            "state": {
+                "currency": "RUB",
+                "accounts": ["a", "b"],
+                "groups": {
+                    "x": "expense",
+                    "y": "income",
+                    "z": "goal"
+                },
+                "categories": [
+                    {
+                        "id": "food",
+                        "group": "x"
+                    },
+                    {
+                        "id": "home",
+                        "group": "x"
+                    },
+                    {
+                        "id": "cashback",
+                        "group": "y"
+                    },
+                    {
+                        "id": "holiday",
+                        "group": "z",
+                        "goal": "6000"
+                    }
+                ],
+                "facts": [
+                    {
+                        "movement": {
+                            "id": "cash",
+                            "amount": "9007199254740993",
+                            "date": "2026-01-15",
+                            "account": "a",
+                            "currency": "EUR"
+                        },
+                        "operation": {
+                            "income": {
+                                "category": "cashback"
+                            }
+                        }
+                    }
+                ],
+                "assignments": []
+            },
+            "action": {
+                "project": {
+                    "as_of": "2026-02-28",
+                    "known_at": "2026-03-01",
+                    "from": "2026-01",
+                    "journal": true,
+                    "explain": true
+                }
+            },
+            "partial": false
+        },
+        "checks": {
+            "/error/code": "currency_mismatch"
+        }
+    },
+    {
+        "id": "FILTER-001",
+        "facts": {
+            "version": 1,
+            "state": {
+                "currency": "RUB",
+                "accounts": ["a", "b"],
+                "groups": {
+                    "x": "expense",
+                    "y": "income",
+                    "z": "goal"
+                },
+                "categories": [
+                    {
+                        "id": "food",
+                        "group": "x"
+                    },
+                    {
+                        "id": "home",
+                        "group": "x"
+                    },
+                    {
+                        "id": "cashback",
+                        "group": "y"
+                    },
+                    {
+                        "id": "holiday",
+                        "group": "z",
+                        "goal": "6000"
+                    }
+                ],
+                "facts": [
+                    {
+                        "movement": {
+                            "id": "purchase",
+                            "amount": "-5000",
+                            "date": "2026-01-15",
+                            "account": "a",
+                            "currency": "RUB"
+                        },
+                        "operation": {
+                            "expense": {
+                                "parts": [
+                                    {
+                                        "id": "left",
+                                        "category": "food",
+                                        "amount": "3000"
+                                    },
+                                    {
+                                        "id": "right",
+                                        "category": "home",
+                                        "amount": "2000"
+                                    }
+                                ]
+                            }
+                        },
+                        "description": "Market 123 * Shop"
+                    },
+                    {
+                        "movement": {
+                            "id": "r",
+                            "amount": "1000",
+                            "date": "2026-02-01",
+                            "account": "b",
+                            "currency": "RUB"
+                        },
+                        "operation": {
+                            "refund": {
+                                "purchase": "purchase",
+                                "part": "right"
+                            }
+                        }
+                    },
+                    {
+                        "movement": {
+                            "id": "excluded",
+                            "account": "b",
+                            "amount": "-700",
+                            "currency": "RUB",
+                            "date": "2026-01-21"
+                        },
+                        "operation": {
+                            "expense": {
+                                "category": "home"
+                            }
+                        }
+                    }
+                ],
+                "assignments": []
+            },
+            "action": {
+                "project": {
+                    "as_of": "2026-02-28",
+                    "known_at": "2026-03-01",
+                    "from": "2026-01",
+                    "journal": true,
+                    "explain": true,
+                    "account": "a",
+                    "category": "home",
+                    "through": "2026-01"
+                }
+            },
+            "partial": false
+        },
+        "checks": {
+            "/effects/analytics/monthly/2026-01/expense": "1000",
+            "/effects/budget/months/2026-01/categories/home/outflow": "-2700",
+            "/effects/ledger/bank": "-4700"
+        }
+    },
+    {
+        "id": "KNOWN-001",
+        "facts": {
+            "version": 1,
+            "state": {
+                "currency": "RUB",
+                "accounts": ["a", "b"],
+                "groups": {
+                    "x": "expense",
+                    "y": "income",
+                    "z": "goal"
+                },
+                "categories": [
+                    {
+                        "id": "food",
+                        "group": "x"
+                    },
+                    {
+                        "id": "home",
+                        "group": "x"
+                    },
+                    {
+                        "id": "cashback",
+                        "group": "y"
+                    },
+                    {
+                        "id": "holiday",
+                        "group": "z",
+                        "goal": "6000"
+                    }
+                ],
+                "facts": [
+                    {
+                        "movement": {
+                            "id": "purchase",
+                            "amount": "-5000",
+                            "date": "2026-01-15",
+                            "account": "a",
+                            "currency": "RUB"
+                        },
+                        "operation": {
+                            "expense": {
+                                "parts": [
+                                    {
+                                        "id": "left",
+                                        "category": "food",
+                                        "amount": "3000"
+                                    },
+                                    {
+                                        "id": "right",
+                                        "category": "home",
+                                        "amount": "2000"
+                                    }
+                                ]
+                            }
+                        },
+                        "description": "Market 123 * Shop"
+                    },
+                    {
+                        "movement": {
+                            "id": "r",
+                            "amount": "1000",
+                            "date": "2026-02-01",
+                            "account": "b",
+                            "currency": "RUB"
+                        },
+                        "operation": {
+                            "refund": {
+                                "purchase": "purchase",
+                                "part": "right"
+                            }
+                        },
+                        "known": "2026-03-02"
+                    }
+                ],
+                "assignments": []
+            },
+            "action": {
+                "project": {
+                    "as_of": "2026-02-28",
+                    "known_at": "2026-03-01",
+                    "from": "2026-01",
+                    "journal": true,
+                    "explain": true
+                }
+            },
+            "partial": false
+        },
+        "checks": {
+            "/effects/ledger/bank": "-5000",
+            "/effects/analytics/monthly/2026-01/expense": "5000",
+            "/effects/budget/months/2026-02/refunds": "0"
+        }
+    },
+    {
+        "id": "YEAR-001",
+        "facts": {
+            "version": 1,
+            "state": {
+                "currency": "RUB",
+                "accounts": ["a", "b"],
+                "groups": {
+                    "x": "expense",
+                    "y": "income",
+                    "z": "goal"
+                },
+                "categories": [
+                    {
+                        "id": "food",
+                        "group": "x"
+                    },
+                    {
+                        "id": "home",
+                        "group": "x"
+                    },
+                    {
+                        "id": "cashback",
+                        "group": "y"
+                    },
+                    {
+                        "id": "holiday",
+                        "group": "z",
+                        "goal": "6000"
+                    }
+                ],
+                "facts": [
+                    {
+                        "movement": {
+                            "id": "purchase",
+                            "amount": "-5000",
+                            "date": "2025-12-31",
+                            "account": "a",
+                            "currency": "RUB"
+                        },
+                        "operation": {
+                            "expense": {
+                                "parts": [
+                                    {
+                                        "id": "left",
+                                        "category": "food",
+                                        "amount": "3000"
+                                    },
+                                    {
+                                        "id": "right",
+                                        "category": "home",
+                                        "amount": "2000"
+                                    }
+                                ]
+                            }
+                        }
+                    },
+                    {
+                        "movement": {
+                            "id": "r",
+                            "amount": "1000",
+                            "date": "2026-02-01",
+                            "account": "b",
+                            "currency": "RUB"
+                        },
+                        "operation": {
+                            "refund": {
+                                "purchase": "purchase",
+                                "part": "right"
+                            }
+                        }
+                    }
+                ],
+                "assignments": []
+            },
+            "action": {
+                "project": {
+                    "as_of": "2026-02-28",
+                    "known_at": "2026-03-01",
+                    "from": "2026-01",
+                    "journal": true,
+                    "explain": true
+                }
+            },
+            "partial": false
+        },
+        "checks": {
+            "/effects/budget/months/2026-01/available": "-5000",
+            "/effects/budget/months/2026-02/available": "-4000",
+            "/effects/analytics/monthly": {}
+        }
+    },
+    {
+        "id": "EDIT-001",
+        "facts": {
+            "version": 1,
+            "state": {
+                "currency": "RUB",
+                "accounts": ["a", "b"],
+                "groups": {
+                    "x": "expense",
+                    "y": "income",
+                    "z": "goal"
+                },
+                "categories": [
+                    {
+                        "id": "food",
+                        "group": "x"
+                    },
+                    {
+                        "id": "home",
+                        "group": "x"
+                    },
+                    {
+                        "id": "cashback",
+                        "group": "y"
+                    },
+                    {
+                        "id": "holiday",
+                        "group": "z",
+                        "goal": "6000"
+                    }
+                ],
+                "facts": [
+                    {
+                        "movement": {
+                            "id": "purchase",
+                            "amount": "-5000",
+                            "date": "2026-01-15",
+                            "account": "a",
+                            "currency": "RUB"
+                        },
+                        "operation": {
+                            "expense": {
+                                "parts": [
+                                    {
+                                        "id": "left",
+                                        "category": "food",
+                                        "amount": "3000"
+                                    },
+                                    {
+                                        "id": "right",
+                                        "category": "home",
+                                        "amount": "2000"
+                                    }
+                                ]
+                            }
+                        },
+                        "description": "Market 123 * Shop"
+                    },
+                    {
+                        "movement": {
+                            "id": "r",
+                            "amount": "1000",
+                            "date": "2026-02-01",
+                            "account": "b",
+                            "currency": "RUB"
+                        },
+                        "operation": {
+                            "refund": {
+                                "purchase": "purchase",
+                                "part": "right"
+                            }
+                        }
+                    }
+                ],
+                "assignments": []
+            },
+            "action": {
+                "preview": {
+                    "context": {
+                        "as_of": "2026-02-28",
+                        "known_at": "2026-03-01",
+                        "from": "2026-01",
+                        "journal": true,
+                        "explain": true
+                    },
+                    "commands": [
+                        {
+                            "assign": {
+                                "category": "home",
+                                "amount": "2000",
+                                "period": "2026-01"
+                            }
+                        }
+                    ]
+                }
+            },
+            "partial": false
+        },
+        "checks": {
+            "/effects/analytics/monthly/2026-01/expense": "4000",
+            "/effects/budget/months/2026-01/categories/home/balance": "0",
+            "/effects/budget/months/2026-02/available": "-4000"
+        }
+    },
+    {
+        "id": "HIDDEN-001",
+        "facts": {
+            "version": 1,
+            "state": {
+                "currency": "RUB",
+                "accounts": ["a", "b"],
+                "groups": {
+                    "x": "expense",
+                    "y": "income",
+                    "z": "goal"
+                },
+                "categories": [
+                    {
+                        "id": "food",
+                        "group": "x"
+                    },
+                    {
+                        "id": "home",
+                        "group": "x"
+                    },
+                    {
+                        "id": "cashback",
+                        "group": "y"
+                    },
+                    {
+                        "id": "holiday",
+                        "group": "z",
+                        "goal": "6000"
+                    }
+                ],
+                "facts": [
+                    {
+                        "movement": {
+                            "id": "opening",
+                            "amount": "200000",
+                            "date": "2026-01-01",
+                            "account": "a",
+                            "currency": "RUB"
+                        },
+                        "operation": "opening_balance"
+                    },
+                    {
+                        "movement": {
+                            "id": "purchase",
+                            "amount": "-5000",
+                            "date": "2026-01-15",
+                            "account": "a",
+                            "currency": "RUB"
+                        },
+                        "operation": {
+                            "expense": {
+                                "parts": [
+                                    {
+                                        "id": "left",
+                                        "category": "food",
+                                        "amount": "3000"
+                                    },
+                                    {
+                                        "id": "right",
+                                        "category": "home",
+                                        "amount": "2000"
+                                    }
+                                ]
+                            }
+                        },
+                        "description": "Market 123 * Shop",
+                        "hidden": true
+                    }
+                ],
+                "assignments": []
+            },
+            "action": {
+                "project": {
+                    "as_of": "2026-02-28",
+                    "known_at": "2026-03-01",
+                    "from": "2026-01",
+                    "journal": true,
+                    "explain": true
+                }
+            },
+            "partial": false
+        },
+        "checks": {
+            "/effects/ledger/accounts/a/observed": "195000",
+            "/effects/ledger/accounts/a/accepted": "200000",
+            "/effects/budget/months/2026-01/available": "200000",
+            "/effects/analytics/monthly": {}
+        }
+    },
+    {
+        "id": "DISTRIBUTE-001",
+        "facts": {
+            "version": 1,
+            "state": {
+                "currency": "RUB",
+                "accounts": ["a", "b"],
+                "groups": {
+                    "x": "expense",
+                    "y": "income",
+                    "z": "goal"
+                },
+                "categories": [
+                    {
+                        "id": "food",
+                        "group": "x"
+                    },
+                    {
+                        "id": "home",
+                        "group": "x"
+                    },
+                    {
+                        "id": "cashback",
+                        "group": "y"
+                    },
+                    {
+                        "id": "holiday",
+                        "group": "z",
+                        "goal": "6000"
+                    }
+                ],
+                "facts": [],
+                "assignments": [
+                    {
+                        "category": "holiday",
+                        "period": "2026-01",
+                        "amount": "1000"
+                    },
+                    {
+                        "category": "holiday",
+                        "period": "2027-03",
+                        "amount": "222"
+                    }
+                ]
+            },
+            "action": {
+                "preview": {
+                    "context": {
+                        "as_of": "2026-02-28",
+                        "known_at": "2026-03-01",
+                        "from": "2026-01",
+                        "journal": true,
+                        "explain": true,
+                        "through": "2027-03"
+                    },
+                    "commands": [
+                        {
+                            "distribute": {
+                                "category": "holiday",
+                                "start": "2026-12",
+                                "months": 3
+                            }
+                        }
+                    ]
+                }
+            },
+            "partial": false
+        },
+        "checks": {
+            "/state/assignments/1/amount": "1667",
+            "/state/assignments/2/amount": "1667",
+            "/state/assignments/3/amount": "1666",
+            "/effects/budget/months/2027-02/categories/holiday/goal/status": "achieved",
+            "/effects/budget/months/2027-03/assigned": "0",
+            "/state/assignments/1/period": "2026-12",
+            "/state/assignments/2/period": "2027-01",
+            "/state/assignments/3/period": "2027-02"
+        }
+    },
+    {
+        "id": "OPENING-001",
+        "facts": {
+            "version": 1,
+            "state": {
+                "currency": "RUB",
+                "accounts": ["a", "b"],
+                "groups": {
+                    "x": "expense",
+                    "y": "income",
+                    "z": "goal"
+                },
+                "categories": [
+                    {
+                        "id": "food",
+                        "group": "x"
+                    },
+                    {
+                        "id": "home",
+                        "group": "x"
+                    },
+                    {
+                        "id": "cashback",
+                        "group": "y"
+                    },
+                    {
+                        "id": "holiday",
+                        "group": "z",
+                        "goal": "6000"
+                    }
+                ],
+                "facts": [
+                    {
+                        "movement": {
+                            "id": "evidence",
+                            "amount": "-100",
+                            "date": "2026-02-13",
+                            "account": "a",
+                            "currency": "RUB"
+                        },
+                        "operation": null
+                    }
+                ],
+                "assignments": []
+            },
+            "action": {
+                "preview": {
+                    "context": {
+                        "as_of": "2026-02-28",
+                        "known_at": "2026-03-01",
+                        "from": "2026-01",
+                        "journal": true,
+                        "explain": true
+                    },
+                    "commands": [
+                        {
+                            "opening": {
+                                "id": "o",
+                                "account": "a",
+                                "amount": "3000",
+                                "floor": "2026-01"
+                            }
+                        }
+                    ]
+                }
+            },
+            "partial": false
+        },
+        "checks": {
+            "/effects/budget/months/2026-01/available": "0",
+            "/effects/budget/months/2026-02/available": "3000",
+            "/effects/ledger/accounts/a/accepted": "3000",
+            "/effects/ledger/accounts/a/observed": "2900"
+        }
+    },
+    {
+        "id": "CLASSIFY-001",
+        "facts": {
+            "version": 1,
+            "state": {
+                "currency": "RUB",
+                "accounts": ["a", "b"],
+                "groups": {
+                    "x": "expense",
+                    "y": "income",
+                    "z": "goal"
+                },
+                "categories": [
+                    {
+                        "id": "food",
+                        "group": "x"
+                    },
+                    {
+                        "id": "home",
+                        "group": "x"
+                    },
+                    {
+                        "id": "cashback",
+                        "group": "y"
+                    },
+                    {
+                        "id": "holiday",
+                        "group": "z",
+                        "goal": "6000"
+                    }
+                ],
+                "facts": [
+                    {
+                        "movement": {
+                            "id": "evidence",
+                            "amount": "-3000",
+                            "date": "2026-01-15",
+                            "account": "a",
+                            "currency": "RUB"
+                        },
+                        "operation": null
+                    }
+                ],
+                "assignments": []
+            },
+            "action": {
+                "preview": {
+                    "context": {
+                        "as_of": "2026-02-28",
+                        "known_at": "2026-03-01",
+                        "from": "2026-01",
+                        "journal": true,
+                        "explain": true,
+                        "activity": true
+                    },
+                    "commands": [
+                        {
+                            "classify": {
+                                "id": "evidence",
+                                "operation": {
+                                    "expense": {
+                                        "category": "food"
+                                    }
+                                }
+                            }
+                        }
+                    ]
+                }
+            },
+            "partial": false
+        },
+        "checks": {
+            "/effects/analytics/totals/expense": "3000",
+            "/effects/ledger/bank": "-3000",
+            "/effects/activity/0/kind": "expense"
+        }
+    },
+    {
+        "id": "SPLIT-005",
+        "facts": {
+            "version": 1,
+            "state": {
+                "currency": "RUB",
+                "accounts": ["a", "b"],
+                "groups": {
+                    "x": "expense",
+                    "y": "income",
+                    "z": "goal"
+                },
+                "categories": [
+                    {
+                        "id": "food",
+                        "group": "x"
+                    },
+                    {
+                        "id": "home",
+                        "group": "x"
+                    },
+                    {
+                        "id": "cashback",
+                        "group": "y"
+                    },
+                    {
+                        "id": "holiday",
+                        "group": "z",
+                        "goal": "6000"
+                    }
+                ],
+                "facts": [
+                    {
+                        "movement": {
+                            "id": "purchase",
+                            "amount": "-5000",
+                            "date": "2026-01-15",
+                            "account": "a",
+                            "currency": "RUB"
+                        },
+                        "operation": {
+                            "expense": {
+                                "parts": [
+                                    {
+                                        "id": "left",
+                                        "category": "food",
+                                        "amount": "3000"
+                                    },
+                                    {
+                                        "id": "right",
+                                        "category": "home",
+                                        "amount": "2000"
+                                    }
+                                ]
+                            }
+                        },
+                        "description": "Market 123 * Shop"
+                    },
+                    {
+                        "movement": {
+                            "id": "r",
+                            "amount": "1000",
+                            "date": "2026-02-01",
+                            "account": "b",
+                            "currency": "RUB"
+                        },
+                        "operation": {
+                            "refund": {
+                                "purchase": "purchase",
+                                "part": "right"
+                            }
+                        }
+                    }
+                ],
+                "assignments": []
+            },
+            "action": {
+                "project": {
+                    "as_of": "2026-02-28",
+                    "known_at": "2026-03-01",
+                    "from": "2026-01",
+                    "journal": true,
+                    "explain": true,
+                    "activity": true
+                }
+            },
+            "partial": false
+        },
+        "checks": {
+            "/effects/activity/1/part": "right",
+            "/effects/activity/1/refunds": ["r"],
+            "/effects/activity/1/refunded": "1000",
+            "/effects/activity/1/net": "1000",
+            "/effects/activity/1/envelope_outflow": "2000"
+        }
+    },
+    {
+        "id": "HIDDEN-002",
+        "facts": {
+            "version": 1,
+            "state": {
+                "currency": "RUB",
+                "accounts": ["a", "b"],
+                "groups": {
+                    "x": "expense",
+                    "y": "income",
+                    "z": "goal"
+                },
+                "categories": [
+                    {
+                        "id": "food",
+                        "group": "x"
+                    },
+                    {
+                        "id": "home",
+                        "group": "x"
+                    },
+                    {
+                        "id": "cashback",
+                        "group": "y"
+                    },
+                    {
+                        "id": "holiday",
+                        "group": "z",
+                        "goal": "6000"
+                    }
+                ],
+                "facts": [
+                    {
+                        "movement": {
+                            "id": "purchase",
+                            "amount": "-5000",
+                            "date": "2026-01-15",
+                            "account": "a",
+                            "currency": "RUB"
+                        },
+                        "operation": {
+                            "expense": {
+                                "parts": [
+                                    {
+                                        "id": "left",
+                                        "category": "food",
+                                        "amount": "3000"
+                                    },
+                                    {
+                                        "id": "right",
+                                        "category": "home",
+                                        "amount": "2000"
+                                    }
+                                ]
+                            }
+                        },
+                        "description": "Market 123 * Shop"
+                    },
+                    {
+                        "movement": {
+                            "id": "r",
+                            "amount": "1000",
+                            "date": "2026-02-01",
+                            "account": "b",
+                            "currency": "RUB"
+                        },
+                        "operation": {
+                            "refund": {
+                                "purchase": "purchase",
+                                "part": "right"
+                            }
+                        },
+                        "hidden": true
+                    }
+                ],
+                "assignments": []
+            },
+            "action": {
+                "project": {
+                    "as_of": "2026-02-28",
+                    "known_at": "2026-03-01",
+                    "from": "2026-01",
+                    "journal": true,
+                    "explain": true,
+                    "activity": true
+                }
+            },
+            "partial": false
+        },
+        "checks": {
+            "/effects/activity/1/refundable": "1000",
+            "/effects/activity/1/net": "2000",
+            "/effects/activity/1/refunds": [],
+            "/effects/activity/1/refunded": "0"
+        }
+    },
+    {
+        "id": "TRANSFER-006",
+        "facts": {
+            "version": 1,
+            "state": {
+                "currency": "RUB",
+                "accounts": ["a", "b"],
+                "groups": {
+                    "x": "expense",
+                    "y": "income",
+                    "z": "goal"
+                },
+                "categories": [
+                    {
+                        "id": "food",
+                        "group": "x"
+                    },
+                    {
+                        "id": "home",
+                        "group": "x"
+                    },
+                    {
+                        "id": "cashback",
+                        "group": "y"
+                    },
+                    {
+                        "id": "holiday",
+                        "group": "z",
+                        "goal": "6000"
+                    }
+                ],
+                "facts": [
+                    {
+                        "movement": {
+                            "id": "out",
+                            "amount": "-9223372036854775808",
+                            "date": "2026-01-31",
+                            "account": "a",
+                            "currency": "RUB"
+                        },
+                        "operation": {
+                            "transfer": {
+                                "credit": "in",
+                                "fee": {
+                                    "id": "fee",
+                                    "category": "home",
+                                    "amount": "1"
+                                }
+                            }
+                        }
+                    },
+                    {
+                        "movement": {
+                            "id": "in",
+                            "amount": "9223372036854775807",
+                            "date": "2026-02-01",
+                            "account": "b",
+                            "currency": "RUB"
+                        },
+                        "operation": null
+                    }
+                ],
+                "assignments": []
+            },
+            "action": {
+                "project": {
+                    "as_of": "2026-02-28",
+                    "known_at": "2026-03-01",
+                    "from": "2026-01",
+                    "journal": true,
+                    "explain": true
+                }
+            },
+            "partial": false
+        },
+        "checks": {
+            "/effects/ledger/bank": "-1",
+            "/effects/journal/0/offset": "9223372036854775807",
+            "/effects/journal/1/offset": "1"
+        }
+    },
+    {
+        "id": "REPAIR-001",
+        "facts": {
+            "version": 1,
+            "state": {
+                "currency": "RUB",
+                "accounts": ["a", "b"],
+                "groups": {
+                    "x": "expense",
+                    "y": "income",
+                    "z": "goal"
+                },
+                "categories": [
+                    {
+                        "id": "food",
+                        "group": "x"
+                    },
+                    {
+                        "id": "home",
+                        "group": "x"
+                    },
+                    {
+                        "id": "cashback",
+                        "group": "y"
+                    },
+                    {
+                        "id": "holiday",
+                        "group": "z",
+                        "goal": "6000"
+                    }
+                ],
+                "facts": [
+                    {
+                        "movement": {
+                            "id": "purchase",
+                            "amount": "-5000",
+                            "date": "2026-01-15",
+                            "account": "a",
+                            "currency": "RUB"
+                        },
+                        "operation": {
+                            "expense": {
+                                "parts": [
+                                    {
+                                        "id": "left",
+                                        "category": "food",
+                                        "amount": "3000"
+                                    },
+                                    {
+                                        "id": "right",
+                                        "category": "home",
+                                        "amount": "2000"
+                                    }
+                                ]
+                            }
+                        },
+                        "description": "Market 123 * Shop",
+                        "known": "2026-04-01"
+                    },
+                    {
+                        "movement": {
+                            "id": "r",
+                            "amount": "1000",
+                            "date": "2026-02-01",
+                            "account": "b",
+                            "currency": "RUB"
+                        },
+                        "operation": {
+                            "refund": {
+                                "purchase": "purchase",
+                                "part": "right"
+                            }
+                        }
+                    }
+                ],
+                "assignments": []
+            },
+            "action": {
+                "preview": {
+                    "context": {
+                        "as_of": "2026-02-28",
+                        "known_at": "2026-03-01",
+                        "from": "2026-01",
+                        "journal": true,
+                        "explain": true,
+                        "activity": true
+                    },
+                    "commands": [
+                        {
+                            "delete": "r"
+                        }
+                    ]
+                }
+            },
+            "partial": false
+        },
+        "checks": {
+            "/baseline_error/code": "unavailable_target",
+            "/diff": null,
+            "/effects/ledger/bank": "0"
+        }
+    }
+]

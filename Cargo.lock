@@ -201,9 +201,8 @@ checksum = "4566d79b1fa17cb1520b5ec00f8d8865b2121b8e2e27a6ebbac504f45d86eb36"
 
 [[package]]
 name = "mfk"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
- "proptest",
  "serde",
  "serde_json",
  "time",
@@ -211,7 +210,7 @@ dependencies = [
 
 [[package]]
 name = "mfk-cli"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "mfk",
  "serde_json",
@@ -219,15 +218,25 @@ dependencies = [
 
 [[package]]
 name = "mfk-python"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "mfk",
  "pyo3",
 ]
 
 [[package]]
+name = "mfk-tests"
+version = "0.2.0"
+dependencies = [
+ "mfk",
+ "proptest",
+ "serde_json",
+ "time",
+]
+
+[[package]]
 name = "mfk-wasm"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "mfk",
  "wasm-bindgen",
