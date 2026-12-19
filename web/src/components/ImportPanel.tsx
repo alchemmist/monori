@@ -2,7 +2,7 @@ import { useMemo, useRef, useState } from "react";
 import { Button } from "@mantine/core";
 import { api } from "../api.js";
 import { readStatementFile } from "../importFile.js";
-import { refundMerchantKey, reserveRefunds } from "../engine/refunds.js";
+import { refundMerchantKeys, reserveRefunds } from "../engine/refunds.js";
 import { useStore } from "../store.js";
 import { money, fmtDate } from "../format.js";
 import InlineSelect from "../ui/InlineSelect.jsx";
@@ -22,14 +22,12 @@ export default function ImportPanel({ onClose }: { onClose: () => void }) {
     const categories = snapshot.categories.filter((c) => !c.archived);
     const purchasesByMerchant = useMemo(() => {
         const purchases = new Map<string, typeof snapshot.transactions>();
-        for (const transaction of snapshot.transactions) {
-            if (
-                transaction.amount >= 0 ||
-                transaction.transferId != null ||
-                (transaction.splits?.length ?? 0) > 0
-            )
-                continue;
-            const merchant = refundMerchantKey(transaction.description);
+        const candidates = snapshot.transactions.filter(
+            (t) => t.amount < 0 && t.transferId == null && (t.splits?.length ?? 0) === 0,
+        );
+        const keys = refundMerchantKeys(candidates.map((t) => t.description));
+        for (const [index, transaction] of candidates.entries()) {
+            const merchant = keys[index]!;
             if (merchant === "") continue;
             const rows = purchases.get(merchant) ?? [];
             rows.push(transaction);
@@ -48,9 +46,10 @@ export default function ImportPanel({ onClose }: { onClose: () => void }) {
         if (!rows) return [];
         const purchases = new Map([...purchasesByMerchant.values()].flat().map((t) => [t.id, t]));
         const currencies = new Map(snapshot.accounts.map((a) => [a.id, a.currency]));
-        const requests = rows.map((row): [number, number[]] => {
+        const keys = refundMerchantKeys(rows.map((row) => row.description));
+        const requests = rows.map((row, index): [number, number[]] => {
             if (row.amount <= 0 || row.duplicate === true) return [row.amount, []];
-            const candidates = purchasesByMerchant.get(refundMerchantKey(row.description)) ?? [];
+            const candidates = purchasesByMerchant.get(keys[index]!) ?? [];
             return [
                 row.amount,
                 candidates

@@ -2,7 +2,6 @@
 """Provide backend functionality."""
 
 import json
-import re
 from typing import Annotated
 
 import monori_mfk
@@ -276,22 +275,6 @@ def _validate_links(c: dbmod.DatabaseConnection, purchase: int) -> None:
                 if code == "refund_exceeds_purchase"
                 else code,
             )
-
-
-def _merchant_key(value: str) -> str:
-    """
-    Return the merchant words shared by a purchase and its refund description.
-
-    Bank descriptions often add REFUND, RETURN, or возврат plus digits. Split the
-    description into words, remove only those exact labels, and keep the merchant
-    words in order. This intentionally mirrors web/src/engine/refunds.ts.
-    """
-    words = re.findall(r"[a-z\u0430-\u044f\u0451]+", value.lower())
-    return " ".join(
-        word
-        for word in words
-        if word not in {"refund", "return", "\u0432\u043e\u0437\u0432\u0440\u0430\u0442"}
-    )
 
 
 def _edited_category(
@@ -568,7 +551,6 @@ def refund_suggestions(
             (refund_tx_id,),
         ).fetchone():
             raise HTTPException(400, "split transactions cannot be refunds")
-        key = _merchant_key(refund.description)
         current = c.execute(
             "SELECT original_tx_id FROM refund_links WHERE refund_tx_id=?",
             (refund_tx_id,),
@@ -585,17 +567,21 @@ def refund_suggestions(
             " ORDER BY t.date DESC,t.id DESC",
             (refund.account_id, uid, refund.date),
         ).fetchall()
-        suggestions = [
-            row
-            for row in rows
-            if include_all
-            or row_int(row, "id") == current_id
-            or -row_int(row, "amount") == refund.amount
-            or (key and _merchant_key(row_str(row, "description")) == key)
-        ]
-        suggestions.sort(
-            key=lambda row: 0 if key and _merchant_key(row_str(row, "description")) == key else 1
-        )
+        descriptions = [refund.description, *(row_str(row, "description") for row in rows)]
+        result = json.loads(monori_mfk.calculate(json.dumps({"refund_keys": descriptions})))
+        key, *keys = TypeAdapter(list[str]).validate_python(result["value"])
+        matches = []
+        others = []
+        for row, merchant in zip(rows, keys, strict=True):
+            if key and merchant == key:
+                matches.append(row)
+            elif (
+                include_all
+                or row_int(row, "id") == current_id
+                or -row_int(row, "amount") == refund.amount
+            ):
+                others.append(row)
+        suggestions = matches + others
         candidates = serialize_transactions(c.cursor(), suggestions)
         eligible = _eligible_parts(c, uid, refund, candidates)
         selected = []

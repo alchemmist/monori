@@ -5,7 +5,7 @@ import { api } from "./api.js";
 import { createDemoView } from "./demo/demoData.js";
 import { mergeCategories } from "./mergeCategories.js";
 import { compareTx, mergeTransactions } from "./mergeTransactions.js";
-import { refundMerchantKey } from "./engine/refunds.js";
+import { refundMerchantKeys } from "./engine/refunds.js";
 import { loadTabs, saveTabs } from "./ui/tabPersist.js";
 import type {
     AccountCreate,
@@ -944,15 +944,17 @@ export const useStore = create<StoreState>((set, get) => ({
         )
             return [];
         const eligible = refundTargets(snapshot, refund);
-        const merchant = refundMerchantKey(refund.description);
+        const [merchant, ...keys] = refundMerchantKeys([
+            refund.description,
+            ...snapshot.transactions.map((t) => t.description),
+        ]);
         return snapshot.transactions
             .filter(
-                (transaction) =>
+                (transaction, index) =>
                     eligible[transaction.id] !== undefined &&
                     (includeAll ||
                         transaction.id === refund.refundOfId ||
-                        (merchant !== "" &&
-                            refundMerchantKey(transaction.description) === merchant) ||
+                        (merchant !== "" && keys[index] === merchant) ||
                         -transaction.amount === refund.amount),
             )
             .map((t) =>

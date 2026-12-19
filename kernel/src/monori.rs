@@ -353,6 +353,7 @@ pub(crate) enum Utility {
         next: i64,
     },
     Merchant(String),
+    RefundKeys(Vec<String>),
     Discipline {
         rows: Vec<PlanRow>,
         through: usize,
@@ -634,6 +635,18 @@ impl Utility {
                     json!({"signed":signed,"remainder":money(remainder)?,"valid":valid&&remainder==0}),
                 )
             }
+            Self::RefundKeys(descriptions) => Ok(json!(
+                descriptions
+                    .into_iter()
+                    .map(|text| {
+                        text.to_lowercase()
+                            .split(|c: char| !matches!(c,'a'..='z'|'а'..='я'|'ё'))
+                            .filter(|word| !matches!(*word, "" | "refund" | "return" | "возврат"))
+                            .collect::<Vec<_>>()
+                            .join(" ")
+                    })
+                    .collect::<Vec<_>>()
+            )),
             Self::Merchant(description) => Ok(json!(crate::query::merchant(&description))),
             Self::Openings { snapshot, floor } => {
                 let first = snapshot.earliest();

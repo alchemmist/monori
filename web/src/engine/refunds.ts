@@ -2,10 +2,8 @@ import { z } from "zod";
 import { amounts, number, utility } from "./kernel.js";
 import type { Transaction } from "../types.js";
 
-export function refundMerchantKey(value: string): string {
-    const words = value.toLowerCase().match(/[a-zа-яё]+/g) ?? [];
-    const refundLabels = new Set(["refund", "return", "возврат"]);
-    return words.filter((word) => !refundLabels.has(word)).join(" ");
+export function refundMerchantKeys(descriptions: string[]) {
+    return utility(z.array(z.string()).length(descriptions.length), { refund_keys: descriptions });
 }
 
 export function reserveRefunds(transactions: Transaction[], requests: [number, number[]][]) {
