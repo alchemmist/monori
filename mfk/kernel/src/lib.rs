@@ -48,7 +48,11 @@ impl Movement {
         if !currency(&self.currency) {
             return Err(self.error("invalid_currency"));
         }
-        let date = model::day(&self.date).map_err(|_| self.error("invalid_date"))?;
+        let date = Date::parse(
+            &self.date,
+            time::macros::format_description!("[year]-[month]-[day]"),
+        )
+        .map_err(|_| self.error("invalid_date"))?;
         let amount = model::minor(&self.amount, &self.id)?;
         Ok((date, amount))
     }

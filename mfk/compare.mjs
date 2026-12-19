@@ -14,6 +14,7 @@ import {
 } from "../target/mfk-baseline/engine/analytics.js";
 import { goalProgress } from "../target/mfk-baseline/engine/goals.js";
 import init, { Session, calculate } from "../target/mfk-web/mfk_wasm.js";
+process.env.TZ = "UTC";
 const bytes = readFileSync("target/mfk-web/mfk_wasm_bg.wasm");
 const t = performance.now();
 const wasm = await init({ module_or_path: bytes });

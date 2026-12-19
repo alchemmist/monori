@@ -148,7 +148,16 @@ impl Book {
             self.state.clone()
         };
         let ctx = change.context;
-        let before = self.project(&ctx)?;
+        let before = self.project(&ctx);
+        if let Err(e) = &before
+            && (!matches!(e.code, "overflow" | "unavailable_target")
+                || change
+                    .commands
+                    .iter()
+                    .any(|c| matches!(c, Command::Reconcile { .. })))
+        {
+            return Err(err(e.code, &e.fact));
+        }
         let missing = |id: &str| err("missing_fact", id);
         let count = change.commands.len();
         if count == 0 {
@@ -279,7 +288,8 @@ impl Book {
                     if count != 1 {
                         return Err(err("reconcile_alone", &id.0));
                     }
-                    let accepted = before["ledger"]["accounts"][&account.0]["accepted"]
+                    let baseline = before.as_ref().map_err(|e| err(e.code, &e.fact))?;
+                    let accepted = baseline["ledger"]["accounts"][&account.0]["accepted"]
                         .as_str()
                         .ok_or_else(|| err("missing_account", &account.0))?;
                     let delta =
@@ -321,11 +331,19 @@ impl Book {
             let next = Book::compile(state)?;
             (next.project(&ctx)?, json!({"state":next.state}))
         };
-        let mut diff = vec![];
-        differences(&before, &after, &mut vec![], &mut diff);
         let mut result = output;
+        match before {
+            Ok(value) => {
+                let mut diff = vec![];
+                differences(&value, &after, &mut vec![], &mut diff);
+                result["diff"] = Value::Array(diff);
+            }
+            Err(e) => {
+                result["diff"] = Value::Null;
+                result["baseline_error"] = json!(e);
+            }
+        }
         result["effects"] = after;
-        result["diff"] = Value::Array(diff);
         Ok(result)
     }
 }

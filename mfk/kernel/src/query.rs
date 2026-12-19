@@ -385,6 +385,7 @@ impl Book {
                     "kind": if row.income { "income" } else { "expense" },
                     "gross": row.gross.get().to_string(), "net": net.to_string(),
                     "refunded": (row.gross.get()-net).to_string(), "refunds": links,
+                    "refundable": (!row.income).then(||row.remaining.to_string()),
                     "envelope_outflow": (!row.income).then(||envelope.to_string())
                 }));
             }
@@ -447,8 +448,17 @@ impl Book {
         let mut history = Map::new();
         let (mut hits, mut active) = (0i64, 0i64);
         let mut overruns = Map::<_, i128>::new();
-        for t in first.0..=end.0 {
-            let p = Period(t);
+        let history_months = months.range(..start).map(|(p, _)| *p).collect::<Vec<_>>();
+        let dense_start = if trace.is_some() { first } else { start };
+        let historical = history_months.into_iter().filter(|p| *p < dense_start);
+        let mut previous_period = first;
+        for p in historical.chain((dense_start.0..=end.0).map(Period)) {
+            if p.0 > previous_period.0 + 1 {
+                available += overspent;
+                money(available)?;
+                overspent = 0;
+            }
+            previous_period = p;
             let m = months.remove(&p).unwrap_or_default();
             let previous = available;
             let debt = overspent;
@@ -479,7 +489,6 @@ impl Book {
                     overspent += (*balance).min(0);
                 }
                 money(*balance)?;
-                money(*funded)?;
                 if let Some(v) = trace.as_deref_mut()
                     && (carried != 0 || allocation != 0 || out != 0)
                 {
@@ -487,7 +496,7 @@ impl Book {
                         "rule": "B2", "period": p.label(), "category": id,
                         "carry": money(carried)?, "assigned": money(allocation)?,
                         "outflow": money(out)?, "balance": money(*balance)?,
-                        "funded": money(*funded)?
+                        "funded": cat.goal.as_ref().map(|_|money(*funded)).transpose()?
                     }));
                 }
                 if p < start {

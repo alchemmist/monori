@@ -24,13 +24,13 @@ Override `MFK_PYTHON` to select the same interpreter for wheel building and inst
 
 ## Local performance sample
 
-`make mfk-compare` transpiles the existing TS engine into target for differential testing only. Synthetic mixed data includes linked refunds, transfers, income, splits, goals and unclassified evidence. One local macOS arm64 run, Node 24, release WASM, milliseconds. WASM 904,528 bytes; initialization from bytes about 10 ms. Linear memory is the allocated high-water mark including a second full rebuild, not live object size. Results are not a production latency guarantee.
+`make mfk-compare` transpiles the existing TS engine into target for differential testing only. Synthetic mixed data includes linked refunds, transfers, income, splits, goals and unclassified evidence. One local macOS arm64 run, Node 24, release WASM, milliseconds. WASM 930,937 bytes; initialization from bytes about 11 ms. Linear memory is the allocated high-water mark including a second full rebuild, not live object size. Results are not a production latency guarantee.
 
 | Movements | Legacy selected views | Serialize state | WASM session load | First projection | Compact assignment preview | Full JSON rebuild | Linear MiB |
 | --------: | --------------------: | --------------: | ----------------: | ---------------: | -------------------------: | ----------------: | ---------: |
-|     1,000 |                  10.7 |             0.3 |               6.0 |              6.8 |                        1.8 |               4.0 |       2.25 |
-|    10,000 |                  18.5 |             2.6 |              16.1 |              3.2 |                        0.5 |              20.6 |       15.5 |
-|   100,000 |                 186.5 |            28.2 |             169.1 |             20.2 |                        0.5 |             297.0 |    114.625 |
+|     1,000 |                  10.7 |             0.3 |               6.3 |                8 |                        1.9 |               3.9 |       2.25 |
+|    10,000 |                  23.4 |             2.7 |              16.1 |              3.3 |                        0.6 |              21.6 |       15.5 |
+|   100,000 |                   198 |            26.4 |             183.7 |             22.7 |                        0.5 |             303.3 |        117 |
 
 Legacy measures selected reports, not the new wire protocol. Preview is warm, reuses the summary, and returns all replacement assignments plus effects and diff. Rebuild serializes the whole new request, compiles, projects and parses the response. The benchmark asserts equal effects; cold load is not free.
 

@@ -128,7 +128,7 @@ proptest! {
             );
             prop_assert_eq!(
                 num(&v["effects"]["ledger"]["bank"]),
-                i128::from(credit - a - b)
+                i128::from(credit - a - b - 700)
             );
         }
         r["state"]["facts"][0]["operation"]["expense"]["parts"]
@@ -228,4 +228,68 @@ proptest! {
         prop_assert!(amounts[1..].windows(2).all(|pair|pair[0]>=pair[1]));
         prop_assert!(amounts[1]-amounts[usize::from(months)]<=1);
     }
+}
+
+#[test]
+fn legacy_date_scope() {
+    let input = json!({"category":"c","purchase":{"id":"p","date":"0000-01-01","currency":"RUB","amount":"-1","account":"a"},"refunds":[]});
+    assert_eq!(run(&input)["effects"]["gross"], "1");
+    let mut r = fixture("CLASSIFY-001");
+    r["state"]["facts"][0]["movement"]["date"] = json!("0000-01-01");
+    assert_eq!(run(&r)["error"]["code"], "invalid_date");
+}
+#[test]
+fn repair_requires_no_baseline_except_reconciliation() {
+    let mut r = fixture("REPAIR-001");
+    r["action"]["preview"]["commands"] =
+        json!([{"reconcile":{"id":"a1","target":"12","account":"a"}}]);
+    assert_eq!(run(&r)["error"]["code"], "unavailable_target");
+}
+#[test]
+fn historical_gaps_charge_debt_once() {
+    let mut r = fixture("YEAR-001");
+    r["state"]["facts"][0]["movement"]["date"] = json!("1999-12-31");
+    let dense = run(&r);
+    r["action"]["project"]["explain"] = json!(false);
+    let sparse = run(&r);
+    assert_eq!(dense["effects"]["budget"], sparse["effects"]["budget"]);
+    assert_eq!(
+        sparse["effects"]["budget"]["months"]["2026-01"]["available"],
+        "-5000"
+    );
+}
+#[test]
+fn lifetime_assignments_are_not_a_goal_balance() {
+    let mut r = fixture("FILTER-001");
+    r["state"]["facts"] = json!([]);
+    let mut facts = vec![];
+    for (id, date, n, op) in [
+        (
+            "salary",
+            "2025-12-01",
+            i64::MAX,
+            json!({"income":{"category":"cashback"}}),
+        ),
+        (
+            "spent",
+            "2025-12-02",
+            -i64::MAX,
+            json!({"expense":{"category":"food"}}),
+        ),
+        (
+            "new",
+            "2026-01-01",
+            1,
+            json!({"income":{"category":"cashback"}}),
+        ),
+    ] {
+        facts.push(json!({"movement":{"id":id,"account":"a","currency":"RUB","date":date,"amount":n.to_string()},"operation":op}));
+    }
+    r["state"]["facts"] = json!(facts);
+    r["state"]["assignments"] = json!([{"category":"food","period":"2025-12","amount":i64::MAX.to_string()},{"category":"food","period":"2026-01","amount":"1"}]);
+    let v = run(&r);
+    assert_eq!(
+        v["effects"]["budget"]["months"]["2026-01"]["categories"]["food"]["balance"],
+        "1"
+    );
 }

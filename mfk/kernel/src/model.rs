@@ -166,6 +166,7 @@ pub(crate) struct Row {
     pub category: CategoryId,
     pub income: bool,
     pub gross: Positive,
+    pub remaining: i64,
     pub refunds: Vec<usize>,
 }
 #[derive(Clone)]
@@ -277,7 +278,11 @@ impl Book {
                 return Err(m.error("missing_account"));
             }
             let (date, amount) = m.validate()?;
-            if amount == i64::MIN && f.operation.is_some() {
+            if date.year() <= 0 || m.date.len() != 10 {
+                return Err(m.error("invalid_date"));
+            }
+            if amount == i64::MIN && !matches!(f.operation, None | Some(Operation::Transfer { .. }))
+            {
                 return Err(m.error("overflow"));
             }
             if m.currency != state.currency {
@@ -320,6 +325,7 @@ impl Book {
                     category: category.clone(),
                     income,
                     gross: Positive(gross),
+                    remaining: gross,
                     refunds: vec![],
                 });
                 Ok(())
@@ -383,7 +389,6 @@ impl Book {
                 Operation::Refund { .. } => (),
             }
         }
-        let mut remaining: Vec<_> = rows.iter().map(|r| r.gross.get()).collect();
         for (i, f) in state.facts.iter().enumerate() {
             if let Some(Operation::Refund { purchase, part }) = &f.operation {
                 let m = &f.movement;
@@ -399,8 +404,8 @@ impl Book {
                 }
                 let original = &entries[row.fact];
                 let credit = &entries[i];
-                remaining[k] = crate::deduct(
-                    remaining[k],
+                row.remaining = crate::deduct(
+                    row.remaining,
                     original.date,
                     credit.date,
                     credit.amount.minor(),
