@@ -78,9 +78,9 @@ The current mixed-currency draft keeps the raw Transactions and Categories sheet
 
 Only use both legs known at calculation time. Neither model warrants guessing a missing leg. The experiment is not a production policy or a proof.
 
-### Sync amount boundary
+### Statement and sync amount boundary
 
-The T-Bank DOM feed and Yandex Pay connector extract localized amount tokens. `bank_amount` normalizes whitespace, the minus sign and the decimal separator. The MFK `decimal` utility converts a signed whole number with zero to two fractional digits into checked minor units. It rejects excess precision rather than truncating it. Both connectors reject results outside the browser-safe integer range before persistence. This does not cover the separate statement importer: its historical `2,675` rounding fixture still needs a compatibility decision.
+The T-Bank DOM feed and Yandex Pay connector extract localized amount tokens. `bank_amount` normalizes whitespace, the minus sign and the decimal separator. The MFK `decimal` utility converts a signed whole number with zero to two fractional digits into checked minor units. It rejects excess precision rather than truncating it. Both connectors and the CSV/TSV importer reject results outside the browser-safe integer range before persistence. Statement previews now report `2,675` and `1,000` as row errors instead of rounding to 267 or 100 minor units. Valid rows remain available for import. Leading and trailing decimal separators (`.5`, `12,`) remain supported in statements.
 
 ### Verified runtime archive
 

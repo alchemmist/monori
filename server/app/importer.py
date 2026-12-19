@@ -22,6 +22,7 @@ from pydantic import ConfigDict
 from pydantic.dataclasses import dataclass as pydantic_dataclass
 
 from monori.server.app.connectors.base import SyncRow
+from monori.server.app.value_types import bank_amount
 
 type ImportValue = str | int | bool | None
 type RuleValue = str | list[str] | int
@@ -280,13 +281,9 @@ def parse_date(raw: str) -> datetime | None:
 
 def parse_amount_kop(raw: str) -> int | None:
     """'-1 500,00' -> -150000 kopecks."""
-    s = str(raw).strip().replace("\u00a0", "").replace(" ", "").replace(",", ".")
-    if not s or s in ("-", "."):
-        return None
-    try:
-        return round(round(float(s), 2) * 100)
-    except ValueError:
-        return None
+    decimal = "".join(raw.split()).replace(",", ".")
+    decimal = re.sub(r"^([+-]?)\.(?=[0-9])", r"\g<1>0.", decimal)
+    return bank_amount(re.sub(r"^([+-]?[0-9]+)\.$", r"\1", decimal))
 
 
 def tx_hash(account_id: int, date_iso: str, amount_kop: int, description: str) -> str:
