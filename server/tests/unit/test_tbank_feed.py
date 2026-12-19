@@ -8,7 +8,7 @@ import pytest
 
 from monori.server.app.connectors.bank_links import detail_url, operation_ref
 from monori.server.app.connectors.base import PublicConnectorError
-from monori.server.app.connectors.tbank_feed import READ, _timestamp, read_feed
+from monori.server.app.connectors.tbank_feed import READ, _detail_ref, _timestamp, read_feed
 
 URL = "https://www.tbank.ru/mybank/operations/?account=fixture"
 
@@ -35,7 +35,10 @@ def _page(*views: list[dict[str, str]]) -> MagicMock:
     return page
 
 
-def test_slow_initial_render_does_not_consume_scroll_budget() -> None:
+def test_slow_initial_render_does_not_consume_scroll_budget(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("MONORI_BANK_LINKS", "1")
     page = _page(*([[]] * 12), [_item()], [_item(), _item("2")])
     assert [row.bank_operation for row in read_feed(page, None, URL)] == ["tbank:1", "tbank:2"]
     page.expect_download.assert_not_called()
@@ -48,7 +51,8 @@ def test_empty_view_times_out_without_claiming_coverage() -> None:
     assert page.wait_for_timeout.call_count == 38
 
 
-def test_amount_and_moscow_time() -> None:
+def test_amount_and_moscow_time(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("MONORI_BANK_LINKS", "1")
     page = _page([], [_item(), _item("2") | {"status": "declined"}])
     (row,) = read_feed(page, None, URL)
     assert (row.date, row.amount, row.description, row.bank_operation) == (
@@ -104,6 +108,7 @@ def test_reject_links(value: str) -> None:
 def test_disable_links(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("MONORI_BANK_LINKS", raising=False)
     assert detail_url("tbank:1") is None
+    assert read_feed(_page([_item()]), None, URL)[0].bank_operation is None
     monkeypatch.setenv("MONORI_BANK_LINKS", "1")
     assert detail_url("unknown:1") is None
     assert detail_url("tbank:1?session=secret") is None
@@ -126,3 +131,41 @@ def test_unrecognized_links_only_anchor_overlapping_views() -> None:
     (row,) = read_feed(_page([item]), None, URL)
     assert row.date == "2024-02-29T00:00:00"
     assert row.bank_operation is None
+
+
+def test_pay_query_is_canonical(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("MONORI_BANK_LINKS", "1")
+    ref = operation_ref("yandex_pay", "/my/history?filterId=test&modal=a:b%2fc%2b=")
+    assert (
+        detail_url(ref) == "https://bank.yandex.ru/my/history?filterId=test&modal=a%3Ab%2Fc%2B%3D"
+    )
+    assert operation_ref("yandex_pay", "/my/history?filterId=test&modal=detail%3A%2F%2Fx") is None
+
+
+def test_detail_waits_for_both_parameters_and_restores_scope(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("MONORI_BANK_LINKS", "1")
+    page = MagicMock()
+    page.url = URL
+    page.evaluate.return_value = "anonymous:0"
+    urls = iter(
+        [URL] * 11 + [URL + "&operationId=1", URL + "&operationId=1&operationTime=1709164800000"]
+    )
+
+    def tick(_ms: int) -> None:
+        page.url = next(urls, page.url)
+
+    page.wait_for_timeout.side_effect = tick
+    page.keyboard.press.side_effect = lambda _key: setattr(page, "url", URL)
+    assert _detail_ref(page, "anonymous:0") == "tbank:detail:1:1709164800000"
+    page.keyboard.press.assert_called_once_with("Escape")
+
+
+def test_missing_detail_does_not_bleed_into_next_click() -> None:
+    page = MagicMock()
+    page.url = URL
+    page.evaluate.return_value = "anonymous:0"
+    with pytest.raises(PublicConnectorError):
+        _detail_ref(page, "anonymous:0")
+    page.keyboard.press.assert_not_called()

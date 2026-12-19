@@ -22,6 +22,7 @@
             list.innerHTML =
                 header +
                 item("−2") +
+                item("−2") +
                 item("+5") +
                 `<li><div data-qa-type="atom-operations-feed-header"></div></li>` +
                 item("−77");
@@ -35,12 +36,9 @@
         const row = event.target.closest("[data-interactive]");
         if (!row) return;
         const url = new URL(base);
-        url.searchParams.set(
-            "operationId",
-            row.textContent.includes("+5")
-                ? "100000000005"
-                : String(100000000000 + Array.from(list.children).indexOf(row.parentElement)),
-        );
+        const position = Array.from(list.children).indexOf(row.parentElement);
+        const ids = list.textContent.includes("+5") ? [0, 4, 2, 5] : [0, 0, 2, 3];
+        url.searchParams.set("operationId", String(100000000000 + ids[position]));
         url.searchParams.set("operationTime", "1709164800000");
         history.replaceState(null, "", url);
     });
