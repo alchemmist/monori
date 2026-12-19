@@ -7,6 +7,7 @@ Yandex Pay history connector and DOM parser.
 from __future__ import annotations
 
 import contextlib
+import json
 import logging
 import os
 import re
@@ -127,7 +128,11 @@ PAY_ALERT_SELECTOR = (
 )
 LOGIN_FAILED = "Yandex ID login did not reach payment history"
 NO_TRANSACTIONS = "Yandex Pay returned no transactions"
-FILTER_MISSING = "Yandex Pay Pay card history filter is unavailable"
+PAY_LABELS = ("Pay card", "Карта Пэй", "Pay", "Пэй")
+SPLIT_LABELS = ("Split", "Сплит")
+SOURCE_MENUS = ("All cards and accounts", "Все карты и счета")  # noqa: RUF001
+HISTORY_CONTROLS = PAY_LABELS + SPLIT_LABELS + SOURCE_MENUS
+FILTER_MISSING = "Yandex Pay account history filter is unavailable"
 HISTORY_FORMAT_CHANGED = "Yandex Pay history format changed"
 CAPTCHA_REFRESH = "__refresh_captcha__"
 PAY_CODE_LENGTH = 4
@@ -520,7 +525,9 @@ class YandexPayConnector(PlaywrightConnector):
     TRANSACTIONS_URL = "https://bank.yandex.ru/my/transactions-history"
     HISTORY_URL = "https://bank.yandex.ru/my/history"
     PIN_PANEL = "[class*='LoginPage-module__pinAuthContent'] section.authUi"
-    PAY_CARD_FILTER_LABELS = ("Pay card", "Карта Пэй")
+    FILTER_LABELS: ClassVar[tuple[str, ...]] = PAY_LABELS
+    OTHER_LABELS: ClassVar[tuple[str, ...]] = SPLIT_LABELS
+    use_transactions_page = True
     CODE_METHOD_LABELS = (
         "Let's do SMS instead",
         "Получить код по \u0421\u041c\u0421",
@@ -545,7 +552,7 @@ class YandexPayConnector(PlaywrightConnector):
                     "input:visible, [aria-invalid='true']:visible, " + PAY_ALERT_SELECTOR
                 ).count()
                 and any(
-                    label.strip() in self.PAY_CARD_FILTER_LABELS
+                    label.strip() in HISTORY_CONTROLS
                     for label in page.locator("main:visible button:visible").all_inner_texts()
                 )
             ):
@@ -600,7 +607,7 @@ class YandexPayConnector(PlaywrightConnector):
                 ):
                     return False
                 labels = page.locator("main:visible button:visible").all_inner_texts()
-                if any(label.strip() in self.PAY_CARD_FILTER_LABELS for label in labels):
+                if any(label.strip() in HISTORY_CONTROLS for label in labels):
                     self.journey.mark("pay_pin_history_ready")
                     return True
         except PlaywrightError:
@@ -745,9 +752,7 @@ class YandexPayConnector(PlaywrightConnector):
             return False
         if not reopened or not self._pay_typed:
             return True
-        return any(
-            page.get_by_text(label, exact=True).count() for label in self.PAY_CARD_FILTER_LABELS
-        )
+        return any(page.get_by_text(label, exact=True).count() for label in HISTORY_CONTROLS)
 
     def _login(self, page: Page) -> None:
         self._pay_typed = False
@@ -1269,7 +1274,7 @@ class YandexPayConnector(PlaywrightConnector):
             raise PublicConnectorError(LOGIN_FAILED)
         if expected == self.TRANSACTIONS_URL and page.url != self._selected_url:
             raise PublicConnectorError(FILTER_MISSING)
-        if not self.pay_card_filter_active(page):
+        if not self.account_filter_active(page):
             raise PublicConnectorError(FILTER_MISSING)
 
     def _history_ready(self, page: Page) -> bool:
@@ -1366,7 +1371,7 @@ class YandexPayConnector(PlaywrightConnector):
                 raise PublicConnectorError(HISTORY_READ_FAILED)
             return False
         try:
-            self.select_pay_card_filter(page)
+            self.select_account_filter(page)
             self._selected_url = page.url
             self._feed_url = self.TRANSACTIONS_URL
             self._check_history(page)
@@ -1378,7 +1383,10 @@ class YandexPayConnector(PlaywrightConnector):
 
     def _download_period(self, page: Page, plan: PullPlan) -> SyncBatch:
         for attempt in range(2):
-            pilot = os.environ.get("MONORI_YANDEX_TRANSACTIONS_PAGE") == "1"
+            pilot = (
+                self.use_transactions_page
+                and os.environ.get("MONORI_YANDEX_TRANSACTIONS_PAGE") == "1"
+            )
             if pilot and self._open_transactions(page):
                 self.journey.mark("feed_transactions")
             else:
@@ -1388,7 +1396,7 @@ class YandexPayConnector(PlaywrightConnector):
                 if pilot:
                     self.journey.mark("feed_history_fallback")
                     self.pause(page, 1500)
-                self.select_pay_card_filter(page)
+                self.select_account_filter(page)
             today = datetime.now(plan.capabilities.timezone).date()
             result = self._read_period(page, plan, today)
             if result is not None:
@@ -1402,7 +1410,7 @@ class YandexPayConnector(PlaywrightConnector):
         """
         page.goto(self.HISTORY_URL, wait_until="domcontentloaded")
         self.pause(page, 1500)
-        self.select_pay_card_filter(page)
+        self.select_account_filter(page)
         previous = 0
         for _ in range(60):
             count = page.locator("main a[aria-haspopup='true']").count()
@@ -1412,6 +1420,8 @@ class YandexPayConnector(PlaywrightConnector):
             if current == previous and current == count:
                 break
             previous = current
+        if not self.account_filter_active(page):
+            raise PublicConnectorError(FILTER_MISSING)
         parser = _HistoryHtmlParser()
         parser.feed(page.content())
         payload = parser.items
@@ -1436,27 +1446,32 @@ class YandexPayConnector(PlaywrightConnector):
             raise PublicConnectorError(NO_TRANSACTIONS)
         return rows
 
-    @staticmethod
-    def select_pay_card_filter(page: Page) -> None:
+    @classmethod
+    def select_account_filter(cls, page: Page) -> None:
         """
-        Limit the history view to Pay card operations.
+        Limit the history view to the requested account.
         """
-        if YandexPayConnector.pay_card_filter_active(page):
+        if cls.account_filter_active(page):
             return
-        for label in YandexPayConnector.PAY_CARD_FILTER_LABELS:
+        for title in SOURCE_MENUS:
+            menu = page.get_by_text(title, exact=True).first
+            if menu.is_visible():
+                menu.click(timeout=2_500)
+                break
+        for label in cls.FILTER_LABELS:
             with contextlib.suppress(Exception):
                 page.get_by_text(label, exact=True).first.click(timeout=2_500)
                 page.wait_for_timeout(750)
-                if YandexPayConnector.pay_card_filter_active(page):
+                if cls.account_filter_active(page):
                     return
         raise PublicConnectorError(FILTER_MISSING)
 
-    @staticmethod
-    def pay_card_filter_active(page: Page) -> bool:
+    @classmethod
+    def account_filter_active(cls, page: Page) -> bool:
         """
-        Return whether the Pay card history filter is active.
+        Return whether the requested history filter is active.
         """
-        if page.url.partition("?")[0] == YandexPayConnector.TRANSACTIONS_URL:
+        if page.url.partition("?")[0] == cls.TRANSACTIONS_URL:
             return bool(
                 page.evaluate(
                     """
@@ -1476,11 +1491,30 @@ class YandexPayConnector(PlaywrightConnector):
         return bool(
             page.evaluate(
                 """
-                () => [...document.querySelectorAll('main button')].some(button => {
-                    const label = button.innerText.trim();
-                    return (label === 'Pay card' || label === 'Карта Пэй')
-                        && (button.disabled || button.className.includes('isActive'));
-                })
-                """
+                () => {
+                    const labels = LABELS;
+                    const active = [...document.querySelectorAll('main button')].filter(button =>
+                        button.getClientRects().length && (button.disabled ||
+                        button.className.includes('isActive') ||
+                        button.getAttribute('aria-pressed') === 'true'));
+                    return active.some(button => labels.includes(button.innerText.trim())) &&
+                        !active.some(button => OTHER.includes(button.innerText.trim()));
+                }
+                """.replace("LABELS", json.dumps(cls.FILTER_LABELS)).replace(
+                    "OTHER",
+                    json.dumps(cls.OTHER_LABELS),
+                )
             )
         )
+
+
+@register
+class SplitConnector(YandexPayConnector):
+    """Read only Split operations through Yandex Pay history."""
+
+    bank = "split"
+    label = "Split (browser sync)"
+    debug_name = "split"
+    FILTER_LABELS = SPLIT_LABELS
+    OTHER_LABELS = PAY_LABELS
+    use_transactions_page = False

@@ -554,10 +554,10 @@ def test_yandex_pay_connector_preserves_browser_profile(tmp_path: Path) -> None:
 
 def test_connector_filter_requires_active_selection() -> None:
     page = Page()
-    assert YandexPayConnector.pay_card_filter_active(page)
-    YandexPayConnector.select_pay_card_filter(Page("filter", filter_active=False))
+    assert YandexPayConnector.account_filter_active(page)
+    YandexPayConnector.select_account_filter(Page("filter", filter_active=False))
     with pytest.raises(PublicConnectorError, match="filter is unavailable"):
-        YandexPayConnector.select_pay_card_filter(Page("empty", filter_active=False))
+        YandexPayConnector.select_account_filter(Page("empty", filter_active=False))
 
 
 def test_connector_rejects_empty_or_incomplete_history() -> None:

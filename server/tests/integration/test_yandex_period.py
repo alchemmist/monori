@@ -30,7 +30,9 @@ WEEK = {"period": {"kind": "custom", "start": "2024-02-29", "end": "2024-03-06"}
 
 
 @pytest.fixture
-def cid(client: TestClient, api: Api, monkeypatch: pytest.MonkeyPatch) -> int:
+def cid(
+    request: pytest.FixtureRequest, client: TestClient, api: Api, monkeypatch: pytest.MonkeyPatch
+) -> int:
     monkeypatch.setenv("MONORI_MANUAL_PERIODS", "1")
     monkeypatch.setenv("MONORI_YANDEX_HISTORY_PILOT", "1")
     monkeypatch.delenv("MONORI_CONNECTOR_DEBUG", raising=False)
@@ -39,7 +41,7 @@ def cid(client: TestClient, api: Api, monkeypatch: pytest.MonkeyPatch) -> int:
     created = client.post(
         "/api/connections",
         json={
-            "bank": "yandex_pay",
+            "bank": getattr(request, "param", "yandex_pay"),
             "kind": "playwright",
             "credentials": {"phone": "+70000000000", "password": "test"},
         },
@@ -59,6 +61,7 @@ def pay_runner(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) 
 
 
 @pytest.mark.usefixtures("pay_runner")
+@pytest.mark.parametrize("cid", ["yandex_pay", "split"], indirect=True)
 def test_week_replay_across_recycled_views(
     cid: int, client: TestClient, api: Api, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -127,6 +130,8 @@ def test_calendar_requires_both_flags(client: TestClient, monkeypatch: pytest.Mo
 
     monkeypatch.delenv("MONORI_VERIFIED_REFRESH", raising=False)
     monkeypatch.setenv("MONORI_SYNC_ARCHIVE", "1")
+    options = {item["bank"]: item for item in client.get("/api/connections/available").json()}
+    assert options["split"]["manualPeriods"] == options["yandex_pay"]["manualPeriods"]
     assert "archiveSync" not in bank()
     assert "verifiedRefresh" not in bank()
     monkeypatch.setenv("MONORI_VERIFIED_REFRESH", "1")
@@ -290,7 +295,9 @@ def _enable_deployed_preview(
     if mode == "encrypted":
         monkeypatch.setenv("MONORI_BANK_PREVIEW_KEY", Fernet.generate_key().decode())
         monkeypatch.setenv("MONORI_LOCAL_PREVIEW_UNMASKED", "1")
-        assert client.get("/api/connections/available").json()[0]["browserPreview"]
+        assert all(
+            item["browserPreview"] for item in client.get("/api/connections/available").json()
+        )
 
 
 def _park_preview(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
@@ -334,6 +341,7 @@ def _preview_runner(mode: str, monkeypatch: pytest.MonkeyPatch) -> TestClient:
 
 @pytest.mark.parametrize("mode", ["local", "encrypted"])
 @pytest.mark.parametrize("legacy", [False, True])
+@pytest.mark.parametrize("cid", ["yandex_pay", "split"], indirect=True)
 def test_preview_before_first_question(
     mode: str, cid: int, client: TestClient, monkeypatch: pytest.MonkeyPatch, *, legacy: bool
 ) -> None:

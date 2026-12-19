@@ -141,7 +141,8 @@ export default function ConnectionDialog({
     }, [resendSeconds]);
 
     const connector = connectors.find((c) => `${c.bank}/${c.kind}` === bankKey) ?? null;
-    const isYandexPay = (connection?.bank ?? connector?.bank) === "yandex_pay";
+    const bank = connection?.bank ?? connector?.bank;
+    const isYandexPay = bank === "yandex_pay" || bank === "split";
     const isPin = challenge?.kind === "pin";
     const canRememberPin =
         isYandexPay &&
@@ -965,7 +966,11 @@ export default function ConnectionDialog({
                     <SyncPeriodPicker
                         calendar={calendar}
                         selection={selection}
-                        longHistory={source.bank === "tbank" || source.bank === "yandex_pay"}
+                        longHistory={
+                            source.bank === "tbank" ||
+                            source.bank === "yandex_pay" ||
+                            source.bank === "split"
+                        }
                         archiveSync={archiveSync}
                         verifiedRefresh={Boolean(readyConnector?.verifiedRefresh)}
                         onChange={(value) => {
