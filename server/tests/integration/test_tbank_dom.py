@@ -114,6 +114,7 @@ def test_grouped_feed_without_links_or_initial_heading(monkeypatch: pytest.Monke
         browser.close()
     assert batch.evidence is None
     assert [row.amount for row in batch.rows] == [-200, -200, -200, 500]
+    stamp = int(datetime(2024, 2, 29, tzinfo=UTC).timestamp() * 1000)
     assert [row.bank_operation for row in batch.rows] == [
-        f"tbank:detail:10000000000{n}:1709164800000" for n in (2, 3, 4, 5)
+        f"tbank:detail:10000000000{n}:{stamp}" for n in (2, 3, 4, 5)
     ]

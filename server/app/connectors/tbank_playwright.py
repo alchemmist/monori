@@ -43,6 +43,7 @@ from urllib.parse import quote, urlencode
 from zoneinfo import ZoneInfo
 
 from monori.common import JsonValue
+from monori.server.app.connectors.bank_links import ROUTES
 from monori.server.app.connectors.base import (
     ConnectorChallenge,
     ConnectorError,
@@ -263,7 +264,7 @@ class TBankPlaywrightConnector(PlaywrightConnector):
 
     URL_LOGIN = "https://www.tbank.ru/auth/login/"
     URL_HOME = "https://www.tbank.ru/mybank/"
-    URL_OPERATIONS = "https://www.tbank.ru/mybank/operations/"
+    URL_OPERATIONS = "".join(ROUTES["tbank"])
 
     SEL_PHONE = "[automation-id='phone-input']"
     SEL_PASSWORD = "[automation-id='password-input']"  # noqa: S105

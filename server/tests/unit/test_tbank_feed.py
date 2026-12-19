@@ -26,6 +26,7 @@ from monori.server.app.connectors.tbank_playwright import (
     range_pilot_capabilities,
 )
 
+STAMP = int(datetime(2024, 2, 29, tzinfo=UTC).timestamp() * 1000)
 URL = "https://www.tbank.ru/mybank/operations/?account=fixture"
 
 
@@ -166,7 +167,7 @@ def test_detail_waits_for_both_parameters_and_restores_scope(
     page.url = URL
     page.evaluate.return_value = "anonymous:0"
     urls = iter(
-        [URL] * 11 + [URL + "&operationId=1", URL + "&operationId=1&operationTime=1709164800000"]
+        [URL] * 11 + [URL + "&operationId=1", URL + f"&operationId=1&operationTime={STAMP}"]
     )
 
     def tick(_ms: int) -> None:
@@ -174,7 +175,7 @@ def test_detail_waits_for_both_parameters_and_restores_scope(
 
     page.wait_for_timeout.side_effect = tick
     page.keyboard.press.side_effect = lambda _key: setattr(page, "url", URL)
-    assert _detail_ref(page, "anonymous:0") == "tbank:detail:1:1709164800000"
+    assert _detail_ref(page, "anonymous:0") == f"tbank:detail:1:{STAMP}"
     page.keyboard.press.assert_called_once_with("Escape")
 
 
@@ -208,7 +209,7 @@ def test_invalid_pay_history(query: str, monkeypatch: pytest.MonkeyPatch) -> Non
         "https://example.org/",
         URL + "2",
         URL + "&operationId=1&operationTime=x",
-        URL + "&operationId=1&operationTime=1709164800000",
+        URL + f"&operationId=1&operationTime={STAMP}",
     ],
 )
 def test_reject_unsafe_or_unclosed_detail(destination: str) -> None:
@@ -247,16 +248,15 @@ def test_dom_modes_never_download(monkeypatch: pytest.MonkeyPatch) -> None:
     page.expect_download.assert_not_called()
     anon = _item() | {"href": "", "key": "anonymous:0"}
     view = _read_view(_page([anon, anon | {"key": "anonymous:1"}]), day, day)
-    assert not _resolve_view(page, view, plan, 0)
-    monkeypatch.setattr(
-        tbank_feed, "_detail_ref", lambda _page, _key: "tbank:detail:99:1709164800000"
-    )
+    with pytest.raises(PublicConnectorError, match="time limit"):
+        _resolve_view(page, view, plan, 0)
+    monkeypatch.setattr(tbank_feed, "_detail_ref", lambda _page, _key: f"tbank:detail:99:{STAMP}")
     with pytest.raises(PublicConnectorError):
         _resolve_view(page, view, plan, float("inf"))
     resolved = _resolve_view(page, {"anonymous:0": view["anonymous:0"]}, plan, float("inf"))
     assert (
-        detail_url(resolved["detail:99:1709164800000"].bank_operation)
-        == "https://www.tbank.ru/mybank/operations/?operationId=99&operationTime=1709164800000"
+        detail_url(resolved[f"detail:99:{STAMP}"].bank_operation)
+        == f"https://www.tbank.ru/mybank/operations/?operationId=99&operationTime={STAMP}"
     )
 
 

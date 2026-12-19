@@ -57,7 +57,7 @@ READ = (
    if (!r.getClientRects().length || r.parentElement?.closest(selector)) continue;
    const text = key => r.querySelector(hook('operation-' + key) +
      `,[data-qa-type="${key}"],[data-field="${key}"]`)?.textContent.trim() || '';
-   const link = r.closest('a[href]') || r.querySelector('a[href*="/mybank/operations/"]');
+   const link = r.closest('a[href]') || r.querySelector('a[href*="__OPERATIONS_PATH__"]');
    const title = text('title') || text('description');
    const amount = text('amount');
    const stamp = r.querySelector('time')?.dateTime || r.dataset.date || day;
@@ -83,7 +83,7 @@ READ = (
  }
  return target == null ? result : null;
 }
-"""
+""".replace("__OPERATIONS_PATH__", ROUTES["tbank"][1])
 )
 SCROLL = (
     "() => {"
@@ -229,7 +229,8 @@ def _detail_ref(page: Page, key: str) -> str:
         page.wait_for_timeout(100)
         if page.url == before:
             return ref
-    raise PublicConnectorError(ERROR)
+    msg = "T-Bank did not return to the requested feed after closing an operation."
+    raise PublicConnectorError(msg)
 
 
 def _read_view(page: Page, today: date, end: date) -> dict[str, SyncRow]:
@@ -259,7 +260,8 @@ def _resolve_view(
     resolved: dict[str, SyncRow] = {}
     for key, row in view.items():
         if monotonic() >= deadline:
-            break
+            msg = "T-Bank detail time limit reached. Retry with a shorter period."
+            raise PublicConnectorError(msg)
         identity = key
         if key.startswith("anonymous:") and plan.period.contains(date.fromisoformat(row.date[:10])):
             ref = _detail_ref(page, key)

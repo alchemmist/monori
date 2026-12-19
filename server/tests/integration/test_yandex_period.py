@@ -92,7 +92,6 @@ def test_week_replay_across_recycled_views(
         assert body["periods"][0]["outcome"] == "partial"
         assert "#edge" not in response.text
         assert "profile" not in response.text
-        monkeypatch.setenv("MONORI_BANK_LINKS", "1")
     monkeypatch.setenv("MONORI_VERIFIED_REFRESH", "1")
     refresh = client.post(f"/api/connections/{cid}/sync", json={"period": {"kind": "incremental"}})
     assert refresh.status_code == 409
@@ -101,6 +100,7 @@ def test_week_replay_across_recycled_views(
     assert page.content.call_count == 4
     assert sorted(tx.amount for tx in api.snapshot().transactions) == [-200, -200, 500]
     assert api.snapshot().connections[0].last_sync is None
+    assert [tx.amount for tx in api.snapshot().transactions if tx.bank_url is None] == [-200]
     assert sorted(tx.bank_url for tx in api.snapshot().transactions if tx.bank_url) == [
         "https://bank.yandex.ru/my/history?filterId=pay-card_1&modal=detail%3Aabc%2F123",
         "https://bank.yandex.ru/my/history?filterId=pay-card_1&modal=detail%3Aabc%2F124",

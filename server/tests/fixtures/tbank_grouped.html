@@ -39,7 +39,7 @@
         const position = Array.from(list.children).indexOf(row.parentElement);
         const ids = list.textContent.includes("+5") ? [0, 4, 2, 5] : [0, 0, 2, 3];
         url.searchParams.set("operationId", String(100000000000 + ids[position]));
-        url.searchParams.set("operationTime", "1709164800000");
+        url.searchParams.set("operationTime", String(Date.UTC(2024, 1, 29)));
         history.replaceState(null, "", url);
     });
     document.addEventListener("keydown", (event) => {
