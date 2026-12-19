@@ -434,3 +434,33 @@ fn reservations_keep_metadata_totals_separate_from_import_proposals() {
     assert_eq!(output["value"]["totals"], json!({"1":"80","2":"0","3":"0"}));
     assert_eq!(output["value"]["targets"], json!([1, 2, 2, null, 1]));
 }
+
+#[test]
+fn split_dividers_preserve_the_total_and_nonempty_neighbors() {
+    for (edit, parts, stops) in [
+        (
+            json!({"shift":i64::MIN}),
+            json!(["1", "30", "69"]),
+            json!(["1", "31", "100"]),
+        ),
+        (
+            json!({"boundary":[1,i64::MAX]}),
+            json!(["20", "79", "1"]),
+            json!(["20", "99", "100"]),
+        ),
+        (
+            json!({"boundary":[0,32]}),
+            json!(["32", "18", "50"]),
+            json!(["32", "50", "100"]),
+        ),
+    ] {
+        let mut request = edit;
+        request["parts"] = json!([20, 30, 50]);
+        let output = run(&json!({"allocation":request}));
+        assert_eq!(output["value"]["parts"], parts);
+        assert_eq!(output["value"]["stops"], stops);
+    }
+    for parts in [json!([0, 5]), json!([5]), json!([i64::MAX, 1])] {
+        assert!(run(&json!({"allocation":{"parts":parts}}))["error"].is_object());
+    }
+}

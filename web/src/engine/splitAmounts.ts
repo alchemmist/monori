@@ -17,3 +17,20 @@ export const evenAmounts = (total: number, count: number) =>
     utility(z.array(z.string()), { even: { total, count } }).map(number);
 export const reshape = (source: number, recipient: number, next: number) =>
     number(utility(z.string(), { reshape: { source, recipient, next } }));
+
+const allocationSchema = z.object({
+    parts: z.array(z.string()),
+    stops: z.array(z.string()),
+    delta: z.string(),
+});
+export function allocation(
+    parts: number[],
+    edit?: { boundary: [number, number] } | { shift: number },
+) {
+    const result = utility(allocationSchema, { allocation: { parts, ...edit } });
+    return {
+        parts: result.parts.map(number),
+        stops: result.stops.map(number),
+        delta: number(result.delta),
+    };
+}

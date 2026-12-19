@@ -337,6 +337,11 @@ pub(crate) enum Utility {
         total: i64,
         parts: Vec<i64>,
     },
+    Allocation {
+        parts: Vec<i64>,
+        boundary: Option<(usize, i64)>,
+        shift: Option<i64>,
+    },
     Even {
         total: i64,
         count: u16,
@@ -523,6 +528,45 @@ impl Utility {
                 Period::parse(&start)?,
                 &deadline
             )?)),
+            Self::Allocation {
+                mut parts,
+                boundary,
+                shift,
+            } => {
+                let invalid = || err("invalid_split", "allocation");
+                if parts.len() < 2
+                    || parts.iter().any(|&n| n <= 0)
+                    || (boundary.is_some() && shift.is_some())
+                {
+                    return Err(invalid());
+                }
+                let last = parts.len() - 1;
+                let (left, right, requested) = if let Some((index, position)) = boundary {
+                    if index >= last {
+                        return Err(invalid());
+                    }
+                    let current = parts[..=index].iter().map(|&n| i128::from(n)).sum::<i128>();
+                    (index, index + 1, i128::from(position) - current)
+                } else {
+                    (0, last, i128::from(shift.unwrap_or_default()))
+                };
+                // Moving every divider by the same offset preserves all interior shares.
+                let delta =
+                    requested.clamp(1 - i128::from(parts[left]), i128::from(parts[right]) - 1);
+                parts[left] = i64::try_from(i128::from(parts[left]) + delta)
+                    .map_err(|_| err("overflow", "allocation"))?;
+                parts[right] = i64::try_from(i128::from(parts[right]) - delta)
+                    .map_err(|_| err("overflow", "allocation"))?;
+                let mut stops = vec![];
+                let mut sum = 0i128;
+                for &part in &parts {
+                    sum += i128::from(part);
+                    stops.push(money(sum)?);
+                }
+                Ok(
+                    json!({"parts":parts.iter().map(i64::to_string).collect::<Vec<_>>(),"stops":stops,"delta":money(delta)?}),
+                )
+            }
             Self::Even { total, count } => {
                 if count == 0 {
                     return Ok(json!([]));
