@@ -10,6 +10,7 @@ pub(crate) struct Snapshot {
     groups: Vec<Family>,
     categories: Vec<Envelope>,
     transactions: Vec<Transaction>,
+    transactions_total: Option<usize>,
     budgets: Vec<Cell>,
     transfers: Vec<Pair>,
 }
@@ -97,6 +98,15 @@ fn identity(v: &Value) -> Result<String> {
     }
 }
 impl Snapshot {
+    fn require_complete(&self) -> Result<()> {
+        if self
+            .transactions_total
+            .is_some_and(|total| total > self.transactions.len())
+        {
+            return Err(err("incomplete_snapshot", "transactions"));
+        }
+        Ok(())
+    }
     fn earliest(&self) -> Map<i64, &str> {
         let mut first = Map::new();
         for tx in &self.transactions {
@@ -106,6 +116,7 @@ impl Snapshot {
         first
     }
     pub fn book(self, floor: Period) -> Result<Book> {
+        self.require_complete()?;
         let currency = self
             .accounts
             .iter()
@@ -403,6 +414,7 @@ impl Utility {
                 snapshot.book(Period::parse("0001-01")?)?.workbook(sheets)
             }
             Self::Balances { snapshot, actual } => {
+                snapshot.require_complete()?;
                 let mut balances: Map<_, _> = snapshot
                     .accounts
                     .into_iter()
@@ -649,6 +661,7 @@ impl Utility {
             )),
             Self::Merchant(description) => Ok(json!(crate::query::merchant(&description))),
             Self::Openings { snapshot, floor } => {
+                snapshot.require_complete()?;
                 let first = snapshot.earliest();
                 let mut sums = Map::<String, i128>::new();
                 let p = Period::parse(&floor)?;
@@ -663,6 +676,7 @@ impl Utility {
                 amounts(sums)
             }
             Self::Activity(snapshot) => {
+                snapshot.require_complete()?;
                 let mut sums = Map::<String, i128>::new();
                 let dates: Map<_, _> = snapshot
                     .transactions

@@ -1,3 +1,4 @@
+import { historyIncomplete } from "./engine/kernel.js";
 import { Suspense, lazy, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Navigate, NavLink, useLocation } from "react-router-dom";
 import { Loader } from "@mantine/core";
@@ -149,8 +150,7 @@ export default function App({
     // Computing and painting the budget for every intermediate snapshot makes
     // its balances visibly jump year by year. Keep derived pages behind a
     // loadscreen and calculate them once, from the completed ledger.
-    const incomplete =
-        snapshot != null && (snapshot.transactionsTotal ?? 0) > snapshot.transactions.length;
+    const incomplete = snapshot != null && historyIncomplete(snapshot);
     const projection = useMemo(() => {
         if (!snapshot || txProgress || incomplete || (page !== "budget" && page !== "dashboard"))
             return null;

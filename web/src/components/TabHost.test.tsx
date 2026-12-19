@@ -115,6 +115,20 @@ describe("TabHost", () => {
         await waitFor(() => expect(useStore.getState().tabs).toHaveLength(0));
     });
 
+    it("waits for the entire history before restoring a reconciliation balance", async () => {
+        const snapshot = seed({ accounts: [{ id: 1, openingBalance: 800 }], transactions: [] });
+        useStore.setState({ snapshot: { ...snapshot, transactionsTotal: 1 }, txProgress: null });
+        openTabs({ id: 1, kind: "account-reconcile", props: { accountId: 1 }, key: null });
+        renderUI(<TabHost />);
+        expect(screen.queryByText("800")).not.toBeInTheDocument();
+        expect(useStore.getState().tabs).toHaveLength(1);
+        seed({
+            accounts: [{ id: 1, openingBalance: 800 }],
+            transactions: [tx(1, { accountId: 1, amount: -100, categoryId: 2 })],
+        });
+        expect(await screen.findByText("700")).toBeInTheDocument();
+    });
+
     it("hands the account row of the open tab to the account editor", () => {
         openTabs({ id: 1, kind: "account-edit", props: { accountId: 1 }, key: null });
         renderUI(<TabHost />);

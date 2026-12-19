@@ -108,6 +108,9 @@ const books = new WeakMap<
     Snapshot,
     { floor: string; session: Session; results: Map<string, Effects> }
 >();
+export function historyIncomplete(snapshot: Snapshot) {
+    return (snapshot.transactionsTotal ?? 0) > snapshot.transactions.length;
+}
 export function open(snapshot: Snapshot, floor: string) {
     let cached = books.get(snapshot);
     if (!cached || cached.floor !== floor) {
@@ -120,7 +123,7 @@ export function context(from: string, through: string) {
     return { from, through, as_of: "9999-12-31", known_at: "9999-12-31" };
 }
 export function project(
-    snapshot: Snapshot & { reportAccount?: number },
+    snapshot: Snapshot & { reportAccount?: number; reportAsOf?: string },
     options: {
         from?: string;
         through?: string;
@@ -140,6 +143,9 @@ export function project(
     const key = encode({
         project: {
             ...context(from, through),
+            ...(snapshot.reportAsOf !== undefined
+                ? { as_of: snapshot.reportAsOf, known_at: snapshot.reportAsOf }
+                : {}),
             category: options.category?.toString(),
             account: (options.account ?? snapshot.reportAccount)?.toString(),
             limit: options.limit,

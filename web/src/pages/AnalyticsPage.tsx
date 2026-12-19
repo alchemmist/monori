@@ -152,12 +152,13 @@ export default function AnalyticsPage({
     const [year, setYear] = useState(String(now.getFullYear()));
     const fullHistory = year === ALL_TIME;
     // Align all history queries with the final month included in the budget.
-    const visible = useMemo(() => {
-        if (!fullHistory) return ledger.transactions;
-        const cutoff = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
-        return ledger.transactions.filter((t) => t.date.slice(0, 7) <= cutoff);
-    }, [ledger.transactions, fullHistory, now]);
-    const snapshot = useMemo(() => ({ ...ledger, transactions: visible }), [ledger, visible]);
+    const snapshot = useMemo(() => {
+        if (!fullHistory) return ledger;
+        const year = now.getFullYear();
+        const month = now.getMonth() + 1;
+        const lastDay = new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10);
+        return { ...ledger, reportAsOf: lastDay };
+    }, [ledger, fullHistory, now]);
     // Profile and merchant queries match ISO date prefixes.
     const prefix = fullHistory ? "" : year;
     const [catShape, setCatShape] = useState("stacked");

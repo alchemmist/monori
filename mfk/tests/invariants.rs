@@ -479,3 +479,22 @@ fn exact_bank_decimals_never_round_or_truncate() {
         assert!(run(&json!({"decimal":raw}))["error"].is_object());
     }
 }
+
+#[test]
+fn partial_monori_history_has_no_balances_or_reports() {
+    let snapshot =
+        json!({"accounts":[{"id":1,"openingBalance":100}],"transactions":[],"transactionsTotal":1});
+    for request in [
+        json!({"balances":{"snapshot":snapshot}}),
+        json!({"workbook":snapshot}),
+        json!({"openings":{"snapshot":snapshot,"floor":"2026-01"}}),
+        json!({"activity":snapshot}),
+    ] {
+        let output = run(&request);
+        assert_eq!(output["error"]["code"], "incomplete_snapshot");
+        assert!(output.get("value").is_none());
+    }
+    let input = json!({"snapshot":snapshot,"floor":"2026-01"});
+    let error = Session::load(&input.to_string()).err().unwrap();
+    assert!(error.contains("incomplete_snapshot"));
+}

@@ -226,6 +226,34 @@ describe("ImportPanel", () => {
         expect(screen.queryByRole("option", { name: "Groceries" })).not.toBeInTheDocument();
     });
 
+    it("withholds refund hints until older credits have loaded", async () => {
+        const snapshot = seed({
+            accounts,
+            transactions: [{ id: 7, date: "2026-07-01", description: "Shop", amount: -10000 }],
+        });
+        useStore.setState({ snapshot: { ...snapshot, transactionsTotal: 2 } });
+        vi.spyOn(api, "importPreview").mockResolvedValue({
+            rows: [
+                {
+                    date: "2026-07-03",
+                    card: "",
+                    description: "Shop refund",
+                    amount: 2400,
+                    accountId: 1,
+                    categoryId: null,
+                    duplicate: false,
+                },
+            ],
+            errors: [],
+        });
+        const { container } = renderUI(<ImportPanel onClose={vi.fn()} />);
+        upload(container);
+        await screen.findByText("Shop refund");
+        expect(screen.queryByText(/looks like a refund of/i)).not.toBeInTheDocument();
+        useStore.setState({ snapshot: { ...snapshot, transactionsTotal: 1 } });
+        expect(await screen.findByText("looks like a refund of Shop")).toBeInTheDocument();
+    });
+
     it("does not overbook a purchase across import refund hints", async () => {
         seed({
             accounts,

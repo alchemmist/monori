@@ -1,3 +1,4 @@
+import { historyIncomplete } from "../engine/kernel.js";
 import { useMemo, useRef, useState } from "react";
 import { Button } from "@mantine/core";
 import { api } from "../api.js";
@@ -22,6 +23,7 @@ export default function ImportPanel({ onClose }: { onClose: () => void }) {
     const categories = snapshot.categories.filter((c) => !c.archived);
     const purchasesByMerchant = useMemo(() => {
         const purchases = new Map<string, typeof snapshot.transactions>();
+        if (historyIncomplete(snapshot)) return purchases;
         const candidates = snapshot.transactions.filter(
             (t) => t.amount < 0 && t.transferId == null && (t.splits?.length ?? 0) === 0,
         );
