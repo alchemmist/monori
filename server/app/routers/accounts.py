@@ -241,6 +241,7 @@ def patch_account(
     uid = user.id
     c = conn()
     try:
+        begin_write(c)
         _require_account(c, account_id, uid)
         _validate_account_patch(patch)
         _update_account_fields(c, account_id, uid, patch)

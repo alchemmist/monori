@@ -696,8 +696,9 @@ def replace_splits(
         _validate_split_parts(c, transaction, body.parts, uid)
         _replace_split_rows(c, tx_id, body.parts)
         _validate_links(c, tx_id)
+        response = SplitsResponse(splits=_serialized_splits(c, tx_id))
         c.commit()
-        return SplitsResponse(splits=_serialized_splits(c, tx_id))
+        return response
     finally:
         c.close()
 
