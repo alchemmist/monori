@@ -14,7 +14,6 @@ import {
 } from "../target/mfk-baseline/engine/analytics.js";
 import { goalProgress } from "../target/mfk-baseline/engine/goals.js";
 import init, { Session, calculate } from "../target/mfk-web/mfk_wasm.js";
-process.env.TZ = "UTC";
 const bytes = readFileSync("target/mfk-web/mfk_wasm_bg.wasm");
 const t = performance.now();
 const wasm = await init({ module_or_path: bytes });
@@ -171,8 +170,14 @@ for (const n of [1000, 10000, 100000]) {
         for (const kind of ["expense", "income"])
             for (const field of ["median", "count"])
                 equal(Number(analytics[kind][field]), baseline[kind][field]);
-        for (const row of baseline.totals)
+        for (const row of baseline.totals) {
+            equal(
+                Object.hasOwn(analytics.categories, row.id),
+                true,
+                `Missing analytics category ${row.id}`,
+            );
             equal(analytics.categories[row.id].total, String(row.total));
+        }
         equal(analytics.expense.merchants[0].total, String(baseline.merchants[0].total));
         const trip = old.categories.find((category) => category.id === "trip");
         for (let i = 0; i < 12; i++) {

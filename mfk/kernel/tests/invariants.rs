@@ -329,3 +329,29 @@ fn disjoint_contracts_and_signed_openings() {
     r["category"] = json!("food");
     assert_eq!(run(&r)["error"]["code"], "invalid_request");
 }
+
+#[test]
+fn exact_refund_identity_and_session_shape() {
+    let mut r = fixture("SPLIT-005");
+    let simple = json!({"expense":{"category":"food"}});
+    let split = r["state"]["facts"][0]["operation"].clone();
+    r["state"]["facts"][0]["operation"] = simple;
+    assert_eq!(run(&r)["error"]["code"], "missing_target");
+    r["state"]["facts"][1]["operation"]["refund"]["part"] = Value::Null;
+    assert_eq!(run(&r)["effects"]["ledger"]["bank"], "-4000");
+    r["state"]["facts"][0]["operation"] = split;
+    assert_eq!(run(&r)["error"]["code"], "missing_target");
+    let legacy =
+        json!({"category":"food","purchase":r["state"]["facts"][0]["movement"],"refunds":[]});
+    assert!(Session::load(&legacy.to_string()).is_err());
+}
+#[test]
+fn planning_activity_matches_full_reload() {
+    let mut request = fixture("EDIT-001");
+    request["action"]["preview"]["context"]["activity"] = json!(true);
+    let result = run(&request);
+    request["state"] = result["state"].clone();
+    request["action"] = json!({"project":request["action"]["preview"]["context"]});
+    assert!(result["effects"]["activity"].is_array());
+    assert_eq!(result["effects"], run(&request)["effects"]);
+}

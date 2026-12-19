@@ -506,6 +506,7 @@ mfk-parity: mfk-test mfk-wasm mfk-wheel
 	uv venv --clear --python "$(MFK_PYTHON)" target/mfk-env
 	uv pip install --no-cache --python target/mfk-env/bin/python --no-index target/mfk-wheels/monori_mfk-*.whl
 	node mfk/parity.mjs
+	node mfk/browser.mjs
 
 .PHONY: mfk-proofs
 mfk-proofs:
@@ -514,4 +515,4 @@ mfk-proofs:
 .PHONY: mfk-compare
 mfk-compare: mfk-wasm
 	web/node_modules/.bin/tsc --noCheck --target es2022 --module esnext --outDir target/mfk-baseline web/src/engine/analytics.ts web/src/engine/budget.ts web/src/engine/goals.ts
-	node mfk/compare.mjs
+	TZ=UTC node mfk/compare.mjs

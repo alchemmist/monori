@@ -20,6 +20,12 @@ const runtimes = {
     WASM: calculate,
 };
 for (const { id, facts, expected, checks } of catalog) {
+    deepStrictEqual(typeof id === "string" && id.length > 0, true, "missing case id");
+    deepStrictEqual(
+        Number(expected !== undefined) + Number(checks !== undefined),
+        1,
+        `${id}: supply exactly one of expected or checks`,
+    );
     const variants = new Map([["original", facts]]);
     if (facts.refunds?.length > 1)
         variants.set("reversed-refunds", { ...facts, refunds: [...facts.refunds].reverse() });

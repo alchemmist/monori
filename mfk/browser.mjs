@@ -27,6 +27,8 @@ try {
         async (inputs) => {
             const kernel = await import("/mfk_wasm.js");
             await kernel.default();
+            if (typeof kernel.calculate !== "function")
+                throw new Error("Missing WASM calculate export");
             return inputs.map((input) => JSON.parse(kernel.calculate(JSON.stringify(input))));
         },
         cases.map((c) => c.facts),

@@ -358,11 +358,14 @@ fn differences(a: &Value, b: &Value, path: &mut Vec<String>, out: &mut Vec<Value
             .chain(right.keys().filter(|k| !left.contains_key(*k)))
         {
             path.push(k.clone());
-            differences(&a[k], &b[k], path, out);
+            match (left.get(k),right.get(k)){
+                (Some(before),Some(after))=>differences(before,after,path,out),
+                (before,after)=>out.push(json!({"path":path,"kind":if before.is_some(){"remove"}else{"add"},"before":before,"after":after})),
+            }
             path.pop();
         }
     } else {
-        out.push(json!({"path":path,"before":a,"after":b}));
+        out.push(json!({"path":path,"kind":"replace","before":a,"after":b}));
     }
 }
 
@@ -407,4 +410,23 @@ fn distribute(
         });
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn diff_preserves_present_nulls() {
+        let mut changes = vec![];
+        differences(
+            &json!({"a":null,"b":1}),
+            &json!({"b":null,"c":null}),
+            &mut vec![],
+            &mut changes,
+        );
+        assert_eq!(changes.len(), 3);
+        assert_eq!(changes[0]["kind"], "remove");
+        assert_eq!(changes[1]["kind"], "replace");
+        assert_eq!(changes[2]["kind"], "add");
+    }
 }

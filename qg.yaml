@@ -75,10 +75,9 @@ operations:
             export RUSTUP_TOOLCHAIN=1.100.0
             cargo install --locked wasm-bindgen-cli --version 0.2.130
             uv run --isolated --no-project --python 3.15 --with z3-solver==4.15.4.0 make mfk-proofs
+            (cd web && npx playwright install --with-deps chromium)
             make MFK_PYTHON="$(uv python find 3.15)" mfk-parity
             make mfk-compare
-            (cd web && npx playwright install --with-deps chromium)
-            node mfk/browser.mjs
     workflow-graph:
         title: Workflow graph validation
         run: uv run --locked --group quality-graph qg validate

@@ -11,10 +11,10 @@ Use Rust 1.100.0 with rustfmt and Clippy, Python 3.15, uv and Node 22:
 ```sh
 rustup target add wasm32-unknown-unknown
 cargo install --locked wasm-bindgen-cli --version 0.2.130
-make mfk-parity
+(cd web && npm install && npx playwright install chromium)
+make mfk-parity # includes headless Chromium
 make mfk-proofs # requires z3
 make mfk-compare # requires installed web development dependencies
-node mfk/browser.mjs # after parity; requires Playwright Chromium from web
 jq '.[0].facts' mfk/scenarios/snapshots.json | target/release/mfk-cli calculate
 target/release/mfk-cli replay mfk/scenarios/refunds.json REFUND-002
 jq '.[0].facts' mfk/scenarios/refunds.json | target/release/mfk-cli calculate

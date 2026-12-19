@@ -407,7 +407,7 @@
       "trigger": "pull-request"
     }
   },
-  "graphDigest": "9d02a5a0a565ba4b1bd43cf51e6eba4231ae0896147f51aee099fb25dbce61d6",
+  "graphDigest": "d454ff600015bc006abc6483ae2bfb4e5e2d096a557510f8fef0e457b9030aa0",
   "graphVersion": 0,
   "labels": {
     "enabled": true,
@@ -598,7 +598,7 @@
         "adapter": "exit-code"
       },
       "step": {
-        "run": "set -euo pipefail\nrustup toolchain install 1.100.0 --profile minimal --component rustfmt,clippy --target wasm32-unknown-unknown\nexport RUSTUP_TOOLCHAIN=1.100.0\ncargo install --locked wasm-bindgen-cli --version 0.2.130\nuv run --isolated --no-project --python 3.15 --with z3-solver==4.15.4.0 make mfk-proofs\nmake MFK_PYTHON=\"$(uv python find 3.15)\" mfk-parity\nmake mfk-compare\n(cd web && npx playwright install --with-deps chromium)\nnode mfk/browser.mjs\n"
+        "run": "set -euo pipefail\nrustup toolchain install 1.100.0 --profile minimal --component rustfmt,clippy --target wasm32-unknown-unknown\nexport RUSTUP_TOOLCHAIN=1.100.0\ncargo install --locked wasm-bindgen-cli --version 0.2.130\nuv run --isolated --no-project --python 3.15 --with z3-solver==4.15.4.0 make mfk-proofs\n(cd web && npx playwright install --with-deps chromium)\nmake MFK_PYTHON=\"$(uv python find 3.15)\" mfk-parity\nmake mfk-compare\n"
       },
       "title": "Finance kernel verification"
     },
