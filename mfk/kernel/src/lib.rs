@@ -99,8 +99,10 @@ fn project(input: LinkedPurchase) -> Result<Effects, Diagnostic> {
         }
         remaining = remaining
             .checked_sub(credit)
-            .filter(|n| *n >= 0)
-            .ok_or_else(|| r.error("refund_exceeds_purchase"))?;
+            .ok_or_else(|| r.error("overflow"))?;
+        if remaining < 0 {
+            return Err(r.error("refund_exceeds_purchase"));
+        }
         if (posted.year(), posted.month()) == (date.year(), date.month()) {
             envelope = envelope
                 .checked_sub(credit)
@@ -143,17 +145,51 @@ mod tests {
     use super::*;
     use proptest::prelude::*;
 
+    fn movement(id: &str, date: &str, amount: i64) -> Movement {
+        Movement {
+            id: id.into(),
+            account: "a".into(),
+            currency: "RUB".into(),
+            date: date.into(),
+            amount: amount.to_string(),
+        }
+    }
+
+    #[test]
+    fn largest_representable_gross() {
+        let effects = project(LinkedPurchase {
+            purchase: movement("p", "2026-01-31", -i64::MAX),
+            category: "food".into(),
+            refunds: vec![],
+        })
+        .unwrap_or_else(|err| panic!("{}", err.code));
+        assert_eq!(effects.gross, i64::MAX.to_string());
+    }
+
     proptest! {
         #[test]
-        fn refund_bounds(gross in 1..=i64::MAX, credit in 1..=i64::MAX){
-            let movement=|id:&str,amount:i64|Movement{id:id.into(),account:"a".into(),currency:"RUB".into(),date:"2026-01-31".into(),amount:amount.to_string()};
-            let output=project(LinkedPurchase{purchase:movement("p",-gross),category:"food".into(),refunds:vec![movement("r",credit)]});
+        fn refund_bounds(gross in 1..=i64::MAX, credit in 1..=i64::MAX, date in prop::sample::select(vec!["2026-01-30", "2026-01-31", "2026-02-01", "2027-01-31"])) {
+            let purchased="2026-01-31";
+            let output=project(LinkedPurchase{
+                purchase:movement("p",purchased,-gross),
+                category:"food".into(),
+                refunds:vec![movement("r",date,credit)]
+            });
             match output {
                 Ok(effects)=>{
-                    prop_assert!(credit<=gross);
-                    prop_assert_eq!(&effects.envelope_outflow,&effects.net_expense);
-                    prop_assert_eq!(effects.remaining,(gross-credit).to_string());
+                    prop_assert!(date>=purchased && credit<=gross);
+                    let net=(gross-credit).to_string();
+                    prop_assert_eq!(&effects.remaining,&net);
+                    prop_assert_eq!(&effects.net_expense,&net);
+                    if date==purchased {
+                        prop_assert_eq!(effects.envelope_outflow,net);
+                        prop_assert!(effects.available_credits.is_empty());
+                    } else {
+                        prop_assert_eq!(effects.envelope_outflow,gross.to_string());
+                        prop_assert_eq!(effects.available_credits,BTreeMap::from([("r".into(),credit.to_string())]));
+                    }
                 }
+                Err(error) if date<purchased=>prop_assert_eq!(error.code,"refund_before_purchase"),
                 Err(error)=>{prop_assert!(credit>gross);prop_assert_eq!(error.code,"refund_exceeds_purchase");}
             }
         }

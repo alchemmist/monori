@@ -6,25 +6,32 @@ import init, { calculate } from "../target/mfk-web/mfk_wasm.js";
 await init({ module_or_path: readFileSync("target/mfk-web/mfk_wasm_bg.wasm") });
 const catalog = JSON.parse(readFileSync("mfk/scenarios/refunds.json", "utf8"));
 deepStrictEqual(new Set(catalog.map(({ id }) => id)).size, catalog.length, "duplicate scenario ID");
+const failures = [];
+const runtimes = {
+    CLI: (input) => execFileSync("target/release/mfk-cli", ["calculate"], { input }).toString(),
+    Python: (input) =>
+        execFileSync(
+            "target/mfk-env/bin/python",
+            ["-c", "import sys, monori_mfk; print(monori_mfk.calculate(sys.stdin.read()))"],
+            { input },
+        ).toString(),
+    WASM: calculate,
+};
 for (const { id, facts, expected } of catalog) {
-    const input = JSON.stringify(facts);
-    const cli = execFileSync("target/release/mfk-cli", ["calculate"], { input });
-    deepStrictEqual(JSON.parse(cli.toString()), expected, `${id}: CLI`);
-    if (facts.refunds.length > 1) {
-        deepStrictEqual(
-            JSON.parse(
-                calculate(JSON.stringify({ ...facts, refunds: [...facts.refunds].reverse() })),
-            ),
-            expected,
-            `${id}: reversed refunds`,
-        );
+    const variants = new Map([["original", facts]]);
+    if (facts.refunds.length > 1)
+        variants.set("reversed", { ...facts, refunds: [...facts.refunds].reverse() });
+    for (const [order, variant] of variants) {
+        const input = JSON.stringify(variant);
+        for (const [runtime, run] of Object.entries(runtimes)) {
+            const label = `${id} (${order}): ${runtime}`;
+            try {
+                deepStrictEqual(JSON.parse(run(input)), expected);
+                console.log(`${label} passed`);
+            } catch (cause) {
+                failures.push(new Error(label, { cause }));
+            }
+        }
     }
-    const python = execFileSync(
-        "target/mfk-env/bin/python",
-        ["-c", "import sys, monori_mfk; print(monori_mfk.calculate(sys.stdin.read()))"],
-        { input },
-    );
-    deepStrictEqual(JSON.parse(python.toString()), expected, `${id}: Python`);
-    deepStrictEqual(JSON.parse(calculate(input)), expected, `${id}: WASM`);
-    console.log(`${id}: CLI, Python and WASM passed`);
 }
+if (failures.length) throw new AggregateError(failures, "MFK parity failures");
