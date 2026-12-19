@@ -3,7 +3,7 @@ import { useTimeout } from "@mantine/hooks";
 import MergeTransferDialog from "../components/MergeTransferDialog.jsx";
 import TransactionHeader from "../components/TransactionHeader.jsx";
 import { useEffectEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { Dispatch, SetStateAction } from "react";
+import type { Dispatch, ReactNode, SetStateAction } from "react";
 import { ActionIcon, Button, CloseButton, Popover, Tooltip, UnstyledButton } from "@mantine/core";
 import { FTextInput } from "../ui/fields.jsx";
 import EditableCell from "../ui/EditableCell.jsx";
@@ -1121,7 +1121,7 @@ export default function TransactionsPage() {
                 </div>
             </div>
 
-            <div className="glass tx-dock" role="group" aria-label="Transaction actions">
+            <TransactionDock>
                 {activeAccounts.length > 0 && (
                     <DockAction
                         label="Add transaction"
@@ -1258,7 +1258,7 @@ export default function TransactionsPage() {
                         />
                     </div>
                 )}
-            </div>
+            </TransactionDock>
 
             <div className="card tx-table">
                 <table className="budget-grid tx-grid ledger-grid">
@@ -1412,6 +1412,29 @@ export default function TransactionsPage() {
                         {deleting.length > 3 && <div>and {deleting.length - 3} more</div>}
                     </AppDialog>
                 ))}
+        </div>
+    );
+}
+
+function TransactionDock({ children }: { children: ReactNode }) {
+    const dock = useRef<HTMLDivElement>(null);
+    const actions = useRef<HTMLDivElement>(null);
+
+    useLayoutEffect(() => {
+        const shell = dock.current!;
+        // Measure the natural row independently of the shell's animated width.
+        const observer = new ResizeObserver(([entry]) => {
+            if (entry) shell.style.width = `${entry.contentRect.width}px`;
+        });
+        observer.observe(actions.current!);
+        return () => observer.disconnect();
+    }, []);
+
+    return (
+        <div ref={dock} className="glass tx-dock" role="group" aria-label="Transaction actions">
+            <div ref={actions} className="tx-dock-actions">
+                {children}
+            </div>
         </div>
     );
 }
