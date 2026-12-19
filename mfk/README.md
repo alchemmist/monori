@@ -2,7 +2,7 @@
 
 ## Development
 
-The current experimental input is one categorized purchase and its linked credits, not a full snapshot. Supply all amounts in minor units as canonical decimal strings. The enclosing purchase identifies the target. Ledger and available entries reference facts by ID; look up the movement date and account on that fact. Envelope outflow is a positive magnitude in the purchase period. Net expense belongs to the economic date. This interface is not yet a supported application API.
+The current experimental input is one categorized purchase and its linked credits, not a full snapshot. Supply all amounts in minor units as canonical decimal strings. Canonical means the exact `i64` decimal representation: `-5000000` and `100` are valid; `+100`, `0100` and `-0` are not. Purchases must be negative and credits positive. Net expense and remaining refundable amount both equal gross less all linked credits, regardless of posting order. The enclosing purchase identifies the target. Ledger and available entries reference facts by ID; look up the movement date and account on that fact. Envelope outflow is a positive magnitude in the purchase period. Net expense belongs to the economic date. This interface is not yet a supported application API.
 
 Use Rust 1.100.0 with rustfmt and Clippy, Python 3.15, uv and Node 22:
 
@@ -14,7 +14,7 @@ target/release/mfk-cli replay mfk/scenarios/refunds.json REFUND-002
 jq '.[0].facts' mfk/scenarios/refunds.json | target/release/mfk-cli calculate
 ```
 
-Add a named case with a unique ID, facts and an independently calculated expected result to [the catalog](scenarios/refunds.json). The CLI compares JSON values. Node loads the web bindings and compares WASM and the installed wheel independently to the same expectations. This does not test browser loading or deployment.
+Override `MFK_PYTHON` to select the same interpreter for wheel building and installation. Add a named case with a unique ID, facts and an independently calculated expected result to [the catalog](scenarios/refunds.json). The CLI compares JSON values. Node loads the web bindings and compares the CLI, WASM and the installed wheel independently to the same expectations. This does not test browser loading or deployment.
 
 ## Migration inventory (in progress)
 

@@ -122,7 +122,7 @@ fn project(input: LinkedPurchase) -> Result<Effects, Diagnostic> {
         ledger,
         envelope_outflow: envelope.to_string(),
         available_credits,
-        economic_date: p.date,
+        economic_date: date.to_string(),
         net_expense: remaining.to_string(),
     })
 }
