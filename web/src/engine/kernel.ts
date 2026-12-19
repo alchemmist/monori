@@ -171,6 +171,16 @@ export function balances(
     });
 }
 
+/** Preview against the already projected balance without replaying the ledger on each keystroke. */
+export function reconciliationDelta(id: number, accepted: number, actual: number): number | null {
+    const result = balances(
+        { accounts: [{ id, openingBalance: accepted }], transactions: [] },
+        { [id]: actual },
+    );
+    const delta = Number(minor.parse(result[id]!.delta));
+    return Number.isSafeInteger(delta) ? delta : null;
+}
+
 const dashboardSchema = z.object({
     cumulative: amounts,
     groups: z.record(z.string(), amounts),
