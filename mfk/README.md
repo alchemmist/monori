@@ -81,3 +81,25 @@ Only use both legs known at calculation time. Neither model warrants guessing a 
 ### Sync amount boundary
 
 The T-Bank DOM feed and Yandex Pay connector extract localized amount tokens. `bank_amount` normalizes whitespace, the minus sign and the decimal separator. The MFK `decimal` utility converts a signed whole number with zero to two fractional digits into checked minor units. It rejects excess precision rather than truncating it. Both connectors reject results outside the browser-safe integer range before persistence. This does not cover the separate statement importer: its historical `2,675` rounding fixture still needs a compatibility decision.
+
+### Verified runtime archive
+
+The release acceptance job uploads `mfk-<commit>` as a GitHub Actions artifact. It is separate from the three OCI archives and does not change the deployment manifest. The tarball preserves the CLI executable bit and contains the platform-specific CLI and CPython wheel, web WASM and JS/TypeScript bindings, replay catalogs, contract, version/host/commit manifest and SHA-256 checksums. These are the standalone outputs of `mfk-runtime`, not files extracted from deployed containers. Actions retention applies; this is not a permanent package registry.
+
+From a clean checkout with the toolchain installed, reproduce the archive locally:
+
+```sh
+make MFK_PYTHON="$(uv python find 3.15)" mfk-runtime
+scripts/release/package-mfk.sh target/mfk-artifacts
+```
+
+Download and unpack the Actions artifact into an empty directory. From that directory verify the archive, then inspect the source revision and replay a case:
+
+```sh
+sha256sum -c mfk-*.tar.gz.sha256
+tar -xzf mfk-*.tar.gz
+cd mfk
+sha256sum -c SHA256SUMS
+cat manifest.json
+./mfk-cli replay scenarios/refunds.json REFUND-002
+```

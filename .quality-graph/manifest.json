@@ -407,7 +407,7 @@
       "trigger": "pull-request"
     }
   },
-  "graphDigest": "699c539e8144ba063510e1938a19237b891644cf50f9af915891621bde49758c",
+  "graphDigest": "4d215933d4449fc87508dfc4cb0aad321b46dd87d3bcd64c8b6838018c15a7b7",
   "graphVersion": 0,
   "labels": {
     "enabled": true,
@@ -598,7 +598,7 @@
         "adapter": "exit-code"
       },
       "step": {
-        "run": "set -euo pipefail\nuv run --isolated --no-project --python 3.15 --with z3-solver==4.15.4.0 make mfk-proofs\n(cd web && npx playwright install --with-deps chromium)\nmake MFK_PYTHON=\"$(uv python find 3.15)\" mfk-parity\nmake mfk-compare\n"
+        "run": "set -euo pipefail\nuv run --isolated --no-project --python 3.15 --with z3-solver==4.15.4.0 make mfk-proofs\n(cd web && npx playwright install --with-deps chromium)\nmake MFK_PYTHON=\"$(uv python find 3.15)\" mfk-parity\nscripts/release/package-mfk.sh \"$RUNNER_TEMP/mfk\"\nmake mfk-compare\n"
       },
       "title": "Finance kernel verification"
     },
@@ -833,7 +833,22 @@
           "uses": "astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78"
         },
         {
+          "run": "scripts/setup-mfk.sh"
+        },
+        {
           "run": "make release-acceptance"
+        },
+        {
+          "run": "set -euo pipefail\nmake MFK_PYTHON=\"$(uv python find 3.15)\" mfk-runtime\nscripts/release/package-mfk.sh \"$RUNNER_TEMP/mfk\"\n"
+        },
+        {
+          "uses": "actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a",
+          "with": {
+            "if-no-files-found": "error",
+            "name": "mfk-${{ github.sha }}",
+            "overwrite": "true",
+            "path": "${{ runner.temp }}/mfk"
+          }
         }
       ],
       "title": "Release Accept"

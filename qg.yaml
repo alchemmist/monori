@@ -76,6 +76,7 @@ operations:
             uv run --isolated --no-project --python 3.15 --with z3-solver==4.15.4.0 make mfk-proofs
             (cd web && npx playwright install --with-deps chromium)
             make MFK_PYTHON="$(uv python find 3.15)" mfk-parity
+            scripts/release/package-mfk.sh "$RUNNER_TEMP/mfk"
             make mfk-compare
     workflow-graph:
         title: Workflow graph validation
@@ -217,7 +218,18 @@ operations:
               with:
                   persist-credentials: "false"
             - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78
+            - run: scripts/setup-mfk.sh
             - run: make release-acceptance
+            - run: |
+                  set -euo pipefail
+                  make MFK_PYTHON="$(uv python find 3.15)" mfk-runtime
+                  scripts/release/package-mfk.sh "$RUNNER_TEMP/mfk"
+            - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+              with:
+                  name: mfk-${{ github.sha }}
+                  path: ${{ runner.temp }}/mfk
+                  if-no-files-found: error
+                  overwrite: "true"
     release-build:
         profile: release
         steps:

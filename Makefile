@@ -486,7 +486,7 @@ release-acceptance:
 
 MFK_PYTHON ?= python3.15
 
-.PHONY: mfk-test mfk-wasm mfk-wheel mfk-parity
+.PHONY: mfk-test mfk-wasm mfk-wheel mfk-runtime mfk-parity
 mfk-test:
 	cargo fmt --all --check
 	cargo clippy --locked --workspace --all-targets -- -D warnings
@@ -502,10 +502,12 @@ mfk-wheel:
 	rm -f target/mfk-wheels/monori_mfk-*.whl
 	uvx maturin@1.16.0 build --out target/mfk-wheels --locked --release -m mfk/bindings/python/Cargo.toml -i "$(MFK_PYTHON)"
 
-mfk-parity: mfk-test mfk-wasm mfk-wheel
+mfk-runtime: mfk-test mfk-wasm mfk-wheel
 	uv venv --clear --python "$(MFK_PYTHON)" target/mfk-env
 	uv pip install --no-cache --python target/mfk-env/bin/python --no-index target/mfk-wheels/monori_mfk-*.whl
 	node mfk/tests/parity.mjs
+
+mfk-parity: mfk-runtime
 	node mfk/tests/browser.mjs
 
 .PHONY: mfk-proofs
