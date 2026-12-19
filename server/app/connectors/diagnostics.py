@@ -124,7 +124,7 @@ class Journey:
 
     def start(self, bank: str) -> None:
         """Trace only known adapters and never record exception messages or stacks."""
-        self.bank = bank if bank in {"yandex_pay", "tbank"} else "unknown"
+        self.bank = bank if bank in {"yandex_pay", "split", "tbank"} else "unknown"
         if os.getenv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"):
             try:
                 self.span = worker_tracer().start_span("bank.sync", attributes={"bank": self.bank})

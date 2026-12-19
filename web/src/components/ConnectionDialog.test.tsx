@@ -168,40 +168,43 @@ describe("ConnectionDialog", () => {
         },
     );
 
-    it("captures before the first foreground answer and retains it through the prompt", async () => {
-        vi.spyOn(api, "connectionsAvailable").mockResolvedValue([
-            { ...connector, browserPreview: true, manualPeriods },
-        ]);
-        let resolveSync: (result: SyncResult) => void = () => undefined;
-        const pending = new Promise<SyncResult>((resolve) => {
-            resolveSync = resolve;
-        });
-        const sync = vi.spyOn(useStore.getState(), "syncConnection").mockReturnValue(pending);
-        const preview = vi.spyOn(api, "browserPreview").mockResolvedValue(new Blob());
-        const { user } = renderUI(
-            <ConnectionDialog
-                account={account}
-                connection={{
-                    id: 7,
-                    bank: "demo",
-                    kind: "web",
-                    status: "connected",
-                    lastSync: null,
-                }}
-                onClose={vi.fn()}
-            />,
-        );
-        await screen.findByLabelText("Sync period");
-        await user.click(screen.getByRole("button", { name: "Sync now" }));
-        await user.click(await screen.findByRole("button", { name: "Take screenshot" }));
-        const key = sync.mock.calls[0]![2];
-        expect(key).toBeTruthy();
-        expect(preview).toHaveBeenCalledWith(7, `request:${key}`, expect.any(AbortSignal));
-        const image = await screen.findByAltText("Bank browser screenshot");
-        resolveSync({ status: "awaiting_sms", cancelRunId: "issued" });
-        await screen.findByLabelText("SMS code");
-        expect(screen.getByAltText("Bank browser screenshot")).toBe(image);
-    });
+    it.each(["demo", "split"])(
+        "captures %s before the first foreground answer and retains it through the prompt",
+        async (bank) => {
+            vi.spyOn(api, "connectionsAvailable").mockResolvedValue([
+                { ...connector, bank, browserPreview: true, manualPeriods },
+            ]);
+            let resolveSync: (result: SyncResult) => void = () => undefined;
+            const pending = new Promise<SyncResult>((resolve) => {
+                resolveSync = resolve;
+            });
+            const sync = vi.spyOn(useStore.getState(), "syncConnection").mockReturnValue(pending);
+            const preview = vi.spyOn(api, "browserPreview").mockResolvedValue(new Blob());
+            const { user } = renderUI(
+                <ConnectionDialog
+                    account={account}
+                    connection={{
+                        id: 7,
+                        bank,
+                        kind: "web",
+                        status: "connected",
+                        lastSync: null,
+                    }}
+                    onClose={vi.fn()}
+                />,
+            );
+            await screen.findByLabelText("Sync period");
+            await user.click(screen.getByRole("button", { name: "Sync now" }));
+            await user.click(await screen.findByRole("button", { name: "Take screenshot" }));
+            const key = sync.mock.calls[0]![2];
+            expect(key).toBeTruthy();
+            expect(preview).toHaveBeenCalledWith(7, `request:${key}`, expect.any(AbortSignal));
+            const image = await screen.findByAltText("Bank browser screenshot");
+            resolveSync({ status: "awaiting_sms", cancelRunId: "issued" });
+            await screen.findByLabelText("SMS code");
+            expect(screen.getByAltText("Bank browser screenshot")).toBe(image);
+        },
+    );
 
     it("aborts an in-flight screenshot before capturing a successor run", async () => {
         const preview = vi
@@ -385,6 +388,7 @@ describe("ConnectionDialog", () => {
         { bank: "demo", challenge: smsChallenge, label: "SMS code" },
         { bank: "yandex_pay", challenge: undefined, label: "SMS code" },
         { bank: "yandex_pay", challenge: payChallenge, label: "Yandex Pay code" },
+        { bank: "split", challenge: payChallenge, label: "Yandex Pay code" },
         {
             bank: "yandex_pay",
             challenge: { ...smsChallenge, kind: "pin" as const },
@@ -406,7 +410,9 @@ describe("ConnectionDialog", () => {
                 />,
             );
             await user.click(await screen.findByText("Sync now"));
-            expect(await screen.findByLabelText(label)).toBeVisible();
+            const input = await screen.findByLabelText(label);
+            expect(input).toBeVisible();
+            expect(input.inputMode).toBe(bank === "demo" ? "" : "numeric");
             expect(
                 screen.queryByRole("button", { name: /Use [46]-digit/ }),
             ).not.toBeInTheDocument();
@@ -1140,7 +1146,7 @@ describe("Manual sync", () => {
         expect(input).toHaveValue("");
         expect(sync).not.toHaveBeenCalled();
     });
-    it.each(["tbank", "yandex_pay"])(
+    it.each(["tbank", "yandex_pay", "split"])(
         "sets a broad explicit range for %s without claiming coverage",
         async (bank) => {
             vi.spyOn(api, "connectionsAvailable").mockResolvedValue([
