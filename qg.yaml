@@ -38,6 +38,8 @@ profiles:
                       common/pyproject.toml
                       ci/pyproject.toml
                       server/pyproject.toml
+                      mfk/bindings/python/pyproject.toml
+                      Cargo.lock
             - name: Install project dependencies
               run: scripts/setup-quality-graph.sh
     lint:
@@ -71,9 +73,6 @@ operations:
         title: Finance kernel verification
         run: |
             set -euo pipefail
-            rustup toolchain install 1.100.0 --profile minimal --component rustfmt,clippy --target wasm32-unknown-unknown
-            export RUSTUP_TOOLCHAIN=1.100.0
-            cargo install --locked wasm-bindgen-cli --version 0.2.130
             uv run --isolated --no-project --python 3.15 --with z3-solver==4.15.4.0 make mfk-proofs
             (cd web && npx playwright install --with-deps chromium)
             make MFK_PYTHON="$(uv python find 3.15)" mfk-parity
