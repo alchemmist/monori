@@ -43,6 +43,7 @@ export const NAV: Array<{ group: string; items: ContentSection[] }> = [
             { slug: "accounts", title: "Accounts & transfers", body: md("accounts") },
             { slug: "sync-history", title: "Choosing what to sync", body: md("sync-history") },
             { slug: "importing", title: "Importing statements", body: md("importing") },
+            { slug: "mcp", title: "Connect an MCP agent", body: md("mcp") },
             { slug: "migration", title: "Migrating from a spreadsheet", body: md("migration") },
             {
                 slug: "dashboard-analytics",

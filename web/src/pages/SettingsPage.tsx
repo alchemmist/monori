@@ -75,11 +75,7 @@ function McpAccess() {
                 <div className="settings__hint">
                     A trusted agent can read, change and delete your financial data. Creating a
                     token immediately replaces the previous one.{" "}
-                    <a
-                        href="https://github.com/alchemmist/monori/blob/main/docs/mcp.md"
-                        target="_blank"
-                        rel="noreferrer"
-                    >
+                    <a href="/docs/mcp" target="_blank" rel="noreferrer">
                         Setup guide
                     </a>
                 </div>
