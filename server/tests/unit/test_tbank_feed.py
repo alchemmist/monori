@@ -3,14 +3,27 @@
 Exercise feed drift, account boundaries and untrusted navigation data.
 """
 
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from unittest.mock import MagicMock
 
 import pytest
 
+from monori.server.app.connectors import tbank_feed
 from monori.server.app.connectors.bank_links import detail_url, operation_ref
 from monori.server.app.connectors.base import PublicConnectorError
-from monori.server.app.connectors.tbank_feed import READ, _detail_ref, _timestamp, read_feed
+from monori.server.app.connectors.periods import PullPlan, SyncPeriod
+from monori.server.app.connectors.tbank_feed import (
+    READ,
+    _detail_ref,
+    _read_view,
+    _resolve_view,
+    _timestamp,
+    read_feed,
+)
+from monori.server.app.connectors.tbank_playwright import (
+    TBankPlaywrightConnector,
+    range_pilot_capabilities,
+)
 
 URL = "https://www.tbank.ru/mybank/operations/?account=fixture"
 
@@ -171,3 +184,81 @@ def test_missing_detail_does_not_bleed_into_next_click() -> None:
     with pytest.raises(PublicConnectorError):
         _detail_ref(page, "anonymous:0")
     page.keyboard.press.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "filterId=a&modal=b#x",
+        "filterId=a&modal=b&session=x",
+        "filterId=..&modal=b",
+        "filterId=a&modal=b+c",
+        "filterId=a&modal=%252F",
+    ],
+)
+def test_invalid_pay_history(query: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("MONORI_BANK_LINKS", "1")
+    assert operation_ref("yandex_pay", "/my/history?" + query) is None
+
+
+@pytest.mark.parametrize(
+    "destination",
+    [
+        "https://example.org/",
+        URL + "2",
+        URL + "&operationId=1&operationTime=x",
+        URL + "&operationId=1&operationTime=1709164800000",
+    ],
+)
+def test_reject_unsafe_or_unclosed_detail(destination: str) -> None:
+    page = MagicMock()
+    page.url = URL
+    page.evaluate.return_value = "anonymous:0"
+    page.wait_for_timeout.side_effect = lambda _ms: setattr(page, "url", destination)
+    with pytest.raises(PublicConnectorError):
+        _detail_ref(page, "anonymous:0")
+
+
+def test_reject_changed_row_before_click() -> None:
+    page = MagicMock()
+    page.url = URL
+    page.evaluate.return_value = None
+    with pytest.raises(PublicConnectorError):
+        _detail_ref(page, "anonymous:0")
+    page.wait_for_timeout.assert_not_called()
+
+
+def test_dom_modes_never_download(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("MONORI_TBANK_DOM", "1")
+    monkeypatch.setenv("MONORI_BANK_LINKS", "1")
+    monkeypatch.setenv("MONORI_TBANK_RANGE_PILOT", "1")
+    caps = range_pilot_capabilities()
+    assert caps is not None
+    day = date(2024, 2, 29)
+    plan = PullPlan.resolve(SyncPeriod(start=day, end=day), datetime(2024, 3, 1, tzinfo=UTC), caps)
+    connector = TBankPlaywrightConnector({}, account_ref="fixture")
+    page = _page([_item()])
+    page.query_selector.return_value = None
+    page.url = connector.operations_url()
+    assert connector.download_and_parse(page, None)[0].bank_operation == "tbank:1"
+    page.url = connector.operations_url(plan)
+    assert connector.download_period(page, plan).rows[0].bank_operation == "tbank:1"
+    page.expect_download.assert_not_called()
+    anon = _item() | {"href": "", "key": "anonymous:0"}
+    view = _read_view(_page([anon, anon | {"key": "anonymous:1"}]), day, day)
+    assert not _resolve_view(page, view, plan, 0)
+    monkeypatch.setattr(
+        tbank_feed, "_detail_ref", lambda _page, _key: "tbank:detail:99:1709164800000"
+    )
+    with pytest.raises(PublicConnectorError):
+        _resolve_view(page, view, plan, float("inf"))
+    resolved = _resolve_view(page, {"anonymous:0": view["anonymous:0"]}, plan, float("inf"))
+    assert (
+        detail_url(resolved["detail:99:1709164800000"].bank_operation)
+        == "https://www.tbank.ru/mybank/operations/?operationId=99&operationTime=1709164800000"
+    )
+
+
+def test_local_iso_time_does_not_shift() -> None:
+    day = date(2024, 2, 29)
+    assert _timestamp("2024-02-29T23:15:00", day, day).isoformat() == "2024-02-29T23:15:00"

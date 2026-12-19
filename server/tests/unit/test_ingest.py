@@ -568,3 +568,16 @@ def test_linked_row_cannot_hide_a_distinct_reference_in_a_mixed_feed() -> None:
     assert period_deltas(connection, {1: [other, cash]}, uid=1, cid=1, source_id=1)[1].rows == [
         cash
     ]
+    other.bank_operation = "tbank:1"
+    other.description = "Cafe posted"
+    replay = period_deltas(connection, {1: [other, cash]}, uid=1, cid=1, source_id=1)
+    assert replay[1].rows == [cash]
+    assert replay[1].skipped == 1
+
+
+def test_empty_window_has_no_occurrences_to_reserve() -> None:
+    connection = MagicMock()
+    result = period_deltas(connection, {2: []}, uid=1, cid=1, source_id=2)
+    assert result[2].rows == []
+    assert result[2].skipped == 0
+    connection.execute.assert_not_called()

@@ -22,6 +22,15 @@ it.each([
 });
 it.each([
     undefined,
+    null,
+    "",
+    "https://bank.yandex.ru/my/123",
+    "https://bank.yandex.ru/my/history?filterId=test&modal=abc%3A%2F%2Fexample",
+    "https://bank.yandex.ru/my/history?filterId=test&modal=a%20b",
+    "https://www.tbank.ru/mybank/operations/?operationId=12&operationTime=170916480000",
+    "https://www.tbank.ru/mybank/operations/?operationId=12&operationTime=17091648000000",
+    "https://www.tbank.ru/mybank/operations/123#x",
+    "https://www.tbank.ru/mybank/operations/123456789012345678901234567890123",
     "https://www.tbank.ru/mybank/operations/?operationId=12&operationTime=1709164800000&account=x",
     "https://bank.yandex.ru/my/history?filterId=card&modal=123&token=secret",
     "javascript:alert(1)",
