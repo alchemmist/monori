@@ -13,12 +13,11 @@ import TimeNavigator from "../components/TimeNavigator.jsx";
 import { Button } from "@mantine/core";
 import InlineSelect from "../ui/InlineSelect.jsx";
 import { useStore } from "../store.js";
-import { project, number } from "../engine/kernel.js";
+import { dashboard, number } from "../engine/kernel.js";
 import {
     accountBalances,
     monthlySeries,
     categoryMonthlySeries,
-    categoryTotals,
     categoryYearMatrix,
 } from "../engine/analytics.js";
 import AccountBadge from "../components/AccountBadge.jsx";
@@ -79,10 +78,7 @@ function donutDataFromRows(
                 ? `${row.name} · ${row.groupId == null ? "Other" : groupName.get(row.groupId)}`
                 : row.name,
     }));
-    const top: Array<DonutSourceRow & { label: string }> = named.slice(0, 11);
-    const rest = named.slice(11).reduce((sum, row) => sum + row.total, 0);
-    if (rest > 0) top.push({ id: null, groupId: null, name: "Other", label: "Other", total: rest });
-    return top.map((row) => ({
+    return named.map((row) => ({
         name: row.label,
         value: Math.round(row.total / 100),
         color: row.id == null ? PALETTE[PALETTE.length - 1]! : colors.get(row.id)!,
@@ -123,15 +119,6 @@ export default function DashboardPage({
         () => (acctFilter === "all" ? snapshot : { ...snapshot, reportAccount: +acctFilter }),
         [snapshot, acctFilter],
     );
-    const txns = useMemo(
-        () =>
-            project(scopedSnapshot, { activity: true }).activity.map((t) => ({
-                date: t.date,
-                amount: number(t.signed),
-                categoryId: +t.category,
-            })),
-        [scopedSnapshot],
-    );
     const incomeGroupIds = useMemo(
         () => new Set(snapshot.groups.filter((g) => g.kind === "income").map((g) => g.id)),
         [snapshot.groups],
@@ -145,45 +132,24 @@ export default function DashboardPage({
 
     const nowKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
     const closed = useMemo(() => monthly.filter(([k]) => k < nowKey), [monthly, nowKey]); // full months only
-    const last12 = closed.slice(-12);
-
-    const kpis = useMemo(() => {
-        const ytd = monthly.filter(([k]) => k.startsWith(String(now.getFullYear())));
-        const netYtd = ytd.reduce((s, [, v]) => s + v.income - v.expense, 0);
-        const inc12 = last12.reduce((s, [, v]) => s + v.income, 0);
-        const exp12 = last12.reduce((s, [, v]) => s + v.expense, 0);
-        const savingsRate = inc12 > 0 ? ((inc12 - exp12) / inc12) * 100 : 0;
-        const cur = monthly.find(([k]) => k === nowKey)?.[1] ?? { income: 0, expense: 0 };
-        const day = now.getDate();
-        const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
-        const dailyRate = cur.expense / day;
-        const forecast = dailyRate * daysInMonth;
-        const prevKey = `${now.getFullYear() - (now.getMonth() === 0 ? 1 : 0)}-${String(now.getMonth() === 0 ? 12 : now.getMonth()).padStart(2, "0")}`;
-        const prev = monthly.find(([k]) => k === prevKey)?.[1] ?? { income: 0, expense: 0 };
-        const saved12 = inc12 - exp12;
-        const totalNet = monthly.reduce((s, [, v]) => s + v.income - v.expense, 0);
-        const exp12avg = exp12 / Math.max(last12.length, 1);
-        const runway = exp12avg > 0 ? totalNet / exp12avg : null;
-        return { netYtd, savingsRate, exp12avg, cur, dailyRate, forecast, prev, saved12, runway };
-    }, [monthly, last12, nowKey, now]);
-
+    const kpis = useMemo(
+        () =>
+            dashboard(
+                scopedSnapshot,
+                now,
+                periodBuckets(netPeriod, monthly),
+                periodBuckets(stackPeriod, monthly),
+            ),
+        [scopedSnapshot, now, netPeriod, stackPeriod, monthly],
+    );
     const categoryColors = useMemo(() => buildCategoryColors(snapshot), [snapshot]);
     const donutData = useMemo(() => {
-        const rows =
-            donutYear === "all"
-                ? categoryTotals(scopedSnapshot)
-                : categoryYearMatrix(scopedSnapshot, donutYear, { limit: Infinity });
+        const rows = categoryYearMatrix(scopedSnapshot, donutYear, { limit: 11 });
         return donutDataFromRows(rows, snapshot.groups, categoryColors);
     }, [donutYear, scopedSnapshot, snapshot.groups, categoryColors]);
 
     const incomeDonutData = useMemo(() => {
-        const rows =
-            incomeYear === "all"
-                ? categoryTotals(scopedSnapshot, { kind: "income" })
-                : categoryYearMatrix(scopedSnapshot, incomeYear, {
-                      limit: Infinity,
-                      kind: "income",
-                  });
+        const rows = categoryYearMatrix(scopedSnapshot, incomeYear, { limit: 11, kind: "income" });
         return donutDataFromRows(rows, snapshot.groups, categoryColors);
     }, [incomeYear, scopedSnapshot, snapshot.groups, categoryColors]);
 
@@ -205,34 +171,20 @@ export default function DashboardPage({
         return sums.map((v, i) => ({ month: MONTHS_SHORT[i], Spent: Math.round(v / 100) }));
     }, [scopedSnapshot, drillCat, drillYear]);
 
-    const cumulativeData = useMemo(() => {
-        const buckets = periodBuckets(netPeriod, monthly);
-        for (const t of txns) {
-            if (!catById.has(t.categoryId)) continue;
-            const bucket = buckets.get(periodKey(netPeriod, t.date));
-            if (bucket) bucket.net += t.amount;
-        }
-        let acc = 0;
-        return [...buckets].map(([x, bucket]) => {
-            acc += bucket.net;
-            return { x, "Cumulative net": Math.round(acc / 100) };
-        });
-    }, [netPeriod, monthly, txns, catById]);
-
+    const cumulativeData = useMemo(
+        () =>
+            Object.entries(kpis.cumulative).map(([x, net]) => ({
+                x,
+                "Cumulative net": Math.round(number(net) / 100),
+            })),
+        [kpis],
+    );
     const groupStack = useMemo(() => {
         const expenseGroups = snapshot.groups.filter((g) => g.kind !== "income");
-        const buckets = periodBuckets(stackPeriod, monthly);
-        for (const t of txns) {
-            const cat = catById.get(t.categoryId);
-            const bucket = buckets.get(periodKey(stackPeriod, t.date));
-            if (!cat || !bucket || incomeGroupIds.has(cat.groupId)) continue;
-            const sums = bucket.groups;
-            sums.set(cat.groupId, (sums.get(cat.groupId) ?? 0) - t.amount);
-        }
-        const data = [...buckets].map(([key, bucket]) => {
+        const data = periodBuckets(stackPeriod, monthly).map((key) => {
             const row: Record<string, string | number> = { month: periodLabel(stackPeriod, key) };
             for (const g of expenseGroups)
-                row[`g${g.id}`] = Math.round((bucket.groups.get(g.id) ?? 0) / 100);
+                row[`g${g.id}`] = Math.round(number(kpis.groups[key]?.[g.id] ?? "0") / 100);
             return row;
         });
         const series = expenseGroups.map((g, i) => ({
@@ -241,7 +193,7 @@ export default function DashboardPage({
             color: PALETTE[i % PALETTE.length]!,
         }));
         return { data, series };
-    }, [stackPeriod, monthly, txns, snapshot.groups, catById, incomeGroupIds]);
+    }, [stackPeriod, monthly, kpis, snapshot.groups]);
 
     const years: string[] = [];
     for (let y = firstYear; y <= Math.min(lastYear, now.getFullYear()); y++) years.push(String(y));
@@ -345,7 +297,7 @@ export default function DashboardPage({
             </div>
 
             <div className="charts-grid">
-                <TrendChart key={acctFilter} closed={closed} now={now} />
+                <TrendChart key={acctFilter} closed={closed} now={now} rates={kpis.rates} />
 
                 <div className="card chart-card">
                     <div className="chart-card__head">
@@ -572,9 +524,11 @@ function Kpi({
 }
 
 function TrendChart({
+    rates,
     closed,
     now,
 }: {
+    rates: Record<string, number | null>;
     closed: [string, { income: number; expense: number }][];
     now: Date;
 }) {
@@ -603,10 +557,9 @@ function TrendChart({
     const trendData = useMemo(() => {
         const rows = closed.slice(trendLo, trendHi + 1);
         const rate = (j: number): number | null => {
-            const [, v] = rows[Math.max(0, Math.min(rows.length - 1, j))]!;
-            return v.income > 0
-                ? Math.max(-100, Math.min(100, ((v.income - v.expense) / v.income) * 100))
-                : null;
+            const [key] = rows[Math.max(0, Math.min(rows.length - 1, j))]!;
+            const value = rates[key];
+            return value == null ? null : Math.max(-100, Math.min(100, value * 100));
         };
         return rows.map(([k, v], i) => {
             const [a, b, c] = [rate(i - 1), rate(i), rate(i + 1)];
@@ -627,7 +580,7 @@ function TrendChart({
                 "Savings rate %": sr,
             };
         });
-    }, [closed, trendLo, trendHi]);
+    }, [closed, trendLo, trendHi, rates]);
 
     return (
         <div className="card chart-card chart-card_wide">
@@ -680,10 +633,6 @@ function TrendChart({
 
 type Period = { year: string; month: string };
 
-function periodKey(period: Period, date: string) {
-    return date.slice(0, period.month === "all" ? 7 : 10);
-}
-
 function periodLabel(period: Period, key: string) {
     if (period.year === "all") return fmtMonthTick(key);
     if (period.month !== "all") return String(Number(key.slice(8)));
@@ -701,7 +650,7 @@ function periodBuckets({ year, month }: Period, monthly: [string, unknown][]) {
                   (_, i) =>
                       `${daily ? `${year}-${month}` : year}-${String(i + 1).padStart(2, "0")}`,
               );
-    return new Map(keys.map((key) => [key, { net: 0, groups: new Map<Id, number>() }]));
+    return keys;
 }
 
 function PeriodControls({

@@ -5,7 +5,7 @@ import { useStore } from "../store.js";
 import { FTextInput } from "../ui/fields.jsx";
 import InlineSelect from "../ui/InlineSelect.jsx";
 import { exactAmountInput, money, parseExactRub } from "../format.js";
-import { signedSplitAmount } from "../engine/splitAmounts.js";
+import { evenAmounts, reshape, splitPlan } from "../engine/splitAmounts.js";
 import { PALETTE } from "../pages/chartTheme.js";
 import Tab, { type TabCollapse } from "../ui/Tab.jsx";
 import AllocationBar from "./AllocationBar.jsx";
@@ -30,13 +30,6 @@ interface ValidAllocation {
 }
 
 const blankPart = (): DraftPart => ({ categoryId: null, amount: "", comment: "" });
-
-const evenAmounts = (total: number, count: number): number[] => {
-    const base = Math.trunc(Math.abs(total) / count);
-    return Array.from({ length: count }, (_, index) =>
-        index === count - 1 ? Math.abs(total) - base * (count - 1) : base,
-    );
-};
 
 interface SplitTabProps {
     collapse?: TabCollapse;
@@ -108,10 +101,14 @@ function SplitEditor({ transaction, onClose }: { transaction: Transaction; onClo
         const amount = parseExactRub(part.amount);
         return amount == null ? null : Math.abs(amount);
     });
-    const assigned = parsed.reduce<number>((sum, amount) => sum + (amount ?? 0), 0);
-    const remainder = totalMagnitude - assigned;
-    const allocationValid =
-        remainder === 0 && parsed.every((amount) => amount != null && amount !== 0);
+    const {
+        remainder,
+        signed,
+        valid: allocationValid,
+    } = splitPlan(
+        transaction.amount,
+        parsed.map((n) => n ?? 0),
+    );
     if (allocationValid) {
         lastValidAllocation.current = {
             transactionId: transaction.id,
@@ -159,7 +156,7 @@ function SplitEditor({ transaction, onClose }: { transaction: Transaction; onClo
                 ? lastValidAllocation.current.amounts
                 : parsed;
         const previous = basis[index] ?? 0;
-        const recipientAmount = (basis[recipient] ?? 0) - (magnitude - previous);
+        const recipientAmount = reshape(previous, basis[recipient] ?? 0, magnitude);
         if (recipientAmount <= 0) {
             change(index, { amount: value });
             return;
@@ -205,7 +202,7 @@ function SplitEditor({ transaction, onClose }: { transaction: Transaction; onClo
                     ? {
                           ...part,
                           amount: exactAmountInput(
-                              Math.abs(parseExactRub(part.amount) ?? 0) + removed,
+                              reshape(removed, Math.abs(parseExactRub(part.amount) ?? 0), 0),
                           ),
                       }
                     : part,
@@ -221,7 +218,7 @@ function SplitEditor({ transaction, onClose }: { transaction: Transaction; onClo
                 parts.map((part, index) => ({
                     ...(part.uid != null ? { uid: part.uid } : {}),
                     categoryId: part.categoryId ?? 0,
-                    amount: signedSplitAmount(parsed[index] ?? 0, transaction.amount),
+                    amount: signed[index]!,
                     comment: part.comment.trim(),
                 })),
             );

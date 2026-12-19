@@ -96,15 +96,16 @@ export function categoryYearMatrix(
     if (!year.length) return [];
     const years = Array.isArray(year) ? year : [year];
     const data = project(snapshot, {
-        from: `${years[0]}-01`,
-        through: `${years.at(-1)}-12`,
+        ...(year === "all" ? {} : { from: `${years[0]}-01`, through: `${years.at(-1)}-12` }),
         limit: Number.isFinite(limit) ? limit : snapshot.categories.length,
     }).analytics;
     const matrix = kind === "income" ? data.income_matrix : data.expense_matrix;
     const values = (months: Record<string, string>, annual: Record<string, string>) =>
-        Array.isArray(year)
-            ? year.map((y) => number(annual[y] ?? "0"))
-            : Array.from({ length: 12 }, (_, i) => number(months[period(+year, i + 1)] ?? "0"));
+        year === "all"
+            ? []
+            : Array.isArray(year)
+              ? year.map((y) => number(annual[y] ?? "0"))
+              : Array.from({ length: 12 }, (_, i) => number(months[period(+year, i + 1)] ?? "0"));
     const rows: CategoryMatrixRow[] = matrix.top.map((key) => {
         const c = snapshot.categories.find((cat) => cat.id === +key)!;
         const v = data.categories[key]!;

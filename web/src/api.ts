@@ -208,14 +208,14 @@ export const api = {
         apiFetch(`/api/transactions?limit=${limit}&offset=${offset}`).then(
             json(transactionPageSchema),
         ),
-    putBudget: (cell: BudgetCell): Promise<OkResponse> =>
+    putBudget: (cell: BudgetCell & { expectedAmount?: number }): Promise<OkResponse> =>
         apiFetch("/api/budgets", {
             method: "PUT",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(cell),
         }).then(json(okResponseSchema)),
     copyBudgetYear,
-    bulkBudgets: (cells: BudgetCell[]): Promise<OkResponse> =>
+    bulkBudgets: (cells: Array<BudgetCell & { expectedAmount?: number }>): Promise<OkResponse> =>
         apiFetch("/api/budgets/bulk", {
             method: "POST",
             headers: { "Content-Type": "application/json" },

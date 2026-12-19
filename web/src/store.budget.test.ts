@@ -53,7 +53,9 @@ describe("fillBudgetForward", () => {
             amount: 25_000,
         }));
         expect(count).toBe(9);
-        expect(api.bulkBudgets).toHaveBeenCalledWith(cells);
+        expect(api.bulkBudgets).toHaveBeenCalledWith(
+            cells.map((cell) => ({ ...cell, expectedAmount: cell.month === 4 ? 10000 : 0 })),
+        );
         expect(
             useStore
                 .getState()
@@ -133,7 +135,10 @@ describe("setBudgets", () => {
 
         await useStore.getState().setBudgets(cells);
 
-        expect(bulk).toHaveBeenCalledExactlyOnceWith(cells);
+        expect(bulk).toHaveBeenCalledExactlyOnceWith([
+            { ...cells[0], expectedAmount: 25000 },
+            { ...cells[1], expectedAmount: 10000 },
+        ]);
         expect(useStore.getState().snapshot!.budgets).toEqual([
             { categoryId: 8, year: 2027, month: 4, amount: 5_000 },
             { categoryId: 7, year: 2027, month: 3, amount: 40_000 },

@@ -96,6 +96,7 @@ describe("optimistic edits outside the demo", () => {
             year: 2026,
             month: 1,
             amount: 35,
+            expectedAmount: 20,
         });
         expect(snap().budgets).toEqual([{ categoryId: 4, year: 2026, month: 1, amount: 35 }]);
     });

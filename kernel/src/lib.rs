@@ -5,6 +5,7 @@ use serde_json::json;
 use std::collections::BTreeMap;
 use time::Date;
 mod api;
+mod dashboard;
 mod journal;
 mod model;
 mod monori;

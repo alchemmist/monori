@@ -228,7 +228,7 @@ export default function App({
                         </a>
                     </div>
                 )}
-                {projection?.message && <p role="alert">{projection.message}</p>}
+                {projection?.message != null && <p role="alert">{projection.message}</p>}
                 {incomplete &&
                     !txProgress &&
                     (page === "budget" || page === "dashboard" || page === "accounts") && (

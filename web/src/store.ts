@@ -573,7 +573,13 @@ export const useStore = create<StoreState>((set, get) => ({
         if (isDemo()) return Promise.resolve();
         const write = chainedBudgetOperation(stamp, async () => {
             try {
-                await api.putBudget({ categoryId, year, month, amount });
+                await api.putBudget({
+                    categoryId,
+                    year,
+                    month,
+                    amount,
+                    expectedAmount: budgetBaselines.get(key)?.amount ?? 0,
+                });
                 assertCurrentSession(stamp);
                 failedBudgetWrites.delete(key);
                 budgetBaselines.set(
@@ -638,28 +644,41 @@ export const useStore = create<StoreState>((set, get) => ({
             amount,
         }));
         if (!cells.length) return 0;
-        if (!isDemo()) await api.bulkBudgets(cells);
-
-        const targetMonths = new Set(cells.map((cell) => cell.month));
-        const budgets = snapshot.budgets.filter(
-            (b) => b.categoryId !== categoryId || b.year !== year || !targetMonths.has(b.month),
-        );
-        if (amount !== 0) budgets.push(...cells);
-        set({ snapshot: { ...snapshot, budgets } });
+        await get().setBudgets(cells);
         return cells.length;
     },
 
     /** Persist an explicit set of ordinary budget cells atomically. */
     async setBudgets(cells) {
         if (!cells.length) return;
-        if (!isDemo()) await api.bulkBudgets(cells);
-        const snapshot = requireSnapshot(get().snapshot);
-        const keys = new Set(cells.map((c) => `${c.categoryId}-${c.year}-${c.month}`));
-        const budgets = snapshot.budgets.filter(
-            (b) => !keys.has(`${b.categoryId}-${b.year}-${b.month}`),
-        );
-        budgets.push(...cells.filter((c) => c.amount !== 0));
-        set({ snapshot: { ...snapshot, budgets } });
+        const stamp = sessionStamp();
+        const revision = nextBudgetRevision;
+        const current = requireSnapshot(get().snapshot);
+        const key = (cell: BudgetCell) => budgetKey(cell.categoryId, cell.year, cell.month);
+        const expected = new Map(current.budgets.map((b) => [key(b), b.amount]));
+        const edits = cells.map((cell) => ({
+            ...cell,
+            expectedAmount: expected.get(key(cell)) ?? 0,
+        }));
+        const apply = () => {
+            const snapshot = requireSnapshot(get().snapshot);
+            const keys = new Set(cells.map(key));
+            const budgets = snapshot.budgets.filter((b) => !keys.has(key(b)));
+            for (const cell of cells) {
+                if ((budgetRevisions.get(key(cell)) ?? 0) > revision) {
+                    const optimistic = snapshot.budgets.find((b) => key(b) === key(cell));
+                    if (optimistic) budgets.push(optimistic);
+                    budgetBaselines.set(key(cell), cell.amount === 0 ? undefined : cell);
+                } else if (cell.amount !== 0) budgets.push(cell);
+            }
+            set({ snapshot: { ...snapshot, budgets } });
+        };
+        if (isDemo()) return apply();
+        await chainedBudgetOperation(stamp, async () => {
+            await api.bulkBudgets(edits);
+            assertCurrentSession(stamp);
+            apply();
+        });
     },
 
     copyBudgetYear(fromYear, toYear) {

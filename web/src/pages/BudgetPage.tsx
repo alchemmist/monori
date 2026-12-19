@@ -12,7 +12,7 @@ import { CategoryEditDialog, CategoryDeleteDialog } from "../components/Category
 import YearGrid from "../components/YearGrid.jsx";
 import AppDialog from "../ui/AppDialog.jsx";
 import { FTextInput } from "../ui/fields.jsx";
-import { goalProgress } from "../engine/goals.js";
+import { goalProgress, goalSchedule, suggestedHorizon } from "../engine/goals.js";
 import GoalCategoryLabel from "../components/GoalCategoryLabel.jsx";
 import "../components/yeargrid.css";
 import "./budget.css";
@@ -665,10 +665,8 @@ function DistributeGoalDialog({
 }) {
     const suggestedMonths = (() => {
         if (goal.goalTargetDate == null || goal.goalTargetDate === "") return "";
-        const match = /^(\d{4})-(\d{2})/.exec(goal.goalTargetDate);
-        if (!match) return "";
-        const count = (+match[1]! - startYear) * 12 + (+match[2]! - startMonth) + 1;
-        return String(Math.max(1, Math.min(120, count)));
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(goal.goalTargetDate)) return "";
+        return String(suggestedHorizon(startYear, startMonth, goal.goalTargetDate));
     })();
     const [months, setMonths] = useState(suggestedMonths);
     const [busy, setBusy] = useState(false);
@@ -677,32 +675,7 @@ function DistributeGoalDialog({
         if (!(count > 0 && count <= 120 && (goal.goalTarget ?? 0) > 0)) return;
         setBusy(true);
         try {
-            const before = budgets.reduce((sum, b) => {
-                if (b.categoryId !== goal.id) return sum;
-                if (b.year < startYear || (b.year === startYear && b.month < startMonth)) {
-                    return sum + b.amount;
-                }
-                return sum;
-            }, 0);
-            const remaining = Math.max(0, (goal.goalTarget ?? 0) - before);
-            const base = Math.floor(remaining / count);
-            const remainder = remaining - base * count;
-            const cells = Array.from({ length: count }, (_, i) => {
-                const offset = startMonth - 1 + i;
-                return {
-                    categoryId: goal.id,
-                    year: startYear + Math.floor(offset / 12),
-                    month: (offset % 12) + 1,
-                    amount: base + (i < remainder ? 1 : 0),
-                };
-            });
-            const planned = new Set(cells.map((c) => `${c.year}-${c.month}`));
-            for (const b of budgets) {
-                const future =
-                    b.categoryId === goal.id &&
-                    (b.year > startYear || (b.year === startYear && b.month >= startMonth));
-                if (future && !planned.has(`${b.year}-${b.month}`)) cells.push({ ...b, amount: 0 });
-            }
+            const cells = goalSchedule(goal, budgets, startYear, startMonth, count);
             await setBudgets(cells);
             onClose();
         } catch (e) {

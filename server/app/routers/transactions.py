@@ -32,7 +32,6 @@ from monori.server.app.transfer_service import detach_leg
 from monori.server.app.value_types import Money, TransactionDate
 
 router = APIRouter(prefix="/api/transactions", tags=["transactions"])
-MIN_SPLIT_PARTS = 2
 
 
 _CONFIG = ConfigDict(extra="forbid", populate_by_name=True)
@@ -745,14 +744,12 @@ def _validate_split_parts(
         (transaction.id, transaction.id),
     ).fetchone():
         raise HTTPException(400, "refund transactions cannot be split")
-    if len(parts) < MIN_SPLIT_PARTS:
-        raise HTTPException(400, "a split requires at least two parts")
-    if any(part.amount == 0 for part in parts):
-        raise HTTPException(400, "split amounts cannot be zero")
-    if any((part.amount > 0) != (transaction.amount > 0) for part in parts):
-        raise HTTPException(400, "split parts must have the transaction's sign")
-    if sum(part.amount for part in parts) != transaction.amount:
-        raise HTTPException(400, "split amounts must equal the transaction amount")
+    request = {"split": {"total": transaction.amount, "parts": [p.amount for p in parts]}}
+    result = json.loads(monori_mfk.calculate(json.dumps(request)))
+    if "error" in result or not result["value"]["valid"]:
+        raise HTTPException(
+            400, "split requires at least two signed parts totaling the transaction amount"
+        )
     for part in parts:
         _resolve_category(c, part.category_id, uid, part.amount)
 

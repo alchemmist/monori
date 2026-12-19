@@ -322,6 +322,26 @@ pub(crate) enum Utility {
         purchases: Vec<(i64, Option<String>, i64)>,
         linked: Vec<(i64, Option<String>, i64)>,
     },
+    Horizon {
+        start: String,
+        deadline: String,
+    },
+    Combine(Vec<(i32, u8, i64)>),
+    Split {
+        #[serde(default)]
+        magnitudes: bool,
+        total: i64,
+        parts: Vec<i64>,
+    },
+    Even {
+        total: i64,
+        count: u16,
+    },
+    Reshape {
+        source: i64,
+        recipient: i64,
+        next: i64,
+    },
     Merchant(String),
     Discipline {
         rows: Vec<PlanRow>,
@@ -462,6 +482,53 @@ impl Utility {
                     }
                 }
                 Ok(json!(targets))
+            }
+            Self::Horizon { start, deadline } => Ok(json!(crate::api::horizon(
+                Period::parse(&start)?,
+                &deadline
+            )?)),
+            Self::Even { total, count } => {
+                if count == 0 {
+                    return Ok(json!([]));
+                }
+                let gross = i128::from(total).abs();
+                let base = gross / i128::from(count);
+                let mut values = vec![money(base)?; usize::from(count)];
+                values[usize::from(count - 1)] = money(gross - base * i128::from(count - 1))?;
+                Ok(json!(values))
+            }
+            Self::Reshape {
+                source,
+                recipient,
+                next,
+            } => Ok(json!(money(
+                i128::from(source) + i128::from(recipient) - i128::from(next)
+            )?)),
+            Self::Combine(cells) => {
+                let mut sums = Map::new();
+                for (year, month, amount) in cells {
+                    let key = Period::parse(&format!("{year:04}-{month:02}"))?.label();
+                    *sums.entry(key).or_default() += i128::from(amount);
+                }
+                amounts(sums)
+            }
+            Self::Split {
+                total,
+                parts,
+                magnitudes,
+            } => {
+                let mut remainder = i128::from(total).abs();
+                let mut signed = vec![];
+                let mut valid = parts.len() >= 2 && total != 0;
+                for part in parts {
+                    let magnitude = i128::from(part).abs();
+                    remainder -= magnitude;
+                    signed.push(money(magnitude * i128::from(total.signum()))?);
+                    valid &= part != 0 && (magnitudes || part.signum() == total.signum());
+                }
+                Ok(
+                    json!({"signed":signed,"remainder":money(remainder)?,"valid":valid&&remainder==0}),
+                )
             }
             Self::Merchant(description) => Ok(json!(crate::query::merchant(&description))),
             Self::Openings { snapshot, floor } => {

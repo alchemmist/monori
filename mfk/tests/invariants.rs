@@ -407,3 +407,21 @@ fn monori_reconciliation_counts_split_parents_once_and_checks_delta() {
     request["balances"]["actual"]["1"] = json!(i64::MIN);
     assert_eq!(run(&request)["error"]["code"], "overflow");
 }
+
+#[test]
+fn dashboard_tracks_economic_days_and_leap_month_forecast() {
+    let input = json!({"floor":"2024-01","snapshot":{"accounts":[{"id":1}],"groups":[{"id":1,"kind":"expense"}],"categories":[{"id":1,"groupId":1}],"transactions":[
+        {"id":1,"accountId":1,"amount":-500,"date":"2024-02-01","categoryId":1},
+        {"id":2,"accountId":1,"amount":100,"date":"2024-03-01","refundOfId":1}
+    ]}});
+    let session = Session::load(&input.to_string()).unwrap();
+    let mut request = json!({"dashboard":{"today":"2024-02-10","cumulative":["2024-02-01","2024-02-02"],"stack":["2024-02"]}});
+    let response: Value = serde_json::from_str(&session.execute(&request.to_string())).unwrap();
+    let v = &response["value"];
+    assert_eq!(v["forecast"], json!(["11600", "10"]));
+    assert_eq!(v["cumulative"]["2024-02-02"], "-400");
+    assert_eq!(v["groups"]["2024-02"]["1"], "400");
+    request["dashboard"]["cumulative"] = json!(["2024-02", "2024-02"]);
+    let rejected: Value = serde_json::from_str(&session.execute(&request.to_string())).unwrap();
+    assert_eq!(rejected["error"]["code"], "invalid_range");
+}

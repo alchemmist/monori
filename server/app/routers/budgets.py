@@ -8,7 +8,7 @@ from pydantic import ConfigDict, Field
 from pydantic.dataclasses import dataclass as pydantic_dataclass
 
 from monori.server.app.auth import AuthenticatedUser, current_user
-from monori.server.app.db import DatabaseConnection
+from monori.server.app.db import DatabaseConnection, begin_write
 from monori.server.app.db_records import row_int
 from monori.server.app.deps import conn
 from monori.server.app.value_types import Money
@@ -31,10 +31,17 @@ class BudgetCell:
 
 
 @pydantic_dataclass(config=_CONFIG)
+class BudgetEdit(BudgetCell):
+    """Optional precondition for clients that loaded the previous assignment."""
+
+    expected_amount: Money | None = Field(default=None, alias="expectedAmount")
+
+
+@pydantic_dataclass(config=_CONFIG)
 class BulkBody:
     """Represent BulkBody."""
 
-    cells: list[BudgetCell]
+    cells: list[BudgetEdit]
 
 
 @pydantic_dataclass(config=_CONFIG)
@@ -69,7 +76,7 @@ class CopyResponse:
     budgets: list[BudgetCell]
 
 
-def _set_cell(c: DatabaseConnection, cell: BudgetCell, uid: int) -> None:
+def _set_cell(c: DatabaseConnection, cell: BudgetEdit, uid: int) -> None:
     if not 1 <= cell.month <= MONTHS_IN_YEAR:
         raise HTTPException(422, "month must be between 1 and 12")
     if not c.execute(
@@ -78,6 +85,13 @@ def _set_cell(c: DatabaseConnection, cell: BudgetCell, uid: int) -> None:
         (cell.category_id, uid),
     ).fetchone():
         raise HTTPException(400, "unknown category")
+    if cell.expected_amount is not None:
+        stored = c.execute(
+            "SELECT amount FROM budgets WHERE category_id=? AND year=? AND month=?",
+            (cell.category_id, cell.year, cell.month),
+        ).fetchone()
+        if (row_int(stored, "amount") if stored else 0) != cell.expected_amount:
+            raise HTTPException(409, "budget assignment changed; reload before saving")
     if cell.amount == 0:
         c.execute(
             "DELETE FROM budgets WHERE category_id=? AND year=? AND month=?",
@@ -93,13 +107,14 @@ def _set_cell(c: DatabaseConnection, cell: BudgetCell, uid: int) -> None:
 
 @router.put("")
 def put_budget(
-    cell: BudgetCell,
+    cell: BudgetEdit,
     user: Annotated[AuthenticatedUser, Depends(current_user)],
 ) -> OkResponse:
     """Handle put budget."""
     uid = user.id
     c = conn()
     try:
+        begin_write(c)
         _set_cell(c, cell, uid)
         c.commit()
         return OkResponse(ok=True)
@@ -116,6 +131,7 @@ def bulk_budgets(
     uid = user.id
     c = conn()
     try:
+        begin_write(c)
         for cell in body.cells:
             _set_cell(c, cell, uid)
         c.commit()
@@ -144,6 +160,7 @@ def copy_budgets(
         raise HTTPException(400, "give both fromMonth and toMonth, or neither")
     c = conn()
     try:
+        begin_write(c)
         copied: list[BudgetCell] = []
         if month_mode:
             from_month = cast("int", from_month)

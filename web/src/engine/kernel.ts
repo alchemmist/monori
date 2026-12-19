@@ -154,3 +154,57 @@ export function balances(
         balances: { snapshot, actual },
     });
 }
+
+const dashboardSchema = z.object({
+    cumulative: amounts,
+    groups: z.record(z.string(), amounts),
+    rates: z.record(z.string(), fraction),
+    netYtd: minor,
+    saved12: minor,
+    savings: fraction,
+    average: fraction,
+    runway: fraction,
+    current: minor,
+    previous: minor,
+    daily: fraction,
+    forecast: fraction,
+});
+export function dashboard(
+    snapshot: Snapshot & { reportAccount?: number },
+    now: Date,
+    cumulative: string[],
+    stack: string[],
+) {
+    const today = `${period(now.getFullYear(), now.getMonth() + 1)}-${String(now.getDate()).padStart(2, "0")}`;
+    const action = encode({
+        dashboard: { today, account: snapshot.reportAccount?.toString(), cumulative, stack },
+    });
+    const { value } = z
+        .object({ value: dashboardSchema })
+        .parse(read(open(snapshot, "0001-01").session.execute(action)));
+    return {
+        cumulative: value.cumulative,
+        groups: value.groups,
+        rates: Object.fromEntries(Object.entries(value.rates).map(([k, r]) => [k, ratio(r)])),
+        netYtd: number(value.netYtd),
+        saved12: number(value.saved12),
+        savingsRate: (ratio(value.savings) ?? 0) * 100,
+        exp12avg: ratio(value.average) ?? 0,
+        runway: ratio(value.runway),
+        cur: { expense: number(value.current) },
+        prev: { expense: number(value.previous) },
+        dailyRate: ratio(value.daily)!,
+        forecast: ratio(value.forecast)!,
+    };
+}
+
+export function previewAssignments(snapshot: Snapshot, start: string, commands: unknown[]) {
+    const action = { preview: { context: context(start, start), compact: true, commands } };
+    return z
+        .object({
+            assignments: z.array(
+                z.object({ period: z.string(), category: z.string(), amount: minor }),
+            ),
+        })
+        .parse(read(open(snapshot, start).session.execute(encode(action)))).assignments;
+}

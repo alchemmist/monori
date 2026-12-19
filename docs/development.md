@@ -7,8 +7,9 @@
 - React 19 + Vite 8, built on [Gravity UI](https://github.com/gravity-ui/uikit) (UIKit +
   charts).
 - [Zustand](https://github.com/pmndrs/zustand) for state, with optimistic updates.
-- The budgeting and analytics math lives in `web/src/engine/` as pure functions,
-  unit-tested in isolation.
+- Budget and analytics projections run in the Rust [finance kernel](../mfk/README.md).
+  `web/src/engine/` adapts its WASM responses for React. Vitest loads the same
+  binary as the application, not a second calculator.
 - Docked side panels use the shared `web/src/ui/Tab.jsx`. Which tabs are open,
   whether each is collapsed and how wide the user dragged it is persisted to
   `localStorage` by `web/src/ui/tabPersist.js`, so a reload restores the stack —
@@ -28,6 +29,22 @@
 - SQLite via the stdlib `sqlite3`; the schema is in `server/app/db.py`.
 - Lint/format with Ruff, type-check with mypy, security-scan with bandit +
   semgrep, test with pytest, mutation-test with mutmut.
+
+## Finance kernel toolchain
+
+For native development install Rust 1.100.0 and run `rustup target add wasm32-unknown-unknown`
+and `cargo install --locked wasm-bindgen-cli --version 0.2.130`. Run `make mfk-web`
+after modifying Rust and before invoking Vitest or Vite directly. The generated
+`web/mfk/` directory is ignored. `uv sync --group test` builds the Python extension
+from this checkout. `make up` uses container builders instead. Rebuild the dev
+images after Rust changes, as hot reload covers only application sources.
+
+SQLite and PostgreSQL migration 0037 preserves legacy whole-purchase links with
+`part_uid` unset. New split edits must send the returned part `uid` to retain the
+allocation. Link a refund using `originalId` and `partUid`; an omitted part cannot
+target a split purchase. Reload a stale editor on HTTP 409. Back up the database
+before upgrading. Never downgrade with part links present: restore a compatible
+backup or explicitly unlink them first. The SQLite downgrade rejects active links.
 
 ## Everything runs through `make`
 

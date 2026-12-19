@@ -198,7 +198,7 @@ impl Book {
         let summary = if let Some(value) = self.cache.get().filter(|v| v.context == *c) {
             value
         } else if !detail && self.cache.get().is_none() {
-            let new = self.summarize(c, None)?;
+            let new = self.summarize(c, None, None)?;
             match self.cache.set(new) {
                 Ok(()) => self
                     .cache
@@ -210,7 +210,7 @@ impl Book {
                 }
             }
         } else {
-            local = self.summarize(c, None)?;
+            local = self.summarize(c, None, None)?;
             &local
         };
         let mut result = summary.effects.clone();
@@ -229,26 +229,34 @@ impl Book {
         result["budget"] = budget;
         Ok(result)
     }
-    pub fn workbook(&self, mut sheets: crate::workbook::Sheets) -> Result<Value> {
-        let c = Context {
+    fn history(account: Option<Account>) -> Context {
+        Context {
             as_of: "9999-12-31".into(),
             known_at: "9999-12-31".into(),
             from: "0001-01".into(),
             through: None,
-            account: None,
+            account,
             category: None,
             explain: false,
             journal: false,
             activity: false,
             limit: Some(0),
-        };
-        let mut summary = self.summarize(&c, Some(&mut sheets))?;
+        }
+    }
+    pub fn dashboard(&self, request: &crate::dashboard::Dashboard) -> Result<Value> {
+        let mut summary =
+            self.summarize(&Self::history(request.account.clone()), None, Some(request))?;
+        Ok(json!({"value":summary.effects["dashboard"].take()}))
+    }
+    pub fn workbook(&self, mut sheets: crate::workbook::Sheets) -> Result<Value> {
+        let mut summary = self.summarize(&Self::history(None), Some(&mut sheets), None)?;
         sheets.output(self, summary.effects["analytics"]["monthly"].take())
     }
     fn summarize(
         &self,
         c: &Context,
         mut sheets: Option<&mut crate::workbook::Sheets>,
+        dashboard: Option<&crate::dashboard::Dashboard>,
     ) -> Result<Summary> {
         let date = day(&c.as_of)?;
         let known = day(&c.known_at)?;
@@ -347,6 +355,14 @@ impl Book {
             }
         }
         let mut reports = Reports::default();
+        let mut timeline = crate::dashboard::Timeline::default();
+        let groups = dashboard.map(|_| {
+            self.state
+                .categories
+                .iter()
+                .map(|c| (&c.id, &c.group))
+                .collect::<Map<_, _>>()
+        });
         for row in &self.rows {
             let i = row.fact;
             let entry = &self.entries[i];
@@ -430,8 +446,14 @@ impl Book {
                     "envelope_outflow": (!row.income).then(||envelope.to_string())
                 }));
             }
+            if let Some(groups) = &groups {
+                timeline.record(&f.movement.date, groups[&row.category], row.income, net);
+            }
             let k = usize::from(!row.income);
             reports.monthly.entry(p).or_default()[k] += i128::from(net);
+            if dashboard.is_some() {
+                continue;
+            }
             *reports
                 .matrix
                 .entry(row.category.clone())
@@ -449,12 +471,18 @@ impl Book {
                 json!({"observed":money(observed)?,"accepted":money(accepted)?}),
             );
         }
+        let charts = dashboard
+            .map(|request| timeline.output(request, &reports.monthly))
+            .transpose()?;
         let mut result = json!({
             "currency": self.state.currency, "ledger": {"accounts":accounts,
             "bank": money(bank)?, "clearing": money(transit)?,
             "with_clearing": money(bank+transit)?},
             "analytics": reports.output(&self.state,c.limit.unwrap_or(10) as usize)?
         });
+        if let Some(charts) = charts {
+            result["dashboard"] = charts;
+        }
         if c.activity {
             result["activity"] = json!(activity);
         }
