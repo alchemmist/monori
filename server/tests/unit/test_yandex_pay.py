@@ -226,8 +226,9 @@ class Page:
             locator.on_click = lambda: setattr(self, "filter_active", True)
         return locator
 
-    def evaluate(self, expression: str) -> JsonValue:
+    def evaluate(self, expression: str, arg: str | None = None) -> JsonValue:
         if "some(button" in expression:
+            assert arg is not None
             return self.filter_active
         if "window.scrollTo" in expression:
             return None
@@ -437,10 +438,10 @@ def test_connector_handles_suggest_and_captcha_refresh() -> None:
     assert ConnectorWithAnswer(CAPTCHA_REFRESH).drive_auth_step(Page("captcha"))
 
     class InvalidCaptchaPage(Page):
-        def evaluate(self, expression: str) -> JsonValue:
+        def evaluate(self, expression: str, arg: str | None = None) -> JsonValue:
             if "Captcha-img" in expression:
                 return "https://example.com/not-yandex"
-            return super().evaluate(expression)
+            return super().evaluate(expression, arg)
 
     captcha = ConnectorWithAnswer("answer")
     assert captcha.drive_auth_step(InvalidCaptchaPage("captcha"))
@@ -906,11 +907,11 @@ class FeedPage(Page):
         self.waits.append(ms)
 
     @override
-    def evaluate(self, expression: str) -> JsonValue:
+    def evaluate(self, expression: str, arg: str | None = None) -> JsonValue:
         if "window.scrollTo" in expression:
             assert "document.scrollingElement" in expression
             self.scrolls += 1
-        return super().evaluate(expression)
+        return super().evaluate(expression, arg)
 
     @override
     def content(self) -> str:
@@ -1057,13 +1058,13 @@ def test_ambiguous_overlap_does_not_merge_identical_payments(
 def test_filter_or_session_loss_on_scroll(week: PullPlan, lost: str) -> None:
     class LostPage(FeedPage):
         @override
-        def evaluate(self, expression: str) -> JsonValue:
+        def evaluate(self, expression: str, arg: str | None = None) -> JsonValue:
             if "window.scrollTo" in expression:
                 if lost == "filter":
                     self.filter_active = False
                 else:
                     self.url = "https://passport.yandex.ru/"
-            return super().evaluate(expression)
+            return super().evaluate(expression, arg)
 
     page = LostPage(_view(("a", "March 5, 2024"), ("b", "March 4, 2024")))
     with pytest.raises(PublicConnectorError, match=r"filter|login"):
@@ -1205,10 +1206,10 @@ def test_legacy_recycled_feed_only_reads_last_viewport(monkeypatch: pytest.Monke
     page = Page(payload=[newest, boundary])
     evaluate = page.evaluate
 
-    def recycle(expression: str) -> JsonValue:
+    def recycle(expression: str, arg: str | None = None) -> JsonValue:
         if "window.scrollTo" in expression:
             page.payload = [boundary, oldest]
-        return evaluate(expression)
+        return evaluate(expression, arg)
 
     monkeypatch.setattr(page, "evaluate", recycle)
     rows = YandexPayConnector({}).download_and_parse(page, "2025-03-02T00:00:00")

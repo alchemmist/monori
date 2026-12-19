@@ -544,7 +544,7 @@ def test_remembered_pay_pin_is_consumed_once_then_forgotten_on_failure(
 
     page.locator.side_effect = locate
     node.type.side_effect = typed
-    page.evaluate.side_effect = lambda script: (
+    page.evaluate.side_effect = lambda script, _arg=None: (
         "enter" if "field.closest" in script and not history else True
     )
     fixtures = Path(__file__).parents[1] / "fixtures"

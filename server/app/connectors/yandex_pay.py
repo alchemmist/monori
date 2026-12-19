@@ -130,7 +130,7 @@ LOGIN_FAILED = "Yandex ID login did not reach payment history"
 NO_TRANSACTIONS = "Yandex Pay returned no transactions"
 PAY_LABELS = ("Pay card", "Карта Пэй", "Pay", "Пэй")
 SPLIT_LABELS = ("Split", "Сплит")
-SOURCE_MENUS = ("All cards and accounts", "Все карты и счета")  # noqa: RUF001
+SOURCE_MENUS = ("All cards and accounts", "\u0412\u0441\u0435 карты и счета")
 HISTORY_CONTROLS = PAY_LABELS + SPLIT_LABELS + SOURCE_MENUS
 FILTER_MISSING = "Yandex Pay account history filter is unavailable"
 HISTORY_FORMAT_CHANGED = "Yandex Pay history format changed"
@@ -1471,50 +1471,43 @@ class YandexPayConnector(PlaywrightConnector):
         """
         Return whether the requested history filter is active.
         """
-        if page.url.partition("?")[0] == cls.TRANSACTIONS_URL:
-            return bool(
-                page.evaluate(
-                    """
-                () => {
-                    const params = new URL(location.href).searchParams;
-                    const ids = params.getAll('selectedSourceFilterId');
-                    return ids.length === 1 && /^<SOURCE>::WALLET_[a-zA-Z0-9_-]+$/.test(ids[0])
-                        && [...document.querySelectorAll('main button')].some(button =>
-                            button.getClientRects().length &&
-                            ['Pay card', 'Карта Пэй'].includes(button.innerText.trim()) &&
-                            (button.disabled || button.className.includes('isActive') ||
-                                button.getAttribute('aria-pressed') === 'true'));
-                }
-                """
-                )
-            )
+        transactions = page.url.partition("?")[0] == cls.TRANSACTIONS_URL
+        if transactions and not cls.use_transactions_page:
+            return False
         return bool(
             page.evaluate(
                 """
-                () => {
-                    const labels = LABELS;
+                data => {
+                    const [labels, other, transactions] = JSON.parse(data);
+                    if (transactions) {
+                        const params = new URL(location.href).searchParams;
+                        const ids = params.getAll('selectedSourceFilterId');
+                        if (ids.length !== 1 || !/^<SOURCE>::WALLET_[a-zA-Z0-9_-]+$/.test(ids[0])) {
+                            return false;
+                        }
+                    }
                     const active = [...document.querySelectorAll('main button')].filter(button =>
                         button.getClientRects().length && (button.disabled ||
                         button.className.includes('isActive') ||
                         button.getAttribute('aria-pressed') === 'true'));
                     return active.some(button => labels.includes(button.innerText.trim())) &&
-                        !active.some(button => OTHER.includes(button.innerText.trim()));
+                        !active.some(button => other.includes(button.innerText.trim()));
                 }
-                """.replace("LABELS", json.dumps(cls.FILTER_LABELS)).replace(
-                    "OTHER",
-                    json.dumps(cls.OTHER_LABELS),
-                )
+                """,
+                json.dumps([cls.FILTER_LABELS, cls.OTHER_LABELS, transactions]),
             )
         )
 
 
 @register
 class SplitConnector(YandexPayConnector):
-    """Read only Split operations through Yandex Pay history."""
+    """
+    Read only Split operations through Yandex Pay history.
+    """
 
     bank = "split"
     label = "Split (browser sync)"
     debug_name = "split"
-    FILTER_LABELS = SPLIT_LABELS
-    OTHER_LABELS = PAY_LABELS
+    FILTER_LABELS: ClassVar[tuple[str, ...]] = SPLIT_LABELS
+    OTHER_LABELS: ClassVar[tuple[str, ...]] = PAY_LABELS
     use_transactions_page = False

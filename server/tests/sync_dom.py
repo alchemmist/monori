@@ -551,6 +551,12 @@ def test_pay_scrolls_the_inner_list(
         )
         assert tab.evaluate("window.scrollY") == 0
         assert connector.journey.last == "feed_nested_scroll"
+        if not fallback:
+            assert not yandex_pay.SplitConnector.account_filter_active(tab)
+            tab.locator("main").evaluate(
+                "main => main.insertAdjacentHTML('beforeend', '<button disabled>Split</button>')"
+            )
+            assert not connector.account_filter_active(tab)
 
 
 def test_pay_sms_then_create_and_confirm_pin(
@@ -815,11 +821,13 @@ def test_pay_reuses_create_pin_field(
 
 @pytest.mark.parametrize("label", ["Split", "Сплит"])
 def test_split_history_menu(page: Page, label: str) -> None:
-    page.set_content(f"""<main>
+    page.set_content(f"""
+    <main>
         <button onclick="this.nextElementSibling.hidden=false">All cards and accounts</button>
         <button hidden onclick="this.setAttribute('aria-pressed','true')">{label}</button>
         <button>Pay card</button>
-    </main>""")
+    </main>
+    """)
     split = yandex_pay.SplitConnector
     assert not split.account_filter_active(page)
     split.select_account_filter(page)
