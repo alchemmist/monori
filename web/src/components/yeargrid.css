@@ -176,7 +176,8 @@
     vertical-align: bottom;
 }
 
-.yg-band__tail {
+.year-grid .yg-band .yg-band__tail {
+    vertical-align: middle;
     padding: 10px 14px;
     text-align: center;
 }
