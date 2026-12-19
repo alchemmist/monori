@@ -2,6 +2,7 @@
 """One-off legacy refund migration using authoritative bank references, not guesses."""
 
 import argparse
+import json
 import os
 import sqlite3
 import sys
@@ -9,6 +10,7 @@ from collections import Counter, defaultdict
 from contextlib import closing
 from pathlib import Path
 
+import monori_mfk
 from pydantic import ConfigDict, Field, TypeAdapter, ValidationError
 from pydantic.dataclasses import dataclass as pydantic_dataclass
 
@@ -98,15 +100,23 @@ def plan(c: DatabaseConnection, statement: Statement) -> list[tuple[int, int]]:
             groups[purchase].append((refund, row_int(row, "amount")))
     links: list[tuple[int, int]] = []
     for purchase, refunds in groups.items():
-        budget = c.execute(
-            "SELECT -p.amount-COALESCE(SUM(r.amount),0) AS remaining FROM transactions p"
+        rows = c.execute(
+            "SELECT p.amount AS debit, r.amount AS credit FROM transactions p"
             " LEFT JOIN refund_links l ON l.original_tx_id=p.id"
-            " LEFT JOIN transactions r ON r.id=l.refund_tx_id WHERE p.id=? GROUP BY p.id,p.amount",
+            " LEFT JOIN transactions r ON r.id=l.refund_tx_id WHERE p.id=?",
             (purchase,),
-        ).fetchone()
-        if budget is not None and sum(amount for _, amount in refunds) <= row_int(
-            budget, "remaining"
-        ):
+        ).fetchall()
+        if not rows:
+            continue
+        linked = [row_int(row, "credit") for row in rows if row["credit"] is not None]
+        request = {
+            "reserve": {
+                "purchases": [(purchase, row_int(rows[0], "debit"), linked)],
+                "requests": [(amount, [purchase]) for _, amount in refunds],
+            }
+        }
+        result = json.loads(monori_mfk.calculate(json.dumps(request)))
+        if "value" in result and result["value"]["targets"] == [purchase] * len(refunds):
             links.extend((refund, purchase) for refund, _ in refunds)
     return links
 

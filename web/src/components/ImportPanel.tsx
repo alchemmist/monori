@@ -2,7 +2,7 @@ import { useMemo, useRef, useState } from "react";
 import { Button } from "@mantine/core";
 import { api } from "../api.js";
 import { readStatementFile } from "../importFile.js";
-import { refundMerchantKey } from "../engine/refunds.js";
+import { refundMerchantKey, reserveRefunds } from "../engine/refunds.js";
 import { useStore } from "../store.js";
 import { money, fmtDate } from "../format.js";
 import InlineSelect from "../ui/InlineSelect.jsx";
@@ -46,33 +46,26 @@ export default function ImportPanel({ onClose }: { onClose: () => void }) {
     const duplicateEpoch = useRef(0);
     const refundHints = useMemo(() => {
         if (!rows) return [];
-        const used = new Map<number, number>();
-        for (const transaction of snapshot.transactions) {
-            if (transaction.refundOfId == null) continue;
-            used.set(
-                transaction.refundOfId,
-                (used.get(transaction.refundOfId) ?? 0) + transaction.amount,
-            );
-        }
-        const remaining = new Map<number, number>();
-        for (const purchases of purchasesByMerchant.values()) {
-            for (const purchase of purchases)
-                remaining.set(purchase.id, -purchase.amount - (used.get(purchase.id) ?? 0));
-        }
-        return rows.map((row) => {
-            if (row.amount <= 0 || row.duplicate === true) return null;
-            const merchant = refundMerchantKey(row.description);
-            const purchase = purchasesByMerchant
-                .get(merchant)
-                ?.find(
-                    (candidate) =>
-                        candidate.date <= row.date && remaining.get(candidate.id)! >= row.amount,
-                );
-            if (purchase)
-                remaining.set(purchase.id, (remaining.get(purchase.id) ?? 0) - row.amount);
-            return purchase ?? null;
+        const purchases = new Map([...purchasesByMerchant.values()].flat().map((t) => [t.id, t]));
+        const currencies = new Map(snapshot.accounts.map((a) => [a.id, a.currency]));
+        const requests = rows.map((row): [number, number[]] => {
+            if (row.amount <= 0 || row.duplicate === true) return [row.amount, []];
+            const candidates = purchasesByMerchant.get(refundMerchantKey(row.description)) ?? [];
+            return [
+                row.amount,
+                candidates
+                    .filter(
+                        (t) =>
+                            t.date <= row.date &&
+                            (row.accountId == null ||
+                                currencies.get(t.accountId) === currencies.get(row.accountId)),
+                    )
+                    .map((t) => t.id),
+            ];
         });
-    }, [purchasesByMerchant, rows, snapshot.transactions]);
+        const plan = reserveRefunds(snapshot.transactions, requests);
+        return plan.targets.map((id) => (id == null ? null : (purchases.get(id) ?? null)));
+    }, [purchasesByMerchant, rows, snapshot.transactions, snapshot.accounts]);
 
     const accountOptions = accounts.map((a) => ({ value: String(a.id), label: a.name }));
     const categoryOptionsFor = (amount: number) => [

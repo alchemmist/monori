@@ -317,6 +317,10 @@ pub(crate) enum Utility {
         #[serde(default)]
         actual: Map<i64, i64>,
     },
+    Reserve {
+        purchases: Vec<(i64, i64, Vec<i64>)>,
+        requests: Vec<(i64, Vec<i64>)>,
+    },
     Eligible {
         credit: i64,
         purchases: Vec<(i64, Option<String>, i64)>,
@@ -461,6 +465,38 @@ impl Utility {
                 Ok(
                     json!({"rows":output,"rate":crate::query::ratio(hits.into(),active.into())?,"worst":worst,"total":money(total)?}),
                 )
+            }
+            Self::Reserve {
+                purchases,
+                requests,
+            } => {
+                let mut totals = Map::new();
+                let mut capacity = Map::new();
+                for (id, debit, linked) in purchases {
+                    let amount = linked.iter().map(|n| i128::from(*n)).sum::<i128>();
+                    if totals.insert(id, money(amount)?).is_some() {
+                        return Err(err("duplicate_fact", &id.to_string()));
+                    }
+                    if debit < 0 && linked.iter().all(|n| *n > 0) {
+                        capacity.insert(id, -i128::from(debit) - amount);
+                    }
+                }
+                let mut targets = vec![];
+                for (credit, candidates) in requests {
+                    let n = i128::from(credit);
+                    targets.push(candidates.into_iter().find(|id| {
+                        if n > 0
+                            && let Some(left) = capacity.get_mut(id)
+                            && *left >= n
+                        {
+                            *left -= n;
+                            true
+                        } else {
+                            false
+                        }
+                    }));
+                }
+                Ok(json!({"totals":totals,"targets":targets}))
             }
             Self::Eligible {
                 credit,

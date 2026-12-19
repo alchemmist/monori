@@ -425,3 +425,12 @@ fn dashboard_tracks_economic_days_and_leap_month_forecast() {
     let rejected: Value = serde_json::from_str(&session.execute(&request.to_string())).unwrap();
     assert_eq!(rejected["error"]["code"], "invalid_range");
 }
+
+#[test]
+fn reservations_keep_metadata_totals_separate_from_import_proposals() {
+    let output = run(
+        &json!({"reserve":{"purchases":[[1,-100,[80]],[2,-50,[]],[3,-100,[0]]],"requests":[[15,[1,2]],[15,[1,2]],[35,[2]],[1,[2,3]],[5,[1]]]}}),
+    );
+    assert_eq!(output["value"]["totals"], json!({"1":"80","2":"0","3":"0"}));
+    assert_eq!(output["value"]["targets"], json!([1, 2, 2, null, 1]));
+}
