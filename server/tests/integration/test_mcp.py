@@ -13,7 +13,7 @@ from mcp.client.streamable_http import streamable_http_client
 
 from monori.common.json_values import JsonObject
 from monori.server.app.main import app
-from monori.server.tests.conftest import login_as
+from monori.server.tests.conftest import Api, login_as
 
 
 def _rpc(client: TestClient, token: str, method: str, params: JsonObject) -> Response:
@@ -209,3 +209,28 @@ def test_tool_arguments(client: TestClient) -> None:
         call("list_transactions", {"limit": value}, error=True)
     assert "required" in call("delete_account", {}, error=True)
     assert "Unknown tool: unknown" in call("unknown", {}, error=True)
+
+
+def test_mcp_split_target_obeys_the_same_cap_as_http(client: TestClient, api: Api) -> None:
+    token = client.post("/api/mcp-token").json()["token"]
+    group = api.group("Shopping")
+    first, second = api.category("First", group), api.category("Second", group)
+    purchase = api.tx("2026-03-01", -1000)
+    credit = api.tx("2026-03-02", 450)
+    response = client.put(
+        f"/api/transactions/{purchase}/splits",
+        json={
+            "parts": [{"amount": -400, "categoryId": first}, {"amount": -600, "categoryId": second}]
+        },
+    )
+    parts = response.json()["splits"]
+    for index in (0, 1):
+        arguments = {
+            "refund_tx_id": credit,
+            "body": {"originalId": purchase, "partUid": parts[index]["uid"]},
+        }
+        result = _rpc(
+            client, token, "tools/call", {"name": "link_refund", "arguments": arguments}
+        ).json()["result"]
+        assert result["isError"] is (index == 0), result
+        assert api.tx_by(credit).refund_part_id == (None if index == 0 else parts[1]["uid"])

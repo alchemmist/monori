@@ -228,3 +228,15 @@ def test_card_tails_stored_normalized_and_validated(api: Api, client: TestClient
 
     bad = client.patch(f"/api/accounts/{acc}", json={"cardTails": ["no-digits"]})
     assert bad.status_code == 400
+
+
+def test_reconcile_rejects_unsafe_target_or_delta_before_posting(
+    api: Api, client: TestClient
+) -> None:
+    limit = 2**53 - 1
+    account = api.account("Boundary", AccountOptions(opening_balance=limit))
+    url = f"/api/accounts/{account}/reconcile"
+    for actual in (limit + 1, -1):
+        assert client.post(url, json={"actualBalance": actual}).status_code == 422
+    assert client.get(f"{url}s").json() == []
+    assert client.post(url, json={"actualBalance": limit}).json()["delta"] == 0

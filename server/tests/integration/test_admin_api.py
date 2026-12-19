@@ -4,7 +4,7 @@ from fastapi.testclient import TestClient
 from pydantic import TypeAdapter
 
 from monori.server.app.deps import IdResponse, SnapshotResponse
-from monori.server.tests.conftest import login_as
+from monori.server.tests.conftest import Api, login_as
 
 pytestmark = pytest.mark.integration
 
@@ -340,3 +340,26 @@ def test_usage_middleware_ignores_anonymous_and_garbage_tokens(
     body = anon.get("/api/admin/activity").json()
     features = {r["feature"]: r["count"] for r in body["features"]}
     assert features.get("snapshot", 0) == 0
+
+
+def test_admin_balance_counts_visible_split_parent_once(
+    client: TestClient, api: Api, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    uid = client.get("/api/auth/me").json()["id"]
+    group = api.group("Costs")
+    first, second = api.category("First", group), api.category("Second", group)
+    purchase = api.tx("2026-03-01", -1000)
+    response = client.put(
+        f"/api/transactions/{purchase}/splits",
+        json={
+            "parts": [{"amount": -400, "categoryId": first}, {"amount": -600, "categoryId": second}]
+        },
+    )
+    assert response.status_code == 200, response.text
+    admin = _make_admin(client, monkeypatch)
+    url = f"/api/admin/users/{uid}"
+    assert client.get(url, headers=admin).json()["accounts"][0]["balance"] == -1000
+    assert client.patch(f"/api/transactions/{purchase}", json={"hidden": True}).status_code == 200
+    account = client.get(url, headers=admin).json()["accounts"][0]
+    assert account["balance"] == 0
+    assert account["transactions"] == 1
