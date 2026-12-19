@@ -1,6 +1,7 @@
+import { useTimeout } from "@mantine/hooks";
 import MergeTransferDialog from "../components/MergeTransferDialog.jsx";
 import TransactionHeader from "../components/TransactionHeader.jsx";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffectEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Dispatch, SetStateAction } from "react";
 import { ActionIcon, Button, CloseButton, Popover, Tooltip, UnstyledButton } from "@mantine/core";
 import { FTextInput } from "../ui/fields.jsx";
@@ -12,6 +13,7 @@ import ProgressRing from "../ui/ProgressRing.jsx";
 import {
     ArrowDownToLine,
     ArrowRightArrowLeft,
+    Link,
     Binoculars,
     Check,
     CodeFork,
@@ -22,7 +24,8 @@ import {
     Magnifier,
     Plus,
 } from "@gravity-ui/icons";
-import { useStore } from "../store.js";
+import { api } from "../api.js";
+import { isDemo, useStore } from "../store.js";
 import { orderedGroups, categoriesByGroup } from "../categoryOrder.js";
 import { amountInput, fmtDate, parseRub } from "../format.js";
 import { useWindowedRows } from "../useWindowedRows.js";
@@ -86,6 +89,37 @@ export default function TransactionsPage() {
         notify,
     } = useStore();
     if (!snapshot) throw new Error("transactions page requires a loaded snapshot");
+    const link = new URLSearchParams(window.location.search).get("selection");
+    const [linkedRows, setLinkedRows] = useState<{ ids: Set<number>; size: number } | null>(null);
+    const [linkFailed, setLinkFailed] = useState(false);
+    const [copied, setCopied] = useState(false);
+    const [focusId, setFocusId] = useState<number>();
+    const { start: clearFocusLater } = useTimeout(() => setFocusId(undefined), 4500);
+    const { start: clearCopyLater, clear: cancelCopyTimer } = useTimeout(
+        () => setCopied(false),
+        1800,
+    );
+    const loadingLink = link !== null && linkedRows === null;
+    const collection = linkedRows !== null && linkedRows.size !== 1;
+    useEffect(() => {
+        if (link === null) return;
+        let active = true;
+        if (isDemo() || ![22, 36].includes(link.length)) {
+            setLinkFailed(true);
+            return;
+        }
+        void api
+            .resolveTransactionLink(link)
+            .then(({ ids, size }) => {
+                if (active) setLinkedRows({ ids: new Set(ids), size });
+            })
+            .catch(() => {
+                if (active) setLinkFailed(true);
+            });
+        return () => {
+            active = false;
+        };
+    }, [link]);
     const linkedId = String(new URLSearchParams(window.location.search).get("transactionId"));
     const [query, setQuery] = useState(/^\d+$/.test(linkedId) ? `#${linkedId}` : "");
     const [sort, setSort] = useState<LedgerSort>(null);
@@ -106,7 +140,7 @@ export default function TransactionsPage() {
     const [customRange, setDateRange] = useState<DateRange>();
     const dateRange = customRange === undefined ? pairRange : customRange;
     const [acctFilter, setAcctFilter] = useState<string[]>([]);
-    const [linkedEntry] = useState(query.startsWith("#"));
+    const [linkedEntry] = useState(query.startsWith("#") || link !== null);
     const [showHidden, setShowHidden] = useState(linkedEntry);
     const [showTransfers, setShowTransfers] = useState(linkedEntry);
     const VisibilityIcon = showHidden && showTransfers ? Eye : EyeSlash;
@@ -251,7 +285,10 @@ export default function TransactionsPage() {
 
     const amountSourceRows = useMemo(() => {
         const q = query.trim().toLowerCase();
-        let rows = combined;
+        let rows =
+            link !== null && linkedRows?.size !== 1
+                ? combined.filter((t) => linkedRows?.ids.has(t.id) === true)
+                : combined;
         if (dateRange !== null) {
             rows = rows.filter((t) => {
                 const date = t.date.slice(0, 10);
@@ -282,7 +319,7 @@ export default function TransactionsPage() {
                     (t.splits?.some((part) => part.comment.toLowerCase().includes(q)) ?? false),
             );
         return [...rows].reverse(); // newest first
-    }, [combined, query, catFilter, dateRange, acctFilter]);
+    }, [link, linkedRows, combined, query, catFilter, dateRange, acctFilter]);
 
     // signed, not absolute: income and expenses live on opposite sides of zero,
     // and a range that ignores the sign cannot tell "-500 ₽" from "+500 ₽"
@@ -340,15 +377,17 @@ export default function TransactionsPage() {
     }, [filtered, snapshot.transactions, expanded, sort]);
 
     // Numeric keys select ordinary transactions; string keys select whole pairs.
-    const selectableIds = useMemo(() => {
-        const ids = new Set<Id | string>(selectable.map((t) => t.id));
-        for (const item of items) if (item.kind === "transfer") ids.add(item.transferId);
+    const selectionMembers = useMemo(() => {
+        const ids = new Map<Id | string, Id[]>();
+        for (const t of selectable) ids.set(t.id, [t.id]);
+        for (const item of items)
+            if (item.kind === "transfer") ids.set(item.transferId, [item.out.id, item.in.id]);
         return ids;
     }, [selectable, items]);
     const selected = useMemo(() => {
-        const visible = new Set([...selection].filter((id) => selectableIds.has(id)));
+        const visible = new Set([...selection].filter((id) => selectionMembers.has(id)));
         return visible.size === selection.size ? selection : visible;
-    }, [selection, selectableIds]);
+    }, [selection, selectionMembers]);
     if (selected !== selection) setSelected(selected);
     const transferIds = useMemo(
         () => [...selected].filter((id) => typeof id === "string"),
@@ -384,6 +423,23 @@ export default function TransactionsPage() {
             });
         }
         setSelected(new Set());
+    };
+    const copyLink = async () => {
+        const ids = [...selected].flatMap((id) => selectionMembers.get(id)!);
+        try {
+            const { link: key } = await api.createTransactionLink(ids);
+            const url = new URL("/transactions", window.location.origin);
+            url.searchParams.set("selection", key);
+            await navigator.clipboard.writeText(url.href);
+            setCopied(true);
+            cancelCopyTimer();
+            clearCopyLater();
+            notify({
+                title: `Link to ${ids.length} transaction${ids.length === 1 ? "" : "s"} copied`,
+            });
+        } catch {
+            notify({ title: "Could not copy transaction link" });
+        }
     };
     const hasSelection = selected.size > 0;
     if (merging && !canMerge) setMerging(false);
@@ -454,7 +510,19 @@ export default function TransactionsPage() {
         });
     };
 
+    const jumpToLinkedRow = useEffectEvent(jumpToTransaction);
     const jumped = useRef(false);
+    useEffect(() => {
+        if (jumped.current || linkedRows?.size !== 1 || txProgress || hiddenTx === null) return;
+        const target = combined.find((t) => linkedRows.ids.has(t.id));
+        if (!target) return;
+        const { id } = target;
+        jumped.current = true;
+        setFocusId(id);
+        clearFocusLater();
+        jumpToLinkedRow(id);
+    }, [linkedRows, txProgress, hiddenTx, clearFocusLater, combined]);
+
     useEffect(() => {
         if (jumped.current || !pair || !pairRange || customRange !== undefined) return;
         jumped.current = true;
@@ -528,6 +596,7 @@ export default function TransactionsPage() {
                 key={leg ? `l${t.id}` : t.id}
                 data-transaction-id={transactionId}
                 data-transfer-focus={
+                    transactionId === focusId ||
                     (customRange === undefined &&
                         (transactionId === pair?.out || transactionId === pair?.incoming)) ||
                     undefined
@@ -535,7 +604,7 @@ export default function TransactionsPage() {
                 className={`cat-row${leg ? " tx-row_leg" : ""}${splitPart ? " tx-row_leg" : ""}${t.hidden === true ? " tx-hidden-row" : ""}`}
             >
                 <td className="tx-selection">
-                    {!leg && selectableIds.has(transactionId) && selectionBox(transactionId)}
+                    {!leg && selectionMembers.has(transactionId) && selectionBox(transactionId)}
                 </td>
                 <td style={{ textAlign: "left" }} className="tx-cell num">
                     {editable ? (
@@ -934,9 +1003,41 @@ export default function TransactionsPage() {
                             ))}
                         </Popover.Dropdown>
                     </Popover>
+                    {(collection || linkFailed) && (
+                        <Tooltip
+                            label={
+                                linkFailed
+                                    ? "Return to the full transaction list."
+                                    : "Only transactions from this link are shown. Select Show all to return to the full transaction list."
+                            }
+                            openDelay={700}
+                            position="bottom"
+                            multiline
+                            w={250}
+                        >
+                            <Button
+                                component="a"
+                                href="/transactions"
+                                aria-description="Return to the full transaction list"
+                                variant="default"
+                                leftSection={<Link width={14} height={14} aria-hidden />}
+                            >
+                                Show all
+                            </Button>
+                        </Tooltip>
+                    )}
                 </div>
                 <div className="tx-count">
-                    <span>{filtered.length} transactions</span>
+                    <span aria-live={link !== null ? "polite" : undefined}>
+                        {linkFailed
+                            ? "Link unavailable"
+                            : loadingLink
+                              ? "Loading selection…"
+                              : `${filtered.length} transactions`}
+                    </span>
+                    {collection && linkedRows.ids.size < linkedRows.size && (
+                        <span>· {linkedRows.size - linkedRows.ids.size} unavailable</span>
+                    )}
                     {showHidden && hiddenCount > 0 && <span>· {hiddenCount} hidden</span>}
                     {txProgress && (
                         <ProgressRing
@@ -973,6 +1074,13 @@ export default function TransactionsPage() {
                 />
                 {hasSelection && (
                     <div className="tx-dock-context">
+                        {!isDemo() && (
+                            <DockAction
+                                label={copied ? "Transaction link copied" : "Copy transaction link"}
+                                icon={copied ? Check : Link}
+                                onClick={() => void copyLink()}
+                            />
+                        )}
                         <DockAction
                             label={`${restore ? "Unhide" : "Hide"} transaction${selected.size === 1 ? "" : "s"}`}
                             icon={restore ? Eye : EyeSlash}
@@ -1019,15 +1127,17 @@ export default function TransactionsPage() {
                                         ? "Deselect all transactions"
                                         : "Select all transactions"
                                 }
-                                disabled={!selectableIds.size}
-                                checked={hasSelection && selected.size === selectableIds.size}
+                                disabled={!selectionMembers.size}
+                                checked={hasSelection && selected.size === selectionMembers.size}
                                 ref={(node) => {
                                     if (node)
                                         node.indeterminate =
-                                            hasSelection && selected.size < selectableIds.size;
+                                            hasSelection && selected.size < selectionMembers.size;
                                 }}
                                 onChange={() =>
-                                    setSelected(hasSelection ? new Set() : selectableIds)
+                                    setSelected(
+                                        hasSelection ? new Set() : new Set(selectionMembers.keys()),
+                                    )
                                 }
                             />
                         }
