@@ -59,7 +59,7 @@ def test_backfill_preview_and_replay(history: tuple[sqlite3.Connection, Statemen
     assert c.execute("SELECT * FROM transactions").fetchall() == before
     assert [
         tuple(row) for row in c.execute("SELECT * FROM refund_links ORDER BY refund_tx_id")
-    ] == [(2, 1), (3, 1)]
+    ] == [(2, 1, None), (3, 1, None)]
 
 
 def test_skip_ambiguous_and_missing_references(
@@ -86,7 +86,7 @@ def test_partial_refunds_cannot_overbook(history: tuple[sqlite3.Connection, Stat
     c, statement = history
     statement.operations[3].original_bank_id = "1"
     assert migrate(c, statement, apply=True) == 0
-    c.execute("INSERT INTO refund_links VALUES (4,1)")
+    c.execute("INSERT INTO refund_links (refund_tx_id,original_tx_id) VALUES (4,1)")
     c.commit()
     assert migrate(c, statement, apply=True) == 0
     statement.operations[2].original_bank_id = None

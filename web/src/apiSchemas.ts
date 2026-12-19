@@ -101,6 +101,7 @@ export const transactionSchema = z.strictObject({
     hidden: z.boolean(),
     splits: z.array(transactionSplitSchema),
     refundOfId: nullableId,
+    refundPartId: z.string().optional(),
     refundIds: z.array(id),
     refundAmounts: z.record(z.string(), z.number().int()),
 });

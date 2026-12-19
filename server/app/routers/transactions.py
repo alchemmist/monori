@@ -1,9 +1,11 @@
 # Copyright (c) 2026
 """Provide backend functionality."""
 
+import json
 import re
-from typing import Annotated, cast
+from typing import Annotated
 
+import monori_mfk
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import ConfigDict, Field
 from pydantic.dataclasses import dataclass as pydantic_dataclass
@@ -15,7 +17,6 @@ from monori.server.app.db_records import (
     CategorySignRecord,
     TransactionRecord,
     db_int,
-    db_str,
     row_int,
     row_str,
 )
@@ -101,6 +102,7 @@ class RefundBody:
     """
 
     original_id: int = Field(alias="originalId")
+    part_uid: str | None = Field(default=None, alias="partUid")
 
 
 @pydantic_dataclass(config=_CONFIG)
@@ -226,21 +228,55 @@ def _owned_transaction(
     return None if row is None else TransactionRecord.from_row(row)
 
 
-def _refund_total(
-    c: dbmod.DatabaseConnection, original_id: int, excluding: int | None = None
-) -> int:
-    return db_int(
-        next(
-            iter(
-                c.execute(
-                    "SELECT COALESCE(SUM(t.amount), 0) FROM refund_links r"
-                    " JOIN transactions t ON t.id=r.refund_tx_id"
-                    " WHERE r.original_tx_id=? AND (? IS NULL OR r.refund_tx_id<>?)",
-                    (original_id, excluding, excluding),
-                )
+def _validate_links(c: dbmod.DatabaseConnection, purchase: int) -> None:
+    """Replay persisted credits, including hidden ones, per exact target before commit."""
+    requests: dict[str, dict[str, str]] = {}
+    linked_credits: dict[str, list[dict[str, str]]] = {}
+    for row in c.execute(
+        "SELECT p.date AS purchased, COALESCE(s.amount,p.amount) AS debit,"
+        " p.account_id AS bank, a.currency AS currency, CAST(r.part_uid AS TEXT) AS part,"
+        " t.id, t.date, t.amount, t.account_id, b.currency AS credit_currency,"
+        " s.id AS split_id FROM refund_links r"
+        " JOIN transactions p ON p.id=r.original_tx_id JOIN accounts a ON a.id=p.account_id"
+        " JOIN transactions t ON t.id=r.refund_tx_id JOIN accounts b ON b.id=t.account_id"
+        " LEFT JOIN splits s ON s.uid=r.part_uid AND s.transaction_id=p.id"
+        " WHERE p.id=?",
+        (purchase,),
+    ):
+        if row["part"] is not None and row["split_id"] is None:
+            raise HTTPException(409, "linked split part no longer exists")
+        part = row_str(row, "part") if row["part"] is not None else "whole"
+        purchased = row_str(row, "purchased")
+        posted = row_str(row, "date")
+        if posted < purchased:
+            raise HTTPException(400, "a refund cannot predate its original purchase")
+        requests[part] = {
+            "id": str(purchase),
+            "account": str(row_int(row, "bank")),
+            "date": purchased[:10],
+            "amount": str(row_int(row, "debit")),
+            "currency": row_str(row, "currency"),
+        }
+        linked_credits.setdefault(part, []).append(
+            {
+                "id": str(row_int(row, "id")),
+                "account": str(row_int(row, "account_id")),
+                "date": posted[:10],
+                "amount": str(row_int(row, "amount")),
+                "currency": row_str(row, "credit_currency"),
+            }
+        )
+    for part, debit in requests.items():
+        request = {"purchase": debit, "category": part, "refunds": linked_credits[part]}
+        response = json.loads(monori_mfk.calculate(json.dumps(request)))
+        if "error" in response:
+            code = response["error"]["code"]
+            raise HTTPException(
+                400,
+                "refunds cannot exceed the original purchase"
+                if code == "refund_exceeds_purchase"
+                else code,
             )
-        )[0]
-    )
 
 
 def _merchant_key(value: str) -> str:
@@ -257,56 +293,6 @@ def _merchant_key(value: str) -> str:
         for word in words
         if word not in {"refund", "return", "\u0432\u043e\u0437\u0432\u0440\u0430\u0442"}
     )
-
-
-def _validate_refund_amount(
-    c: dbmod.DatabaseConnection,
-    transaction: TransactionRecord,
-    amount: int,
-    uid: int,
-) -> bool:
-    link = c.execute(
-        "SELECT original_tx_id FROM refund_links WHERE refund_tx_id=?",
-        (transaction.id,),
-    ).fetchone()
-    if link is not None:
-        if amount <= 0:
-            raise HTTPException(400, "a linked refund must remain positive")
-        original = cast(
-            "TransactionRecord",
-            _owned_transaction(c, row_int(link, "original_tx_id"), uid),
-        )
-        if _refund_total(c, original.id, transaction.id) + amount > -original.amount:
-            raise HTTPException(400, "refunds cannot exceed the original purchase")
-    linked_total = _refund_total(c, transaction.id)
-    if linked_total and (amount >= 0 or linked_total > -amount):
-        raise HTTPException(400, "purchase amount cannot be less than its refunds")
-    return link is not None
-
-
-def _validate_refund_date(
-    c: dbmod.DatabaseConnection,
-    transaction: TransactionRecord,
-    date: str,
-) -> None:
-    original = c.execute(
-        "SELECT t.date FROM refund_links r"
-        " JOIN transactions t ON t.id=r.original_tx_id WHERE r.refund_tx_id=?",
-        (transaction.id,),
-    ).fetchone()
-    if original is not None and date < row_str(original, "date"):
-        raise HTTPException(400, "a refund cannot predate its original purchase")
-    first_refund = next(
-        iter(
-            c.execute(
-                "SELECT MIN(t.date) AS date FROM refund_links r"
-                " JOIN transactions t ON t.id=r.refund_tx_id WHERE r.original_tx_id=?",
-                (transaction.id,),
-            )
-        )
-    )["date"]
-    if first_refund is not None and date > db_str(first_refund, "date"):
-        raise HTTPException(400, "a purchase cannot postdate its refunds")
 
 
 def _edited_category(
@@ -329,7 +315,8 @@ def _edited_category(
             original_category = next(
                 iter(
                     c.execute(
-                        "SELECT t.category_id FROM refund_links r"
+                        "SELECT COALESCE(s.category_id,t.category_id) FROM refund_links r"
+                        " LEFT JOIN splits s ON s.uid=r.part_uid"
                         " JOIN transactions t ON t.id=r.original_tx_id WHERE r.refund_tx_id=?",
                         (transaction.id,),
                     )
@@ -457,7 +444,6 @@ def patch_transaction(
             raise HTTPException(404, "transaction not found")
         transaction = TransactionRecord.from_row(row)
         date = patch.date if patch.date is not None else transaction.date
-        _validate_refund_date(c, transaction, date)
         amount = patch.amount if patch.amount is not None else transaction.amount
         if transaction.transfer_id is not None:
             if amount != transaction.amount:
@@ -466,17 +452,16 @@ def patch_transaction(
                 raise HTTPException(400, "split the transfer before changing its account")
             if patch.category_id not in (None, 0):
                 raise HTTPException(400, "transfers must stay uncategorized")
-        is_refund = _validate_refund_amount(c, transaction, amount, uid)
-        split_row = c.execute(
-            "SELECT SUM(amount) FROM splits WHERE transaction_id=?",
-            (tx_id,),
+        link = c.execute(
+            "SELECT original_tx_id FROM refund_links WHERE refund_tx_id=?", (tx_id,)
         ).fetchone()
-        if split_row is None:
-            msg = "split total query returned no row"
-            raise RuntimeError(msg)
-        split_value = split_row[0]
-        split_total = None if split_value is None else db_int(split_value, "split total")
-        if split_total is not None and amount != split_total:
+        is_refund = link is not None
+        if is_refund and amount <= 0:
+            raise HTTPException(400, "a linked refund must remain positive")
+        if (
+            amount != transaction.amount
+            and c.execute("SELECT 1 FROM splits WHERE transaction_id=?", (tx_id,)).fetchone()
+        ):
             raise HTTPException(400, "edit the split parts before changing the total amount")
         description = (
             patch.description if patch.description is not None else transaction.description
@@ -518,6 +503,7 @@ def patch_transaction(
                 tx_id,
             ),
         )
+        _validate_links(c, tx_id if link is None else row_int(link, "original_tx_id"))
         if not is_refund and category != transaction.category_id:
             c.execute(
                 "UPDATE transactions SET category_id=? WHERE id IN"
@@ -528,6 +514,34 @@ def patch_transaction(
         return OkResponse(ok=True)
     finally:
         c.close()
+
+
+def _eligible_parts(
+    c: dbmod.DatabaseConnection,
+    uid: int,
+    refund: TransactionRecord,
+    candidates: list[TransactionResponse],
+) -> dict[str, list[str | None]]:
+    purchases: list[tuple[int, str | None, int]] = []
+    for t in candidates:
+        if t.splits:
+            purchases.extend((t.id, p.uid, p.amount) for p in t.splits)
+        else:
+            purchases.append((t.id, None, t.amount))
+    linked = [
+        (row_int(r, "original_tx_id"), r["part"], row_int(r, "amount"))
+        for r in c.execute(
+            "SELECT r.original_tx_id,CAST(r.part_uid AS TEXT) AS part,t.amount FROM refund_links r"
+            " JOIN transactions t ON t.id=r.refund_tx_id JOIN accounts a ON a.id=t.account_id"
+            " WHERE a.user_id=? AND t.id<>?",
+            (uid, refund.id),
+        )
+    ]
+    query = {"eligible": {"credit": refund.amount, "purchases": purchases, "linked": linked}}
+    result = json.loads(monori_mfk.calculate(json.dumps(query)))
+    if "error" in result:
+        raise HTTPException(422, result["error"]["code"])
+    return result["value"]
 
 
 @router.get("/{refund_tx_id}/refund-suggestions")
@@ -562,31 +576,15 @@ def refund_suggestions(
         ).fetchone()
         current_id = row_int(current, "original_tx_id") if current is not None else None
         rows = c.execute(
-            "SELECT id, date, amount, description, bank_category, mcc, category_id,"
-            " account_id, transfer_id, comment, source, hidden, bank_operation FROM ("
-            " SELECT t.id, t.date, t.amount, t.description, t.bank_category, t.mcc,"
-            " t.category_id, t.account_id, t.transfer_id, t.comment, t.source, t.hidden,"
-            " t.bank_operation,"
-            " COALESCE((SELECT SUM(rt.amount)"
-            " FROM refund_links rl JOIN transactions rt ON rt.id=rl.refund_tx_id"
-            " WHERE rl.original_tx_id=t.id AND rl.refund_tx_id<>?), 0) AS used_refund"
-            " FROM transactions t JOIN accounts a ON a.id=t.account_id"
+            "SELECT t.* FROM transactions t JOIN accounts a ON a.id=t.account_id"
+            " JOIN accounts b ON b.id=? AND b.currency=a.currency"
             " WHERE a.user_id=? AND t.amount<0 AND t.date<=? AND t.transfer_id IS NULL"
             " AND (t.category_id IS NULL OR EXISTS (SELECT 1 FROM categories c"
             " JOIN category_groups g ON g.id=c.group_id"
             " JOIN category_group_types gt ON gt.id=g.type_id"
             " WHERE c.id=t.category_id AND gt.transaction_sign=-1))"
-            " AND t.id<>? AND NOT EXISTS (SELECT 1 FROM splits s WHERE s.transaction_id=t.id))"
-            " AS candidates"
-            " WHERE -amount-used_refund>=?"
-            " ORDER BY date DESC, id DESC",
-            (
-                refund_tx_id,
-                uid,
-                refund.date,
-                refund_tx_id,
-                refund.amount,
-            ),
+            " ORDER BY t.date DESC,t.id DESC",
+            (refund.account_id, uid, refund.date),
         ).fetchall()
         suggestions = [
             row
@@ -599,7 +597,16 @@ def refund_suggestions(
         suggestions.sort(
             key=lambda row: 0 if key and _merchant_key(row_str(row, "description")) == key else 1
         )
-        return RefundSuggestionsResponse(rows=serialize_transactions(c.cursor(), suggestions))
+        candidates = serialize_transactions(c.cursor(), suggestions)
+        eligible = _eligible_parts(c, uid, refund, candidates)
+        selected = []
+        for candidate in candidates:
+            if str(candidate.id) not in eligible:
+                continue
+            parts = eligible[str(candidate.id)]
+            candidate.splits[:] = [p for p in candidate.splits if p.uid in parts]
+            selected.append(candidate)
+        return RefundSuggestionsResponse(rows=selected)
     finally:
         c.close()
 
@@ -623,29 +630,40 @@ def link_refund(
             raise HTTPException(404, "transaction not found")
         if refund.amount <= 0 or original.amount >= 0:
             raise HTTPException(400, "a refund must link a positive transaction to a purchase")
-        if original.date > refund.date:
-            raise HTTPException(400, "a refund cannot predate its original purchase")
         if refund.transfer_id is not None or original.transfer_id is not None:
             raise HTTPException(400, "transfer transactions cannot be refunds")
-        if c.execute(
-            "SELECT 1 FROM splits WHERE transaction_id IN (?, ?) LIMIT 1",
-            (refund_tx_id, body.original_id),
-        ).fetchone():
+        if c.execute("SELECT 1 FROM splits WHERE transaction_id=?", (refund_tx_id,)).fetchone():
             raise HTTPException(400, "split transactions cannot be refunds")
-        if original.category_id is not None:
-            _resolve_category(c, original.category_id, uid, original.amount)
-        if _refund_total(c, body.original_id, refund_tx_id) + refund.amount > -original.amount:
-            raise HTTPException(400, "refunds cannot exceed the original purchase")
+        parts = {
+            row_str(r, "uid"): row_int(r, "category_id")
+            for r in c.execute(
+                "SELECT CAST(uid AS TEXT) AS uid, category_id FROM splits WHERE transaction_id=?",
+                (body.original_id,),
+            )
+        }
+        category = original.category_id
+        if body.part_uid is not None:
+            if body.part_uid not in parts:
+                raise HTTPException(409, "split part not found on this purchase")
+            category = parts[body.part_uid]
+        elif parts:
+            raise HTTPException(400, "select one split part for the refund")
+        if category is not None:
+            _resolve_category(c, category, uid, original.amount)
         c.execute(
-            "INSERT INTO refund_links (refund_tx_id, original_tx_id) VALUES (?, ?)"
-            " ON CONFLICT(refund_tx_id) DO UPDATE SET original_tx_id=excluded.original_tx_id",
-            (refund_tx_id, body.original_id),
+            "INSERT INTO refund_links (refund_tx_id,original_tx_id,part_uid) VALUES (?,?,?)"
+            " ON CONFLICT(refund_tx_id) DO UPDATE SET original_tx_id=excluded.original_tx_id,"
+            " part_uid=excluded.part_uid",
+            (refund_tx_id, body.original_id, body.part_uid),
         )
+        _validate_links(c, body.original_id)
+        if body.part_uid is not None:
+            c.execute("UPDATE transactions SET category_id=? WHERE id=?", (category, refund_tx_id))
         c.commit()
         return RefundLinkResponse(
             ok=True,
             refund_of_id=body.original_id,
-            category_id=original.category_id,
+            category_id=category,
         )
     finally:
         c.close()
@@ -692,6 +710,7 @@ def replace_splits(
         transaction = _split_parent(c, tx_id, uid)
         _validate_split_parts(c, transaction, body.parts, uid)
         _replace_split_rows(c, tx_id, body.parts)
+        _validate_links(c, tx_id)
         c.commit()
         return SplitsResponse(splits=_serialized_splits(c, tx_id))
     finally:
@@ -721,7 +740,8 @@ def _validate_split_parts(
     if not parts:
         return
     if c.execute(
-        "SELECT 1 FROM refund_links WHERE refund_tx_id=? OR original_tx_id=? LIMIT 1",
+        "SELECT 1 FROM refund_links WHERE refund_tx_id=? OR"
+        " (original_tx_id=? AND part_uid IS NULL) LIMIT 1",
         (transaction.id, transaction.id),
     ).fetchone():
         raise HTTPException(400, "refund transactions cannot be split")
@@ -747,6 +767,16 @@ def _replace_split_rows(c: dbmod.DatabaseConnection, tx_id: int, parts: list[Spl
     retained = [part.uid for part in parts if part.uid is not None]
     if len(set(retained)) != len(retained) or not set(retained).issubset(existing):
         raise HTTPException(409, "split parts changed; reload the transaction")
+    for target in c.execute(
+        "SELECT CAST(s.uid AS TEXT) AS uid,s.category_id FROM splits s"
+        " JOIN refund_links r ON r.part_uid=s.uid WHERE s.transaction_id=?",
+        (tx_id,),
+    ):
+        if not any(
+            p.uid == row_str(target, "uid") and p.category_id == row_int(target, "category_id")
+            for p in parts
+        ):
+            raise HTTPException(409, "unlink the refund before deleting or recategorizing its part")
     # Vacate the unique sort slots while retaining every referenced row.
     c.execute("UPDATE splits SET sort=-sort-1 WHERE transaction_id=?", (tx_id,))
     for sort, part in enumerate(parts):
@@ -870,7 +900,8 @@ def bulk_transactions(
                     " WHERE r.refund_tx_id=t.id) AS is_refund"
                     ", (SELECT r.original_tx_id FROM refund_links r"
                     " WHERE r.refund_tx_id=t.id) AS original_id"
-                    ", (SELECT original.category_id FROM refund_links r"
+                    ", (SELECT COALESCE(s.category_id,original.category_id) FROM refund_links r"
+                    " LEFT JOIN splits s ON s.uid=r.part_uid"
                     " JOIN transactions original ON original.id=r.original_tx_id"
                     " WHERE r.refund_tx_id=t.id) AS original_category"
                     " FROM transactions t JOIN accounts a ON a.id = t.account_id"

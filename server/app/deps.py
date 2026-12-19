@@ -21,6 +21,7 @@ from monori.server.app.db_records import (
     UserRecord,
     db_int,
     row_int,
+    row_str,
 )
 from monori.server.app.db_types import DatabaseConnection, DatabaseCursor, DatabaseRow
 from monori.server.app.domain_types import (
@@ -135,6 +136,13 @@ class TransactionResponse:
     )
     refund_of_id: int | None = Field(
         ..., serialization_alias="refundOfId", validation_alias="refundOfId"
+    )
+    refund_part_id: str | None = Field(
+        default=None,
+        kw_only=True,
+        serialization_alias="refundPartId",
+        validation_alias="refundPartId",
+        exclude_if=lambda value: value is None,
     )
     refund_ids: list[int] = Field(
         ..., serialization_alias="refundIds", validation_alias="refundIds"
@@ -267,8 +275,8 @@ def serialize_tx(
     transaction: TransactionRecord,
     splits: Iterable[SplitRecord] = (),
     refund_of_id: int | None = None,
-    refund_ids: Iterable[int] = (),
     refund_amounts: dict[int, int] | None = None,
+    refund_part_id: str | None = None,
 ) -> TransactionResponse:
     """Handle serialize tx."""
     return TransactionResponse(
@@ -286,7 +294,8 @@ def serialize_tx(
         hidden=transaction.hidden,
         bank_url=detail_url(transaction.bank_operation),
         refund_of_id=refund_of_id,
-        refund_ids=list(refund_ids),
+        refund_part_id=refund_part_id,
+        refund_ids=sorted(refund_amounts or {}),
         refund_amounts=refund_amounts if refund_amounts is not None else {},
         splits=[
             SplitResponse(
@@ -312,6 +321,7 @@ def serialize_transactions(
     ids = [transaction.id for transaction in transactions]
     by_tx: dict[int, list[SplitRecord]] = {}
     refund_of: dict[int, int] = {}
+    targets: dict[int, str] = {}
     refunds: dict[int, dict[int, int]] = {}
     for chunk in batched(ids, SPLIT_FETCH_BATCH_SIZE):
         for split in cur.execute(
@@ -325,12 +335,14 @@ def serialize_transactions(
     for link in cur.execute(
         "WITH requested(id) AS (SELECT value FROM json_each(?)),"
         " matching AS ("
-        " SELECT r.refund_tx_id, r.original_tx_id FROM refund_links r"
+        " SELECT r.refund_tx_id, r.original_tx_id, r.part_uid FROM refund_links r"
         " JOIN requested q ON q.id=r.refund_tx_id"
         " UNION"
-        " SELECT r.refund_tx_id, r.original_tx_id FROM refund_links r"
+        " SELECT r.refund_tx_id, r.original_tx_id, r.part_uid FROM refund_links r"
         " JOIN requested q ON q.id=r.original_tx_id)"
-        " SELECT m.refund_tx_id, m.original_tx_id, refund.amount FROM matching m"
+        " SELECT m.refund_tx_id, m.original_tx_id, refund.amount,"
+        " CAST(m.part_uid AS TEXT) AS part_uid"
+        " FROM matching m"
         " JOIN transactions refund ON refund.id=m.refund_tx_id"
         " JOIN accounts refund_account ON refund_account.id=refund.account_id"
         " JOIN transactions original ON original.id=m.original_tx_id"
@@ -341,14 +353,16 @@ def serialize_transactions(
         refund_id = row_int(link, "refund_tx_id")
         original_id = row_int(link, "original_tx_id")
         refund_of[refund_id] = original_id
+        if link["part_uid"] is not None:
+            targets[refund_id] = row_str(link, "part_uid")
         refunds.setdefault(original_id, {})[refund_id] = row_int(link, "amount")
     return [
         serialize_tx(
             tx,
             by_tx.get(tx.id, ()),
             refund_of.get(tx.id),
-            sorted(refunds.get(tx.id, {})),
             refunds.get(tx.id),
+            targets.get(tx.id),
         )
         for tx in transactions
     ]

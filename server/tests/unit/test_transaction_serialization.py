@@ -75,7 +75,7 @@ def test_transaction_batch_preserves_row_order_and_groups_ordered_splits() -> No
             );
             CREATE TABLE accounts (id INTEGER PRIMARY KEY, user_id INTEGER);
             INSERT INTO accounts VALUES (7, 1);
-            CREATE TABLE refund_links (refund_tx_id INTEGER, original_tx_id INTEGER);
+            CREATE TABLE refund_links (refund_tx_id INTEGER, original_tx_id INTEGER, part_uid TEXT);
             """,
         )
         connection.executemany(

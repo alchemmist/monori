@@ -315,6 +315,11 @@ pub(crate) enum Utility {
         #[serde(default)]
         actual: Map<i64, i64>,
     },
+    Eligible {
+        credit: i64,
+        purchases: Vec<(i64, Option<String>, i64)>,
+        linked: Vec<(i64, Option<String>, i64)>,
+    },
     Merchant(String),
     Discipline {
         rows: Vec<PlanRow>,
@@ -400,6 +405,27 @@ impl Utility {
                 Ok(
                     json!({"rows":output,"rate":crate::query::ratio(hits.into(),active.into())?,"worst":worst,"total":money(total)?}),
                 )
+            }
+            Self::Eligible {
+                credit,
+                purchases,
+                linked,
+            } => {
+                let mut used = Map::<_, i128>::new();
+                for (id, part, n) in linked {
+                    if n <= 0 {
+                        return Err(err("invalid_credit", &id.to_string()));
+                    }
+                    *used.entry((id, part)).or_default() += i128::from(n);
+                }
+                let mut targets = Map::<i64, Vec<Option<String>>>::new();
+                for (id, part, n) in purchases {
+                    let reserved = used.get(&(id, part.clone())).copied().unwrap_or_default();
+                    if credit > 0 && -i128::from(n) - reserved >= i128::from(credit) {
+                        targets.entry(id).or_default().push(part);
+                    }
+                }
+                Ok(json!(targets))
             }
             Self::Merchant(description) => Ok(json!(crate::query::merchant(&description))),
             Self::Openings { snapshot, floor } => {

@@ -249,11 +249,15 @@ export const api = {
         apiFetch(
             `/api/transactions/${id}/refund-suggestions${includeAll ? "?include_all=true" : ""}`,
         ).then(json(refundSuggestionsResponseSchema)),
-    linkRefund: (id: Id, originalId: Id): Promise<{ refundOfId: Id; categoryId: Id | null }> =>
+    linkRefund: (
+        id: Id,
+        originalId: Id,
+        partUid?: string,
+    ): Promise<{ refundOfId: Id; categoryId: Id | null }> =>
         apiFetch(`/api/transactions/${id}/refund`, {
             method: "PUT",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ originalId }),
+            body: JSON.stringify({ originalId, partUid }),
         }).then(json(refundLinkResponseSchema)),
     unlinkRefund: (id: Id): Promise<{ categoryId: Id | null }> =>
         apiFetch(`/api/transactions/${id}/refund`, { method: "DELETE" }).then(
