@@ -16,6 +16,10 @@ jq '.[0].facts' mfk/scenarios/refunds.json | target/release/mfk-cli calculate
 
 Override `MFK_PYTHON` to select the same interpreter for wheel building and installation. Add a named case with a unique ID, facts and an independently calculated expected result to [the catalog](scenarios/refunds.json). The CLI compares JSON values. Node loads the web bindings and compares the CLI, WASM and the installed wheel independently to the same expectations. This does not test browser loading or deployment.
 
+## Replay order and identity
+
+For valid calendar dates (`YYYY-MM-DD`), credits are processed by date, then lexicographic ID. This makes the first failing credit reproducible: in `REFUND-012`, credit `a` precedes `r` even when supplied last. Their sum exceeds the purchase, so `r` fails in both permutations. The purchase reserves its ledger ID before any credits. `duplicate_fact` names the shared ID, never a row position. A collision stops projection before the credit enters either output map (`REFUND-013`, `REFUND-014`).
+
 ## Migration inventory (in progress)
 
 | Current owners and consumers                                                         | MFK destination                                                     | Remaining work                                                                      |

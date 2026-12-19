@@ -335,5 +335,193 @@
                 "net_expense": "75000"
             }
         }
+    },
+    {
+        "id": "REFUND-012",
+        "name": "Same-day cap failure identifies the second ID",
+        "facts": {
+            "category": "clothing",
+            "purchase": {
+                "id": "p",
+                "account": "bank",
+                "currency": "RUB",
+                "date": "2026-01-15",
+                "amount": "-200000"
+            },
+            "refunds": [
+                {
+                    "id": "r",
+                    "account": "cash",
+                    "currency": "RUB",
+                    "date": "2026-02-05",
+                    "amount": "100000"
+                },
+                {
+                    "id": "a",
+                    "account": "cash",
+                    "currency": "RUB",
+                    "date": "2026-02-05",
+                    "amount": "100001"
+                }
+            ]
+        },
+        "expected": {
+            "error": {
+                "code": "refund_exceeds_purchase",
+                "fact": "r"
+            }
+        }
+    },
+    {
+        "id": "REFUND-013",
+        "name": "Repeated credit ID",
+        "facts": {
+            "category": "clothing",
+            "purchase": {
+                "id": "p",
+                "account": "bank",
+                "currency": "RUB",
+                "date": "2026-01-15",
+                "amount": "-200000"
+            },
+            "refunds": [
+                {
+                    "id": "r",
+                    "account": "cash",
+                    "currency": "RUB",
+                    "date": "2026-02-05",
+                    "amount": "100000"
+                },
+                {
+                    "id": "r",
+                    "account": "cash",
+                    "currency": "RUB",
+                    "date": "2026-02-05",
+                    "amount": "10000"
+                }
+            ]
+        },
+        "expected": {
+            "error": {
+                "code": "duplicate_fact",
+                "fact": "r"
+            }
+        }
+    },
+    {
+        "id": "REFUND-014",
+        "name": "Credit reuses purchase ID",
+        "facts": {
+            "category": "clothing",
+            "purchase": {
+                "id": "p",
+                "account": "bank",
+                "currency": "RUB",
+                "date": "2026-01-15",
+                "amount": "-200000"
+            },
+            "refunds": [
+                {
+                    "id": "p",
+                    "account": "cash",
+                    "currency": "RUB",
+                    "date": "2026-02-05",
+                    "amount": "100000"
+                }
+            ]
+        },
+        "expected": {
+            "error": {
+                "code": "duplicate_fact",
+                "fact": "p"
+            }
+        }
+    },
+    {
+        "id": "REFUND-015",
+        "name": "Credit before purchase",
+        "facts": {
+            "category": "clothing",
+            "purchase": {
+                "id": "p",
+                "account": "bank",
+                "currency": "RUB",
+                "date": "2026-01-15",
+                "amount": "-200000"
+            },
+            "refunds": [
+                {
+                    "id": "r",
+                    "account": "cash",
+                    "currency": "RUB",
+                    "date": "2026-01-14",
+                    "amount": "100000"
+                }
+            ]
+        },
+        "expected": {
+            "error": {
+                "code": "refund_before_purchase",
+                "fact": "r"
+            }
+        }
+    },
+    {
+        "id": "REFUND-016",
+        "name": "Different credit currency",
+        "facts": {
+            "category": "clothing",
+            "purchase": {
+                "id": "p",
+                "account": "bank",
+                "currency": "RUB",
+                "date": "2026-01-15",
+                "amount": "-200000"
+            },
+            "refunds": [
+                {
+                    "id": "r",
+                    "account": "cash",
+                    "currency": "USD",
+                    "date": "2026-02-05",
+                    "amount": "100000"
+                }
+            ]
+        },
+        "expected": {
+            "error": {
+                "code": "currency_mismatch",
+                "fact": "r"
+            }
+        }
+    },
+    {
+        "id": "REFUND-017",
+        "name": "Invalid calendar date",
+        "facts": {
+            "category": "clothing",
+            "purchase": {
+                "id": "p",
+                "account": "bank",
+                "currency": "RUB",
+                "date": "2026-01-15",
+                "amount": "-200000"
+            },
+            "refunds": [
+                {
+                    "id": "r",
+                    "account": "cash",
+                    "currency": "RUB",
+                    "date": "2026-02-29",
+                    "amount": "100000"
+                }
+            ]
+        },
+        "expected": {
+            "error": {
+                "code": "invalid_date",
+                "fact": "r"
+            }
+        }
     }
 ]
