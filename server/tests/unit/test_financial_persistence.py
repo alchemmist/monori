@@ -25,7 +25,7 @@ from monori.server.app.routers.transactions import (
 )
 
 
-def _strict_row(cursor: sqlite3.Cursor, values: tuple[object, ...]) -> Record:
+def _strict_row(cursor: sqlite3.Cursor, values: tuple[int | str | None, ...]) -> Record:
     """Use PostgreSQL's case-sensitive column access on the SQLite fixture."""
 
     class QueryRow(Record):
