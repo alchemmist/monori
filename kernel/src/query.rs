@@ -243,6 +243,10 @@ impl Book {
             limit: Some(0),
         }
     }
+    pub fn analytics(&self, context: &Context) -> Result<Value> {
+        let mut summary = self.summarize(context, None, None)?;
+        Ok(json!({"value":summary.effects["analytics"].take()}))
+    }
     pub fn dashboard(&self, request: &crate::dashboard::Dashboard) -> Result<Value> {
         let mut summary =
             self.summarize(&Self::history(request.account.clone()), None, Some(request))?;

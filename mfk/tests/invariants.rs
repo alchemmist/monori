@@ -42,6 +42,9 @@ fn replay_and_verify() {
             req["action"] = json!({"project":change["context"]});
             assert_eq!(run(&req)["effects"], *e);
         }
+        let mut report = req.clone();
+        report["action"] = json!({"analytics":req["action"]["project"]});
+        assert_eq!(run(&report)["value"], e["analytics"], "{}", c["id"]);
         req["action"] = json!({"verify":{"context":req["action"]["project"],"witness":e}});
         assert_eq!(run(&req)["verified"], true);
         req["action"]["verify"]["witness"]["derivation"] = json!([]);

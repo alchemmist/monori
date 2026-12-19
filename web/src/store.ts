@@ -1019,9 +1019,9 @@ export const useStore = create<StoreState>((set, get) => ({
                         const withoutRefund = (transaction.refundIds ?? []).filter(
                             (refundId) => refundId !== txId,
                         );
-                        if (transaction.id === refundOfId) withoutRefund.push(txId);
-                        return transaction.id === refundOfId ||
-                            withoutRefund.length !== (transaction.refundIds ?? []).length
+                        if (transaction.id === refundOfId)
+                            return { ...transaction, refundIds: [...withoutRefund, txId] };
+                        return withoutRefund.length !== (transaction.refundIds ?? []).length
                             ? { ...transaction, refundIds: withoutRefund }
                             : transaction;
                     });

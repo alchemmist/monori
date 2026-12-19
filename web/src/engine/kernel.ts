@@ -4,7 +4,10 @@ import type { Snapshot } from "../types.js";
 
 await init();
 
-const minor = z.string().regex(/^(?:0|-?[1-9]\d*)$/);
+function canonicalMinor(value: string) {
+    return /^(?:0|-?[1-9]\d*)$/.test(value);
+}
+const minor = z.string().refine(canonicalMinor);
 export const amounts = z.record(z.string(), minor);
 export const fraction = z.tuple([minor, minor]).nullable();
 const totals = z.object({ income: minor, expense: minor, net: minor, savings: fraction });
@@ -112,6 +115,7 @@ const books = new WeakMap<
         floor: string;
         session: Session;
         results: Map<string, Effects>;
+        reports: Map<string, z.infer<typeof analytics>>;
         bounds?: { first: string; last: string };
     }
 >();
@@ -121,7 +125,12 @@ export function historyIncomplete(snapshot: Snapshot) {
 function open(snapshot: Snapshot, floor: string) {
     let cached = books.get(snapshot);
     if (!cached || cached.floor !== floor) {
-        cached = { session: new Session(encode({ snapshot, floor })), floor, results: new Map() };
+        cached = {
+            session: new Session(encode({ snapshot, floor })),
+            floor,
+            results: new Map(),
+            reports: new Map(),
+        };
         books.set(snapshot, cached);
     }
     return cached;
@@ -129,7 +138,7 @@ function open(snapshot: Snapshot, floor: string) {
 function context(from: string, through: string) {
     return { from, through, as_of: "9999-12-31", known_at: "9999-12-31" };
 }
-export function project(
+function query(
     snapshot: Snapshot & { reportAccount?: number; reportAsOf?: string },
     options: {
         from?: string;
@@ -146,15 +155,13 @@ export function project(
     let from = options.from ?? floor;
     let through = options.through ?? from;
     if (options.from === undefined) {
-        if (!book.bounds) {
-            const periods = snapshot.transactions.map((t) => t.date.slice(0, 7)).sort();
-            book.bounds = { first: periods[0] ?? floor, last: periods.at(-1) ?? floor };
-        }
+        book.bounds ??= ledgerBounds(snapshot, floor);
         from = book.bounds.first;
         through = options.through ?? book.bounds.last;
     }
-    const key = encode({
-        project: {
+    return {
+        book,
+        parameters: {
             ...context(from, through),
             ...(snapshot.reportAsOf !== undefined
                 ? { as_of: snapshot.reportAsOf, known_at: snapshot.reportAsOf }
@@ -164,7 +171,25 @@ export function project(
             limit: options.limit,
             activity: options.activity,
         },
-    });
+    };
+}
+function ledgerBounds(snapshot: Snapshot, floor: string) {
+    const periods = snapshot.transactions.map((t) => t.date.slice(0, 7)).sort();
+    return { first: periods[0] ?? floor, last: periods.at(-1) ?? floor };
+}
+export function economicReport(...args: Parameters<typeof query>) {
+    const { book, parameters } = query(...args);
+    const key = encode({ analytics: parameters });
+    let report = book.reports.get(key);
+    if (!report) {
+        report = z.object({ value: analytics }).parse(read(book.session.execute(key))).value;
+        book.reports.set(key, report);
+    }
+    return report;
+}
+export function project(...args: Parameters<typeof query>) {
+    const { book, parameters } = query(...args);
+    const key = encode({ project: parameters });
     let result = book.results.get(key);
     if (!result) {
         result = z.object({ effects }).parse(read(book.session.execute(key))).effects;

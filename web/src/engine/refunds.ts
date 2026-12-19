@@ -8,18 +8,14 @@ export function refundMerchantKeys(descriptions: string[]) {
 
 export function reserveRefunds(transactions: Transaction[], requests: [number, number[]][]) {
     const amountsById = new Map(transactions.map((t) => [t.id, t.amount]));
-    const links = new Map<number, Set<number>>();
-    for (const t of transactions) {
-        if (t.refundOfId == null) continue;
-        const ids = links.get(t.refundOfId) ?? new Set<number>();
-        ids.add(t.id);
-        links.set(t.refundOfId, ids);
-    }
-    const candidates = new Set([...links.keys(), ...requests.flatMap(([, ids]) => ids)]);
+    const links = new Map<Transaction["refundOfId"], Set<number>>();
+    for (const t of transactions) links.set(t.id, new Set(t.refundIds));
+    for (const t of transactions) links.get(t.refundOfId)?.add(t.id);
+    const candidates = new Set(requests.flatMap(([, ids]) => ids));
     const purchases = transactions
-        .filter((t) => candidates.has(t.id) || (t.refundIds?.length ?? 0) > 0)
+        .filter((t) => candidates.has(t.id) || links.get(t.id)!.size > 0)
         .map((t) => {
-            const ids = new Set([...(t.refundIds ?? []), ...(links.get(t.id) ?? [])]);
+            const ids = links.get(t.id)!;
             const linked = [...ids].map((id) => amountsById.get(id) ?? t.refundAmounts?.[id] ?? 0);
             return [t.id, t.amount, linked];
         });

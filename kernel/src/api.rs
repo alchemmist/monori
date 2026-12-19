@@ -16,6 +16,7 @@ pub(crate) struct Request {
 enum Action {
     Validate,
     Project(Context),
+    Analytics(Context),
     Dashboard(crate::dashboard::Dashboard),
     Preview(Change),
     Apply(Change),
@@ -124,6 +125,7 @@ impl Book {
         match action {
             Action::Validate => Ok(json!({"valid":true})),
             Action::Dashboard(request) => self.dashboard(&request),
+            Action::Analytics(ctx) => self.analytics(&ctx),
             Action::Project(ctx) => Ok(json!({"effects":self.project(&ctx)?})),
             Action::Verify {
                 mut context,

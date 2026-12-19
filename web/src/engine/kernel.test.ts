@@ -2,7 +2,7 @@ import { expect, it } from "vitest";
 import { z } from "zod";
 import { buildSnapshot } from "../test/render.js";
 import { reserveRefunds } from "./refunds.js";
-import { amounts, number, decimalMinor, project, utility } from "./kernel.js";
+import { amounts, number, decimalMinor, economicReport, project, utility } from "./kernel.js";
 
 it("rejects unsafe inputs and surfaces kernel diagnostics", () => {
     expect(() => utility(z.string(), { decimal: 2 ** 53 })).toThrow("safe integers");
@@ -34,6 +34,8 @@ it("reuses the same report only for the same floor and projection", () => {
     const full = project(ledger);
     expect(Object.keys(full.budget.months)).toEqual(["2026-01", "2026-02", "2026-03"]);
     expect(project(ledger)).toBe(full);
+    expect(economicReport(ledger)).toEqual(full.analytics);
+    expect(economicReport(ledger)).toBe(economicReport(ledger));
     expect(Object.keys(project(ledger, { from: "2026-02" }).budget.months)).toEqual(["2026-02"]);
     expect(project(ledger, { floor: "2026-01" })).not.toBe(full);
     expect(project(ledger, { from: "2026-02" }).budget.months).toHaveProperty("2026-02");

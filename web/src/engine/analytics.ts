@@ -1,5 +1,14 @@
 import { z } from "zod";
-import { balances, project, number, ratio, utility, period, annual, fraction } from "./kernel.js";
+import {
+    balances,
+    economicReport,
+    number,
+    ratio,
+    utility,
+    period,
+    annual,
+    fraction,
+} from "./kernel.js";
 import type { Category, CategoryGroup, Id, Snapshot } from "../types.js";
 import { type BudgetYearResult } from "./budget.js";
 
@@ -39,11 +48,11 @@ interface DisciplineCell {
 }
 
 function report(snapshot: Snapshot, year = "", limit = 10, category?: Id) {
-    return project(snapshot, {
+    return economicReport(snapshot, {
         ...(year ? { from: `${year}-01`, through: `${year}-12` } : {}),
         limit: Number.isFinite(limit) ? limit : snapshot.categories.length,
         category,
-    }).analytics;
+    });
 }
 export function accountBalances(snapshot: Snapshot) {
     const accounts = balances(snapshot);
@@ -95,10 +104,10 @@ export function categoryYearMatrix(
 ): CategoryMatrixRow[] {
     if (!year.length) return [];
     const years = Array.isArray(year) ? year : [year];
-    const data = project(snapshot, {
+    const data = economicReport(snapshot, {
         ...(year === "all" ? {} : { from: `${years[0]}-01`, through: `${years.at(-1)}-12` }),
         limit: Number.isFinite(limit) ? limit : snapshot.categories.length,
-    }).analytics;
+    });
     const matrix = kind === "income" ? data.income_matrix : data.expense_matrix;
     const values = (months: Record<string, string>, annual: Record<string, string>) =>
         year === "all"

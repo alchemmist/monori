@@ -129,7 +129,7 @@ describe("App", () => {
 
         await user.click(settings);
 
-        expect(settings).toHaveClass("sidebar__item_active");
+        await waitFor(() => expect(settings).toHaveClass("sidebar__item_active"));
     });
 
     it("redirects the demo root to its Budget route", async () => {

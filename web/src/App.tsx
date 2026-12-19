@@ -29,10 +29,10 @@ import BudgetPage from "./pages/BudgetPage.jsx";
 const DashboardPage = memo(lazy(() => import("./pages/DashboardPage.jsx")));
 const AnalyticsPage = memo(lazy(() => import("./pages/AnalyticsPage.jsx")));
 const AdminPage = lazy(() => import("./pages/AdminPage.jsx"));
-import TransactionsPage from "./pages/TransactionsPage.jsx";
+const TransactionsPage = lazy(() => import("./pages/TransactionsPage.jsx"));
 import AccountsPage from "./pages/AccountsPage.jsx";
-import CategoriesPage from "./pages/CategoriesPage.jsx";
-import SettingsPage from "./pages/SettingsPage.jsx";
+const CategoriesPage = lazy(() => import("./pages/CategoriesPage.jsx"));
+const SettingsPage = lazy(() => import("./pages/SettingsPage.jsx"));
 import TabHost from "./components/TabHost.jsx";
 import NotFound from "./components/NotFound.jsx";
 import type { ThemePreference } from "./types.js";
@@ -261,30 +261,38 @@ export default function App({
                         />
                     </Suspense>
                 )}
-                {page === "transactions" && <TransactionsPage key={location.key} />}
-                {page === "accounts" && txProgress && (
-                    <DerivedDataLoadscreen progress={txProgress} />
-                )}
-                {page === "accounts" && !txProgress && !incomplete && <AccountsPage />}
-                {page === "categories" && <CategoriesPage />}
-                {page === "admin" && user?.isAdmin === true && (
-                    <Suspense
-                        fallback={
-                            <div style={{ display: "grid", placeItems: "center", height: "60vh" }}>
-                                <Loader size="lg" type="bars" />
-                            </div>
-                        }
-                    >
-                        <AdminPage />
-                    </Suspense>
-                )}
-                {page === "settings" && (
-                    <SettingsPage
-                        theme={theme}
-                        onThemeChange={onThemeChange}
-                        onMigrate={() => openTab("migrate", {}, "migrate")}
-                    />
-                )}
+                <Suspense fallback={<Loader size="lg" type="bars" />}>
+                    {page === "transactions" && <TransactionsPage key={location.key} />}
+                    {page === "accounts" && txProgress && (
+                        <DerivedDataLoadscreen progress={txProgress} />
+                    )}
+                    {page === "accounts" && !txProgress && !incomplete && <AccountsPage />}
+                    {page === "categories" && <CategoriesPage />}
+                    {page === "admin" && user?.isAdmin === true && (
+                        <Suspense
+                            fallback={
+                                <div
+                                    style={{
+                                        display: "grid",
+                                        placeItems: "center",
+                                        height: "60vh",
+                                    }}
+                                >
+                                    <Loader size="lg" type="bars" />
+                                </div>
+                            }
+                        >
+                            <AdminPage />
+                        </Suspense>
+                    )}
+                    {page === "settings" && (
+                        <SettingsPage
+                            theme={theme}
+                            onThemeChange={onThemeChange}
+                            onMigrate={() => openTab("migrate", {}, "migrate")}
+                        />
+                    )}
+                </Suspense>
             </main>
             <TabHost />
         </div>
