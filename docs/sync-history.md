@@ -131,9 +131,11 @@ claims complete coverage. Disable the flag to return to the export reader.
 
 `MONORI_BANK_LINKS=1` on both services enables the link pilot. Select one linked transaction to see the round bank icon in the bottom dock.
 It opens the operation in a separate tab using your own bank session.
-For both banks, a new period read can populate a missing reference on a previously
-synced row only for an unambiguous exact match within the same connection,
-source and destination. The Pay history link allows only `filterId` and `modal`;
+Upgrade strict API consumers (including the web bundle and seeding tools) before
+publishing `bankUrl`. Disable publication before rolling those consumers back.
+Only newly inserted rows receive references. Partial reads cannot prove that a
+historical row with matching ledger fields represents the same operation.
+The Pay history link allows only `filterId` and `modal`;
 these are navigation data, not a stable deduplication key. Offsite links,
 fragments and extra parameters are rejected. For interactive T-Bank rows the worker opens the detail sheet, reads only
 `operationId` and `operationTime`, then closes it and checks the original

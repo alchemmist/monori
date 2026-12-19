@@ -173,55 +173,19 @@ def _match_destination(
     return unmatched
 
 
-def _attach_bank_links(
-    c: DatabaseConnection, pending: _Routed, *, uid: int, cid: int, source_id: int
-) -> None:
-    """Attach a bank link only for one exact source/destination match on both sides."""
-    counts = Counter((target, row.date, row.amount, row.description) for target, row in pending)
-    refs = Counter(row.bank_operation for _, row in pending)
-    for target, row in pending:
-        ref = row.bank_operation
-        if (
-            not ref
-            or not ref.startswith(("yandex_pay:history:", "tbank:detail:"))
-            or refs[ref] != 1
-        ):
-            continue
-        if counts[target, row.date, row.amount, row.description] != 1:
-            continue
-        c.execute(
-            """
-            UPDATE transactions SET bank_operation=?
-            WHERE bank_operation IS NULL AND id=(
-                SELECT MIN(t.id) FROM transactions t
-                JOIN sync_receipt_batches b ON b.batch_id=t.batch_id
-                JOIN sync_receipts s ON s.attempt_id=b.attempt_id
-                WHERE s.user_id=? AND s.connection_id=? AND s.account_id=?
-                  AND t.source='sync' AND t.account_id=? AND t.date=? AND t.amount=?
-                  AND t.description=? AND t.hash=?
-                HAVING COUNT(*)=1
-            )
-            """,
-            (
-                ref,
-                uid,
-                cid,
-                source_id,
-                target,
-                row.date,
-                row.amount,
-                row.description,
-                tx_hash(target, row.date, row.amount, row.description),
-            ),
-        )
+def _bank_id(row: SyncRow) -> str | None:
+    """Pay history tokens identify navigation state, not operations."""
+    ref = row.bank_operation
+    return None if ref and ref.startswith("yandex_pay:history:") else ref
 
 
 def _existing_operations(
     c: DatabaseConnection, pending: _Routed, *, uid: int, cid: int, source_id: int
-) -> tuple[set[str], Counter[_Occurrence]]:
+) -> tuple[set[str], Counter[_Occurrence], Counter[_Occurrence]]:
     """Reserve known bank identities before comparing anonymous occurrences."""
     days = [row.date[:10] for _, row in pending]
-    incoming = {row.bank_operation for _, row in pending}
+    incoming = {_bank_id(row) for _, row in pending}
+    reserved: Counter[_Occurrence] = Counter()
     linked: set[str] = set()
     exact: Counter[_Occurrence] = Counter()
     for r in c.execute(
@@ -239,6 +203,7 @@ def _existing_operations(
         """,
         (uid, min(days), max(days), uid, cid, source_id),
     ):
+        counts = exact
         reference = db_optional_str(r["bank_operation"])
         if (
             reference is not None
@@ -248,12 +213,11 @@ def _existing_operations(
             if reference in incoming:
                 linked.add(reference)
                 continue
-            if None not in incoming:
-                continue
+            counts = reserved
         target = db_int(r["account_id"])
         stamp, amount, text = db_str(r["date"]), db_int(r["amount"]), db_str(r["description"])
-        exact[target, r["origin"] is not None, stamp, amount, text] += db_int(r["n"])
-    return linked, exact
+        counts[target, r["origin"] is not None, stamp, amount, text] += db_int(r["n"])
+    return linked, exact, reserved
 
 
 def period_deltas(
@@ -264,9 +228,20 @@ def period_deltas(
     deltas = {target: PeriodDelta([], len(rows)) for target, rows in routed.items()}
     if not pending:
         return deltas
-    _attach_bank_links(c, pending, uid=uid, cid=cid, source_id=source_id)
-    linked, exact = _existing_operations(c, pending, uid=uid, cid=cid, source_id=source_id)
-    pending = [(target, row) for target, row in pending if row.bank_operation not in linked]
+    linked, exact, reserved = _existing_operations(
+        c, pending, uid=uid, cid=cid, source_id=source_id
+    )
+    explicit = [(t, r) for t, r in pending if _bank_id(r) and _bank_id(r) not in linked]
+    anonymous = [(t, r) for t, r in pending if not _bank_id(r)]
+    unmatched = _discount(anonymous, reserved)
+    for target, row in _discount(explicit + unmatched, exact):
+        deltas[target].rows.append(row)
+        deltas[target].skipped -= 1
+    return deltas
+
+
+def _discount(pending: _Routed, exact: Counter[_Occurrence]) -> _Routed:
+    """Consume each stored occurrence at most once within its eligible pool."""
     pending = _match_destination(pending, exact, normalized=False)
     normalized: Counter[_Occurrence] = Counter()
     for (target, known, stamp, amount, text), n in exact.items():
@@ -276,14 +251,14 @@ def period_deltas(
     for (_, known, day, amount, text), n in normalized.items():
         if known:
             remaining[day, amount, text] += n
+    unmatched: _Routed = []
     for target, row in pending:
         fingerprint = (row.date[:10], row.amount, dedup_text(row.description))
         if remaining[fingerprint]:
             remaining[fingerprint] -= 1
         else:
-            deltas[target].rows.append(row)
-            deltas[target].skipped -= 1
-    return deltas
+            unmatched.append((target, row))
+    return unmatched
 
 
 def commit_rows(

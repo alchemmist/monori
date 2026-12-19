@@ -4,6 +4,7 @@ import re
 import sqlite3
 import sys
 from pathlib import Path
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -22,6 +23,7 @@ from monori.server.app.ingest import (
     existing_hash_counts,
     historical_day_counts,
     load_rules,
+    period_deltas,
 )
 
 
@@ -543,3 +545,26 @@ def test_historical_day_counts_names_a_corrupt_text_column(tmp_path: Path) -> No
             historical_day_counts(c, _uid(c))
 
         assert _error_label(excinfo.value) == expected_label
+
+
+def test_linked_row_cannot_hide_a_distinct_reference_in_a_mixed_feed() -> None:
+    connection = MagicMock()
+    connection.execute.return_value = [
+        {
+            "account_id": 1,
+            "origin": 1,
+            "date": "2024-02-29",
+            "amount": -200,
+            "description": "Cafe",
+            "bank_operation": "tbank:1",
+            "n": 1,
+        }
+    ]
+    other = SyncRow("2024-02-29", -200, "Cafe", "", "", "", bank_operation="tbank:2")
+    cash = SyncRow("2024-02-29", -500, "Cash", "", "", "")
+    result = period_deltas(connection, {1: [other, cash]}, uid=1, cid=1, source_id=1)
+    assert result[1].rows == [other, cash]
+    other.bank_operation = None
+    assert period_deltas(connection, {1: [other, cash]}, uid=1, cid=1, source_id=1)[1].rows == [
+        cash
+    ]
