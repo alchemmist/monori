@@ -84,3 +84,28 @@ it("includes linked totals without reverse metadata or pending requests", () => 
     });
     expect(reserveRefunds(transactions, [])).toEqual({ targets: [], totals: { 1: 10 } });
 });
+
+it("keeps explicit query windows separate from cached ledger bounds after a store replacement", () => {
+    const original = buildSnapshot({
+        transactions: [
+            { id: 1, date: "2026-02-01", amount: -50, categoryId: 2 },
+            { id: 2, date: "2026-04-01", amount: -10, categoryId: 2 },
+        ],
+    });
+    const clipped = { through: "2026-03" };
+    expect(Object.keys(project(original, clipped).budget.months)).toEqual(["2026-02", "2026-03"]);
+    expect(Object.keys(project(original).budget.months)).toEqual(["2026-02", "2026-03", "2026-04"]);
+    const next = {
+        ...original,
+        transactions: [
+            ...original.transactions,
+            { ...original.transactions[0]!, id: 3, date: "2026-01-31" },
+        ],
+    };
+    expect(Object.keys(project(next, clipped).budget.months)).toEqual([
+        "2026-01",
+        "2026-02",
+        "2026-03",
+    ]);
+    expect(Object.keys(project(original, clipped).budget.months)).toEqual(["2026-02", "2026-03"]);
+});

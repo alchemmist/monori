@@ -911,3 +911,25 @@ it("retains the exact split credit reservation when suggesting a second refund",
     expect(suggestions.map((t) => t.id)).toEqual([4, 1]);
     expect(suggestions[1]?.splits).toEqual([parts[1]]);
 });
+
+it("declines stale and fully reserved split choices without changing the existing link", async () => {
+    const ledger = buildSnapshot({
+        transactions: [
+            {
+                id: 1,
+                date: "2026-03-01",
+                amount: -100,
+                splits: [{ id: 7, uid: "used", categoryId: 2, amount: -100, comment: "" }],
+            },
+            { id: 2, date: "2026-03-02", amount: 100, refundOfId: 1, refundPartId: "used" },
+            { id: 3, date: "2026-03-01", amount: -200, categoryId: 3 },
+            { id: 4, date: "2026-03-03", amount: 50, refundOfId: 3, categoryId: 3 },
+        ],
+    });
+    useStore.setState({ snapshot: ledger });
+    const store = useStore.getState();
+    await store.linkRefund(4, 1, "removed");
+    await store.linkRefund(4, 1, "used");
+    await store.linkRefund(4, 3, "removed");
+    expect(useStore.getState().snapshot).toBe(ledger);
+});

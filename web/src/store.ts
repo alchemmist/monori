@@ -978,27 +978,26 @@ export const useStore = create<StoreState>((set, get) => ({
                 return;
             const before = requireSnapshot(get().snapshot);
             const refund = before.transactions.find((transaction) => transaction.id === txId);
-            const original = before.transactions.find(
-                (transaction) => transaction.id === originalId,
-            );
-            if (!refund || (isDemo() && !original)) return;
-            if (
-                isDemo() &&
-                refundTargets(before, refund)[originalId]?.includes(partUid ?? null) !== true
-            )
-                return;
-            const result = isDemo()
-                ? {
-                      refundOfId: originalId,
-                      categoryId:
-                          partUid !== undefined
-                              ? original!.splits!.find((p) => (p.uid ?? String(p.id)) === partUid)!
-                                    .categoryId
-                              : (original!.categoryId ?? null),
-                  }
-                : partUid !== undefined
-                  ? await api.linkRefund(txId, originalId, partUid)
-                  : await api.linkRefund(txId, originalId);
+            if (!refund) return;
+            let categoryId: Id | null;
+            if (isDemo()) {
+                const original = before.transactions.find((t) => t.id === originalId);
+                if (!original) return;
+                if (partUid === undefined) categoryId = original.categoryId ?? null;
+                else {
+                    const part = original.splits?.find((p) => (p.uid ?? String(p.id)) === partUid);
+                    if (!part) return;
+                    categoryId = part.categoryId;
+                }
+                const eligible = refundTargets(before, refund)[originalId];
+                if (eligible?.includes(partUid ?? null) !== true) return;
+            } else {
+                const result =
+                    partUid === undefined
+                        ? await api.linkRefund(txId, originalId)
+                        : await api.linkRefund(txId, originalId, partUid);
+                categoryId = result.categoryId;
+            }
             if (stamp.epoch !== sessionEpoch || replacementEpoch !== snapshotReplacementEpoch)
                 return;
             set((state) => {
@@ -1010,7 +1009,7 @@ export const useStore = create<StoreState>((set, get) => ({
                                 ...transaction,
                                 refundOfId: originalId,
                                 refundPartId: partUid ?? null,
-                                categoryId: result.categoryId,
+                                categoryId,
                             };
                         const withoutRefund = (transaction.refundIds ?? []).filter(
                             (refundId) => refundId !== txId,
