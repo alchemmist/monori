@@ -17,10 +17,10 @@ def test_serialize_transactions_chunks_split_lookup() -> None:
         CREATE TABLE accounts (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL);
         CREATE TABLE splits (
             id INTEGER PRIMARY KEY, transaction_id INTEGER, category_id INTEGER,
-            amount INTEGER, comment TEXT, sort INTEGER DEFAULT 0
+            amount INTEGER, comment TEXT, uid TEXT DEFAULT 'test', sort INTEGER DEFAULT 0
         );
         CREATE TABLE refund_links (
-            refund_tx_id INTEGER PRIMARY KEY, original_tx_id INTEGER NOT NULL
+            refund_tx_id INTEGER PRIMARY KEY, original_tx_id INTEGER NOT NULL, part_uid TEXT
         );
         CREATE INDEX idx_refund_links_original ON refund_links (original_tx_id);
         INSERT INTO accounts VALUES (1, 1), (2, 2);
@@ -36,7 +36,7 @@ def test_serialize_transactions_chunks_split_lookup() -> None:
         " NULL, 2, NULL, '', 'sync', 0)",
     )
     connection.executemany(
-        "INSERT INTO refund_links VALUES (?, ?)",
+        "INSERT INTO refund_links (refund_tx_id, original_tx_id) VALUES (?, ?)",
         ((1001, 1), (1002, 1)),
     )
     connection.executemany(

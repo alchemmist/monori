@@ -1,13 +1,27 @@
 # sync: the bank-sync service — connectors, Playwright, Chromium and Firefox live here,
 # isolated from the API. Internal network only; stores nothing on disk.
-FROM python:3.15-slim
+FROM rust:1.100.0-bookworm AS rust
+FROM python:3.15-trixie AS dependencies
+COPY --from=rust /usr/local/cargo/bin /usr/local/cargo/bin
+COPY --from=rust /usr/local/rustup /usr/local/rustup
+ENV RUSTUP_HOME=/usr/local/rustup PATH=/usr/local/cargo/bin:$PATH
+COPY Cargo.toml Cargo.lock /app/
+COPY kernel /app/kernel
+COPY mfk /app/mfk
 WORKDIR /app
 COPY pyproject.toml ./
 COPY common ./common
 COPY ci/pyproject.toml ./ci/pyproject.toml
 COPY server ./server
 RUN pip install --no-cache-dir "uv==0.11.26" && \
-    uv sync --no-cache --group sync-runtime --no-dev
+    uv sync --no-cache --no-editable-package monori-mfk --group sync-runtime --no-dev
+
+FROM python:3.15-slim
+WORKDIR /app
+COPY --from=dependencies /app/.venv ./.venv
+COPY common ./common
+COPY server ./server
+RUN .venv/bin/python -c 'import monori_mfk; assert "value" in monori_mfk.calculate("{\"merchant\":\"test\"}")'
 RUN apt-get update && \
     apt-get install -y --no-install-recommends "libatomic1=$(dpkg-query -W -f='${Version}' libgcc-s1)" && \
     .venv/bin/playwright install-deps chromium firefox && \

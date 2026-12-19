@@ -11,19 +11,21 @@ rather than a raw dump.
 """
 
 import datetime as dt
+import json
 from collections import defaultdict
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from io import BytesIO
 
+import monori_mfk
 from openpyxl import Workbook
 from openpyxl.cell.cell import Cell
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.worksheet import Worksheet
+from pydantic import TypeAdapter
 
 from monori.server.app.deps import (
     CategoryResponse,
-    GroupResponse,
     SnapshotResponse,
     TransactionResponse,
 )
@@ -209,78 +211,78 @@ def _transactions_sheet(
     ws.freeze_panes = "A2"
 
 
-def _refund_views(snap: SnapshotResponse) -> tuple[SnapshotResponse, SnapshotResponse]:
-    """Project envelopes and spending without changing the Transactions sheet."""
-    if not any(tx.refund_of_id is not None for tx in snap.transactions):
-        return snap, snap
-    dates = {tx.id: tx.date[:7] for tx in snap.transactions}
-    budget: list[TransactionResponse] = []
-    refunds: defaultdict[int, int] = defaultdict(int)
-    for tx in snap.transactions:
-        if tx.refund_of_id is None:
-            budget.append(tx)
-        else:
-            refunds[tx.refund_of_id] += tx.amount
-            if dates.get(tx.refund_of_id) == tx.date[:7]:
-                budget.append(tx)
-    spending = [
-        replace(tx, amount=tx.amount + refunds[tx.id]) if tx.id in refunds else tx
-        for tx in snap.transactions
-        if tx.refund_of_id is None
-    ]
-    return replace(snap, transactions=budget), replace(snap, transactions=spending)
+@dataclass
+class _Line:
+    cells: list[tuple[int, int, int]]
+    total: int
+    average: int
 
 
-def _month_activity(snap: SnapshotResponse) -> dict[tuple[int, int, int], int]:
-    activity: dict[tuple[int, int, int], int] = defaultdict(int)
-    for tx in _effective_transactions(snap):
-        if tx.category_id is None:
-            continue
-        dt = _parse_dt(tx.date)
-        activity[(tx.category_id, dt.year, dt.month)] += tx.amount
-    return activity
+@dataclass
+class _Year:
+    categories: dict[int, _Line]
+    summary: _Line
 
 
-def _budget_index(snap: SnapshotResponse) -> dict[tuple[int, int, int], int]:
-    budgets: dict[tuple[int, int, int], int] = {}
-    for cell in snap.budgets:
-        budgets[(cell.category_id, cell.year, cell.month)] = cell.amount
-    return budgets
+@dataclass
+class _Month:
+    income: int
+    expense: int
+    cumulative_net: int
 
 
-def _year_sheet(
-    ws: Worksheet,
-    year: int,
-    snap: SnapshotResponse,
-    activity: dict[tuple[int, int, int], int],
-    budgets: dict[tuple[int, int, int], int],
-) -> None:
+@dataclass
+class _Report:
+    years: dict[int, _Year]
+    totals: dict[int, dict[int, int]]
+    monthly: dict[str, _Month]
+
+
+class ExportError(ValueError):
+    """The ledger cannot be projected as a single financial workbook."""
+
+
+def _report(snap: SnapshotResponse) -> _Report:
+    snapshot = TypeAdapter(SnapshotResponse).dump_python(snap, mode="json", by_alias=True)
+    response = json.loads(monori_mfk.calculate(json.dumps({"workbook": snapshot})))
+    if "error" in response:
+        raise ExportError(response["error"]["code"])
+    return TypeAdapter(_Report).validate_python(response["value"])
+
+
+def _year_sheet(ws: Worksheet, snap: SnapshotResponse, year: _Year) -> None:
     total_col = _year_headers(ws)
-    data = _YearSheetData(year, snap, activity, budgets, total_col)
-    hero = _write_year_groups(ws, data)
-    _write_year_summary(ws, data, hero)
+    by_group: defaultdict[int, list[CategoryResponse]] = defaultdict(list)
+    for category in snap.categories:
+        by_group[category.group_id].append(category)
+    row = 4
+    for group in snap.groups:
+        if not by_group[group.id]:
+            continue
+        ws.cell(row=row, column=1, value=_text(spec.group_display(group.name, group.kind)))
+        _fill_band(ws, row, total_col + 1, GROUP_FILL, BOLD)
+        row += 1
+        for category in by_group[group.id]:
+            ws.cell(row=row, column=1, value=_text(category.name))
+            _write_line(ws, row, total_col, year.categories[category.id])
+            row += 1
+        row += 1
+    ws.cell(row=3, column=1, value="Month Summary")
+    _write_line(ws, 3, total_col, year.summary)
+    _fill_band(ws, 3, total_col + 1, SUMMARY_FILL, SUMMARY_FONT)
+    for index, (_, _, balance) in enumerate(year.summary.cells):
+        ws.cell(row=3, column=4 + index * 3).font = _balance_font(balance)
     _style_year_sheet(ws, total_col)
 
 
-@dataclass(frozen=True, slots=True)
-class _YearSheetData:
-    year: int
-    snapshot: SnapshotResponse
-    activity: dict[tuple[int, int, int], int]
-    budgets: dict[tuple[int, int, int], int]
-    total_col: int
-
-
-@dataclass(frozen=True, slots=True)
-class _YearGroup:
-    group: GroupResponse
-    categories: list[CategoryResponse]
-
-
-@dataclass(frozen=True, slots=True)
-class _YearCategory:
-    category: CategoryResponse
-    expense: bool
+def _write_line(ws: Worksheet, row: int, total_col: int, line: _Line) -> None:
+    for index, (budgeted, out, balance) in enumerate(line.cells):
+        col = 2 + index * 3
+        _money_cell(ws, row, col, budgeted)
+        _money_cell(ws, row, col + 1, out)
+        _money_cell(ws, row, col + 2, balance).font = _balance_font(balance)
+    _money_cell(ws, row, total_col, line.total)
+    _money_cell(ws, row, total_col + 1, line.average)
 
 
 def _year_headers(ws: Worksheet) -> int:
@@ -297,84 +299,6 @@ def _year_headers(ws: Worksheet) -> int:
     return total_col
 
 
-def _write_year_groups(ws: Worksheet, data: _YearSheetData) -> dict[int, list[int]]:
-    by_group: defaultdict[int, list[CategoryResponse]] = defaultdict(list)
-    for category in data.snapshot.categories:
-        by_group[category.group_id].append(category)
-    hero = {month: [0, 0, 0] for month in range(1, 13)}
-    row = 4
-    for group in data.snapshot.groups:
-        categories = by_group[group.id]
-        if categories:
-            row = _write_year_group(ws, row, data, hero, _YearGroup(group, categories))
-    return hero
-
-
-def _write_year_group(
-    ws: Worksheet,
-    row: int,
-    data: _YearSheetData,
-    hero: dict[int, list[int]],
-    section: _YearGroup,
-) -> int:
-    group = section.group
-    ws.cell(row=row, column=1, value=_text(spec.group_display(group.name, group.kind)))
-    _fill_band(ws, row, data.total_col + 1, GROUP_FILL, BOLD)
-    row += 1
-    for category in section.categories:
-        _write_year_category(ws, row, data, hero, _YearCategory(category, group.kind == "expense"))
-        row += 1
-    return row + 1
-
-
-def _write_year_category(
-    ws: Worksheet,
-    row: int,
-    data: _YearSheetData,
-    hero: dict[int, list[int]],
-    item: _YearCategory,
-) -> None:
-    category = item.category
-    ws.cell(row=row, column=1, value=_text(category.name))
-    balance = total_out = 0
-    for month in range(1, 13):
-        budgeted = data.budgets.get((category.id, data.year, month), 0)
-        signed = data.activity.get((category.id, data.year, month), 0)
-        out = -signed if item.expense else signed
-        balance += budgeted - out
-        col = 2 + (month - 1) * 3
-        _money_cell(ws, row, col, budgeted)
-        _money_cell(ws, row, col + 1, out)
-        _money_cell(ws, row, col + 2, balance).font = _balance_font(balance)
-        total_out += out
-        if item.expense:
-            hero[month][0] += budgeted
-            hero[month][1] += out
-    _money_cell(ws, row, data.total_col, total_out)
-    _money_cell(ws, row, data.total_col + 1, round(total_out / 12))
-
-
-def _write_year_summary(ws: Worksheet, data: _YearSheetData, hero: dict[int, list[int]]) -> None:
-    hero_balance = 0
-    ws.cell(row=3, column=1, value="Month Summary")
-    hero_total = 0
-    summary_balances: list[tuple[int, int]] = []
-    for month in range(1, 13):
-        budgeted, out, _ = hero[month]
-        hero_balance += budgeted - out
-        col = 2 + (month - 1) * 3
-        _money_cell(ws, 3, col, budgeted)
-        _money_cell(ws, 3, col + 1, out)
-        _money_cell(ws, 3, col + 2, hero_balance)
-        summary_balances.append((col + 2, hero_balance))
-        hero_total += out
-    _money_cell(ws, 3, data.total_col, hero_total)
-    _money_cell(ws, 3, data.total_col + 1, round(hero_total / 12))
-    _fill_band(ws, 3, data.total_col + 1, SUMMARY_FILL, SUMMARY_FONT)
-    for col, bal in summary_balances:
-        ws.cell(row=3, column=col).font = _balance_font(bal)
-
-
 def _style_year_sheet(ws: Worksheet, total_col: int) -> None:
     _fill_band(ws, 1, total_col + 1, HEADER_FILL, HEADER_FONT)
     ws.cell(row=1, column=2).alignment = CENTER
@@ -386,57 +310,19 @@ def _style_year_sheet(ws: Worksheet, total_col: int) -> None:
         ws.column_dimensions[get_column_letter(c)].width = 11
 
 
-def _dashdata_sheet(
-    ws: Worksheet,
-    snap: SnapshotResponse,
-    activity: dict[tuple[int, int, int], int],
-) -> None:
+def _dashdata_sheet(ws: Worksheet, snap: SnapshotResponse, report: _Report) -> None:
     ws.append(spec.DASH_HEADERS)
     _style_header(ws, 1)
-    _write_monthly_dashdata(ws, snap)
-    _write_category_year_totals(ws, snap, activity)
     ws.freeze_panes = "A2"
-
-
-def _write_monthly_dashdata(ws: Worksheet, snap: SnapshotResponse) -> None:
-    monthly: defaultdict[tuple[int, int], list[int]] = defaultdict(lambda: [0, 0])
-    kinds = {g.id: g.kind for g in snap.groups}
-    cat_kind = {c.id: kinds[c.group_id] for c in snap.categories}
-    for tx in _effective_transactions(snap):
-        if tx.transfer_id:
-            continue
-        category_id = tx.category_id
-        if category_id is None:
-            continue
-        kind = cat_kind.get(category_id)
-        if kind is None:
-            continue
-        dt = _parse_dt(tx.date)
-        key = (dt.year, dt.month)
-        if kind == "income":
-            monthly[key][0] += tx.amount
-        else:
-            monthly[key][1] -= tx.amount
-    cum_net = 0
-    row = 2
-    for year, month in sorted(monthly):
-        income, expense = monthly[(year, month)]
-        cum_net += income - expense
-        ws.cell(row=row, column=1, value=f"{year:04d}-{month:02d}")
-        _money_cell(ws, row, 2, income)
-        _money_cell(ws, row, 3, expense)
-        ratio = round(expense / income, 2) if income else ""
-        ws.cell(row=row, column=4, value=ratio)
-        _money_cell(ws, row, 5, cum_net)
-        row += 1
-
-
-def _write_category_year_totals(
-    ws: Worksheet,
-    snap: SnapshotResponse,
-    activity: dict[tuple[int, int, int], int],
-) -> None:
-    years = sorted({y for (_, y, _m) in activity})
+    for row, (period, month) in enumerate(sorted(report.monthly.items()), 2):
+        ws.cell(row=row, column=1, value=period)
+        _money_cell(ws, row, 2, month.income)
+        _money_cell(ws, row, 3, month.expense)
+        ws.cell(
+            row=row, column=4, value=round(month.expense / month.income, 2) if month.income else ""
+        )
+        _money_cell(ws, row, 5, month.cumulative_net)
+    years = sorted(report.totals)
     if years:
         row = ws.max_row + 2
         ws.cell(row=row, column=1, value="Category").font = BOLD
@@ -446,7 +332,7 @@ def _write_category_year_totals(
             row += 1
             ws.cell(row=row, column=1, value=_text(cat.name))
             for i, year in enumerate(years):
-                total = sum(activity.get((cat.id, year, m), 0) for m in range(1, 13))
+                total = report.totals[year].get(cat.id, 0)
                 _money_cell(ws, row, 2 + i, total)
 
 
@@ -458,10 +344,6 @@ def build_workbook(snap: SnapshotResponse) -> Workbook:
     }
     acct_names = {a.id: a.name for a in snap.accounts}
     acct_currency = {a.id: a.currency for a in snap.accounts}
-    budget_view, spending = _refund_views(snap)
-    activity = _month_activity(budget_view)
-    budgets = _budget_index(snap)
-
     wb = Workbook()
     active = wb.active
     if active is None:
@@ -475,11 +357,18 @@ def build_workbook(snap: SnapshotResponse) -> Workbook:
         acct_names,
         acct_currency,
     )
-    years = sorted({y for (_, y, _m) in activity} | {b.year for b in snap.budgets})
-    for year in years:
-        _year_sheet(wb.create_sheet(str(year)), year, snap, activity, budgets)
-    net = activity if spending is snap else _month_activity(spending)
-    _dashdata_sheet(wb.create_sheet(spec.SHEET_DASHDATA), spending, net)
+    try:
+        report = _report(snap)
+    except ExportError as exc:
+        if str(exc) != "currency_mismatch":
+            raise
+        notice = wb.create_sheet("Export notes", 0)
+        notice.append(["Budget and analytics omitted: accounts have different currencies."])
+        wb.active = notice
+        return wb
+    for year, data in sorted(report.years.items()):
+        _year_sheet(wb.create_sheet(str(year)), snap, data)
+    _dashdata_sheet(wb.create_sheet(spec.SHEET_DASHDATA), snap, report)
     return wb
 
 

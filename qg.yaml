@@ -38,6 +38,8 @@ profiles:
                       common/pyproject.toml
                       ci/pyproject.toml
                       server/pyproject.toml
+                      mfk/bindings/python/pyproject.toml
+                      Cargo.lock
             - name: Install project dependencies
               run: scripts/setup-quality-graph.sh
     lint:
@@ -71,13 +73,13 @@ operations:
         title: Finance kernel verification
         run: |
             set -euo pipefail
-            rustup toolchain install 1.100.0 --profile minimal --component rustfmt,clippy --target wasm32-unknown-unknown
-            export RUSTUP_TOOLCHAIN=1.100.0
-            cargo install --locked wasm-bindgen-cli --version 0.2.130
             uv run --isolated --no-project --python 3.15 --with z3-solver==4.15.4.0 make mfk-proofs
             (cd web && npx playwright install --with-deps chromium)
             make MFK_PYTHON="$(uv python find 3.15)" mfk-parity
+            scripts/release/package-mfk.sh "$RUNNER_TEMP/mfk"
             make mfk-compare
+            export PATH="$(pg_config --bindir):$PATH"
+            bash scripts/pgtests/run.sh -k 'test_refund_upgrade or test_financial_writes or test_refund_part or test_mcp_split'
     workflow-graph:
         title: Workflow graph validation
         run: uv run --locked --group quality-graph qg validate
@@ -218,7 +220,18 @@ operations:
               with:
                   persist-credentials: "false"
             - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78
+            - run: scripts/setup-mfk.sh
             - run: make release-acceptance
+            - run: |
+                  set -euo pipefail
+                  make MFK_PYTHON="$(uv python find 3.15)" mfk-runtime
+                  scripts/release/package-mfk.sh "$RUNNER_TEMP/mfk"
+            - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+              with:
+                  name: mfk-${{ github.sha }}
+                  path: ${{ runner.temp }}/mfk
+                  if-no-files-found: error
+                  overwrite: "true"
     release-build:
         profile: release
         steps:

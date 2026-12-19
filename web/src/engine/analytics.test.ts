@@ -1074,3 +1074,23 @@ describe("purchase-date analytics", () => {
         expect(ledger.transactions[0]!.amount).toBe(-2000_00);
     });
 });
+
+it("uses a report cutoff without making the loaded ledger partial or netting a future refund", () => {
+    const ledger = buildSnapshot({
+        accounts: [{ id: 1 }],
+        groups: [{ id: 1, kind: "expense" }],
+        categories: [{ id: 1, groupId: 1 }],
+        budgets: [],
+        transactions: [
+            { id: 1, accountId: 1, amount: -1000, categoryId: 1, date: "2024-02-29" },
+            { id: 2, accountId: 1, amount: 300, categoryId: 1, date: "2024-03-01", refundOfId: 1 },
+        ],
+    });
+    const complete = { ...ledger, transactionsTotal: 2 };
+    const february = { ...complete, reportAsOf: "2024-02-29" };
+    expect(monthlySeries(february)).toEqual([["2024-02", { income: 0, expense: 1000 }]]);
+    expect(monthlySeries(complete)).toEqual([["2024-02", { income: 0, expense: 700 }]]);
+    const partial = { ...complete, transactions: ledger.transactions.slice(0, 1) };
+    expect(() => monthlySeries(partial)).toThrow(/incomplete_snapshot/);
+    expect(() => accountBalances(partial)).toThrow(/incomplete_snapshot/);
+});

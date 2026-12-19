@@ -3,7 +3,8 @@ import { useEffect, useMemo, useRef, useState, type ChangeEvent, type CSSPropert
 import { Button } from "@mantine/core";
 import { TrashBin } from "@gravity-ui/icons";
 import { isDemo, useStore } from "../store.js";
-import { parseRub, money, amountInput } from "../format.js";
+import { reconciliationDelta } from "../engine/kernel.js";
+import { exactAmountInput, parseExactRub } from "../format.js";
 import { ACCOUNT_ICONS, ACCOUNT_COLORS, DEFAULT_ACCOUNT_COLOR } from "./accountIcons.js";
 import { DEFAULT_CURRENCY, currencyOptions } from "../currencies.js";
 import AccountBadge from "./AccountBadge.jsx";
@@ -86,7 +87,7 @@ export function AccountEditTab({
     const [image, setImage] = useState(account.iconImage ?? "");
     const [currency, setCurrency] = useState(account.currency ?? DEFAULT_CURRENCY);
     const currencies = useMemo(() => currencyOptions(account.currency), [account.currency]);
-    const [opening, setOpening] = useState(amountInput(account.openingBalance ?? 0));
+    const [opening, setOpening] = useState(exactAmountInput(account.openingBalance ?? 0));
     const [openingDate, setOpeningDate] = useState(
         account.openingDate?.slice(0, 10) ?? (isNew ? today() : ""),
     );
@@ -107,7 +108,7 @@ export function AccountEditTab({
 
     const apply = async () => {
         if (!name.trim()) return;
-        const openingBalance = parseRub(opening);
+        const openingBalance = parseExactRub(opening);
         if (openingBalance == null) {
             notify({ title: "Opening balance is not a number", theme: "danger" });
             return;
@@ -368,10 +369,10 @@ function ReconcileForm({ account, balance, onClose }: ReconcileTabProps) {
         };
     }, [account.id, reconcileHistory, historyVersion, demoReceipts]);
     const [draft, setActual] = useState<string | null>(null);
-    const actual = draft ?? amountInput(balance);
+    const actual = draft ?? exactAmountInput(balance);
     const [busy, setBusy] = useState(false);
-    const actualKop = parseRub(actual);
-    const delta = actualKop == null ? null : actualKop - balance;
+    const actualKop = parseExactRub(actual);
+    const delta = actualKop == null ? null : reconciliationDelta(account.id, balance, actualKop);
 
     const apply = async () => {
         if (actualKop == null) {
@@ -385,7 +386,7 @@ function ReconcileForm({ account, balance, onClose }: ReconcileTabProps) {
                 title:
                     res.delta === 0
                         ? "Already reconciled"
-                        : `Adjustment of ${money(res.delta)} posted`,
+                        : `Adjustment of ${amount(res.delta)} posted`,
                 theme: "success",
             });
             setActual(null);
@@ -415,7 +416,7 @@ function ReconcileForm({ account, balance, onClose }: ReconcileTabProps) {
             width={30}
             onClose={onClose}
             footer={
-                <Button loading={busy} disabled={actualKop == null} onClick={() => void apply()}>
+                <Button loading={busy} disabled={delta == null} onClick={() => void apply()}>
                     Reconcile
                 </Button>
             }
@@ -431,6 +432,9 @@ function ReconcileForm({ account, balance, onClose }: ReconcileTabProps) {
                     onChange={setActual}
                     autoFocus
                 />
+                {actualKop != null && delta == null && (
+                    <p role="alert">Adjustment exceeds the supported amount range.</p>
+                )}
                 {delta != null && (
                     <p className="rc-note">
                         {delta === 0

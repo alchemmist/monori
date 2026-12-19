@@ -41,7 +41,12 @@ runs:
           uses: actions/cache@v5
           with:
               path: .venv
-              key: uv-venv-${{ runner.os }}-python-3.12-${{ inputs.python-profile }}-${{ hashFiles('pyproject.toml', 'common/pyproject.toml', 'ci/pyproject.toml', 'server/pyproject.toml') }}
+              key: uv-venv-${{ runner.os }}-python-3.12-${{ inputs.python-profile }}-${{ hashFiles('pyproject.toml', 'common/pyproject.toml', 'ci/pyproject.toml', 'server/pyproject.toml', 'Cargo.lock', 'kernel/**', 'mfk/bindings/python/**') }}
+
+        - name: Build browser finance kernel
+          if: inputs.install-web == 'true'
+          shell: bash
+          run: scripts/setup-mfk.sh
 
         - name: Install web dependencies
           if: inputs.install-web == 'true'

@@ -1,3 +1,4 @@
+import { historyIncomplete } from "../engine/kernel.js";
 import { lazy, memo, Suspense, useEffect, useLayoutEffect, useSyncExternalStore } from "react";
 import { syncTabOrder, TAB_STRIP_WIDTH } from "../ui/tabStack.js";
 import Tab, { type TabCollapse } from "../ui/Tab.jsx";
@@ -82,7 +83,7 @@ function ReconcileHost({ id, onClose }: { id: unknown; onClose: () => void }) {
     useEffect(() => {
         if (snapshot && !account) onClose();
     }, [account, snapshot, onClose]);
-    return account && snapshot ? (
+    return account && snapshot && !historyIncomplete(snapshot) ? (
         <AccountReconcileTab
             account={account}
             balance={accountBalances(snapshot).get(account.id)!}

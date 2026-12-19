@@ -13,10 +13,17 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from import_postgres_0021 import transfer
 
 
-@pytest.fixture(autouse=True)
-def pg_target(monkeypatch, tmp_path):
+@pytest.fixture
+def pg_source(tmp_path):
     from monori.server.app import db as dbmod
 
+    path = tmp_path / "src.sqlite"
+    dbmod.connect(path).close()
+    return path
+
+
+@pytest.fixture(autouse=True)
+def pg_target(monkeypatch, pg_source):
     root = Path(os.environ["MONORI_TEST_CLUSTER"])
     if not root.is_absolute() or not root.name.startswith("monori-pgtests."):
         raise ValueError("Expected a private test cluster")
@@ -29,9 +36,7 @@ def pg_target(monkeypatch, tmp_path):
         db.execute("CREATE SCHEMA console_scratch AUTHORIZATION monori_console")
         db.execute("DROP SCHEMA public CASCADE")
         db.execute("CREATE SCHEMA public")
-        path = tmp_path / "src.sqlite"
-        dbmod.connect(path).close()
-        with closing(sqlite3.connect(path)) as src:
+        with closing(sqlite3.connect(pg_source)) as src:
             transfer(src, db)
         db.execute("GRANT USAGE ON SCHEMA public TO monori_console")
         db.execute(
@@ -43,3 +48,4 @@ def pg_target(monkeypatch, tmp_path):
         url.replace("postgresql:///", "postgresql://monori_console@/"),
     )
     monkeypatch.setenv("MONORI_DATABASE_URL", url)
+    return url

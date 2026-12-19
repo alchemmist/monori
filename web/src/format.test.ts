@@ -142,6 +142,17 @@ describe("parseRub", () => {
         expect(parseRub("abc")).toBeNull();
     });
 
+    it("parses editor separators and large amounts without floating point rounding", () => {
+        expect(parseExactRub("-,5")).toBe(-50);
+        expect(parseExactRub("+.5")).toBe(50);
+        expect(parseRub("12,")).toBe(1200);
+        expect(parseRub("70 368 744 177 664,01")).toBe(7036874417766401);
+        expect(parseRub("90 071 992 547 409,92")).toBeNull();
+        expect(parseExactRub(".")).toBeNull();
+        expect(parseExactRub("1.2.3")).toBeNull();
+        expect(parseExactRub("1.2.")).toBeNull();
+    });
+
     it("handles negatives", () => {
         expect(parseRub("-450,50")).toBe(-45050);
     });

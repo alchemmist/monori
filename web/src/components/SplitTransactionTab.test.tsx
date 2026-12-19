@@ -202,3 +202,21 @@ describe("SplitTransactionTab", () => {
         expect(screen.queryByRole("button", { name: "Save split" })).not.toBeInTheDocument();
     });
 });
+
+it("resubmits durable identities when editing existing allocations", async () => {
+    resetStore();
+    seed();
+    const replace = vi.spyOn(useStore.getState(), "replaceTransactionSplits").mockResolvedValue([]);
+    const parts = [
+        { uid: "a", categoryId: 2, amount: -300, comment: "" },
+        { uid: "b", categoryId: 3, amount: -700, comment: "" },
+    ];
+    const { user } = renderUI(
+        <SplitTransactionTab
+            transaction={expense({ splits: parts.map((p, id) => ({ ...p, id: id + 1 })) })}
+            onClose={vi.fn()}
+        />,
+    );
+    await user.click(screen.getByRole("button", { name: "Save split" }));
+    expect(replace).toHaveBeenCalledWith(42, parts);
+});

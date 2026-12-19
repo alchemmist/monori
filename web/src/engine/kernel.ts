@@ -1,0 +1,236 @@
+import { z } from "zod";
+import init, { calculate, Session } from "../../mfk/mfk_wasm.js";
+import type { Snapshot } from "../types.js";
+
+await init();
+
+const minor = z.string().regex(/^(?:0|-?[1-9]\d*)$/);
+export const amounts = z.record(z.string(), minor);
+export const fraction = z.tuple([minor, minor]).nullable();
+const totals = z.object({ income: minor, expense: minor, net: minor, savings: fraction });
+export const annual = z.record(
+    z.string(),
+    totals.extend({ average_expense: fraction.unwrap(), months: z.number().int().positive() }),
+);
+const matrix = z.object({ top: z.array(z.string()), other: amounts, years: amounts, total: minor });
+const stats = z.object({
+    median: minor,
+    count: z.number().int(),
+    largest: z
+        .object({ fact: z.string(), date: z.string(), description: z.string(), amount: minor })
+        .nullable(),
+    day: z.array(minor),
+    weekday: z.array(minor),
+    merchants: z.array(
+        z.object({ name: z.string(), fullName: z.string(), total: minor, count: z.number().int() }),
+    ),
+});
+const analytics = z.object({
+    monthly: z.record(
+        z.string(),
+        z.object({ income: minor, expense: minor, cumulative_net: minor }),
+    ),
+    totals,
+    categories: z.record(z.string(), z.object({ months: amounts, years: amounts, total: minor })),
+    expense_matrix: matrix,
+    income_matrix: matrix,
+    income: stats,
+    expense: stats,
+});
+const cell = z.object({
+    assigned: minor,
+    outflow: minor,
+    balance: minor,
+    spent: minor,
+    goal: z
+        .object({ funded: minor, target: minor, percent: z.number().int(), status: z.string() })
+        .optional(),
+});
+const month = z.object({
+    assigned: minor,
+    income: minor,
+    inflow: minor,
+    available: minor,
+    refunds: minor,
+    overspent: minor,
+    categories: z.record(z.string(), cell),
+    groups: z.record(z.string(), z.object({ assigned: minor, outflow: minor, positive: minor })),
+});
+const effects = z.object({
+    budget: z.object({ months: z.record(z.string(), month) }),
+    analytics,
+    activity: z
+        .array(z.object({ category: z.string(), date: z.string(), signed: minor }))
+        .default([]),
+});
+type Effects = z.infer<typeof effects>;
+const diagnostic = z.object({ error: z.object({ code: z.string(), fact: z.string().optional() }) });
+export function number(text: string): number {
+    const value = Number(text);
+    if (!Number.isSafeInteger(value)) throw new RangeError(`Unrepresentable MFK value: ${text}`);
+    return value;
+}
+export function period(year: number, month: number) {
+    return `${year}-${String(month).padStart(2, "0")}`;
+}
+function encode(input: unknown) {
+    return JSON.stringify(input, (_key, value: unknown) => {
+        if (typeof value === "number" && !Number.isSafeInteger(value))
+            throw new RangeError("MFK inputs require safe integers");
+        return value;
+    });
+}
+function read(result: string) {
+    const parsed: unknown = JSON.parse(result);
+    const error = diagnostic.safeParse(parsed);
+    if (error.success)
+        throw new Error(`MFK ${error.data.error.code}: ${error.data.error.fact ?? "request"}`);
+    return parsed;
+}
+const decimalResult = z.union([
+    z.object({ value: minor }),
+    z.object({ error: z.object({ code: z.enum(["invalid_amount", "overflow"]) }) }),
+]);
+export function decimalMinor(decimal: string): number | null {
+    const result = decimalResult.parse(JSON.parse(calculate(encode({ decimal }))));
+    if ("error" in result) return null;
+    const amount = Number(result.value);
+    return Number.isSafeInteger(amount) ? amount : null;
+}
+export function utility<T>(schema: z.ZodType<T>, input: unknown): T {
+    const result = z.object({ value: z.unknown() }).parse(read(calculate(encode(input))));
+    return schema.parse(result.value);
+}
+export function ratio(pair: z.infer<typeof fraction>) {
+    return pair ? number(pair[0]) / number(pair[1]) : null;
+}
+const books = new WeakMap<
+    Snapshot,
+    { floor: string; session: Session; results: Map<string, Effects> }
+>();
+export function historyIncomplete(snapshot: Snapshot) {
+    return (snapshot.transactionsTotal ?? 0) > snapshot.transactions.length;
+}
+export function open(snapshot: Snapshot, floor: string) {
+    let cached = books.get(snapshot);
+    if (!cached || cached.floor !== floor) {
+        cached = { session: new Session(encode({ snapshot, floor })), floor, results: new Map() };
+        books.set(snapshot, cached);
+    }
+    return cached;
+}
+export function context(from: string, through: string) {
+    return { from, through, as_of: "9999-12-31", known_at: "9999-12-31" };
+}
+export function project(
+    snapshot: Snapshot & { reportAccount?: number; reportAsOf?: string },
+    options: {
+        from?: string;
+        through?: string;
+        floor?: string;
+        category?: number;
+        account?: number;
+        limit?: number;
+        activity?: boolean;
+    } = {},
+) {
+    const floor = options.floor ?? "0001-01";
+    const dates = snapshot.transactions.map((t) => t.date.slice(0, 7));
+    const from = options.from ?? dates.reduce((a, b) => (a < b ? a : b), dates[0] ?? floor);
+    const through =
+        options.through ?? options.from ?? dates.reduce((a, b) => (a > b ? a : b), from);
+    const book = open(snapshot, floor);
+    const key = encode({
+        project: {
+            ...context(from, through),
+            ...(snapshot.reportAsOf !== undefined
+                ? { as_of: snapshot.reportAsOf, known_at: snapshot.reportAsOf }
+                : {}),
+            category: options.category?.toString(),
+            account: (options.account ?? snapshot.reportAccount)?.toString(),
+            limit: options.limit,
+            activity: options.activity,
+        },
+    });
+    let result = book.results.get(key);
+    if (!result) {
+        result = z.object({ effects }).parse(read(book.session.execute(key))).effects;
+        book.results.set(key, result);
+    }
+    return result;
+}
+export function balances(
+    snapshot: {
+        accounts: { id: number; openingBalance?: number }[];
+        transactions: Snapshot["transactions"];
+    },
+    actual: Record<number, number> = {},
+) {
+    return utility(z.record(z.string(), z.object({ accepted: minor, delta: minor.nullable() })), {
+        balances: { snapshot, actual },
+    });
+}
+
+/** Preview against the already projected balance without replaying the ledger on each keystroke. */
+export function reconciliationDelta(id: number, accepted: number, actual: number): number | null {
+    const result = balances(
+        { accounts: [{ id, openingBalance: accepted }], transactions: [] },
+        { [id]: actual },
+    );
+    const delta = Number(minor.parse(result[id]!.delta));
+    return Number.isSafeInteger(delta) ? delta : null;
+}
+
+const dashboardSchema = z.object({
+    cumulative: amounts,
+    groups: z.record(z.string(), amounts),
+    rates: z.record(z.string(), fraction),
+    netYtd: minor,
+    saved12: minor,
+    savings: fraction,
+    average: fraction,
+    runway: fraction,
+    current: minor,
+    previous: minor,
+    daily: fraction,
+    forecast: fraction,
+});
+export function dashboard(
+    snapshot: Snapshot & { reportAccount?: number },
+    now: Date,
+    cumulative: string[],
+    stack: string[],
+) {
+    const today = `${period(now.getFullYear(), now.getMonth() + 1)}-${String(now.getDate()).padStart(2, "0")}`;
+    const action = encode({
+        dashboard: { today, account: snapshot.reportAccount?.toString(), cumulative, stack },
+    });
+    const { value } = z
+        .object({ value: dashboardSchema })
+        .parse(read(open(snapshot, "0001-01").session.execute(action)));
+    return {
+        cumulative: value.cumulative,
+        groups: value.groups,
+        rates: Object.fromEntries(Object.entries(value.rates).map(([k, r]) => [k, ratio(r)])),
+        netYtd: number(value.netYtd),
+        saved12: number(value.saved12),
+        savingsRate: (ratio(value.savings) ?? 0) * 100,
+        exp12avg: ratio(value.average) ?? 0,
+        runway: ratio(value.runway),
+        cur: { expense: number(value.current) },
+        prev: { expense: number(value.previous) },
+        dailyRate: ratio(value.daily)!,
+        forecast: ratio(value.forecast)!,
+    };
+}
+
+export function previewAssignments(snapshot: Snapshot, start: string, commands: unknown[]) {
+    const action = { preview: { context: context(start, start), compact: true, commands } };
+    return z
+        .object({
+            assignments: z.array(
+                z.object({ period: z.string(), category: z.string(), amount: minor }),
+            ),
+        })
+        .parse(read(open(snapshot, start).session.execute(encode(action)))).assignments;
+}

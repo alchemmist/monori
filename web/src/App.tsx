@@ -1,3 +1,4 @@
+import { historyIncomplete } from "./engine/kernel.js";
 import { Suspense, lazy, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Navigate, NavLink, useLocation } from "react-router-dom";
 import { Loader } from "@mantine/core";
@@ -149,10 +150,20 @@ export default function App({
     // Computing and painting the budget for every intermediate snapshot makes
     // its balances visibly jump year by year. Keep derived pages behind a
     // loadscreen and calculate them once, from the completed ledger.
-    const results = useMemo(
-        () => (snapshot && !txProgress ? computeRange(snapshot, firstYear, lastYear) : null),
-        [snapshot, txProgress, firstYear, lastYear],
-    );
+    const incomplete = snapshot != null && historyIncomplete(snapshot);
+    const projection = useMemo(() => {
+        if (!snapshot || txProgress || incomplete || (page !== "budget" && page !== "dashboard"))
+            return null;
+        try {
+            return { results: computeRange(snapshot, firstYear, lastYear) };
+        } catch (reason) {
+            const message = String(reason).includes("currency_mismatch")
+                ? "Budget and analytics require accounts in one currency."
+                : "Cannot calculate this ledger. Check the transactions and reload.";
+            return { message };
+        }
+    }, [snapshot, txProgress, incomplete, page, firstYear, lastYear]);
+    const results = projection?.results;
 
     if (!isDemo() && !authChecked) {
         return (
@@ -217,6 +228,14 @@ export default function App({
                         </a>
                     </div>
                 )}
+                {projection?.message != null && <p role="alert">{projection.message}</p>}
+                {incomplete &&
+                    !txProgress &&
+                    (page === "budget" || page === "dashboard" || page === "accounts") && (
+                        <p role="alert">
+                            Transaction history is incomplete. Reload to calculate balances.
+                        </p>
+                    )}
                 {page === "budget" &&
                     (txProgress ? (
                         <DerivedDataLoadscreen progress={txProgress} />
@@ -243,7 +262,10 @@ export default function App({
                     </Suspense>
                 )}
                 {page === "transactions" && <TransactionsPage key={location.key} />}
-                {page === "accounts" && <AccountsPage />}
+                {page === "accounts" && txProgress && (
+                    <DerivedDataLoadscreen progress={txProgress} />
+                )}
+                {page === "accounts" && !txProgress && !incomplete && <AccountsPage />}
                 {page === "categories" && <CategoriesPage />}
                 {page === "admin" && user?.isAdmin === true && (
                     <Suspense

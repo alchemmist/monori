@@ -391,3 +391,110 @@ fn diff_preserves_present_nulls() {
     assert_eq!(removed["kind"], "remove");
     assert_eq!(removed["after"], Value::Null);
 }
+
+#[test]
+fn monori_reconciliation_counts_split_parents_once_and_checks_delta() {
+    let mut request = json!({"balances":{"snapshot":{"accounts":[{"id":1,"openingBalance":100}],"transactions":[
+        {"accountId":1,"amount":-40,"hasParts":true},
+        {"accountId":1,"amount":50},
+        {"accountId":1,"amount":-20,"categoryId":3,"hidden":true},
+        {"accountId":1,"amount":-5,"source":"adjustment","hidden":true}
+    ]},"actual":{"1":75}}});
+    assert_eq!(
+        run(&request)["value"]["1"],
+        json!({"accepted":"55","delta":"20"})
+    );
+    request["balances"]["actual"]["1"] = json!(i64::MIN);
+    assert_eq!(run(&request)["error"]["code"], "overflow");
+}
+
+#[test]
+fn dashboard_tracks_economic_days_and_leap_month_forecast() {
+    let input = json!({"floor":"2024-01","snapshot":{"accounts":[{"id":1}],"groups":[{"id":1,"kind":"expense"}],"categories":[{"id":1,"groupId":1}],"transactions":[
+        {"id":1,"accountId":1,"amount":-500,"date":"2024-02-01","categoryId":1},
+        {"id":2,"accountId":1,"amount":100,"date":"2024-03-01","refundOfId":1}
+    ]}});
+    let session = Session::load(&input.to_string()).unwrap();
+    let mut request = json!({"dashboard":{"today":"2024-02-10","cumulative":["2024-02-01","2024-02-02"],"stack":["2024-02"]}});
+    let response: Value = serde_json::from_str(&session.execute(&request.to_string())).unwrap();
+    let v = &response["value"];
+    assert_eq!(v["forecast"], json!(["11600", "10"]));
+    assert_eq!(v["cumulative"]["2024-02-02"], "-400");
+    assert_eq!(v["groups"]["2024-02"]["1"], "400");
+    request["dashboard"]["cumulative"] = json!(["2024-02", "2024-02"]);
+    let rejected: Value = serde_json::from_str(&session.execute(&request.to_string())).unwrap();
+    assert_eq!(rejected["error"]["code"], "invalid_range");
+}
+
+#[test]
+fn reservations_keep_metadata_totals_separate_from_import_proposals() {
+    let output = run(
+        &json!({"reserve":{"purchases":[[1,-100,[80]],[2,-50,[]],[3,-100,[0]]],"requests":[[15,[1,2]],[15,[1,2]],[35,[2]],[1,[2,3]],[5,[1]]]}}),
+    );
+    assert_eq!(output["value"]["totals"], json!({"1":"80","2":"0","3":"0"}));
+    assert_eq!(output["value"]["targets"], json!([1, 2, 2, null, 1]));
+}
+
+#[test]
+fn split_dividers_preserve_the_total_and_nonempty_neighbors() {
+    for (edit, parts, stops) in [
+        (
+            json!({"shift":i64::MIN}),
+            json!(["1", "30", "69"]),
+            json!(["1", "31", "100"]),
+        ),
+        (
+            json!({"boundary":[1,i64::MAX]}),
+            json!(["20", "79", "1"]),
+            json!(["20", "99", "100"]),
+        ),
+        (
+            json!({"boundary":[0,32]}),
+            json!(["32", "18", "50"]),
+            json!(["32", "50", "100"]),
+        ),
+    ] {
+        let mut request = edit;
+        request["parts"] = json!([20, 30, 50]);
+        let output = run(&json!({"allocation":request}));
+        assert_eq!(output["value"]["parts"], parts);
+        assert_eq!(output["value"]["stops"], stops);
+    }
+    for parts in [json!([0, 5]), json!([5]), json!([i64::MAX, 1])] {
+        assert!(run(&json!({"allocation":{"parts":parts}}))["error"].is_object());
+    }
+}
+
+#[test]
+fn exact_bank_decimals_never_round_or_truncate() {
+    for (raw, expected) in [
+        ("-92233720368547758.08", "-9223372036854775808"),
+        ("+00001.2", "120"),
+        ("-0", "0"),
+        ("3", "300"),
+    ] {
+        assert_eq!(run(&json!({"decimal":raw}))["value"], expected);
+    }
+    for raw in ["92233720368547758.08", "1.005", "1e2", "--1", "1.", "", "."] {
+        assert!(run(&json!({"decimal":raw}))["error"].is_object());
+    }
+}
+
+#[test]
+fn partial_monori_history_has_no_balances_or_reports() {
+    let snapshot =
+        json!({"accounts":[{"id":1,"openingBalance":100}],"transactions":[],"transactionsTotal":1});
+    for request in [
+        json!({"balances":{"snapshot":snapshot}}),
+        json!({"workbook":snapshot}),
+        json!({"openings":{"snapshot":snapshot,"floor":"2026-01"}}),
+        json!({"activity":snapshot}),
+    ] {
+        let output = run(&request);
+        assert_eq!(output["error"]["code"], "incomplete_snapshot");
+        assert!(output.get("value").is_none());
+    }
+    let input = json!({"snapshot":snapshot,"floor":"2026-01"});
+    let error = Session::load(&input.to_string()).err().unwrap();
+    assert!(error.contains("incomplete_snapshot"));
+}

@@ -38,6 +38,7 @@ from monori.server.app.connectors.playwright import (
     PlaywrightTimeoutError,
 )
 from monori.server.app.sync_protocol import MAX_BATCH_ROWS
+from monori.server.app.value_types import bank_amount
 
 if TYPE_CHECKING:
     from monori.common import JsonValue
@@ -142,8 +143,6 @@ MIN_TITLES = 2
 HISTORY_VIEW_LIMIT = 200
 HISTORY_TIMEOUT_SECONDS = 120
 HISTORY_POLL_MS = (150, 300, 600, 1200, 2400)
-MINUS_SIGN = chr(0x2212)
-NO_BREAK_SPACE = chr(0xA0)
 
 
 class _HistoryHtmlParser(HTMLParser):
@@ -227,14 +226,10 @@ def parse_amount(value: str) -> int:
     """
     Parse a localized Yandex Pay amount into minor currency units.
     """
-    match = AMOUNT_RE.search(value)
-    if match is None:
+    match = AMOUNT_RE.fullmatch(value.strip().removesuffix("₽").strip())
+    if match is None or (amount := bank_amount(match[1])) is None:
         raise ConnectorError(AMOUNT_MISSING)
-    raw = match.group(1).replace(MINUS_SIGN, "-").replace(NO_BREAK_SPACE, "").replace(" ", "")
-    sign = -1 if raw.startswith("-") else 1
-    raw = raw.removeprefix("-")
-    whole, _, fraction = raw.replace(",", ".").partition(".")
-    return sign * (int(whole) * 100 + int((fraction + "00")[:2]))
+    return amount
 
 
 def parse_date(value: str, *, year: int, reference_date: date | None = None) -> str:

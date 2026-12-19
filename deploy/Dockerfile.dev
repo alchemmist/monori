@@ -2,8 +2,14 @@
 # extra), Chromium, and its system libraries into cached build layers so
 # `make up` doesn't reinstall them on every start. Source is still bind-mounted
 # and the server runs with --reload for hot iteration.
-FROM ghcr.io/astral-sh/uv:python3.12-bookworm-slim
-
+FROM rust:1.100.0-bookworm AS rust
+FROM python:3.12-bookworm AS dependencies
+COPY --from=rust /usr/local/cargo/bin /usr/local/cargo/bin
+COPY --from=rust /usr/local/rustup /usr/local/rustup
+ENV RUSTUP_HOME=/usr/local/rustup PATH=/usr/local/cargo/bin:$PATH
+COPY Cargo.toml Cargo.lock /app/
+COPY kernel /app/kernel
+COPY mfk /app/mfk
 WORKDIR /app
 ENV UV_PROJECT_ENVIRONMENT=/opt/venv \
     UV_LINK_MODE=copy \
@@ -15,8 +21,9 @@ COPY pyproject.toml ./
 COPY common ./common
 COPY ci ./ci
 COPY server ./server
-RUN uv sync --group test \
-    && uv run playwright install --with-deps chromium
+RUN pip install --no-cache-dir "uv==0.11.26" \
+    && uv sync --no-editable-package monori-mfk --group test \
+    && uv run --no-sync playwright install --with-deps chromium
 
 # --no-sync: run against the baked venv as-is (keeps the connectors extra; the
 # app package is imported straight from the bind-mounted source, not installed)

@@ -50,8 +50,10 @@ _TX_VALUES: tuple[int | str | None, ...] = (
     "manual",
     0,
 )
-_LINK_SHAPE = "CREATE TABLE r (refund_tx_id INTEGER, original_tx_id INTEGER, amount TEXT)"
-_LINK_BLOB = "INSERT INTO r VALUES (?, ?, x'010203')"
+_LINK_SHAPE = (
+    "CREATE TABLE r (refund_tx_id INTEGER, original_tx_id INTEGER, amount TEXT, part_uid TEXT)"
+)
+_LINK_BLOB = "INSERT INTO r VALUES (?, ?, x'010203', NULL)"
 _COUNT_SHAPE = "CREATE TABLE r (c)"
 _COUNT_INSERT = "INSERT INTO r VALUES (?)"
 

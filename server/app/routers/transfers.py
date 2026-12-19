@@ -218,6 +218,7 @@ def create_transfer(
         raise HTTPException(400, "cannot transfer to the same account")
     c = conn()
     try:
+        begin_write(c)
         if not account_exists(c, body.from_account_id, uid) or not account_exists(
             c,
             body.to_account_id,

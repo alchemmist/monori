@@ -1,3 +1,4 @@
+import { allocation } from "../engine/splitAmounts.js";
 import { useId, useRef } from "react";
 
 interface AllocationBarProps {
@@ -19,36 +20,21 @@ export default function AllocationBar({ amounts, total, colors, onChange }: Allo
     const stopDrag = () => {
         groupDrag.current = null;
     };
-    const boundaries = amounts
-        .slice(0, -1)
-        .map((_, index) => amounts.slice(0, index + 1).reduce((sum, amount) => sum + amount, 0));
-    const stops = amounts.reduce(
-        (result, amount, index) => {
-            const from = result.position;
-            const to = from + (amount / total) * 100;
-            const color = colors[index % colors.length];
-            result.colors.push(`${color} ${from}%`, `${color} ${to}%`);
-            result.position = to;
-            return result;
-        },
-        { colors: [] as string[], position: 0 },
-    );
+    const { stops } = allocation(amounts);
+    const boundaries = stops.slice(0, -1);
+    const gradient = stops.map((end, index) => {
+        const from = stops[index - 1] ?? 0;
+        return `${colors[index % colors.length]} ${(from / total) * 100}% ${(end / total) * 100}%`;
+    });
 
-    const moveBoundary = (index: number, value: number) => {
-        const previous = index === 0 ? 0 : boundaries[index - 1]!;
-        const next = index === boundaries.length - 1 ? total : boundaries[index + 1]!;
-        const boundary = Math.max(previous + 1, Math.min(next - 1, value));
-        const nextAmounts = [...amounts];
-        nextAmounts[index] = boundary - previous;
-        nextAmounts[index + 1] = next - boundary;
-        onChange(nextAmounts);
-    };
+    const moveBoundary = (index: number, value: number) =>
+        onChange(allocation(amounts, { boundary: [index, value] }).parts);
 
     return (
         <>
             <div
                 className="split-allocation"
-                style={{ background: `linear-gradient(90deg, ${stops.colors.join(", ")})` }}
+                style={{ background: `linear-gradient(90deg, ${gradient.join(", ")})` }}
             >
                 {boundaries.map((boundary, index) => (
                     <input
@@ -78,19 +64,11 @@ export default function AllocationBar({ amounts, total, colors, onChange }: Allo
                         onPointerMove={(event) => {
                             const start = groupDrag.current;
                             if (!start || start.pointerId !== event.pointerId) return;
-                            // A common offset only changes the two outside shares.
-                            const last = start.amounts.length - 1;
-                            const distance = Math.round((event.clientX - start.x) * start.scale);
-                            const delta = Math.max(
-                                1 - start.amounts[0]!,
-                                Math.min(start.amounts[last]! - 1, distance),
-                            );
+                            const shift = Math.round((event.clientX - start.x) * start.scale);
+                            const { delta, parts } = allocation(start.amounts, { shift });
                             if (delta === start.delta) return;
                             start.delta = delta;
-                            const shifted = [...start.amounts];
-                            shifted[0] = shifted[0]! + delta;
-                            shifted[last] = shifted[last]! - delta;
-                            onChange(shifted);
+                            onChange(parts);
                         }}
                         onPointerUp={stopDrag}
                         onPointerCancel={stopDrag}

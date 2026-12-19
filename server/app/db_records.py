@@ -250,6 +250,7 @@ class SplitRecord:
     category_id: int
     amount: int
     comment: str
+    uid: str | None = None
 
     @classmethod
     def from_row(cls, row: DatabaseRow) -> "SplitRecord":
@@ -257,6 +258,7 @@ class SplitRecord:
         return cls(
             id=row_int(row, "id"),
             transaction_id=row_int(row, "transaction_id"),
+            uid=row_str(row, "uid"),
             category_id=row_int(row, "category_id"),
             amount=row_int(row, "amount"),
             comment=row_str(row, "comment"),

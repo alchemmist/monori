@@ -89,6 +89,7 @@ def test_amount_and_moscow_time(monkeypatch: pytest.MonkeyPatch) -> None:
         [_item("2")],
         [_item() | {"amount": "+1 ₽"}],
         [_item() | {"amount": "100 USD"}],
+        [_item() | {"amount": "+90 071 992 547 409,92 ₽"}],
         [_item() | {"key": "3"}],
         [_item() | {"stamp": ""}],
     ],

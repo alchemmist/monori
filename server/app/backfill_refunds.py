@@ -2,6 +2,7 @@
 """One-off legacy refund migration using authoritative bank references, not guesses."""
 
 import argparse
+import json
 import os
 import sqlite3
 import sys
@@ -9,6 +10,7 @@ from collections import Counter, defaultdict
 from contextlib import closing
 from pathlib import Path
 
+import monori_mfk
 from pydantic import ConfigDict, Field, TypeAdapter, ValidationError
 from pydantic.dataclasses import dataclass as pydantic_dataclass
 
@@ -71,6 +73,7 @@ def plan(c: DatabaseConnection, statement: Statement) -> list[tuple[int, int]]:
     if not refunds_by_id:
         return []
     resolved = _resolve(c, statement)
+    debits: dict[int, int] = {}
     groups: dict[int, list[tuple[int, int]]] = defaultdict(list)
     for op in statement.operations:
         if op.original_bank_id is None or op.original_bank_id in refunds_by_id:
@@ -80,7 +83,7 @@ def plan(c: DatabaseConnection, statement: Statement) -> list[tuple[int, int]]:
         if refund is None or purchase is None:
             continue
         row = c.execute(
-            "SELECT r.amount FROM transactions r JOIN transactions p ON p.id=?"
+            "SELECT r.amount, p.amount AS debit FROM transactions r JOIN transactions p ON p.id=?"
             " JOIN categories cat ON cat.id=r.category_id"
             " JOIN category_groups g ON g.id=cat.group_id"
             " JOIN category_group_types gt ON gt.id=g.type_id"
@@ -95,18 +98,26 @@ def plan(c: DatabaseConnection, statement: Statement) -> list[tuple[int, int]]:
             (purchase, refund, statement.user_id),
         ).fetchone()
         if row is not None:
+            debits[purchase] = row_int(row, "debit")
             groups[purchase].append((refund, row_int(row, "amount")))
     links: list[tuple[int, int]] = []
     for purchase, refunds in groups.items():
-        budget = c.execute(
-            "SELECT -p.amount-COALESCE(SUM(r.amount),0) AS remaining FROM transactions p"
-            " LEFT JOIN refund_links l ON l.original_tx_id=p.id"
-            " LEFT JOIN transactions r ON r.id=l.refund_tx_id WHERE p.id=? GROUP BY p.id,p.amount",
-            (purchase,),
-        ).fetchone()
-        if budget is not None and sum(amount for _, amount in refunds) <= row_int(
-            budget, "remaining"
-        ):
+        linked = [
+            row_int(row, "credit")
+            for row in c.execute(
+                "SELECT r.amount AS credit FROM refund_links l"
+                " JOIN transactions r ON r.id=l.refund_tx_id WHERE l.original_tx_id=?",
+                (purchase,),
+            )
+        ]
+        request = {
+            "reserve": {
+                "purchases": [(purchase, debits[purchase], linked)],
+                "requests": [(amount, [purchase]) for _, amount in refunds],
+            }
+        }
+        result = json.loads(monori_mfk.calculate(json.dumps(request)))
+        if "value" in result and result["value"]["targets"] == [purchase] * len(refunds):
             links.extend((refund, purchase) for refund, _ in refunds)
     return links
 

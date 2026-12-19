@@ -46,6 +46,32 @@ describe("RefundDialog", () => {
         expect(close).toHaveBeenCalledOnce();
     });
 
+    it("sends the selected allocation UID rather than the parent or sort position", async () => {
+        window.history.replaceState({}, "", "/");
+        const receipt = {
+            ...purchase,
+            splits: [
+                { id: 8, categoryId: 4, amount: -6000, comment: "Paperback" },
+                { id: 9, uid: "food", categoryId: 5, amount: -4000, comment: "Groceries" },
+            ],
+        };
+        seed({ transactions: [receipt, refund] });
+        vi.spyOn(api, "refundSuggestions").mockResolvedValue({ rows: [receipt] });
+        const link = vi
+            .spyOn(api, "linkRefund")
+            .mockResolvedValue({ refundOfId: 1, categoryId: 5 });
+        const { user } = renderUI(<RefundDialog transaction={refund} onClose={vi.fn()} />);
+        await user.click(screen.getByRole("button", { name: /original purchase/i }));
+        await user.click(await screen.findByRole("option", { name: /Groceries/ }));
+        await user.click(screen.getByRole("button", { name: "Link refund" }));
+        await waitFor(() => expect(link).toHaveBeenCalledWith(2, 1, "food"));
+        expect(useStore.getState().snapshot?.transactions.find((t) => t.id === 2)).toMatchObject({
+            refundOfId: 1,
+            refundPartId: "food",
+            categoryId: 5,
+        });
+    });
+
     it("searches beyond suggestions and links a purchase missing from the snapshot", async () => {
         window.history.replaceState({}, "", "/");
         const adjustment = { ...refund, amount: 400, description: "Card adjustment" };

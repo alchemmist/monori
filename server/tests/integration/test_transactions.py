@@ -644,6 +644,15 @@ def test_splits_are_atomic_and_visible_in_snapshot(api: Api, client: TestClient)
     )
     assert bad.status_code == 400
     assert api.tx_by(tx).splits == row.splits
+    parts = response.json()["splits"]
+    for part in parts:
+        del part["id"]
+    url = f"/api/transactions/{tx}/splits"
+    assert client.put(url, json={"parts": list(reversed(parts))}).status_code == 200
+    assert api.tx_by(tx).splits == list(reversed(row.splits))
+    parts[0]["uid"] = parts[1]["uid"]
+    assert client.put(url, json={"parts": parts}).status_code == 409
+    assert api.tx_by(tx).splits == list(reversed(row.splits))
     assert client.patch(f"/api/transactions/{tx}", json={"amount": -11_00}).status_code == 400
 
     assert client.put(f"/api/transactions/{tx}/splits", json={"parts": []}).status_code == 200
@@ -820,3 +829,52 @@ def test_invalid_transaction_links(client: TestClient) -> None:
     for link in ("short", "!" * 22, "z" * 36):
         assert client.get(f"/api/transaction-links/{link}").status_code == 404
     assert client.post("/api/transaction-links", json={"ids": []}).status_code == 422
+
+
+def test_refund_part_survives_reorder_and_rejects_stale_or_excess_writes(
+    api: Api, client: TestClient
+) -> None:
+    group = api.group("Shopping")
+    one, two = api.category("Food", group), api.category("Supplies", group)
+    purchase = api.tx("2026-03-01", -1000)
+    first = api.tx("2026-03-02", 350)
+    second = api.tx("2026-04-02", 100)
+    url = f"/api/transactions/{purchase}/splits"
+    parts = client.put(
+        url,
+        json={"parts": [{"categoryId": one, "amount": -400}, {"categoryId": two, "amount": -600}]},
+    ).json()["splits"]
+    for part in parts:
+        del part["id"]
+    target = {"originalId": purchase, "partUid": parts[0]["uid"]}
+    link = f"/api/transactions/{first}/refund"
+    assert client.put(link, json={"originalId": purchase}).status_code == 400
+    assert client.put(link, json={**target, "partUid": "stale"}).status_code == 409
+    assert client.put(link, json=target).json()["categoryId"] == one
+    assert api.tx_by(first).refund_part_id == parts[0]["uid"]
+    assert client.patch(f"/api/transactions/{first}", json={"amount": 401}).status_code == 400
+    assert api.tx_by(first).amount == 350
+    assert client.put(url, json={"parts": parts[::-1]}).status_code == 200
+    assert api.tx_by(purchase).splits[1].uid == api.tx_by(first).refund_part_id
+    assert client.put(url, json={"parts": []}).status_code == 409
+    assert (
+        client.put(
+            url, json={"parts": [{**parts[0], "amount": -300}, {**parts[1], "amount": -700}]}
+        ).status_code
+        == 400
+    )
+    assert api.tx_by(purchase).splits[1].amount == -400
+    assert client.patch(f"/api/transactions/{first}", json={"hidden": True}).status_code == 200
+    assert client.put(f"/api/transactions/{second}/refund", json=target).status_code == 400
+    choices = client.get(f"/api/transactions/{second}/refund-suggestions?include_all=true").json()[
+        "rows"
+    ]
+    assert [p["uid"] for row in choices if row["id"] == purchase for p in row["splits"]] == [
+        parts[1]["uid"]
+    ]
+    target["partUid"] = parts[1]["uid"]
+    assert client.put(f"/api/transactions/{second}/refund", json=target).status_code == 200
+    assert api.tx_by(second).category_id == two
+    assert client.delete(link).status_code == 200
+    assert client.delete(f"/api/transactions/{second}/refund").status_code == 200
+    assert client.put(url, json={"parts": []}).status_code == 200
