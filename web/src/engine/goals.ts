@@ -45,11 +45,11 @@ export function goalSchedule(
     const planned = new Map(
         assignments.filter((a) => a.period >= start).map((a) => [a.period, number(a.amount)]),
     );
-    // Distribution always emits the start month, even for a fully funded goal.
-    // Clear later cells omitted from the replacement schedule.
+    // Clear only assignments omitted after the end of the new schedule.
+    const end = [...planned.keys()].sort().at(-1)!;
     for (const cell of snapshot.budgets) {
         const key = period(cell.year, cell.month);
-        if (key > start && !planned.has(key)) planned.set(key, 0);
+        if (key > end) planned.set(key, 0);
     }
     return [...planned].map(([key, amount]) => ({
         categoryId: goal.id,
