@@ -13,7 +13,7 @@ monori-ci = { workspace = true }
 monori-server = { workspace = true }
 
 [tool.uv.workspace]
-members = ["common", "ci", "server"]
+members = ["common", "ci", "server", "mfk/bindings/python"]
 
 [dependency-groups]
 format = ["monori-ci", "ruff==0.17.6"]
@@ -65,7 +65,7 @@ testpaths = ["server/tests", "ci/tests"]
 markers = ["integration: integration test that stands up real dependencies"]
 
 [tool.coverage.run]
-source = ["common", "ci", "server"]
+source = ["common", "ci", "server", "mfk/bindings/python"]
 omit = ["*/tests/*", "**/mutants/**"]
 
 [tool.coverage.report]
@@ -74,7 +74,7 @@ fail_under = 80
 [tool.ruff]
 target-version = "py312"
 line-length = 100
-src = ["common", "ci", "server"]
+src = ["common", "ci", "server", "mfk/bindings/python"]
 exclude = ["web/prototypes", "**/mutants/**"]
 force-exclude = true
 
@@ -124,7 +124,7 @@ exclude_dirs = ["server/tests", "ci/tests", "**/.venv/**", "**/build/**", "**/mu
 skips = ["B105"]
 
 [tool.vulture]
-paths = ["common", "ci", "server"]
+paths = ["common", "ci", "server", "mfk/bindings/python"]
 exclude = ["*/.venv/*", "*/build/*", "*/mutants/*"]
 min_confidence = 80
 ignore_names = ["referer", "predicate", "user_data_dir", "user_agent", "accept_downloads"]

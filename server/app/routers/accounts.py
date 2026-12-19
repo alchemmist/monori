@@ -1,10 +1,12 @@
 # Copyright (c) 2026
 """Provide backend functionality."""
 
+import json
 import re
 from datetime import UTC, datetime
 from typing import Annotated
 
+import monori_mfk
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import ConfigDict, Field, field_validator
 from pydantic.dataclasses import dataclass as pydantic_dataclass
@@ -446,17 +448,36 @@ def reconcile_account(
         if not acc:
             raise HTTPException(404, "account not found")
 
-        total = c.execute(
-            "SELECT COALESCE(SUM(amount),0) AS total FROM transactions"
-            " WHERE account_id=? AND hidden = 0"
-            " AND (category_id IS NOT NULL OR transfer_id IS NOT NULL"
-            "      OR source IN ('transfer', 'adjustment'))",
+        rows = c.execute(
+            "SELECT t.amount, t.category_id, t.source, t.transfer_id, t.hidden,"
+            " EXISTS(SELECT 1 FROM splits s WHERE s.transaction_id=t.id) AS has_parts"
+            " FROM transactions t WHERE t.account_id=?",
             (account_id,),
-        ).fetchone()
-        current = row_int(acc, "opening_balance") + (
-            row_int(total, "total") if total is not None else 0
         )
-        delta = body.actual_balance - current
+        movements = [
+            {
+                "accountId": account_id,
+                "amount": row_int(row, "amount"),
+                "categoryId": row_optional_int(row, "category_id"),
+                "source": row["source"],
+                "transferId": row["transfer_id"],
+                "hidden": bool(row["hidden"]),
+                "hasParts": bool(row["has_parts"]),
+            }
+            for row in rows
+        ]
+        ledger = {
+            "accounts": [{"id": account_id, "openingBalance": row_int(acc, "opening_balance")}],
+            "transactions": movements,
+        }
+        request = {
+            "balances": {"snapshot": ledger, "actual": {str(account_id): body.actual_balance}}
+        }
+        result = json.loads(monori_mfk.calculate(json.dumps(request)))
+        if "error" in result:
+            raise HTTPException(422, result["error"]["code"])
+        account = result["value"][str(account_id)]
+        current, delta = int(account["accepted"]), int(account["delta"])
         now = datetime.now(UTC)
         adjustment_id = None
         if delta != 0:

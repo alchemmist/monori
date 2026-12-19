@@ -104,6 +104,7 @@ class SplitResponse:
     """Represent SplitResponse."""
 
     id: int
+    uid: str | None = Field(default=None, kw_only=True)
     amount: int
     comment: str
     category_id: int = Field(..., serialization_alias="categoryId", validation_alias="categoryId")
@@ -290,6 +291,7 @@ def serialize_tx(
         splits=[
             SplitResponse(
                 id=split.id,
+                uid=split.uid,
                 category_id=split.category_id,
                 amount=split.amount,
                 comment=split.comment,
@@ -313,7 +315,7 @@ def serialize_transactions(
     refunds: dict[int, dict[int, int]] = {}
     for chunk in batched(ids, SPLIT_FETCH_BATCH_SIZE):
         for split in cur.execute(
-            "SELECT id, transaction_id, category_id, amount, comment"
+            "SELECT id, transaction_id, category_id, amount, comment, CAST(uid AS TEXT) AS uid"
             " FROM splits WHERE transaction_id IN (SELECT value FROM json_each(?))"
             " ORDER BY transaction_id, sort, id",
             (json.dumps(chunk),),

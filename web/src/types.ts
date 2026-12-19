@@ -74,6 +74,7 @@ export interface Category {
 }
 
 export interface TransactionSplit {
+    uid?: string | null | undefined;
     id: Id | string;
     categoryId: Id;
     amount: number;

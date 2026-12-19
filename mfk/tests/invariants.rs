@@ -391,3 +391,19 @@ fn diff_preserves_present_nulls() {
     assert_eq!(removed["kind"], "remove");
     assert_eq!(removed["after"], Value::Null);
 }
+
+#[test]
+fn monori_reconciliation_counts_split_parents_once_and_checks_delta() {
+    let mut request = json!({"balances":{"snapshot":{"accounts":[{"id":1,"openingBalance":100}],"transactions":[
+        {"accountId":1,"amount":-40,"hasParts":true},
+        {"accountId":1,"amount":50},
+        {"accountId":1,"amount":-20,"categoryId":3,"hidden":true},
+        {"accountId":1,"amount":-5,"source":"adjustment","hidden":true}
+    ]},"actual":{"1":75}}});
+    assert_eq!(
+        run(&request)["value"]["1"],
+        json!({"accepted":"55","delta":"20"})
+    );
+    request["balances"]["actual"]["1"] = json!(i64::MIN);
+    assert_eq!(run(&request)["error"]["code"], "overflow");
+}

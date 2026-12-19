@@ -16,23 +16,17 @@ struct Stats {
     amounts: Vec<(i64, usize)>,
     week: [i128; 7],
     days: [i128; 31],
-    merchants: Map<String, (i128, usize)>,
+    merchants: Map<String, (i128, usize, String)>,
 }
 impl Stats {
     fn add(&mut self, amount: i64, i: usize, date: Date, description: &str) {
-        if amount == 0 {
+        if amount <= 0 {
             return;
         }
         self.amounts.push((amount, i));
         self.week[date.weekday().number_days_from_monday() as usize] += i128::from(amount);
         self.days[date.day() as usize - 1] += i128::from(amount);
-        let key = description
-            .to_uppercase()
-            .replace(|c: char| c.is_ascii_digit() || c == '*', " ")
-            .split_whitespace()
-            .take(3)
-            .collect::<Vec<_>>()
-            .join(" ");
+        let key = merchant(description);
         let v = self
             .merchants
             .entry(if key.is_empty() {
@@ -41,6 +35,9 @@ impl Stats {
                 key
             })
             .or_default();
+        if v.1 == 0 {
+            v.2 = description.to_string();
+        }
         v.0 += i128::from(amount);
         v.1 += 1;
     }
@@ -59,7 +56,7 @@ impl Stats {
         let top = merchants
             .into_iter()
             .take(limit)
-            .map(|(key, (total, n))| Ok(json!({"name":key,"total":money(total)?,"count":n})))
+            .map(|(key, (total, n,full))| Ok(json!({"name":key,"fullName":if full.is_empty(){&key}else{&full},"total":money(total)?,"count":n})))
             .collect::<Result<Vec<_>>>()?;
         Ok(json!({
             "count": self.amounts.len(),
@@ -71,7 +68,7 @@ impl Stats {
         }))
     }
 }
-fn ratio(n: i128, d: i128) -> Result<Value> {
+pub(crate) fn ratio(n: i128, d: i128) -> Result<Value> {
     Ok(if d == 0 {
         Value::Null
     } else {
@@ -136,7 +133,7 @@ impl Reports {
                 id.clone(),
                 json!({"total":money(total)?,"months":values,"years":yearly}),
             );
-            if total > 0 {
+            if series.values().any(|n| *n != 0) {
                 let c = s
                     .categories
                     .binary_search_by(|c| c.id.cmp(id))
@@ -159,11 +156,20 @@ impl Reports {
                     }
                 }
             }
+            let mut other_years = Map::<String, i128>::new();
+            for (p, n) in &other {
+                *other_years.entry(p[..4].to_owned()).or_default() += n;
+            }
+            let other_total = money(other.values().sum())?;
+            let other_years = other_years
+                .into_iter()
+                .map(|(k, n)| Ok((k, money(n)?)))
+                .collect::<Result<Map<_, _>>>()?;
             let other = other
                 .into_iter()
                 .map(|(k, v)| Ok((k, money(v)?)))
                 .collect::<Result<Map<_, _>>>()?;
-            ranks.push(json!({"top":top,"other":other}));
+            ranks.push(json!({"top":top,"other":other,"years":other_years,"total":other_total}));
         }
         let [income, expense] = self.stats;
         Ok(json!({
@@ -352,6 +358,10 @@ impl Book {
                     }));
                 }
             }
+            if row.reversed {
+                net = -net;
+                envelope = -envelope;
+            }
             if !row.income {
                 let month = months.entry(p).or_default();
                 *month.out.entry(row.category.clone()).or_default() -= i128::from(envelope);
@@ -361,7 +371,7 @@ impl Book {
                 trace.push(json!({
                     "rule": "A1", "fact": f.movement.id, "part": row.part,
                     "category": row.category, "period": p.label(),
-                    "gross": row.gross.get().to_string(), "net": net.to_string(),
+                    "gross": row.gross.get().to_string(), "net": net.to_string(),"signed": if row.income{net}else{-net}.to_string(),
                     "envelope": (!row.income).then(||envelope.to_string())
                 }));
             }
@@ -386,9 +396,9 @@ impl Book {
                     "fact": f.movement.id, "part": row.part, "category": row.category,
                     "date": f.movement.date, "account": f.movement.account,
                     "kind": if row.income { "income" } else { "expense" },
-                    "gross": row.gross.get().to_string(), "net": net.to_string(),
-                    "refunded": (row.gross.get()-net).to_string(), "refunds": links,
-                    "refundable": (!row.income).then(||row.remaining.to_string()),
+                    "gross": row.gross.get().to_string(), "net": net.to_string(),"signed": if row.income{net}else{-net}.to_string(),
+                    "refunded": (row.gross.get()-net.abs()).to_string(), "refunds": links,
+                    "refundable": (!row.income && !row.reversed).then(||row.remaining.to_string()),
                     "envelope_outflow": (!row.income).then(||envelope.to_string())
                 }));
             }
@@ -552,7 +562,7 @@ impl Book {
             if let Some(v) = trace.as_deref_mut() {
                 v.push(json!({
                     "rule": "B1", "period": p.label(), "previous": money(previous)?,
-                    "debt": money(debt)?, "income": money(m.income)?,
+                    "debt": money(debt)?, "income": money(m.income)?,"inflow":money(m.income+m.opening)?,
                     "opening": money(m.opening)?, "late": money(m.late)?,
                     "assigned": money(assigned)?, "available": money(available)?
                 }));
@@ -571,7 +581,7 @@ impl Book {
                     p.label(),
                     json!({
                         "available": money(available)?, "overspent": money(overspent)?,
-                        "assigned": money(assigned)?, "income": money(m.income)?,
+                        "assigned": money(assigned)?, "income": money(m.income)?,"inflow":money(m.income+m.opening)?,
                         "opening": money(m.opening)?, "refunds": money(m.late)?,
                         "categories": cells, "groups": groups
                     }),
@@ -587,4 +597,31 @@ impl Book {
             "worst": worst, "overrun": money(overruns.values().sum())?}
         }))
     }
+}
+
+pub(crate) fn merchant(description: &str) -> String {
+    description
+        .to_uppercase()
+        .replace(|c: char| c.is_ascii_digit() || c == '*', " ")
+        .split_whitespace()
+        .take(3)
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+pub(crate) fn annual(series: Map<String, [i64; 2]>) -> Result<Value> {
+    let mut report = Reports::default();
+    for (p, [i, e]) in series {
+        report
+            .monthly
+            .insert(Period::parse(&p)?, [i.into(), e.into()]);
+    }
+    let state = State {
+        currency: "RUB".into(),
+        accounts: vec![],
+        groups: Map::new(),
+        categories: vec![],
+        facts: vec![],
+        assignments: vec![],
+    };
+    Ok(report.output(&state, 0)?["annual"].take())
 }

@@ -644,6 +644,15 @@ def test_splits_are_atomic_and_visible_in_snapshot(api: Api, client: TestClient)
     )
     assert bad.status_code == 400
     assert api.tx_by(tx).splits == row.splits
+    parts = response.json()["splits"]
+    for part in parts:
+        del part["id"]
+    url = f"/api/transactions/{tx}/splits"
+    assert client.put(url, json={"parts": list(reversed(parts))}).status_code == 200
+    assert api.tx_by(tx).splits == list(reversed(row.splits))
+    parts[0]["uid"] = parts[1]["uid"]
+    assert client.put(url, json={"parts": parts}).status_code == 409
+    assert api.tx_by(tx).splits == list(reversed(row.splits))
     assert client.patch(f"/api/transactions/{tx}", json={"amount": -11_00}).status_code == 400
 
     assert client.put(f"/api/transactions/{tx}/splits", json={"parts": []}).status_code == 200

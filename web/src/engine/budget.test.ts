@@ -5,7 +5,6 @@ import {
     buildTxIndex,
     buildBudgetIndex,
     buildOpeningIndex,
-    computeYear,
     computeRange,
     firstBudgetYear,
     groupTotals,
@@ -159,21 +158,12 @@ const categories = [
     { id: 10, groupId: 1, name: "Job" },
     { id: 20, groupId: 2, name: "Groceries" },
 ];
-const groupKindById = new Map(groups.map((g) => [g.id, g.kind]));
-
-function yearOf(
-    transactions: Parameters<typeof buildTxIndex>[0],
-    budgets: BudgetCell[],
-    prev: ReturnType<typeof computeYear> | null = null,
-) {
-    return computeYear({
-        year: 2024,
-        categories,
-        groupKindById,
-        txIndex: buildTxIndex(transactions),
-        budgetIndex: buildBudgetIndex(budgets),
-        prev,
-    });
+function yearOf(transactions: Parameters<typeof buildTxIndex>[0], budgets: BudgetCell[]) {
+    return computeRange(
+        buildSnapshot({ accounts: [], groups, categories, transactions, budgets }),
+        2024,
+        2024,
+    ).get(2024)!;
 }
 
 describe("computeYear", () => {
@@ -212,14 +202,16 @@ describe("computeYear", () => {
     });
 
     it("keeps goal activity out of expense overspend", () => {
-        const goal = computeYear({
-            year: 2024,
-            categories: [{ id: 30, groupId: 3 }],
-            groupKindById: new Map([[3, "goal"]]),
-            txIndex: buildTxIndex([{ date: "2024-01-15", amount: -5_000, categoryId: 30 }]),
-            budgetIndex: buildBudgetIndex([]),
-            prev: null,
-        });
+        const goal = computeRange(
+            buildSnapshot({
+                accounts: [],
+                groups: [{ id: 3, kind: "goal" }],
+                categories: [{ id: 30, groupId: 3 }],
+                transactions: [{ date: "2024-01-15", amount: -5000, categoryId: 30 }],
+            }),
+            2024,
+            2024,
+        ).get(2024)!;
         expect(goal.byCategory.get(30)![0]!.balance).toBe(-5_000);
         expect(goal.overspent[0]).toBe(0);
     });
@@ -341,20 +333,23 @@ describe("groupTotals", () => {
         { id: 20, groupId: 2, name: "Groceries" },
         { id: 21, groupId: 2, name: "Fun" },
     ];
-    const res = computeYear({
-        year: 2024,
-        categories: cats,
-        groupKindById: new Map(g.map((x) => [x.id, x.kind])),
-        txIndex: buildTxIndex([
-            { date: "2024-01-15", amount: -300, categoryId: 20 }, // balance 1000-300 = 700 (+)
-            { date: "2024-01-16", amount: -900, categoryId: 21 }, // balance 100-900 = -800 (−)
-        ]),
-        budgetIndex: buildBudgetIndex([
-            { year: 2024, month: 1, categoryId: 20, amount: 1000 },
-            { year: 2024, month: 1, categoryId: 21, amount: 100 },
-        ]),
-        prev: null,
-    });
+    const res = computeRange(
+        buildSnapshot({
+            accounts: [],
+            groups: g,
+            categories: cats,
+            transactions: [
+                { date: "2024-01-15", amount: -300, categoryId: 20 }, // balance 1000-300 = 700 (+)
+                { date: "2024-01-16", amount: -900, categoryId: 21 }, // balance 100-900 = -800 (−)
+            ],
+            budgets: [
+                { year: 2024, month: 1, categoryId: 20, amount: 1000 },
+                { year: 2024, month: 1, categoryId: 21, amount: 100 },
+            ],
+        }),
+        2024,
+        2024,
+    ).get(2024)!;
 
     it("sums budgeted and outflows and only positive balances across the group", () => {
         const months = groupTotals(res, cats, 2);

@@ -1,3 +1,4 @@
+import { balances, number as minor } from "./engine/kernel.js";
 import { create } from "zustand";
 import { api } from "./api.js";
 import { createDemoView } from "./demo/demoData.js";
@@ -1532,16 +1533,10 @@ export const useStore = create<StoreState>((set, get) => ({
     async reconcileAccount(id, actualBalance) {
         if (isDemo()) {
             const snapshot = requireSnapshot(get().snapshot);
-            const account = snapshot.accounts.find((candidate) => candidate.id === id);
-            const balance = account
-                ? snapshot.transactions
-                      .filter((t) => t.accountId === id)
-                      .reduce(
-                          (sum, transaction) => sum + transaction.amount,
-                          account.openingBalance ?? 0,
-                      )
-                : 0;
-            const delta = actualBalance - balance;
+            const result = balances(snapshot, { [id]: actualBalance })[id];
+            if (!result || result.delta === null) throw new Error("Account not found");
+            const balance = minor(result.accepted);
+            const delta = minor(result.delta);
             let transactions = snapshot.transactions;
             let adjustmentTxId: Id | null = null;
             if (delta !== 0) {

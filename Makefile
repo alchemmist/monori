@@ -25,7 +25,7 @@ CLOC_EXCLUDE_DIRS := .git,.worktrees,.claude,node_modules,.venv,__pycache__,.pyt
         load load-api load-api-auth load-api-read load-api-write load-api-import load-e2e load-fe load-sqlite load-report \
         schema-diagram check
 
-install:
+install: mfk-web
 	cd web && npm install --no-audit --no-fund
 	cd tools/frontend-perf && npm install --no-audit --no-fund
 	uv sync --all-groups
@@ -105,10 +105,10 @@ deploy:
 api:
 	uv run --locked --group runtime uvicorn monori.server.app.main:app --port $(API_PORT) --reload
 
-web:
+web: mfk-web
 	cd web && API_PORT=$(API_PORT) npm run dev
 
-build:
+build: mfk-web
 	cd web && npm run build
 	rm -rf server/static
 	cp -r web/dist server/static
@@ -516,3 +516,8 @@ mfk-proofs:
 mfk-compare: mfk-wasm
 	web/node_modules/.bin/tsc --noCheck --target es2022 --module esnext --outDir target/mfk-baseline web/src/engine/analytics.ts web/src/engine/budget.ts web/src/engine/goals.ts
 	TZ=UTC node mfk/tests/compare.mjs
+
+.PHONY: mfk-web
+mfk-web: mfk-wasm
+	mkdir -p web/mfk
+	cp target/mfk-web/mfk_wasm* web/mfk/

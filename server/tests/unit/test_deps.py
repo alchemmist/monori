@@ -17,7 +17,7 @@ def test_serialize_transactions_chunks_split_lookup() -> None:
         CREATE TABLE accounts (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL);
         CREATE TABLE splits (
             id INTEGER PRIMARY KEY, transaction_id INTEGER, category_id INTEGER,
-            amount INTEGER, comment TEXT, sort INTEGER DEFAULT 0
+            amount INTEGER, comment TEXT, uid TEXT DEFAULT 'test', sort INTEGER DEFAULT 0
         );
         CREATE TABLE refund_links (
             refund_tx_id INTEGER PRIMARY KEY, original_tx_id INTEGER NOT NULL

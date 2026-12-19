@@ -78,6 +78,7 @@ export const categorySchema = z.strictObject({
 });
 
 export const transactionSplitSchema = z.strictObject({
+    uid: z.string().nullable().optional(),
     id,
     categoryId: id,
     amount: z.number(),

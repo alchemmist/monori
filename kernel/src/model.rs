@@ -165,6 +165,7 @@ pub(crate) struct Row {
     pub part: Option<PartId>,
     pub category: CategoryId,
     pub income: bool,
+    pub reversed: bool,
     pub gross: Positive,
     pub remaining: i64,
     pub refunds: Vec<usize>,
@@ -182,6 +183,7 @@ pub(crate) struct Entry {
     pub known: Date,
     pub amount: Money,
     pub peer: Option<usize>,
+    pub isolated: bool,
     pub target: Option<usize>,
     pub fee: i64,
 }
@@ -219,7 +221,14 @@ impl Book {
         }
         Ok(cells)
     }
-    pub fn compile(mut state: State) -> Result<Self> {
+    pub fn compile(state: State) -> Result<Self> {
+        Self::compile_import(state, &BTreeSet::new(), &BTreeSet::new())
+    }
+    pub fn compile_import(
+        mut state: State,
+        legacy: &BTreeSet<String>,
+        isolated: &BTreeSet<String>,
+    ) -> Result<Self> {
         if !crate::currency(&state.currency) {
             return Err(err("invalid_currency", &state.currency));
         }
@@ -294,6 +303,7 @@ impl Book {
                 known,
                 amount: Money(amount),
                 peer: None,
+                isolated: isolated.contains(&m.id),
                 target: None,
                 fee: 0,
             });
@@ -324,6 +334,7 @@ impl Book {
                     part,
                     category: category.clone(),
                     income,
+                    reversed: legacy.contains(&m.id),
                     gross: Positive(gross),
                     remaining: gross,
                     refunds: vec![],
@@ -333,7 +344,7 @@ impl Book {
             match op {
                 Operation::Income { category, parts } | Operation::Expense { category, parts } => {
                     let income = matches!(op, Operation::Income { .. });
-                    if amount == 0 || income != (amount > 0) {
+                    if amount == 0 || (income != (amount > 0) && !legacy.contains(&m.id)) {
                         return Err(m.error("invalid_sign"));
                     }
                     let gross = amount.checked_abs().ok_or_else(|| m.error("overflow"))?;
@@ -399,7 +410,7 @@ impl Book {
                 if !f.hidden && state.facts[row.fact].hidden {
                     return Err(m.error("unavailable_target"));
                 }
-                if row.income {
+                if row.income || row.reversed {
                     return Err(m.error("invalid_target"));
                 }
                 let original = &entries[row.fact];

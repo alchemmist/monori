@@ -1,0 +1,473 @@
+use crate::{Movement, model::*};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::collections::{BTreeMap as Map, BTreeSet};
+
+#[derive(Deserialize, Default)]
+#[serde(default, rename_all = "camelCase")]
+pub(crate) struct Snapshot {
+    accounts: Vec<Bank>,
+    groups: Vec<Family>,
+    categories: Vec<Envelope>,
+    transactions: Vec<Transaction>,
+    budgets: Vec<Cell>,
+    transfers: Vec<Pair>,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Bank {
+    id: i64,
+    currency: Option<String>,
+    opening_balance: Option<i64>,
+    opening_date: Option<String>,
+}
+#[derive(Deserialize)]
+struct Family {
+    id: i64,
+    kind: Group,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Envelope {
+    id: i64,
+    group_id: i64,
+    goal_target: Option<i64>,
+    goal_target_date: Option<String>,
+    #[serde(default)]
+    archived: bool,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Pair {
+    out_tx_id: i64,
+    in_tx_id: i64,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Part {
+    id: Value,
+    uid: Option<String>,
+    category_id: i64,
+    amount: i64,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Cell {
+    category_id: i64,
+    amount: i64,
+    year: i32,
+    month: u8,
+}
+#[derive(Deserialize, Default)]
+#[serde(default, rename_all = "camelCase")]
+struct Transaction {
+    id: Option<i64>,
+    account_id: i64,
+    amount: i64,
+    date: String,
+    category_id: Option<i64>,
+    source: Option<String>,
+    description: String,
+    transfer_id: Option<String>,
+    refund_of_id: Option<i64>,
+    refund_part_id: Option<String>,
+    splits: Vec<Part>,
+    hidden: bool,
+    has_parts: bool,
+}
+fn opening(a: &Bank, first: Option<&str>, floor: Period) -> Period {
+    let raw = a.opening_date.as_deref().or(first).unwrap_or_default();
+    let mut parts = raw.split('-');
+    let year = parts.next().unwrap_or_default();
+    let month = parts.next().unwrap_or_default();
+    if year.len() != 4 || month.len() > 2 {
+        return floor;
+    }
+    Period::parse(&format!("{year}-{month:0>2}"))
+        .unwrap_or(floor)
+        .max(floor)
+}
+fn identity(v: &Value) -> Result<String> {
+    match v {
+        Value::String(s) if !s.is_empty() => Ok(s.clone()),
+        Value::Number(n) if n.is_i64() => Ok(n.to_string()),
+        _ => Err(err("missing_identity", "part")),
+    }
+}
+impl Snapshot {
+    fn earliest(&self) -> Map<i64, &str> {
+        let mut first = Map::new();
+        for tx in &self.transactions {
+            let d = first.entry(tx.account_id).or_insert(tx.date.as_str());
+            *d = (*d).min(&tx.date);
+        }
+        first
+    }
+    pub fn book(self, floor: Period) -> Result<Book> {
+        let currency = self
+            .accounts
+            .iter()
+            .find_map(|a| a.currency.clone())
+            .unwrap_or_else(|| "RUB".into());
+        let mut accounts = BTreeSet::new();
+        let mut facts = Vec::new();
+        let first = self.earliest();
+        for a in &self.accounts {
+            let id = a.id.to_string();
+            if !accounts.insert(Account(id.clone())) {
+                return Err(err("duplicate_account", &id));
+            }
+            if a.currency.as_ref().is_some_and(|s| s != &currency) {
+                return Err(err("currency_mismatch", &id));
+            }
+            if let Some(amount) = a.opening_balance.filter(|n| *n != 0) {
+                let p = opening(a, first.get(&a.id).copied(), floor);
+                facts.push(Fact {
+                    movement: Movement {
+                        id: format!("opening:{id}"),
+                        account: id,
+                        date: format!("{}-01", p.label()),
+                        currency: currency.clone(),
+                        amount: amount.to_string(),
+                    },
+                    known: None,
+                    source: None,
+                    hidden: false,
+                    description: String::new(),
+                    operation: Some(Operation::OpeningBalance),
+                });
+            }
+        }
+        let groups: Map<_, _> = self
+            .groups
+            .into_iter()
+            .map(|g| (GroupId(g.id.to_string()), g.kind))
+            .collect();
+        let mut kinds = Map::new();
+        let mut categories = vec![];
+        for c in self.categories {
+            let id = CategoryId(c.id.to_string());
+            let group = GroupId(c.group_id.to_string());
+            let kind = *groups
+                .get(&group)
+                .ok_or_else(|| err("missing_group", &id.0))?;
+            kinds.insert(c.id, kind);
+            categories.push(Category {
+                id,
+                group,
+                goal: c
+                    .goal_target
+                    .or((kind == Group::Goal).then_some(0))
+                    .map(|n| n.to_string()),
+                archived: c.archived,
+                deadline: c.goal_target_date.filter(|v| !v.is_empty()),
+            });
+        }
+        let assignments = self
+            .budgets
+            .into_iter()
+            .filter(|b| {
+                matches!(
+                    kinds.get(&b.category_id),
+                    Some(Group::Expense | Group::Goal)
+                )
+            })
+            .map(|b| Assignment {
+                category: CategoryId(b.category_id.to_string()),
+                period: format!("{:04}-{:02}", b.year, b.month),
+                amount: b.amount.to_string(),
+            })
+            .collect();
+        let pairs: Map<_, _> = self
+            .transfers
+            .into_iter()
+            .map(|t| (t.out_tx_id, t.in_tx_id))
+            .collect();
+        let mut isolated = BTreeSet::new();
+        let mut legacy = BTreeSet::new();
+        let linked: BTreeSet<_> = pairs.values().copied().collect();
+        let accepted: BTreeSet<_> = self
+            .transactions
+            .iter()
+            .filter(|t| {
+                !t.splits.is_empty() || t.category_id.is_some_and(|id| kinds.contains_key(&id))
+            })
+            .filter_map(|t| t.id)
+            .collect();
+        for (pos, t) in self.transactions.into_iter().enumerate() {
+            let id = t.id.map_or_else(|| format!("row:{pos}"), |n| n.to_string());
+            let account = t.account_id.to_string();
+            accounts.insert(Account(account.clone()));
+            let date = t
+                .date
+                .get(..10)
+                .ok_or_else(|| err("invalid_date", &id))?
+                .to_owned();
+            let operation = if let Some(j) = t.id.and_then(|n| pairs.get(&n)) {
+                Some(Operation::Transfer {
+                    credit: FactId(j.to_string()),
+                    fee: None,
+                })
+            } else if t.id.is_some_and(|n| linked.contains(&n)) {
+                None
+            } else if t.transfer_id.is_some() || t.source.as_deref() == Some("transfer") {
+                isolated.insert(id.clone());
+                None
+            } else if t.source.as_deref() == Some("adjustment") {
+                Some(Operation::Adjustment)
+            } else if let Some(p) = t.refund_of_id {
+                if accepted.contains(&p) {
+                    Some(Operation::Refund {
+                        purchase: FactId(p.to_string()),
+                        part: t.refund_part_id.map(PartId),
+                    })
+                } else if t.category_id.is_none() {
+                    None
+                } else {
+                    return Err(err("missing_target", &id));
+                }
+            } else if let Some(kind) = t
+                .splits
+                .first()
+                .map(|s| s.category_id)
+                .or(t.category_id)
+                .and_then(|n| kinds.get(&n))
+            {
+                let income = *kind == Group::Income;
+                let mut parts = vec![];
+                for part in t.splits {
+                    if part.amount.signum() != t.amount.signum() {
+                        return Err(err("invalid_allocation", &id));
+                    }
+                    parts.push(Allocation {
+                        id: PartId(match part.uid {
+                            Some(uid) if !uid.is_empty() => uid,
+                            _ => identity(&part.id)?,
+                        }),
+                        category: CategoryId(part.category_id.to_string()),
+                        amount: part.amount.unsigned_abs().to_string(),
+                    });
+                }
+                let category = if parts.is_empty() {
+                    t.category_id.map(|v| CategoryId(v.to_string()))
+                } else {
+                    None
+                };
+                if (t.amount > 0) != income {
+                    legacy.insert(id.clone());
+                }
+                if t.amount == 0 {
+                    None
+                } else if income {
+                    Some(Operation::Income { category, parts })
+                } else {
+                    Some(Operation::Expense { category, parts })
+                }
+            } else {
+                None
+            };
+            facts.push(Fact {
+                movement: Movement {
+                    id,
+                    account,
+                    date,
+                    amount: t.amount.to_string(),
+                    currency: currency.clone(),
+                },
+                operation,
+                hidden: t.hidden,
+                known: None,
+                source: t.source,
+                description: t.description,
+            });
+        }
+        Book::compile_import(
+            State {
+                facts,
+                currency,
+                accounts: accounts.into_iter().collect(),
+                groups,
+                categories,
+                assignments,
+            },
+            &legacy,
+            &isolated,
+        )
+    }
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Input {
+    pub snapshot: Snapshot,
+    pub floor: String,
+}
+impl Input {
+    pub fn load(self) -> Result<Book> {
+        self.snapshot.book(Period::parse(&self.floor)?)
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub(crate) enum Utility {
+    Balances {
+        snapshot: Snapshot,
+        #[serde(default)]
+        actual: Map<i64, i64>,
+    },
+    Merchant(String),
+    Discipline {
+        rows: Vec<PlanRow>,
+        through: usize,
+    },
+    Openings {
+        snapshot: Snapshot,
+        floor: String,
+    },
+    Activity(Snapshot),
+    Annual(Map<String, [i64; 2]>),
+}
+impl Utility {
+    pub fn run(self) -> Result<Value> {
+        match self {
+            Self::Balances { snapshot, actual } => {
+                let mut balances: Map<_, _> = snapshot
+                    .accounts
+                    .into_iter()
+                    .map(|a| (a.id, i128::from(a.opening_balance.unwrap_or_default())))
+                    .collect();
+                for t in snapshot.transactions {
+                    let adjustment = t.source.as_deref() == Some("adjustment");
+                    if (adjustment
+                        || !t.hidden
+                            && (t.category_id.is_some()
+                                || t.has_parts
+                                || !t.splits.is_empty()
+                                || t.transfer_id.is_some()
+                                || t.source.as_deref() == Some("transfer")))
+                        && let Some(balance) = balances.get_mut(&t.account_id)
+                    {
+                        *balance += i128::from(t.amount);
+                    }
+                }
+                let mut out = Map::new();
+                for (id, current) in balances {
+                    let delta = actual
+                        .get(&id)
+                        .map(|target| money(i128::from(*target) - current))
+                        .transpose()?;
+                    out.insert(id, json!({"accepted":money(current)?,"delta":delta}));
+                }
+                Ok(json!(out))
+            }
+            Self::Discipline { rows, through } => {
+                let mut output = vec![];
+                let (mut hits, mut active, mut total, mut max) = (0i64, 0i64, 0i128, 0i128);
+                let mut worst = Value::Null;
+                for row in rows {
+                    if matches!(row.kind, Some(Group::Income)) {
+                        continue;
+                    }
+                    let mut cells = vec![];
+                    let prior = active;
+                    let mut overrun = 0;
+                    for (i, (b, balance, out, net)) in row.cells.into_iter().enumerate() {
+                        let (assigned, funds, spent) = if i > through {
+                            (0, 0, 0)
+                        } else {
+                            (
+                                b,
+                                i128::from(balance) - i128::from(out),
+                                net.map(i128::from).unwrap_or(-i128::from(out)),
+                            )
+                        };
+                        if funds > 0 || spent > 0 {
+                            active += 1;
+                            hits += i64::from(spent <= funds);
+                            overrun += (spent - funds.max(0)).max(0);
+                        }
+                        cells.push(json!({"budgeted":assigned.to_string(),"available":money(funds)?,"spent":money(spent)?,"ratio":crate::query::ratio(spent,funds.max(0))?,"unfunded":funds<=0&&spent>0}));
+                    }
+                    if active > prior {
+                        output.push(json!({"id":row.id,"cells":cells}));
+                    }
+                    total += overrun;
+                    if overrun > max {
+                        max = overrun;
+                        worst = json!({"id":row.id,"overrun":money(overrun)?});
+                    }
+                }
+                Ok(
+                    json!({"rows":output,"rate":crate::query::ratio(hits.into(),active.into())?,"worst":worst,"total":money(total)?}),
+                )
+            }
+            Self::Merchant(description) => Ok(json!(crate::query::merchant(&description))),
+            Self::Openings { snapshot, floor } => {
+                let first = snapshot.earliest();
+                let mut sums = Map::<String, i128>::new();
+                let p = Period::parse(&floor)?;
+                for a in &snapshot.accounts {
+                    if let Some(v) = a.opening_balance.filter(|n| *n != 0) {
+                        let period = opening(a, first.get(&a.id).copied(), p);
+                        *sums
+                            .entry(format!("{}-{}", period.0 / 12, period.0 % 12 + 1))
+                            .or_default() += i128::from(v);
+                    }
+                }
+                amounts(sums)
+            }
+            Self::Activity(snapshot) => {
+                let mut sums = Map::<String, i128>::new();
+                let dates: Map<_, _> = snapshot
+                    .transactions
+                    .iter()
+                    .filter(|t| t.amount < 0)
+                    .filter_map(|t| t.id.map(|id| (id, t.date.get(..7))))
+                    .collect();
+                for t in &snapshot.transactions {
+                    if t.transfer_id.is_some() {
+                        continue;
+                    }
+                    let p = Period::of(day(t.date.get(..10).unwrap_or_default())?);
+                    let ym = format!("{}-{}", p.0 / 12, p.0 % 12 + 1);
+                    let mut add = |category: i64, n: i64| {
+                        let key = if t
+                            .refund_of_id
+                            .is_some_and(|i| dates.get(&i) != Some(&t.date.get(..7)))
+                        {
+                            format!("refund-{ym}")
+                        } else {
+                            format!("{ym}-{category}")
+                        };
+                        *sums.entry(key).or_default() += i128::from(n);
+                    };
+                    if t.splits.is_empty() {
+                        if let Some(c) = t.category_id {
+                            add(c, t.amount);
+                        }
+                    } else {
+                        for part in &t.splits {
+                            add(part.category_id, part.amount);
+                        }
+                    }
+                }
+                amounts(sums)
+            }
+            Self::Annual(series) => crate::query::annual(series),
+        }
+    }
+}
+fn amounts(sums: Map<String, i128>) -> Result<Value> {
+    let values = sums
+        .into_iter()
+        .map(|(k, n)| Ok((k, money(n)?)))
+        .collect::<Result<Map<_, _>>>()?;
+    Ok(json!(values))
+}
+
+#[derive(Deserialize)]
+pub(crate) struct PlanRow {
+    id: i64,
+    kind: Option<Group>,
+    cells: Vec<(i64, i64, i64, Option<i64>)>,
+}

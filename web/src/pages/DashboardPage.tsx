@@ -13,8 +13,7 @@ import TimeNavigator from "../components/TimeNavigator.jsx";
 import { Button } from "@mantine/core";
 import InlineSelect from "../ui/InlineSelect.jsx";
 import { useStore } from "../store.js";
-import { netPurchases } from "../engine/refunds.js";
-import { effectiveTransactions } from "../engine/splits.js";
+import { project, number } from "../engine/kernel.js";
 import {
     accountBalances,
     monthlySeries,
@@ -26,7 +25,7 @@ import AccountBadge from "../components/AccountBadge.jsx";
 import { rub, money, MONTHS_SHORT } from "../format.js";
 import { PALETTE, SERIES, buildCategoryColors, cartesian, chartMoney } from "./chartTheme.js";
 import "./dashboard.css";
-import type { Category, CategoryGroup, Id, Snapshot } from "../types.js";
+import type { Category, CategoryGroup, Id } from "../types.js";
 
 type TrendRange = [number, number];
 type PresetId = "6m" | "1y" | "3y" | "5y" | "ytd" | "all";
@@ -120,14 +119,18 @@ export default function DashboardPage({
     const accounts = snapshot.accounts;
     const balances = useMemo(() => accountBalances(snapshot), [snapshot]);
     // A refund on another account still reduces the original purchase's cost.
-    const scopedSnapshot: Snapshot = useMemo(() => {
-        const net = netPurchases(snapshot.transactions);
-        const transactions =
-            acctFilter === "all" ? net : net.filter((t) => t.accountId === +acctFilter);
-        return { ...snapshot, transactions };
-    }, [snapshot, acctFilter]);
+    const scopedSnapshot = useMemo(
+        () => (acctFilter === "all" ? snapshot : { ...snapshot, reportAccount: +acctFilter }),
+        [snapshot, acctFilter],
+    );
     const txns = useMemo(
-        () => effectiveTransactions(scopedSnapshot.transactions),
+        () =>
+            project(scopedSnapshot, { activity: true }).activity.map((t) => ({
+                date: t.date,
+                amount: number(t.signed),
+                categoryId: +t.category,
+                transferId: null,
+            })),
         [scopedSnapshot],
     );
     const incomeGroupIds = useMemo(

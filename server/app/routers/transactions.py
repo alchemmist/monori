@@ -80,6 +80,8 @@ class BulkBody:
 class SplitPart:
     """Represent SplitPart."""
 
+    uid: str | None = Field(default=None, kw_only=True)
+
     amount: Money
     category_id: int = Field(alias="categoryId")
     comment: str = ""
@@ -736,25 +738,44 @@ def _validate_split_parts(
 
 
 def _replace_split_rows(c: dbmod.DatabaseConnection, tx_id: int, parts: list[SplitPart]) -> None:
-    c.execute("DELETE FROM splits WHERE transaction_id=?", (tx_id,))
+    existing = {
+        row_str(r, "uid"): row_int(r, "id")
+        for r in c.execute(
+            "SELECT id, CAST(uid AS TEXT) AS uid FROM splits WHERE transaction_id=?", (tx_id,)
+        )
+    }
+    retained = [part.uid for part in parts if part.uid is not None]
+    if len(set(retained)) != len(retained) or not set(retained).issubset(existing):
+        raise HTTPException(409, "split parts changed; reload the transaction")
+    # Vacate the unique sort slots while retaining every referenced row.
+    c.execute("UPDATE splits SET sort=-sort-1 WHERE transaction_id=?", (tx_id,))
     for sort, part in enumerate(parts):
+        if part.uid is not None:
+            c.execute(
+                "UPDATE splits SET category_id=?, amount=?, comment=?, sort=?"
+                " WHERE id=? AND transaction_id=?",
+                (part.category_id, part.amount, part.comment, sort, existing[part.uid], tx_id),
+            )
+            continue
         c.execute(
             "INSERT INTO splits"
             " (transaction_id, category_id, amount, comment, sort) VALUES (?, ?, ?, ?, ?)",
             (tx_id, part.category_id, part.amount, part.comment, sort),
         )
+    c.execute("DELETE FROM splits WHERE transaction_id=? AND sort<0", (tx_id,))
     if parts:
         c.execute("UPDATE transactions SET category_id=NULL WHERE id=?", (tx_id,))
 
 
 def _serialized_splits(c: dbmod.DatabaseConnection, tx_id: int) -> list[SplitResponse]:
     rows = c.execute(
-        "SELECT id, category_id, amount, comment FROM splits"
+        "SELECT id, CAST(uid AS TEXT) AS uid, category_id, amount, comment FROM splits"
         " WHERE transaction_id=? ORDER BY sort, id",
         (tx_id,),
     )
     return [
         SplitResponse(
+            uid=row_str(row, "uid"),
             id=row_int(row, "id"),
             category_id=row_int(row, "category_id"),
             amount=row_int(row, "amount"),
