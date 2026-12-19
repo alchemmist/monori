@@ -142,6 +142,7 @@ def test_serialize_tx() -> None:
         "amount": -150000,
         "description": "LANDLORD",
         "bank_category": "Housing",
+        "bank_url": None,
         "mcc": "6513",
         "category_id": 3,
         "account_id": 1,

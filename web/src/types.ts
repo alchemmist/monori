@@ -82,6 +82,7 @@ export interface TransactionSplit {
 }
 
 export interface Transaction {
+    bankUrl?: string | undefined;
     id: Id;
     date: string;
     amount: number;

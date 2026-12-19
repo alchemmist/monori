@@ -104,7 +104,8 @@ CREATE TABLE IF NOT EXISTS transactions (
   hash TEXT NOT NULL,                -- sha256(account_id|date|amount|description) for dedup
   source TEXT NOT NULL DEFAULT 'import',
   batch_id INTEGER REFERENCES import_batches (id) ON DELETE SET NULL,
-  hidden INTEGER NOT NULL DEFAULT 0 -- excluded everywhere but kept for sync dedup
+  hidden INTEGER NOT NULL DEFAULT 0, -- excluded everywhere but kept for sync dedup
+  bank_operation TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_tx_date ON transactions (date);
 CREATE INDEX IF NOT EXISTS idx_tx_hash ON transactions (hash);

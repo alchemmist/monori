@@ -112,6 +112,7 @@ erDiagram
         TEXT source "required"
         INTEGER batch_id FK "-> import_batches.id"
         INTEGER hidden "required"
+        TEXT bank_operation
         TEXT uid "required"
     }
     splits {

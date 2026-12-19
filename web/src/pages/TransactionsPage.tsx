@@ -1,3 +1,4 @@
+import BankOperationLink from "../components/BankOperationLink.jsx";
 import { useTimeout } from "@mantine/hooks";
 import MergeTransferDialog from "../components/MergeTransferDialog.jsx";
 import TransactionHeader from "../components/TransactionHeader.jsx";
@@ -1151,6 +1152,7 @@ export default function TransactionsPage() {
                 />
                 {hasSelection && !bulkBusy && !unmerging && (
                     <div className="tx-dock-context">
+                        {selected.size === 1 && <BankOperationLink url={chosen[0]?.bankUrl} />}
                         {!isDemo() && (
                             <DockAction
                                 label={copied ? "Transaction link copied" : "Copy transaction link"}

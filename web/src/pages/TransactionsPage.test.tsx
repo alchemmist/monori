@@ -44,6 +44,29 @@ describe("TransactionsPage", () => {
         vi.clearAllMocks();
     });
 
+    it("shows a bank action in the dock only for a single linked transaction", async () => {
+        const bankUrl = "https://bank.yandex.ru/my/transactions-history/123";
+        seed({ accounts, transactions: [tx(1, { bankUrl }), tx(2), tx(3)] });
+        const { user } = renderUI(<TransactionsPage />);
+        const dock = within(screen.getByRole("group", { name: "Transaction actions" }));
+        const link = () => dock.queryByRole("link", { name: /Open transaction in Yandex Pay/ });
+        const toggle = (id: number) =>
+            user.click(screen.getByLabelText(`Select transaction ${id}`));
+        expect(link()).toBeNull();
+        await toggle(1);
+        expect(link()).toHaveAttribute("href", bankUrl);
+        await toggle(2);
+        expect(link()).toBeNull();
+        await toggle(3);
+        expect(link()).toBeNull();
+        await toggle(2);
+        await toggle(3);
+        expect(link()).toHaveAttribute("target", "_blank");
+        await toggle(1);
+        await toggle(2);
+        expect(link()).toBeNull();
+    });
+
     const key = "a".repeat(22);
     function openLink(
         link = key,
