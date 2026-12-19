@@ -18,6 +18,7 @@ it("validates canonical amounts and rejects unsafe results before rendering", ()
         positive: "123",
     });
     expect(() => number("9007199254740992")).toThrow(RangeError);
+    expect(decimalMinor("1.234")).toBeNull();
     expect(decimalMinor("90071992547409.92")).toBeNull();
     expect(decimalMinor("90071992547409.91")).toBe(Number.MAX_SAFE_INTEGER);
 });
@@ -33,6 +34,7 @@ it("reuses the same report only for the same floor and projection", () => {
     const full = project(ledger);
     expect(Object.keys(full.budget.months)).toEqual(["2026-01", "2026-02", "2026-03"]);
     expect(project(ledger)).toBe(full);
+    expect(Object.keys(project(ledger, { from: "2026-02" }).budget.months)).toEqual(["2026-02"]);
     expect(project(ledger, { floor: "2026-01" })).not.toBe(full);
     expect(project(ledger, { from: "2026-02" }).budget.months).toHaveProperty("2026-02");
 });

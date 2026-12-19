@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { act } from "react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import App from "./App.jsx";
 import { api } from "./api.js";
@@ -518,6 +519,10 @@ it.each([
                 ? "/accounts"
                 : "/budget",
     );
+    if (mode === "budgetLoading") {
+        await screen.findByRole("progressbar", { name: "Loading transactions" });
+        act(() => useStore.setState({ snapshot: { ...snapshot, transactionsTotal: 0 } }));
+    }
     if (mode === "transactions") {
         await waitFor(() => expect(useStore.getState().snapshot?.transactionsTotal).toBe(10));
         expect(screen.queryByText(/history is incomplete/)).not.toBeInTheDocument();

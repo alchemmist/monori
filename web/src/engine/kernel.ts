@@ -4,7 +4,7 @@ import type { Snapshot } from "../types.js";
 
 await init();
 
-const minor = z.string().refine((value) => /^(?:0|-?[1-9]\d*)$/.test(value));
+const minor = z.string().regex(/^(?:0|-?[1-9]\d*)$/);
 export const amounts = z.record(z.string(), minor);
 export const fraction = z.tuple([minor, minor]).nullable();
 const totals = z.object({ income: minor, expense: minor, net: minor, savings: fraction });
@@ -89,11 +89,13 @@ function read(result: string) {
 }
 const decimalResult = z.union([
     z.object({ value: minor }),
-    z.object({ error: z.object({ code: z.enum(["invalid_amount", "overflow"]) }) }),
+    z.object({
+        value: z.never().optional(),
+        error: z.object({ code: z.enum(["invalid_amount", "overflow"]) }),
+    }),
 ]);
 export function decimalMinor(decimal: string): number | null {
     const result = decimalResult.parse(JSON.parse(calculate(encode({ decimal }))));
-    if ("error" in result) return null;
     const amount = Number(result.value);
     return Number.isSafeInteger(amount) ? amount : null;
 }

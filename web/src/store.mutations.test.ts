@@ -957,3 +957,16 @@ it("declines stale and fully reserved split choices without changing the existin
     await expect(store.linkRefund(999, 1)).rejects.toThrow("Refund transaction no longer exists");
     expect(useStore.getState().snapshot).toBe(ledger);
 });
+
+it("does not suggest unrelated purchases when both merchant keys are empty", async () => {
+    useStore.setState({
+        snapshot: buildSnapshot({
+            transactions: [
+                { id: 1, date: "2026-01-01", description: "", amount: -100 },
+                { id: 2, date: "2026-01-02", description: "", amount: 50 },
+            ],
+        }),
+    });
+    expect(await useStore.getState().refundSuggestions(2)).toEqual([]);
+    expect(await useStore.getState().refundSuggestions(2, true)).toHaveLength(1);
+});

@@ -45,10 +45,11 @@ export function goalSchedule(
     const planned = new Map(
         assignments.filter((a) => a.period >= start).map((a) => [a.period, number(a.amount)]),
     );
-    // The batch endpoint deletes an assignment when its replacement is zero.
+    // Distribution always emits the start month, even for a fully funded goal.
+    // Clear later cells omitted from the replacement schedule.
     for (const cell of snapshot.budgets) {
         const key = period(cell.year, cell.month);
-        if (key >= start && !planned.has(key)) planned.set(key, 0);
+        if (key > start && !planned.has(key)) planned.set(key, 0);
     }
     return [...planned].map(([key, amount]) => ({
         categoryId: goal.id,

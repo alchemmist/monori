@@ -861,3 +861,14 @@ it("rejects bulk completion after the active session changes", async () => {
     ).rejects.toThrow(/session changed/);
     expect(useStore.getState().snapshot).toBe(before);
 });
+
+it("restores absence after a committed bulk deletion and rejected optimistic edit", async () => {
+    vi.spyOn(api, "bulkBudgets").mockResolvedValue({ set: 1 });
+    vi.spyOn(api, "putBudget").mockRejectedValue(new Error("conflict"));
+    const bulk = useStore
+        .getState()
+        .setBudgets([{ categoryId: 7, year: 2027, month: 3, amount: 0 }]);
+    const edit = useStore.getState().setBudget(7, 2027, 3, 200);
+    await Promise.allSettled([bulk, edit]);
+    expect(useStore.getState().snapshot?.budgets.map((b) => b.month)).toEqual([4, 4]);
+});
