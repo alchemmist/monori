@@ -253,7 +253,11 @@ export const api = {
         id: Id,
         originalId: Id,
         partUid?: string,
-    ): Promise<{ refundOfId: Id; categoryId: Id | null }> =>
+    ): Promise<{
+        refundOfId: Id;
+        refundPartId?: string | null | undefined;
+        categoryId: Id | null;
+    }> =>
         apiFetch(`/api/transactions/${id}/refund`, {
             method: "PUT",
             headers: { "Content-Type": "application/json" },

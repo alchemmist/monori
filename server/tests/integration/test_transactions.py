@@ -850,7 +850,12 @@ def test_refund_part_survives_reorder_and_rejects_stale_or_excess_writes(
     link = f"/api/transactions/{first}/refund"
     assert client.put(link, json={"originalId": purchase}).status_code == 400
     assert client.put(link, json={**target, "partUid": "stale"}).status_code == 409
-    assert client.put(link, json=target).json()["categoryId"] == one
+    assert client.put(link, json=target).json() == {
+        "ok": True,
+        "categoryId": one,
+        "refundOfId": purchase,
+        "refundPartId": parts[0]["uid"],
+    }
     assert api.tx_by(first).refund_part_id == parts[0]["uid"]
     assert client.patch(f"/api/transactions/{first}", json={"amount": 401}).status_code == 400
     assert api.tx_by(first).amount == 350

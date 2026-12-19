@@ -155,6 +155,7 @@ class RefundLinkResponse:
 
     ok: bool
     refund_of_id: int = Field(serialization_alias="refundOfId")
+    refund_part_id: str | None = Field(serialization_alias="refundPartId")
     category_id: int | None = Field(serialization_alias="categoryId")
 
 
@@ -651,6 +652,7 @@ def link_refund(
         return RefundLinkResponse(
             ok=True,
             refund_of_id=body.original_id,
+            refund_part_id=body.part_uid,
             category_id=category,
         )
     finally:

@@ -181,6 +181,7 @@ export const splitsResponseSchema = z.strictObject({ splits: z.array(transaction
 export const refundLinkResponseSchema = z.strictObject({
     ok: z.boolean(),
     refundOfId: id,
+    refundPartId: z.string().nullable().optional(),
     categoryId: nullableId,
 });
 export const refundUnlinkResponseSchema = z.strictObject({

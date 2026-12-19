@@ -59,7 +59,7 @@ describe("RefundDialog", () => {
         vi.spyOn(api, "refundSuggestions").mockResolvedValue({ rows: [receipt] });
         const link = vi
             .spyOn(api, "linkRefund")
-            .mockResolvedValue({ refundOfId: 1, categoryId: 5 });
+            .mockResolvedValue({ refundOfId: 1, refundPartId: "food", categoryId: 5 });
         const { user } = renderUI(<RefundDialog transaction={refund} onClose={vi.fn()} />);
         await user.click(screen.getByRole("button", { name: /original purchase/i }));
         await user.click(await screen.findByRole("option", { name: /Groceries/ }));

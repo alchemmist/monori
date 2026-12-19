@@ -978,25 +978,30 @@ export const useStore = create<StoreState>((set, get) => ({
                 return;
             const before = requireSnapshot(get().snapshot);
             const refund = before.transactions.find((transaction) => transaction.id === txId);
-            if (!refund) return;
+            if (!refund) throw new Error("Refund transaction no longer exists");
+            let refundOfId = originalId;
+            let refundPartId = partUid ?? null;
             let categoryId: Id | null;
             if (isDemo()) {
                 const original = before.transactions.find((t) => t.id === originalId);
-                if (!original) return;
+                if (!original) throw new Error("Purchase no longer exists");
                 if (partUid === undefined) categoryId = original.categoryId ?? null;
                 else {
                     const part = original.splits?.find((p) => (p.uid ?? String(p.id)) === partUid);
-                    if (!part) return;
+                    if (!part) throw new Error("Split part no longer exists");
                     categoryId = part.categoryId;
                 }
                 const eligible = refundTargets(before, refund)[originalId];
-                if (eligible?.includes(partUid ?? null) !== true) return;
+                if (eligible?.includes(refundPartId) !== true)
+                    throw new Error("Purchase no longer eligible for this refund");
             } else {
                 const result =
                     partUid === undefined
                         ? await api.linkRefund(txId, originalId)
                         : await api.linkRefund(txId, originalId, partUid);
                 categoryId = result.categoryId;
+                refundOfId = result.refundOfId;
+                refundPartId = result.refundPartId ?? null;
             }
             if (stamp.epoch !== sessionEpoch || replacementEpoch !== snapshotReplacementEpoch)
                 return;
@@ -1007,15 +1012,15 @@ export const useStore = create<StoreState>((set, get) => ({
                         if (transaction.id === txId)
                             return {
                                 ...transaction,
-                                refundOfId: originalId,
-                                refundPartId: partUid ?? null,
+                                refundOfId,
+                                refundPartId,
                                 categoryId,
                             };
                         const withoutRefund = (transaction.refundIds ?? []).filter(
                             (refundId) => refundId !== txId,
                         );
-                        if (transaction.id === originalId) withoutRefund.push(txId);
-                        return transaction.id === originalId ||
+                        if (transaction.id === refundOfId) withoutRefund.push(txId);
+                        return transaction.id === refundOfId ||
                             withoutRefund.length !== (transaction.refundIds ?? []).length
                             ? { ...transaction, refundIds: withoutRefund }
                             : transaction;

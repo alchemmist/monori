@@ -179,7 +179,7 @@ describe("store demo mutations", () => {
             }),
         });
 
-        await useStore.getState().linkRefund(3, 1);
+        await expect(useStore.getState().linkRefund(3, 1)).rejects.toThrow(/no longer eligible/);
 
         expect(useStore.getState().snapshot!.transactions[2]).not.toHaveProperty("refundOfId");
     });
@@ -319,6 +319,28 @@ describe("store remote mutations", () => {
             refundOfId: null,
             categoryId: 2,
         });
+    });
+
+    it("updates both sides from the confirmed refund target", async () => {
+        useStore.setState({
+            snapshot: buildSnapshot({
+                transactions: [
+                    { id: 10, amount: -100, refundIds: [11] },
+                    { id: 11, amount: 50, refundOfId: 10 },
+                    { id: 12, amount: -100, refundIds: [] },
+                ],
+            }),
+        });
+        const link = vi
+            .spyOn(api, "linkRefund")
+            .mockResolvedValue({ refundOfId: 12, categoryId: 3, refundPartId: "confirmed" });
+        await useStore.getState().linkRefund(11, 10, "requested");
+        expect(link).toHaveBeenCalledWith(11, 10, "requested");
+        expect(useStore.getState().snapshot?.transactions).toMatchObject([
+            { refundIds: [] },
+            { refundOfId: 12, categoryId: 3, refundPartId: "confirmed" },
+            { refundIds: [11] },
+        ]);
     });
 
     it("serializes link and unlink requests for the same refund", async () => {
@@ -886,7 +908,7 @@ it("keeps demo refund capacity scoped to date, currency, transfer status and tar
     expect((await store.refundSuggestions(2, true)).map((t) => t.id)).toEqual([7, 6]);
     expect((await store.refundSuggestions(8, true)).map((t) => t.id)).toEqual([7, 1]);
     for (const id of [9, 10]) {
-        await store.linkRefund(id, 7);
+        await expect(store.linkRefund(id, 7)).rejects.toThrow(/no longer eligible/);
         expect(
             useStore.getState().snapshot?.transactions.find((t) => t.id === id)?.refundOfId,
         ).toBeUndefined();
@@ -928,8 +950,10 @@ it("declines stale and fully reserved split choices without changing the existin
     });
     useStore.setState({ snapshot: ledger });
     const store = useStore.getState();
-    await store.linkRefund(4, 1, "removed");
-    await store.linkRefund(4, 1, "used");
-    await store.linkRefund(4, 3, "removed");
+    await expect(store.linkRefund(4, 1, "removed")).rejects.toThrow("Split part no longer exists");
+    await expect(store.linkRefund(4, 1, "used")).rejects.toThrow(/no longer eligible/);
+    await expect(store.linkRefund(4, 3, "removed")).rejects.toThrow("Split part no longer exists");
+    await expect(store.linkRefund(4, 999)).rejects.toThrow("Purchase no longer exists");
+    await expect(store.linkRefund(999, 1)).rejects.toThrow("Refund transaction no longer exists");
     expect(useStore.getState().snapshot).toBe(ledger);
 });
