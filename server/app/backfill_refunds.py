@@ -3,7 +3,6 @@
 
 import argparse
 import json
-import logging
 import os
 import sqlite3
 import sys
@@ -129,7 +128,7 @@ def plan(c: DatabaseConnection, statement: Statement) -> list[tuple[int, int]]:
         else:
             links.extend((refund, purchase) for refund, _ in refunds)
             continue
-        logging.getLogger(__name__).warning("Skipped refund group %d: %s", purchase, reason)
+        print(f"Skipped refund group {purchase}: {reason}", file=sys.stderr)
     return links
 
 
