@@ -198,7 +198,7 @@ impl Book {
         let summary = if let Some(value) = self.cache.get().filter(|v| v.context == *c) {
             value
         } else if !detail && self.cache.get().is_none() {
-            let new = self.summarize(c)?;
+            let new = self.summarize(c, None)?;
             match self.cache.set(new) {
                 Ok(()) => self
                     .cache
@@ -210,7 +210,7 @@ impl Book {
                 }
             }
         } else {
-            local = self.summarize(c)?;
+            local = self.summarize(c, None)?;
             &local
         };
         let mut result = summary.effects.clone();
@@ -229,7 +229,27 @@ impl Book {
         result["budget"] = budget;
         Ok(result)
     }
-    fn summarize(&self, c: &Context) -> Result<Summary> {
+    pub fn workbook(&self, mut sheets: crate::workbook::Sheets) -> Result<Value> {
+        let c = Context {
+            as_of: "9999-12-31".into(),
+            known_at: "9999-12-31".into(),
+            from: "0001-01".into(),
+            through: None,
+            account: None,
+            category: None,
+            explain: false,
+            journal: false,
+            activity: false,
+            limit: Some(0),
+        };
+        let mut summary = self.summarize(&c, Some(&mut sheets))?;
+        sheets.output(self, summary.effects["analytics"]["monthly"].take())
+    }
+    fn summarize(
+        &self,
+        c: &Context,
+        mut sheets: Option<&mut crate::workbook::Sheets>,
+    ) -> Result<Summary> {
         let date = day(&c.as_of)?;
         let known = day(&c.known_at)?;
         let start = Period::parse(&c.from)?;
@@ -361,6 +381,14 @@ impl Book {
             if row.reversed {
                 net = -net;
                 envelope = -envelope;
+            }
+            if let Some(sheet) = sheets.as_deref_mut() {
+                sheet.record(
+                    &row.category,
+                    p,
+                    if row.income { net } else { -envelope },
+                    if row.income { net } else { -net },
+                );
             }
             if !row.income {
                 let month = months.entry(p).or_default();

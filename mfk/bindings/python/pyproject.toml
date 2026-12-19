@@ -8,4 +8,4 @@ dynamic = ["version"]
 requires-python = ">=3.12"
 
 [tool.uv]
-cache-keys = [{file = "Cargo.toml"}, {file = "pyproject.toml"}, {file = "src/*.rs"}, {file = "../../../kernel/src/*.rs"}, {file = "../../../kernel/Cargo.toml"}, {file = "../../../Cargo.lock"}, {file = "../../../Cargo.toml"}]
+cache-keys = [{file = "monori_mfk.pyi"}, {file = "Cargo.toml"}, {file = "pyproject.toml"}, {file = "src/*.rs"}, {file = "../../../kernel/src/*.rs"}, {file = "../../../kernel/Cargo.toml"}, {file = "../../../Cargo.lock"}, {file = "../../../Cargo.toml"}]

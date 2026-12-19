@@ -1,80 +1,70 @@
+import { z } from "zod";
 import init, { calculate, Session } from "../../mfk/mfk_wasm.js";
 import type { Snapshot } from "../types.js";
 
 await init();
 
-type Index<T> = Record<string, T>;
-export type Ratio = [string, string] | null;
-export interface Annual {
-    income: string;
-    expense: string;
-    net: string;
-    savings: Ratio;
-    average_expense: Ratio;
-    months: number;
-}
-interface Matrix {
-    top: string[];
-    other: Index<string>;
-    years: Index<string>;
-    total: string;
-}
-interface Stats {
-    median: string;
-    count: number;
-    largest: { fact: string; date: string; description: string; amount: string } | null;
-    day: string[];
-    weekday: string[];
-    merchants: { name: string; fullName: string; total: string; count: number }[];
-}
-interface Analytics {
-    monthly: Index<{ income: string; expense: string; cumulative_net: string }>;
-    annual: Index<Annual>;
-    totals: Annual;
-    categories: Index<{ months: Index<string>; years: Index<string>; total: string }>;
-    expense_matrix: Matrix;
-    income_matrix: Matrix;
-    income: Stats;
-    expense: Stats;
-}
-interface Cell {
-    assigned: string;
-    outflow: string;
-    balance: string;
-    spent: string;
-    goal?: { funded: string; target: string; percent: number; status: string };
-}
-interface Month {
-    assigned: string;
-    income: string;
-    inflow: string;
-    available: string;
-    refunds: string;
-    overspent: string;
-    categories: Index<Cell>;
-    groups: Index<{ assigned: string; outflow: string; positive: string }>;
-}
-interface Effects {
-    budget: { months: Index<Month> };
-    analytics: Analytics;
-    ledger: { accounts: Index<{ accepted: string; observed: string }> };
-    activity: {
-        fact: string;
-        category: string;
-        account: string;
-        date: string;
-        signed: string;
-        part: string | null;
-        net: string;
-        kind: string;
-    }[];
-}
-interface Response<T> {
-    value: T;
-    effects: Effects;
-    error?: { code: string; fact?: string };
-    assignments: { period: string; category: string; amount: string }[];
-}
+const minor = z.string().regex(/^(?:0|-?[1-9]\d*)$/);
+export const amounts = z.record(z.string(), minor);
+export const fraction = z.tuple([minor, minor]).nullable();
+const totals = z.object({ income: minor, expense: minor, net: minor, savings: fraction });
+export const annual = z.record(
+    z.string(),
+    totals.extend({ average_expense: fraction, months: z.number().int() }),
+);
+const matrix = z.object({ top: z.array(z.string()), other: amounts, years: amounts, total: minor });
+const stats = z.object({
+    median: minor,
+    count: z.number().int(),
+    largest: z
+        .object({ fact: z.string(), date: z.string(), description: z.string(), amount: minor })
+        .nullable(),
+    day: z.array(minor),
+    weekday: z.array(minor),
+    merchants: z.array(
+        z.object({ name: z.string(), fullName: z.string(), total: minor, count: z.number().int() }),
+    ),
+});
+const analytics = z.object({
+    monthly: z.record(
+        z.string(),
+        z.object({ income: minor, expense: minor, cumulative_net: minor }),
+    ),
+    totals,
+    categories: z.record(z.string(), z.object({ months: amounts, years: amounts, total: minor })),
+    expense_matrix: matrix,
+    income_matrix: matrix,
+    income: stats,
+    expense: stats,
+});
+const cell = z.object({
+    assigned: minor,
+    outflow: minor,
+    balance: minor,
+    spent: minor,
+    goal: z
+        .object({ funded: minor, target: minor, percent: z.number().int(), status: z.string() })
+        .optional(),
+});
+const month = z.object({
+    assigned: minor,
+    income: minor,
+    inflow: minor,
+    available: minor,
+    refunds: minor,
+    overspent: minor,
+    categories: z.record(z.string(), cell),
+    groups: z.record(z.string(), z.object({ assigned: minor, outflow: minor, positive: minor })),
+});
+const effects = z.object({
+    budget: z.object({ months: z.record(z.string(), month) }),
+    analytics,
+    activity: z
+        .array(z.object({ category: z.string(), date: z.string(), signed: minor }))
+        .default([]),
+});
+type Effects = z.infer<typeof effects>;
+const diagnostic = z.object({ error: z.object({ code: z.string(), fact: z.string().optional() }) });
 export function number(text: string): number {
     const value = Number(text);
     if (!Number.isSafeInteger(value)) throw new RangeError(`Unrepresentable MFK value: ${text}`);
@@ -90,16 +80,18 @@ function encode(input: unknown) {
         return value;
     });
 }
-function read<T>(result: string): Response<T> {
-    const response: Response<T> = JSON.parse(result);
-    if (response.error)
-        throw new Error(`MFK ${response.error.code}: ${response.error.fact ?? "request"}`);
-    return response;
+function read(result: string) {
+    const parsed: unknown = JSON.parse(result);
+    const error = diagnostic.safeParse(parsed);
+    if (error.success)
+        throw new Error(`MFK ${error.data.error.code}: ${error.data.error.fact ?? "request"}`);
+    return parsed;
 }
-export function utility<T>(input: unknown): T {
-    return read<T>(calculate(encode(input))).value;
+export function utility<T>(schema: z.ZodType<T>, input: unknown): T {
+    const result = z.object({ value: z.unknown() }).parse(read(calculate(encode(input))));
+    return schema.parse(result.value);
 }
-export function ratio(pair: Ratio) {
+export function ratio(pair: z.infer<typeof fraction>) {
     return pair ? number(pair[0]) / number(pair[1]) : null;
 }
 const books = new WeakMap<
@@ -118,7 +110,7 @@ export function context(from: string, through: string) {
     return { from, through, as_of: "9999-12-31", known_at: "9999-12-31" };
 }
 export function project(
-    snapshot: Snapshot,
+    snapshot: Snapshot & { reportAccount?: number },
     options: {
         from?: string;
         through?: string;
@@ -139,30 +131,20 @@ export function project(
         project: {
             ...context(from, through),
             category: options.category?.toString(),
-            account: (
-                options.account ?? (snapshot as Snapshot & { reportAccount?: number }).reportAccount
-            )?.toString(),
+            account: (options.account ?? snapshot.reportAccount)?.toString(),
             limit: options.limit,
             activity: options.activity,
         },
     });
     let result = book.results.get(key);
     if (!result) {
-        result = read(book.session.execute(key)).effects;
+        result = z.object({ effects }).parse(read(book.session.execute(key))).effects;
         book.results.set(key, result);
     }
     return result;
 }
-export function transition(snapshot: Snapshot, from: string, through: string, commands: unknown[]) {
-    return read(
-        open(snapshot, from).session.execute(
-            encode({ preview: { context: context(from, through), commands, compact: true } }),
-        ),
-    );
-}
-
 export function balances(snapshot: Snapshot, actual: Record<number, number> = {}) {
-    return utility<Record<number, { accepted: string; delta: string | null }>>({
+    return utility(z.record(z.string(), z.object({ accepted: minor, delta: minor.nullable() })), {
         balances: { snapshot, actual },
     });
 }

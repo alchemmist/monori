@@ -260,7 +260,7 @@ export default function AnalyticsPage({
         return disciplineMatrix(budgets, snapshot.categories, snapshot.groups, {
             upToMonth,
         });
-    }, [budgets, snapshot, visible, now, selectedYears]);
+    }, [budgets, snapshot, now, selectedYears]);
 
     const planFact = useMemo(() => {
         const point = (month: string, budget: number, expense: number) => {

@@ -1,4 +1,4 @@
-import { project, number, utility, period } from "./kernel.js";
+import { amounts, project, number, utility, period } from "./kernel.js";
 import type { Account, BudgetCell, Category, Id, Snapshot, Transaction } from "../types.js";
 
 type BudgetTransaction = Pick<Transaction, "date" | "amount" | "categoryId"> &
@@ -33,9 +33,7 @@ export function monthKey(year: number, month: number) {
     return `${year}-${month}`;
 }
 function index(input: unknown) {
-    return new Map(
-        Object.entries(utility<Record<string, string>>(input)).map(([key, v]) => [key, number(v)]),
-    );
+    return new Map(Object.entries(utility(amounts, input)).map(([key, v]) => [key, number(v)]));
 }
 export function buildTxIndex(transactions: BudgetTransaction[]) {
     return index({ activity: { transactions } });

@@ -6,7 +6,7 @@ The [test suite](tests/) owns all fixtures, property tests, proofs and cross-run
 
 ## Development
 
-Version 0.2 implements a standalone snapshot kernel. See the [contract, commands, decisions and invariants](INVARIANTS.md) and [executable snapshot examples](tests/scenarios/snapshots.json). Application consumers have not switched. No project services or database are needed for the Rust workspace.
+Version 0.2 implements a standalone snapshot kernel. See the [contract, commands, decisions and invariants](INVARIANTS.md) and [executable snapshot examples](tests/scenarios/snapshots.json). Application migration is in progress: browser projections use WASM, while reconciliation, refund validation and workbook reporting use the native Python binding. No project services or database are needed for the Rust workspace.
 
 The original compatibility input is one categorized purchase and its linked credits. Supply all amounts in minor units as canonical decimal strings. Canonical means the exact `i64` decimal representation: `-5000000` and `100` are valid; `+100`, `0100` and `-0` are not. Purchases must be negative and credits positive. Net expense and remaining refundable amount both equal gross less all linked credits, regardless of posting order. The enclosing purchase identifies the target. Ledger and available entries reference facts by ID; look up the movement date and account on that fact. Envelope outflow is a positive magnitude in the purchase period. Net expense belongs to the economic date. This interface is not yet a supported application API.
 
@@ -18,7 +18,7 @@ cargo install --locked wasm-bindgen-cli --version 0.2.130
 (cd web && npm install && npx playwright install chromium)
 make mfk-parity # includes headless Chromium
 make mfk-proofs # requires z3
-make mfk-compare # requires installed web development dependencies
+make mfk-compare
 jq '.[0].facts' mfk/tests/scenarios/snapshots.json | target/release/mfk-cli calculate
 target/release/mfk-cli replay mfk/tests/scenarios/refunds.json REFUND-002
 jq '.[0].facts' mfk/tests/scenarios/refunds.json | target/release/mfk-cli calculate
@@ -28,7 +28,7 @@ Override `MFK_PYTHON` to select the same interpreter for wheel building and inst
 
 ## Local performance sample
 
-`make mfk-compare` transpiles the existing TS engine into target for differential testing only. Synthetic mixed data includes linked refunds, transfers, income, splits, goals and unclassified evidence. One local macOS arm64 run, Node 24, release WASM, milliseconds. WASM 930,937 bytes; initialization from bytes about 11 ms. Linear memory is the allocated high-water mark including a second full rebuild, not live object size. Results are not a production latency guarantee.
+`make mfk-compare` compares the Rust projection with frozen TypeScript results captured at `891e021e` in `tests/scenarios/legacy.json`. Synthetic mixed data includes linked refunds, transfers, income, splits, goals and unclassified evidence. One local macOS arm64 run, Node 24, release WASM, milliseconds. WASM 930,937 bytes; initialization from bytes about 11 ms. Linear memory is the allocated high-water mark including a second full rebuild, not live object size. Results are not a production latency guarantee.
 
 | Movements | Legacy selected views | Serialize state | WASM session load | First projection | Compact assignment preview | Full JSON rebuild | Linear MiB |
 | --------: | --------------------: | --------------: | ----------------: | ---------------: | -------------------------: | ----------------: | ---------: |

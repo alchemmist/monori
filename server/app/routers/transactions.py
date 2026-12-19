@@ -7,7 +7,7 @@ from typing import Annotated
 
 import monori_mfk
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import ConfigDict, Field
+from pydantic import ConfigDict, Field, TypeAdapter
 from pydantic.dataclasses import dataclass as pydantic_dataclass
 
 from monori.server.app import db as dbmod
@@ -541,7 +541,7 @@ def _eligible_parts(
     result = json.loads(monori_mfk.calculate(json.dumps(query)))
     if "error" in result:
         raise HTTPException(422, result["error"]["code"])
-    return result["value"]
+    return TypeAdapter(dict[str, list[str | None]]).validate_python(result["value"])
 
 
 @router.get("/{refund_tx_id}/refund-suggestions")

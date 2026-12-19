@@ -55,7 +55,7 @@ export default function RefundDialog({
         setBusy(true);
         try {
             const [purchase, part] = originalId.split(":");
-            if (part) await linkRefund(transaction.id, Number(purchase) as Id, part);
+            if (part !== undefined) await linkRefund(transaction.id, Number(purchase) as Id, part);
             else await linkRefund(transaction.id, Number(purchase) as Id);
             notify({ title: "Refund linked", theme: "success" });
             onClose();
@@ -86,7 +86,7 @@ export default function RefundDialog({
                     onChange={setOriginalId}
                     data={rows.flatMap((row) => {
                         const label = `${fmtDate(row.date)} · ${row.description}`;
-                        if (!row.splits?.length)
+                        if (!row.splits || row.splits.length === 0)
                             return [
                                 {
                                     value: String(row.id),

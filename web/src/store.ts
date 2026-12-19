@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { utility, balances, number as minor } from "./engine/kernel.js";
 import { create } from "zustand";
 import { api } from "./api.js";
@@ -935,7 +936,7 @@ export const useStore = create<StoreState>((set, get) => ({
                         -transaction.amount === refund.amount),
             )
             .map((t) =>
-                t.splits?.length
+                t.splits && t.splits.length > 0
                     ? {
                           ...t,
                           splits: t.splits.filter((p) =>
@@ -959,17 +960,21 @@ export const useStore = create<StoreState>((set, get) => ({
                 (transaction) => transaction.id === originalId,
             );
             if (!refund || (isDemo() && !original)) return;
-            if (isDemo() && !refundTargets(before, refund)[originalId]?.includes(partUid ?? null))
+            if (
+                isDemo() &&
+                refundTargets(before, refund)[originalId]?.includes(partUid ?? null) !== true
+            )
                 return;
             const result = isDemo()
                 ? {
                       refundOfId: originalId,
-                      categoryId: partUid
-                          ? (original!.splits?.find((p) => (p.uid ?? String(p.id)) === partUid)
-                                ?.categoryId ?? null)
-                          : (original!.categoryId ?? null),
+                      categoryId:
+                          partUid !== undefined
+                              ? (original!.splits?.find((p) => (p.uid ?? String(p.id)) === partUid)
+                                    ?.categoryId ?? null)
+                              : (original!.categoryId ?? null),
                   }
-                : partUid
+                : partUid !== undefined
                   ? await api.linkRefund(txId, originalId, partUid)
                   : await api.linkRefund(txId, originalId);
             if (stamp.epoch !== sessionEpoch || replacementEpoch !== snapshotReplacementEpoch)
@@ -2106,12 +2111,11 @@ export function resetStoreForTests() {
     );
 }
 
-function refundTargets(snapshot: Snapshot, refund: Transaction) {
+function refundTargets(snapshot: Snapshot, refund: Transaction): Record<string, (string | null)[]> {
     type Target = [Id, string | null, number];
     const purchases: Target[] = [],
         linked: Target[] = [];
-    if (refund.transferId != null || refund.splits?.length)
-        return {} as Record<number, (string | null)[]>;
+    if (refund.transferId != null || (refund.splits?.length ?? 0) > 0) return {};
     const currency = (id: Id) => snapshot.accounts.find((a) => a.id === id)?.currency;
     for (const t of snapshot.transactions) {
         if (t.id === refund.id) continue;
@@ -2122,11 +2126,11 @@ function refundTargets(snapshot: Snapshot, refund: Transaction) {
             currency(t.accountId) !== currency(refund.accountId)
         )
             continue;
-        if (t.splits?.length) {
+        if (t.splits && t.splits.length > 0) {
             for (const p of t.splits) purchases.push([t.id, p.uid ?? String(p.id), p.amount]);
         } else purchases.push([t.id, null, t.amount]);
     }
-    return utility<Record<number, (string | null)[]>>({
+    return utility(z.record(z.string(), z.array(z.string().nullable())), {
         eligible: { credit: refund.amount, purchases, linked },
     });
 }

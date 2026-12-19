@@ -258,9 +258,10 @@ def _split_income() -> list[TransactionResponse]:
     looked at containers rather than parts loses a whole month's income from the ledger.
     """
     parts = (
+        SplitResponse(id=909, amount=1, comment="", category_id=INCOME_CATEGORY_ID),
         SplitResponse(
             id=900 + SPLIT_FIRST_MONTH,
-            amount=INCOME_EARNED_KOP[SPLIT_FIRST_MONTH],
+            amount=INCOME_EARNED_KOP[SPLIT_FIRST_MONTH] - 1,
             comment=SPLIT_COMMENT,
             category_id=INCOME_CATEGORY_ID,
         ),

@@ -290,12 +290,12 @@ def _split_snapshot() -> SnapshotResponse:
             _split_container(
                 12,
                 dt.date(2024, 3, 20),
-                ((SPLIT_FIRST_ID, -140000, FOOD_CATEGORY_ID),),
+                ((SPLIT_FIRST_ID, -139000, FOOD_CATEGORY_ID), (9901, -1000, FOOD_CATEGORY_ID)),
             ),
             _split_container(
                 13,
                 dt.date(2024, 3, 27),
-                ((SPLIT_SECOND_ID, 210000, SALARY_CATEGORY_ID),),
+                ((SPLIT_SECOND_ID, 209000, SALARY_CATEGORY_ID), (9902, 1000, SALARY_CATEGORY_ID)),
             ),
         ],
         transfers=[],

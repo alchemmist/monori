@@ -129,7 +129,6 @@ export default function DashboardPage({
                 date: t.date,
                 amount: number(t.signed),
                 categoryId: +t.category,
-                transferId: null,
             })),
         [scopedSnapshot],
     );
@@ -209,7 +208,7 @@ export default function DashboardPage({
     const cumulativeData = useMemo(() => {
         const buckets = periodBuckets(netPeriod, monthly);
         for (const t of txns) {
-            if (t.transferId != null || !catById.has(t.categoryId)) continue;
+            if (!catById.has(t.categoryId)) continue;
             const bucket = buckets.get(periodKey(netPeriod, t.date));
             if (bucket) bucket.net += t.amount;
         }
@@ -224,7 +223,6 @@ export default function DashboardPage({
         const expenseGroups = snapshot.groups.filter((g) => g.kind !== "income");
         const buckets = periodBuckets(stackPeriod, monthly);
         for (const t of txns) {
-            if (t.transferId != null) continue;
             const cat = catById.get(t.categoryId);
             const bucket = buckets.get(periodKey(stackPeriod, t.date));
             if (!cat || !bucket || incomeGroupIds.has(cat.groupId)) continue;

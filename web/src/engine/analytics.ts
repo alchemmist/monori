@@ -1,13 +1,5 @@
-import {
-    balances,
-    project,
-    number,
-    ratio,
-    utility,
-    period,
-    type Annual,
-    type Ratio,
-} from "./kernel.js";
+import { z } from "zod";
+import { balances, project, number, ratio, utility, period, annual, fraction } from "./kernel.js";
 import type { Category, CategoryGroup, Id, Snapshot } from "../types.js";
 import { type BudgetYearResult } from "./budget.js";
 
@@ -55,7 +47,12 @@ function report(snapshot: Snapshot, year = "", limit = 10, category?: Id) {
 }
 export function accountBalances(snapshot: Snapshot) {
     const accounts = balances(snapshot);
-    return new Map((snapshot.accounts ?? []).map((a) => [a.id, number(accounts[a.id]!.accepted)]));
+    return new Map(
+        (Array.isArray(snapshot.accounts) ? snapshot.accounts : []).map((a) => [
+            a.id,
+            number(accounts[a.id]!.accepted),
+        ]),
+    );
 }
 export function monthlySeries(snapshot: Snapshot): MonthlySeries {
     return Object.entries(report(snapshot).monthly).map(([p, v]) => [
@@ -72,7 +69,7 @@ export function categoryMonthlySeries(snapshot: Snapshot, id: Id) {
     }));
 }
 export function yearTotals(monthly: MonthlySeries) {
-    const years = utility<Record<string, Annual>>({
+    const years = utility(annual, {
         annual: Object.fromEntries(monthly.map(([k, m]) => [k, [m.income, m.expense]])),
     });
     return Object.entries(years).map(([year, v]) => ({
@@ -148,7 +145,7 @@ export function categoryTotals(
         .filter((r) => r.total > 0);
 }
 export function merchantKey(description: string) {
-    return utility<string>({ merchant: description });
+    return utility(z.string(), { merchant: description });
 }
 export function topMerchants(snapshot: Snapshot, year: string, limit = 10, categoryId?: Id) {
     if (categoryId !== undefined && !snapshot.categories.some((c) => c.id === categoryId))
@@ -197,21 +194,28 @@ export function disciplineMatrix(
             }),
         ),
     }));
-    const data = utility<{
-        rows: {
-            id: number;
-            cells: {
-                budgeted: string;
-                available: string;
-                spent: string;
-                ratio: Ratio;
-                unfunded: boolean;
-            }[];
-        }[];
-        rate: Ratio;
-        total: string;
-        worst: { id: number; overrun: string } | null;
-    }>({ discipline: { rows, through: (results.length - 1) * 12 + upToMonth } });
+    const data = utility(
+        z.object({
+            rows: z.array(
+                z.object({
+                    id: z.number().int(),
+                    cells: z.array(
+                        z.object({
+                            budgeted: z.string(),
+                            available: z.string(),
+                            spent: z.string(),
+                            ratio: fraction,
+                            unfunded: z.boolean(),
+                        }),
+                    ),
+                }),
+            ),
+            rate: fraction,
+            total: z.string(),
+            worst: z.object({ id: z.number().int(), overrun: z.string() }).nullable(),
+        }),
+        { discipline: { rows, through: (results.length - 1) * 12 + upToMonth } },
+    );
     const category = (id: Id) => categories.find((c) => c.id === id)!;
     return {
         rows: data.rows.map((r) => ({

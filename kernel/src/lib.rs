@@ -9,6 +9,7 @@ mod journal;
 mod model;
 mod monori;
 mod query;
+mod workbook;
 pub use api::Session;
 
 #[derive(Clone, Serialize, Deserialize)]

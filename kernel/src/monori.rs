@@ -39,7 +39,9 @@ struct Envelope {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Pair {
+    #[serde(alias = "out_tx_id")]
     out_tx_id: i64,
+    #[serde(alias = "in_tx_id")]
     in_tx_id: i64,
 }
 #[derive(Deserialize)]
@@ -330,11 +332,45 @@ pub(crate) enum Utility {
         floor: String,
     },
     Activity(Snapshot),
+    Workbook(Snapshot),
     Annual(Map<String, [i64; 2]>),
 }
 impl Utility {
     pub fn run(self) -> Result<Value> {
         match self {
+            Self::Workbook(snapshot) => {
+                let mut sheets = crate::workbook::Sheets::default();
+                for b in &snapshot.budgets {
+                    sheets.assign(
+                        b.category_id,
+                        Period::parse(&format!("{:04}-{:02}", b.year, b.month))?,
+                        b.amount,
+                    );
+                }
+                // The old workbook retained historical transfer allocations in the
+                // category grid but excluded transfers from the monthly cash flow.
+                for t in snapshot
+                    .transactions
+                    .iter()
+                    .filter(|t| t.transfer_id.is_some() && !t.hidden)
+                {
+                    let p = Period::of(day(t.date.get(..10).unwrap_or_default())?);
+                    if t.splits.is_empty()
+                        && let Some(id) = t.category_id
+                    {
+                        sheets.record(&CategoryId(id.to_string()), p, t.amount, t.amount);
+                    }
+                    for part in &t.splits {
+                        sheets.record(
+                            &CategoryId(part.category_id.to_string()),
+                            p,
+                            part.amount,
+                            part.amount,
+                        );
+                    }
+                }
+                snapshot.book(Period::parse("0001-01")?)?.workbook(sheets)
+            }
             Self::Balances { snapshot, actual } => {
                 let mut balances: Map<_, _> = snapshot
                     .accounts

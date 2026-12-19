@@ -219,7 +219,7 @@ def _split_container() -> TransactionResponse:
     return TransactionResponse(
         id=3,
         date="2024-01-06T09:30:00",
-        amount=SPLIT_PART_KOP,
+        amount=SPLIT_PART_KOP + CATEGORY_MONTH_KOP,
         description=DESCRIPTION,
         mcc=MCC,
         comment=COMMENT,
@@ -227,11 +227,17 @@ def _split_container() -> TransactionResponse:
         hidden=False,
         splits=[
             SplitResponse(
+                id=SPLIT_PART_ID + 1,
+                amount=CATEGORY_MONTH_KOP,
+                comment=COMMENT,
+                category_id=FOOD_CATEGORY_ID,
+            ),
+            SplitResponse(
                 id=SPLIT_PART_ID,
                 amount=SPLIT_PART_KOP,
                 comment=SPLIT_COMMENT,
                 category_id=FOOD_CATEGORY_ID,
-            )
+            ),
         ],
         bank_category=BANK_CATEGORY,
         category_id=None,
@@ -261,15 +267,12 @@ def _snapshot() -> SnapshotResponse:
         transactions=[
             _transaction(1, "2024-01-04T09:30:00", CARD_KOP, FOOD_CATEGORY_ID, CARD_ACCOUNT_ID),
             _transaction(2, "2024-01-05T09:30:00", ORPHAN_KOP, None, ORPHAN_ACCOUNT_ID),
-            _transaction(
-                4, "2024-01-07T09:30:00", CATEGORY_MONTH_KOP, FOOD_CATEGORY_ID, CARD_ACCOUNT_ID
-            ),
             _split_container(),
         ],
         transfers=[],
         budgets=[],
         connections=[],
-        transactions_total=4,
+        transactions_total=3,
     )
 
 

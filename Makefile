@@ -514,7 +514,6 @@ mfk-proofs:
 
 .PHONY: mfk-compare
 mfk-compare: mfk-wasm
-	web/node_modules/.bin/tsc --noCheck --target es2022 --module esnext --outDir target/mfk-baseline web/src/engine/analytics.ts web/src/engine/budget.ts web/src/engine/goals.ts
 	TZ=UTC node mfk/tests/compare.mjs
 
 .PHONY: mfk-web
