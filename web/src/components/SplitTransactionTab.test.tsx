@@ -1,3 +1,4 @@
+import { PALETTE } from "../pages/chartTheme.js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import AllocationBar from "./AllocationBar.jsx";
 import SplitTransactionTab from "./SplitTransactionTab.jsx";
@@ -71,7 +72,7 @@ describe("SplitTransactionTab", () => {
             <AllocationBar
                 amounts={[20, 30, 50]}
                 total={100}
-                colors={["red"]}
+                colors={PALETTE}
                 onChange={onChange}
             />,
         );
