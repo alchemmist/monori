@@ -386,14 +386,22 @@ def delete_account(
         if has_tx:
             if reassign_to is None:
                 raise HTTPException(400, "account has transactions; a reassign target is required")
-            if (
-                reassign_to == account_id
-                or not c.execute(
-                    "SELECT id FROM accounts WHERE id=? AND user_id=?",
-                    (reassign_to, uid),
-                ).fetchone()
-            ):
+            target = c.execute(
+                "SELECT a.currency AS source_currency, b.currency AS target_currency"
+                " FROM accounts a JOIN accounts b ON b.user_id=a.user_id"
+                " WHERE a.id=? AND b.id=? AND a.id<>b.id AND a.user_id=?",
+                (account_id, reassign_to, uid),
+            ).fetchone()
+            if not target:
                 raise HTTPException(400, "unknown reassign target")
+            if row_str(target, "source_currency") != row_str(target, "target_currency"):
+                raise HTTPException(409, "cannot reassign transactions across currencies")
+            if c.execute(
+                "SELECT 1 FROM transactions a JOIN transactions b ON a.transfer_id=b.transfer_id"
+                " WHERE a.account_id=? AND b.account_id=? LIMIT 1",
+                (account_id, reassign_to),
+            ).fetchone():
+                raise HTTPException(409, "split transfers between these accounts first")
 
             moved = c.execute(
                 "SELECT id, date, amount, description FROM transactions WHERE account_id=?",

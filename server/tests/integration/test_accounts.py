@@ -114,6 +114,8 @@ def test_delete_reassigns_transactions(api: Api, client: TestClient) -> None:
     no_target = client.delete(f"/api/accounts/{cash}")
     assert no_target.status_code == 400
 
+    for invalid in (cash, -1):
+        assert client.delete(f"/api/accounts/{cash}?reassignTo={invalid}").status_code == 400
     ok = client.delete(f"/api/accounts/{cash}?reassignTo={default}")
     assert ok.status_code == 200
     assert api.tx_by(tx).account_id == default
@@ -240,3 +242,29 @@ def test_reconcile_rejects_unsafe_target_or_delta_before_posting(
         assert client.post(url, json={"actualBalance": actual}).status_code == 422
     assert client.get(f"{url}s").json() == []
     assert client.post(url, json={"actualBalance": limit}).json()["delta"] == 0
+
+
+def test_reassignment_preserves_transfer_endpoints(api: Api, client: TestClient) -> None:
+    source = api.account("Vault")
+    peer = api.default_account()
+    other = api.account("Reserve")
+    transfer = api.transfer(source, peer, 5000)
+    before = api.snapshot()
+    for left, right in ((source, peer), (peer, source)):
+        result = client.delete(f"/api/accounts/{left}?reassignTo={right}")
+        assert result.status_code == 409
+        assert api.snapshot() == before
+    assert client.delete(f"/api/accounts/{source}?reassignTo={other}").status_code == 200
+    assert {t.account_id for t in api.snapshot().transactions if t.transfer_id == transfer} == {
+        other,
+        peer,
+    }
+
+
+def test_reassignment_does_not_relabel_money(api: Api, client: TestClient) -> None:
+    source = api.account("Foreign", AccountOptions(currency="USD"))
+    api.tx("2026-03-01T10:00:00", -1000, TransactionOptions(account_id=source))
+    before = api.snapshot()
+    result = client.delete(f"/api/accounts/{source}?reassignTo={api.default_account()}")
+    assert result.status_code == 409
+    assert api.snapshot() == before
