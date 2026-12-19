@@ -119,11 +119,34 @@
     bottom: calc(20px + env(safe-area-inset-bottom));
     left: 50%;
     transform: translateX(-50%);
-    display: flex;
-    align-items: center;
-    gap: 2px;
+    box-sizing: content-box;
+    overflow: clip;
     padding: 4px;
     border-radius: 10px;
+}
+
+.tx-dock-actions {
+    display: flex;
+    width: max-content;
+    align-items: center;
+    gap: 2px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .tx-dock {
+        transition: width 360ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .tx-dock-context > * {
+        animation: dock-action-in 240ms ease-out both;
+    }
+}
+
+@keyframes dock-action-in {
+    from {
+        opacity: 0;
+        transform: translateY(3px) scale(0.84);
+    }
 }
 
 .tx-dock-context button {
