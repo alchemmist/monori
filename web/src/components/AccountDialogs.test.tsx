@@ -485,6 +485,7 @@ describe("account dialogs", () => {
         const { user, rerender } = renderUI(tab(1));
         const field = screen.getByLabelText("Actual bank balance");
         expect(field).toHaveValue("0,01");
+        expect(screen.queryByText(/Adjustment exceeds/)).not.toBeInTheDocument();
         expect(screen.getByText(/No adjustment needed/)).toBeVisible();
         await user.clear(field);
         await user.type(field, "0,02");
@@ -507,6 +508,7 @@ describe("account dialogs", () => {
         await user.clear(screen.getByLabelText("Actual bank balance"));
         await user.type(screen.getByLabelText("Actual bank balance"), "-");
         await user.click(screen.getByRole("button", { name: "Reconcile" }));
+        expect(screen.queryByText(/Adjustment exceeds/)).not.toBeInTheDocument();
         expect(screen.queryByText(/No adjustment needed|will be posted/)).not.toBeInTheDocument();
         expect(reconcile).not.toHaveBeenCalled();
         expect(screen.getByRole("button", { name: "Reconcile" })).toBeDisabled();

@@ -139,6 +139,31 @@ describe("RefundDialog", () => {
         expect(close).toHaveBeenCalledOnce();
     });
 
+    it("restores the exact allocation, including its category, comment and positive amount", async () => {
+        vi.spyOn(useStore.getState(), "refundSuggestions").mockResolvedValue([
+            {
+                ...purchase,
+                splits: [
+                    { id: 8, uid: "part", categoryId: 2, amount: -3500, comment: "fruit" },
+                    { id: 9, categoryId: 88, comment: "", amount: -6500 },
+                ],
+            },
+        ]);
+        const { user } = renderUI(
+            <RefundDialog
+                transaction={{ ...refund, refundOfId: 1, refundPartId: "part" }}
+                onClose={vi.fn()}
+            />,
+        );
+        const selected = await screen.findByRole("button", {
+            name: /original purchase.*Shop · Groceries · fruit · 35 ₽/i,
+        });
+        await user.click(selected);
+        expect(
+            await screen.findByRole("option", { name: /Shop · 88 · #9 · 65 ₽/ }),
+        ).toBeInTheDocument();
+    });
+
     it("starts with the existing original selected", async () => {
         vi.spyOn(useStore.getState(), "refundSuggestions").mockResolvedValue([purchase]);
         renderUI(<RefundDialog transaction={{ ...refund, refundOfId: 1 }} onClose={vi.fn()} />);

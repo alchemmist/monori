@@ -519,5 +519,36 @@ it.each(["mixed", "incomplete", "loading", "dashboard", "accounts"])(
                     mode === "mixed" ? /require accounts in one currency/ : /history is incomplete/,
                 ),
             ).toBeInTheDocument();
+        if (mode === "loading" || mode === "accounts")
+            expect(screen.queryByText(/Add account/i)).not.toBeInTheDocument();
+        if (mode !== "mixed")
+            expect(
+                screen.queryByText(/require accounts in one currency|Cannot calculate this ledger/),
+            ).not.toBeInTheDocument();
+        if (mode === "loading")
+            expect(screen.queryByText(/history is incomplete/)).not.toBeInTheDocument();
+    },
+);
+
+it.each(["accounts", "transactions", "categories", "budget", "dashboard"])(
+    "does not calculate the mixed currency ledger outside reporting pages: %s",
+    async (page) => {
+        localStorage.setItem("monori_token", "session");
+        const user = { id: 1, email: "test@example.com" };
+        vi.mocked(api.authMe).mockResolvedValue(user);
+        useStore.setState({ user, authChecked: true });
+        const snapshot = seed({
+            accounts: [
+                { id: 1, currency: "RUB" },
+                { id: 2, currency: "USD" },
+            ],
+        });
+        vi.mocked(api.snapshot).mockResolvedValue({ ...snapshot, transactionsTotal: 0 });
+        const { container } = renderRoute(`/${page}`);
+        await waitFor(() => expect(container.querySelector(".sidebar")).toBeInTheDocument());
+        if (page === "budget" || page === "dashboard")
+            expect(await screen.findByText(/require accounts in one currency/)).toBeVisible();
+        else expect(screen.queryByText(/require accounts in one currency/)).not.toBeInTheDocument();
+        expect(screen.queryByText(/history is incomplete/)).not.toBeInTheDocument();
     },
 );

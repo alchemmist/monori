@@ -1094,3 +1094,36 @@ it("uses a report cutoff without making the loaded ledger partial or netting a f
     expect(() => monthlySeries(partial)).toThrow(/incomplete_snapshot/);
     expect(() => accountBalances(partial)).toThrow(/incomplete_snapshot/);
 });
+
+it("retains transaction timestamps and the category scope for merchant queries", () => {
+    const ledger = buildSnapshot({
+        transactions: [
+            {
+                id: 30,
+                categoryId: 2,
+                date: "2026-03-01T10:11:12",
+                description: "Bakery",
+                amount: -200,
+            },
+            {
+                id: 10,
+                categoryId: 3,
+                date: "2026-02-01T00:00:00",
+                description: "Rent",
+                amount: -900,
+            },
+        ],
+    });
+    expect(txStats(ledger, "2026").largest).toEqual({
+        date: "2026-02-01T00:00:00",
+        description: "Rent",
+        amount: 900,
+    });
+    expect(topMerchants(ledger, "2026", 10, 2).map((m) => m.total)).toEqual([200]);
+    expect(topMerchants(ledger, "2026", 10, 999)).toEqual([]);
+    expect(categoryYearMatrix(ledger, [])).toEqual([]);
+    expect(categoryYearMatrix(ledger, "all").map((r) => r.monthly)).toEqual([[], []]);
+    expect(categoryYearMatrix(ledger, "2026", { limit: Infinity }).map((r) => r.total)).toEqual([
+        900, 200,
+    ]);
+});

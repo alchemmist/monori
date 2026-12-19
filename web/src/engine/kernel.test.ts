@@ -1,8 +1,55 @@
 import { expect, it } from "vitest";
 import { z } from "zod";
-import { utility } from "./kernel.js";
+import { buildSnapshot } from "../test/render.js";
+import { reserveRefunds } from "./refunds.js";
+import { amounts, number, decimalMinor, project, utility } from "./kernel.js";
 
 it("rejects unsafe inputs and surfaces kernel diagnostics", () => {
     expect(() => utility(z.string(), { decimal: 2 ** 53 })).toThrow("safe integers");
     expect(() => utility(z.string(), { decimal: "1.234" })).toThrow("invalid_amount");
+});
+
+it("validates canonical amounts and rejects unsafe results before rendering", () => {
+    for (const invalid of ["+1", "-0", "01", "-01", "1.0", " 1", "1 ", "x0", "0x", "1x", "x1", ""])
+        expect(amounts.safeParse({ value: invalid }).success).toBe(false);
+    expect(amounts.parse({ zero: "0", negative: "-1", positive: "123" })).toEqual({
+        zero: "0",
+        negative: "-1",
+        positive: "123",
+    });
+    expect(() => number("9007199254740992")).toThrow(RangeError);
+    expect(decimalMinor("90071992547409.92")).toBeNull();
+    expect(decimalMinor("90071992547409.91")).toBe(Number.MAX_SAFE_INTEGER);
+});
+
+it("reuses the same report only for the same floor and projection", () => {
+    const ledger = buildSnapshot({
+        transactions: [
+            { id: 1, date: "2026-03-01", categoryId: 2, amount: -500 },
+            { id: 2, date: "2026-01-01", categoryId: 2, amount: -400 },
+            { id: 3, date: "2026-02-01", categoryId: 2, amount: -200 },
+        ],
+    });
+    const full = project(ledger);
+    expect(Object.keys(full.budget.months)).toEqual(["2026-01", "2026-02", "2026-03"]);
+    expect(project(ledger)).toBe(full);
+    expect(project(ledger, { floor: "2026-01" })).not.toBe(full);
+    expect(project(ledger, { from: "2026-02" }).budget.months).toHaveProperty("2026-02");
+});
+
+it("reserves hidden credits once and keeps two independent loaded credits", () => {
+    const { transactions } = buildSnapshot({
+        transactions: [
+            { id: 1, amount: -100, refundIds: [2, 4], refundAmounts: { 2: 20, 4: 30 } },
+            { id: 2, amount: 20, refundOfId: 1 },
+            { id: 3, amount: 10, refundOfId: 1 },
+            { id: 5, amount: -50, refundIds: [6], refundAmounts: { 6: 15 } },
+        ],
+    });
+    expect(
+        reserveRefunds(transactions, [
+            [41, [1]],
+            [40, [1]],
+        ]),
+    ).toEqual({ targets: [null, 1], totals: { 1: 60, 5: 15 } });
 });

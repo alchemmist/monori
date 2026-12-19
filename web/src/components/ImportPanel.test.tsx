@@ -254,6 +254,49 @@ describe("ImportPanel", () => {
         expect(await screen.findByText("looks like a refund of Shop")).toBeInTheDocument();
     });
 
+    it.each([
+        ["same day", {}, {}, true],
+        ["earlier refund", {}, { date: "2026-06-30" }, false],
+        ["duplicate", {}, { duplicate: true }, false],
+        ["other currency", {}, { accountId: 2 }, false],
+        ["unassigned account", {}, { accountId: null }, true],
+        ["transfer", { transferId: "linked" }, {}, false],
+        ["hidden credit", { refundIds: Array.of(8), refundAmounts: { 8: 9000 } }, {}, false],
+    ] as const)("checks import refund eligibility: %s", async (_, purchase, credit, eligible) => {
+        seed({
+            accounts: [accounts[0]!, { ...accounts[1]!, currency: "USD" }],
+            transactions: [
+                {
+                    id: 7,
+                    accountId: 1,
+                    date: "2026-07-01",
+                    description: "Shop",
+                    amount: -10000,
+                    ...purchase,
+                },
+            ],
+        });
+        vi.spyOn(api, "importPreview").mockResolvedValue({
+            rows: [
+                {
+                    date: "2026-07-01",
+                    card: "",
+                    description: "Shop refund",
+                    amount: 2400,
+                    accountId: 1,
+                    categoryId: null,
+                    duplicate: false,
+                    ...credit,
+                },
+            ],
+            errors: [],
+        });
+        const { container } = renderUI(<ImportPanel onClose={vi.fn()} />);
+        upload(container);
+        await screen.findByText("Shop refund");
+        expect(screen.queryByText(/looks like a refund of/i) !== null).toBe(eligible);
+    });
+
     it("does not overbook a purchase across import refund hints", async () => {
         seed({
             accounts,

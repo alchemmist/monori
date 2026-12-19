@@ -832,3 +832,63 @@ it("limits demo refund choices to the exact parts with remaining capacity", asyn
         categoryId: 3,
     });
 });
+
+it("keeps demo refund capacity scoped to date, currency, transfer status and target", async () => {
+    const ledger = buildSnapshot({
+        accounts: [
+            { id: 1, currency: "RUB" },
+            { id: 2, currency: "USD" },
+        ],
+        transactions: [
+            { id: 1, date: "2026-02-01", accountId: 1, amount: -100, description: "Cafe" },
+            { id: 2, date: "2026-02-01", accountId: 1, amount: 30, description: "Cafe refund" },
+            { id: 3, date: "2026-02-02", accountId: 1, amount: -100, description: "Cafe" },
+            { id: 4, date: "2026-01-01", accountId: 2, amount: -100, description: "Cafe" },
+            {
+                id: 5,
+                date: "2026-01-01",
+                accountId: 1,
+                amount: -100,
+                description: "Cafe",
+                transferId: "pair",
+            },
+            { id: 6, date: "2026-01-01", accountId: 1, amount: -30, description: "Bar" },
+            { id: 7, date: "2026-01-20", accountId: 1, amount: -300, description: "Shop" },
+            {
+                id: 8,
+                date: "2026-02-01",
+                accountId: 1,
+                amount: 80,
+                description: "Cafe refund",
+                refundOfId: 1,
+            },
+            {
+                id: 9,
+                date: "2026-02-01",
+                accountId: 1,
+                amount: 30,
+                description: "Cafe",
+                transferId: "peer",
+            },
+            {
+                id: 10,
+                date: "2026-02-01",
+                accountId: 1,
+                amount: 30,
+                description: "Cafe",
+                splits: [{ id: 1, categoryId: 1, amount: 30, comment: "" }],
+            },
+        ],
+    });
+    useStore.setState({ snapshot: ledger });
+    const store = useStore.getState();
+    expect((await store.refundSuggestions(2)).map((t) => t.id)).toEqual([6]);
+    expect((await store.refundSuggestions(2, true)).map((t) => t.id)).toEqual([7, 6]);
+    expect((await store.refundSuggestions(8, true)).map((t) => t.id)).toEqual([7, 1]);
+    for (const id of [9, 10]) {
+        await store.linkRefund(id, 7);
+        expect(
+            useStore.getState().snapshot?.transactions.find((t) => t.id === id)?.refundOfId,
+        ).toBeUndefined();
+    }
+});
