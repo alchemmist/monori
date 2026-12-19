@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import AllocationBar from "./AllocationBar.jsx";
 import SplitTransactionTab from "./SplitTransactionTab.jsx";
 import { fireEvent, renderUI, resetStore, screen, seed, tx, waitFor } from "../test/render.jsx";
 import { useStore } from "../store.js";
@@ -63,6 +64,22 @@ describe("SplitTransactionTab", () => {
         expect(screen.getByTitle("Expand Split · #42")).toBeInTheDocument();
         fireEvent.pointerDown(screen.getByRole("slider"), { button: 0 });
         expect(screen.getByLabelText("Part 1 amount")).toHaveValue("5");
+    });
+    it("skips duplicate clamped offsets and keeps the drag origin when reversing", () => {
+        const onChange = vi.fn();
+        renderUI(
+            <AllocationBar
+                amounts={[20, 30, 50]}
+                total={100}
+                colors={["red"]}
+                onChange={onChange}
+            />,
+        );
+        const thumb = screen.getAllByRole("slider")[0]!;
+        vi.spyOn(thumb, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 118, 20));
+        fireEvent.pointerDown(thumb, { shiftKey: true, button: 0, clientX: 20 });
+        for (const clientX of [20, 80, 100, 20]) fireEvent.pointerMove(thumb, { clientX });
+        expect(onChange.mock.calls).toEqual([[[69, 30, 1]], [[20, 30, 50]]]);
     });
     it("moves all dividers together with Shift and stops at one kopeck on either side", async () => {
         const { user } = renderDialog();

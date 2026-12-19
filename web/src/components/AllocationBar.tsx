@@ -13,6 +13,7 @@ export default function AllocationBar({ amounts, total, colors, onChange }: Allo
         pointerId: number;
         x: number;
         scale: number;
+        delta: number;
         amounts: number[];
     } | null>(null);
     const stopDrag = () => {
@@ -69,6 +70,7 @@ export default function AllocationBar({ amounts, total, colors, onChange }: Allo
                             groupDrag.current = {
                                 pointerId: event.pointerId,
                                 x: event.clientX,
+                                delta: 0,
                                 scale: (total - 2) / (width - height),
                                 amounts,
                             };
@@ -77,13 +79,15 @@ export default function AllocationBar({ amounts, total, colors, onChange }: Allo
                             const start = groupDrag.current;
                             if (!start || start.pointerId !== event.pointerId) return;
                             // A common offset only changes the two outside shares.
-                            const shifted = [...start.amounts];
-                            const last = shifted.length - 1;
+                            const last = start.amounts.length - 1;
                             const distance = Math.round((event.clientX - start.x) * start.scale);
                             const delta = Math.max(
-                                1 - shifted[0]!,
-                                Math.min(shifted[last]! - 1, distance),
+                                1 - start.amounts[0]!,
+                                Math.min(start.amounts[last]! - 1, distance),
                             );
+                            if (delta === start.delta) return;
+                            start.delta = delta;
+                            const shifted = [...start.amounts];
                             shifted[0] = shifted[0]! + delta;
                             shifted[last] = shifted[last]! - delta;
                             onChange(shifted);
