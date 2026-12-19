@@ -83,6 +83,11 @@ fn project(input: LinkedPurchase) -> Result<Effects, Diagnostic> {
     let mut available_credits = BTreeMap::new();
     let mut refunds = input.refunds;
     refunds.sort_by(|a, b| (&a.date, &a.id).cmp(&(&b.date, &b.id)));
+    for r in &refunds {
+        if ledger.insert(r.id.clone(), r.amount.clone()).is_some() {
+            return Err(r.error("duplicate_fact"));
+        }
+    }
     for r in refunds {
         let (posted, credit) = r.validate()?;
         if r.currency != p.currency {
@@ -93,9 +98,6 @@ fn project(input: LinkedPurchase) -> Result<Effects, Diagnostic> {
         }
         if credit <= 0 {
             return Err(r.error("invalid_credit"));
-        }
-        if ledger.contains_key(&r.id) {
-            return Err(r.error("duplicate_fact"));
         }
         remaining = remaining
             .checked_sub(credit)
@@ -108,9 +110,8 @@ fn project(input: LinkedPurchase) -> Result<Effects, Diagnostic> {
                 .checked_sub(credit)
                 .ok_or_else(|| r.error("overflow"))?;
         } else {
-            available_credits.insert(r.id.clone(), r.amount.clone());
+            available_credits.insert(r.id, r.amount);
         }
-        ledger.insert(r.id, r.amount);
     }
     let refunded = gross
         .checked_sub(remaining)

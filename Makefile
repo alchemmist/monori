@@ -502,5 +502,5 @@ mfk-wheel:
 
 mfk-parity: mfk-test mfk-wasm mfk-wheel
 	uv venv --clear --python "$(MFK_PYTHON)" target/mfk-env
-	uv pip install --python target/mfk-env/bin/python --no-index --find-links target/wheels monori-mfk==0.1.0
+	uv pip install --no-cache --python target/mfk-env/bin/python --no-index --find-links target/wheels monori-mfk==0.1.0
 	node mfk/parity.mjs

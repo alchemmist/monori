@@ -523,5 +523,41 @@
                 "fact": "r"
             }
         }
+    },
+    {
+        "id": "REFUND-018",
+        "name": "Duplicate credit identity takes precedence over the cap",
+        "facts": {
+            "category": "clothing",
+            "purchase": {
+                "id": "p",
+                "account": "bank",
+                "currency": "RUB",
+                "date": "2026-01-15",
+                "amount": "-100"
+            },
+            "refunds": [
+                {
+                    "id": "r",
+                    "account": "cash",
+                    "currency": "RUB",
+                    "date": "2026-02-05",
+                    "amount": "101"
+                },
+                {
+                    "id": "r",
+                    "account": "cash",
+                    "currency": "RUB",
+                    "date": "2026-02-05",
+                    "amount": "1"
+                }
+            ]
+        },
+        "expected": {
+            "error": {
+                "code": "duplicate_fact",
+                "fact": "r"
+            }
+        }
     }
 ]

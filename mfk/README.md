@@ -18,7 +18,7 @@ Override `MFK_PYTHON` to select the same interpreter for wheel building and inst
 
 ## Replay order and identity
 
-For valid calendar dates (`YYYY-MM-DD`), credits are processed by date, then lexicographic ID. This makes the first failing credit reproducible: in `REFUND-012`, credit `a` precedes `r` even when supplied last. Their sum exceeds the purchase, so `r` fails in both permutations. The purchase reserves its ledger ID before any credits. `duplicate_fact` names the shared ID, never a row position. A collision stops projection before the credit enters either output map (`REFUND-013`, `REFUND-014`).
+For valid calendar dates (`YYYY-MM-DD`), credits are processed by date, then lexicographic ID. This makes the first failing credit reproducible: in `REFUND-012`, credit `a` precedes `r` even when supplied last. Their sum exceeds the purchase, so `r` fails in both permutations. The purchase reserves its ledger ID before any credits. `duplicate_fact` names the shared ID, never a row position. All ledger IDs are checked before credit validation or allocation. A collision stops projection without returning either output map (`REFUND-013`, `REFUND-014`), even if a duplicate also exceeds the purchase cap (`REFUND-018`).
 
 ## Migration inventory (in progress)
 
