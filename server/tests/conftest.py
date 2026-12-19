@@ -21,6 +21,7 @@ from monori.server.app.routers import connections
 from monori.server.app.routers.auth_router import TokenResponse
 from monori.server.app.routers.imports import ImportPreviewResponse, ImportRowResponse
 from monori.server.app.routers.transfers import TransferIdResponse
+from monori.server.app.sync_runner import get_runner
 
 STATEMENT = (
     "05.01.2026 10:00:00\t05.01.2026\t*1\tOK\t-100,00\tRUB\t-100,00\tRUB\t\t"
@@ -53,6 +54,7 @@ class TransactionOptions:
 
 def _fresh_app_client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     """Keep parked challenges local to the database whose account IDs they reference."""
+    get_runner.cache_clear()
     monkeypatch.setattr(connections, "_manual_runs", {})
     monkeypatch.setattr(connections, "_legacy_runs", {})
     db_path = pathlib.Path(tempfile.mkdtemp()) / "test.db"

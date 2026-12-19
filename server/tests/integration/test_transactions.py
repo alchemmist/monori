@@ -776,3 +776,29 @@ def test_refund_amounts_include_hidden_and_unloaded_rows(api: Api, client: TestC
         refunds[3]: 10000_00,
         refunds[4]: 10000_00,
     }
+
+
+def test_private_transaction_links(api: Api, client: TestClient) -> None:
+    path = "/api/transaction-links"
+    first = api.tx("2026-03-01", -200)
+    second = api.tx("2026-03-02", -400)
+    single = client.post(path, json={"ids": [first]}).json()["link"]
+    assert len(single) == 36
+    assert single[14] == "7"
+    group = client.post(path, json={"ids": [first, second]}).json()["link"]
+    assert len(group) == 22
+    assert client.post(path, json={"ids": [second, first, first]}).json()["link"] == group
+    assert client.get(f"{path}/{single}").json() == {"ids": [first], "size": 1}
+    assert set(client.get(f"{path}/{group}").json()["ids"]) == {first, second}
+    assert client.delete(f"/api/transactions/{first}").is_success
+    assert client.get(f"{path}/{single}").status_code == 404
+    assert client.get(f"{path}/{group}").json() == {"ids": [second], "size": 2}
+    client.headers.update(login_as(client, "outsider@example.com"))
+    assert client.get(f"{path}/{group}").status_code == 404
+    assert client.post(path, json={"ids": [second]}).status_code == 404
+
+
+def test_invalid_transaction_links(client: TestClient) -> None:
+    for link in ("short", "!" * 22, "z" * 36):
+        assert client.get(f"/api/transaction-links/{link}").status_code == 404
+    assert client.post("/api/transaction-links", json={"ids": []}).status_code == 422

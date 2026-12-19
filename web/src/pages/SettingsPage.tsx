@@ -1,5 +1,5 @@
 import SsoButton from "../components/SsoButton.jsx";
-import { Button, SegmentedControl } from "@mantine/core";
+import { Button, SegmentedControl, TextInput, Stack, Group, CopyButton } from "@mantine/core";
 import { useState, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import type { ThemePreference } from "../types.js";
@@ -44,6 +44,88 @@ function Row({
             </div>
             {children}
         </div>
+    );
+}
+
+function McpAccess() {
+    const [token, setToken] = useState("");
+    const [busy, setBusy] = useState(false);
+    const [status, setStatus] = useState("");
+    const update = async (action: "create" | "revoke") => {
+        setBusy(true);
+        setStatus("");
+        try {
+            if (action === "create") {
+                const result = await api.rotateMcpToken();
+                setToken(result.token);
+            } else {
+                await api.revokeMcpToken();
+                setToken("");
+                setStatus("MCP access revoked.");
+            }
+        } catch {
+            setStatus("Could not update MCP access. Please try again.");
+        } finally {
+            setBusy(false);
+        }
+    };
+    return (
+        <Section title="MCP access">
+            <Stack p="md" gap="sm">
+                <div className="settings__hint">
+                    A trusted agent can read, change and delete your financial data. Creating a
+                    token immediately replaces the previous one.{" "}
+                    <a
+                        href="https://github.com/alchemmist/monori/blob/main/docs/mcp.md"
+                        target="_blank"
+                        rel="noreferrer"
+                    >
+                        Setup guide
+                    </a>
+                </div>
+                <TextInput
+                    label="Server URL"
+                    readOnly
+                    value={`${window.location.origin}/api/mcp`}
+                />
+                {token !== "" && (
+                    <>
+                        <TextInput
+                            label="Personal token"
+                            description="Save this now. You cannot retrieve it later."
+                            readOnly
+                            value={token}
+                        />
+                        <Group>
+                            <CopyButton value={token}>
+                                {({ copied, copy }) => (
+                                    <Button onClick={copy}>
+                                        {copied ? "Copied" : "Copy token"}
+                                    </Button>
+                                )}
+                            </CopyButton>
+                            <Button variant="subtle" onClick={() => setToken("")}>
+                                Hide token
+                            </Button>
+                        </Group>
+                    </>
+                )}
+                <Group>
+                    <Button disabled={busy} onClick={() => void update("create")}>
+                        Create MCP token
+                    </Button>
+                    <Button
+                        disabled={busy}
+                        variant="outline"
+                        data-tone="danger"
+                        onClick={() => void update("revoke")}
+                    >
+                        Revoke access
+                    </Button>
+                </Group>
+                {status !== "" && <div role="status">{status}</div>}
+            </Stack>
+        </Section>
     );
 }
 
@@ -147,6 +229,7 @@ export default function SettingsPage({
                     </Section>
                 )}
 
+                {!isDemo() && user && <McpAccess key={user.id} />}
                 <Section title="Appearance">
                     <Row label="Theme" hint="System follows your device">
                         <SegmentedControl<ThemePreference>

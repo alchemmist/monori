@@ -119,7 +119,7 @@ See [operator setup](configuration.md#bank-sync-connectors), the
 
 ## Experimental interface sync and transaction links (#668)
 
-For a local test deployment with schema 0034, set `MONORI_MANUAL_PERIODS=1`
+For a local test deployment with schema 0036, set `MONORI_MANUAL_PERIODS=1`
 and `MONORI_TBANK_RANGE_PILOT=1` on the API and worker. Set
 `MONORI_TBANK_DOM=1` on the browser worker to read T-Bank from the interface
 instead of downloading CSV. There is no CSV fallback in this mode. The reader

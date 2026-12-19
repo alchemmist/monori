@@ -9,6 +9,7 @@ dependencies = [
   "cryptography>=50",
   "fastapi>=0.115",
   "httpx[socks]>=0.27",
+  "mcp>=1.26,<2",
   "minio>=7.2.20,<8",
   "monori-common",
   "openpyxl>=3.1",
