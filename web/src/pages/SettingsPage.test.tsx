@@ -42,6 +42,10 @@ describe("SettingsPage", () => {
             <SettingsPage theme="light" onThemeChange={vi.fn()} onMigrate={vi.fn()} />,
         );
         expect(screen.getByDisplayValue(`${window.location.origin}/api/mcp`)).toBeInTheDocument();
+        expect(screen.getByRole("link", { name: "Setup guide" })).toHaveAttribute(
+            "href",
+            "/docs/mcp",
+        );
         await user.click(screen.getByRole("button", { name: "Create MCP token" }));
         expect(await screen.findByDisplayValue("test-secret")).toBeInTheDocument();
         await user.click(screen.getByRole("button", { name: "Revoke access" }));
