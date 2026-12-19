@@ -3,7 +3,10 @@
 set -euo pipefail
 out=${1:?output directory}
 revision=$(git rev-parse HEAD)
-[[ $revision == "${GITHUB_SHA:-$revision}" ]]
+if [[ $revision != "${GITHUB_SHA:-$revision}" ]]; then
+  echo "MFK checkout $revision does not match GITHUB_SHA $GITHUB_SHA" >&2
+  exit 1
+fi
 version=$(cargo metadata --locked --format-version 1 --no-deps | jq -er '.packages[] | select(.name == "mfk") | .version')
 host=$(rustc -vV | awk '/^host:/ {print $2}')
 name="mfk-$version-$host-$revision"
