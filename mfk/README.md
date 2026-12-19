@@ -2,7 +2,9 @@
 
 ## Development
 
-The current experimental input is one categorized purchase and its linked credits, not a full snapshot. Supply all amounts in minor units as canonical decimal strings. Canonical means the exact `i64` decimal representation: `-5000000` and `100` are valid; `+100`, `0100` and `-0` are not. Purchases must be negative and credits positive. Net expense and remaining refundable amount both equal gross less all linked credits, regardless of posting order. The enclosing purchase identifies the target. Ledger and available entries reference facts by ID; look up the movement date and account on that fact. Envelope outflow is a positive magnitude in the purchase period. Net expense belongs to the economic date. This interface is not yet a supported application API.
+Version 0.2 implements a standalone snapshot kernel. See the [contract, commands, decisions and invariants](INVARIANTS.md) and [executable snapshot examples](scenarios/snapshots.json). Application consumers have not switched. No project services or database are needed for the Rust workspace.
+
+The original compatibility input is one categorized purchase and its linked credits. Supply all amounts in minor units as canonical decimal strings. Canonical means the exact `i64` decimal representation: `-5000000` and `100` are valid; `+100`, `0100` and `-0` are not. Purchases must be negative and credits positive. Net expense and remaining refundable amount both equal gross less all linked credits, regardless of posting order. The enclosing purchase identifies the target. Ledger and available entries reference facts by ID; look up the movement date and account on that fact. Envelope outflow is a positive magnitude in the purchase period. Net expense belongs to the economic date. This interface is not yet a supported application API.
 
 Use Rust 1.100.0 with rustfmt and Clippy, Python 3.15, uv and Node 22:
 
@@ -10,11 +12,27 @@ Use Rust 1.100.0 with rustfmt and Clippy, Python 3.15, uv and Node 22:
 rustup target add wasm32-unknown-unknown
 cargo install --locked wasm-bindgen-cli --version 0.2.130
 make mfk-parity
+make mfk-proofs # requires z3
+make mfk-compare # requires installed web development dependencies
+node mfk/browser.mjs # after parity; requires Playwright Chromium from web
+jq '.[0].facts' mfk/scenarios/snapshots.json | target/release/mfk-cli calculate
 target/release/mfk-cli replay mfk/scenarios/refunds.json REFUND-002
 jq '.[0].facts' mfk/scenarios/refunds.json | target/release/mfk-cli calculate
 ```
 
-Override `MFK_PYTHON` to select the same interpreter for wheel building and installation. Add a named case with a unique ID, facts and an independently calculated expected result to [the catalog](scenarios/refunds.json). The CLI compares JSON values. Node loads the web bindings and compares the CLI, WASM and the installed wheel independently to the same expectations. This does not test browser loading or deployment.
+Override `MFK_PYTHON` to select the same interpreter for wheel building and installation. Add a named case with a unique ID, facts and an independently calculated expected result to [the catalog](scenarios/refunds.json). The CLI compares JSON values. Node loads the web bindings and compares the CLI, WASM and the installed wheel independently to the same expectations. Snapshot cases use independently specified expectations for selected paths, then compare the entire response across runtimes and input permutations. `browser.mjs` independently loads the generated web module in Chromium using intercepted assets. These tests do not exercise deployment.
+
+## Local performance sample
+
+`make mfk-compare` transpiles the existing TS engine into target for differential testing only. Synthetic mixed data includes linked refunds, transfers, income, splits, goals and unclassified evidence. One local macOS arm64 run, Node 24, release WASM, milliseconds. WASM 904,528 bytes; initialization from bytes about 10 ms. Linear memory is the allocated high-water mark including a second full rebuild, not live object size. Results are not a production latency guarantee.
+
+| Movements | Legacy selected views | Serialize state | WASM session load | First projection | Compact assignment preview | Full JSON rebuild | Linear MiB |
+| --------: | --------------------: | --------------: | ----------------: | ---------------: | -------------------------: | ----------------: | ---------: |
+|     1,000 |                  10.7 |             0.3 |               6.0 |              6.8 |                        1.8 |               4.0 |       2.25 |
+|    10,000 |                  18.5 |             2.6 |              16.1 |              3.2 |                        0.5 |              20.6 |       15.5 |
+|   100,000 |                 186.5 |            28.2 |             169.1 |             20.2 |                        0.5 |             297.0 |    114.625 |
+
+Legacy measures selected reports, not the new wire protocol. Preview is warm, reuses the summary, and returns all replacement assignments plus effects and diff. Rebuild serializes the whole new request, compiles, projects and parses the response. The benchmark asserts equal effects; cold load is not free.
 
 ## Replay order and identity
 

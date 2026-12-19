@@ -1,0 +1,578 @@
+use crate::{journal::Kind, model::*};
+use serde_json::{Value, json};
+use std::collections::BTreeMap as Map;
+use time::Date;
+
+#[derive(Default, Clone)]
+struct Month {
+    income: i128,
+    opening: i128,
+    late: i128,
+    out: Map<CategoryId, i128>,
+    spent: Map<CategoryId, i128>,
+}
+#[derive(Default)]
+struct Stats {
+    amounts: Vec<(i64, usize)>,
+    week: [i128; 7],
+    days: [i128; 31],
+    merchants: Map<String, (i128, usize)>,
+}
+impl Stats {
+    fn add(&mut self, amount: i64, i: usize, date: Date, description: &str) {
+        if amount == 0 {
+            return;
+        }
+        self.amounts.push((amount, i));
+        self.week[date.weekday().number_days_from_monday() as usize] += i128::from(amount);
+        self.days[date.day() as usize - 1] += i128::from(amount);
+        let key = description
+            .to_uppercase()
+            .replace(|c: char| c.is_ascii_digit() || c == '*', " ")
+            .split_whitespace()
+            .take(3)
+            .collect::<Vec<_>>()
+            .join(" ");
+        let v = self
+            .merchants
+            .entry(if key.is_empty() {
+                "(no description)".into()
+            } else {
+                key
+            })
+            .or_default();
+        v.0 += i128::from(amount);
+        v.1 += 1;
+    }
+    fn output(mut self, state: &State, limit: usize) -> Result<Value> {
+        self.amounts
+            .sort_unstable_by_key(|&(v, i)| (v, std::cmp::Reverse(i)));
+        let largest = self.amounts.last().map(|(value, i)| {
+            let f = &state.facts[*i];
+            json!({
+                "fact": f.movement.id, "date": f.movement.date,
+                "description": f.description, "amount": value.to_string()
+            })
+        });
+        let mut merchants = self.merchants.into_iter().collect::<Vec<_>>();
+        merchants.sort_by_key(|(_, v)| std::cmp::Reverse(v.0));
+        let top = merchants
+            .into_iter()
+            .take(limit)
+            .map(|(key, (total, n))| Ok(json!({"name":key,"total":money(total)?,"count":n})))
+            .collect::<Result<Vec<_>>>()?;
+        Ok(json!({
+            "count": self.amounts.len(),
+            "median": self.amounts.get(self.amounts.len()/2).map_or(0,|x|x.0).to_string(),
+            "largest": largest,
+            "weekday": self.week.into_iter().map(money).collect::<Result<Vec<_>>>()?,
+            "day": self.days.into_iter().map(money).collect::<Result<Vec<_>>>()?,
+            "merchants": top
+        }))
+    }
+}
+fn ratio(n: i128, d: i128) -> Result<Value> {
+    Ok(if d == 0 {
+        Value::Null
+    } else {
+        json!([money(n)?, money(d)?])
+    })
+}
+#[derive(Default)]
+struct Reports {
+    monthly: Map<Period, [i128; 2]>,
+    matrix: Map<CategoryId, Map<Period, i128>>,
+    stats: [Stats; 2],
+}
+impl Reports {
+    fn output(self, s: &State, limit: usize) -> Result<Value> {
+        let mut years = Map::<i32, [i128; 3]>::new();
+        let mut months = Map::new();
+        let (mut earned, mut spent) = (0i128, 0i128);
+        for (p, [income, expense]) in self.monthly {
+            earned += income;
+            spent += expense;
+            let t = years.entry(p.0 / 12).or_default();
+            t[0] += income;
+            t[1] += expense;
+            t[2] += 1;
+            months.insert(
+                p.label(),
+                json!({
+                    "income": money(income)?, "expense": money(expense)?,
+                    "net": money(income-expense)?, "cumulative_net": money(earned-spent)?
+                }),
+            );
+        }
+        let mut annual = Map::new();
+        for (y, [i, e, n]) in years {
+            annual.insert(
+                y,
+                json!({
+                    "income": money(i)?, "expense": money(e)?, "net": money(i-e)?,
+                    "savings": ratio(i-e,i)?, "average_expense": ratio(e,n)?, "months": n
+                }),
+            );
+        }
+        let mut ranked = [vec![], vec![]];
+        let mut categories = Map::new();
+        for (id, series) in &self.matrix {
+            let total = series.values().sum::<i128>();
+            let mut values = Map::new();
+            let mut yearly = Map::<i32, i128>::new();
+            if let (Some(first), Some(last)) = (series.keys().next(), series.keys().next_back()) {
+                for t in first.0..=last.0 {
+                    let p = Period(t);
+                    let v = series.get(&p).copied().unwrap_or_default();
+                    values.insert(p.label(), money(v)?);
+                    *yearly.entry(t / 12).or_default() += v;
+                }
+            }
+            let yearly = yearly
+                .into_iter()
+                .map(|(k, v)| Ok((k, money(v)?)))
+                .collect::<Result<Map<_, _>>>()?;
+            categories.insert(
+                id.clone(),
+                json!({"total":money(total)?,"months":values,"years":yearly}),
+            );
+            if total > 0 {
+                let c = s
+                    .categories
+                    .binary_search_by(|c| c.id.cmp(id))
+                    .map_err(|_| err("missing_category", &id.0))?;
+                let k = usize::from(s.groups[&s.categories[c].group] != Group::Income);
+                ranked[k].push((total, id.clone()));
+            }
+        }
+        let mut ranks = vec![];
+        for mut list in ranked {
+            list.sort_by_key(|v| std::cmp::Reverse(v.0));
+            let mut other = Map::<String, i128>::new();
+            let mut top = vec![];
+            for (i, (_, id)) in list.into_iter().enumerate() {
+                if i < limit {
+                    top.push(id);
+                } else {
+                    for (p, v) in &self.matrix[&id] {
+                        *other.entry(p.label()).or_default() += v;
+                    }
+                }
+            }
+            let other = other
+                .into_iter()
+                .map(|(k, v)| Ok((k, money(v)?)))
+                .collect::<Result<Map<_, _>>>()?;
+            ranks.push(json!({"top":top,"other":other}));
+        }
+        let [income, expense] = self.stats;
+        Ok(json!({
+            "totals": {"income":money(earned)?, "expense": money(spent)?,
+            "net": money(earned-spent)?, "savings": ratio(earned-spent,earned)?},
+            "monthly": months, "annual": annual, "categories": categories,
+            "income_matrix": ranks[0], "expense_matrix": ranks[1],
+            "income": income.output(s,limit)?, "expense": expense.output(s,limit)?
+        }))
+    }
+}
+pub(crate) struct Summary {
+    context: Context,
+    months: Map<Period, Month>,
+    start: Period,
+    end: Period,
+    effects: Value,
+}
+impl Book {
+    pub fn project(&self, c: &Context) -> Result<Value> {
+        self.with_assignments(c, &self.cells)
+    }
+    pub fn with_assignments(&self, c: &Context, cells: &Cells) -> Result<Value> {
+        let local;
+        let detail = c.journal || c.explain || c.activity;
+        let summary = if let Some(value) = self.cache.get().filter(|v| v.context == *c) {
+            value
+        } else if !detail && self.cache.get().is_none() {
+            let new = self.summarize(c)?;
+            match self.cache.set(new) {
+                Ok(()) => self.cache.get().expect("summary was just initialized"),
+                Err(value) => {
+                    local = value;
+                    &local
+                }
+            }
+        } else {
+            local = self.summarize(c)?;
+            &local
+        };
+        let mut result = summary.effects.clone();
+        let trace = if c.explain {
+            result["derivation"].as_array_mut()
+        } else {
+            None
+        };
+        let budget = self.budget(
+            cells,
+            summary.months.clone(),
+            summary.start,
+            summary.end,
+            trace,
+        )?;
+        result["budget"] = budget;
+        Ok(result)
+    }
+    fn summarize(&self, c: &Context) -> Result<Summary> {
+        let date = day(&c.as_of)?;
+        let known = day(&c.known_at)?;
+        let start = Period::parse(&c.from)?;
+        let end = c
+            .through
+            .as_deref()
+            .map(Period::parse)
+            .transpose()?
+            .unwrap_or(Period::of(date));
+        if start > end {
+            return Err(err("invalid_range", &c.from));
+        }
+        if let Some(a) = &c.account
+            && self.state.accounts.binary_search(a).is_err()
+        {
+            return Err(err("missing_account", &a.0));
+        }
+        if let Some(k) = &c.category
+            && !self.categories.contains_key(k)
+        {
+            return Err(err("missing_category", &k.0));
+        }
+        let facts = &self.state.facts;
+        let visible = |i: usize| {
+            let f = &facts[i];
+            let e = &self.entries[i];
+            e.known <= known
+                && e.date <= date
+                && (!f.hidden
+                    || matches!(
+                        f.operation,
+                        Some(Operation::Adjustment | Operation::OpeningBalance)
+                    ))
+        };
+        let mut balances: Map<_, _> = self
+            .state
+            .accounts
+            .iter()
+            .map(|id| (&id.0, [0i128; 2]))
+            .collect();
+        let mut journal = Vec::new();
+        let mut activity = vec![];
+        let mut trace = Vec::new();
+        let mut transit = 0i128;
+        let mut months = Map::<Period, Month>::new();
+        for (i, f) in facts.iter().enumerate() {
+            let e = &self.entries[i];
+            let m = &f.movement;
+            if e.known > known || e.date > date {
+                continue;
+            }
+            let balance = balances
+                .get_mut(&m.account)
+                .ok_or_else(|| m.error("missing_account"))?;
+            let n = i128::from(e.amount.minor());
+            balance[0] += n;
+            if !visible(i) {
+                continue;
+            }
+            let period = Period::of(e.date);
+            if e.peer.is_some_and(|j| self.entries[j].known > known) {
+                continue;
+            }
+            if let Some(j) = e.target
+                && (!visible(j)
+                    || self.entries[j]
+                        .peer
+                        .is_some_and(|k| self.entries[k].known > known))
+            {
+                return Err(m.error("unavailable_target"));
+            }
+            for post in self.postings(i).into_iter().flatten() {
+                balance[1] += post.bank;
+                match post.kind {
+                    Kind::Transfer => transit += post.offset(),
+                    Kind::OpeningBalance => months.entry(period).or_default().opening += post.bank,
+                    Kind::Income => months.entry(period).or_default().income += post.bank,
+                    Kind::Expense | Kind::Adjustment | Kind::Refund => (),
+                }
+                if c.journal {
+                    journal.push(json!({
+                        "fact": m.id, "operation": post.kind, "date": m.date,
+                        "account": m.account, "bank": money(post.bank)?,
+                        "counter": post.counter(), "offset": money(post.offset())?
+                    }));
+                }
+                if c.explain {
+                    trace.push(json!({
+                        "rule": if matches!(post.kind, Kind::Transfer) { "T1" } else { "L1" },
+                        "fact": m.id, "peer": e.peer.map(|j|&facts[j].movement.id),
+                        "operation": post.kind, "period": period.label(),
+                        "accepted": money(post.bank)?
+                    }));
+                }
+            }
+        }
+        let mut reports = Reports::default();
+        for row in &self.rows {
+            let i = row.fact;
+            let entry = &self.entries[i];
+            if !visible(i) || entry.peer.is_some_and(|j| self.entries[j].known > known) {
+                continue;
+            }
+            let f = &facts[i];
+            let p = Period::of(entry.date);
+            let mut net = row.gross.get();
+            let mut envelope = row.gross.get();
+            for &j in &row.refunds {
+                if !visible(j) {
+                    continue;
+                }
+                let credit = &self.entries[j];
+                let q = Period::of(credit.date);
+                net -= credit.amount.minor();
+                if p == q {
+                    envelope -= credit.amount.minor();
+                } else {
+                    months.entry(q).or_default().late += i128::from(credit.amount.minor());
+                }
+                if c.explain {
+                    trace.push(json!({
+                        "rule": if p == q { "R1" } else { "R2" }, "fact": facts[j].movement.id,
+                        "purchase": f.movement.id, "part": row.part,
+                        "amount": credit.amount.minor().to_string(), "period": q.label(),
+                        "economic": p.label(), "remaining": net.to_string()
+                    }));
+                }
+            }
+            if !row.income {
+                let month = months.entry(p).or_default();
+                *month.out.entry(row.category.clone()).or_default() -= i128::from(envelope);
+                *month.spent.entry(row.category.clone()).or_default() += i128::from(net);
+            }
+            if c.explain {
+                trace.push(json!({
+                    "rule": "A1", "fact": f.movement.id, "part": row.part,
+                    "category": row.category, "period": p.label(),
+                    "gross": row.gross.get().to_string(), "net": net.to_string(),
+                    "envelope": (!row.income).then(||envelope.to_string())
+                }));
+            }
+            if p < start
+                || p > end
+                || c.account
+                    .as_ref()
+                    .is_some_and(|a| a.0 != f.movement.account)
+                || c.category.as_ref().is_some_and(|k| k != &row.category)
+            {
+                continue;
+            }
+            if c.activity {
+                let links = row
+                    .refunds
+                    .iter()
+                    .copied()
+                    .filter(|&j| visible(j))
+                    .map(|j| &facts[j].movement.id)
+                    .collect::<Vec<_>>();
+                activity.push(json!({
+                    "fact": f.movement.id, "part": row.part, "category": row.category,
+                    "date": f.movement.date, "account": f.movement.account,
+                    "kind": if row.income { "income" } else { "expense" },
+                    "gross": row.gross.get().to_string(), "net": net.to_string(),
+                    "refunded": (row.gross.get()-net).to_string(), "refunds": links,
+                    "envelope_outflow": (!row.income).then(||envelope.to_string())
+                }));
+            }
+            let k = usize::from(!row.income);
+            reports.monthly.entry(p).or_default()[k] += i128::from(net);
+            *reports
+                .matrix
+                .entry(row.category.clone())
+                .or_default()
+                .entry(p)
+                .or_default() += i128::from(net);
+            reports.stats[k].add(net, i, entry.date, &f.description);
+        }
+        let mut accounts = Map::new();
+        let mut bank = 0;
+        for (a, [observed, accepted]) in balances {
+            bank += accepted;
+            accounts.insert(
+                a,
+                json!({"observed":money(observed)?,"accepted":money(accepted)?}),
+            );
+        }
+        let mut result = json!({
+            "currency": self.state.currency, "ledger": {"accounts":accounts,
+            "bank": money(bank)?, "clearing": money(transit)?,
+            "with_clearing": money(bank+transit)?},
+            "analytics": reports.output(&self.state,c.limit.unwrap_or(10) as usize)?
+        });
+        if c.activity {
+            result["activity"] = json!(activity);
+        }
+        if c.journal {
+            result["journal"] = json!(journal);
+        }
+        if c.explain {
+            result["derivation"] = json!(trace);
+        }
+        Ok(Summary {
+            context: c.clone(),
+            months,
+            start,
+            end,
+            effects: result,
+        })
+    }
+    fn budget(
+        &self,
+        assignments: &Cells,
+        mut months: Map<Period, Month>,
+        start: Period,
+        end: Period,
+        mut trace: Option<&mut Vec<Value>>,
+    ) -> Result<Value> {
+        for (p, _) in assignments.keys() {
+            months.entry(*p).or_default();
+        }
+        let first = months.keys().next().copied().unwrap_or(start).min(start);
+        let mut carry = Map::<CategoryId, [i128; 2]>::new();
+        let (mut available, mut overspent) = (0i128, 0i128);
+        let mut history = Map::new();
+        let (mut hits, mut active) = (0i64, 0i64);
+        let mut overruns = Map::<_, i128>::new();
+        for t in first.0..=end.0 {
+            let p = Period(t);
+            let m = months.remove(&p).unwrap_or_default();
+            let previous = available;
+            let debt = overspent;
+            overspent = 0;
+            let mut assigned = 0i128;
+            let mut cells = Map::new();
+            let mut groups = Map::<_, [i128; 3]>::new();
+            for cat in &self.state.categories {
+                let id = &cat.id;
+                let kind = self.categories[id];
+                if kind == Group::Income {
+                    continue;
+                }
+                let [balance, funded] = carry.entry(id.clone()).or_default();
+                let allocation = i128::from(
+                    assignments
+                        .get(&(p, id.clone()))
+                        .copied()
+                        .unwrap_or_default(),
+                );
+                assigned += allocation;
+                *funded += allocation;
+                let out = m.out.get(id).copied().unwrap_or_default();
+                let carried = (*balance).max(0);
+                let funds = carried + allocation;
+                *balance = funds + out;
+                if kind == Group::Expense {
+                    overspent += (*balance).min(0);
+                }
+                money(*balance)?;
+                money(*funded)?;
+                if let Some(v) = trace.as_deref_mut()
+                    && (carried != 0 || allocation != 0 || out != 0)
+                {
+                    v.push(json!({
+                        "rule": "B2", "period": p.label(), "category": id,
+                        "carry": money(carried)?, "assigned": money(allocation)?,
+                        "outflow": money(out)?, "balance": money(*balance)?,
+                        "funded": money(*funded)?
+                    }));
+                }
+                if p < start {
+                    continue;
+                }
+                let group = groups.entry(&cat.group).or_default();
+                group[0] += allocation;
+                group[1] += out;
+                group[2] += (*balance).max(0);
+                let spent = m.spent.get(id).copied().unwrap_or_default();
+                let over = (spent - funds.max(0)).max(0);
+                if funds > 0 || spent > 0 {
+                    active += 1;
+                    hits += i64::from(over == 0);
+                    if over > 0 {
+                        *overruns.entry(id).or_default() += over;
+                    }
+                }
+                let mut cell = json!({
+                    "assigned": money(allocation)?, "outflow": money(out)?,
+                    "balance": money(*balance)?, "funds": money(funds)?,
+                    "spent": money(spent)?, "overrun": money(over)?,
+                    "unfunded": funds<=0&&spent>0, "ratio": ratio(spent,funds.max(0))?
+                });
+                if let Some(target) = &cat.goal {
+                    let n = i128::from(minor(target, &id.0)?);
+                    let percent = if n == 0 {
+                        0
+                    } else {
+                        ((*funded).clamp(0, n) * 100 + n / 2) / n
+                    };
+                    let status = if cat.archived {
+                        "archived"
+                    } else if n > 0 && *funded >= n {
+                        "achieved"
+                    } else {
+                        "active"
+                    };
+                    cell["goal"] = json!({
+                        "funded": money(*funded)?, "target": target,
+                        "deadline": cat.deadline, "percent": percent as u8,
+                        "status": status
+                    });
+                }
+                cells.insert(id, cell);
+            }
+            available += debt + m.income + m.opening + m.late - assigned;
+            money(available)?;
+            money(overspent)?;
+            if let Some(v) = trace.as_deref_mut() {
+                v.push(json!({
+                    "rule": "B1", "period": p.label(), "previous": money(previous)?,
+                    "debt": money(debt)?, "income": money(m.income)?,
+                    "opening": money(m.opening)?, "late": money(m.late)?,
+                    "assigned": money(assigned)?, "available": money(available)?
+                }));
+            }
+            if p >= start {
+                let groups = groups
+                    .into_iter()
+                    .map(|(id, [a, o, b])| {
+                        Ok((
+                            id,
+                            json!({"assigned":money(a)?,"outflow":money(o)?,"positive":money(b)?}),
+                        ))
+                    })
+                    .collect::<Result<Map<_, _>>>()?;
+                history.insert(
+                    p.label(),
+                    json!({
+                        "available": money(available)?, "overspent": money(overspent)?,
+                        "assigned": money(assigned)?, "income": money(m.income)?,
+                        "opening": money(m.opening)?, "refunds": money(m.late)?,
+                        "categories": cells, "groups": groups
+                    }),
+                );
+            }
+        }
+        let worst = overruns
+            .iter()
+            .max_by_key(|(_, n)| *n)
+            .map(|(id, n)| json!({"category":id,"overrun":n.to_string()}));
+        Ok(json!({
+            "months": history, "discipline": {"hits":hits, "active": active,
+            "worst": worst, "overrun": money(overruns.values().sum())?}
+        }))
+    }
+}

@@ -1,0 +1,447 @@
+use crate::{Diagnostic, Movement};
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap as Map, BTreeSet};
+use time::{Date, macros::format_description};
+
+pub(crate) type Result<T> = std::result::Result<T, Diagnostic>;
+pub(crate) fn err(code: &'static str, fact: &str) -> Diagnostic {
+    Diagnostic {
+        code,
+        fact: fact.into(),
+    }
+}
+pub(crate) fn money(value: i128) -> Result<String> {
+    i64::try_from(value)
+        .map(|v| v.to_string())
+        .map_err(|_| err("overflow", "projection"))
+}
+pub(crate) fn minor(s: &str, id: &str) -> Result<i64> {
+    s.parse::<i64>()
+        .ok()
+        .filter(|n| n.to_string() == s)
+        .ok_or_else(|| err("invalid_minor_units", id))
+}
+pub(crate) fn day(s: &str) -> Result<Date> {
+    Date::parse(s, format_description!("[year]-[month]-[day]"))
+        .ok()
+        .filter(|d| d.year() > 0 && s.len() == 10)
+        .ok_or_else(|| err("invalid_date", s))
+}
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+pub(crate) struct Period(pub i32);
+impl Period {
+    pub fn of(d: Date) -> Self {
+        Self(d.year() * 12 + i32::from(d.month() as u8) - 1)
+    }
+    pub fn parse(s: &str) -> Result<Self> {
+        day(&format!("{s}-01"))
+            .map(Self::of)
+            .map_err(|_| err("invalid_period", s))
+    }
+    pub fn label(self) -> String {
+        format!("{:04}-{:02}", self.0 / 12, self.0 % 12 + 1)
+    }
+}
+macro_rules! identity {
+    ($($id:ident),*) => { $(
+        #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
+        #[serde(try_from = "String")]
+        pub(crate) struct $id(pub String);
+        impl TryFrom<String> for $id {
+            type Error = &'static str;
+            fn try_from(s: String) -> std::result::Result<Self, Self::Error> {
+                if s.trim().is_empty() { Err("empty identity") } else { Ok(Self(s)) }
+            }
+        }
+    )* }
+}
+identity!(Account, CategoryId, GroupId, FactId, PartId);
+#[derive(Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum Group {
+    Income,
+    Expense,
+    Goal,
+}
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Category {
+    pub id: CategoryId,
+    pub group: GroupId,
+    pub goal: Option<String>,
+    pub deadline: Option<String>,
+    #[serde(default)]
+    pub archived: bool,
+}
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Allocation {
+    pub id: PartId,
+    pub category: CategoryId,
+    pub amount: String,
+}
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub(crate) enum Operation {
+    Income {
+        category: Option<CategoryId>,
+        #[serde(default)]
+        parts: Vec<Allocation>,
+    },
+    Expense {
+        category: Option<CategoryId>,
+        #[serde(default)]
+        parts: Vec<Allocation>,
+    },
+    Refund {
+        purchase: FactId,
+        part: Option<PartId>,
+    },
+    Transfer {
+        credit: FactId,
+        fee: Option<Allocation>,
+    },
+    Adjustment,
+    OpeningBalance,
+}
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Fact {
+    pub movement: Movement,
+    pub operation: Option<Operation>,
+    pub known: Option<String>,
+    pub source: Option<String>,
+    #[serde(default)]
+    pub hidden: bool,
+    #[serde(default)]
+    pub description: String,
+}
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Assignment {
+    pub category: CategoryId,
+    pub period: String,
+    pub amount: String,
+}
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct State {
+    pub currency: String,
+    pub accounts: Vec<Account>,
+    #[serde(deserialize_with = "groups")]
+    pub groups: Map<GroupId, Group>,
+    pub categories: Vec<Category>,
+    pub facts: Vec<Fact>,
+    #[serde(default)]
+    pub assignments: Vec<Assignment>,
+}
+#[derive(Clone, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Context {
+    pub as_of: String,
+    pub known_at: String,
+    pub from: String,
+    pub account: Option<Account>,
+    pub category: Option<CategoryId>,
+    #[serde(default)]
+    pub explain: bool,
+    #[serde(default)]
+    pub journal: bool,
+    #[serde(default)]
+    pub activity: bool,
+    pub limit: Option<u32>,
+    pub through: Option<String>,
+}
+#[derive(Clone)]
+pub(crate) struct Positive(i64);
+impl Positive {
+    pub fn get(&self) -> i64 {
+        self.0
+    }
+}
+#[derive(Clone)]
+pub(crate) struct Row {
+    pub fact: usize,
+    pub part: Option<PartId>,
+    pub category: CategoryId,
+    pub income: bool,
+    pub gross: Positive,
+    pub refunds: Vec<usize>,
+}
+#[derive(Clone)]
+pub(crate) struct Money(i64);
+impl Money {
+    pub fn minor(&self) -> i64 {
+        self.0
+    }
+}
+#[derive(Clone)]
+pub(crate) struct Entry {
+    pub date: Date,
+    pub known: Date,
+    pub amount: Money,
+    pub peer: Option<usize>,
+    pub target: Option<usize>,
+    pub fee: i64,
+}
+pub(crate) type Cells = Map<(Period, CategoryId), i64>;
+pub(crate) struct Book {
+    pub state: State,
+    pub cache: std::sync::OnceLock<crate::query::Summary>,
+    pub entries: Vec<Entry>,
+    pub rows: Vec<Row>,
+    pub cells: Cells,
+    pub categories: Map<CategoryId, Group>,
+}
+impl Book {
+    pub fn assignments(
+        categories: &Map<CategoryId, Group>,
+        assignments: &[Assignment],
+    ) -> Result<Cells> {
+        let mut cells = Map::new();
+        for a in assignments {
+            if !matches!(
+                categories.get(&a.category),
+                Some(Group::Expense | Group::Goal)
+            ) {
+                return Err(err("invalid_assignment", &a.category.0));
+            }
+            if cells
+                .insert(
+                    (Period::parse(&a.period)?, a.category.clone()),
+                    minor(&a.amount, &a.category.0)?,
+                )
+                .is_some()
+            {
+                return Err(err("duplicate_assignment", &a.category.0));
+            }
+        }
+        Ok(cells)
+    }
+    pub fn compile(mut state: State) -> Result<Self> {
+        if !crate::currency(&state.currency) {
+            return Err(err("invalid_currency", &state.currency));
+        }
+        state.accounts.sort();
+        state.categories.sort_by_key(|c| c.id.clone());
+        state.facts.sort_by(|a, b| {
+            (&a.movement.date, &a.movement.id).cmp(&(&b.movement.date, &b.movement.id))
+        });
+        state
+            .assignments
+            .sort_by(|a, b| (&a.period, &a.category).cmp(&(&b.period, &b.category)));
+        let accounts: BTreeSet<_> = state.accounts.iter().map(|a| &a.0).collect();
+        if accounts.len() != state.accounts.len() {
+            return Err(err("duplicate_account", "accounts"));
+        }
+        let mut categories = Map::new();
+        for c in &state.categories {
+            if let Some(date) = &c.deadline {
+                day(date)?;
+            }
+            let kind = *state
+                .groups
+                .get(&c.group)
+                .ok_or_else(|| err("missing_group", &c.id.0))?;
+            if categories.insert(c.id.clone(), kind).is_some() {
+                return Err(err("duplicate_category", &c.id.0));
+            }
+            if let Some(target) = &c.goal
+                && (kind == Group::Income || minor(target, &c.id.0)? < 0)
+            {
+                return Err(err("invalid_goal", &c.id.0));
+            }
+        }
+        let cells = Self::assignments(&categories, &state.assignments)?;
+        for f in &mut state.facts {
+            if let Some(Operation::Income { parts, .. } | Operation::Expense { parts, .. }) =
+                &mut f.operation
+            {
+                parts.sort_by(|x, y| x.id.cmp(&y.id))
+            }
+        }
+        let mut ids = Map::new();
+        for (i, f) in state.facts.iter().enumerate() {
+            if ids.insert(&f.movement.id, i).is_some() {
+                return Err(f.movement.error("duplicate_fact"));
+            }
+        }
+        let mut entries = Vec::new();
+        for f in &state.facts {
+            let m = &f.movement;
+            if m.id.trim().is_empty() {
+                return Err(m.error("missing_identity"));
+            }
+
+            if !accounts.contains(&m.account) {
+                return Err(m.error("missing_account"));
+            }
+            let (date, amount) = m.validate()?;
+            if amount == i64::MIN && f.operation.is_some() {
+                return Err(m.error("overflow"));
+            }
+            if m.currency != state.currency {
+                return Err(m.error("currency_mismatch"));
+            }
+            let known = f.known.as_deref().map(day).transpose()?.unwrap_or(date);
+            entries.push(Entry {
+                date,
+                known,
+                amount: Money(amount),
+                peer: None,
+                target: None,
+                fee: 0,
+            });
+        }
+        let mut rows = Vec::new();
+        let mut targets = Map::new();
+        let mut openings = BTreeSet::new();
+        for (i, f) in state.facts.iter().enumerate() {
+            let m = &f.movement;
+            let amount = entries[i].amount.minor();
+            let Some(op) = &f.operation else { continue };
+            let mut add = |category: &CategoryId,
+                           part: Option<PartId>,
+                           income: bool,
+                           gross: i64|
+             -> Result<()> {
+                let kind = categories
+                    .get(category)
+                    .ok_or_else(|| m.error("missing_category"))?;
+                if (*kind == Group::Income) != income || gross <= 0 {
+                    return Err(m.error("invalid_allocation"));
+                }
+                if targets.insert((&m.id, part.clone()), rows.len()).is_some() {
+                    return Err(m.error("duplicate_part"));
+                }
+                rows.push(Row {
+                    fact: i,
+                    part,
+                    category: category.clone(),
+                    income,
+                    gross: Positive(gross),
+                    refunds: vec![],
+                });
+                Ok(())
+            };
+            match op {
+                Operation::Income { category, parts } | Operation::Expense { category, parts } => {
+                    let income = matches!(op, Operation::Income { .. });
+                    if amount == 0 || income != (amount > 0) {
+                        return Err(m.error("invalid_sign"));
+                    }
+                    let gross = amount.checked_abs().ok_or_else(|| m.error("overflow"))?;
+                    match (category, parts.len()) {
+                        (Some(c), 0) => add(c, None, income, gross)?,
+                        (None, 2..) => {
+                            let mut total = 0i128;
+                            for part in parts {
+                                let value = minor(&part.amount, &m.id)?;
+                                add(&part.category, Some(part.id.clone()), income, value)?;
+                                total += i128::from(value);
+                            }
+                            if total != i128::from(gross) {
+                                return Err(m.error("split_mismatch"));
+                            }
+                        }
+                        _ => return Err(m.error("invalid_split")),
+                    }
+                }
+                Operation::Transfer { credit, fee } => {
+                    let j = *ids.get(&credit.0).ok_or_else(|| m.error("missing_leg"))?;
+                    let peer = &state.facts[j];
+                    if amount >= 0
+                        || entries[j].amount.minor() <= 0
+                        || peer.operation.is_some()
+                        || entries[j].peer.is_some()
+                        || m.account == peer.movement.account
+                        || f.hidden != peer.hidden
+                    {
+                        return Err(m.error("invalid_transfer"));
+                    }
+                    if let Some(part) = fee {
+                        let value = minor(&part.amount, &m.id)?;
+                        add(&part.category, Some(part.id.clone()), false, value)?;
+                        entries[i].fee = value;
+                    }
+                    if i128::from(amount)
+                        + i128::from(entries[j].amount.minor())
+                        + i128::from(entries[i].fee)
+                        != 0
+                    {
+                        return Err(m.error("transfer_mismatch"));
+                    }
+                    entries[i].peer = Some(j);
+                    entries[j].peer = Some(i);
+                }
+                Operation::OpeningBalance => {
+                    if !openings.insert(&m.account) {
+                        return Err(m.error("duplicate_opening"));
+                    }
+                }
+                Operation::Adjustment => (),
+                Operation::Refund { .. } => (),
+            }
+        }
+        let mut remaining: Vec<_> = rows.iter().map(|r| r.gross.get()).collect();
+        for (i, f) in state.facts.iter().enumerate() {
+            if let Some(Operation::Refund { purchase, part }) = &f.operation {
+                let m = &f.movement;
+                let k = *targets
+                    .get(&(&purchase.0, part.clone()))
+                    .ok_or_else(|| m.error("missing_target"))?;
+                let row = &mut rows[k];
+                if !f.hidden && state.facts[row.fact].hidden {
+                    return Err(m.error("unavailable_target"));
+                }
+                if row.income {
+                    return Err(m.error("invalid_target"));
+                }
+                let original = &entries[row.fact];
+                let credit = &entries[i];
+                remaining[k] = crate::deduct(
+                    remaining[k],
+                    original.date,
+                    credit.date,
+                    credit.amount.minor(),
+                    m,
+                )?;
+                entries[i].target = Some(row.fact);
+                row.refunds.push(i);
+            }
+        }
+        Ok(Self {
+            state,
+            cache: std::sync::OnceLock::new(),
+            entries,
+            rows,
+            cells,
+            categories,
+        })
+    }
+}
+
+fn groups<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> std::result::Result<Map<GroupId, Group>, D::Error> {
+    struct Groups;
+    impl<'de> serde::de::Visitor<'de> for Groups {
+        type Value = Map<GroupId, Group>;
+        fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+            f.write_str("unique group IDs")
+        }
+        fn visit_map<A: serde::de::MapAccess<'de>>(
+            self,
+            mut input: A,
+        ) -> std::result::Result<Self::Value, A::Error> {
+            let mut groups = Map::new();
+            while let Some((id, group)) = input.next_entry()? {
+                if groups.insert(id, group).is_some() {
+                    return Err(serde::de::Error::custom("duplicate group"));
+                }
+            }
+            Ok(groups)
+        }
+    }
+    deserializer.deserialize_map(Groups)
+}

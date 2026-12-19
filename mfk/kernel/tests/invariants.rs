@@ -1,0 +1,231 @@
+use mfk::{Session, calculate};
+use proptest::prelude::*;
+use serde_json::{Value, json};
+fn fixture(name: &str) -> Value {
+    let cases: Vec<Value> =
+        serde_json::from_str(include_str!("../../scenarios/snapshots.json")).unwrap();
+    cases.into_iter().find(|c| c["id"] == name).unwrap()["facts"].take()
+}
+fn run(r: &Value) -> Value {
+    serde_json::from_str(&calculate(&r.to_string())).unwrap()
+}
+fn num(v: &Value) -> i128 {
+    v.as_str().unwrap().parse().unwrap()
+}
+fn journal(e: &Value) {
+    let mut bank = 0;
+    for post in e["journal"].as_array().unwrap() {
+        let n = num(&post["bank"]);
+        assert_eq!(n + num(&post["offset"]), 0);
+        bank += n;
+    }
+    assert_eq!(bank, num(&e["ledger"]["bank"]));
+}
+#[test]
+fn replay_and_verify() {
+    let cases: Vec<Value> =
+        serde_json::from_str(include_str!("../../scenarios/snapshots.json")).unwrap();
+    for c in cases {
+        let mut req = c["facts"].clone();
+        let v = run(&req);
+        for (k, want) in c["checks"].as_object().unwrap() {
+            assert_eq!(v.pointer(k), Some(want), "{} {k}", c["id"]);
+        }
+        if v.get("effects").is_none() {
+            assert!(v.get("state").is_none());
+            continue;
+        }
+        let e = &v["effects"];
+        journal(e);
+        if let Some(change) = req["action"].get("preview").cloned() {
+            req["action"] = json!({"apply":change});
+            assert_eq!(run(&req), v);
+            req["state"] = v["state"].clone();
+            req["action"] = json!({"project":change["context"]});
+            assert_eq!(run(&req)["effects"], *e);
+        }
+        req["action"] = json!({"verify":{"context":req["action"]["project"],"witness":e}});
+        assert_eq!(run(&req)["verified"], true);
+        req["action"]["verify"]["witness"]["derivation"] = json!([]);
+        assert_eq!(run(&req)["verified"], false);
+    }
+}
+#[test]
+fn immutable_failed_edits() {
+    let req = fixture("SPLIT-002");
+    let s = Session::load(&req["state"].to_string()).unwrap();
+    let ctx = &req["action"]["preview"]["context"];
+    let query = json!({"project":ctx}).to_string();
+    let before = s.execute(&query);
+    assert!(
+        s.execute(&req["action"].to_string())
+            .contains("missing_target")
+    );
+    assert_eq!(s.execute(&query), before);
+    let action = json!({"apply":{"context":ctx,"commands":[{"delete":"purchase"},{"delete":"r"}]}});
+    let after: Value = serde_json::from_str(&s.execute(&action.to_string())).unwrap();
+    assert_eq!(after["effects"]["ledger"]["bank"], "0");
+    assert_eq!(s.execute(&query), before);
+}
+#[test]
+fn malformed_links() {
+    for (pointer, value, code) in [
+        ("/0/operation/expense/parts/1/id", "left", "duplicate_part"),
+        (
+            "/0/operation/expense/parts/1/category",
+            "missing",
+            "missing_category",
+        ),
+        ("/1/operation/refund/part", "lost", "missing_target"),
+        ("/1/movement/date", "2025-12-01", "refund_before_purchase"),
+        ("/1/movement/amount", "0", "invalid_credit"),
+        ("/1/movement/account", "unknown", "missing_account"),
+        ("/1/movement/amount", "+1", "invalid_minor_units"),
+    ] {
+        let mut r = fixture("SPLIT-002");
+        *r["state"]["facts"].pointer_mut(pointer).unwrap() = json!(value);
+        r["action"] = json!("validate");
+        assert_eq!(run(&r)["error"]["code"], code);
+    }
+}
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(96))]
+    #[test]
+    fn transfer_conservation(n in 1..=i64::MAX, cutoff in any::<bool>()) {
+        let mut r = fixture("TRANSFER-005");
+        r["state"]["facts"].as_array_mut().unwrap().remove(0);
+        r["state"]["facts"][0]["movement"]["amount"] = json!((-n).to_string());
+        r["state"]["facts"][1]["movement"]["amount"] = json!(n.to_string());
+        if cutoff {
+            r["action"]["project"]["as_of"] = json!("2026-02-01");
+        }
+        let v = run(&r);
+        let e = &v["effects"];
+        journal(e);
+        prop_assert_eq!(&e["ledger"]["with_clearing"], "0");
+        prop_assert_eq!(
+            &e["ledger"]["bank"],
+            &json!(if cutoff { 0 } else { -n }.to_string())
+        );
+        prop_assert_eq!(&e["analytics"]["monthly"], &json!({}));
+    }
+    #[test]
+    fn exact_parts(a in 1..(i64::MAX/3), b in 1..(i64::MAX/3), credit in 1..(i64::MAX/3)) {
+        let mut r = fixture("FILTER-001");
+        let f = &mut r["state"]["facts"];
+        f[0]["movement"]["amount"] = json!((-(a + b)).to_string());
+        f[0]["operation"]["expense"]["parts"][0]["amount"] = json!(a.to_string());
+        f[0]["operation"]["expense"]["parts"][1]["amount"] = json!(b.to_string());
+        f[1]["movement"]["amount"] = json!(credit.to_string());
+        let v = run(&r);
+        if credit > b {
+            prop_assert_eq!(&v["error"]["code"], "refund_exceeds_purchase");
+        } else {
+            journal(&v["effects"]);
+            prop_assert_eq!(
+                num(&v["effects"]["analytics"]["monthly"]["2026-01"]["expense"]),
+                i128::from(b - credit)
+            );
+            prop_assert_eq!(
+                num(&v["effects"]["ledger"]["bank"]),
+                i128::from(credit - a - b)
+            );
+        }
+        r["state"]["facts"][0]["operation"]["expense"]["parts"]
+            .as_array_mut()
+            .unwrap()
+            .reverse();
+        r["state"]["facts"].as_array_mut().unwrap().reverse();
+        prop_assert_eq!(run(&r), v);
+    }
+    #[test]
+    fn command_equivalence(amount in -1000000i64..1000000) {
+        let mut req = fixture("EDIT-001");
+        req["action"]["preview"]["commands"][0]["assign"]["amount"] = json!(amount.to_string());
+        let a = run(&req);
+        req["action"] = json!({"apply":req["action"]["preview"]});
+        let b = run(&req);
+        prop_assert_eq!(a, b);
+    }
+}
+
+#[test]
+fn available_witness() {
+    let req = fixture("SPLIT-001");
+    let v = run(&req);
+    let e = &v["effects"];
+    let mut carried = 0;
+    let mut late = std::collections::BTreeMap::new();
+    for step in e["derivation"].as_array().unwrap() {
+        let period = step["period"].as_str().unwrap();
+        match step["rule"].as_str().unwrap() {
+            "R2" => {
+                let source = req["state"]["facts"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|f| f["movement"]["id"] == step["fact"])
+                    .unwrap();
+                assert_eq!(source["operation"]["refund"]["part"], step["part"]);
+                assert_eq!(source["movement"]["amount"], step["amount"]);
+                *late.entry(period).or_insert(0i128) += num(&step["amount"]);
+            }
+            "B2" => assert_eq!(
+                num(&step["carry"]) + num(&step["assigned"]) + num(&step["outflow"]),
+                num(&step["balance"])
+            ),
+            "B1" => {
+                let samples = e["budget"]["months"][period].as_object().unwrap();
+                assert_eq!(num(&step["previous"]), carried);
+                assert_eq!(num(&step["late"]), late.remove(period).unwrap_or_default());
+                carried += num(&step["income"])
+                    + num(&step["opening"])
+                    + num(&step["debt"])
+                    + num(&step["late"])
+                    - num(&step["assigned"]);
+                assert_eq!(num(&samples["available"]), carried);
+            }
+            "L1" | "A1" | "R1" => (),
+            other => panic!("unexpected rule: {other}"),
+        }
+    }
+    assert!(late.is_empty());
+    assert_eq!(carried, 192500);
+}
+
+#[test]
+fn session_isolation() {
+    let mut r = fixture("EDIT-001");
+    let session = Session::load(&r["state"].to_string()).unwrap();
+    for account in ["a", "b", "a"] {
+        let change = &mut r["action"]["preview"];
+        change["context"]["explain"] = json!(false);
+        change["context"]["journal"] = json!(false);
+        change["context"]["account"] = json!(account);
+        change["compact"] = json!(true);
+        let result: Value =
+            serde_json::from_str(&session.execute(&r["action"].to_string())).unwrap();
+        assert!(result.get("state").is_none());
+        let mut expected = r.clone();
+        expected["state"]["assignments"] = result["assignments"].clone();
+        expected["action"] = json!({"project":r["action"]["preview"]["context"]});
+        assert_eq!(result["effects"], run(&expected)["effects"]);
+    }
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(48))]
+    #[test]
+    fn schedule_conservation(target in 1001..i64::MAX, months in 1u8..=120) {
+        let mut r=fixture("DISTRIBUTE-001");
+        r["state"]["categories"][3]["goal"]=json!(target.to_string());
+        r["action"]["preview"]["commands"][0]["distribute"]["months"]=json!(months);
+        let result=run(&r);
+        let plan=result["state"]["assignments"].as_array().unwrap();
+        prop_assert_eq!(plan.len(),usize::from(months)+1);
+        let amounts=plan.iter().map(|a|num(&a["amount"])).collect::<Vec<_>>();
+        prop_assert_eq!(amounts.iter().sum::<i128>(),i128::from(target));
+        prop_assert!(amounts[1..].windows(2).all(|pair|pair[0]>=pair[1]));
+        prop_assert!(amounts[1]-amounts[usize::from(months)]<=1);
+    }
+}

@@ -1,10 +1,12 @@
 import { deepStrictEqual } from "node:assert";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import init, { calculate } from "../target/mfk-web/mfk_wasm.js";
+import init, { calculate, Session } from "../target/mfk-web/mfk_wasm.js";
 
 await init({ module_or_path: readFileSync("target/mfk-web/mfk_wasm_bg.wasm") });
-const catalog = JSON.parse(readFileSync("mfk/scenarios/refunds.json", "utf8"));
+const catalog = ["refunds", "snapshots"].flatMap((name) =>
+    JSON.parse(readFileSync(`mfk/scenarios/${name}.json`, "utf8")),
+);
 deepStrictEqual(new Set(catalog.map(({ id }) => id)).size, catalog.length, "duplicate scenario ID");
 const failures = [];
 const runtimes = {
@@ -17,16 +19,60 @@ const runtimes = {
         ).toString(),
     WASM: calculate,
 };
-for (const { id, facts, expected } of catalog) {
+for (const { id, facts, expected, checks } of catalog) {
     const variants = new Map([["original", facts]]);
-    if (facts.refunds.length > 1)
+    if (facts.refunds?.length > 1)
         variants.set("reversed", { ...facts, refunds: [...facts.refunds].reverse() });
+    if (facts.state?.facts.length > 1)
+        variants.set("reversed", {
+            ...facts,
+            state: { ...facts.state, facts: [...facts.state.facts].reverse() },
+        });
+    if (facts.action?.preview)
+        variants.set("apply", { ...facts, action: { apply: facts.action.preview } });
+    const reference = checks ? JSON.parse(runtimes.CLI(JSON.stringify(facts))) : expected;
+    if (checks) {
+        for (const [path, value] of Object.entries(checks))
+            deepStrictEqual(
+                path
+                    .slice(1)
+                    .split("/")
+                    .reduce((o, k) => o?.[k], reference),
+                value,
+                `${id}: ${path}`,
+            );
+        if (reference.effects) {
+            const native = execFileSync(
+                "target/mfk-env/bin/python",
+                [
+                    "-c",
+                    [
+                        "import json, sys, monori_mfk",
+                        "r=json.load(sys.stdin)",
+                        "session=monori_mfk.Session(json.dumps(r['state']))",
+                        "print(session.execute(json.dumps(r['action'])))",
+                    ].join("\n"),
+                ],
+                { input: JSON.stringify(facts) },
+            );
+            deepStrictEqual(JSON.parse(native), reference, `${id}: Python session`);
+            const session = new Session(JSON.stringify(facts.state));
+            try {
+                deepStrictEqual(
+                    JSON.parse(session.execute(JSON.stringify(facts.action))),
+                    reference,
+                );
+            } finally {
+                session.free();
+            }
+        }
+    }
     for (const [order, variant] of variants) {
         const input = JSON.stringify(variant);
         for (const [runtime, run] of Object.entries(runtimes)) {
             const label = `${id} (${order}): ${runtime}`;
             try {
-                deepStrictEqual(JSON.parse(run(input)), expected);
+                deepStrictEqual(JSON.parse(run(input)), reference);
                 console.log(`${label} passed`);
             } catch (cause) {
                 failures.push(new Error(label, { cause }));

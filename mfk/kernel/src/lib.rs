@@ -3,9 +3,14 @@
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::collections::BTreeMap;
-use time::{Date, macros::format_description};
+use time::Date;
+mod api;
+mod journal;
+mod model;
+mod query;
+pub use api::Session;
 
-#[derive(Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Movement {
     id: String,
@@ -23,7 +28,7 @@ struct LinkedPurchase {
     refunds: Vec<Movement>,
 }
 
-#[derive(Serialize)]
+#[derive(Debug, Serialize)]
 struct Diagnostic {
     code: &'static str,
     fact: String,
@@ -40,18 +45,11 @@ impl Movement {
         if self.account.is_empty() || self.id.is_empty() {
             return Err(self.error("missing_identity"));
         }
-        if self.currency.len() != 3 || !self.currency.bytes().all(|c| c.is_ascii_uppercase()) {
+        if !currency(&self.currency) {
             return Err(self.error("invalid_currency"));
         }
-        let date = Date::parse(&self.date, format_description!("[year]-[month]-[day]"))
-            .map_err(|_| self.error("invalid_date"))?;
-        let amount = self
-            .amount
-            .parse::<i64>()
-            .map_err(|_| self.error("invalid_minor_units"))?;
-        if amount.to_string() != self.amount {
-            return Err(self.error("invalid_minor_units"));
-        }
+        let date = model::day(&self.date).map_err(|_| self.error("invalid_date"))?;
+        let amount = model::minor(&self.amount, &self.id)?;
         Ok((date, amount))
     }
 }
@@ -70,6 +68,27 @@ struct Effects {
     net_expense: String,
 }
 
+fn currency(s: &str) -> bool {
+    s.len() == 3 && s.bytes().all(|c| c.is_ascii_uppercase())
+}
+fn deduct(
+    remaining: i64,
+    date: Date,
+    posted: Date,
+    credit: i64,
+    r: &Movement,
+) -> model::Result<i64> {
+    if posted < date {
+        return Err(r.error("refund_before_purchase"));
+    }
+    if credit <= 0 {
+        return Err(r.error("invalid_credit"));
+    }
+    remaining
+        .checked_sub(credit)
+        .filter(|n| *n >= 0)
+        .ok_or_else(|| r.error("refund_exceeds_purchase"))
+}
 fn project(input: LinkedPurchase) -> Result<Effects, Diagnostic> {
     let p = input.purchase;
     let (date, debit) = p.validate()?;
@@ -93,18 +112,7 @@ fn project(input: LinkedPurchase) -> Result<Effects, Diagnostic> {
         if r.currency != p.currency {
             return Err(r.error("currency_mismatch"));
         }
-        if posted < date {
-            return Err(r.error("refund_before_purchase"));
-        }
-        if credit <= 0 {
-            return Err(r.error("invalid_credit"));
-        }
-        remaining = remaining
-            .checked_sub(credit)
-            .ok_or_else(|| r.error("overflow"))?;
-        if remaining < 0 {
-            return Err(r.error("refund_exceeds_purchase"));
-        }
+        remaining = deduct(remaining, date, posted, credit, &r)?;
         if (posted.year(), posted.month()) == (date.year(), date.month()) {
             envelope = envelope
                 .checked_sub(credit)
@@ -132,6 +140,9 @@ fn project(input: LinkedPurchase) -> Result<Effects, Diagnostic> {
 
 pub fn calculate(input: &str) -> String {
     let Ok(facts) = serde_json::from_str(input) else {
+        if let Ok(request) = serde_json::from_str(input) {
+            return api::run(request).to_string();
+        }
         return json!({"error":{"code":"invalid_request"}}).to_string();
     };
     match project(facts) {
