@@ -1,0 +1,54 @@
+# Monori Finance Kernel (MFK)
+
+## Development
+
+The current experimental input is one categorized purchase and its linked credits, not a full snapshot. Supply all amounts in minor units as canonical decimal strings. Canonical means the exact `i64` decimal representation: `-5000000` and `100` are valid; `+100`, `0100` and `-0` are not. Purchases must be negative and credits positive. Net expense and remaining refundable amount both equal gross less all linked credits, regardless of posting order. The enclosing purchase identifies the target. Ledger and available entries reference facts by ID; look up the movement date and account on that fact. Envelope outflow is a positive magnitude in the purchase period. Net expense belongs to the economic date. This interface is not yet a supported application API.
+
+Use Rust 1.100.0 with rustfmt and Clippy, Python 3.15, uv and Node 22:
+
+```sh
+rustup target add wasm32-unknown-unknown
+cargo install --locked wasm-bindgen-cli --version 0.2.130
+make mfk-parity
+target/release/mfk-cli replay mfk/scenarios/refunds.json REFUND-002
+jq '.[0].facts' mfk/scenarios/refunds.json | target/release/mfk-cli calculate
+```
+
+Override `MFK_PYTHON` to select the same interpreter for wheel building and installation. Add a named case with a unique ID, facts and an independently calculated expected result to [the catalog](scenarios/refunds.json). The CLI compares JSON values. Node loads the web bindings and compares the CLI, WASM and the installed wheel independently to the same expectations. This does not test browser loading or deployment.
+
+## Replay order and identity
+
+For valid calendar dates (`YYYY-MM-DD`), credits are processed by date, then lexicographic ID. This makes the first failing credit reproducible: in `REFUND-012`, credit `a` precedes `r` even when supplied last. Their sum exceeds the purchase, so `r` fails in both permutations. The purchase reserves its ledger ID before any credits. `duplicate_fact` names the shared ID, never a row position. All ledger IDs are checked before credit validation or allocation. A collision stops projection without returning either output map (`REFUND-013`, `REFUND-014`), even if a duplicate also exceeds the purchase cap (`REFUND-018`).
+
+## Migration inventory (in progress)
+
+| Current owners and consumers                                                         | MFK destination                                                     | Remaining work                                                                      |
+| ------------------------------------------------------------------------------------ | ------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| `engine/refunds.ts`, `analytics.ts`, workbook `_refund_views`                        | Economic attribution at purchase date                               | Replace netting before filters, preserve visibility and badge differences           |
+| `budget.ts` transaction index, workbook month activity                               | Same-period envelope restoration vs later available credit          | Replace both; missing purchase currently looks late in the index                    |
+| `transactions.py` refund SUM, sign and date checks                                   | Linked purchase validation                                          | Revalidate edits and accumulated credits in write transaction                       |
+| `splits.ts`, `splitAmounts.ts`, `_replace_splits` and `refund_links`                 | Stable allocation target, parent-only ledger                        | Replace delete/reinsert; preserve part keys during reorder, reject stale writes     |
+| `analytics.accountBalances`, Accounts page, demo reconciliation, accounts router SUM | Observed and accepted ledger                                        | Demo sums all rows; SQL excludes hidden and tests parent category, UI expands parts |
+| `transfers.ts`, transfer service and matcher                                         | Validated pair and explicit fee expense                             | Retain candidate matching and display grouping outside MFK                          |
+| `budget.computeRange`, `groupTotals`                                                 | Carry positive envelopes, deduct prior deficits once                | Separate opening funds from income, preserve year chaining                          |
+| `goals.goalProgress`                                                                 | Cumulative assignments through selected month                       | Exact rounded percentage; archived status takes precedence                          |
+| `analytics.ts`, Dashboard page                                                       | Series, matrices, profiles, merchant, income and discipline reports | Replace local grouping and sign decisions                                           |
+
+- [x] Run legacy engine tests and characterize a cross-period pair.
+- [x] Exercise linked purchases through CLI, web bindings in Node and native Python.
+- [ ] Complete consumer inventory including imports, sync, MCP, persistence and UI.
+- [ ] Review types, invalid states, transit and proof obligations.
+- [ ] Migrate projections, commands, explanations, adapters and storage.
+- [ ] Verify development, production packaging, performance, CI and release gates.
+
+## Review experiment: confirmed transfers
+
+`web/src/engine/transferPeriods.test.ts` measures bank balances and budget. `kernel/tests/transit.rs` models the alternative for confirmed, equal legs only. Start with RUB 100,000 on card and zero cash. Both approaches retain RUB 100,000 available and no income or spending.
+
+| Cutoff |   Card |  Cash | Bank sum | Proposed transit | Including transit |
+| ------ | -----: | ----: | -------: | ---------------: | ----------------: |
+| Jan 30 | 100000 |     0 |   100000 |                0 |            100000 |
+| Jan 31 |  50000 |     0 |    50000 |            50000 |            100000 |
+| Feb 1  |  50000 | 50000 |   100000 |                0 |            100000 |
+
+Only use both legs known at calculation time. Neither model warrants guessing a missing leg. The experiment is not a production policy or a proof.
