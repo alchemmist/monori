@@ -1,5 +1,7 @@
 # Copyright (c) 2026
-"""Offline navigation evidence for bank transaction links."""
+"""
+Offline navigation evidence for bank transaction links.
+"""
 
 import pytest
 from scripts.probe_bank_links import START, assess

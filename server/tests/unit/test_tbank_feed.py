@@ -1,5 +1,7 @@
 # Copyright (c) 2026
-"""Exercise feed drift, account boundaries and untrusted navigation data."""
+"""
+Exercise feed drift, account boundaries and untrusted navigation data.
+"""
 
 from datetime import date, timedelta
 from unittest.mock import MagicMock

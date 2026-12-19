@@ -1,5 +1,7 @@
 # Copyright (c) 2026
-"""Bounded DOM reader for T-Bank. No export or network interception."""
+"""
+Bounded DOM reader for T-Bank. No export or network interception.
+"""
 
 import os
 import re
@@ -80,7 +82,8 @@ READ = (
      card: text('card').slice(-4), status: r.dataset.status || ''});
  }
  return target == null ? result : null;
-}"""
+}
+"""
 )
 SCROLL = (
     "() => {"
@@ -91,7 +94,8 @@ SCROLL = (
     /auto|scroll/.test(getComputedStyle(box).overflowY))) box = box.parentElement;
  box ||= document.scrollingElement;
  box.scrollBy(0, Math.max(1, Math.floor(box.clientHeight * 0.7)));
-}"""
+}
+"""
 )
 _MOSCOW = ZoneInfo("Europe/Moscow")
 _MONTHS = [
@@ -112,7 +116,9 @@ _DAY = re.compile(r"\b(\d{1,2})\s+(" + "|".join(_MONTHS) + r")\b(?:,?\s+(\d{4})\
 
 
 def _timestamp(label: str, today: date, end: date) -> datetime:
-    """Use a bank-local heading for operations without a machine timestamp."""
+    """
+    Use a bank-local heading for operations without a machine timestamp.
+    """
     text = label.strip().lower()
     relative = re.match(r"(сегодня|вчера)\b", text)
     if relative:
@@ -172,7 +178,9 @@ _ENTRIES = TypeAdapter(list[_Entry])
 
 
 def check_location(page: Page, expected: str) -> None:
-    """Reject unexpected redirects or changes in scope."""
+    """
+    Reject unexpected redirects or changes in scope.
+    """
     actual = urlsplit(page.url)
     target = urlsplit(expected)
     operations = target.path.removesuffix("/")
@@ -186,7 +194,9 @@ def check_location(page: Page, expected: str) -> None:
 
 
 def _detail_ref(page: Page, key: str) -> str:
-    """Click by freshly checked key and require a complete open/close cycle."""
+    """
+    Click by freshly checked key and require a complete open/close cycle.
+    """
     before = page.url
     expected = urlsplit(before)
     scope = parse_qs(expected.query, keep_blank_values=True)
@@ -221,7 +231,9 @@ def _detail_ref(page: Page, key: str) -> str:
 
 
 def _read_view(page: Page, today: date, end: date) -> dict[str, SyncRow]:
-    """Parse one visible group without assuming occurrence keys survive scrolling."""
+    """
+    Parse one visible group without assuming occurrence keys survive scrolling.
+    """
     try:
         current: dict[str, SyncRow] = {}
         for entry in _ENTRIES.validate_python(page.evaluate(READ)):
@@ -239,7 +251,9 @@ def _read_view(page: Page, today: date, end: date) -> dict[str, SyncRow]:
 def _resolve_view(
     page: Page, view: dict[str, SyncRow], plan: PullPlan, deadline: float
 ) -> dict[str, SyncRow]:
-    """Resolve each anonymous occurrence before merging across recycled views."""
+    """
+    Resolve each anonymous occurrence before merging across recycled views.
+    """
     resolved: dict[str, SyncRow] = {}
     for key, row in view.items():
         if monotonic() >= deadline:
@@ -258,7 +272,9 @@ def _resolve_view(
 
 
 def _merge_view(view: dict[str, SyncRow], seen: dict[str, SyncRow], prior: set[str]) -> set[str]:
-    """Require overlap when stable anchors exist and reject conflicting values."""
+    """
+    Require overlap when stable anchors exist and reject conflicting values.
+    """
     if view:
         if (
             prior
@@ -274,7 +290,9 @@ def _merge_view(view: dict[str, SyncRow], seen: dict[str, SyncRow], prior: set[s
 
 
 def read_feed(page: Page, plan: PullPlan | None, expected: str) -> list[SyncRow]:
-    """Keep distinct operations, including identical payments, across recycled views."""
+    """
+    Keep distinct operations, including identical payments, across recycled views.
+    """
     seen: dict[str, SyncRow] = {}
     today = datetime.now(_MOSCOW).date()
     end = plan.period.end if plan else today

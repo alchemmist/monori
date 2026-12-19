@@ -1,5 +1,7 @@
 # Copyright (c) 2026
-"""Check transaction navigation in a temporary browser without exporting bank data."""
+"""
+Check transaction navigation in a temporary browser without exporting bank data.
+"""
 
 from __future__ import annotations
 
@@ -16,7 +18,9 @@ START = {
 
 
 def assess(bank: str, listing: str, links: list[str], details: tuple[str, str, str]) -> str:
-    """Report only structural evidence, never URLs, IDs or query values."""
+    """
+    Report only structural evidence, never URLs, IDs or query values.
+    """
     first, second, repeat = details
     origin = urlsplit(START[bank]).netloc
     try:
@@ -38,7 +42,9 @@ def assess(bank: str, listing: str, links: list[str], details: tuple[str, str, s
 
 
 def main() -> None:
-    """Observe user-driven navigation only; never follow captured detail links."""
+    """
+    Observe user-driven navigation only; never follow captured detail links.
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("bank", choices=START)
     bank = parser.parse_args().bank

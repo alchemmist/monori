@@ -23,10 +23,12 @@ from monori.server.app.importer import (
     tx_hash,
 )
 
-INSERT_SQL = """INSERT INTO transactions
+INSERT_SQL = """
+INSERT INTO transactions
    (date, amount, description, bank_category, mcc, category_id, account_id,
     batch_id, hash, source, bank_operation)
-   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"""
+   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+"""
 
 
 def load_rules(c: DatabaseConnection) -> dict[str, list[CategoryRule]]:
@@ -174,7 +176,9 @@ def _match_destination(
 
 
 def _bank_id(row: SyncRow) -> str | None:
-    """Pay history tokens identify navigation state, not operations."""
+    """
+    Pay history tokens identify navigation state, not operations.
+    """
     ref = row.bank_operation
     return None if ref and ref.startswith("yandex_pay:history:") else ref
 
@@ -182,7 +186,9 @@ def _bank_id(row: SyncRow) -> str | None:
 def _existing_operations(
     c: DatabaseConnection, pending: _Routed, *, uid: int, cid: int, source_id: int
 ) -> tuple[set[str], Counter[_Occurrence], Counter[_Occurrence]]:
-    """Reserve known bank identities before comparing anonymous occurrences."""
+    """
+    Reserve known bank identities before comparing anonymous occurrences.
+    """
     days = [row.date[:10] for _, row in pending]
     incoming = {_bank_id(row) for _, row in pending}
     reserved: Counter[_Occurrence] = Counter()
@@ -223,7 +229,9 @@ def _existing_operations(
 def period_deltas(
     c: DatabaseConnection, routed: dict[int, list[SyncRow]], *, uid: int, cid: int, source_id: int
 ) -> dict[int, PeriodDelta]:
-    """Reserve exact matches first. Known source rows follow changes in card routing."""
+    """
+    Reserve exact matches first. Known source rows follow changes in card routing.
+    """
     pending = [(target, row) for target, rows in routed.items() for row in rows]
     deltas = {target: PeriodDelta([], len(rows)) for target, rows in routed.items()}
     if not pending:
@@ -241,7 +249,9 @@ def period_deltas(
 
 
 def _discount(pending: _Routed, exact: Counter[_Occurrence]) -> _Routed:
-    """Consume each stored occurrence at most once within its eligible pool."""
+    """
+    Consume each stored occurrence at most once within its eligible pool.
+    """
     pending = _match_destination(pending, exact, normalized=False)
     normalized: Counter[_Occurrence] = Counter()
     for (target, known, stamp, amount, text), n in exact.items():

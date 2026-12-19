@@ -1,5 +1,7 @@
 # Copyright (c) 2026
-"""Retain validated bank operation references on synced transactions."""
+"""
+Retain validated bank operation references on synced transactions.
+"""
 
 from alembic import op
 
@@ -10,10 +12,14 @@ depends_on = None
 
 
 def upgrade() -> None:
-    """Existing rows have no verified reference."""
+    """
+    Existing rows have no verified reference.
+    """
     op.execute("ALTER TABLE transactions ADD COLUMN bank_operation TEXT")
 
 
 def downgrade() -> None:
-    """Remove operation references."""
+    """
+    Remove operation references.
+    """
     op.execute("ALTER TABLE transactions DROP COLUMN bank_operation")

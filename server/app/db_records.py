@@ -284,6 +284,7 @@ class TransactionRecord:
     @classmethod
     def from_row(cls, row: DatabaseRow) -> "TransactionRecord":
         """Handle from row."""
+        keys = row.keys()
         return cls(
             id=row_int(row, "id"),
             date=row_str(row, "date"),
@@ -298,7 +299,7 @@ class TransactionRecord:
             source=row_enum(row, "source", TransactionSource),
             hidden=row_bool(row, "hidden"),
             bank_operation=row_optional_str(row, "bank_operation")
-            if "bank_operation" in row.keys()  # noqa: SIM118 - sqlite rows iterate values
+            if "bank_operation" in keys
             else None,
         )
 

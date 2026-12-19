@@ -582,7 +582,9 @@ class TBankPlaywrightConnector(PlaywrightConnector):
 
     @override
     def download_period(self, page: _Page, plan: PullPlan) -> SyncBatch:
-        """Read a scoped feed or export without claiming verified coverage."""
+        """
+        Read a scoped feed or export without claiming verified coverage.
+        """
         url = self.operations_url(plan)
         try:
             page.goto(url, wait_until="domcontentloaded")
@@ -628,7 +630,9 @@ class TBankPlaywrightConnector(PlaywrightConnector):
 
     @override
     def download_and_parse(self, page: _Page, _since: str | None) -> list[SyncRow]:
-        """Read operations using the configured source."""
+        """
+        Read operations using the configured source.
+        """
         url = self.operations_url()
         page.goto(url, wait_until="domcontentloaded")
 

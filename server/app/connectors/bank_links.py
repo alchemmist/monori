@@ -1,5 +1,7 @@
 # Copyright (c) 2026
-"""Opt-in transaction detail routes. Never persist browser URLs or session data."""
+"""
+Opt-in transaction detail routes. Never persist browser URLs or session data.
+"""
 
 import os
 import re
@@ -13,7 +15,9 @@ ROUTES = {
 
 
 def _pay_reference(local: str) -> str | None:
-    """Keep only the card filter and opaque detail modal on the Pay history page."""
+    """
+    Keep only the card filter and opaque detail modal on the Pay history page.
+    """
     path, _, query = local.partition("?")
     if path != "/my/history" or len(query) > MAX_QUERY_LENGTH or "#" in query:
         return None
@@ -31,7 +35,9 @@ def _pay_reference(local: str) -> str | None:
 
 
 def operation_ref(bank: str, href: str) -> str | None:
-    """Accept recognized operation links only on the bank's own path."""
+    """
+    Accept recognized operation links only on the bank's own path.
+    """
     if bank == "yandex_pay" and os.getenv("MONORI_BANK_LINKS") != "1":
         return None
     origin, path = ROUTES[bank]
@@ -52,7 +58,9 @@ def operation_ref(bank: str, href: str) -> str | None:
 
 
 def detail_url(ref: str | None) -> str | None:
-    """Publish only explicitly enabled, validated routes."""
+    """
+    Publish only explicitly enabled, validated routes.
+    """
     if not ref or os.getenv("MONORI_BANK_LINKS") != "1":
         return None
     bank, _, key = ref.partition(":")

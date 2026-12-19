@@ -5,13 +5,13 @@ const routes = [
         prefix: "https://www.tbank.ru/mybank/operations/",
         name: "T-Bank",
         letter: "T",
-        color: "#ffdd2d",
+        color: "var(--mantine-color-yellow-4)",
     },
     {
         prefix: "https://bank.yandex.ru/my/",
         name: "Yandex Pay",
         letter: "Я",
-        color: "#fc3f1d",
+        color: "var(--mantine-color-red-6)",
     },
 ];
 
@@ -53,11 +53,14 @@ export default function BankOperationLink({ url }: { url: string | null | undefi
                     <circle cx="12" cy="12" r="12" fill={bank.color} />
                     {bank.letter === "Я" ? (
                         <path
-                            fill="white"
+                            fill="var(--mantine-color-white)"
                             d="M16.5 4.5v15H14V6.6h-1.3c-2.2 0-3.3 1.1-3.3 2.8 0 1.6.7 2.5 2.3 3.6l1.2.8-3.7 5.7H6.3l3.4-5c-1.9-1.4-2.9-2.8-2.9-5 0-3.1 2.1-5 5.8-5z"
                         />
                     ) : (
-                        <path fill="#111" d="M5 6h14v4l-3-1h-2.5v10h-3V9H8l-3 1z" />
+                        <path
+                            fill="var(--mantine-color-black)"
+                            d="M5 6h14v4l-3-1h-2.5v10h-3V9H8l-3 1z"
+                        />
                     )}
                 </svg>
             </ActionIcon>

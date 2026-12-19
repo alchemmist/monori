@@ -1,5 +1,7 @@
 # Copyright (c) 2026
-"""Exercise the full sync pipeline in local Chromium with all requests intercepted."""
+"""
+Exercise the full sync pipeline in local Chromium with all requests intercepted.
+"""
 
 import os
 from datetime import UTC, date, datetime
@@ -81,10 +83,12 @@ def test_dom_sync(client: TestClient, api: Api, monkeypatch: pytest.MonkeyPatch)
 
     monkeypatch.delenv("MONORI_TBANK_DOM")
     csv = (Path(__file__).parents[1] / "fixtures" / "tbank_period.csv").read_text()
-    html = f"""<div data-qa-type="desktop-pumba-export-operations">
+    html = f"""
+    <div data-qa-type="desktop-pumba-export-operations">
         <a download="fixture.csv" href="data:text/csv,{quote(csv)}">
         <button data-qa-type="molecule-export-buttons-operations-menuItem-csv">CSV</button>
-        </a></div>"""
+        </a></div>
+        """
     replay = client.post(f"/api/connections/{cid}/sync", json=choice)
     assert replay.status_code == 200, replay.text
     assert (replay.json()["inserted"], replay.json()["skipped"]) == (0, 3)
