@@ -65,7 +65,7 @@ describe("TabHost", () => {
         seed();
     });
 
-    it("opens new records without IDs and mounts only the visible split strips", () => {
+    it("opens new records without IDs and mounts only the visible split strips", async () => {
         const ids = Array.from({ length: 80 }, (_, i) => i + 1);
         seed({ transactions: ids.map((id) => tx(id)) });
         for (const kind of ["account-edit", "tx-new", "statement-import", "tx-split"])
@@ -74,7 +74,7 @@ describe("TabHost", () => {
         useStore.getState().openSplitTabs([2, 1, ...ids.slice(2)]);
         renderUI(<TabHost />);
         expect(screen.getByText("Add entry")).toBeVisible();
-        expect(screen.getByText("Import entries")).toBeVisible();
+        expect(await screen.findByText("Import entries")).toBeVisible();
         expect(screen.getByTestId("account-edit")).toBeVisible();
         expect(screen.getAllByTestId("tx-split").length).toBeLessThan(ids.length);
         vi.stubGlobal("innerWidth", 350);
@@ -168,7 +168,7 @@ describe("TabHost", () => {
         const { user } = renderUI(<TabHost />);
         expect(screen.getByTestId("admin-tx")).toBeInTheDocument();
         expect(screen.getByTestId("admin-sql")).toBeInTheDocument();
-        expect(screen.getByTestId("migrate")).toBeInTheDocument();
+        expect(await screen.findByTestId("migrate")).toBeInTheDocument();
 
         await user.click(screen.getByRole("button", { name: "close admin-sql" }));
         await waitFor(() => expect(screen.queryByTestId("admin-sql")).not.toBeInTheDocument());

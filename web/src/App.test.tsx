@@ -121,7 +121,7 @@ describe("App", () => {
         expect(screen.getByTitle("Filter by amount")).toHaveAttribute("data-variant", "light");
     });
 
-    it("opens Categories without mounting the other deferred pages", async () => {
+    it("opens Categories without mounting unrelated pages", async () => {
         const { user } = renderDemo();
         await user.click(await screen.findByRole("link", { name: "Categories" }));
         expect(await screen.findByRole("heading", { name: "Categories" })).toBeVisible();

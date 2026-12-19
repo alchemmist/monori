@@ -29,7 +29,7 @@ import BudgetPage from "./pages/BudgetPage.jsx";
 const DashboardPage = memo(lazy(() => import("./pages/DashboardPage.jsx")));
 const AnalyticsPage = memo(lazy(() => import("./pages/AnalyticsPage.jsx")));
 const AdminPage = lazy(() => import("./pages/AdminPage.jsx"));
-const TransactionsPage = lazy(() => import("./pages/TransactionsPage.jsx"));
+import TransactionsPage from "./pages/TransactionsPage.jsx";
 import AccountsPage from "./pages/AccountsPage.jsx";
 const CategoriesPage = lazy(() => import("./pages/CategoriesPage.jsx"));
 const SettingsPage = lazy(() => import("./pages/SettingsPage.jsx"));
@@ -261,11 +261,7 @@ export default function App({
                         />
                     </Suspense>
                 )}
-                {page === "transactions" && (
-                    <Suspense fallback={<Loader size="lg" type="bars" />}>
-                        <TransactionsPage key={location.key} />
-                    </Suspense>
-                )}
+                {page === "transactions" && <TransactionsPage key={location.key} />}
                 {page === "accounts" && txProgress && (
                     <DerivedDataLoadscreen progress={txProgress} />
                 )}

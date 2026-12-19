@@ -9,11 +9,11 @@ import TransferSuggestions from "./TransferSuggestions.jsx";
 import AddTxTab from "./AddTxTab.jsx";
 import AdminSqlTab from "./AdminSqlTab.jsx";
 import AdminTxTab from "./AdminTxTab.jsx";
-import MigratePanel from "./MigratePanel.jsx";
-import ImportPanel from "./ImportPanel.jsx";
 import SplitTransactionTab from "./SplitTransactionTab.jsx";
 import type { Id, TabDescriptor, User } from "../types.js";
 
+const MigratePanel = lazy(() => import("./MigratePanel.jsx"));
+const ImportPanel = lazy(() => import("./ImportPanel.jsx"));
 const ConnectionDialog = lazy(() => import("./ConnectionDialog.jsx"));
 
 function BankSyncHost({ id, onClose }: { id: unknown; onClose: () => void }) {
@@ -175,10 +175,30 @@ const HostedTab = memo(function HostedTab({ tab: t }: { tab: TabDescriptor }) {
         return <AdminSqlTab onClose={close} />;
     }
     if (t.kind === "migrate") {
-        return <MigratePanel onClose={close} />;
+        return (
+            <Suspense
+                fallback={
+                    <Tab title="Migrate from spreadsheet" onClose={close}>
+                        <div role="status">Loading…</div>
+                    </Tab>
+                }
+            >
+                <MigratePanel onClose={close} />
+            </Suspense>
+        );
     }
     if (t.kind === "statement-import") {
-        return <ImportPanel onClose={close} />;
+        return (
+            <Suspense
+                fallback={
+                    <Tab title="Loading import" onClose={close}>
+                        <div role="status">Loading…</div>
+                    </Tab>
+                }
+            >
+                <ImportPanel onClose={close} />
+            </Suspense>
+        );
     }
     return <UnknownTab onClose={close} />;
 });
