@@ -837,3 +837,19 @@ def test_split_history_menu(page: Page, label: str) -> None:
     page.get_by_text("Pay card").evaluate("button => button.disabled = true")
     assert not split.account_filter_active(page)
     assert not YandexPayConnector.account_filter_active(page)
+
+
+@pytest.mark.parametrize("label", ["Pay card", "Карта Пэй"])
+def test_pay_prefers_card_over_navigation(page: Page, label: str) -> None:
+    page.set_content(f"""
+    <main>
+        <nav><button disabled>Pay</button></nav>
+        <div role="menu"><button disabled>Split</button></div>
+        <button onclick="this.nextElementSibling.hidden=false">All cards and accounts</button>
+        <button hidden onclick="this.setAttribute('aria-pressed','true')">{label}</button>
+    </main>
+    """)
+    assert not YandexPayConnector.account_filter_active(page)
+    assert not yandex_pay.SplitConnector.account_filter_active(page)
+    YandexPayConnector.select_account_filter(page)
+    assert YandexPayConnector.account_filter_active(page)

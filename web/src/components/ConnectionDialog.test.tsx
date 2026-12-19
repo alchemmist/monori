@@ -388,6 +388,7 @@ describe("ConnectionDialog", () => {
         { bank: "demo", challenge: smsChallenge, label: "SMS code" },
         { bank: "yandex_pay", challenge: undefined, label: "SMS code" },
         { bank: "yandex_pay", challenge: payChallenge, label: "Yandex Pay code" },
+        { bank: "split", challenge: payChallenge, label: "Yandex Pay code" },
         {
             bank: "yandex_pay",
             challenge: { ...smsChallenge, kind: "pin" as const },
@@ -409,7 +410,9 @@ describe("ConnectionDialog", () => {
                 />,
             );
             await user.click(await screen.findByText("Sync now"));
-            expect(await screen.findByLabelText(label)).toBeVisible();
+            const input = await screen.findByLabelText(label);
+            expect(input).toBeVisible();
+            expect(input.inputMode).toBe(bank === "demo" ? "" : "numeric");
             expect(
                 screen.queryByRole("button", { name: /Use [46]-digit/ }),
             ).not.toBeInTheDocument();

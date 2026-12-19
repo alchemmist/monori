@@ -1410,6 +1410,8 @@ class YandexPayConnector(PlaywrightConnector):
         """
         page.goto(self.HISTORY_URL, wait_until="domcontentloaded")
         self.pause(page, 1500)
+        if page.url.partition("?")[0] != self.HISTORY_URL:
+            raise PublicConnectorError(LOGIN_FAILED)
         self.select_account_filter(page)
         previous = 0
         for _ in range(60):
@@ -1420,6 +1422,8 @@ class YandexPayConnector(PlaywrightConnector):
             if current == previous and current == count:
                 break
             previous = current
+        if page.url.partition("?")[0] != self.HISTORY_URL:
+            raise PublicConnectorError(LOGIN_FAILED)
         if not self.account_filter_active(page):
             raise PublicConnectorError(FILTER_MISSING)
         parser = _HistoryHtmlParser()
@@ -1486,6 +1490,7 @@ class YandexPayConnector(PlaywrightConnector):
                         }
                     }
                     const active = [...document.querySelectorAll('main button')].filter(button =>
+                        !button.closest('nav, [role="navigation"], [role="menu"]') &&
                         button.getClientRects().length && (button.disabled ||
                         button.className.includes('isActive') ||
                         button.getAttribute('aria-pressed') === 'true'));

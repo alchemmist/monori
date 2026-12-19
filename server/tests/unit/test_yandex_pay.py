@@ -4,7 +4,7 @@ import re
 from datetime import UTC, date, datetime, timedelta, tzinfo
 from pathlib import Path
 from typing import TYPE_CHECKING, override
-from unittest.mock import Mock, call
+from unittest.mock import Mock, call, patch
 
 import pytest
 
@@ -1944,3 +1944,47 @@ def test_opt_in_pin_requires_authenticated_history(case: str) -> None:
     assert node.type.call_count == (2 if case in ("create", "repeat") else 1)
     questions = {"enter": 0, "rejected": 0, "repeat": 2, "different": 2}
     assert len(connector.messages) == questions.get(case, 1)
+
+
+@pytest.mark.parametrize("redirect", ["before", "during"])
+def test_legacy_rejects_redirects(redirect: str) -> None:
+    page = Page("retry" if redirect == "before" else "logged")
+    connector = YandexPayConnector({})
+    with (
+        patch.object(
+            connector, "_scroll_feed", side_effect=lambda tab: setattr(tab, "url", "about:blank")
+        ),
+        pytest.raises(PublicConnectorError, match=yandex_pay_module.LOGIN_FAILED),
+    ):
+        connector.download_and_parse(page, None)
+
+
+def test_split_rejects_wallet_page_and_lost_history_filter() -> None:
+    connector = yandex_pay_module.SplitConnector({})
+    page = Page("logged")
+    page.url = connector.TRANSACTIONS_URL
+    assert not connector.account_filter_active(page)
+    with (
+        patch.object(
+            connector, "_scroll_feed", side_effect=lambda tab: setattr(tab, "filter_active", False)
+        ),
+        pytest.raises(PublicConnectorError, match=yandex_pay_module.FILTER_MISSING),
+    ):
+        connector.download_and_parse(page, None)
+
+
+@pytest.mark.parametrize("label", ["Split", "Сплит"])
+def test_split_menu_uses_exact_labels(label: str) -> None:
+    page = Mock(url=YandexPayConnector.HISTORY_URL)
+    menu, option = Mock(), Mock()
+
+    def locate(text: str, *, exact: bool) -> Mock | Locator:
+        assert exact
+        return {"All cards and accounts": menu, label: option}.get(text, Locator(present=False))
+
+    page.get_by_text.side_effect = locate
+    page.evaluate.side_effect = [False, True]
+    yandex_pay_module.SplitConnector.select_account_filter(page)
+    menu.first.click.assert_called_once_with(timeout=1_250)
+    option.first.click.assert_called_once_with(timeout=2_500)
+    page.get_by_text.assert_called_with(label, exact=True)
