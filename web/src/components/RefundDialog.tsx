@@ -18,9 +18,7 @@ export default function RefundDialog({
     const categories = useStore((state) => state.snapshot?.categories);
     const [rows, setRows] = useState<Transaction[]>([]);
     const [originalId, setOriginalId] = useState(
-        transaction.refundOfId == null
-            ? ""
-            : [transaction.refundOfId, transaction.refundPartId].filter(Boolean).join(":"),
+        [transaction.refundOfId, transaction.refundPartId].filter(Boolean).join(":"),
     );
     const [includeAll, setIncludeAll] = useState(false);
     const [loading, setLoading] = useState(true);
@@ -86,7 +84,7 @@ export default function RefundDialog({
                     onChange={setOriginalId}
                     data={rows.flatMap((row) => {
                         const label = `${fmtDate(row.date)} · ${row.description}`;
-                        if (!row.splits || row.splits.length === 0)
+                        if (!row.splits || !Boolean(row.splits.length))
                             return [
                                 {
                                     value: String(row.id),

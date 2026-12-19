@@ -4,7 +4,7 @@ import type { Snapshot } from "../types.js";
 
 await init();
 
-const minor = z.string().regex(/^(?:0|-?[1-9]\d*)$/);
+const minor = z.string().refine((value) => /^(?:0|-?[1-9]\d*)$/.test(value));
 export const amounts = z.record(z.string(), minor);
 export const fraction = z.tuple([minor, minor]).nullable();
 const totals = z.object({ income: minor, expense: minor, net: minor, savings: fraction });
@@ -106,7 +106,12 @@ export function ratio(pair: z.infer<typeof fraction>) {
 }
 const books = new WeakMap<
     Snapshot,
-    { floor: string; session: Session; results: Map<string, Effects> }
+    {
+        floor: string;
+        session: Session;
+        results: Map<string, Effects>;
+        bounds?: { first: string; last: string };
+    }
 >();
 export function historyIncomplete(snapshot: Snapshot) {
     return (snapshot.transactionsTotal ?? 0) > snapshot.transactions.length;
@@ -128,18 +133,24 @@ export function project(
         from?: string;
         through?: string;
         floor?: string;
-        category?: number;
+        category?: number | undefined;
         account?: number;
         limit?: number;
         activity?: boolean;
     } = {},
 ) {
     const floor = options.floor ?? "0001-01";
-    const dates = snapshot.transactions.map((t) => t.date.slice(0, 7));
-    const from = options.from ?? dates.reduce((a, b) => (a < b ? a : b), dates[0] ?? floor);
-    const through =
-        options.through ?? options.from ?? dates.reduce((a, b) => (a > b ? a : b), from);
     const book = open(snapshot, floor);
+    let from = options.from ?? floor;
+    let through = options.through ?? from;
+    if (options.from === undefined) {
+        if (!book.bounds) {
+            const periods = snapshot.transactions.map((t) => t.date.slice(0, 7)).sort();
+            book.bounds = { first: periods[0] ?? floor, last: periods.at(-1) ?? floor };
+        }
+        from = book.bounds.first;
+        through = options.through ?? book.bounds.last;
+    }
     const key = encode({
         project: {
             ...context(from, through),

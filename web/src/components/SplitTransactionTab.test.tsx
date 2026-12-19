@@ -90,9 +90,9 @@ describe("SplitTransactionTab", () => {
         const sliders = screen.getAllByRole<HTMLInputElement>("slider");
         const positions = () => sliders.map((input) => input.valueAsNumber);
         const middle = sliders[1]!;
-        vi.spyOn(middle, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 1018, 20));
+        vi.spyOn(middle, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 519, 20));
         fireEvent.pointerDown(middle, { shiftKey: true, button: 0, clientX: 500 });
-        fireEvent.pointerMove(middle, { clientX: 600 });
+        fireEvent.pointerMove(middle, { clientX: 550 });
         expect(positions()).toEqual([350, 600, 850]);
         fireEvent.pointerMove(middle, { clientX: 999 });
         expect(positions()).toEqual([499, 749, 999]);

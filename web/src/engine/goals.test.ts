@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { goalProgress } from "./goals.js";
+import { goalProgress, goalSchedule } from "./goals.js";
 
 describe("goalProgress", () => {
     it("derives active, achieved and archived states from an envelope", () => {
@@ -55,4 +55,16 @@ describe("goalProgress", () => {
         expect(progress.funded).toBe(-800);
         expect(progress.percent).toBe(0);
     });
+});
+
+it("schedules only the requested active goal and clears the first obsolete month", () => {
+    const goal = { id: 7, goalTarget: 100 };
+    const cell = { year: 2026, month: 3, categoryId: 7, amount: 20 };
+    expect(goalProgress(goal, [cell], 2026, 3).status).toBe("active");
+    expect(goalSchedule(goal, [cell, { ...cell, categoryId: 8, month: 9 }], 2026, 3, 1)).toEqual([
+        { ...cell, amount: 100 },
+    ]);
+    expect(goalSchedule(goal, [{ ...cell, month: 2, amount: 100 }, cell], 2026, 3, 1)).toEqual([
+        { ...cell, amount: 0 },
+    ]);
 });

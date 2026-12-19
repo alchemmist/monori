@@ -11,7 +11,7 @@ import Tab from "../ui/Tab.jsx";
 import Tag from "../ui/Tag.jsx";
 import Txt from "../ui/Txt.jsx";
 import "./ImportPanel.css";
-import type { ImportRow } from "../types.js";
+import type { ImportRow, Transaction } from "../types.js";
 
 /* A statement is reviewed in a wide tab, rather than a dialog, because a
  * mixed-card CSV needs several decisions at once. The tab can be collapsed to
@@ -25,7 +25,7 @@ export default function ImportPanel({ onClose }: { onClose: () => void }) {
         const purchases = new Map<string, typeof snapshot.transactions>();
         if (historyIncomplete(snapshot)) return purchases;
         const candidates = snapshot.transactions.filter(
-            (t) => t.amount < 0 && t.transferId == null && (t.splits?.length ?? 0) === 0,
+            (t) => t.transferId == null && (t.splits?.length ?? 0) === 0,
         );
         const keys = refundMerchantKeys(candidates.map((t) => t.description));
         for (const [index, transaction] of candidates.entries()) {
@@ -46,11 +46,13 @@ export default function ImportPanel({ onClose }: { onClose: () => void }) {
     const duplicateEpoch = useRef(0);
     const refundHints = useMemo(() => {
         if (!rows) return [];
-        const purchases = new Map([...purchasesByMerchant.values()].flat().map((t) => [t.id, t]));
+        const purchases = new Map<number | null, Transaction>(
+            [...purchasesByMerchant.values()].flat().map((t) => [t.id, t]),
+        );
         const currencies = new Map(snapshot.accounts.map((a) => [a.id, a.currency]));
         const keys = refundMerchantKeys(rows.map((row) => row.description));
         const requests = rows.map((row, index): [number, number[]] => {
-            if (row.amount <= 0 || row.duplicate === true) return [row.amount, []];
+            if (row.duplicate === true) return [row.amount, []];
             const candidates = purchasesByMerchant.get(keys[index]!) ?? [];
             return [
                 row.amount,
@@ -65,7 +67,7 @@ export default function ImportPanel({ onClose }: { onClose: () => void }) {
             ];
         });
         const plan = reserveRefunds(snapshot.transactions, requests);
-        return plan.targets.map((id) => (id == null ? null : (purchases.get(id) ?? null)));
+        return plan.targets.map((id) => purchases.get(id));
     }, [purchasesByMerchant, rows, snapshot.transactions, snapshot.accounts]);
 
     const accountOptions = accounts.map((a) => ({ value: String(a.id), label: a.name }));

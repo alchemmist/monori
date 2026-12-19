@@ -53,3 +53,34 @@ it("reserves hidden credits once and keeps two independent loaded credits", () =
         ]),
     ).toEqual({ targets: [null, 1], totals: { 1: 60, 5: 15 } });
 });
+
+it("rejects malformed decimals and includes the precise diagnostic location", () => {
+    expect(decimalMinor("2.675")).toBeNull();
+    expect(() => utility(z.string(), { decimal: "2.675" })).toThrow("MFK invalid_amount: decimal");
+});
+
+it("infers bounds with an explicit end and with no transactions", () => {
+    const ledger = buildSnapshot({
+        transactions: [
+            { date: "2026-01-01", categoryId: 2, amount: -1 },
+            { date: "2026-03-01", categoryId: 2, amount: -1 },
+        ],
+    });
+    expect(Object.keys(project(ledger, { through: "2026-02" }).budget.months)).toEqual([
+        "2026-01",
+        "2026-02",
+    ]);
+    expect(Object.keys(project(buildSnapshot(), { floor: "2026-04" }).budget.months)).toEqual([
+        "2026-04",
+    ]);
+});
+
+it("includes linked totals without reverse metadata or pending requests", () => {
+    const { transactions } = buildSnapshot({
+        transactions: [
+            { id: 1, amount: -100 },
+            { id: 2, amount: 10, refundOfId: 1 },
+        ],
+    });
+    expect(reserveRefunds(transactions, [])).toEqual({ targets: [], totals: { 1: 10 } });
+});

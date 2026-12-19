@@ -164,6 +164,28 @@ describe("RefundDialog", () => {
         ).toBeInTheDocument();
     });
 
+    it("shows a positive purchase amount and no initial choice for an empty split list", async () => {
+        vi.spyOn(useStore.getState(), "refundSuggestions").mockResolvedValue([
+            { ...purchase, splits: [] },
+        ]);
+        const { user } = renderUI(<RefundDialog transaction={refund} onClose={vi.fn()} />);
+        expect(screen.getByRole("button", { name: "Link refund" })).toBeDisabled();
+        await user.click(screen.getByRole("button", { name: /original purchase/i }));
+        expect(await screen.findByRole("option", { name: /Shop · 100 ₽/ })).toBeVisible();
+    });
+
+    it("keeps allocation identifiers visible while the ledger is reloading", async () => {
+        useStore.setState({ snapshot: null });
+        vi.spyOn(useStore.getState(), "refundSuggestions").mockResolvedValue([
+            {
+                ...purchase,
+                splits: [{ id: 7, uid: "retained", categoryId: 4, amount: -10000, comment: "" }],
+            },
+        ]);
+        const { user } = renderUI(<RefundDialog transaction={refund} onClose={vi.fn()} />);
+        await user.click(screen.getByRole("button", { name: /original purchase/i }));
+        expect(await screen.findByRole("option", { name: /Shop · 4 · #7 · 100 ₽/ })).toBeVisible();
+    });
     it("starts with the existing original selected", async () => {
         vi.spyOn(useStore.getState(), "refundSuggestions").mockResolvedValue([purchase]);
         renderUI(<RefundDialog transaction={{ ...refund, refundOfId: 1 }} onClose={vi.fn()} />);

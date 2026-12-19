@@ -15,7 +15,7 @@ export function reserveRefunds(transactions: Transaction[], requests: [number, n
         ids.add(t.id);
         links.set(t.refundOfId, ids);
     }
-    const candidates = new Set(requests.flatMap(([, ids]) => ids));
+    const candidates = new Set([...links.keys(), ...requests.flatMap(([, ids]) => ids)]);
     const purchases = transactions
         .filter((t) => candidates.has(t.id) || (t.refundIds?.length ?? 0) > 0)
         .map((t) => {

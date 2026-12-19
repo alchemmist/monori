@@ -164,3 +164,9 @@ describe("fmtDate", () => {
         expect(fmtDate("2026-12-31T12:00:00")).toBe("31.12.2026");
     });
 });
+
+it("accepts unsigned leading separators and signed trailing separators", () => {
+    expect(parseExactRub(".5")).toBe(50);
+    expect(parseExactRub("-12,")).toBe(-1200);
+    expect(parseExactRub("+12.")).toBe(1200);
+});

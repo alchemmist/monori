@@ -892,3 +892,22 @@ it("keeps demo refund capacity scoped to date, currency, transfer status and tar
         ).toBeUndefined();
     }
 });
+
+it("retains the exact split credit reservation when suggesting a second refund", async () => {
+    const parts = [
+        { id: 1, uid: "A", categoryId: 2, amount: -100, comment: "" },
+        { id: 2, uid: "B", categoryId: 3, amount: -100, comment: "" },
+    ];
+    const ledger = buildSnapshot({
+        transactions: [
+            { id: 1, amount: -200, description: "Shop", splits: parts, date: "2026-01-01" },
+            { id: 2, amount: 70, refundOfId: 1, refundPartId: "A", date: "2026-01-02" },
+            { id: 3, amount: 50, description: "Shop refund", date: "2026-01-03" },
+            { id: 4, amount: -50, description: "Other", date: "2026-01-02", splits: [] },
+        ],
+    });
+    useStore.setState({ snapshot: ledger });
+    const suggestions = await useStore.getState().refundSuggestions(3);
+    expect(suggestions.map((t) => t.id)).toEqual([4, 1]);
+    expect(suggestions[1]?.splits).toEqual([parts[1]]);
+});

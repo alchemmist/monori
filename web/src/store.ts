@@ -958,7 +958,7 @@ export const useStore = create<StoreState>((set, get) => ({
                         -transaction.amount === refund.amount),
             )
             .map((t) =>
-                t.splits && t.splits.length > 0
+                t.splits
                     ? {
                           ...t,
                           splits: t.splits.filter((p) =>
@@ -992,8 +992,8 @@ export const useStore = create<StoreState>((set, get) => ({
                       refundOfId: originalId,
                       categoryId:
                           partUid !== undefined
-                              ? (original!.splits?.find((p) => (p.uid ?? String(p.id)) === partUid)
-                                    ?.categoryId ?? null)
+                              ? original!.splits!.find((p) => (p.uid ?? String(p.id)) === partUid)!
+                                    .categoryId
                               : (original!.categoryId ?? null),
                   }
                 : partUid !== undefined
@@ -1567,9 +1567,11 @@ export const useStore = create<StoreState>((set, get) => ({
                 ? snapshot
                 : { accounts: [{ id, openingBalance: 0 }], transactions: [] };
             const result = balances(ledger, { [id]: actualBalance })[id];
-            if (!result || result.delta === null) throw new Error("Account not found");
-            const balance = minor(result.accepted);
-            const delta = minor(result.delta);
+            const { accepted, delta: adjustment } = z
+                .object({ accepted: z.string(), delta: z.string() })
+                .parse(result);
+            const balance = minor(accepted);
+            const delta = minor(adjustment);
             let transactions = snapshot.transactions;
             let adjustmentTxId: Id | null = null;
             if (delta !== 0) {
@@ -2142,17 +2144,17 @@ function refundTargets(snapshot: Snapshot, refund: Transaction): Record<string, 
     const purchases: Target[] = [],
         linked: Target[] = [];
     if (refund.transferId != null || (refund.splits?.length ?? 0) > 0) return {};
-    const currency = (id: Id) => snapshot.accounts.find((a) => a.id === id)?.currency;
+    const currencies = new Map(snapshot.accounts.map((a) => [a.id, a.currency]));
     for (const t of snapshot.transactions) {
         if (t.id === refund.id) continue;
         if (t.refundOfId != null) linked.push([t.refundOfId, t.refundPartId ?? null, t.amount]);
         if (
             t.transferId != null ||
             t.date > refund.date ||
-            currency(t.accountId) !== currency(refund.accountId)
+            currencies.get(t.accountId) !== currencies.get(refund.accountId)
         )
             continue;
-        if (t.splits && t.splits.length > 0) {
+        if (t.splits && Boolean(t.splits.length)) {
             for (const p of t.splits) purchases.push([t.id, p.uid ?? String(p.id), p.amount]);
         } else purchases.push([t.id, null, t.amount]);
     }

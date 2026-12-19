@@ -42,7 +42,7 @@ function report(snapshot: Snapshot, year = "", limit = 10, category?: Id) {
     return project(snapshot, {
         ...(year ? { from: `${year}-01`, through: `${year}-12` } : {}),
         limit: Number.isFinite(limit) ? limit : snapshot.categories.length,
-        ...(category === undefined ? {} : { category }),
+        category,
     }).analytics;
 }
 export function accountBalances(snapshot: Snapshot) {
@@ -133,17 +133,15 @@ export function categoryTotals(
 ): CategoryTotal[] {
     const data = report(snapshot, "", Infinity);
     const matrix = kind === "income" ? data.income_matrix : data.expense_matrix;
-    return matrix.top
-        .map((id) => {
-            const c = snapshot.categories.find((cat) => cat.id === +id)!;
-            return {
-                id: c.id,
-                name: c.name,
-                groupId: c.groupId,
-                total: number(data.categories[id]!.total),
-            };
-        })
-        .filter((r) => r.total > 0);
+    return matrix.top.map((id) => {
+        const c = snapshot.categories.find((cat) => cat.id === +id)!;
+        return {
+            id: c.id,
+            name: c.name,
+            groupId: c.groupId,
+            total: number(data.categories[id]!.total),
+        };
+    });
 }
 export function merchantKey(description: string) {
     return utility(z.string(), { merchant: description });

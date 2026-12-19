@@ -1127,3 +1127,31 @@ it("retains transaction timestamps and the category scope for merchant queries",
         900, 200,
     ]);
 });
+
+it("excludes funded income from discipline and retains ungrouped rows", () => {
+    const year = buildYearResult(
+        new Map(
+            [1, 2].map((id) => [
+                id,
+                Array.from({ length: 12 }, () => ({ budgeted: 100, balance: 50, outflows: -50 })),
+            ]),
+        ),
+    );
+    const categories = [
+        { id: 1, groupId: 1, name: "Salary" },
+        { id: 2, groupId: 2, name: "Legacy" },
+    ];
+    const matrix = disciplineMatrix(year, categories, [{ id: 1, name: "Income", kind: "income" }]);
+    expect(matrix.rows.map((r) => r.category.name)).toEqual(["Legacy"]);
+});
+
+it("uses the kernel day for unnumbered legacy rows", () => {
+    const ledger = buildSnapshot({
+        transactions: [
+            { date: "2026-03-01T10:11:12", categoryId: 2, amount: -100, description: "Legacy" },
+        ],
+    });
+    const unnumbered = structuredClone(ledger);
+    Reflect.deleteProperty(unnumbered.transactions[0]!, "id");
+    expect(txStats(unnumbered, "2026").largest?.date).toBe("2026-03-01");
+});

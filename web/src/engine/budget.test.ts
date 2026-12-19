@@ -443,3 +443,16 @@ describe("linked refunds and budgeting", () => {
         expect(years.get(2026)!.available.slice(0, 2)).toEqual([0, 0]);
     });
 });
+
+it("exposes the kernel group totals by positive id for every budget month", () => {
+    const ledger = buildSnapshot({
+        budgets: [{ year: 2026, month: 1, categoryId: 2, amount: 900 }],
+        transactions: [{ id: 1, date: "2026-01-02", amount: -200, categoryId: 2 }],
+    });
+    const year = computeRange(ledger, 2026, 2026).get(2026)!;
+    const rows = groupTotals(year, ledger.categories, 2);
+    expect(rows).toHaveLength(12);
+    expect(rows[0]).toEqual({ budgeted: 900, outflows: -200, balance: 700 });
+    delete year.groups;
+    expect(groupTotals(year, ledger.categories, 2)).toEqual([]);
+});

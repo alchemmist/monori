@@ -838,3 +838,26 @@ it("retains a newer optimistic edit and submits the completed bulk value as its 
     expect(put).toHaveBeenCalledWith({ ...cell, amount: 40000, expectedAmount: 30000 });
     expect(useStore.getState().snapshot?.budgets).toContainEqual({ ...cell, amount: 40000 });
 });
+
+it("does not resurrect a bulk assignment after a newer optimistic deletion", async () => {
+    vi.spyOn(api, "bulkBudgets").mockResolvedValue({ set: 1 });
+    const put = vi.spyOn(api, "putBudget").mockResolvedValue({ ok: true });
+    const cell = { categoryId: 7, year: 2027, month: 3 };
+    const bulk = useStore.getState().setBudgets([{ ...cell, amount: 30000 }]);
+    const single = useStore.getState().setBudget(7, 2027, 3, 0);
+    await Promise.all([bulk, single]);
+    expect(put).toHaveBeenCalledWith({ ...cell, amount: 0, expectedAmount: 30000 });
+    expect(useStore.getState().snapshot?.budgets).toHaveLength(2);
+});
+
+it("rejects bulk completion after the active session changes", async () => {
+    vi.spyOn(api, "bulkBudgets").mockImplementation(async () => {
+        localStorage.setItem("monori_token", "another-session");
+        return { set: 1 };
+    });
+    const before = useStore.getState().snapshot;
+    await expect(
+        useStore.getState().setBudgets([{ categoryId: 7, year: 2027, month: 3, amount: 30000 }]),
+    ).rejects.toThrow(/session changed/);
+    expect(useStore.getState().snapshot).toBe(before);
+});

@@ -12,7 +12,7 @@ import AllocationBar from "./AllocationBar.jsx";
 import type { Id, Transaction } from "../types.js";
 
 interface DraftPart {
-    uid?: string;
+    uid?: string | undefined;
     categoryId: Id | null;
     amount: string;
     comment: string;
@@ -68,7 +68,7 @@ function SplitEditor({ transaction, onClose }: { transaction: Transaction; onClo
         setParts(
             transaction.splits != null && transaction.splits.length > 0
                 ? transaction.splits.map((part) => ({
-                      ...(part.uid != null ? { uid: part.uid } : {}),
+                      uid: part.uid ?? undefined,
                       categoryId: part.categoryId,
                       amount: exactAmountInput(Math.abs(part.amount)),
                       comment: part.comment,
@@ -201,9 +201,7 @@ function SplitEditor({ transaction, onClose }: { transaction: Transaction; onClo
                 partIndex === recipient
                     ? {
                           ...part,
-                          amount: exactAmountInput(
-                              reshape(removed, Math.abs(parseExactRub(part.amount) ?? 0), 0),
-                          ),
+                          amount: exactAmountInput(reshape(removed, parsed[partIndex] ?? 0, 0)),
                       }
                     : part,
             );
@@ -216,7 +214,7 @@ function SplitEditor({ transaction, onClose }: { transaction: Transaction; onClo
             await replaceTransactionSplits(
                 transaction.id,
                 parts.map((part, index) => ({
-                    ...(part.uid != null ? { uid: part.uid } : {}),
+                    uid: part.uid ?? undefined,
                     categoryId: part.categoryId ?? 0,
                     amount: signed[index]!,
                     comment: part.comment.trim(),
