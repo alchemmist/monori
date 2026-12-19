@@ -17,6 +17,7 @@ from monori.server.app.connectors.bank_links import ROUTES, operation_ref
 from monori.server.app.connectors.base import PublicConnectorError, SyncRow
 from monori.server.app.connectors.periods import PullPlan
 from monori.server.app.connectors.playwright import Page
+from monori.server.app.value_types import bank_amount
 
 ERROR = "T-Bank operation list could not be read safely. Check the account and period."
 MAX_VIEWS = 200
@@ -165,11 +166,13 @@ class _Entry:
         )
         if not match:
             raise PublicConnectorError(ERROR)
-        cents = int("".join(match[2].split())) * 100 + int((match[3] or "").ljust(2, "0"))
+        cents = bank_amount(match[1] + match[2] + ("." + match[3] if match[3] else ""))
+        if cents is None:
+            raise PublicConnectorError(ERROR)
         stamp = _timestamp(self.stamp, today, end)
         return key, SyncRow(
             stamp.isoformat(),
-            cents if match[1] == "+" else -cents,
+            cents,
             self.title,
             self.category,
             self.mcc,

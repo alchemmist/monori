@@ -464,3 +464,18 @@ fn split_dividers_preserve_the_total_and_nonempty_neighbors() {
         assert!(run(&json!({"allocation":{"parts":parts}}))["error"].is_object());
     }
 }
+
+#[test]
+fn exact_bank_decimals_never_round_or_truncate() {
+    for (raw, expected) in [
+        ("-92233720368547758.08", "-9223372036854775808"),
+        ("+00001.2", "120"),
+        ("-0", "0"),
+        ("3", "300"),
+    ] {
+        assert_eq!(run(&json!({"decimal":raw}))["value"], expected);
+    }
+    for raw in ["92233720368547758.08", "1.005", "1e2", "--1", "1.", "", "."] {
+        assert!(run(&json!({"decimal":raw}))["error"].is_object());
+    }
+}

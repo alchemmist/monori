@@ -312,6 +312,7 @@ impl Input {
 #[derive(Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub(crate) enum Utility {
+    Decimal(String),
     Balances {
         snapshot: Snapshot,
         #[serde(default)]
@@ -528,6 +529,29 @@ impl Utility {
                 Period::parse(&start)?,
                 &deadline
             )?)),
+            Self::Decimal(raw) => {
+                let invalid = || err("invalid_amount", "decimal");
+                let digits = raw.strip_prefix(['+', '-']).unwrap_or(&raw);
+                let (whole, fraction) = digits.split_once('.').unwrap_or((digits, ""));
+                if whole.is_empty()
+                    || fraction.len() > 2
+                    || raw.ends_with('.')
+                    || !whole
+                        .bytes()
+                        .chain(fraction.bytes())
+                        .all(|b| b.is_ascii_digit())
+                {
+                    return Err(invalid());
+                }
+                let minor = format!("{whole}{fraction:0<2}")
+                    .parse::<i128>()
+                    .map_err(|_| err("overflow", "decimal"))?;
+                Ok(json!(money(if raw.starts_with('-') {
+                    -minor
+                } else {
+                    minor
+                })?))
+            }
             Self::Allocation {
                 mut parts,
                 boundary,

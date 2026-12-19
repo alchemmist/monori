@@ -259,6 +259,10 @@ def test_parse_amount() -> None:
     assert parse_amount("\N{MINUS SIGN}1\u00a0234,50 ₽") == -123450
     with pytest.raises(ConnectorError, match="amount is missing"):
         parse_amount("not an amount")
+    assert parse_amount("90 071 992 547 409,91 ₽") == 2**53 - 1
+    for invalid in ("90 071 992 547 409,92 ₽", "2,675 ₽", "1.23.45 ₽"):
+        with pytest.raises(ConnectorError, match="amount is missing"):
+            parse_amount(invalid)
 
 
 def test_browser_connectors_share_only_the_neutral_lifecycle() -> None:

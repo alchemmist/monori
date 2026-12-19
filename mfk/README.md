@@ -77,3 +77,7 @@ The current mixed-currency draft keeps the raw Transactions and Categories sheet
 | Feb 1  |  50000 | 50000 |   100000 |                0 |            100000 |
 
 Only use both legs known at calculation time. Neither model warrants guessing a missing leg. The experiment is not a production policy or a proof.
+
+### Sync amount boundary
+
+The T-Bank DOM feed and Yandex Pay connector extract localized amount tokens. `bank_amount` normalizes whitespace, the minus sign and the decimal separator. The MFK `decimal` utility converts a signed whole number with zero to two fractional digits into checked minor units. It rejects excess precision rather than truncating it. Both connectors reject results outside the browser-safe integer range before persistence. This does not cover the separate statement importer: its historical `2,675` rounding fixture still needs a compatibility decision.
