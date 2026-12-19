@@ -143,7 +143,13 @@ export function project(
     }
     return result;
 }
-export function balances(snapshot: Snapshot, actual: Record<number, number> = {}) {
+export function balances(
+    snapshot: {
+        accounts: { id: number; openingBalance?: number }[];
+        transactions: Snapshot["transactions"];
+    },
+    actual: Record<number, number> = {},
+) {
     return utility(z.record(z.string(), z.object({ accepted: minor, delta: minor.nullable() })), {
         balances: { snapshot, actual },
     });

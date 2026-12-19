@@ -1541,7 +1541,11 @@ export const useStore = create<StoreState>((set, get) => ({
     async reconcileAccount(id, actualBalance) {
         if (isDemo()) {
             const snapshot = requireSnapshot(get().snapshot);
-            const result = balances(snapshot, { [id]: actualBalance })[id];
+            // The sandbox also supports a first adjustment before account setup.
+            const ledger = snapshot.accounts.some((a) => a.id === id)
+                ? snapshot
+                : { accounts: [{ id, openingBalance: 0 }], transactions: [] };
+            const result = balances(ledger, { [id]: actualBalance })[id];
             if (!result || result.delta === null) throw new Error("Account not found");
             const balance = minor(result.accepted);
             const delta = minor(result.delta);

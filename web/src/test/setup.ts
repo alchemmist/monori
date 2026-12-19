@@ -1,10 +1,13 @@
 import { readFileSync } from "node:fs";
-import { initSync } from "../../mfk/mfk_wasm.js";
 import "@testing-library/jest-dom/vitest";
 import { cleanup } from "@testing-library/react";
 import { afterEach, vi } from "vitest";
 
-initSync({ module: readFileSync("mfk/mfk_wasm_bg.wasm") });
+vi.mock(import("../../mfk/mfk_wasm.js"), async (load) => {
+    const binding = await load();
+    binding.initSync({ module: readFileSync("mfk/mfk_wasm_bg.wasm") });
+    return binding;
+});
 
 class MemoryStorage implements Storage {
     private readonly data = new Map<string, string>();

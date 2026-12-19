@@ -31,7 +31,9 @@ _TX_VALUES: tuple[RowValue, ...] = (
     "manual",
     0,
 )
-_LINK_SHAPE = "CREATE TABLE r (refund_tx_id INTEGER, original_tx_id INTEGER, amount INTEGER)"
+_LINK_SHAPE = (
+    "CREATE TABLE r (refund_tx_id INTEGER, original_tx_id INTEGER, amount INTEGER, part_uid TEXT)"
+)
 _LINK_INSERT = "INSERT INTO r VALUES (?, ?)"
 _LINK_BAD_SHAPE = "CREATE TABLE r (refund_tx_id INTEGER, WRONG_ORIG INTEGER)"
 _ORIG_ONLY_SHAPE = "CREATE TABLE r (orig_only INTEGER)"
@@ -73,7 +75,7 @@ def _link_row_ok(refund_tx_id: int, original_tx_id: int) -> sqlite3.Row:
     """Return a joined refund row with the linked transaction amount."""
     connection = _new_conn()
     connection.execute(_LINK_SHAPE)
-    connection.execute("INSERT INTO r VALUES (?, ?, ?)", (refund_tx_id, original_tx_id, 750))
+    connection.execute("INSERT INTO r VALUES (?, ?, ?, NULL)", (refund_tx_id, original_tx_id, 750))
     return connection.execute("SELECT * FROM r").fetchone()
 
 
