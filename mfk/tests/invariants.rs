@@ -498,3 +498,35 @@ fn partial_monori_history_has_no_balances_or_reports() {
     let error = Session::load(&input.to_string()).err().unwrap();
     assert!(error.contains("incomplete_snapshot"));
 }
+
+#[test]
+fn manual_bank_links_keep_the_unexplained_difference_in_clearing() {
+    for credit in [90, 110] {
+        let mut input = json!({"floor":"2026-01","snapshot":{"accounts":[{"id":1},{"id":2}],
+            "transactions":[{"id":1,"accountId":1,"date":"2026-01-31","amount":-100,"source":"sync"},
+            {"id":2,"accountId":2,"date":"2026-02-01","amount":credit,"source":"manual"}],
+            "transfers":[{"outTxId":1,"inTxId":2,"origin":"manual"}]}});
+        let session = Session::load(&input.to_string()).unwrap();
+        for (date, bank) in [("2026-01-31", -100), ("2026-02-28", credit - 100)] {
+            let action = json!({"project":{"from":"2026-01","as_of":date,"known_at":"2026-02-28"}});
+            let result: Value =
+                serde_json::from_str(&session.execute(&action.to_string())).unwrap();
+            let effects = &result["effects"];
+            assert_eq!(effects["ledger"]["bank"], bank.to_string(), "{result}");
+            assert_eq!(effects["ledger"]["clearing"], (-bank).to_string());
+            assert_eq!(effects["ledger"]["with_clearing"], "0");
+            assert_eq!(effects["analytics"]["monthly"], json!({}));
+            assert_eq!(effects["budget"]["months"]["2026-01"]["available"], "0");
+        }
+        for (origin, source) in [("auto", "sync"), ("manual", "transfer")] {
+            input["snapshot"]["transfers"][0]["origin"] = json!(origin);
+            input["snapshot"]["transactions"][0]["source"] = json!(source);
+            assert!(
+                Session::load(&input.to_string())
+                    .err()
+                    .unwrap()
+                    .contains("transfer_mismatch")
+            );
+        }
+    }
+}

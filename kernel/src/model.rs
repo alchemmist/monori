@@ -222,12 +222,13 @@ impl Book {
         Ok(cells)
     }
     pub fn compile(state: State) -> Result<Self> {
-        Self::compile_import(state, &BTreeSet::new(), &BTreeSet::new())
+        Self::compile_import(state, &BTreeSet::new(), &BTreeSet::new(), &BTreeSet::new())
     }
     pub fn compile_import(
         mut state: State,
         legacy: &BTreeSet<String>,
         isolated: &BTreeSet<String>,
+        manual_pairs: &BTreeSet<String>,
     ) -> Result<Self> {
         if !crate::currency(&state.currency) {
             return Err(err("invalid_currency", &state.currency));
@@ -385,6 +386,10 @@ impl Book {
                         + i128::from(entries[j].amount.minor())
                         + i128::from(entries[i].fee)
                         != 0
+                        && !(manual_pairs.contains(&m.id)
+                            && f.source.as_deref() != Some("transfer")
+                            && peer.source.as_deref() != Some("transfer")
+                            && fee.is_none())
                     {
                         return Err(m.error("transfer_mismatch"));
                     }

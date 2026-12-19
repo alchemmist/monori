@@ -40,6 +40,7 @@ struct Envelope {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Pair {
+    origin: Option<String>,
     #[serde(alias = "out_tx_id")]
     out_tx_id: i64,
     #[serde(alias = "in_tx_id")]
@@ -191,6 +192,12 @@ impl Snapshot {
                 amount: b.amount.to_string(),
             })
             .collect();
+        let manual_pairs = self
+            .transfers
+            .iter()
+            .filter(|pair| pair.origin.as_deref() == Some("manual"))
+            .map(|pair| pair.out_tx_id.to_string())
+            .collect();
         let pairs: Map<_, _> = self
             .transfers
             .into_iter()
@@ -305,6 +312,7 @@ impl Snapshot {
             },
             &legacy,
             &isolated,
+            &manual_pairs,
         )
     }
 }
