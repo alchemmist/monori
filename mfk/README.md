@@ -1,8 +1,12 @@
 # Monori Finance Kernel (MFK)
 
+The entire production library is in [kernel/src](../kernel/src/). `model.rs` validates facts and links, `journal.rs` builds postings, `query.rs` projects reports, `api.rs` handles transitions and `lib.rs` exposes the wire entry point and the original refund interface.
+
+The [test suite](tests/) owns all fixtures, property tests, proofs and cross-runtime checks. The [Python](bindings/python/) and [WASM](bindings/wasm/) bindings and the [CLI](cli/) are separate workspace members. Build only the library with `cargo build --locked -p mfk`; run its Rust tests with `cargo test --locked -p mfk-tests`.
+
 ## Development
 
-Version 0.2 implements a standalone snapshot kernel. See the [contract, commands, decisions and invariants](INVARIANTS.md) and [executable snapshot examples](scenarios/snapshots.json). Application consumers have not switched. No project services or database are needed for the Rust workspace.
+Version 0.2 implements a standalone snapshot kernel. See the [contract, commands, decisions and invariants](INVARIANTS.md) and [executable snapshot examples](tests/scenarios/snapshots.json). Application consumers have not switched. No project services or database are needed for the Rust workspace.
 
 The original compatibility input is one categorized purchase and its linked credits. Supply all amounts in minor units as canonical decimal strings. Canonical means the exact `i64` decimal representation: `-5000000` and `100` are valid; `+100`, `0100` and `-0` are not. Purchases must be negative and credits positive. Net expense and remaining refundable amount both equal gross less all linked credits, regardless of posting order. The enclosing purchase identifies the target. Ledger and available entries reference facts by ID; look up the movement date and account on that fact. Envelope outflow is a positive magnitude in the purchase period. Net expense belongs to the economic date. This interface is not yet a supported application API.
 
@@ -15,12 +19,12 @@ cargo install --locked wasm-bindgen-cli --version 0.2.130
 make mfk-parity # includes headless Chromium
 make mfk-proofs # requires z3
 make mfk-compare # requires installed web development dependencies
-jq '.[0].facts' mfk/scenarios/snapshots.json | target/release/mfk-cli calculate
-target/release/mfk-cli replay mfk/scenarios/refunds.json REFUND-002
-jq '.[0].facts' mfk/scenarios/refunds.json | target/release/mfk-cli calculate
+jq '.[0].facts' mfk/tests/scenarios/snapshots.json | target/release/mfk-cli calculate
+target/release/mfk-cli replay mfk/tests/scenarios/refunds.json REFUND-002
+jq '.[0].facts' mfk/tests/scenarios/refunds.json | target/release/mfk-cli calculate
 ```
 
-Override `MFK_PYTHON` to select the same interpreter for wheel building and installation. Add a named case with a unique ID, facts and an independently calculated expected result to [the catalog](scenarios/refunds.json). The CLI compares JSON values. Node loads the web bindings and compares the CLI, WASM and the installed wheel independently to the same expectations. Snapshot cases use independently specified expectations for selected paths, then compare the entire response across runtimes and input permutations. `browser.mjs` independently loads the generated web module in Chromium using intercepted assets. These tests do not exercise deployment.
+Override `MFK_PYTHON` to select the same interpreter for wheel building and installation. Add a named case with a unique ID, facts and an independently calculated expected result to [the catalog](tests/scenarios/refunds.json). The CLI compares JSON values. Node loads the web bindings and compares the CLI, WASM and the installed wheel independently to the same expectations. Snapshot cases use independently specified expectations for selected paths, then compare the entire response across runtimes and input permutations. `tests/browser.mjs` independently loads the generated web module in Chromium using intercepted assets. These tests do not exercise deployment.
 
 ## Local performance sample
 
@@ -61,7 +65,7 @@ For valid calendar dates (`YYYY-MM-DD`), credits are processed by date, then lex
 
 ## Review experiment: confirmed transfers
 
-`web/src/engine/transferPeriods.test.ts` measures bank balances and budget. `kernel/tests/transit.rs` models the alternative for confirmed, equal legs only. Start with RUB 100,000 on card and zero cash. Both approaches retain RUB 100,000 available and no income or spending.
+`web/src/engine/transferPeriods.test.ts` measures bank balances and budget. `tests/transit.rs` models the alternative for confirmed, equal legs only. Start with RUB 100,000 on card and zero cash. Both approaches retain RUB 100,000 available and no income or spending.
 
 | Cutoff |   Card |  Cash | Bank sum | Proposed transit | Including transit |
 | ------ | -----: | ----: | -------: | ---------------: | ----------------: |

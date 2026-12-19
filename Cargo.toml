@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["mfk/kernel", "mfk/python", "mfk/wasm", "mfk/cli"]
+members = ["kernel", "mfk/bindings/python", "mfk/bindings/wasm", "mfk/cli", "mfk/tests"]
 
 [workspace.package]
 version = "0.2.0"
@@ -8,7 +8,7 @@ edition = "2024"
 publish = false
 
 [workspace.dependencies]
-mfk = { path = "mfk/kernel" }
+mfk = { path = "kernel" }
 serde_json = "1"
 
 [profile.release]

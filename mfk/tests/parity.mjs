@@ -1,11 +1,11 @@
 import { deepStrictEqual } from "node:assert";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import init, { calculate, Session } from "../target/mfk-web/mfk_wasm.js";
+import init, { calculate, Session } from "../../target/mfk-web/mfk_wasm.js";
 
 await init({ module_or_path: readFileSync("target/mfk-web/mfk_wasm_bg.wasm") });
 const catalog = ["refunds", "snapshots"].flatMap((name) =>
-    JSON.parse(readFileSync(`mfk/scenarios/${name}.json`, "utf8")),
+    JSON.parse(readFileSync(`mfk/tests/scenarios/${name}.json`, "utf8")),
 );
 deepStrictEqual(new Set(catalog.map(({ id }) => id)).size, catalog.length, "duplicate scenario ID");
 const failures = [];

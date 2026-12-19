@@ -491,8 +491,8 @@ mfk-test:
 	cargo fmt --all --check
 	cargo clippy --locked --workspace --all-targets -- -D warnings
 	cargo test --locked --workspace
-	cargo run --locked --release -p mfk-cli -- replay mfk/scenarios/refunds.json
-	cargo run --locked --release -p mfk-cli -- replay mfk/scenarios/snapshots.json
+	cargo run --locked --release -p mfk-cli -- replay mfk/tests/scenarios/refunds.json
+	cargo run --locked --release -p mfk-cli -- replay mfk/tests/scenarios/snapshots.json
 
 mfk-wasm:
 	cargo build --locked --release -p mfk-wasm --target wasm32-unknown-unknown
@@ -500,19 +500,19 @@ mfk-wasm:
 
 mfk-wheel:
 	rm -f target/mfk-wheels/monori_mfk-*.whl
-	uvx maturin@1.16.0 build --out target/mfk-wheels --locked --release -m mfk/python/Cargo.toml -i "$(MFK_PYTHON)"
+	uvx maturin@1.16.0 build --out target/mfk-wheels --locked --release -m mfk/bindings/python/Cargo.toml -i "$(MFK_PYTHON)"
 
 mfk-parity: mfk-test mfk-wasm mfk-wheel
 	uv venv --clear --python "$(MFK_PYTHON)" target/mfk-env
 	uv pip install --no-cache --python target/mfk-env/bin/python --no-index target/mfk-wheels/monori_mfk-*.whl
-	node mfk/parity.mjs
-	node mfk/browser.mjs
+	node mfk/tests/parity.mjs
+	node mfk/tests/browser.mjs
 
 .PHONY: mfk-proofs
 mfk-proofs:
-	@result=$$(z3 mfk/verification/laws.smt2) && printf '%s\n' "$$result" && test "$$result" = "$$(printf 'unsat\n%.0s' 1 2 3 4 5 6)"
+	@result=$$(z3 mfk/tests/laws.smt2) && printf '%s\n' "$$result" && test "$$result" = "$$(printf 'unsat\n%.0s' 1 2 3 4 5 6)"
 
 .PHONY: mfk-compare
 mfk-compare: mfk-wasm
 	web/node_modules/.bin/tsc --noCheck --target es2022 --module esnext --outDir target/mfk-baseline web/src/engine/analytics.ts web/src/engine/budget.ts web/src/engine/goals.ts
-	TZ=UTC node mfk/compare.mjs
+	TZ=UTC node mfk/tests/compare.mjs

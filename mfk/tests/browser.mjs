@@ -3,9 +3,11 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { execFileSync } from "node:child_process";
 
-const { chromium } = createRequire(new URL("../web/package.json", import.meta.url))("playwright");
+const { chromium } = createRequire(new URL("../../web/package.json", import.meta.url))(
+    "playwright",
+);
 const cases = ["refunds", "snapshots"].flatMap((name) =>
-    JSON.parse(readFileSync(`mfk/scenarios/${name}.json`, "utf8")),
+    JSON.parse(readFileSync(`mfk/tests/scenarios/${name}.json`, "utf8")),
 );
 const browser = await chromium.launch();
 try {

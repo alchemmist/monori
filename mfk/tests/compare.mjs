@@ -1,7 +1,7 @@
 import { deepStrictEqual as equal } from "node:assert";
 import { readFileSync } from "node:fs";
 import { performance } from "node:perf_hooks";
-import { computeRange } from "../target/mfk-baseline/engine/budget.js";
+import { computeRange } from "../../target/mfk-baseline/engine/budget.js";
 import {
     accountBalances,
     monthlySeries,
@@ -11,9 +11,9 @@ import {
     incomeStats,
     categoryTotals,
     topMerchants,
-} from "../target/mfk-baseline/engine/analytics.js";
-import { goalProgress } from "../target/mfk-baseline/engine/goals.js";
-import init, { Session, calculate } from "../target/mfk-web/mfk_wasm.js";
+} from "../../target/mfk-baseline/engine/analytics.js";
+import { goalProgress } from "../../target/mfk-baseline/engine/goals.js";
+import init, { Session, calculate } from "../../target/mfk-web/mfk_wasm.js";
 const bytes = readFileSync("target/mfk-web/mfk_wasm_bg.wasm");
 const t = performance.now();
 const wasm = await init({ module_or_path: bytes });

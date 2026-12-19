@@ -2,8 +2,7 @@ use mfk::{Session, calculate};
 use proptest::prelude::*;
 use serde_json::{Value, json};
 fn fixture(name: &str) -> Value {
-    let cases: Vec<Value> =
-        serde_json::from_str(include_str!("../../scenarios/snapshots.json")).unwrap();
+    let cases: Vec<Value> = serde_json::from_str(include_str!("scenarios/snapshots.json")).unwrap();
     cases.into_iter().find(|c| c["id"] == name).unwrap()["facts"].take()
 }
 fn run(r: &Value) -> Value {
@@ -23,8 +22,7 @@ fn journal(e: &Value) {
 }
 #[test]
 fn replay_and_verify() {
-    let cases: Vec<Value> =
-        serde_json::from_str(include_str!("../../scenarios/snapshots.json")).unwrap();
+    let cases: Vec<Value> = serde_json::from_str(include_str!("scenarios/snapshots.json")).unwrap();
     for c in cases {
         let mut req = c["facts"].clone();
         let v = run(&req);
@@ -354,4 +352,42 @@ fn planning_activity_matches_full_reload() {
     request["action"] = json!({"project":request["action"]["preview"]["context"]});
     assert!(result["effects"]["activity"].is_array());
     assert_eq!(result["effects"], run(&request)["effects"]);
+}
+
+#[test]
+fn diff_preserves_present_nulls() {
+    let mut r = fixture("EDIT-001");
+    r["action"]["preview"]["commands"] = json!([
+        {"set_category":{"id":"holiday","group":"z","goal":"6000","deadline":"2026-12-01"}},
+        {"set_category":{"id":"food","group":"x","goal":"1500"}},
+    ]);
+    let output = run(&r);
+    let changes = output["diff"].as_array().unwrap();
+    let goal = json!(["budget", "months", "2026-01", "categories", "food", "goal"]);
+    let deadline = json!([
+        "budget",
+        "months",
+        "2026-01",
+        "categories",
+        "holiday",
+        "goal",
+        "deadline"
+    ]);
+    let added = changes.iter().find(|c| c["path"] == goal).unwrap();
+    assert_eq!(added["kind"], "add");
+    assert_eq!(added["before"], Value::Null);
+    let replaced = changes.iter().find(|c| c["path"] == deadline).unwrap();
+    assert_eq!(replaced["kind"], "replace");
+    assert_eq!(replaced["before"], Value::Null);
+    r["state"] = output["state"].clone();
+    r["action"]["preview"]["commands"] = json!([{"set_category":{"id":"food","group":"x"}}]);
+    let output = run(&r);
+    let removed = output["diff"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["path"] == goal)
+        .unwrap();
+    assert_eq!(removed["kind"], "remove");
+    assert_eq!(removed["after"], Value::Null);
 }
