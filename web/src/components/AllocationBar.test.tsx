@@ -7,11 +7,11 @@ it("draws contiguous proportional segments and cycles the palette", () => {
         <AllocationBar
             amounts={[10, 30, 40]}
             total={80}
-            colors={["red", "blue"]}
+            colors={["var(--accent)", "var(--muted)"]}
             onChange={vi.fn()}
         />,
     );
     expect(container.querySelector<HTMLElement>(".split-allocation")?.style.background).toBe(
-        "linear-gradient(90deg, red 0%, red 12.5%, blue 12.5%, blue 50%, red 50%, red 100%)",
+        "linear-gradient(90deg, var(--accent) 0% 12.5%, var(--muted) 12.5% 50%, var(--accent) 50% 100%)",
     );
 });

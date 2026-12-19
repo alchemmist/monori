@@ -128,7 +128,7 @@ def plan(c: DatabaseConnection, statement: Statement) -> list[tuple[int, int]]:
         else:
             links.extend((refund, purchase) for refund, _ in refunds)
             continue
-        print(f"Skipped refund group {purchase}: {reason}", file=sys.stderr)
+        sys.stderr.write(f"Skipped refund group {purchase}: {reason}\n")
     return links
 
 
