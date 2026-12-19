@@ -44,6 +44,34 @@ describe("TransactionsPage", () => {
         vi.clearAllMocks();
     });
 
+    it("summarizes filtered rows until a checkbox selection overrides them", () => {
+        seed({
+            accounts,
+            transactions: [
+                tx(1, { amount: -1245 }),
+                tx(2, { amount: 100 }),
+                tx(3, { description: "other" }),
+            ],
+        });
+        renderUI(<TransactionsPage />);
+        const summary = screen.getByLabelText("Transaction summary");
+        expect(summary).toHaveTextContent("Count 3Sum -21,45 ₽");
+        fireEvent.change(screen.getByPlaceholderText("Search description or comment"), {
+            target: { value: "tx" },
+        });
+        expect(summary).toHaveTextContent("Count 2Sum -11,45 ₽");
+        const box = screen.getByLabelText("Select transaction 2");
+        fireEvent.click(box);
+        expect(summary).toHaveTextContent("Selected 1Sum 1,00 ₽");
+        const selection = window.getSelection()!;
+        selection.selectAllChildren(within(summary).getByText("1,00 ₽"));
+        expect(copy()).toBeUndefined();
+        selection.removeAllRanges();
+        expect(copy()).toContain("tx 2");
+        fireEvent.click(box);
+        expect(summary).toHaveTextContent("Count 2Sum -11,45 ₽");
+    });
+
     function copy(target: HTMLElement = document.body) {
         const setData = vi.fn();
         fireEvent.copy(target, { clipboardData: { setData } });
@@ -1746,7 +1774,7 @@ describe("TransactionsPage", () => {
         });
         renderUI(<TransactionsPage />);
         expect(screen.getByText("Zero item")).toBeInTheDocument();
-        expect(screen.getByText("0,00 ₽")).toBeInTheDocument();
+        expect(within(screen.getByRole("table")).getByText("0,00 ₽")).toBeInTheDocument();
     });
 
     it.each([

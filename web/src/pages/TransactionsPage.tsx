@@ -703,8 +703,8 @@ export default function TransactionsPage() {
         }
         setSelected(new Set(selectionMembers.keys()));
     });
-    const copySelected = useEffectEvent((event: ClipboardEvent) => {
-        if (!selected.size || !event.clipboardData || !ledgerShortcut(event)) return;
+    const summaryRows = useMemo(() => {
+        if (!selected.size) return filtered;
         // Walk the full sorted ledger, never the mounted window or expanded child rows.
         const rows: Transaction[] = [];
         for (const item of items) {
@@ -712,7 +712,18 @@ export default function TransactionsPage() {
                 rows.push(item.out, item.in);
             if (item.kind === "tx" && selected.has(item.tx.id)) rows.push(item.tx);
         }
-        event.clipboardData.setData("text/plain", transactionCsv(rows, acctById, catById));
+        return rows;
+    }, [filtered, items, selected]);
+    const summaryAmount = useMemo(
+        () => summaryRows.reduce((sum, tx) => sum + tx.amount, 0),
+        [summaryRows],
+    );
+    const copySelected = useEffectEvent((event: ClipboardEvent) => {
+        if (!selected.size || !event.clipboardData || !ledgerShortcut(event)) return;
+        const text = window.getSelection();
+        if (text && !text.isCollapsed && text.anchorNode?.parentElement?.closest(".tx-summary"))
+            return;
+        event.clipboardData.setData("text/plain", transactionCsv(summaryRows, acctById, catById));
         event.preventDefault();
     });
     useEffect(() => {
@@ -1394,6 +1405,15 @@ export default function TransactionsPage() {
                         )}
                     </tbody>
                 </table>
+            </div>
+            <div className="glass tx-summary" role="group" aria-label="Transaction summary">
+                <span>
+                    {hasSelection ? "Selected" : pending || incomplete ? "Loaded" : "Count"}{" "}
+                    <b>{summaryRows.length}</b>
+                </span>
+                <span>
+                    Sum <b>{transactionMoney(summaryAmount)}</b>
+                </span>
             </div>
             {showTop && (
                 <button
