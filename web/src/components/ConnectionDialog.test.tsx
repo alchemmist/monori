@@ -47,6 +47,34 @@ describe("ConnectionDialog", () => {
         vi.clearAllMocks();
     });
 
+    it("offers the only Pay login for a separate Split connection", async () => {
+        seed({
+            accounts: [account],
+            connections: [{ id: 12, bank: "yandex_pay", kind: "web", hasCredentials: true }],
+        });
+        vi.spyOn(api, "connectionsAvailable").mockResolvedValue([
+            { ...connector, bank: "split", label: "Split", accountParams: [] },
+        ]);
+        const create = vi
+            .spyOn(useStore.getState(), "createConnection")
+            .mockResolvedValue({ id: 13 });
+        const patch = vi.spyOn(useStore.getState(), "patchAccount").mockResolvedValue();
+        vi.spyOn(useStore.getState(), "syncConnection").mockResolvedValue({
+            status: "awaiting_sms",
+        });
+        const { user } = renderUI(<ConnectionDialog account={account} onClose={vi.fn()} />);
+        await screen.findByText(/Connects to Split/);
+        expect(screen.queryByLabelText("Login")).toBeNull();
+        await user.click(screen.getByRole("button", { name: "Connect & sync" }));
+        expect(create).toHaveBeenCalledWith({
+            bank: "split",
+            kind: "web",
+            credentials: {},
+            payLoginId: 12,
+        });
+        expect(patch).toHaveBeenCalledWith(1, expect.objectContaining({ connectionId: 13 }));
+    });
+
     it("does not reuse another login while the snapshot is unavailable", async () => {
         useStore.setState({ snapshot: null });
         vi.spyOn(api, "connectionsAvailable").mockResolvedValue([connector]);
