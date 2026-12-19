@@ -93,7 +93,9 @@ SCROLL = (
  while (box && !(box.scrollHeight > box.clientHeight &&
     /auto|scroll/.test(getComputedStyle(box).overflowY))) box = box.parentElement;
  box ||= document.scrollingElement;
- box.scrollBy(0, Math.max(1, Math.floor(box.clientHeight * 0.7)));
+ const start = box.scrollTop;
+ box.scrollBy({top: Math.max(1, Math.floor(box.clientHeight * 0.7)), behavior: "instant"});
+ return box.scrollTop > start;
 }
 """
 )
@@ -313,12 +315,11 @@ def read_feed(page: Page, plan: PullPlan | None, expected: str) -> list[SyncRow]
                 view = _resolve_view(page, view, plan, deadline)
                 check_location(page, expected)
         prior = _merge_view(view, seen, prior)
-        idle = idle + 1 if before == len(seen) else 0
+        advanced = bool(prior) and page.evaluate(SCROLL) is True
+        idle = idle + 1 if before == len(seen) and not advanced else 0
         limit = MAX_IDLE if seen else INITIAL_POLLS
         if idle >= limit or monotonic() >= deadline:
             break
-        if prior:
-            page.evaluate(SCROLL)
         page.wait_for_timeout(POLL_MS)
     if not seen:
         raise PublicConnectorError(NOT_READY)

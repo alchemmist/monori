@@ -126,7 +126,8 @@ instead of downloading CSV. There is no CSV fallback in this mode. The reader
 checks account and dates and samples before scrolling. Rows missing a day
 are omitted. For anonymous rows the reader retains the largest number of
 identical occurrences seen together; repeats split across views can be missed.
-It stops after five unchanged reads, 200 views or a 120-second budget. It never
+It stops after five reads without new rows or scroll progress, 200 views or a
+120-second budget. It never
 claims complete coverage. Disable the flag to return to the export reader.
 
 `MONORI_BANK_LINKS=1` on both services enables the link pilot. Select one linked transaction to see the round bank icon in the bottom dock.

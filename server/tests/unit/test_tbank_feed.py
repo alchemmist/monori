@@ -14,6 +14,7 @@ from monori.server.app.connectors.base import PublicConnectorError
 from monori.server.app.connectors.periods import PullPlan, SyncPeriod
 from monori.server.app.connectors.tbank_feed import (
     READ,
+    SCROLL,
     _detail_ref,
     _read_view,
     _resolve_view,
@@ -262,3 +263,21 @@ def test_dom_modes_never_download(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_local_iso_time_does_not_shift() -> None:
     day = date(2024, 2, 29)
     assert _timestamp("2024-02-29T23:15:00", day, day).isoformat() == "2024-02-29T23:15:00"
+
+
+def test_unchanged_views_while_scrolling_do_not_exhaust_idle_budget() -> None:
+    page = MagicMock()
+    page.url = URL
+    advances = 0
+
+    def evaluate(script: str) -> bool | list[dict[str, str]]:
+        nonlocal advances
+        if script == SCROLL:
+            advances += 1
+            return advances <= 7
+        assert script == READ
+        return [_item()] if advances < 7 else [_item(), _item("2") | {"title": "Market"}]
+
+    page.evaluate.side_effect = evaluate
+    assert [row.description for row in read_feed(page, None, URL)] == ["Cafe", "Market"]
+    assert advances < tbank_feed.MAX_VIEWS
