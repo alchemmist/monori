@@ -83,7 +83,8 @@ class Locator:
     def click(self, *, timeout: int | None = None) -> None:
         assert timeout is not None
         if not self.present:
-            raise PlaywrightTimeoutError
+            msg = "not visible"
+            raise PlaywrightTimeoutError(msg)
         self.clicked = True
         if self.on_click is not None:
             self.on_click()

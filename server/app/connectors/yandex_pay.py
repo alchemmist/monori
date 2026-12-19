@@ -1454,9 +1454,8 @@ class YandexPayConnector(PlaywrightConnector):
         if cls.account_filter_active(page):
             return
         for title in SOURCE_MENUS:
-            menu = page.get_by_text(title, exact=True).first
-            if menu.is_visible():
-                menu.click(timeout=2_500)
+            with contextlib.suppress(PlaywrightTimeoutError):
+                page.get_by_text(title, exact=True).first.click(timeout=1_250)
                 break
         for label in cls.FILTER_LABELS:
             with contextlib.suppress(Exception):
