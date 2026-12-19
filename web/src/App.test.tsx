@@ -123,13 +123,15 @@ describe("App", () => {
         expect(screen.getByTitle("Filter by amount")).toHaveAttribute("data-variant", "light");
     });
 
-    it("marks Settings as active after navigating there", async () => {
+    it("marks Settings as active and opens the spreadsheet migration tab", async () => {
         const { user } = renderDemo();
         const settings = await screen.findByRole("link", { name: "Settings" });
 
         await user.click(settings);
 
         await waitFor(() => expect(settings).toHaveClass("sidebar__item_active"));
+        await user.click(await screen.findByRole("button", { name: "Migrate from spreadsheet" }));
+        expect(useStore.getState().tabs).toMatchObject([{ kind: "migrate" }]);
     });
 
     it("redirects the demo root to its Budget route", async () => {

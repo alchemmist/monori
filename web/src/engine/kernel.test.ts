@@ -113,3 +113,17 @@ it("keeps explicit query windows separate from cached ledger bounds after a stor
     ]);
     expect(Object.keys(project(original, clipped).budget.months)).toEqual(["2026-02", "2026-03"]);
 });
+
+it("does not propagate a nested credit or count a reverse link twice", () => {
+    const { transactions } = buildSnapshot({
+        transactions: [
+            { id: 1, amount: -100, refundIds: [2], refundAmounts: { 2: 99 } },
+            { id: 2, amount: 20, refundOfId: 1, refundIds: [3] },
+            { id: 3, amount: 5, refundOfId: 2 },
+        ],
+    });
+    expect(reserveRefunds(transactions, [[80, [2, 1]]])).toEqual({
+        targets: [1],
+        totals: { 1: 20, 2: 5 },
+    });
+});
