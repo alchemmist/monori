@@ -4,7 +4,7 @@ import re
 from datetime import UTC, date, datetime, timedelta, tzinfo
 from pathlib import Path
 from typing import TYPE_CHECKING, override
-from unittest.mock import Mock, call
+from unittest.mock import Mock, call, patch
 
 import pytest
 
@@ -53,6 +53,9 @@ class Locator:
     def first(self) -> "Locator":
         return self
 
+    def and_(self, _other: "Locator") -> "Locator":
+        return self
+
     def element_handle(self, *, timeout: int) -> "Locator":
         assert timeout == 5000
         return self
@@ -83,7 +86,8 @@ class Locator:
     def click(self, *, timeout: int | None = None) -> None:
         assert timeout is not None
         if not self.present:
-            raise PlaywrightTimeoutError
+            msg = "not visible"
+            raise PlaywrightTimeoutError(msg)
         self.clicked = True
         if self.on_click is not None:
             self.on_click()
@@ -226,8 +230,9 @@ class Page:
             locator.on_click = lambda: setattr(self, "filter_active", True)
         return locator
 
-    def evaluate(self, expression: str) -> JsonValue:
+    def evaluate(self, expression: str, arg: str | None = None) -> JsonValue:
         if "some(button" in expression:
+            assert arg is not None
             return self.filter_active
         if "window.scrollTo" in expression:
             return None
@@ -437,10 +442,10 @@ def test_connector_handles_suggest_and_captcha_refresh() -> None:
     assert ConnectorWithAnswer(CAPTCHA_REFRESH).drive_auth_step(Page("captcha"))
 
     class InvalidCaptchaPage(Page):
-        def evaluate(self, expression: str) -> JsonValue:
+        def evaluate(self, expression: str, arg: str | None = None) -> JsonValue:
             if "Captcha-img" in expression:
                 return "https://example.com/not-yandex"
-            return super().evaluate(expression)
+            return super().evaluate(expression, arg)
 
     captcha = ConnectorWithAnswer("answer")
     assert captcha.drive_auth_step(InvalidCaptchaPage("captcha"))
@@ -554,10 +559,10 @@ def test_yandex_pay_connector_preserves_browser_profile(tmp_path: Path) -> None:
 
 def test_connector_filter_requires_active_selection() -> None:
     page = Page()
-    assert YandexPayConnector.pay_card_filter_active(page)
-    YandexPayConnector.select_pay_card_filter(Page("filter", filter_active=False))
+    assert YandexPayConnector.account_filter_active(page)
+    YandexPayConnector.select_account_filter(Page("filter", filter_active=False))
     with pytest.raises(PublicConnectorError, match="filter is unavailable"):
-        YandexPayConnector.select_pay_card_filter(Page("empty", filter_active=False))
+        YandexPayConnector.select_account_filter(Page("empty", filter_active=False))
 
 
 def test_connector_rejects_empty_or_incomplete_history() -> None:
@@ -906,11 +911,11 @@ class FeedPage(Page):
         self.waits.append(ms)
 
     @override
-    def evaluate(self, expression: str) -> JsonValue:
+    def evaluate(self, expression: str, arg: str | None = None) -> JsonValue:
         if "window.scrollTo" in expression:
             assert "document.scrollingElement" in expression
             self.scrolls += 1
-        return super().evaluate(expression)
+        return super().evaluate(expression, arg)
 
     @override
     def content(self) -> str:
@@ -1057,13 +1062,13 @@ def test_ambiguous_overlap_does_not_merge_identical_payments(
 def test_filter_or_session_loss_on_scroll(week: PullPlan, lost: str) -> None:
     class LostPage(FeedPage):
         @override
-        def evaluate(self, expression: str) -> JsonValue:
+        def evaluate(self, expression: str, arg: str | None = None) -> JsonValue:
             if "window.scrollTo" in expression:
                 if lost == "filter":
                     self.filter_active = False
                 else:
                     self.url = "https://passport.yandex.ru/"
-            return super().evaluate(expression)
+            return super().evaluate(expression, arg)
 
     page = LostPage(_view(("a", "March 5, 2024"), ("b", "March 4, 2024")))
     with pytest.raises(PublicConnectorError, match=r"filter|login"):
@@ -1205,10 +1210,10 @@ def test_legacy_recycled_feed_only_reads_last_viewport(monkeypatch: pytest.Monke
     page = Page(payload=[newest, boundary])
     evaluate = page.evaluate
 
-    def recycle(expression: str) -> JsonValue:
+    def recycle(expression: str, arg: str | None = None) -> JsonValue:
         if "window.scrollTo" in expression:
             page.payload = [boundary, oldest]
-        return evaluate(expression)
+        return evaluate(expression, arg)
 
     monkeypatch.setattr(page, "evaluate", recycle)
     rows = YandexPayConnector({}).download_and_parse(page, "2025-03-02T00:00:00")
@@ -1942,3 +1947,66 @@ def test_opt_in_pin_requires_authenticated_history(case: str) -> None:
     assert node.type.call_count == (2 if case in ("create", "repeat") else 1)
     questions = {"enter": 0, "rejected": 0, "repeat": 2, "different": 2}
     assert len(connector.messages) == questions.get(case, 1)
+
+
+@pytest.mark.parametrize("redirect", ["before", "during"])
+def test_legacy_rejects_redirects(redirect: str) -> None:
+    page = Page("retry" if redirect == "before" else "logged")
+    connector = YandexPayConnector({})
+    with (
+        patch.object(
+            connector, "_scroll_feed", side_effect=lambda tab: setattr(tab, "url", "about:blank")
+        ),
+        pytest.raises(PublicConnectorError, match=yandex_pay_module.LOGIN_FAILED),
+    ):
+        connector.download_and_parse(page, None)
+
+
+def test_split_rejects_wallet_page_and_lost_history_filter() -> None:
+    connector = yandex_pay_module.SplitConnector({})
+    page = Page("logged")
+    page.url = connector.TRANSACTIONS_URL
+    assert not connector.account_filter_active(page)
+    with (
+        patch.object(
+            connector, "_scroll_feed", side_effect=lambda tab: setattr(tab, "filter_active", False)
+        ),
+        pytest.raises(PublicConnectorError, match=yandex_pay_module.FILTER_MISSING),
+    ):
+        connector.download_and_parse(page, None)
+
+
+@pytest.mark.parametrize("label", ["Split", "Сплит"])
+def test_split_menu_uses_exact_labels(label: str) -> None:
+    page = Mock(url=YandexPayConnector.HISTORY_URL)
+    menu, option = Mock(), Mock()
+    menu.and_.return_value = menu
+    option.and_.return_value = option
+
+    def locate(text: str, *, exact: bool) -> Mock | Locator:
+        assert exact
+        return {"All cards and accounts": menu, label: option}.get(text, Locator(present=False))
+
+    page.get_by_text.side_effect = locate
+    page.evaluate.side_effect = [False, True]
+    yandex_pay_module.SplitConnector.select_account_filter(page)
+    menu.first.click.assert_called_once_with(timeout=1_250)
+    option.first.click.assert_called_once_with(timeout=2_500)
+    page.get_by_text.assert_called_with(label, exact=True)
+
+
+@pytest.mark.parametrize("connector", [YandexPayConnector, yandex_pay_module.SplitConnector])
+def test_pin_checkpoint_requires_the_requested_product(connector: type[YandexPayConnector]) -> None:
+    instance = connector({})
+    page = Mock(url=connector.HISTORY_URL)
+    controls = page.locator.return_value
+    controls.count.return_value = 0
+    for label in ["All cards and accounts", connector.OTHER_LABELS[0], connector.FILTER_LABELS[0]]:
+        controls.all_inner_texts.return_value = [label]
+        with (
+            patch.object(instance, "_authenticate"),
+            patch.object(instance, "_pending_pin", "0123"),
+        ):
+            instance.ensure_logged_in(page)
+        expected = "0123" if label == connector.FILTER_LABELS[0] else None
+        assert (instance.session or {}).get("pay_pin") == expected

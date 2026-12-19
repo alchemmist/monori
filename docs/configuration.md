@@ -20,7 +20,7 @@ file.
 | `MONORI_VERIFIED_REFRESH` | *(unset)* | Set to `1` on the API with `MONORI_MANUAL_PERIODS=1` to allow explicit `incremental` and `next_gap` requests. Does not enable scheduling or change bodyless sync. |
 | `MONORI_SYNC_OVERLAP_DAYS` | `3` | Positive number of verified calendar days to revisit on incremental refresh, bounded by the initial verified horizon. |
 | `MONORI_TBANK_RANGE_PILOT` | *(unset)* | Experimental T-Bank CSV date parameters. Requires `MONORI_MANUAL_PERIODS=1` on the API. Only for a consented, isolated pilot; see below. |
-| `MONORI_YANDEX_HISTORY_PILOT` | *(unset)* | Experimental finite Yandex Pay feed reader. Requires `MONORI_MANUAL_PERIODS=1` on the API. Only for a consented, isolated pilot. |
+| `MONORI_YANDEX_HISTORY_PILOT` | *(unset)* | Experimental finite Yandex Pay and Split feed reader. Requires `MONORI_MANUAL_PERIODS=1` on the API. Only for a consented, isolated pilot. |
 | `MONORI_SYNC_URL` | *(unset)* | Base URL of the standalone bank-sync service (e.g. `http://sync:8010` in the production compose). When set, the API delegates bank syncs there over the private network; when unset, syncs run in-process, which requires the `connectors` extra and a Playwright Chromium in the API image. |
 | `API_PORT` | `8077` | Dev only — the port the local API runs on and the web dev server proxies to. Set via the `make` variable of the same name. |
 
@@ -196,8 +196,10 @@ It skips PIN creation and confirmation. When creating a PIN, Monori can confirm
 the new PIN once if Pay explicitly requests repetition, even if the original
 heading remains. If the field clears without an identifiable repeat prompt,
 Monori offers one manual confirmation after three seconds. Check the screenshot
-and cancel unless Pay actually requests confirmation. History still requires the
-Pay card filter before importing any rows.
+and cancel unless Pay actually requests confirmation. History requires the active
+Pay card filter for Yandex Pay or the Split filter for Split before importing
+any rows. Split has its own connection and reads only `/my/history`. Both
+providers use the same period and browser preview settings.
 
 #### Manual period pilot
 
@@ -206,7 +208,7 @@ Only with explicit consent and an isolated database, set
 headless mode without debug captures and link exactly one account. The pilot
 is separate from bodyless sync. Remove the flag and restart to disable it.
 
-The reader checks the Pay card filter before and after each view. It reads
+The reader checks the selected account filter before and after each view. It reads
 before scrolling, skips rows newer than the request and follows the lower day
 until a strictly older date appears. It uses matching links only to correlate
 adjacent views in memory, not as persistent transaction IDs.
@@ -227,7 +229,9 @@ This is automated access to your own account and is a grey area under the bank's
 terms of service — use it on your own account at your own risk. Keep the
 instance off the open internet and restrict access to the private worker.
 Leave `MONORI_CONNECTOR_DEBUG` and `MONORI_CONNECTOR_HEADED` unset for real
-accounts. Debug captures can contain financial data and secrets. Never attach
+accounts. The standalone Compose worker defaults to no raw captures. Changing
+this setting does not remove existing files in `sync-debug/`; review and
+remove old captures separately. Debug captures can contain financial data and secrets. Never attach
 them to reports. See the [live verification checklist](connector-guide.md#live-verification-checklist).
 
 ### Scheduled refresh

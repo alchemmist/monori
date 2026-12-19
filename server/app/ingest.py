@@ -89,6 +89,8 @@ def historical_day_counts(
         TransactionSource.SYNC,
         TransactionSource.SHEETS,
     ),
+    *,
+    exclude_bank: str | None = None,
 ) -> dict[tuple[str, int, str], int]:
     """
     ``(day, amount, normalized description) -> count`` over every transaction.
@@ -101,15 +103,19 @@ def historical_day_counts(
     copies collide. Manual entries and transfer legs are left out: they are
     the user's own words, not a bank's, and must never shadow a feed.
     ``sheets`` is the retired template importer's label — those rows are still
-    in the wild and are statement-shaped all the same.
+    in the wild and are statement-shaped all the same. Exclude only a known
+    disjoint product by the original batch, not the current account binding.
     """
     counts: dict[tuple[str, int, str], int] = {}
     for r in c.execute(
         "SELECT substr(t.date, 1, 10) AS day, t.amount, t.description, COUNT(*) n"
         " FROM transactions t JOIN accounts a ON a.id = t.account_id"
         " WHERE a.user_id=? AND t.source IN (SELECT value FROM json_each(?))"
+        " AND NOT EXISTS (SELECT 1 FROM import_batches b"
+        " JOIN bank_connections bc ON bc.id=b.connection_id"
+        " WHERE b.id=t.batch_id AND bc.bank=?)"
         " GROUP BY day, t.amount, t.description",
-        (uid, json.dumps(sources)),
+        (uid, json.dumps(sources), exclude_bank),
     ):
         key = (
             db_str(r["day"], "day"),

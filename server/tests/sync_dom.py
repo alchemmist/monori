@@ -70,11 +70,16 @@ def _recycle(page: Page, html: str) -> None:
     )
 
 
-def test_recycled_day_in_chromium(page: Page, week: PullPlan) -> None:
-    _recycle(page, (FIXTURES / "yandex_pay_week_end.html").read_text())
+@pytest.mark.parametrize("connector", [YandexPayConnector, yandex_pay.SplitConnector])
+def test_recycled_day_in_chromium(
+    page: Page, week: PullPlan, connector: type[YandexPayConnector]
+) -> None:
+    label = connector.FILTER_LABELS[0]
+    page.set_content(page.content().replace("Pay card", label))
+    _recycle(page, (FIXTURES / "yandex_pay_week_end.html").read_text().replace("Pay card", label))
     links = page.locator("main a")
     assert links.count() == 3
-    batch = YandexPayConnector({}).download_period(page, week)
+    batch = connector({}).download_period(page, week)
     assert links.count() == 3
     assert page.locator("a[href='#credit']").count() == 0
     assert [(row.date[:10], row.amount) for row in batch.rows] == [
@@ -546,6 +551,12 @@ def test_pay_scrolls_the_inner_list(
         )
         assert tab.evaluate("window.scrollY") == 0
         assert connector.journey.last == "feed_nested_scroll"
+        if not fallback:
+            assert not yandex_pay.SplitConnector.account_filter_active(tab)
+            tab.locator("main").evaluate(
+                "main => main.insertAdjacentHTML('beforeend', '<button disabled>Split</button>')"
+            )
+            assert not connector.account_filter_active(tab)
 
 
 def test_pay_sms_then_create_and_confirm_pin(
@@ -806,3 +817,45 @@ def test_pay_reuses_create_pin_field(
         assert tab.evaluate("window.submissions") == (
             2 if case in ("repeat", "reset", "stuck") else 1
         )
+
+
+@pytest.mark.parametrize("label", ["Split", "Сплит"])
+def test_split_history_menu(page: Page, label: str) -> None:
+    page.set_content(f"""
+    <main>
+        <nav><button>{label}</button></nav>
+        <button hidden>{label}</button>
+        <button aria-disabled="true">{label}</button>
+        <a href="#decoy">{label}</a>
+        <button id="sources" hidden onclick="this.nextElementSibling.hidden=false">
+            All cards and accounts
+        </button>
+        <button hidden onclick="this.setAttribute('aria-pressed','true')">{label}</button>
+        <script>setTimeout(() => document.querySelector('#sources').hidden = false, 150)</script>
+        <button>Pay card</button>
+    </main>
+    """)
+    split = yandex_pay.SplitConnector
+    assert not split.account_filter_active(page)
+    split.select_account_filter(page)
+    assert split.account_filter_active(page)
+    assert not YandexPayConnector.account_filter_active(page)
+    page.get_by_text("Pay card").evaluate("button => button.disabled = true")
+    assert not split.account_filter_active(page)
+    assert not YandexPayConnector.account_filter_active(page)
+
+
+@pytest.mark.parametrize("label", ["Pay card", "Карта Пэй"])
+def test_pay_prefers_card_over_navigation(page: Page, label: str) -> None:
+    page.set_content(f"""
+    <main>
+        <nav><button disabled>Pay</button></nav>
+        <div role="menu"><button disabled>Split</button></div>
+        <button onclick="this.nextElementSibling.hidden=false">All cards and accounts</button>
+        <button hidden onclick="this.setAttribute('aria-pressed','true')">{label}</button>
+    </main>
+    """)
+    assert not YandexPayConnector.account_filter_active(page)
+    assert not yandex_pay.SplitConnector.account_filter_active(page)
+    YandexPayConnector.select_account_filter(page)
+    assert YandexPayConnector.account_filter_active(page)

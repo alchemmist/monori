@@ -456,7 +456,9 @@ def _finish_account(
     rows, redelivered = result.rows, 0
     manual = isinstance(result, PeriodResult)
     if not manual:
-        rows, redelivered = drop_already_present(rows, historical_day_counts(c, uid))
+        other_product = {"split": "yandex_pay", "yandex_pay": "split"}.get(row.bank)
+        counts = historical_day_counts(c, uid, exclude_bank=other_product)
+        rows, redelivered = drop_already_present(rows, counts)
     unmapped: dict[str, int]
     if scoped:
         routed, unmapped = {account_id: rows}, {}

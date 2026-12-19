@@ -697,8 +697,9 @@ def test_pin_and_failed_import_sessions_are_private_and_reused(
     assert sessions == [None, {"cookies": ["private-cookie"]}, {"profile": "private-profile"}]
 
 
+@pytest.mark.parametrize("banks", [("yandex_pay", "split"), ("split", "yandex_pay")])
 def test_redelivered_yandex_history_is_not_imported_twice(
-    api: Api, client: TestClient, monkeypatch: pytest.MonkeyPatch
+    api: Api, client: TestClient, monkeypatch: pytest.MonkeyPatch, banks: tuple[str, str]
 ) -> None:
     page = Mock(url=YandexPayConnector.HISTORY_URL)
     page.content.return_value = (
@@ -711,24 +712,26 @@ def test_redelivered_yandex_history_is_not_imported_twice(
         return SyncResult(connector.download_and_parse(page, since))
 
     monkeypatch.setattr(YandexPayConnector, "sync", sync)
-    cid = client.post(
-        "/api/connections",
-        json={
-            "bank": "yandex_pay",
-            "kind": "playwright",
-            "credentials": {"phone": "+70000000000", "password": "pw"},
-        },
-    ).json()["id"]
-    account = api.default_account()
-    link = client.patch(f"/api/accounts/{account}", json={"connectionId": cid})
-    assert link.status_code == 200
-    first = client.post(f"/api/connections/{cid}/sync").json()
-    second = client.post(f"/api/connections/{cid}/sync").json()
-    assert (first["inserted"], first["skipped"]) == (1, 0)
-    assert (second["inserted"], second["skipped"]) == (0, 1)
-    (row,) = [tx for tx in api.snapshot().transactions if tx.source == "sync"]
-    assert row.account_id == account
-    assert row.amount == -123450
+    accounts = [api.default_account(), api.account("Other product")]
+    for bank, account in zip(banks, accounts, strict=True):
+        cid = client.post(
+            "/api/connections",
+            json={
+                "bank": bank,
+                "kind": "playwright",
+                "credentials": {"phone": "+70000000000", "password": "pw"},
+            },
+        ).json()["id"]
+        link = client.patch(f"/api/accounts/{account}", json={"connectionId": cid})
+        assert link.status_code == 200
+        first = client.post(f"/api/connections/{cid}/sync").json()
+        second = client.post(f"/api/connections/{cid}/sync").json()
+        assert (first["inserted"], first["skipped"]) == (1, 0)
+        assert (second["inserted"], second["skipped"]) == (0, 1)
+    rows = [tx for tx in api.snapshot().transactions if tx.source == "sync"]
+    assert sorted((tx.account_id, tx.amount) for tx in rows) == [
+        (account, -123450) for account in accounts
+    ]
 
 
 def test_legacy_bodyless_sync_passes_last_success_as_since(
