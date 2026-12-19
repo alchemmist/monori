@@ -111,7 +111,7 @@ const books = new WeakMap<
 export function historyIncomplete(snapshot: Snapshot) {
     return (snapshot.transactionsTotal ?? 0) > snapshot.transactions.length;
 }
-export function open(snapshot: Snapshot, floor: string) {
+function open(snapshot: Snapshot, floor: string) {
     let cached = books.get(snapshot);
     if (!cached || cached.floor !== floor) {
         cached = { session: new Session(encode({ snapshot, floor })), floor, results: new Map() };
@@ -119,7 +119,7 @@ export function open(snapshot: Snapshot, floor: string) {
     }
     return cached;
 }
-export function context(from: string, through: string) {
+function context(from: string, through: string) {
     return { from, through, as_of: "9999-12-31", known_at: "9999-12-31" };
 }
 export function project(

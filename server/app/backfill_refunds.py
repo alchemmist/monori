@@ -3,6 +3,7 @@
 
 import argparse
 import json
+import logging
 import os
 import sqlite3
 import sys
@@ -83,18 +84,20 @@ def plan(c: DatabaseConnection, statement: Statement) -> list[tuple[int, int]]:
         if refund is None or purchase is None:
             continue
         row = c.execute(
-            "SELECT r.amount, p.amount AS debit FROM transactions r JOIN transactions p ON p.id=?"
-            " JOIN categories cat ON cat.id=r.category_id"
-            " JOIN category_groups g ON g.id=cat.group_id"
-            " JOIN category_group_types gt ON gt.id=g.type_id"
-            " WHERE r.id=? AND g.user_id=? AND gt.transaction_sign=-1"
-            " AND p.category_id=r.category_id AND r.amount>0 AND p.amount<0 AND p.date<=r.date"
-            " AND p.transfer_id IS NULL AND r.transfer_id IS NULL"
-            " AND p.source NOT IN ('adjustment','transfer')"
-            " AND r.source NOT IN ('adjustment','transfer')"
-            " AND NOT EXISTS (SELECT 1 FROM splits WHERE transaction_id IN (r.id,p.id))"
-            " AND NOT EXISTS (SELECT 1 FROM refund_links WHERE refund_tx_id IN (r.id,p.id)"
-            " OR original_tx_id=r.id)",
+            """
+            SELECT r.amount, p.amount AS debit FROM transactions r JOIN transactions p ON p.id=?
+            JOIN categories cat ON cat.id=r.category_id
+            JOIN category_groups g ON g.id=cat.group_id
+            JOIN category_group_types gt ON gt.id=g.type_id
+            WHERE r.id=? AND g.user_id=? AND gt.transaction_sign=-1
+            AND p.category_id=r.category_id AND r.amount>0 AND p.amount<0 AND p.date<=r.date
+            AND p.transfer_id IS NULL AND r.transfer_id IS NULL
+            AND p.source NOT IN ('adjustment','transfer')
+            AND r.source NOT IN ('adjustment','transfer')
+            AND NOT EXISTS (SELECT 1 FROM splits WHERE transaction_id IN (r.id,p.id))
+            AND NOT EXISTS (SELECT 1 FROM refund_links WHERE refund_tx_id IN (r.id,p.id)
+            OR original_tx_id=r.id)
+            """,
             (purchase, refund, statement.user_id),
         ).fetchone()
         if row is not None:
@@ -105,8 +108,10 @@ def plan(c: DatabaseConnection, statement: Statement) -> list[tuple[int, int]]:
         linked = [
             row_int(row, "credit")
             for row in c.execute(
-                "SELECT r.amount AS credit FROM refund_links l"
-                " JOIN transactions r ON r.id=l.refund_tx_id WHERE l.original_tx_id=?",
+                """
+                SELECT r.amount AS credit FROM refund_links l
+                JOIN transactions r ON r.id=l.refund_tx_id WHERE l.original_tx_id=?
+                """,
                 (purchase,),
             )
         ]
@@ -117,8 +122,14 @@ def plan(c: DatabaseConnection, statement: Statement) -> list[tuple[int, int]]:
             }
         }
         result = json.loads(monori_mfk.calculate(json.dumps(request)))
-        if "value" in result and result["value"]["targets"] == [purchase] * len(refunds):
+        if "error" in result:
+            reason = result["error"]["code"]
+        elif result["value"]["targets"] != [purchase] * len(refunds):
+            reason = "insufficient_capacity"
+        else:
             links.extend((refund, purchase) for refund, _ in refunds)
+            continue
+        logging.getLogger(__name__).warning("Skipped refund group %d: %s", purchase, reason)
     return links
 
 

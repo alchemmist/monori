@@ -231,14 +231,16 @@ def _validate_links(c: dbmod.DatabaseConnection, purchase: int) -> None:
     requests: dict[str, dict[str, str]] = {}
     linked_credits: dict[str, list[dict[str, str]]] = {}
     for row in c.execute(
-        "SELECT p.date AS purchased, COALESCE(s.amount,p.amount) AS debit,"
-        " p.account_id AS bank, a.currency AS currency, CAST(r.part_uid AS TEXT) AS part,"
-        " t.id, t.date, t.amount, t.account_id, b.currency AS credit_currency,"
-        " s.id AS split_id FROM refund_links r"
-        " JOIN transactions p ON p.id=r.original_tx_id JOIN accounts a ON a.id=p.account_id"
-        " JOIN transactions t ON t.id=r.refund_tx_id JOIN accounts b ON b.id=t.account_id"
-        " LEFT JOIN splits s ON s.uid=r.part_uid AND s.transaction_id=p.id"
-        " WHERE p.id=?",
+        """
+        SELECT p.date AS purchased, COALESCE(s.amount,p.amount) AS debit,
+        p.account_id AS bank, a.currency AS currency, CAST(r.part_uid AS TEXT) AS part,
+        t.id, t.date, t.amount, t.account_id, b.currency AS credit_currency,
+        s.id AS split_id FROM refund_links r
+        JOIN transactions p ON p.id=r.original_tx_id JOIN accounts a ON a.id=p.account_id
+        JOIN transactions t ON t.id=r.refund_tx_id JOIN accounts b ON b.id=t.account_id
+        LEFT JOIN splits s ON s.uid=r.part_uid AND s.transaction_id=p.id
+        WHERE p.id=?
+        """,
         (purchase,),
     ):
         if row["part"] is not None and row["split_id"] is None:
@@ -726,8 +728,10 @@ def _validate_split_parts(
     if not parts:
         return
     if c.execute(
-        "SELECT 1 FROM refund_links WHERE refund_tx_id=? OR"
-        " (original_tx_id=? AND part_uid IS NULL) LIMIT 1",
+        """
+        SELECT 1 FROM refund_links WHERE refund_tx_id=? OR
+        (original_tx_id=? AND part_uid IS NULL) LIMIT 1
+        """,
         (transaction.id, transaction.id),
     ).fetchone():
         raise HTTPException(400, "refund transactions cannot be split")
@@ -752,8 +756,10 @@ def _replace_split_rows(c: dbmod.DatabaseConnection, tx_id: int, parts: list[Spl
     if len(set(retained)) != len(retained) or not set(retained).issubset(existing):
         raise HTTPException(409, "split parts changed; reload the transaction")
     for target in c.execute(
-        "SELECT CAST(s.uid AS TEXT) AS uid,s.category_id FROM splits s"
-        " JOIN refund_links r ON r.part_uid=s.uid WHERE s.transaction_id=?",
+        """
+        SELECT CAST(s.uid AS TEXT) AS uid,s.category_id FROM splits s
+        JOIN refund_links r ON r.part_uid=s.uid WHERE s.transaction_id=?
+        """,
         (tx_id,),
     ):
         if not any(

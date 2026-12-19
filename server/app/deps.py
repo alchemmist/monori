@@ -333,21 +333,23 @@ def serialize_transactions(
             record = SplitRecord.from_row(split)
             by_tx.setdefault(record.transaction_id, []).append(record)
     for link in cur.execute(
-        "WITH requested(id) AS (SELECT value FROM json_each(?)),"
-        " matching AS ("
-        " SELECT r.refund_tx_id, r.original_tx_id, r.part_uid FROM refund_links r"
-        " JOIN requested q ON q.id=r.refund_tx_id"
-        " UNION"
-        " SELECT r.refund_tx_id, r.original_tx_id, r.part_uid FROM refund_links r"
-        " JOIN requested q ON q.id=r.original_tx_id)"
-        " SELECT m.refund_tx_id, m.original_tx_id, refund.amount,"
-        " CAST(m.part_uid AS TEXT) AS part_uid"
-        " FROM matching m"
-        " JOIN transactions refund ON refund.id=m.refund_tx_id"
-        " JOIN accounts refund_account ON refund_account.id=refund.account_id"
-        " JOIN transactions original ON original.id=m.original_tx_id"
-        " JOIN accounts original_account ON original_account.id=original.account_id"
-        " WHERE refund_account.user_id=original_account.user_id",
+        """
+        WITH requested(id) AS (SELECT value FROM json_each(?)),
+        matching AS (
+        SELECT r.refund_tx_id, r.original_tx_id, r.part_uid FROM refund_links r
+        JOIN requested q ON q.id=r.refund_tx_id
+        UNION
+        SELECT r.refund_tx_id, r.original_tx_id, r.part_uid FROM refund_links r
+        JOIN requested q ON q.id=r.original_tx_id)
+        SELECT m.refund_tx_id, m.original_tx_id, refund.amount,
+        CAST(m.part_uid AS TEXT) AS part_uid
+        FROM matching m
+        JOIN transactions refund ON refund.id=m.refund_tx_id
+        JOIN accounts refund_account ON refund_account.id=refund.account_id
+        JOIN transactions original ON original.id=m.original_tx_id
+        JOIN accounts original_account ON original_account.id=original.account_id
+        WHERE refund_account.user_id=original_account.user_id
+        """,
         (json.dumps(ids),),
     ):
         refund_id = row_int(link, "refund_tx_id")

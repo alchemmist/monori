@@ -82,10 +82,13 @@ def test_skip_ambiguous_and_missing_references(
     assert plan(c, statement) == []
 
 
-def test_partial_refunds_cannot_overbook(history: tuple[sqlite3.Connection, Statement]) -> None:
+def test_partial_refunds_cannot_overbook(
+    history: tuple[sqlite3.Connection, Statement], caplog: pytest.LogCaptureFixture
+) -> None:
     c, statement = history
     statement.operations[3].original_bank_id = "1"
     assert migrate(c, statement, apply=True) == 0
+    assert caplog.messages == ["Skipped refund group 1: insufficient_capacity"]
     c.execute("INSERT INTO refund_links (refund_tx_id,original_tx_id) VALUES (4,1)")
     c.commit()
     assert migrate(c, statement, apply=True) == 0
@@ -117,3 +120,15 @@ def test_backfill_is_atomic(history: tuple[sqlite3.Connection, Statement]) -> No
     with pytest.raises(sqlite3.IntegrityError, match="second link"):
         migrate(c, statement, apply=True)
     assert c.execute("SELECT 1 FROM refund_links").fetchone() is None
+
+
+def test_backfill_reports_native_failure_without_writing(
+    history: tuple[sqlite3.Connection, Statement],
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    c, statement = history
+    monkeypatch.setattr("monori_mfk.calculate", lambda _: '{"error":{"code":"invalid_amount"}}')
+    assert migrate(c, statement, apply=True) == 0
+    assert caplog.messages == ["Skipped refund group 1: invalid_amount"]
+    assert c.total_changes == 0
