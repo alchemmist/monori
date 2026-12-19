@@ -1,13 +1,17 @@
 # Copyright (c) 2026
 """Exercise competing HTTP requests against independent ledger transactions."""
 
+import json
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from threading import Barrier
 
+import monori_mfk
 import pytest
 from fastapi.testclient import TestClient
 
+from monori.server.app.deps import conn
 from monori.server.tests.conftest import Api
 
 pytestmark = pytest.mark.integration
@@ -29,7 +33,6 @@ def test_concurrent_assignments_commit_only_the_winning_batch(api: Api, client: 
     cell = {"categoryId": category, "year": 2026, "expectedAmount": 0}
 
     def assign(index: int) -> int:
-        # The losing request must roll back its uncontested edit, too.
         edits = [{**cell, "month": month, "amount": 100 + index} for month in (2 + index, 1)]
         return client.post("/api/budgets/bulk", json={"cells": edits}).status_code
 
@@ -95,7 +98,6 @@ def test_competing_part_replacement_and_refund_never_retarget(api: Api, client: 
 
     def write(index: int) -> int:
         if index == 0:
-            # A legacy editor submits no identities, replacing even identical allocations.
             return client.put(url, json={"parts": parts}).status_code
         return client.put(
             f"/api/transactions/{credit}/refund", json={"originalId": purchase, "partUid": target}
@@ -107,3 +109,88 @@ def test_competing_part_replacement_and_refund_never_retarget(api: Api, client: 
     assert (api.tx_by(purchase).splits[0].uid == target) is retained
     assert api.tx_by(credit).refund_part_id == (target if retained else None)
     assert api.tx_by(credit).category_id == (first if retained else None)
+
+
+def test_merged_assignment_cannot_exceed_safe_money_range(api: Api, client: TestClient) -> None:
+    group = api.group("Costs")
+    first, second = api.category("First", group), api.category("Second", group)
+    for category, amount in ((first, 2**53 - 1), (second, 1)):
+        cell = {"categoryId": category, "year": 2026, "month": 1, "amount": amount}
+        assert client.put("/api/budgets", json=cell).status_code == 200
+    result = client.post(f"/api/categories/{first}/merge", json={"into": second})
+    assert result.status_code == 422
+    assert sorted(b.amount for b in api.snapshot().budgets) == [1, 2**53 - 1]
+
+
+def test_unbalanced_transfer_does_not_produce_workbook_totals(api: Api, client: TestClient) -> None:
+    other = api.account("Savings")
+    transfer = api.transfer(api.default_account(), other, 500)
+    with closing(conn()) as db:
+        db.execute(
+            "UPDATE transactions SET amount=501 WHERE transfer_id=? AND amount>0", (transfer,)
+        )
+        db.commit()
+    result = client.get("/api/export/xlsx")
+    assert result.status_code == 422
+    assert result.json()["detail"] == "transfer_mismatch"
+
+
+def test_wrong_purchase_part_cannot_be_replayed(api: Api, client: TestClient) -> None:
+    group = api.group("Costs")
+    first, second = api.category("First", group), api.category("Second", group)
+    purchase = api.tx("2026-03-01", -500)
+    other = api.tx("2026-03-01", -600)
+    refund = api.tx("2026-03-02", 100)
+    parts = [{"categoryId": first, "amount": -200}, {"categoryId": second, "amount": -400}]
+    target = client.put(f"/api/transactions/{other}/splits", json={"parts": parts}).json()[
+        "splits"
+    ][0]["uid"]
+    with closing(conn()) as db:
+        db.execute(
+            "INSERT INTO refund_links (refund_tx_id,original_tx_id,part_uid) VALUES (?,?,?)",
+            (refund, purchase, target),
+        )
+        db.commit()
+    assert client.patch(f"/api/transactions/{refund}", json={"amount": 120}).status_code == 409
+    assert api.tx_by(refund).amount == 100
+
+
+def test_native_diagnostics_abort_financial_operations(
+    api: Api, client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    group = api.group("Costs")
+    first, second = api.category("First", group), api.category("Second", group)
+    account = api.default_account()
+    credit = api.tx("2026-03-02", 100)
+    calculate = monori_mfk.calculate
+
+    def reject(payload: str) -> str:
+        if "refund_keys" in payload:
+            return calculate(payload)
+        return '{"error":{"code":"overflow"}}'
+
+    monkeypatch.setattr(monori_mfk, "calculate", reject)
+    results = [
+        client.post(f"/api/accounts/{account}/reconcile", json={"actualBalance": 500}),
+        client.post(f"/api/categories/{first}/merge", json={"into": second}),
+        client.get(f"/api/transactions/{credit}/refund-suggestions"),
+    ]
+    for result in results:
+        assert result.status_code == 422
+        assert result.json()["detail"] == "overflow"
+    assert client.get(f"/api/accounts/{account}/reconciles").json() == []
+    assert api.cat(first).name == "First"
+
+
+def test_missing_native_delta_cannot_create_a_receipt(
+    api: Api, client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    account = api.default_account()
+
+    def missing_delta(_payload: str) -> str:
+        return json.dumps({"value": {str(account): {"accepted": "0", "delta": None}}})
+
+    monkeypatch.setattr(monori_mfk, "calculate", missing_delta)
+    with pytest.raises(RuntimeError, match="missing reconciliation result"):
+        client.post(f"/api/accounts/{account}/reconcile", json={"actualBalance": 500})
+    assert client.get(f"/api/accounts/{account}/reconciles").json() == []

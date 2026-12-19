@@ -761,7 +761,6 @@ def _replace_split_rows(c: dbmod.DatabaseConnection, tx_id: int, parts: list[Spl
             for p in parts
         ):
             raise HTTPException(409, "unlink the refund before deleting or recategorizing its part")
-    # Vacate the unique sort slots while retaining every referenced row.
     c.execute("UPDATE splits SET sort=-sort-1 WHERE transaction_id=?", (tx_id,))
     for sort, part in enumerate(parts):
         if part.uid is not None:

@@ -2014,3 +2014,8 @@ def test_pin_checkpoint_requires_the_requested_product(connector: type[YandexPay
             instance.ensure_logged_in(page)
         expected = "0123" if label == connector.FILTER_LABELS[0] else None
         assert (instance.session or {}).get("pay_pin") == expected
+
+
+def test_rejects_amount_outside_native_integer_range() -> None:
+    with pytest.raises(ConnectorError, match="amount is missing"):
+        parse_amount("92233720368547758.08 ₽")
