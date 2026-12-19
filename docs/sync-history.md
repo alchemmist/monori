@@ -123,19 +123,22 @@ For a local test deployment with schema 0034, set `MONORI_MANUAL_PERIODS=1`
 and `MONORI_TBANK_RANGE_PILOT=1` on the API and worker. Set
 `MONORI_TBANK_DOM=1` on the browser worker to read T-Bank from the interface
 instead of downloading CSV. There is no CSV fallback in this mode. The reader
-checks account and dates, samples before scrolling, requires overlapping views,
-and stops after five unchanged reads, 200 views or 120 seconds. It never
+checks account and dates and samples before scrolling. Rows missing a day
+are omitted. For anonymous rows the reader retains the largest number of
+identical occurrences seen together; repeats split across views can be missed.
+It stops after five unchanged reads, 200 views or a 120-second budget. It never
 claims complete coverage. Disable the flag to return to the export reader.
 
 `MONORI_BANK_LINKS=1` on both services enables the link pilot. Select one linked transaction to see the round bank icon in the bottom dock.
 It opens the operation in a separate tab using your own bank session.
-For Pay, a new period read can populate a missing reference on a previously
+For both banks, a new period read can populate a missing reference on a previously
 synced row only for an unambiguous exact match within the same connection,
-source and destination. The history link allows only `filterId` and `modal`;
+source and destination. The Pay history link allows only `filterId` and `modal`;
 these are navigation data, not a stable deduplication key. Offsite links,
-fragments and extra parameters are rejected. The T-Bank DOM contract and
-numeric routes are synthetic. Confirm the destination in a separate bank
-session before enabling either pilot in production.
+fragments and extra parameters are rejected. For interactive T-Bank rows the worker opens the detail sheet, reads only
+`operationId` and `operationTime`, then closes it and checks the original
+account and dates. The new tab does not require the account number or a
+copy of the worker session. Opening individual details adds time to the sync.
 
 With Chromium installed, run `MONORI_TEST_CHROMIUM=1 python -m pytest -q
 server/tests/integration/test_tbank_dom.py` for an offline browser test. It

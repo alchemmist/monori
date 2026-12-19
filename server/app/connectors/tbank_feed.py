@@ -1,6 +1,7 @@
 # Copyright (c) 2026
 """Bounded DOM reader for T-Bank. No export or network interception."""
 
+import os
 import re
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
@@ -32,8 +33,8 @@ _SELECTORS = """
  const scope = feed || document;
  const selector = feed ? operation : '[data-operation-id], [data-qa-type="operation"]';
 """
-READ = (
-    "() => {"
+_SCAN = (
+    "(index) => {"
     + _SELECTORS
     + """
  const result = [];
@@ -67,13 +68,20 @@ READ = (
      copies.set(group, occurrence + 1);
      key = `anonymous:${occurrence}:${group}`;
    }
+   if (index === result.length) {
+     if (!feed || href || !r.matches('[data-qa-type="atom-operations-feed-operation-root"]') ||
+         !r.hasAttribute('data-interactive')) return null;
+     r.click();
+     return key;
+   }
    result.push({href, key, stamp, title, amount,
      category: text('category') || text('subtitle'), mcc: text('mcc'),
      card: text('card').slice(-4), status: r.dataset.status || ''});
  }
- return result;
+ return index == null ? result : null;
 }"""
 )
+READ = _SCAN
 SCROLL = (
     "() => {"
     + _SELECTORS
@@ -177,17 +185,74 @@ def check_location(page: Page, expected: str) -> None:
         raise PublicConnectorError(msg)
 
 
+def _detail_ref(page: Page, index: int, key: str) -> str | None:
+    """Read an operation modal and restore the exact list before the next click."""
+    before = page.url
+    clicked = page.evaluate(f"() => ({_SCAN})({index})")
+    if clicked is None:
+        return None
+    for _ in range(10):
+        page.wait_for_timeout(100)
+        if page.url != before:
+            break
+    actual = urlsplit(page.url)
+    expected = urlsplit(before)
+    if (actual.scheme, actual.netloc, actual.path) != (
+        expected.scheme,
+        expected.netloc,
+        expected.path,
+    ):
+        raise PublicConnectorError(ERROR)
+    params = parse_qs(actual.query, keep_blank_values=True)
+    ids = params.pop("operationId", [])
+    times = params.pop("operationTime", [])
+    if params != parse_qs(expected.query, keep_blank_values=True):
+        raise PublicConnectorError(ERROR)
+    page.wait_for_timeout(250)
+    page.keyboard.press("Escape")
+    for _ in range(15):
+        page.wait_for_timeout(100)
+        if page.url == before:
+            break
+    if page.url != before:
+        raise PublicConnectorError(ERROR)
+    if clicked != key or len(ids) != 1 or len(times) != 1:
+        return None
+    return operation_ref(
+        "tbank", f"/mybank/operations/?operationId={ids[0]}&operationTime={times[0]}"
+    )
+
+
+def _collect_links(
+    page: Page, plan: PullPlan, keys: list[str], seen: dict[str, SyncRow], deadline: float
+) -> None:
+    """Limit interaction to newly observed in-range operations without anchors."""
+    for index, key in enumerate(keys):
+        if monotonic() >= deadline:
+            break
+        if not key.startswith("anonymous:"):
+            continue
+        row = seen[key]
+        if plan.period.contains(date.fromisoformat(row.date[:10])):
+            row.bank_operation = _detail_ref(page, index, key)
+
+
 def _read_view(
     page: Page, seen: dict[str, SyncRow], prior: set[str], today: date, end: date
-) -> set[str]:
+) -> tuple[set[str], list[str]]:
     """Reject conflicting versions; only stable IDs can prove a missing overlap."""
     try:
         entries = _ENTRIES.validate_python(page.evaluate(READ))
         current: set[str] = set()
+        keys: list[str] = []
         for entry in entries:
             if entry.status and entry.status not in {"OK", "completed", "success"}:
+                keys.append("")
                 continue
             key, row = entry.parse(today, end)
+            keys.append(key if key not in seen else "")
+            if key in seen and key.startswith("anonymous:"):
+                row.bank_operation = seen[key].bank_operation
             if key in current or seen.setdefault(key, row) != row:
                 raise PublicConnectorError(ERROR)
             current.add(key)
@@ -201,7 +266,7 @@ def _read_view(
             prior = current
     except (ValueError, OverflowError):
         raise PublicConnectorError(ERROR) from None
-    return prior
+    return prior, keys
 
 
 def read_feed(page: Page, plan: PullPlan | None, expected: str) -> list[SyncRow]:
@@ -215,7 +280,10 @@ def read_feed(page: Page, plan: PullPlan | None, expected: str) -> list[SyncRow]
     for _ in range(MAX_VIEWS):
         check_location(page, expected)
         before = len(seen)
-        prior = _read_view(page, seen, prior, today, end)
+        prior, keys = _read_view(page, seen, prior, today, end)
+        check_location(page, expected)
+        if plan and os.getenv("MONORI_BANK_LINKS") == "1":
+            _collect_links(page, plan, keys, seen, deadline)
         check_location(page, expected)
         idle = idle + 1 if before == len(seen) else 0
         limit = MAX_IDLE if seen else INITIAL_POLLS

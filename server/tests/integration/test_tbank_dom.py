@@ -95,6 +95,7 @@ def test_dom_sync(client: TestClient, api: Api, monkeypatch: pytest.MonkeyPatch)
 def test_grouped_feed_without_links_or_initial_heading(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("MONORI_TBANK_DOM", "1")
     monkeypatch.setenv("MONORI_TBANK_RANGE_PILOT", "1")
+    monkeypatch.setenv("MONORI_BANK_LINKS", "1")
     caps = range_pilot_capabilities()
     assert caps is not None
     day = date(2024, 2, 29)
@@ -109,4 +110,6 @@ def test_grouped_feed_without_links_or_initial_heading(monkeypatch: pytest.Monke
         browser.close()
     assert batch.evidence is None
     assert [row.amount for row in batch.rows] == [-200, -200, 500]
-    assert all(row.bank_operation is None for row in batch.rows)
+    assert [row.bank_operation for row in batch.rows] == [
+        f"tbank:detail:10000000000{n}:1709164800000" for n in (2,3,5)
+    ]

@@ -38,6 +38,11 @@ def operation_ref(bank: str, href: str) -> str | None:
     local = href.removeprefix(origin)
     if bank == "yandex_pay" and local.startswith("/my/history?"):
         return _pay_reference(local)
+    if bank == "tbank" and local.startswith(path + "?"):
+        match = re.fullmatch(
+            r"operationId=([0-9]{1,32})&operationTime=([0-9]{13})", local[len(path) + 1 :]
+        )
+        return f"tbank:detail:{match[1]}:{match[2]}" if match else None
     if not local.startswith(path):
         return None
     key = local[len(path) :].removesuffix("/")
@@ -58,6 +63,9 @@ def detail_url(ref: str | None) -> str | None:
         card, _, modal = key.removeprefix("history:").partition(":")
         query = urlencode({"filterId": card, "modal": modal})
         url = f"{origin}/my/history?{query}"
+    elif bank == "tbank" and key.startswith("detail:"):
+        operation, _, stamp = key.removeprefix("detail:").partition(":")
+        url = f"{origin}{path}?operationId={operation}&operationTime={stamp}"
     else:
         url = origin + path + key
     return url if operation_ref(bank, url) == ref else None

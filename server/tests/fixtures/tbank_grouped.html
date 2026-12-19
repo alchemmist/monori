@@ -29,3 +29,22 @@
         { once: true },
     );
 </script>
+<script>
+    const base = location.href;
+    list.addEventListener("click", (event) => {
+        const row = event.target.closest("[data-interactive]");
+        if (!row) return;
+        const url = new URL(base);
+        url.searchParams.set(
+            "operationId",
+            row.textContent.includes("+5")
+                ? "100000000005"
+                : String(100000000000 + Array.from(list.children).indexOf(row.parentElement)),
+        );
+        url.searchParams.set("operationTime", "1709164800000");
+        history.replaceState(null, "", url);
+    });
+    document.addEventListener("keydown", (event) => {
+        if (event.key === "Escape") history.replaceState(null, "", base);
+    });
+</script>

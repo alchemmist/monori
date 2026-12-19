@@ -27,8 +27,10 @@ export default function BankOperationLink({ url }: { url: string | null | undefi
             path,
         ) &&
         !path.includes("%3A%2F%2F");
+    const detail = !pay && /^\?operationId=[0-9]{1,32}&operationTime=[0-9]{13}$/.test(path);
     const id = pay ? path.replace(/^transactions-history\//, "") : path;
     if (
+        !detail &&
         !modal &&
         ((pay && id === path) ||
             !/^(?:[0-9]{1,32}|[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12})$/i.test(id))

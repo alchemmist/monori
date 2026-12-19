@@ -173,15 +173,19 @@ def _match_destination(
     return unmatched
 
 
-def _attach_pay_links(
+def _attach_bank_links(
     c: DatabaseConnection, pending: _Routed, *, uid: int, cid: int, source_id: int
 ) -> None:
-    """Attach a Pay link only for one exact source/destination match on both sides."""
+    """Attach a bank link only for one exact source/destination match on both sides."""
     counts = Counter((target, row.date, row.amount, row.description) for target, row in pending)
     refs = Counter(row.bank_operation for _, row in pending)
     for target, row in pending:
         ref = row.bank_operation
-        if not ref or not ref.startswith("yandex_pay:history:") or refs[ref] != 1:
+        if (
+            not ref
+            or not ref.startswith(("yandex_pay:history:", "tbank:detail:"))
+            or refs[ref] != 1
+        ):
             continue
         if counts[target, row.date, row.amount, row.description] != 1:
             continue
@@ -260,7 +264,7 @@ def period_deltas(
     deltas = {target: PeriodDelta([], len(rows)) for target, rows in routed.items()}
     if not pending:
         return deltas
-    _attach_pay_links(c, pending, uid=uid, cid=cid, source_id=source_id)
+    _attach_bank_links(c, pending, uid=uid, cid=cid, source_id=source_id)
     linked, exact = _existing_operations(c, pending, uid=uid, cid=cid, source_id=source_id)
     pending = [(target, row) for target, row in pending if row.bank_operation not in linked]
     pending = _match_destination(pending, exact, normalized=False)
