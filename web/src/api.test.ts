@@ -566,6 +566,20 @@ describe("api", () => {
         return (await import("./api.js")).api;
     };
 
+    it("creates and resolves private transaction links", async () => {
+        fetch
+            .mockResolvedValueOnce(ok({ link: "selection" }))
+            .mockResolvedValueOnce(ok({ ids: [3, 4], size: 2 }));
+        const client = await freshClient();
+        const { link } = await client.createTransactionLink([3, 4]);
+        expect(fetch).toHaveBeenCalledWith(
+            "/api/transaction-links",
+            expect.objectContaining({ method: "POST", body: JSON.stringify({ ids: [3, 4] }) }),
+        );
+        expect(await client.resolveTransactionLink(link)).toEqual({ ids: [3, 4], size: 2 });
+        expect(fetch.mock.calls[1]?.[0]).toBe("/api/transaction-links/selection");
+    });
+
     it("creates and revokes MCP credentials with the signed-in session", async () => {
         localStorage.setItem("monori_token", "session");
         fetch.mockResolvedValueOnce(ok({ token: "personal" }));

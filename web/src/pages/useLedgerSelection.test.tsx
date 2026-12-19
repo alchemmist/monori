@@ -3,9 +3,9 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { useLedgerSelection } from "./useLedgerSelection.js";
 const keys = [1, null, "pair"];
-function Ledger() {
+function Ledger({ rows = keys }: { rows?: typeof keys }) {
     const [selected, setSelected] = useState(new Set<string | number>());
-    const { handlers, onCheckboxChange } = useLedgerSelection(keys, selected, setSelected, 30);
+    const { handlers, onCheckboxChange } = useLedgerSelection(rows, selected, setSelected, 30);
     return (
         <>
             <table>
@@ -57,4 +57,13 @@ it("extends and reverses a range across gaps and consumes only its own click", a
     fireEvent.pointerDown(box, { pointerId: 1, button: 0 });
     fireEvent.pointerMove(box, { pointerId: 1, clientY: 70 });
     expect(output.textContent).toBe("");
+});
+
+it("stops a captured drag before a replacement row order can extend it", () => {
+    const { rerender } = render(<Ledger />);
+    const box = screen.getByRole("checkbox");
+    fireEvent.pointerDown(box, { button: 0, pointerId: 1 });
+    rerender(<Ledger rows={[1, 2, 3]} />);
+    fireEvent.pointerMove(box, { pointerId: 1, clientY: 75 });
+    expect(screen.getByRole("status").textContent).toBe("1");
 });

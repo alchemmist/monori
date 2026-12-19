@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useLayoutEffect, useRef } from "react";
 import type { MouseEvent, PointerEvent } from "react";
 import type { Id } from "../types.js";
 
@@ -24,7 +24,7 @@ export function useLedgerSelection(
         if (drag.current) cancelAnimationFrame(drag.current.frame);
         drag.current = null;
     };
-    useEffect(() => stop, [keys]);
+    useLayoutEffect(() => stop, [keys]);
 
     function toggle(id: Key) {
         const next = new Set(selected);
