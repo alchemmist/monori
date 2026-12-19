@@ -85,7 +85,7 @@ function snapshot(n) {
         const date = `2026-${String(month + Number(i === 1)).padStart(2, "0")}-${String(1 + (j % 27)).padStart(2, "0")}`;
         const amount = [-500, 50, 1000, -100, 100, -77, -300, -112, -221, -70][i];
         const categoryId = i === 2 ? "salary" : i >= 3 && i <= 6 ? null : "food";
-        const description = `Shop ${j % 37}`;
+        const description = `Shop ${String.fromCharCode(65 + i)} ${j % 37}`;
         const operation =
             [
                 { expense: { category: "food" } },
@@ -178,7 +178,14 @@ for (const n of [1000, 10000, 100000]) {
             );
             equal(analytics.categories[row.id].total, String(row.total));
         }
-        equal(analytics.expense.merchants[0].total, String(baseline.merchants[0].total));
+        equal(
+            analytics.expense.merchants,
+            baseline.merchants.map(({ name, total, count }) => ({
+                name,
+                total: String(total),
+                count,
+            })),
+        );
         const trip = old.categories.find((category) => category.id === "trip");
         for (let i = 0; i < 12; i++) {
             const month = budget.months[`2026-${String(i + 1).padStart(2, "0")}`];
