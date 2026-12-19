@@ -260,7 +260,13 @@ def test_parse_amount() -> None:
     with pytest.raises(ConnectorError, match="amount is missing"):
         parse_amount("not an amount")
     assert parse_amount("90 071 992 547 409,91 ₽") == 2**53 - 1
-    for invalid in ("90 071 992 547 409,92 ₽", "2,675 ₽", "1.23.45 ₽"):
+    for invalid in (
+        "90 071 992 547 409,92 ₽",
+        "2,675 ₽",
+        "1.23.45 ₽",
+        "Card 1: 20 ₽",
+        "20 ₽ bonus",
+    ):
         with pytest.raises(ConnectorError, match="amount is missing"):
             parse_amount(invalid)
 

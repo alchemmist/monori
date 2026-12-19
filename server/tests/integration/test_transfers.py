@@ -561,5 +561,5 @@ def test_unequal_manual_pair_remains_exportable(api: Api, client: TestClient) ->
     credit = api.tx("2026-02-01T10:00:00", 490, TransactionOptions(account_id=target))
     linked = client.post("/api/transfers/link", json={"outTxId": debit, "inTxId": credit})
     assert linked.status_code == 200
-    assert sorted(t.amount for t in legs(api, linked.json()["transferId"])) == [-500, 490]
+    assert sorted(t.amount for t in legs(api, linked.json()["transfer_id"])) == [-500, 490]
     assert client.get("/api/export/xlsx").status_code == 200

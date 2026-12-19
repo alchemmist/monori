@@ -114,12 +114,22 @@ def test_competing_part_replacement_and_refund_never_retarget(api: Api, client: 
 def test_merged_assignment_cannot_exceed_safe_money_range(api: Api, client: TestClient) -> None:
     group = api.group("Costs")
     first, second = api.category("First", group), api.category("Second", group)
+    earlier = {"categoryId": first, "year": 2025, "month": 12, "amount": 500}
+    assert client.put("/api/budgets", json=earlier).status_code == 200
     for category, amount in ((first, 2**53 - 1), (second, 1)):
         cell = {"categoryId": category, "year": 2026, "month": 1, "amount": amount}
         assert client.put("/api/budgets", json=cell).status_code == 200
+    before = api.snapshot()
     result = client.post(f"/api/categories/{first}/merge", json={"into": second})
     assert result.status_code == 422
-    assert sorted(b.amount for b in api.snapshot().budgets) == [1, 2**53 - 1]
+    assert api.snapshot() == before
+    corrected = {"categoryId": first, "year": 2026, "month": 1, "amount": 200}
+    assert client.put("/api/budgets", json=corrected).status_code == 200
+    assert client.post(f"/api/categories/{first}/merge", json={"into": second}).status_code == 200
+    assert sorted((b.category_id, b.year, b.month, b.amount) for b in api.snapshot().budgets) == [
+        (second, 2025, 12, 500),
+        (second, 2026, 1, 201),
+    ]
 
 
 def test_unbalanced_transfer_does_not_produce_workbook_totals(api: Api, client: TestClient) -> None:
@@ -194,3 +204,11 @@ def test_missing_native_delta_cannot_create_a_receipt(
     with pytest.raises(RuntimeError, match="missing reconciliation result"):
         client.post(f"/api/accounts/{account}/reconcile", json={"actualBalance": 500})
     assert client.get(f"/api/accounts/{account}/reconciles").json() == []
+
+
+def test_failed_account_patch_releases_the_write_lock(api: Api, client: TestClient) -> None:
+    account = api.default_account()
+    assert client.patch("/api/accounts/999999", json={"name": "Absent"}).status_code == 404
+    result = client.patch(f"/api/accounts/{account}", json={"name": "Renamed"})
+    assert result.status_code == 200
+    assert api.acct(account).name == "Renamed"
