@@ -192,17 +192,16 @@ impl Snapshot {
                 amount: b.amount.to_string(),
             })
             .collect();
-        let manual_pairs = self
-            .transfers
-            .iter()
-            .filter(|pair| pair.origin.as_deref() == Some("manual"))
-            .map(|pair| pair.out_tx_id.to_string())
-            .collect();
-        let pairs: Map<_, _> = self
-            .transfers
-            .into_iter()
-            .map(|t| (t.out_tx_id, t.in_tx_id))
-            .collect();
+        let mut pairs = Map::new();
+        let mut manual_pairs = BTreeSet::new();
+        for pair in self.transfers {
+            if pairs.insert(pair.out_tx_id, pair.in_tx_id).is_some() {
+                return Err(err("duplicate_transfer", &pair.out_tx_id.to_string()));
+            }
+            if pair.origin.as_deref() == Some("manual") {
+                manual_pairs.insert(pair.out_tx_id.to_string());
+            }
+        }
         let mut isolated = BTreeSet::new();
         let mut legacy = BTreeSet::new();
         let linked: BTreeSet<_> = pairs.values().copied().collect();

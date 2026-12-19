@@ -530,3 +530,54 @@ fn manual_bank_links_keep_the_unexplained_difference_in_clearing() {
         }
     }
 }
+
+#[test]
+fn manual_permission_cannot_leak_to_another_transfer() {
+    let mut input = json!({"floor":"2026-01","snapshot":{"accounts":[{"id":1},{"id":2}],
+        "transactions":[{"id":3,"accountId":1,"date":"2026-01-02","amount":-100},
+        {"id":2,"accountId":2,"date":"2026-01-02","amount":99},
+        {"id":1,"accountId":2,"date":"2026-01-02","amount":98}],
+        "transfers":[{"outTxId":3,"inTxId":1,"origin":"manual"},{"outTxId":3,"inTxId":2,"origin":"auto"}]}});
+    for _ in 0..2 {
+        assert!(
+            Session::load(&input.to_string())
+                .err()
+                .unwrap()
+                .contains("duplicate_transfer")
+        );
+        input["snapshot"]["transfers"]
+            .as_array_mut()
+            .unwrap()
+            .reverse();
+    }
+    input["snapshot"]["transfers"] = json!([{"outTxId":1,"inTxId":3,"origin":"manual"}]);
+    assert!(
+        Session::load(&input.to_string())
+            .err()
+            .unwrap()
+            .contains("invalid_transfer")
+    );
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(96))]
+    #[test]
+    fn manual_transfer_clearing_tracks_either_residual_sign(
+        debit in 1..=i64::MAX, credit in 1..=i64::MAX, reverse in any::<bool>()
+    ) {
+        let mut rows=json!([{"id":42,"accountId":1,"date":"2026-01-01","amount":-debit},
+            {"id":7,"accountId":2,"date":"2026-01-01","amount":credit}]);
+        if reverse {rows.as_array_mut().unwrap().reverse();}
+        let input=json!({"floor":"2026-01","snapshot":{"accounts":[{"id":1},{"id":2}],
+            "transactions":rows,"transfers":[{"outTxId":42,"inTxId":7,"origin":"manual"}]}});
+        let session=Session::load(&input.to_string()).unwrap();
+        let action=json!({"project":{"from":"2026-01","as_of":"2026-01-01","known_at":"2026-01-01","journal":true}});
+        let result:Value=serde_json::from_str(&session.execute(&action.to_string())).unwrap();
+        let e=&result["effects"];
+        journal(e);
+        prop_assert_eq!(num(&e["ledger"]["bank"]),i128::from(credit-debit));
+        prop_assert_eq!(num(&e["ledger"]["clearing"]),i128::from(debit-credit));
+        prop_assert_eq!(num(&e["ledger"]["accounts"]["1"]["accepted"]),-i128::from(debit));
+        prop_assert_eq!(num(&e["ledger"]["accounts"]["2"]["accepted"]),i128::from(credit));
+    }
+}
