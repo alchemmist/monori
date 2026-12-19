@@ -328,9 +328,11 @@ describe("store remote mutations", () => {
                     { id: 10, amount: -100, refundIds: [11] },
                     { id: 11, amount: 50, refundOfId: 10 },
                     { id: 12, amount: -100, refundIds: [] },
+                    { id: 13, amount: -25 },
                 ],
             }),
         });
+        const unrelated = useStore.getState().snapshot?.transactions[3];
         const link = vi
             .spyOn(api, "linkRefund")
             .mockResolvedValue({ refundOfId: 12, categoryId: 3, refundPartId: "confirmed" });
@@ -340,7 +342,9 @@ describe("store remote mutations", () => {
             { refundIds: [] },
             { refundOfId: 12, categoryId: 3, refundPartId: "confirmed" },
             { refundIds: [11] },
+            { id: 13 },
         ]);
+        expect(useStore.getState().snapshot?.transactions[3]).toBe(unrelated);
     });
 
     it("serializes link and unlink requests for the same refund", async () => {

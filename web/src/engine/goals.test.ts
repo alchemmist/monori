@@ -77,5 +77,6 @@ it("keeps every scheduled month and clears only trailing assignments across year
         { ...cell, amount: 50 },
         { ...cell, month: 2, amount: 0 },
     ]);
+    expect(goalSchedule(goal, [cell], 2027, 1, 1)).toEqual([{ ...cell, amount: 100 }]);
     expect(() => goalSchedule(goal, [cell], 2027, 1, 0)).toThrow("invalid_distribution");
 });

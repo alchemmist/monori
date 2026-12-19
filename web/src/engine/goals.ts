@@ -45,8 +45,8 @@ export function goalSchedule(
     const planned = new Map(
         assignments.filter((a) => a.period >= start).map((a) => [a.period, number(a.amount)]),
     );
-    // Clear only assignments omitted after the end of the new schedule.
-    const end = [...planned.keys()].sort().at(-1)!;
+    // MFK orders assignments by period. Require an end before clearing trailing cells.
+    const end = z.string().parse([...planned.keys()].at(-1));
     for (const cell of snapshot.budgets) {
         const key = period(cell.year, cell.month);
         if (key > end) planned.set(key, 0);
