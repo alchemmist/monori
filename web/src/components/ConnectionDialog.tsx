@@ -89,7 +89,7 @@ export default function ConnectionDialog({
         useStore((s) => s.snapshot?.accounts.find((a) => a.id === account.id)) ?? account;
     const [connectors, setConnectors] = useState<AvailableConnector[]>([]);
     const [bankKey, setBankKey] = useState<string | null>(null);
-    const [loginChoice, setLoginChoice] = useState(NEW_LOGIN);
+    const [selectedLogin, setLoginChoice] = useState<string | null>(null);
     const [credentials, setCredentials] = useState<Record<string, string>>({});
     const [accountFields, setAccountFields] = useState<Record<string, string>>({
         account: account.bankRef == null || account.bankRef === "" ? "" : account.bankRef,
@@ -162,6 +162,18 @@ export default function ConnectionDialog({
         connector != null
             ? connections.filter((c) => c.bank === connector.bank && c.kind === connector.kind)
             : [];
+    const payLogins =
+        connector?.bank === "split"
+            ? connections.filter(
+                  (c) => c.bank === "yandex_pay" && c.kind === connector.kind && c.hasCredentials,
+              )
+            : [];
+    const loginChoice =
+        selectedLogin ??
+        (existingLogins.length === 0 && payLogins.length === 1
+            ? `pay:${payLogins[0]!.id}`
+            : NEW_LOGIN);
+    const payLogin = payLogins.find((c) => `pay:${c.id}` === loginChoice);
     const needsCredentials = loginChoice === NEW_LOGIN;
     const credentialsComplete =
         connector != null &&
@@ -318,6 +330,16 @@ export default function ConnectionDialog({
             let id: Id;
             if (pendingLink !== null) {
                 id = pendingLink;
+            } else if (loginChoice.startsWith("pay:")) {
+                if (!payLogin) throw new Error("Select an available Yandex Pay login.");
+                id = (
+                    await createConnection({
+                        bank: connector.bank,
+                        kind: connector.kind,
+                        credentials: {},
+                        payLoginId: payLogin.id,
+                    })
+                ).id;
             } else if (needsCredentials) {
                 const conn = await createConnection({
                     bank: connector.bank,
@@ -482,6 +504,8 @@ export default function ConnectionDialog({
                     value={bankKey}
                     onChange={(key) => {
                         setBankKey(key);
+                        setLoginChoice(null);
+                        setCredentials({});
                         setSelection(undefined);
                     }}
                     data={connectors.map((c) => ({
@@ -497,13 +521,17 @@ export default function ConnectionDialog({
                         this server and used only by it to log in to the bank as you.
                     </Txt>
                 )}
-                {connector && existingLogins.length > 0 && (
+                {connector && existingLogins.length + payLogins.length > 0 && (
                     <FSelect
                         label="Bank login"
                         value={loginChoice}
                         onChange={setLoginChoice}
                         data={[
                             { value: NEW_LOGIN, label: "New login…" },
+                            ...payLogins.map((c) => ({
+                                value: `pay:${c.id}`,
+                                label: `Use Yandex Pay login #${c.id}`,
+                            })),
                             ...existingLogins.map((c) => ({
                                 value: String(c.id),
                                 label: `${connector.label} login #${c.id}`,

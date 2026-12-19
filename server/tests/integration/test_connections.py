@@ -839,3 +839,39 @@ def test_late_failure_cannot_restore_replaced_credentials(
     assert client.post(f"{path}/sync").status_code == 409
     assert client.post(f"{path}/sync").status_code == 200
     assert sessions == [None, None]
+
+
+def test_split_reuses_pay_login_and_session(
+    api: Api, client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    requests: list[SyncRequest] = []
+    session: JsonObject = {"cookies": [{"value": "private-cookie"}]}
+
+    class Recorder:
+        def start(self, request: SyncRequest) -> SyncResult:
+            requests.append(request)
+            return SyncResult([], session)
+
+    monkeypatch.setattr(connections, "get_runner", Recorder)
+    login: JsonObject = {"credentials": {"phone": "+70000000000", "password": "pw"}}
+    for bank, account in [("yandex_pay", api.default_account()), ("split", api.account("Split"))]:
+        response = client.post(
+            "/api/connections", json={"bank": bank, "kind": "playwright", **login}
+        )
+        assert response.status_code == 200, response.text
+        assert "private-cookie" not in response.text
+        cid = response.json()["id"]
+        assert client.patch(f"/api/accounts/{account}", json={"connectionId": cid}).is_success
+        assert client.post(f"/api/connections/{cid}/sync").is_success
+        login = {"credentials": {}, "payLoginId": cid}
+    pay, split = requests
+    assert split.bank == "split"
+    assert split.connection_id != pay.connection_id
+    assert split.credentials["phone"] == pay.credentials["phone"]
+    assert split.session == session
+    assert (
+        client.post(
+            "/api/connections", json={"bank": "split", "kind": "playwright", **login}
+        ).status_code
+        == 400
+    )

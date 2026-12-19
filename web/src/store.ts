@@ -125,6 +125,7 @@ interface StoreState {
     reorderGroups: (orderedIds: Id[]) => Promise<void>;
     commitImport: (rows: ImportRow[]) => Promise<ImportResult>;
     createConnection: (body: {
+        payLoginId?: Id;
         bank: string;
         kind: string;
         credentials: Record<string, string>;

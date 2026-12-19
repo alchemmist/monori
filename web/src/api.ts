@@ -463,6 +463,7 @@ export const api = {
     connectionsAvailable: (): Promise<AvailableConnector[]> =>
         apiFetch("/api/connections/available").then(json(availableConnectorsSchema)),
     createConnection: (body: {
+        payLoginId?: Id;
         bank: string;
         kind: string;
         credentials: Record<string, string>;

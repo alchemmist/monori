@@ -100,6 +100,7 @@ class ConnectionBody:
     bank: str
     kind: str
     credentials: JsonObject
+    pay_login_id: int | None = Field(default=None, alias="payLoginId")
 
 
 @pydantic_dataclass(config=ConfigDict(extra="forbid"))
@@ -627,17 +628,28 @@ def create_connection(
     """Handle create connection."""
     _require_crypto()
     uid = user.id
-    _validate_credentials(body.bank, body.kind, body.credentials)
     c = conn()
     try:
         creds_dict = dict(body.credentials)
-
+        session = None
+        if body.pay_login_id is not None:
+            source = _load(c, body.pay_login_id, uid)
+            if (
+                body.bank != "split"
+                or source.bank != "yandex_pay"
+                or source.kind != body.kind
+                or body.credentials
+            ):
+                raise HTTPException(400, "invalid Yandex Pay login for Split")
+            creds_dict = _creds(source)
+            session = source.session_encrypted
+        _validate_credentials(body.bank, body.kind, creds_dict)
         creds_dict["code"] = f"{secrets.randbelow(10000):04d}"
         creds = crypto.encrypt(creds_dict)
         cur = c.execute(
             "INSERT INTO bank_connections (user_id, bank, kind, credentials_encrypted,"
-            " created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
-            (uid, body.bank, body.kind, creds, _now(), _now()),
+            " session_encrypted, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (uid, body.bank, body.kind, creds, session, _now(), _now()),
         )
         c.commit()
         connection_id = cur.lastrowid
