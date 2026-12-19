@@ -1,0 +1,123 @@
+[
+    {
+        "id": "REFUND-002",
+        "name": "Late partial refund to another account",
+        "facts": {
+            "category": "clothing",
+            "purchase": {
+                "id": "p",
+                "account": "bank",
+                "currency": "RUB",
+                "date": "2026-01-15",
+                "amount": "-200000"
+            },
+            "refunds": [
+                {
+                    "id": "r",
+                    "account": "cash",
+                    "currency": "RUB",
+                    "date": "2026-02-05",
+                    "amount": "100000"
+                }
+            ]
+        },
+        "expected": {
+            "effects": {
+                "currency": "RUB",
+                "category": "clothing",
+                "gross": "200000",
+                "refunded": "100000",
+                "remaining": "100000",
+                "ledger": { "p": "-200000", "r": "100000" },
+                "envelope_outflow": "200000",
+                "available_credits": { "r": "100000" },
+                "economic_date": "2026-01-15",
+                "net_expense": "100000"
+            }
+        }
+    },
+    {
+        "id": "REFUND-003",
+        "name": "Full refund across years beyond JS safe integer",
+        "facts": {
+            "category": "equipment",
+            "purchase": {
+                "id": "p",
+                "account": "a",
+                "currency": "RUB",
+                "date": "2025-12-01",
+                "amount": "-9007199254740993"
+            },
+            "refunds": [
+                {
+                    "id": "b",
+                    "account": "a",
+                    "currency": "RUB",
+                    "date": "2026-01-01",
+                    "amount": "9007199254740992"
+                },
+                {
+                    "id": "a",
+                    "account": "a",
+                    "currency": "RUB",
+                    "date": "2025-12-31",
+                    "amount": "1"
+                }
+            ]
+        },
+        "expected": {
+            "effects": {
+                "currency": "RUB",
+                "category": "equipment",
+                "gross": "9007199254740993",
+                "refunded": "9007199254740993",
+                "remaining": "0",
+                "ledger": { "p": "-9007199254740993", "a": "1", "b": "9007199254740992" },
+                "envelope_outflow": "9007199254740992",
+                "available_credits": { "b": "9007199254740992" },
+                "economic_date": "2025-12-01",
+                "net_expense": "0"
+            }
+        }
+    },
+    {
+        "id": "REFUND-004",
+        "name": "Credit exceeds remaining amount",
+        "facts": {
+            "category": "food",
+            "purchase": {
+                "id": "p",
+                "account": "a",
+                "currency": "RUB",
+                "date": "2026-01-15",
+                "amount": "-100"
+            },
+            "refunds": [
+                {
+                    "id": "r",
+                    "account": "a",
+                    "currency": "RUB",
+                    "date": "2026-01-16",
+                    "amount": "101"
+                }
+            ]
+        },
+        "expected": { "error": { "code": "refund_exceeds_purchase", "fact": "r" } }
+    },
+    {
+        "id": "REFUND-005",
+        "name": "Positive gross would overflow",
+        "facts": {
+            "category": "food",
+            "purchase": {
+                "id": "p",
+                "account": "a",
+                "currency": "RUB",
+                "date": "2026-01-15",
+                "amount": "-9223372036854775808"
+            },
+            "refunds": []
+        },
+        "expected": { "error": { "code": "overflow", "fact": "p" } }
+    }
+]

@@ -483,3 +483,22 @@ check: fmt-check lint type analyze t-fast
 .PHONY: release-acceptance
 release-acceptance:
 	uv run --group test pytest -q server/tests/unit/test_migration.py server/tests/unit/test_serializers.py server/tests/unit/test_serving.py
+
+.PHONY: mfk-test mfk-wasm mfk-wheel mfk-parity
+mfk-test:
+	cargo fmt --all --check
+	cargo clippy --locked --workspace --all-targets -- -D warnings
+	cargo test --locked --workspace
+	cargo run --locked --release -p mfk-cli -- replay mfk/scenarios/refunds.json
+
+mfk-wasm:
+	cargo build --locked --release -p mfk-wasm --target wasm32-unknown-unknown
+	wasm-bindgen --target web --out-dir target/mfk-web target/wasm32-unknown-unknown/release/mfk_wasm.wasm
+
+mfk-wheel:
+	uvx maturin build --locked --release -m mfk/python/Cargo.toml -i python3.15
+
+mfk-parity: mfk-test mfk-wasm mfk-wheel
+	uv venv --clear --python 3.15 target/mfk-env
+	uv pip install --python target/mfk-env/bin/python --no-index --find-links target/wheels monori-mfk==0.1.0
+	node mfk/parity.mjs
