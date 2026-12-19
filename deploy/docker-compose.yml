@@ -69,10 +69,7 @@ services:
         # a bank login drives a real browser and can outlast any short timeout
         stop_grace_period: 10m
         environment:
-            # per-step screenshots + HTML land in ./sync-debug on the host —
-            # deliberately outside ./data: these dumps hold live bank pages and
-            # this service runs as root, so they must stay out of the sync
-            MONORI_CONNECTOR_DEBUG: "1"
+            MONORI_CONNECTOR_DEBUG: ${MONORI_CONNECTOR_DEBUG:-}
         volumes:
             - ./sync-debug:/app/data
         healthcheck:

@@ -552,7 +552,7 @@ class YandexPayConnector(PlaywrightConnector):
                     "input:visible, [aria-invalid='true']:visible, " + PAY_ALERT_SELECTOR
                 ).count()
                 and any(
-                    label.strip() in HISTORY_CONTROLS
+                    label.strip() in self.FILTER_LABELS
                     for label in page.locator("main:visible button:visible").all_inner_texts()
                 )
             ):
@@ -1457,13 +1457,15 @@ class YandexPayConnector(PlaywrightConnector):
         """
         if cls.account_filter_active(page):
             return
+        excluded = ':is(nav, [role="navigation"], a[href], :disabled, [aria-disabled="true"])'
+        candidates = page.locator(f":visible:not({excluded}):not({excluded} *)")
         for title in SOURCE_MENUS:
             with contextlib.suppress(PlaywrightTimeoutError):
-                page.get_by_text(title, exact=True).first.click(timeout=1_250)
+                page.get_by_text(title, exact=True).and_(candidates).first.click(timeout=1_250)
                 break
         for label in cls.FILTER_LABELS:
             with contextlib.suppress(Exception):
-                page.get_by_text(label, exact=True).first.click(timeout=2_500)
+                page.get_by_text(label, exact=True).and_(candidates).first.click(timeout=2_500)
                 page.wait_for_timeout(750)
                 if cls.account_filter_active(page):
                     return

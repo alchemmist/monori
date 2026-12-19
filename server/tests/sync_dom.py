@@ -823,9 +823,15 @@ def test_pay_reuses_create_pin_field(
 def test_split_history_menu(page: Page, label: str) -> None:
     page.set_content(f"""
     <main>
-        <button hidden onclick="this.nextElementSibling.hidden=0">All cards and accounts</button>
+        <nav><button>{label}</button></nav>
+        <button hidden>{label}</button>
+        <button aria-disabled="true">{label}</button>
+        <a href="#decoy">{label}</a>
+        <button id="sources" hidden onclick="this.nextElementSibling.hidden=false">
+            All cards and accounts
+        </button>
         <button hidden onclick="this.setAttribute('aria-pressed','true')">{label}</button>
-        <script>setTimeout(() => document.querySelector('main button').hidden = false, 150)</script>
+        <script>setTimeout(() => document.querySelector('#sources').hidden = false, 150)</script>
         <button>Pay card</button>
     </main>
     """)

@@ -229,7 +229,9 @@ This is automated access to your own account and is a grey area under the bank's
 terms of service — use it on your own account at your own risk. Keep the
 instance off the open internet and restrict access to the private worker.
 Leave `MONORI_CONNECTOR_DEBUG` and `MONORI_CONNECTOR_HEADED` unset for real
-accounts. Debug captures can contain financial data and secrets. Never attach
+accounts. The standalone Compose worker defaults to no raw captures. Changing
+this setting does not remove existing files in `sync-debug/`; review and
+remove old captures separately. Debug captures can contain financial data and secrets. Never attach
 them to reports. See the [live verification checklist](connector-guide.md#live-verification-checklist).
 
 ### Scheduled refresh

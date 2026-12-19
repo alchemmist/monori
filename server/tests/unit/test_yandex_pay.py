@@ -53,6 +53,9 @@ class Locator:
     def first(self) -> "Locator":
         return self
 
+    def and_(self, _other: "Locator") -> "Locator":
+        return self
+
     def element_handle(self, *, timeout: int) -> "Locator":
         assert timeout == 5000
         return self
@@ -1977,6 +1980,8 @@ def test_split_rejects_wallet_page_and_lost_history_filter() -> None:
 def test_split_menu_uses_exact_labels(label: str) -> None:
     page = Mock(url=YandexPayConnector.HISTORY_URL)
     menu, option = Mock(), Mock()
+    menu.and_.return_value = menu
+    option.and_.return_value = option
 
     def locate(text: str, *, exact: bool) -> Mock | Locator:
         assert exact
@@ -1988,3 +1993,20 @@ def test_split_menu_uses_exact_labels(label: str) -> None:
     menu.first.click.assert_called_once_with(timeout=1_250)
     option.first.click.assert_called_once_with(timeout=2_500)
     page.get_by_text.assert_called_with(label, exact=True)
+
+
+@pytest.mark.parametrize("connector", [YandexPayConnector, yandex_pay_module.SplitConnector])
+def test_pin_checkpoint_requires_the_requested_product(connector: type[YandexPayConnector]) -> None:
+    instance = connector({})
+    page = Mock(url=connector.HISTORY_URL)
+    controls = page.locator.return_value
+    controls.count.return_value = 0
+    for label in ["All cards and accounts", connector.OTHER_LABELS[0], connector.FILTER_LABELS[0]]:
+        controls.all_inner_texts.return_value = [label]
+        with (
+            patch.object(instance, "_authenticate"),
+            patch.object(instance, "_pending_pin", "0123"),
+        ):
+            instance.ensure_logged_in(page)
+        expected = "0123" if label == connector.FILTER_LABELS[0] else None
+        assert (instance.session or {}).get("pay_pin") == expected
