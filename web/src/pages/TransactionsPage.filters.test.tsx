@@ -3,6 +3,7 @@ import { fireEvent, renderUI, resetStore, screen, seed, tx, within } from "../te
 import TransactionsPage from "./TransactionsPage.jsx";
 
 beforeEach(() => {
+    window.history.replaceState({}, "", "/transactions");
     resetStore();
     seed({
         transactions: [
@@ -457,4 +458,19 @@ it("restores the applied amount bounds when reopening after an invalid edit", as
     expect(screen.getByLabelText("Maximum amount")).toHaveValue("-100.00");
     expect(screen.getByText("Outgoing")).toBeInTheDocument();
     expect(screen.queryByText("Incoming")).not.toBeInTheDocument();
+});
+
+it("restores exact amount and search from the saved URL", async () => {
+    const { user, unmount } = renderUI(<TransactionsPage />);
+    await user.type(screen.getByPlaceholderText("Search description or comment"), "go");
+    await user.click(screen.getByTitle("Filter by amount"));
+    await user.click(screen.getByText("Exact"));
+    await user.type(screen.getByLabelText("Exact amount"), "-123,45");
+    expect(screen.queryByText("Incoming")).not.toBeInTheDocument();
+    unmount();
+    renderUI(<TransactionsPage />);
+    expect(screen.getByPlaceholderText("Search description or comment")).toHaveValue("go");
+    expect(screen.getByText("Outgoing")).toBeInTheDocument();
+    await user.click(screen.getByTitle("Filter by amount"));
+    expect(screen.getByLabelText("Exact amount")).toHaveValue("-123.45");
 });

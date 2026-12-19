@@ -1,5 +1,4 @@
 import { ArrowRightArrowLeft, ChevronDown, ChevronRight } from "@gravity-ui/icons";
-import RowMenu from "../ui/RowMenu.jsx";
 import { money, fmtDate } from "../format.js";
 import type { TransferTableItem } from "../engine/transfers.js";
 
@@ -19,16 +18,12 @@ export default function TransferRow({
     accountName,
     expanded,
     onToggle,
-    onSplit,
-    onDelete,
 }: {
     item: MergedTransfer;
     selection?: React.ReactNode;
     accountName: (accountId: number) => string;
     expanded: boolean;
     onToggle: () => void;
-    onSplit: () => void;
-    onDelete: () => void;
 }) {
     const from = accountName(item.out.accountId);
     const to = accountName(item.in.accountId);
@@ -70,28 +65,6 @@ export default function TransferRow({
             </td>
             <td colSpan={4} style={{ textAlign: "left" }}>
                 <span className="tx-transfer__label">Transfer</span>
-                <RowMenu
-                    className="cat-row__menu tx-transfer__menu"
-                    label="Transfer actions"
-                    items={[
-                        [
-                            {
-                                text: expanded
-                                    ? "Hide both transactions"
-                                    : "Show both transactions",
-                                action: onToggle,
-                            },
-                            { text: "Split into two transactions", action: onSplit },
-                        ],
-                        [
-                            {
-                                text: "Delete both transactions",
-                                action: onDelete,
-                                theme: "danger",
-                            },
-                        ],
-                    ]}
-                />
             </td>
         </tr>
     );

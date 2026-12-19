@@ -185,3 +185,20 @@ it("moves only the selected thumb without Shift", async () => {
     expect(screen.getByLabelText("Maximum amount")).toHaveValue("500.00");
     fireEvent.mouseUp(document);
 });
+it("uses the last applied lower bound when switching to Exact with an invalid draft", async () => {
+    const { user } = renderUI(<Filter />);
+    await user.click(screen.getByTitle("Filter by amount"));
+    fireEvent.change(screen.getByLabelText("Minimum amount"), { target: { value: "1.234" } });
+    await user.click(screen.getByText("Exact"));
+    expect(screen.getByLabelText("Exact amount")).toHaveValue("100.00");
+});
+it.each([
+    [null, null, ""],
+    [null, 250, "2.50"],
+] as const)("falls back to the applied range %s to %s", async (min, max, value) => {
+    const { user } = renderUI(<Filter initial={[min, max]} />);
+    await user.click(screen.getByTitle("Filter by amount"));
+    fireEvent.change(screen.getByLabelText("Minimum amount"), { target: { value: "oops" } });
+    await user.click(screen.getByText("Exact"));
+    expect(screen.getByLabelText("Exact amount")).toHaveValue(value);
+});

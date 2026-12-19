@@ -352,35 +352,44 @@
     text-decoration: underline;
 }
 
-/* dockable side tabs (ui/Tab.jsx): pinned to the right edge, collapsible to
-   a strip, stacking side by side; `right` is set inline per tab by the stack
-   registry so open tabs line up instead of overlapping. --ui-tab-w is the
-   expanded width, set inline from the `width` prop (a percentage of the
-   viewport); the card inside reads the same value, so a tab is widened in
-   exactly one place */
+/* The stack measures the visible slot. Only the card face extends underneath
+   the next card, so its rounded corners reveal the card below, not the page. */
 .ui-tab {
+    --tab-radius: 16px;
     position: fixed;
     top: 0;
     bottom: 0;
     width: min(var(--ui-tab-w, 420px), 90vw);
     z-index: 120;
+    padding-left: 1px; /* include the face's left border in the measured slot */
+    left: 100%;
+    --tab-motion: 160ms;
+    animation: ui-tab-in var(--tab-motion) ease-out;
+    transition: transform var(--tab-motion) cubic-bezier(0.2, 0.7, 0.3, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .ui-tab {
+        --tab-motion: 0ms;
+    }
+}
+
+.ui-tab__face {
+    position: absolute;
+    inset: 0 calc(-1 * var(--tab-radius)) 0 0;
     display: flex;
     overflow: hidden;
     background: var(--m-bg);
     border: 1px solid var(--m-border);
     border-right: none;
-    border-radius: 16px 0 0 16px;
+    border-radius: var(--tab-radius) 0 0 var(--tab-radius);
     box-shadow:
         -4px 0 14px rgb(0 0 0 / 4%),
         -16px 0 40px rgb(0 0 0 / 5%);
-    animation: ui-tab-in 0.3s cubic-bezier(0.22, 0.85, 0.35, 1) both;
-    transition:
-        width 0.25s ease,
-        right 0.25s ease;
 }
 
 /* tabs use the same dark canvas token as the document body */
-.theme-dark .ui-tab {
+.theme-dark .ui-tab__face {
     background: var(--m-canvas);
     box-shadow:
         -4px 0 14px rgb(0 0 0 / 12%),
@@ -389,16 +398,20 @@
 
 @keyframes ui-tab-in {
     from {
-        transform: translateX(100%);
-    }
-
-    to {
-        transform: translateX(0);
+        translate: 100% 0;
     }
 }
 
-.ui-tab_collapsed {
-    width: 34px;
+/* Park only a strip plus the overlap on the compositor. Keep the full face
+   during collapse so the editor slides behind its neighbour before clipping. */
+.ui-tab_collapsed:not(.ui-tab_animating) {
+    width: var(--tab-strip);
+}
+
+/* Hide parked editors after the slide, keeping their drafts and scroll state. */
+.ui-tab_collapsed .ui-tab__inner {
+    visibility: hidden;
+    transition: visibility 0s var(--tab-motion);
 }
 
 /* the drag handle on the left edge: a 4px hairline widened to a 10px hit area
@@ -432,7 +445,7 @@
     transition: none;
 }
 
-/* while the width animates the strip and inner are both "wrong" targets —
+/* while the stack slides the strip and inner are both "wrong" targets —
    ignore the pointer so hover styles can't flash mid-transition */
 .ui-tab_animating {
     pointer-events: none;
@@ -443,7 +456,7 @@
 .ui-tab__strip {
     position: absolute;
     inset: 0 auto 0 0;
-    width: 34px;
+    width: var(--tab-strip);
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -456,8 +469,18 @@
     color: var(--m-text-dim);
     opacity: 0;
     pointer-events: none;
-    transition: opacity 0.15s ease;
+    transition: opacity var(--tab-motion) ease;
     z-index: 1;
+}
+
+/* Continue the strip gradient under the curve without widening its hit area. */
+.ui-tab__strip::after {
+    content: "";
+    position: absolute;
+    inset: 0 auto 0 100%;
+    width: var(--tab-radius);
+    background: inherit;
+    pointer-events: none;
 }
 
 .ui-tab_collapsed .ui-tab__strip {

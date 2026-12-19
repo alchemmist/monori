@@ -62,18 +62,32 @@ export function groupAmount(input: string | number | null | undefined): string {
 
 /** kopecks -> the same text a person would type into an amount field */
 export function amountInput(kop: number | null): string {
-    const normalized = normalizeKop(kop);
-    if (normalized == null || normalized === 0) return "";
-    return groupAmount(String(normalized / 100).replace(".", ","));
+    return exactAmountInput(normalizeKop(kop));
+}
+
+// Split parts can be as small as one kopeck.
+export function exactAmountInput(kop: number | null): string {
+    if (kop == null || kop === 0) return "";
+    const digits = String(Math.abs(kop)).padStart(3, "0");
+    const fraction = digits.slice(-2).replace(/0+$/, "");
+    return groupAmount(
+        `${kop < 0 ? "-" : ""}${digits.slice(0, -2)}${fraction ? `,${fraction}` : ""}`,
+    );
 }
 
 /** "12 345,50" or "12345.5" -> kopecks (integer), null if invalid */
 export function parseRub(input: unknown): number | null {
+    const value = Number(String(input).trim().replace(/\s/g, "").replace(",", "."));
+    return Number.isFinite(value) ? normalizeKop(Math.round(value * 100)) : null;
+}
+
+export function parseExactRub(input: unknown): number | null {
     const s = String(input).trim().replace(/\s| /g, "").replace(",", ".");
     if (!s) return 0;
-    const v = Number(s);
-    if (!Number.isFinite(v)) return null;
-    return normalizeKop(Math.round(v * 100));
+    if (!/^[+-]?(?:\d+(?:\.\d{0,2})?|\.\d{1,2})$/.test(s)) return null;
+    const [whole, fraction = ""] = s.split(".");
+    const kop = Number(`${whole}${fraction.padEnd(2, "0")}`);
+    return Number.isSafeInteger(kop) ? kop : null;
 }
 
 export function fmtDate(iso: string): string {

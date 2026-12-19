@@ -279,10 +279,12 @@ class TransactionRecord:
     comment: str
     source: TransactionSource
     hidden: bool
+    bank_operation: str | None = None
 
     @classmethod
     def from_row(cls, row: DatabaseRow) -> "TransactionRecord":
         """Handle from row."""
+        keys = row.keys()
         return cls(
             id=row_int(row, "id"),
             date=row_str(row, "date"),
@@ -296,6 +298,9 @@ class TransactionRecord:
             comment=row_str(row, "comment"),
             source=row_enum(row, "source", TransactionSource),
             hidden=row_bool(row, "hidden"),
+            bank_operation=row_optional_str(row, "bank_operation")
+            if "bank_operation" in keys
+            else None,
         )
 
 

@@ -1,0 +1,35 @@
+<!doctype html>
+<meta charset="utf-8" />
+<a href="/mybank/operations/feed/">Operations</a>
+<main style="overflow: auto; height: 160px" data-qa-type="atom-operations-feed-root">
+    <ul></ul>
+</main>
+<script>
+    const feed = document.querySelector("main");
+    const list = feed.querySelector("ul");
+    const day = (label) => `<li><div data-qa-type="atom-operations-feed-header">
+        <div><h2 style="margin:0">${label}</h2></div>
+        <span data-qa-type="atom-operations-feed-header-amount">−999 ₽</span>
+    </div></li>`;
+    const item = (
+        id,
+        amount,
+    ) => `<li><a style="display:block;height:120px" data-qa-type="atom-operations-feed-operation-root" href="/mybank/operations/${id}">
+        <span data-qa-type="atom-operations-feed-operation-title">${id === 13 ? "Refund" : "Cafe"}</span>
+        <h4><span data-qa-type="atom-operations-feed-operation-amount">${amount} ₽</span></h4>
+        <span data-qa-type="atom-operations-feed-operation-subtitle">Food</span>
+      </a></li>`;
+    list.innerHTML = day("29 февраля, четверг") + item(11, "−2,00") + item(12, "−2,00");
+    feed.addEventListener(
+        "scroll",
+        () => {
+            list.innerHTML =
+                day("29 февраля, четверг") +
+                item(12, "−2,00") +
+                item(13, "+5") +
+                day("28 февраля 2024") +
+                item(14, "−1");
+        },
+        { once: true },
+    );
+</script>

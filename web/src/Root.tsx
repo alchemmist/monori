@@ -2,7 +2,7 @@ import { SsoCallback } from "./components/SsoButton.jsx";
 import { Suspense, lazy, useEffect, useLayoutEffect, useState } from "react";
 import { Loader, MantineProvider } from "@mantine/core";
 import { Notifications } from "@mantine/notifications";
-import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
+import { BrowserRouter, Routes, Route, Navigate, useMatch } from "react-router-dom";
 import { useColorScheme } from "@mantine/hooks";
 import App from "./App.jsx";
 import LoginPage from "./pages/LoginPage.jsx";
@@ -20,7 +20,9 @@ const MarkdownPage = lazy(() => import("./components/MarkdownPage.jsx"));
 const DiagramPage = lazy(() => import("./components/DiagramPage.jsx"));
 
 function LoginRoute() {
-    const { user, authChecked, checkAuth } = useStore();
+    const user = useStore((s) => s.user);
+    const authChecked = useStore((s) => s.authChecked);
+    const checkAuth = useStore((s) => s.checkAuth);
 
     useEffect(() => {
         if (!authChecked) void checkAuth();
@@ -37,8 +39,7 @@ function LoginRoute() {
     return <LoginPage />;
 }
 
-// one theme for the whole site (landing, docs, auth, app), persisted under a
-// single localStorage key so it never diverges between routes
+// The demo follows the device without modifying the saved site preference.
 function readTheme(): ThemePreference {
     try {
         const saved = localStorage.getItem("theme");
@@ -57,10 +58,21 @@ function storeTheme(value: ThemePreference) {
 }
 
 export default function Root() {
-    const [preference, setPreference] = useState(readTheme);
+    return (
+        <BrowserRouter>
+            <ThemedSite />
+        </BrowserRouter>
+    );
+}
+
+function ThemedSite() {
+    const demo = useMatch({ path: "/demo/*", caseSensitive: true }) !== null;
+    const [saved, setPreference] = useState(readTheme);
+    const preference = demo ? "system" : saved;
     const systemTheme = useColorScheme(undefined, { getInitialValueInEffect: false });
     const theme = preference === "system" ? systemTheme : preference;
     function changeTheme(value: ThemePreference) {
+        if (demo) return;
         setPreference(value);
         storeTheme(value);
     }
@@ -77,43 +89,41 @@ export default function Root() {
 
     return (
         <MantineProvider theme={mantineTheme} forceColorScheme={theme}>
-            <BrowserRouter>
-                <Suspense
-                    fallback={
-                        <div style={{ display: "grid", placeItems: "center", height: "100vh" }}>
-                            <Loader size="lg" type="bars" />
-                        </div>
-                    }
-                >
-                    <Routes>
-                        {/* marketing landing + documentation share the docs Shell */}
-                        <Route element={<Shell theme={theme} onToggleTheme={toggleTheme} />}>
-                            <Route path="/welcome" element={<Landing />} />
-                            <Route
-                                path="/docs"
-                                element={<Navigate to="/docs/getting-started" replace />}
-                            />
-                            <Route path="/docs/:slug" element={<MarkdownPage />} />
-                        </Route>
-                        {/* the diagram viewer owns the whole viewport, so it sits outside the Shell */}
-                        <Route path="/docs/:slug/diagram/:index" element={<DiagramPage />} />
-                        <Route path="/" element={app} />
-                        <Route path="/oidc/callback" element={<SsoCallback />} />
-                        <Route path="/login" element={<LoginRoute />} />
-                        <Route path="/logout" element={<LogoutPage />} />
-                        <Route path="/demo" element={app} />
-                        <Route path="/demo/:page" element={app} />
-                        <Route path="/budget" element={app} />
-                        <Route path="/dashboard" element={app} />
-                        <Route path="/transactions" element={app} />
-                        <Route path="/accounts" element={app} />
-                        <Route path="/categories" element={app} />
-                        <Route path="/settings" element={app} />
-                        <Route path="/admin" element={app} />
-                        <Route path="*" element={<NotFound />} />
-                    </Routes>
-                </Suspense>
-            </BrowserRouter>
+            <Suspense
+                fallback={
+                    <div style={{ display: "grid", placeItems: "center", height: "100vh" }}>
+                        <Loader size="lg" type="bars" />
+                    </div>
+                }
+            >
+                <Routes>
+                    {/* marketing landing + documentation share the docs Shell */}
+                    <Route element={<Shell theme={theme} onToggleTheme={toggleTheme} />}>
+                        <Route path="/welcome" element={<Landing />} />
+                        <Route
+                            path="/docs"
+                            element={<Navigate to="/docs/getting-started" replace />}
+                        />
+                        <Route path="/docs/:slug" element={<MarkdownPage />} />
+                    </Route>
+                    {/* the diagram viewer owns the whole viewport, so it sits outside the Shell */}
+                    <Route path="/docs/:slug/diagram/:index" element={<DiagramPage />} />
+                    <Route path="/" element={app} />
+                    <Route path="/oidc/callback" element={<SsoCallback />} />
+                    <Route path="/login" element={<LoginRoute />} />
+                    <Route path="/logout" element={<LogoutPage />} />
+                    <Route path="/demo" element={app} />
+                    <Route path="/demo/:page" element={app} />
+                    <Route path="/budget" element={app} />
+                    <Route path="/dashboard" element={app} />
+                    <Route path="/transactions" element={app} />
+                    <Route path="/accounts" element={app} />
+                    <Route path="/categories" element={app} />
+                    <Route path="/settings" element={app} />
+                    <Route path="/admin" element={app} />
+                    <Route path="*" element={<NotFound />} />
+                </Routes>
+            </Suspense>
             <Notifications position="bottom-right" />
         </MantineProvider>
     );

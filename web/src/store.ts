@@ -53,6 +53,7 @@ interface StoreState {
     hiddenTx: Transaction[] | null;
     adminTick: number;
     setTabs: (tabs: TabDescriptor[]) => void;
+    openSplitTabs: (ids: Id[]) => void;
     openTab: (kind: string, props?: Record<string, unknown>, key?: string | null) => void;
     closeTab: (id: number) => void;
     closeTabByKey: (key: string) => void;
@@ -79,6 +80,11 @@ interface StoreState {
     refundSuggestions: (txId: Id, includeAll?: boolean) => Promise<Transaction[]>;
     linkRefund: (txId: Id, originalId: Id) => Promise<void>;
     unlinkRefund: (txId: Id) => Promise<void>;
+    bulkTransactions: (
+        action: "hide" | "unhide" | "delete",
+        ids: Id[],
+        expected: (string | null)[],
+    ) => Promise<void>;
     deleteTransaction: (txId: Id) => Promise<boolean>;
     loadHiddenTx: () => Promise<void>;
     hideTx: (txId: Id, describeError?: (error: unknown) => string) => void;
@@ -149,6 +155,50 @@ let hiddenRevisions = new Map<
     { revision: { hidden: boolean; row: Transaction }; confirmedHidden: boolean }
 >();
 let txMutationEpoch = {};
+
+function removeTransactions(snapshot: Snapshot, hiddenTx: Transaction[] | null, ids: Set<Id>) {
+    const removeRelationships = (rows: Transaction[]) =>
+        rows
+            .filter((t) => !ids.has(t.id))
+            .map((transaction) => {
+                let updated = transaction;
+                if (transaction.refundOfId != null && ids.has(transaction.refundOfId))
+                    updated = { ...updated, refundOfId: null, categoryId: null };
+                if (transaction.refundIds?.some((id) => ids.has(id)) === true)
+                    updated = {
+                        ...updated,
+                        refundIds: transaction.refundIds.filter((refundId) => !ids.has(refundId)),
+                    };
+                return updated;
+            });
+    const transactions = removeRelationships(snapshot.transactions);
+    return {
+        snapshot: {
+            ...snapshot,
+            ...(snapshot.demoReconciles && {
+                demoReconciles: Object.fromEntries(
+                    Object.entries(snapshot.demoReconciles).map(([id, events]) => [
+                        id,
+                        events.map((event) =>
+                            event.adjustmentTxId != null && ids.has(event.adjustmentTxId)
+                                ? { ...event, adjustmentTxId: null }
+                                : event,
+                        ),
+                    ]),
+                ),
+            }),
+            transactions,
+            transfers: snapshot.transfers.filter((t) => !ids.has(t.outTxId) && !ids.has(t.inTxId)),
+            transactionsTotal: Math.max(
+                0,
+                (snapshot.transactionsTotal ?? snapshot.transactions.length) -
+                    snapshot.transactions.length +
+                    transactions.length,
+            ),
+        },
+        hiddenTx: hiddenTx == null ? null : removeRelationships(hiddenTx),
+    };
+}
 
 /** Rapid hide→unhide on one row must reach the server in order, or the earlier
  * PATCH could land last and win — so per-transaction PATCHes are chained. */
@@ -292,6 +342,29 @@ export const useStore = create<StoreState>((set, get) => ({
         const tabs = get().tabs;
         if (key != null && tabs.some((t) => t.key === key)) return;
         get().setTabs([...tabs, { id: nextTabId++, key, kind, props }]);
+    },
+    openSplitTabs(ids) {
+        const tabs = get().tabs;
+        const existing = new Map(tabs.map((tab) => [tab.key, tab]));
+        const batch = ids.map((transactionId, index) => {
+            const key = `tx-split-${transactionId}`;
+            const previous = existing.get(key);
+            const id = previous?.id ?? nextTabId++;
+            existing.delete(key);
+            return {
+                id,
+                key,
+                kind: "tx-split",
+                props: {
+                    transactionId,
+                    collapsed: index > 0,
+                    ...(previous &&
+                        (previous.props["visited"] === true ||
+                            previous.props["collapsed"] !== true) && { visited: true }),
+                },
+            };
+        });
+        get().setTabs([...tabs.filter((tab) => existing.has(tab.key)), ...batch]);
     },
     closeTab(id) {
         get().setTabs(get().tabs.filter((t) => t.id !== id));
@@ -969,6 +1042,66 @@ export const useStore = create<StoreState>((set, get) => ({
         });
     },
 
+    async bulkTransactions(action, ids, expected) {
+        const selected = new Set(ids);
+        if (!isDemo()) {
+            const stamp = sessionStamp();
+            const request = Promise.allSettled(
+                ids.flatMap((id) => txPatchChain.get(id) ?? []),
+            ).then(() => {
+                assertCurrentSession(stamp);
+                return api.bulkTransactions(action, ids, expected);
+            });
+            const [result] = await Promise.all([
+                request,
+                ...ids.map((id) => trackTxMutation(id, request)),
+            ]);
+            assertCurrentSession(stamp);
+            if (result.affected !== selected.size) {
+                const error = await get().load({ preserveView: true });
+                throw new Error(
+                    `Updated ${result.affected} of ${selected.size} transactions. ${error ?? "Refresh to check the selection."}`,
+                );
+            }
+        }
+        const snapshot = requireSnapshot(get().snapshot);
+        const hiddenTx = get().hiddenTx;
+        if (
+            action === "unhide" &&
+            snapshot.transactions.length <
+                (snapshot.transactionsTotal ?? snapshot.transactions.length)
+        ) {
+            const error = await get().load({ preserveView: true });
+            if (error !== null)
+                throw new Error(`Transactions restored, but refresh failed: ${error}`);
+            return;
+        }
+        if (action === "delete") {
+            set(removeTransactions(snapshot, hiddenTx, selected));
+        } else {
+            const hide = action === "hide";
+            const visible = snapshot.transactions;
+            const hidden = hiddenTx ?? [];
+            const source = hide ? visible : hidden;
+            const moved = source
+                .filter((t) => selected.has(t.id))
+                .map((t) => ({ ...t, hidden: hide }));
+            const remaining = source.filter((t) => !selected.has(t.id));
+            set({
+                snapshot: {
+                    ...snapshot,
+                    transactions: hide ? remaining : mergeTransactions(visible, moved),
+                    transactionsTotal: Math.max(
+                        0,
+                        (snapshot.transactionsTotal ?? visible.length) +
+                            (hide ? -moved.length : moved.length),
+                    ),
+                },
+                hiddenTx: hide ? mergeTransactions(hidden, moved) : remaining,
+            });
+        }
+        if (get().txProgress) void get().fillTransactions((fillGeneration = {}));
+    },
     /** Delete a transaction for good. Also rolls back on failure, for the same
      * reason: a row that vanished from the ledger but not from the server would
      * quietly skew every total until a reload brought it back. */
@@ -976,42 +1109,7 @@ export const useStore = create<StoreState>((set, get) => ({
         const snapshot = requireSnapshot(get().snapshot);
         const gone = snapshot.transactions.find((t) => t.id === txId);
         if (!gone) return false;
-        const removeRelationships = (rows: Transaction[]) =>
-            rows
-                .filter((t) => t.id !== txId)
-                .map((transaction) => {
-                    let updated = transaction;
-                    if (transaction.refundOfId === txId)
-                        updated = { ...updated, refundOfId: null, categoryId: null };
-                    if ((transaction.refundIds ?? []).includes(txId))
-                        updated = {
-                            ...updated,
-                            refundIds: transaction.refundIds!.filter(
-                                (refundId) => refundId !== txId,
-                            ),
-                        };
-                    return updated;
-                });
-        set((state) => ({
-            snapshot: {
-                ...snapshot,
-                ...(snapshot.demoReconciles && {
-                    demoReconciles: Object.fromEntries(
-                        Object.entries(snapshot.demoReconciles).map(([id, events]) => [
-                            id,
-                            events.map((event) =>
-                                event.adjustmentTxId === txId
-                                    ? { ...event, adjustmentTxId: null }
-                                    : event,
-                            ),
-                        ]),
-                    ),
-                }),
-                transactions: removeRelationships(snapshot.transactions),
-                transactionsTotal: Math.max(0, (snapshot.transactionsTotal ?? 1) - 1),
-            },
-            hiddenTx: state.hiddenTx == null ? null : removeRelationships(state.hiddenTx),
-        }));
+        set(removeTransactions(snapshot, get().hiddenTx, new Set([txId])));
         if (isDemo()) return true;
         try {
             await api.deleteTx(txId);

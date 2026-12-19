@@ -1,5 +1,6 @@
-import { lazy, Suspense, useEffect } from "react";
-import Tab from "../ui/Tab.jsx";
+import { lazy, memo, Suspense, useEffect, useLayoutEffect, useSyncExternalStore } from "react";
+import { syncTabOrder, TAB_STRIP_WIDTH } from "../ui/tabStack.js";
+import Tab, { type TabCollapse } from "../ui/Tab.jsx";
 import { useStore } from "../store.js";
 import { accountBalances } from "../engine/analytics.js";
 import { AccountReconcileTab, AccountEditTab } from "./AccountDialogs.jsx";
@@ -10,7 +11,7 @@ import AdminTxTab from "./AdminTxTab.jsx";
 import MigratePanel from "./MigratePanel.jsx";
 import ImportPanel from "./ImportPanel.jsx";
 import SplitTransactionTab from "./SplitTransactionTab.jsx";
-import type { Id, User } from "../types.js";
+import type { Id, TabDescriptor, User } from "../types.js";
 
 const ConnectionDialog = lazy(() => import("./ConnectionDialog.jsx"));
 
@@ -91,9 +92,11 @@ function ReconcileHost({ id, onClose }: { id: unknown; onClose: () => void }) {
 }
 
 function TransactionSplitHost({
+    collapse,
     transactionId,
     onClose,
 }: {
+    collapse: TabCollapse;
     transactionId?: Id;
     onClose: () => void;
 }) {
@@ -102,68 +105,105 @@ function TransactionSplitHost({
             ? (s.snapshot?.transactions ?? []).find((candidate) => candidate.id === transactionId)
             : null,
     );
-    const missing = transactionId != null && transaction == null;
+    const loading = useStore((s) => s.txProgress !== null);
+    const missing = transactionId != null && transaction == null && !loading;
     useEffect(() => {
         if (missing) onClose();
     }, [missing, onClose]);
     if (missing) return null;
     return (
         <SplitTransactionTab
+            collapse={collapse}
             {...(transaction === undefined ? {} : { transaction })}
             onClose={onClose}
         />
     );
 }
 
+// Keep sibling editors out of the render path when one descriptor changes.
+const HostedTab = memo(function HostedTab({ tab: t }: { tab: TabDescriptor }) {
+    const closeTab = useStore((s) => s.closeTab);
+    const close = () => closeTab(t.id);
+    if (t.kind === "bank-sync") return <BankSyncHost id={t.props["accountId"]} onClose={close} />;
+    if (t.kind === "account-reconcile")
+        return <ReconcileHost id={t.props["accountId"]} onClose={close} />;
+    if (t.kind === "account-edit") {
+        const accountId =
+            typeof t.props["accountId"] === "number" ? t.props["accountId"] : undefined;
+        return (
+            <AccountEditHost {...(accountId === undefined ? {} : { accountId })} onClose={close} />
+        );
+    }
+    if (t.kind === "find-transfers") return <TransferSuggestions onClose={close} />;
+    if (t.kind === "tx-new") {
+        return <AddTxTab onClose={close} />;
+    }
+    if (t.kind === "tx-split") {
+        const transactionId =
+            typeof t.props["transactionId"] === "number" ? t.props["transactionId"] : undefined;
+        return (
+            <TransactionSplitHost
+                collapse={{
+                    collapsed: t.props["collapsed"] === true,
+                    onChange: (collapsed) => {
+                        const state = useStore.getState();
+                        state.setTabs(
+                            state.tabs.map((tab) =>
+                                tab.id === t.id
+                                    ? {
+                                          ...tab,
+                                          props: { ...tab.props, collapsed, visited: true },
+                                      }
+                                    : tab,
+                            ),
+                        );
+                    },
+                }}
+
+                {...(transactionId === undefined ? {} : { transactionId })}
+                onClose={close}
+            />
+        );
+    }
+    if (t.kind === "admin-tx") {
+        const user = t.props["user"];
+        if (!isUser(user)) return <UnknownTab onClose={close} />;
+        return <AdminTxTab user={user} onClose={close} />;
+    }
+    if (t.kind === "admin-sql") {
+        return <AdminSqlTab onClose={close} />;
+    }
+    if (t.kind === "migrate") {
+        return <MigratePanel onClose={close} />;
+    }
+    if (t.kind === "statement-import") {
+        return <ImportPanel onClose={close} />;
+    }
+    return <UnknownTab onClose={close} />;
+});
+
+function subscribeViewport(notify: () => void) {
+    window.addEventListener("resize", notify);
+    return () => window.removeEventListener("resize", notify);
+}
+
+const stripCapacity = () => Math.ceil(window.innerWidth / (TAB_STRIP_WIDTH + 1));
+
 export default function TabHost() {
     const tabs = useStore((s) => s.tabs);
-    const closeTab = useStore((s) => s.closeTab);
+    const capacity = useSyncExternalStore(subscribeViewport, stripCapacity);
+    useLayoutEffect(syncTabOrder, [tabs, capacity]);
+    // Only mount as many unopened strips as could fit across the screen.
+    // Closing a tab frees a slot; never discard an editor with a live draft.
+    let stripSlots = capacity;
     return tabs.map((t) => {
-        const close = () => closeTab(t.id);
-        if (t.kind === "bank-sync")
-            return <BankSyncHost key={t.id} id={t.props["accountId"]} onClose={close} />;
-        if (t.kind === "account-reconcile")
-            return <ReconcileHost key={t.id} id={t.props["accountId"]} onClose={close} />;
-        if (t.kind === "account-edit") {
-            const accountId =
-                typeof t.props["accountId"] === "number" ? t.props["accountId"] : undefined;
-            return (
-                <AccountEditHost
-                    key={t.id}
-                    {...(accountId === undefined ? {} : { accountId })}
-                    onClose={close}
-                />
-            );
-        }
-        if (t.kind === "find-transfers") return <TransferSuggestions key={t.id} onClose={close} />;
-        if (t.kind === "tx-new") {
-            return <AddTxTab key={t.id} onClose={close} />;
-        }
-        if (t.kind === "tx-split") {
-            const transactionId =
-                typeof t.props["transactionId"] === "number" ? t.props["transactionId"] : undefined;
-            return (
-                <TransactionSplitHost
-                    key={t.id}
-                    {...(transactionId === undefined ? {} : { transactionId })}
-                    onClose={close}
-                />
-            );
-        }
-        if (t.kind === "admin-tx") {
-            const user = t.props["user"];
-            if (!isUser(user)) return <UnknownTab key={t.id} onClose={close} />;
-            return <AdminTxTab key={t.id} user={user} onClose={close} />;
-        }
-        if (t.kind === "admin-sql") {
-            return <AdminSqlTab key={t.id} onClose={close} />;
-        }
-        if (t.kind === "migrate") {
-            return <MigratePanel key={t.id} onClose={close} />;
-        }
-        if (t.kind === "statement-import") {
-            return <ImportPanel key={t.id} onClose={close} />;
-        }
-        return <UnknownTab key={t.id} onClose={close} />;
+        if (
+            t.kind === "tx-split" &&
+            t.props["collapsed"] === true &&
+            t.props["visited"] !== true &&
+            stripSlots-- <= 0
+        )
+            return null;
+        return <HostedTab key={t.id} tab={t} />;
     });
 }

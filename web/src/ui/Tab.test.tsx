@@ -2,6 +2,28 @@ import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import Tab from "./Tab.jsx";
 import { act, renderUI, screen, fireEvent, waitFor } from "../test/render.jsx";
 
+it("observes width changes with a stable mounted element", () => {
+    let notify = () => {};
+    vi.stubGlobal(
+        "ResizeObserver",
+        class {
+            constructor(callback: () => void) {
+                notify = callback;
+            }
+            observe() {}
+            disconnect() {}
+        },
+    );
+    const { container } = renderUI(
+        <Tab strip="" title="Resize" onClose={vi.fn()}>
+            <span>Content</span>
+        </Tab>,
+    );
+    const card = container.querySelector<HTMLElement>(".ui-tab")!;
+    Object.defineProperty(card, "offsetWidth", { value: 450 });
+    notify();
+    expect(card.style.transform).toBe("translateX(-450px)");
+});
 const fakeStorage = () => {
     const map = new Map<string, string>();
     return {
@@ -11,8 +33,8 @@ const fakeStorage = () => {
     };
 };
 
-/** "420px" -> 420, so offsets can be compared as numbers. */
-const px = (value: string) => Number.parseFloat(value);
+/** Distance from the viewport right edge to the card left edge. */
+const px = (value: string) => -Number.parseFloat(value.slice("translateX(".length));
 
 // the jsdom stub in test/setup.js measures every element at 1200px wide, which
 // is the width a tab registers with the stack and the width a drag starts from
@@ -157,7 +179,7 @@ describe("Tab", () => {
                 <p>one</p>
             </Tab>,
         );
-        const base = px(first.querySelector<HTMLElement>("aside")!.style.right);
+        const base = px(first.querySelector<HTMLElement>("aside")!.style.transform);
 
         const { container: second } = renderUI(
             <Tab title="Second" strip="S" onClose={() => {}}>
@@ -165,10 +187,10 @@ describe("Tab", () => {
             </Tab>,
         );
         const later = second.querySelector<HTMLElement>("aside")!;
-        expect(px(later.style.right)).toBe(base + RENDERED_TAB_WIDTH);
+        expect(px(later.style.transform)).toBe(base + RENDERED_TAB_WIDTH);
 
         closeFirst();
-        expect(px(later.style.right)).toBe(base);
+        expect(px(later.style.transform)).toBe(base);
     });
 
     it("clears user-select and cursor on unmount to prevent dangling styles", () => {
@@ -337,8 +359,8 @@ describe("Tab", () => {
             </Tab>,
         );
 
-        const right1 = px(c1.querySelector<HTMLElement>("aside")!.style.right);
-        const right2 = px(c2.querySelector<HTMLElement>("aside")!.style.right);
+        const right1 = px(c1.querySelector<HTMLElement>("aside")!.style.transform);
+        const right2 = px(c2.querySelector<HTMLElement>("aside")!.style.transform);
         expect(right2).toBe(right1 + RENDERED_TAB_WIDTH);
         expect(right1).not.toBe(right2);
     });
@@ -440,7 +462,7 @@ describe("Tab", () => {
             fireEvent.click(screen.getByRole("button", { name: /collapse/i }));
             expect(tab).toHaveClass("ui-tab_animating");
 
-            void act(() => vi.advanceTimersByTime(399));
+            void act(() => vi.advanceTimersByTime(219));
             expect(tab).toHaveClass("ui-tab_animating");
 
             void act(() => vi.advanceTimersByTime(1));
@@ -450,7 +472,7 @@ describe("Tab", () => {
         }
     });
 
-    it("ends its input gate on the relevant width transition", async () => {
+    it("ends its input gate on the relevant transform transition", async () => {
         const { user, container } = renderUI(
             <Tab title="Details" strip="D" onClose={() => {}}>
                 content
@@ -461,7 +483,7 @@ describe("Tab", () => {
         expect(tab).toHaveClass("ui-tab_animating");
         fireEvent.transitionEnd(tab, { propertyName: "opacity" });
         expect(tab).toHaveClass("ui-tab_animating");
-        fireEvent.transitionEnd(tab, { propertyName: "width" });
+        fireEvent.transitionEnd(tab, { propertyName: "transform" });
         expect(tab).not.toHaveClass("ui-tab_animating");
     });
 

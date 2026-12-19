@@ -159,8 +159,8 @@ test("editing a row in place rewrites it on the server, and delete removes it", 
     // deleting asks first, then the row is gone for good
     const doomed = page.locator(".tx-grid .cat-row", { hasText: "DOOMED ROW" });
     await doomed.hover();
-    await doomed.getByRole("button", { name: "Transaction actions" }).click();
-    await page.getByRole("menuitem", { name: "Delete transaction" }).click();
+    await doomed.getByRole("checkbox").check();
+    await page.getByRole("button", { name: "Delete transaction" }).click();
     const removed = page.waitForResponse(
         (r) =>
             r.request().method() === "DELETE" && r.url().includes("/api/transactions/") && r.ok(),
@@ -250,8 +250,8 @@ test("splitting a transaction assigns every kopeck and expands into category par
     await gotoSection(page, "Transactions");
     const row = page.locator(".tx-grid .cat-row", { hasText: "MIXED RECEIPT" });
     await row.hover();
-    await row.getByRole("button", { name: "Transaction actions" }).click();
-    await page.getByRole("menuitem", { name: "Split transaction" }).click();
+    await row.getByRole("checkbox").check();
+    await page.getByRole("button", { name: "Split transaction" }).click();
 
     const editor = page.locator(".split-editor__parts");
     const parts = editor.locator(".split-editor__part");

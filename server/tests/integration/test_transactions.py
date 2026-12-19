@@ -556,6 +556,23 @@ def test_transaction_bulk_actions(api: Api, client: TestClient) -> None:
     assert r.json()["affected"] == 3
     assert client.get(f"/api/transactions?categoryId={food}").json()["total"] == 3
 
+    for expected, status in (([None], 400), ([None, "old", None], 409)):
+        stale = client.post(
+            "/api/transactions/bulk",
+            json={"action": "delete", "ids": ids, "expected": expected},
+        )
+        assert stale.status_code == status
+        assert client.get("/api/transactions").json()["total"] == 3
+
+    for action, count in (("hide", 2), ("hide", 2), ("unhide", 0)):
+        result = client.post(
+            "/api/transactions/bulk",
+            json={"action": action, "ids": [*ids[:2], ids[0], 999]},
+        )
+        assert result.json() == {"affected": 2}
+        assert client.get("/api/transactions?hidden=true").json()["total"] == count
+        assert client.get("/api/transactions").json()["total"] == 3 - count
+
     moved = client.post(
         "/api/transactions/bulk",
         json={"action": "move", "ids": [ids[0], 999], "categoryId": 0},
@@ -578,9 +595,10 @@ def test_transaction_bulk_actions(api: Api, client: TestClient) -> None:
         == 0
     )
     assert (
-        client.post("/api/transactions/bulk", json={"action": "delete", "ids": ids}).json()[
-            "affected"
-        ]
+        client.post(
+            "/api/transactions/bulk",
+            json={"action": "delete", "ids": [*ids, ids[0]], "expected": [None] * 4},
+        ).json()["affected"]
         == 3
     )
     assert client.get("/api/transactions").json()["total"] == 0
