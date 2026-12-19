@@ -261,38 +261,40 @@ export default function App({
                         />
                     </Suspense>
                 )}
-                <Suspense fallback={<Loader size="lg" type="bars" />}>
-                    {page === "transactions" && <TransactionsPage key={location.key} />}
-                    {page === "accounts" && txProgress && (
-                        <DerivedDataLoadscreen progress={txProgress} />
-                    )}
-                    {page === "accounts" && !txProgress && !incomplete && <AccountsPage />}
-                    {page === "categories" && <CategoriesPage />}
-                    {page === "admin" && user?.isAdmin === true && (
-                        <Suspense
-                            fallback={
-                                <div
-                                    style={{
-                                        display: "grid",
-                                        placeItems: "center",
-                                        height: "60vh",
-                                    }}
-                                >
-                                    <Loader size="lg" type="bars" />
-                                </div>
-                            }
-                        >
-                            <AdminPage />
-                        </Suspense>
-                    )}
-                    {page === "settings" && (
+                {page === "transactions" && (
+                    <Suspense fallback={<Loader size="lg" type="bars" />}>
+                        <TransactionsPage key={location.key} />
+                    </Suspense>
+                )}
+                {page === "accounts" && txProgress && (
+                    <DerivedDataLoadscreen progress={txProgress} />
+                )}
+                {page === "accounts" && !txProgress && !incomplete && <AccountsPage />}
+                {page === "categories" && (
+                    <Suspense fallback={<Loader size="lg" type="bars" />}>
+                        <CategoriesPage />
+                    </Suspense>
+                )}
+                {page === "admin" && user?.isAdmin === true && (
+                    <Suspense
+                        fallback={
+                            <div style={{ display: "grid", placeItems: "center", height: "60vh" }}>
+                                <Loader size="lg" type="bars" />
+                            </div>
+                        }
+                    >
+                        <AdminPage />
+                    </Suspense>
+                )}
+                {page === "settings" && (
+                    <Suspense fallback={<Loader size="lg" type="bars" />}>
                         <SettingsPage
                             theme={theme}
                             onThemeChange={onThemeChange}
                             onMigrate={() => openTab("migrate", {}, "migrate")}
                         />
-                    )}
-                </Suspense>
+                    </Suspense>
+                )}
             </main>
             <TabHost />
         </div>

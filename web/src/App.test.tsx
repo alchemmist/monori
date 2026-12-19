@@ -112,9 +112,7 @@ describe("App", () => {
         expect(screen.queryByRole("heading", { name: "Transactions" })).not.toBeInTheDocument();
         const transactions = screen.getByRole("link", { name: "Transactions" });
         await user.click(transactions);
-        await waitFor(() =>
-            expect(screen.getByRole("heading", { name: "Transactions" })).toBeInTheDocument(),
-        );
+        expect(await screen.findByRole("heading", { name: "Transactions" })).toBeInTheDocument();
         expect(transactions).toHaveClass("sidebar__item_active");
         expect(budget).not.toHaveClass("sidebar__item_active");
         expect(screen.queryByRole("heading", { name: "Budget" })).not.toBeInTheDocument();
@@ -123,13 +121,23 @@ describe("App", () => {
         expect(screen.getByTitle("Filter by amount")).toHaveAttribute("data-variant", "light");
     });
 
+    it("opens Categories without mounting the other deferred pages", async () => {
+        const { user } = renderDemo();
+        await user.click(await screen.findByRole("link", { name: "Categories" }));
+        expect(await screen.findByRole("heading", { name: "Categories" })).toBeVisible();
+        expect(screen.queryByRole("heading", { name: "Settings" })).not.toBeInTheDocument();
+        expect(screen.queryByRole("heading", { name: "Transactions" })).not.toBeInTheDocument();
+    });
+
     it("marks Settings as active and opens the spreadsheet migration tab", async () => {
         const { user } = renderDemo();
         const settings = await screen.findByRole("link", { name: "Settings" });
 
         await user.click(settings);
 
-        await waitFor(() => expect(settings).toHaveClass("sidebar__item_active"));
+        expect(await screen.findByRole("heading", { name: "Settings" })).toBeVisible();
+        expect(screen.queryByRole("heading", { name: "Categories" })).not.toBeInTheDocument();
+        expect(settings).toHaveClass("sidebar__item_active");
         await user.click(await screen.findByRole("button", { name: "Migrate from spreadsheet" }));
         expect(useStore.getState().tabs).toMatchObject([{ kind: "migrate" }]);
     });
