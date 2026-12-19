@@ -59,3 +59,48 @@ test("seven split cards stay joined while the middle card slides in both directi
     }
     await checkStrips();
 });
+
+test("split controls fit as the middle of three expanded tabs narrows", async ({ page }) => {
+    await page.goto("/demo/transactions");
+    const rows = page.locator("tbody input[type=checkbox]");
+    for (let i = 0; i < 3; i++) await rows.nth(i).check();
+    await page.getByRole("button", { name: "Split transactions" }).click();
+    const cards = page.locator(".ui-tab");
+    await expect(cards).toHaveCount(3);
+    await cards.evaluateAll((nodes) => {
+        for (const card of nodes) {
+            if (card.classList.contains("ui-tab_collapsed"))
+                card.querySelector<HTMLElement>(".ui-tab__strip")?.click();
+        }
+    });
+    await expect(page.locator(".ui-tab:not(.ui-tab_collapsed, .ui-tab_animating)")).toHaveCount(3);
+    await cards.evaluateAll((nodes) => {
+        for (const card of nodes) (card as HTMLElement).style.setProperty("--ui-tab-w", "380px");
+    });
+    const middle = cards.nth(1);
+    const content = middle.locator(".ui-tab__content");
+    await expect(content.getByRole("button", { name: "Remove part 1" })).toBeVisible();
+    for (const width of [600, 480, 380, 300, 240, 160]) {
+        await middle.evaluate((card, w) => card.style.setProperty("--ui-tab-w", `${w}px`), width);
+        expect(await content.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+    }
+});
+
+test("a narrow add tab keeps its title, controls and footer in view", async ({ page }) => {
+    await page.goto("/demo/transactions");
+    await page.getByRole("button", { name: "Add transaction" }).click();
+    const tab = page.locator(".ui-tab");
+    await tab.evaluate((card) => card.style.setProperty("--ui-tab-w", "160px"));
+    for (const selector of [
+        ".ui-tab__title",
+        ".ui-tab__content",
+        "[role=radiogroup]",
+        ".ui-tab__footer",
+    ]) {
+        await expect
+            .poll(() => tab.locator(selector).evaluate((el) => el.scrollWidth - el.clientWidth))
+            .toBe(0);
+    }
+    await tab.getByText("Income", { exact: true }).click();
+    await expect(tab.getByRole("radio", { name: "Income" })).toBeChecked();
+});
