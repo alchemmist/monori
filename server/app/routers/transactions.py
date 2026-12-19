@@ -72,6 +72,7 @@ class BulkBody:
 
     action: str
     ids: list[int]
+    expected: list[str | None] | None = None
     category_id: int | None = Field(default=None, alias="categoryId")
 
 
@@ -785,6 +786,32 @@ def delete_transaction(
         c.close()
 
 
+def _check_selection(c: dbmod.DatabaseConnection, uid: int, body: BulkBody) -> None:
+    if body.expected is None:
+        return
+    if len(body.expected) != len(body.ids):
+        raise HTTPException(400, "expected one transfer reference per transaction")
+    for tx_id, expected in zip(body.ids, body.expected, strict=True):
+        row = c.execute(
+            "SELECT transfer_id FROM transactions WHERE id=?"
+            " AND account_id IN (SELECT id FROM accounts WHERE user_id=?)",
+            (tx_id, uid),
+        ).fetchone()
+        if row is None or row["transfer_id"] != expected:
+            raise HTTPException(409, "Selection changed. Reload and select transactions again.")
+
+
+def _bulk_visibility(c: dbmod.DatabaseConnection, uid: int, body: BulkBody) -> int:
+    affected = 0
+    for tx_id in dict.fromkeys(body.ids):
+        affected += c.execute(
+            "UPDATE transactions SET hidden=? WHERE id=? AND transfer_id IS NULL"
+            " AND account_id IN (SELECT id FROM accounts WHERE user_id=?)",
+            (int(body.action == "hide"), tx_id, uid),
+        ).rowcount
+    return affected
+
+
 @router.post("/bulk")
 def bulk_transactions(
     body: BulkBody,
@@ -792,14 +819,17 @@ def bulk_transactions(
 ) -> BulkResponse:
     """Handle bulk transactions."""
     uid = user.id
-    if body.action not in ("categorize", "move", "delete"):
-        raise HTTPException(400, "action must be 'categorize', 'move' or 'delete'")
+    if body.action not in ("categorize", "move", "delete", "hide", "unhide"):
+        raise HTTPException(400, "unsupported bulk transaction action")
     c = conn()
     try:
         begin_write(c)
+        _check_selection(c, uid, body)
         affected = 0
-        if body.action == "delete":
-            for tx_id in body.ids:
+        if body.action in ("hide", "unhide"):
+            affected = _bulk_visibility(c, uid, body)
+        elif body.action == "delete":
+            for tx_id in dict.fromkeys(body.ids):
                 detach_leg(c, uid, tx_id)
                 affected += c.execute(
                     "DELETE FROM transactions WHERE id=?"

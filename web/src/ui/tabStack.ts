@@ -11,24 +11,40 @@ export const TAB_STRIP_WIDTH = 34;
 interface StackTab {
     id: string | number;
     width: number;
+    element?: HTMLElement | undefined;
 }
 
-const stack = {
-    tabs: [] as StackTab[], // [{id, width}] in mount order
-    listeners: new Set<() => void>(),
-};
+const tabs: StackTab[] = [];
 
-function emit() {
-    for (const fn of stack.listeners) fn();
+// Anchor every left edge to the viewport's right edge. Publish all targets in
+// one write-only pass; the browser interpolates the same delta for every card.
+function layout(from: number, animate: boolean) {
+    let edge = 0;
+    for (const [index, tab] of tabs.entries()) {
+        edge += tab.width;
+        if (!tab.element) continue;
+        const style = tab.element.style;
+        if (!animate) style.zIndex = String(120 + tabs.length - index);
+        if (index < from) continue;
+        style.transitionProperty = animate ? "transform" : "none";
+        style.transform = `translateX(${-edge}px)`;
+    }
 }
 
-export function subscribe(fn: () => void) {
-    stack.listeners.add(fn);
-    return () => stack.listeners.delete(fn);
+export function syncTabOrder() {
+    const ordered = [...tabs].sort((a, b) => {
+        if (!a.element || !b.element || a === b) return 0;
+        return a.element.compareDocumentPosition(b.element) & Node.DOCUMENT_POSITION_PRECEDING
+            ? 1
+            : -1;
+    });
+    if (ordered.every((tab, i) => tabs[i] === tab)) return;
+    tabs.splice(0, tabs.length, ...ordered);
+    layout(0, false);
 }
 
-/** Right-edge offset of tab `id`: earlier-mounted tabs sit at the edge, so a
- * later tab is pushed left by the summed widths of everything before it. */
+/** The offset is the sum of preceding widths in registry order. TabHost
+ * synchronizes that order with the DOM when keyed editors move. */
 export function computeOffset(tabs: StackTab[], id: string | number) {
     let offset = 0;
     for (const t of tabs) {
@@ -39,32 +55,25 @@ export function computeOffset(tabs: StackTab[], id: string | number) {
 }
 
 export function offsetOf(id: string | number) {
-    return computeOffset(stack.tabs, id);
+    return computeOffset(tabs, id);
 }
 
-/** Layer tabs like overlapping cards: the one nearest the right edge (mounted
- * first) stays above the tabs pushed to its left, so its left-facing shadow
- * falls onto the neighbouring card instead of disappearing beneath it. */
-function computeLayer(tabs: StackTab[], id: string | number) {
+export function registerTab(id: string | number, width: number, element?: HTMLElement) {
+    tabs.push({ id, width, element });
+    layout(tabs.length - 1, false);
+}
+
+export function resizeTab(id: string | number, width: number, animate = false) {
     const index = tabs.findIndex((tab) => tab.id === id);
-    return index < 0 ? 0 : tabs.length - index;
-}
-
-export function layerOf(id: string | number) {
-    return computeLayer(stack.tabs, id);
-}
-
-export function registerTab(id: string | number, width: number) {
-    stack.tabs = [...stack.tabs, { id, width }];
-    emit();
-}
-
-export function resizeTab(id: string | number, width: number) {
-    stack.tabs = stack.tabs.map((t) => (t.id === id ? { ...t, width } : t));
-    emit();
+    const tab = tabs[index];
+    if (!tab || tab.width === width) return;
+    tab.width = width;
+    layout(index, animate);
 }
 
 export function unregisterTab(id: string | number) {
-    stack.tabs = stack.tabs.filter((t) => t.id !== id);
-    emit();
+    const index = tabs.findIndex((tab) => tab.id === id);
+    if (index < 0) return;
+    tabs.splice(index, 1);
+    layout(0, false);
 }

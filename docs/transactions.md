@@ -31,7 +31,8 @@ signed amount, the account, the assigned category, and your own comment.
   month or year. For a full year, choose January 1 through December 31. With no
   applied period, the calendar opens at the latest transaction month, or the
   current month if the ledger is empty. **Reset dates** restores all dates.
-- **Amount** — type signed minimum and maximum amounts in rubles, including
+- **Amount** — choose **Exact** to enter a signed amount once. In **Range**,
+  type signed minimum and maximum amounts in rubles, including
   kopecks with a comma or decimal point, or adjust the slider. Leave either field
   empty for no limit on that side. Both endpoints are included. **Positive** sets
   the range from zero to the largest available amount; **Negative** sets the
@@ -48,7 +49,8 @@ signed amount, the account, the assigned category, and your own comment.
   match.
 
 Filtering happens live over the loaded snapshot; changing a filter resets you to
-the top of the ledger.
+the top of the ledger. Bookmark the current URL to restore the search, filters
+and sort order. The search text is part of the link.
 
 ### Loading
 
@@ -58,6 +60,18 @@ small progress ring sits next to the row count and disappears once the last
 chunk lands; older rows and every total that depends on them (budgets, the
 dashboard) fill in as they arrive. With **reduce motion** turned on, the ring is
 replaced by a plain percentage.
+
+Reloading the page restores your scroll position once the older transactions
+have loaded. If you start scrolling while they load, the page follows your
+input instead. Returning from another section starts at the top.
+
+### Selecting rows
+
+Click the first column or hold **Command** (Mac) or **Ctrl** (Windows) and
+click anywhere in a row. Drag up or down from the first column, or start a
+drag anywhere in the row with the same modifier, to select a range. Start on
+a checked row to clear a range instead. Drag near the top or bottom of the
+window to keep scrolling.
 
 ### Categorizing
 
@@ -96,7 +110,7 @@ assignments. Changing the amount or category requires a compatible assignment.
 
 ### Refunds
 
-Choose **Mark as refund** from an incoming transaction's row menu to link it to
+Select an incoming transaction and choose **Mark as refund** in the dock to link it to
 an original purchase. The dialog shows the refund's date, description and amount
 while you choose the purchase. **Change refund link** opens the same dialog for
 an existing refund.
@@ -114,12 +128,21 @@ the dock to hide them from totals. To restore them, uncheck **Hidden** in the
 **Hide** filter, select the hidden rows and click the open eye. The action is
 unavailable when the selection includes transfers or mixes hidden and visible rows.
 
-### Deleting a row
+### Splitting transactions
 
-The **…** menu at the end of a row deletes it, after a confirmation that spells
-the row out. Deleting is final — the confirmation offers to hide the row
-instead, which keeps it out of every total but leaves it recoverable from the
-**Hide** filter.
+Select one or more rows and click the scissors in the dock. Each transaction
+gets its own split editor. The first in table order opens immediately; click a
+collapsed tab to expand another. Select a split transaction and choose **Edit
+split** to change its parts.
+
+Hold **Shift** and drag any divider to move them all together. Only the first
+and last amounts change. The group stops when either reaches one kopeck.
+
+### Deleting transactions
+
+Select rows, click the trash icon in the dock and review the confirmation.
+Deleting is final. To keep transactions out of totals without losing them,
+hide them instead. Deleting a transfer removes both of its transactions.
 
 ### Adding a transaction by hand
 
@@ -149,8 +172,7 @@ choose **Unmerge** in the dock to restore both transactions in each pair.
 
 The **Transfer** button records one by hand. **Find transfers** scans the ledger
 for pairs the bank delivered as two rows and offers to merge them; monori also
-does this by itself after every import and sync. The row menu splits a transfer
-back into two ordinary transactions, or deletes both.
+does this by itself after every import and sync.
 
 To link two existing rows manually, select an outflow and an inflow using the
 checkboxes beside their descriptions and choose **Merge as transfer**. Check
@@ -164,7 +186,7 @@ If the rows came from an import, check the card mapping or fallback account
 before importing again: duplicate detection depends on the account.
 
 If only one side is present (for example, an imported incoming bank transfer),
-choose **Convert to transfer** in that transaction's action menu. Select the
+select the row and choose **Convert to transfer** in the dock. Select the
 opposite account and confirm **Create transfer**. The original amount and date
 are preserved; monori creates the matching outflow or inflow on the selected
 account and links the pair immediately. Use **Find transfers** instead when

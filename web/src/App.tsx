@@ -104,18 +104,16 @@ export default function App({
     onThemeChange: (value: ThemePreference) => void;
 }) {
     const location = useLocation();
-    const {
-        snapshot,
-        loading,
-        txProgress,
-        error,
-        load,
-        toast,
-        user,
-        authChecked,
-        checkAuth,
-        openTab,
-    } = useStore();
+    const snapshot = useStore((s) => s.snapshot);
+    const loading = useStore((s) => s.loading);
+    const txProgress = useStore((s) => s.txProgress);
+    const error = useStore((s) => s.error);
+    const load = useStore((s) => s.load);
+    const toast = useStore((s) => s.toast);
+    const user = useStore((s) => s.user);
+    const authChecked = useStore((s) => s.authChecked);
+    const checkAuth = useStore((s) => s.checkAuth);
+    const openTab = useStore((s) => s.openTab);
     const demo = isDemo();
     const [bannerHidden, setBannerHidden] = useState(false);
     const basePath = demo ? "/demo" : "";
@@ -244,15 +242,7 @@ export default function App({
                         />
                     </Suspense>
                 )}
-                {page === "transactions" && (
-                    <TransactionsPage
-                        key={
-                            new URLSearchParams(location.search).has("transferPair")
-                                ? location.key
-                                : new URLSearchParams(location.search).get("transactionId")
-                        }
-                    />
-                )}
+                {page === "transactions" && <TransactionsPage key={location.key} />}
                 {page === "accounts" && <AccountsPage />}
                 {page === "categories" && <CategoriesPage />}
                 {page === "admin" && user?.isAdmin === true && (
@@ -300,7 +290,7 @@ function DerivedDataLoadscreen({ progress }: { progress: { loaded: number; total
 }
 
 function Sidebar({ page, basePath }: { page: Page; basePath: string }) {
-    const { user } = useStore();
+    const user = useStore((s) => s.user);
     const [collapsed, setCollapsed] = useState(
         () => localStorage.getItem("sidebar_collapsed") === "1",
     );

@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
     amountInput,
+    exactAmountInput,
+    parseExactRub,
     fmtDate,
     groupAmount,
     money,
@@ -11,6 +13,12 @@ import {
     rubExact,
 } from "./format.js";
 
+it("round trips exact kopecks up to the safe integer limit", () => {
+    for (const value of [1, -10, 7036874417766401, Number.MAX_SAFE_INTEGER])
+        expect(parseExactRub(exactAmountInput(value))).toBe(value);
+    expect(parseExactRub("90071992547409.92")).toBeNull();
+    expect(parseExactRub("1.234")).toBeNull();
+});
 const NB = "\u00a0";
 
 describe("groupAmount", () => {

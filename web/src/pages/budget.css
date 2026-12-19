@@ -126,16 +126,7 @@
     border-radius: 10px;
 }
 
-.tx-dock-item {
-    display: flex;
-}
-
-.tx-dock-item button:disabled {
-    pointer-events: none;
-    opacity: 0.4;
-}
-
-.tx-dock-context button:enabled {
+.tx-dock-context button {
     color: var(--m-text);
 }
 
@@ -149,6 +140,11 @@
     height: 16px;
     margin-inline: 4px 6px;
     border-left: 1px solid var(--m-border);
+}
+
+.theme-dark .tx-dock-context::before {
+    height: 20px;
+    border-left-color: var(--g-color-line-generic-active);
 }
 
 .tx-search .mi-input__wrap {
@@ -479,6 +475,11 @@
     cursor: pointer;
 }
 
+.tx-grid tbody .tx-selection:has(input) {
+    cursor: pointer;
+    touch-action: none;
+}
+
 .tx-grid td:nth-child(2) {
     color: var(--m-text-dim);
 }
@@ -565,17 +566,6 @@
 .tx-grid td {
     overflow: hidden;
     text-overflow: ellipsis;
-}
-
-.tx-grid .tx-comment {
-    position: relative;
-}
-
-.tx-comment .cat-row__menu {
-    position: absolute;
-    right: 6px;
-    top: 50%;
-    transform: translateY(-50%);
 }
 
 .tx-refund-amount {
@@ -889,10 +879,6 @@
 
 .tx-description > :is(.tx-edit, .tx-edit__input) {
     flex: 1;
-}
-
-.tx-comment :is(.tx-edit, .tx-edit__input) {
-    padding-right: 36px;
 }
 
 .tx-amount:has(.tx-edit, .tx-amount-editor) {

@@ -233,6 +233,7 @@ export default function SettingsPage({
                 <Section title="Appearance">
                     <Row label="Theme" hint="System follows your device">
                         <SegmentedControl<ThemePreference>
+                            disabled={isDemo()}
                             className="seg-l"
                             value={theme}
                             onChange={(v) => {
