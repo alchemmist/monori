@@ -26,6 +26,14 @@ for (const { id, facts, expected, checks } of catalog) {
         1,
         `${id}: supply exactly one of expected or checks`,
     );
+    const anchor = checks === undefined ? expected : checks;
+    if (
+        !anchor ||
+        typeof anchor !== "object" ||
+        Array.isArray(anchor) ||
+        !Object.keys(anchor).length
+    )
+        throw new Error(`${id}: empty or invalid anchor`);
     const variants = new Map([["original", facts]]);
     if (facts.refunds?.length > 1)
         variants.set("reversed-refunds", { ...facts, refunds: [...facts.refunds].reverse() });
@@ -36,19 +44,38 @@ for (const { id, facts, expected, checks } of catalog) {
         });
     if (facts.action?.preview)
         variants.set("apply", { ...facts, action: { apply: facts.action.preview } });
-    const reference = checks ? JSON.parse(runtimes.CLI(JSON.stringify(facts))) : expected;
-    if (checks) {
-        deepStrictEqual(Object.keys(checks).length > 0, true, `${id}: empty checks`);
-        for (const [path, value] of Object.entries(checks)) {
-            let actual = reference;
-            for (const token of path.slice(1).split("/")) {
-                const key = token.replaceAll("~1", "/").replaceAll("~0", "~");
-                deepStrictEqual(Object.hasOwn(actual, key), true, `${id}: missing ${path}`);
-                actual = actual[key];
+    let reference = expected;
+    for (const [order, variant] of variants) {
+        const input = JSON.stringify(variant);
+        for (const [runtime, run] of Object.entries(runtimes)) {
+            const label = `${id} (${order}): ${runtime}`;
+            try {
+                const output = JSON.parse(run(input));
+                if (checks) {
+                    for (const [path, value] of Object.entries(checks)) {
+                        let actual = output;
+                        for (const token of path.slice(1).split("/")) {
+                            const key = token.replaceAll("~1", "/").replaceAll("~0", "~");
+                            deepStrictEqual(
+                                Object.hasOwn(actual, key),
+                                true,
+                                `${id}: missing ${path}`,
+                            );
+                            actual = actual[key];
+                        }
+                        deepStrictEqual(actual, value, `${id}: ${path}`);
+                    }
+                }
+                reference ??= output;
+                deepStrictEqual(output, reference);
+                console.log(`${label} passed`);
+            } catch (cause) {
+                failures.push(new Error(label, { cause }));
             }
-            deepStrictEqual(actual, value, `${id}: ${path}`);
         }
-        if (reference.effects) {
+    }
+    if (checks && reference?.effects) {
+        try {
             const native = execFileSync(
                 "target/mfk-env/bin/python",
                 [
@@ -72,18 +99,8 @@ for (const { id, facts, expected, checks } of catalog) {
             } finally {
                 session.free();
             }
-        }
-    }
-    for (const [order, variant] of variants) {
-        const input = JSON.stringify(variant);
-        for (const [runtime, run] of Object.entries(runtimes)) {
-            const label = `${id} (${order}): ${runtime}`;
-            try {
-                deepStrictEqual(JSON.parse(run(input)), reference);
-                console.log(`${label} passed`);
-            } catch (cause) {
-                failures.push(new Error(label, { cause }));
-            }
+        } catch (cause) {
+            failures.push(new Error(`${id}: session`, { cause }));
         }
     }
 }

@@ -158,6 +158,13 @@ for (const n of [1000, 10000, 100000]) {
             ),
         );
         equal(next.effects, full.effects);
+        const wasmMiB = wasm.memory.buffer.byteLength / 1048576;
+        const applied = JSON.parse(
+            session.execute(
+                JSON.stringify({ apply: { context, commands: preview.preview.commands } }),
+            ),
+        );
+        equal(next.assignments, applied.state.assignments);
         const { ledger, budget, analytics } = result.effects;
         for (const [id, balance] of baseline.ledger)
             equal(ledger.accounts[id].accepted, String(balance));
@@ -208,7 +215,7 @@ for (const n of [1000, 10000, 100000]) {
             project,
             edit,
             rebuild,
-            wasmMiB: wasm.memory.buffer.byteLength / 1048576,
+            wasmMiB,
         });
     } finally {
         session.free();
