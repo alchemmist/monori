@@ -81,6 +81,7 @@ describe("mermaidCharts", () => {
 describe("section navigation", () => {
     it("finds known sections and leaves unknown slugs undefined", () => {
         expect(sectionBySlug("budgeting")).toMatchObject({ title: "Budgeting" });
+        expect(sectionBySlug("mcp")?.body).toContain("## Get a personal token");
         expect(sectionBySlug("missing")).toBeUndefined();
     });
 
