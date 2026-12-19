@@ -15,6 +15,7 @@ from fastapi import HTTPException
 from monori.server.app.db import _alembic_config
 from monori.server.app.db_records import TransactionRecord
 from monori.server.app.deps import serialize_transactions
+from monori.server.app.pg_runtime import Record
 from monori.server.app.routers.transactions import (
     SplitPart,
     _replace_split_rows,
@@ -24,12 +25,22 @@ from monori.server.app.routers.transactions import (
 )
 
 
+def _strict_row(cursor: sqlite3.Cursor, values: tuple[object, ...]) -> Record:
+    """Use PostgreSQL's case-sensitive column access on the SQLite fixture."""
+
+    class QueryRow(Record):
+        __slots__ = ()
+        _fields = tuple(column[0] for column in cursor.description)
+
+    return QueryRow(values)
+
+
 @pytest.fixture
 def ledger(tmp_path: Path) -> Iterator[sqlite3.Connection]:
     path = tmp_path / "ledger.db"
     command.upgrade(_alembic_config(path), "head")
     with closing(sqlite3.connect(path)) as c:
-        c.row_factory = sqlite3.Row
+        c.row_factory = _strict_row
         c.executescript("""
             PRAGMA foreign_keys=ON;
             INSERT INTO users (id,email,email_canonical,password_hash,created_at)
@@ -91,6 +102,13 @@ def test_split_identity_order_and_link_guards(ledger: sqlite3.Connection) -> Non
     assert (kept.id, kept.uid, kept.amount, kept.comment) == (first.id, first.uid, -65, "apple")
     assert [r[0] for r in c.execute("SELECT sort FROM splits ORDER BY sort")] == [0, 1]
     _validate_links(c, 21)
+    purchase, refund = serialize_transactions(
+        c.cursor(), c.execute("SELECT * FROM transactions WHERE id IN (21,22) ORDER BY id")
+    )
+    assert [p.uid for p in purchase.splits] == [new.uid, kept.uid]
+    assert refund.refund_part_id == first.uid
+    _replace_split_rows(c, 21, [retained, SplitPart(-35, 8, "second", uid=new.uid)])
+    assert [p.comment for p in _serialized_splits(c, 21)] == ["apple", "second"]
     c.execute("UPDATE splits SET amount=-39 WHERE uid=?", (first.uid,))
     with pytest.raises(HTTPException, match="refunds cannot exceed the original purchase"):
         _validate_links(c, 21)
@@ -149,6 +167,9 @@ def test_whole_purchase_request_and_partial_pages(
     with pytest.raises(HTTPException, match="currency_mismatch") as mismatch:
         _validate_links(c, 21)
     assert mismatch.value.status_code == 400
+    c.execute("UPDATE accounts SET currency='RUB' WHERE id=11")
+    c.execute("UPDATE transactions SET date='2026-02-01T10:00:00' WHERE id=22")
+    _validate_links(c, 21)
     c.execute("UPDATE transactions SET date='2026-02-01T09:59:59' WHERE id=22")
     with pytest.raises(
         HTTPException, match="a refund cannot predate its original purchase"

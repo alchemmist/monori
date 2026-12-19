@@ -294,3 +294,14 @@ def test_workbook_bytes_returns_xlsx_container() -> None:
     payload = export.workbook_bytes(_snapshot())
     assert payload[:2] == b"PK"
     assert len(payload) > 1000
+
+
+def test_mixed_currency_workbook_opens_on_an_explicit_warning() -> None:
+    snapshot = _snapshot()
+    snapshot.accounts[1] = _account(99, "Foreign", "USD")
+    workbook = export.build_workbook(snapshot)
+    assert workbook.sheetnames == ["Export notes", spec.SHEET_CATEGORIES, spec.SHEET_TRANSACTIONS]
+    notice = workbook["Export notes"]
+    assert workbook.active is notice
+    assert notice["A1"].value == "Budget and analytics omitted: accounts have different currencies."
+    assert workbook[spec.SHEET_TRANSACTIONS].max_row > 1

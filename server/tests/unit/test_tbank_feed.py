@@ -16,6 +16,7 @@ from monori.server.app.connectors.tbank_feed import (
     READ,
     SCROLL,
     _detail_ref,
+    _Entry,
     _read_view,
     _resolve_view,
     _timestamp,
@@ -284,3 +285,15 @@ def test_unchanged_views_while_scrolling_do_not_exhaust_idle_budget() -> None:
     page.evaluate.side_effect = evaluate
     assert [row.description for row in read_feed(page, None, URL)] == ["Cafe", "Market"]
     assert advances < tbank_feed.MAX_VIEWS
+
+
+def test_feed_can_recover_the_operation_key_but_not_an_ambiguous_amount() -> None:
+    today = date(2024, 2, 29)
+    fields = _item("123") | {"key": "", "amount": "+5 RUB"}
+    key, row = _Entry(**fields).parse(today, today)
+    assert key == "123"
+    assert row.amount == 500
+    for patch in ({"title": ""}, {"amount": "+5.001 RUB"}, {"amount": "+90071992547409.92 RUB"}):
+        with pytest.raises(PublicConnectorError) as error:
+            _Entry(**(fields | patch)).parse(today, today)
+        assert str(error.value) == tbank_feed.ERROR
