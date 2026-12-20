@@ -1,3 +1,4 @@
+import { cursors } from "./live.js";
 import { z } from "zod";
 import { utility, balances, number as minor } from "./engine/kernel.js";
 import { create } from "zustand";
@@ -44,6 +45,7 @@ const TRANSACTION_PATCH_KEYS = [
 ] satisfies ReadonlyArray<keyof TransactionPatch>;
 
 interface StoreState {
+    cursor: string | null;
     snapshot: Snapshot | null;
     loading: boolean;
     txProgress: { loaded: number; total: number } | null;
@@ -329,6 +331,7 @@ const restoredTabs = loadTabs();
 let nextTabId = restoredTabs.reduce((max, t) => Math.max(max, t.id), 0) + 1;
 
 export const useStore = create<StoreState>((set, get) => ({
+    cursor: null,
     snapshot: null,
     loading: true,
     /** `{loaded, total}` while the background fill runs, null when it's done. */
@@ -437,7 +440,7 @@ export const useStore = create<StoreState>((set, get) => ({
         resetBudgetSession();
         localStorage.removeItem("monori_token");
         get().setTabs([]);
-        set({ user: null, hiddenTx: null });
+        set({ user: null, hiddenTx: null, cursor: null });
     },
 
     /**
@@ -478,7 +481,7 @@ export const useStore = create<StoreState>((set, get) => ({
             )
                 return "Transaction list changed during refresh. Please retry.";
             snapshotReplacementEpoch = {};
-            set({ snapshot, loading: false, error: null });
+            set({ snapshot, cursor: cursors.get(snapshot) ?? null, loading: false, error: null });
         } catch (e) {
             const error = String(e);
             if (request === loadGeneration && generation === fillGeneration && !preserveView)
@@ -2167,4 +2170,19 @@ function refundTargets(snapshot: Snapshot, refund: Transaction): Record<string, 
     return utility(z.record(z.string(), z.array(z.string().nullable())), {
         eligible: { credit: refund.amount, purchases, linked },
     });
+}
+
+export async function refreshLive(current: () => boolean) {
+    const before = useStore.getState();
+    if (!before.snapshot || before.txProgress || before.loading) return false;
+    const generation = loadGeneration;
+    const snapshot = await api.snapshot();
+    const state = useStore.getState();
+    if (!current() || state.snapshot !== before.snapshot || generation !== loadGeneration)
+        return false;
+    snapshotReplacementEpoch = {};
+    fillGeneration = {};
+    useStore.setState({ snapshot, cursor: cursors.get(snapshot) ?? state.cursor });
+    if (state.hiddenTx !== null) void state.loadHiddenTx();
+    return true;
 }

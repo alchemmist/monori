@@ -52,6 +52,20 @@ connections. A row that belongs to someone else answers `404`. The legacy
 
 ## Snapshot
 
+### `GET /api/changes?since=<cursor>`
+
+Use the opaque `X-Monori-Cursor` response header from a snapshot. This
+bearer-authenticated long poll returns `{cursor, refresh}` immediately on
+invalidation or after 20 seconds of inactivity. Repeat with the returned
+cursor. `refresh: true` means fetch a new snapshot. An optional `X-Monori-Tab`
+header shared by writes and polls suppresses a single matching echo. Multiple
+missed changes or a server restart cause a conservative refresh.
+
+This targets a **single API worker**. Notifications are in memory, scoped to
+the authenticated user, and triggered by successful financial REST and MCP
+writes. Scheduled jobs and direct database edits do not publish notifications.
+Do not distribute polls across independent workers; their cursors differ.
+
 ### `GET /api/snapshot`
 
 Returns the entire state in one call — the frontend loads this on startup.

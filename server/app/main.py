@@ -15,7 +15,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
 from starlette.responses import Response
 
-from monori.server.app import mcp_server, sync_schedule
+from monori.server.app import live, mcp_server, sync_schedule
 from monori.server.app.admin import record_api_usage
 from monori.server.app.auth import AuthenticatedUser, current_user
 from monori.server.app.deps import LIGHT_SNAPSHOT_TX_LIMIT, SnapshotResponse, conn, snapshot
@@ -73,6 +73,16 @@ async def count_feature_usage(
     """Handle count feature usage."""
     response = await call_next(request)
 
+    if request.url.path == "/api/changes":
+        return response
+    user_id = getattr(request.state, "financial_user", None)
+    if (
+        user_id is not None
+        and request.method in {"POST", "PUT", "PATCH", "DELETE"}
+        and response.status_code in range(200, 300)
+    ):
+        live.publish(user_id, request.headers.get("x-monori-tab", ""))
+
     with contextlib.suppress(Exception):
         await run_in_threadpool(
             record_api_usage,
@@ -114,11 +124,15 @@ for _router in (
     connections.router,
     export.router,
 ):
-    app.include_router(_router, dependencies=[Depends(current_user)])
+    app.include_router(_router, dependencies=[Depends(live.identify)])
+
+
+app.get("/api/changes")(live.changes)
 
 
 @app.get("/api/snapshot")
 def get_snapshot(
+    response: Response,
     user: Annotated[AuthenticatedUser, Depends(current_user)],
     *,
     light: bool = False,
@@ -132,6 +146,7 @@ def get_snapshot(
     ``transactionsTotal`` always reports the full count. ``limit`` is bounds-
     checked whenever it is present, but only takes effect together with ``light``.
     """
+    response.headers["X-Monori-Cursor"] = live.revision(user.id).cursor
     c = conn()
     try:
         return snapshot(c, user.id, tx_limit=limit if light else None)

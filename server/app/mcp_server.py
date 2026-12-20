@@ -17,6 +17,7 @@ from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
 from starlette.types import Receive, Scope, Send
 
 from monori.common.json_values import JsonObject, JsonValue
+from monori.server.app import live
 from monori.server.app.auth import AuthenticatedUser, current_user, oauth2_scheme
 from monori.server.app.routers.mcp_access import authenticate
 
@@ -133,6 +134,8 @@ async def call_tool(name: str, arguments: JsonObject) -> types.CallToolResult:
         result = await client.request(
             op.method.upper(), op.path.format(**ids), params=query, json=arguments.get("body")
         )
+    if result.is_success and op.method.lower() != "get":
+        live.publish(principal.get().id)
     return types.CallToolResult(
         isError=not result.is_success,
         content=[types.TextContent(type="text", text=result.text or str(result.status_code))],

@@ -20,7 +20,8 @@ import {
     Bug,
     PersonGear,
 } from "@gravity-ui/icons";
-import { useStore, isDemo } from "./store.js";
+import { watchChanges } from "./live.js";
+import { useStore, isDemo, refreshLive } from "./store.js";
 import { showToast } from "./ui/notify.js";
 import { computeRange, budgetYears } from "./engine/budget.js";
 import BudgetPage from "./pages/BudgetPage.jsx";
@@ -118,6 +119,11 @@ export default function App({
     const checkAuth = useStore((s) => s.checkAuth);
     const openTab = useStore((s) => s.openTab);
     const demo = isDemo();
+    const cursor = useStore((s) => s.cursor);
+    useEffect(() => {
+        if (!demo && user && cursor != null) return watchChanges(cursor, refreshLive);
+        return undefined;
+    }, [demo, user, cursor]);
     const [bannerHidden, setBannerHidden] = useState(false);
     const basePath = demo ? "/demo" : "";
     const page = pageFromPath(location.pathname);

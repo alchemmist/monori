@@ -29,6 +29,7 @@ def _rpc(client: TestClient, token: str, method: str, params: JsonObject) -> Res
 
 def test_tools(client: TestClient) -> None:
     """Discover, write and read without crossing the account boundary."""
+    cursor = client.get("/api/snapshot").headers["x-monori-cursor"]
     issued = client.post("/api/mcp-token")
     assert issued.headers["cache-control"] == "no-store"
     token = issued.json()["token"]
@@ -61,6 +62,7 @@ def test_tools(client: TestClient) -> None:
         {"name": "create_account", "arguments": {"body": {"name": "Private wallet"}}},
     ).json()["result"]
     assert not result["isError"], result
+    assert client.get(f"/api/changes?since={cursor}").json()["refresh"] is True
     account = json.loads(result["content"][0]["text"])["id"]
     assert "Private wallet" in client.get("/api/snapshot").text
     other = login_as(client, "other@example.com")
