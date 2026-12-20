@@ -155,17 +155,20 @@ export default function App({
         page === "settings" ||
         page === "categories" ||
         page === "admin";
-    const initialLoad = useEffectEvent(() =>
+    const initialLoad = useEffectEvent((entering = false) =>
         load(
             compactRoute && !hasTabs
-                ? { budgetFloor: DEFAULT_FIRST_YEAR }
+                ? {
+                      budgetFloor: DEFAULT_FIRST_YEAR,
+                      prefetch: entering && (page === "budget" || location.pathname === "/"),
+                  }
                 : page === "transactions"
                   ? { ledgerEntry: true }
                   : {},
         ),
     );
     useEffect(() => {
-        if (isDemo() || user) void initialLoad();
+        if (isDemo() || user) void initialLoad(true);
     }, [load, user]);
 
     useEffect(() => {

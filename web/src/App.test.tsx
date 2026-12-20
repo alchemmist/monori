@@ -583,13 +583,13 @@ it.each(["accounts", "transactions", "categories", "budget", "dashboard"])(
     },
 );
 
-it("loads a private budget without paging and switches to the ledger for other routes", async () => {
+it("warms the ledger privately while showing the budget", async () => {
     localStorage.setItem("monori_token", "session");
     vi.mocked(api.authMe).mockResolvedValue({ id: 1, email: "test@example.com" });
     const view = budgetFixture();
     vi.mocked(api.snapshot)
         .mockResolvedValueOnce(view)
-        .mockResolvedValue({ ...view.budgetView!.original, transactionsTotal: 0 });
+        .mockResolvedValue({ ...view.budgetView!.original, transactions: [tx(1)] });
     const { user } = renderRoute("/budget");
     await screen.findByRole("heading", { name: "Budget" });
     expect(api.snapshot).toHaveBeenCalledWith({ budgetFloor: 2020, light: true });
@@ -603,7 +603,7 @@ it("loads a private budget without paging and switches to the ledger for other r
     expect(api.transactions).not.toHaveBeenCalled();
     await user.click(screen.getByRole("link", { name: "Accounts" }));
     await screen.findByRole("heading", { name: "Accounts" });
-    expect(api.snapshot).toHaveBeenLastCalledWith({ light: true });
+    expect(api.snapshot).toHaveBeenCalledTimes(2);
     expect(useStore.getState().snapshot?.budgetView).toBeUndefined();
 });
 
@@ -612,7 +612,10 @@ it("replaces the budget basis when its categories change", async () => {
     vi.mocked(api.authMe).mockResolvedValue({ id: 1, email: "test@example.com" });
     const view = budgetFixture();
     const updated = budgetFixture();
-    vi.mocked(api.snapshot).mockResolvedValueOnce(view).mockResolvedValue(updated);
+    vi.mocked(api.snapshot)
+        .mockResolvedValueOnce(view)
+        .mockResolvedValueOnce({ ...view.budgetView!.original, transactions: [tx(1)] })
+        .mockResolvedValue(updated);
     renderRoute("/budget");
     await screen.findByRole("heading", { name: "Budget" });
     act(() => useStore.setState({ snapshot: { ...view, categories: [...view.categories] } }));
@@ -628,7 +631,10 @@ it.each(["reorderCategories", "reorderGroups"] as const)(
         vi.mocked(api.authMe).mockResolvedValue({ id: 1, email: "test@example.com" });
         const view = budgetFixture();
         const updated = budgetFixture();
-        vi.mocked(api.snapshot).mockResolvedValueOnce(view).mockResolvedValue(updated);
+        vi.mocked(api.snapshot)
+            .mockResolvedValueOnce(view)
+            .mockResolvedValueOnce({ ...view.budgetView!.original, transactions: [tx(1)] })
+            .mockResolvedValue(updated);
         let release!: () => void;
         const gate = new Promise<void>((resolve) => {
             release = resolve;
@@ -676,4 +682,87 @@ it("discards a group reorder queued before logout", async () => {
     await pending;
     expect(api.reorderGroups).not.toHaveBeenCalled();
     expect(api.snapshot).not.toHaveBeenCalled();
+});
+
+it("warms every older page while the budget response is pending and reuses them on dashboard entry", async () => {
+    localStorage.setItem("monori_token", "session");
+    const view = { ...budgetFixture(), transactionsTotal: 5002 };
+    const first = {
+        ...view.budgetView!.original,
+        transactions: [tx(5002)],
+        transactionsTotal: 5002,
+    };
+    let show!: () => void;
+    vi.mocked(api.snapshot)
+        .mockReturnValueOnce(
+            new Promise((resolve) => {
+                show = () => resolve(view);
+            }),
+        )
+        .mockResolvedValue(first);
+    vi.mocked(api.transactions)
+        .mockResolvedValueOnce({
+            total: 5002,
+            rows: Array.from({ length: 5000 }, (_, i) => tx(5001 - i)),
+        })
+        .mockResolvedValueOnce({ total: 5002, rows: [tx(1)] });
+    const opening = useStore.getState().load({ budgetFloor: 2020, prefetch: true });
+    await waitFor(() =>
+        expect(api.transactions).toHaveBeenCalledWith({ limit: 5000, offset: 5001 }),
+    );
+    show();
+    await opening;
+    expect(useStore.getState().snapshot).toBe(view);
+    expect(useStore.getState().txProgress).toBeNull();
+    await useStore.getState().load();
+    await waitFor(() => expect(useStore.getState().snapshot?.transactions).toHaveLength(5002));
+    expect(api.snapshot).toHaveBeenCalledTimes(2);
+    expect(api.transactions).toHaveBeenCalledTimes(2);
+});
+
+it.each(["first", "page", "changed"])(
+    "keeps speculative %s failures out of budget and retries on demand",
+    async (mode) => {
+        localStorage.setItem("monori_token", "session");
+        const view = { ...budgetFixture(), transactionsTotal: 2 };
+        const first = { ...view.budgetView!.original, transactions: [tx(2)], transactionsTotal: 2 };
+        const snapshots = vi.mocked(api.snapshot).mockResolvedValueOnce(view);
+        if (mode === "first") snapshots.mockRejectedValueOnce(new Error("offline"));
+        snapshots.mockResolvedValue(first);
+        vi.mocked(api.transactions)
+            .mockRejectedValueOnce(new Error("offline"))
+            .mockResolvedValue({ total: 2, rows: [tx(1)] });
+        await useStore.getState().load({ budgetFloor: 2020, prefetch: true });
+        expect(useStore.getState().snapshot).toBe(view);
+        expect(useStore.getState().toast).toBeNull();
+        if (mode === "changed") useStore.setState({ snapshot: { ...view, budgets: [] } });
+        if (mode === "first")
+            vi.mocked(api.transactions)
+                .mockReset()
+                .mockResolvedValue({ total: 2, rows: [tx(1)] });
+        await useStore.getState().load();
+        await waitFor(() => expect(useStore.getState().snapshot?.transactions).toHaveLength(2));
+        expect(api.snapshot).toHaveBeenCalledTimes(mode === "page" ? 2 : 3);
+    },
+);
+
+it("does not retry a speculative read after logout during handoff", async () => {
+    localStorage.setItem("monori_token", "session");
+    const view = budgetFixture();
+    let fail!: () => void;
+    vi.mocked(api.snapshot)
+        .mockResolvedValueOnce(view)
+        .mockReturnValueOnce(
+            new Promise((_, reject) => {
+                fail = () => reject(new Error("offline"));
+            }),
+        );
+    const store = useStore.getState();
+    await store.load({ budgetFloor: 2020, prefetch: true });
+    const switching = store.load();
+    store.logout();
+    fail();
+    expect(await switching).toMatch(/changed during refresh/);
+    expect(api.snapshot).toHaveBeenCalledTimes(2);
+    expect(api.transactions).not.toHaveBeenCalled();
 });
