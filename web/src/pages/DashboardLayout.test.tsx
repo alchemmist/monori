@@ -1,0 +1,132 @@
+import { fireEvent } from "@testing-library/react";
+import type { GridLayoutProps } from "react-grid-layout";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { computeRange } from "../engine/budget.js";
+import { renderUI, resetStore, screen, seed } from "../test/render.jsx";
+import DashboardLayout from "./DashboardLayout.jsx";
+import { fitNumber } from "./widgetCard.js";
+
+const viewport = vi.hoisted(() => ({ width: 1188, mounted: true }));
+vi.mock("react-grid-layout", async (importOriginal) => ({
+    ...(await importOriginal<typeof import("react-grid-layout")>()),
+    useContainerWidth: () => viewport,
+    default: ({ children, layout, onLayoutChange, dragConfig }: GridLayoutProps) => (
+        <div>
+            {dragConfig?.enabled === true && (
+                <button
+                    onClick={() =>
+                        onLayoutChange?.((layout ?? []).map((item) => ({ ...item, w: 16 })))
+                    }
+                >
+                    Resize section
+                </button>
+            )}
+            {children}
+        </div>
+    ),
+}));
+vi.mock("@mantine/charts", () => {
+    const empty = () => null;
+    return {
+        AreaChart: empty,
+        BarChart: empty,
+        LineChart: empty,
+        CompositeChart: empty,
+        DonutChart: empty,
+    };
+});
+const key = "monori.dashboard.layout.v1.demo";
+function dashboard() {
+    const results = computeRange(seed(), 2025, 2026);
+    return <DashboardLayout firstYear={2025} lastYear={2026} results={results} owner="demo" />;
+}
+beforeEach(() => {
+    resetStore();
+    viewport.width = 1188;
+    viewport.mounted = true;
+});
+afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+});
+function click(name: string) {
+    fireEvent.click(screen.getByRole("button", { name }));
+}
+
+it("saves only built-in geometry, reconciles stale cards, and cancels a reset", () => {
+    localStorage.setItem(key, JSON.stringify([{ i: "gone", x: 0, y: 0, w: 4, h: 2 }]));
+    const { unmount } = renderUI(dashboard());
+    click("Edit layout");
+    expect(screen.queryByText("Add widget")).not.toBeInTheDocument();
+    fireEvent.click(screen.getAllByText("Resize section")[1]!);
+    click("Save");
+    const saved = localStorage.getItem(key);
+    expect(saved).toContain('"i":"year:income","x":0,"y":0,"w":16');
+    expect(saved).toContain('"i":"metric:net"');
+    expect(saved).not.toContain("gone");
+    unmount();
+    renderUI(dashboard());
+    click("Edit layout");
+    click("Reset layout");
+    click("Cancel");
+    expect(localStorage.getItem(key)).toBe(saved);
+    click("Edit layout");
+    click("Reset layout");
+    click("Save");
+    expect(localStorage.getItem(key)).toContain('"i":"year:income","x":0,"y":0,"w":12');
+});
+it("recovers from invalid storage and keeps a failed save editable", () => {
+    localStorage.setItem(key, "broken");
+    renderUI(dashboard());
+    click("Edit layout");
+    vi.spyOn(localStorage, "setItem").mockImplementation(() => {
+        throw new Error("quota");
+    });
+    click("Save");
+    expect(screen.getByRole("alert")).toHaveTextContent("Could not save");
+    click("Cancel");
+});
+it("keeps the original read-only layout on small screens", () => {
+    viewport.mounted = false;
+    const view = dashboard();
+    const { rerender } = renderUI(view);
+    viewport.mounted = true;
+    viewport.width = 380;
+    rerender(dashboard());
+    expect(screen.getByText("Dashboard")).toBeVisible();
+    expect(screen.getByText("Yearly analytics")).toBeVisible();
+    expect(screen.queryByLabelText("Edit layout")).not.toBeInTheDocument();
+});
+it("scales only overflowing numbers and releases the observer", () => {
+    let update = () => {};
+    const disconnect = vi.fn();
+    vi.stubGlobal(
+        "ResizeObserver",
+        class {
+            constructor(callback: () => void) {
+                update = callback;
+            }
+            observe() {}
+            disconnect = disconnect;
+        },
+    );
+    const { unmount } = renderUI(
+        <div className="dash-grid-card">
+            <div className="kpi">
+                <div>
+                    <span ref={fitNumber}>123</span>
+                </div>
+            </div>
+        </div>,
+    );
+    const number = screen.getByText("123");
+    vi.spyOn(number, "offsetWidth", "get").mockReturnValue(120);
+    const width = vi.spyOn(number.parentElement!, "clientWidth", "get").mockReturnValue(60);
+    update();
+    expect(number.style.transform).toBe("scale(0.5)");
+    width.mockReturnValue(200);
+    update();
+    expect(number.style.transform).toBe("");
+    unmount();
+    expect(disconnect).toHaveBeenCalled();
+});

@@ -6,6 +6,18 @@ by the pure functions in `web/src/engine/analytics.js`, using **categorized**
 transactions only — uncategorized rows and income categories are handled
 appropriately per chart, and income is excluded from expense analysis.
 
+## Arrange the dashboard
+
+On a wide screen, select the **pencil** next to the account filter. Drag a card by
+its grip, or drag either lower corner to resize it. The dashboard and yearly
+analytics have separate grids. Cards stay in their own section. When you widen
+a card, its neighbor slides sideways if there is room, then moves down.
+
+**Save** stores both sections in this browser for the current user. **Cancel**
+discards changes. To restore the original positions, choose **Reset layout**
+and then **Save**. Narrow screens use the standard mobile layout without
+changing your saved positions.
+
 ## KPIs
 
 A row of headline numbers:

@@ -1,4 +1,5 @@
-import { useMemo, useState } from "react";
+import { fitNumber, widgetCard } from "./widgetCard.js";
+import { Fragment, useMemo, useState } from "react";
 import {
     AreaChart,
     BarChart,
@@ -87,10 +88,12 @@ function donutDataFromRows(
 
 /** Analytics count "To be Budgeted" as real inflow (it holds actual money
  * injections). Internal transfers are uncategorized and thus excluded. */
-export default function DashboardPage({
+export function useDashboardCards({
+    fluidDonuts = false,
     firstYear,
     lastYear,
 }: {
+    fluidDonuts?: boolean;
     firstYear: number;
     lastYear: number;
 }) {
@@ -203,89 +206,107 @@ export default function DashboardPage({
         .filter((c) => !incomeGroupIds.has(c.groupId))
         .map((c) => ({ value: String(c.id), label: c.name }));
 
-    return (
-        <div className="fade-in">
-            <div className="dash-head">
-                <h1 className="page-title" style={{ margin: 0 }}>
-                    Dashboard
-                </h1>
-                {accounts.length > 1 && (
-                    <InlineSelect
-                        value={acctFilter}
-                        onChange={setAcctFilter}
-                        data={[
-                            { value: "all", label: "All accounts" },
-                            ...accounts.map((a) => ({ value: String(a.id), label: a.name })),
-                        ]}
-                    />
-                )}
-            </div>
-
-            {accounts.length > 0 && (
-                <div className="balance-row">
-                    {accounts.map((a) => {
-                        return (
-                            <div key={a.id} className="card balance-card">
-                                <div className="balance-card__name">
-                                    <AccountBadge account={a} size={20} /> {a.name}
-                                </div>
-                                <div
-                                    className="balance-card__value num"
-                                    style={{
-                                        color:
-                                            (balances.get(a.id) ?? 0) < 0
-                                                ? "var(--m-expense)"
-                                                : undefined,
-                                    }}
-                                >
-                                    {money(balances.get(a.id) ?? 0)}
-                                </div>
-                            </div>
-                        );
-                    })}
+    return {
+        filter: accounts.length > 1 && (
+            <InlineSelect
+                value={acctFilter}
+                onChange={setAcctFilter}
+                data={[
+                    { value: "all", label: "All accounts" },
+                    ...accounts.map((a) => ({ value: String(a.id), label: a.name })),
+                ]}
+            />
+        ),
+        balances: accounts.map((a) => {
+            return (
+                <div key={a.id} className="card balance-card">
+                    <div className="balance-card__name">
+                        <AccountBadge account={a} size={20} /> {a.name}
+                    </div>
+                    <div
+                        className="balance-card__value num"
+                        style={{
+                            color: (balances.get(a.id) ?? 0) < 0 ? "var(--m-expense)" : undefined,
+                        }}
+                    >
+                        <span className="widget-number" ref={fitNumber}>
+                            {money(balances.get(a.id) ?? 0)}
+                        </span>
+                    </div>
                 </div>
-            )}
-
-            <div className="kpi-row">
+            );
+        }),
+        metrics: {
+            net: widgetCard(
+                112,
+                90,
                 <Kpi
                     label="Net year to date"
                     value={`${rub(kpis.netYtd)} ₽`}
                     color={kpis.netYtd >= 0 ? "var(--m-income)" : "var(--m-expense)"}
                     sub={`${now.getFullYear()}`}
-                />
+                />,
+            ),
+            rate: widgetCard(
+                112,
+                90,
                 <Kpi
                     label="Savings rate"
                     value={`${kpis.savingsRate.toFixed(0)}%`}
                     color={kpis.savingsRate >= 0 ? "var(--m-income)" : "var(--m-expense)"}
                     sub="last 12 months"
-                />
+                />,
+            ),
+            average: widgetCard(
+                112,
+                90,
                 <Kpi
                     label="Avg monthly spend"
                     value={`${rub(kpis.exp12avg)} ₽`}
                     sub="last 12 months"
-                />
+                />,
+            ),
+            spent: widgetCard(
+                112,
+                90,
                 <Kpi
                     label="Spent this month"
                     value={`${rub(kpis.cur.expense)} ₽`}
                     sub={`vs ${rub(kpis.prev.expense)} ₽ last month`}
-                />
+                />,
+            ),
+            daily: widgetCard(
+                112,
+                90,
                 <Kpi
                     label="Daily rate"
                     value={`${rub(kpis.dailyRate)} ₽`}
                     sub="this month, per day"
-                />
+                />,
+            ),
+            forecast: widgetCard(
+                112,
+                90,
                 <Kpi
                     label="Month forecast"
                     value={`${rub(kpis.forecast)} ₽`}
                     color={kpis.forecast > kpis.exp12avg ? "var(--m-warning)" : "var(--m-income)"}
                     sub="at current pace"
-                />
+                />,
+            ),
+            saved: widgetCard(
+                112,
+                90,
                 <Kpi
                     label="Saved"
                     value={`${rub(kpis.saved12)} ₽`}
                     color={kpis.saved12 >= 0 ? "var(--m-income)" : "var(--m-expense)"}
                     sub="last 12 months"
-                />
+                />,
+            ),
+            runway: widgetCard(
+                112,
+                90,
                 <Kpi
                     label="Runway"
                     value={kpis.runway != null ? `${kpis.runway.toFixed(1)} mo` : "—"}
@@ -293,12 +314,18 @@ export default function DashboardPage({
                         ? { color: "var(--m-warning)" }
                         : {})}
                     sub="all-time net ÷ avg monthly spend"
-                />
-            </div>
-
-            <div className="charts-grid">
-                <TrendChart key={acctFilter} closed={closed} now={now} rates={kpis.rates} />
-
+                />,
+            ),
+        },
+        charts: {
+            trend: widgetCard(
+                410,
+                260,
+                <TrendChart key={acctFilter} closed={closed} now={now} rates={kpis.rates} />,
+            ),
+            spending: widgetCard(
+                220,
+                195,
                 <div className="card chart-card">
                     <div className="chart-card__head">
                         <div className="chart-card__title">Spending by category</div>
@@ -311,13 +338,17 @@ export default function DashboardPage({
                     </div>
                     <div className="chart-card__body chart-donut">
                         <CategoryDonut
+                            fluid={fluidDonuts}
                             data={donutData}
                             active={donutActive}
                             setActive={setDonutActive}
                         />
                     </div>
-                </div>
-
+                </div>,
+            ),
+            income: widgetCard(
+                220,
+                195,
                 <div className="card chart-card">
                     <div className="chart-card__head">
                         <div className="chart-card__title">Income by category</div>
@@ -330,13 +361,17 @@ export default function DashboardPage({
                     </div>
                     <div className="chart-card__body chart-donut">
                         <CategoryDonut
+                            fluid={fluidDonuts}
                             data={incomeDonutData}
                             active={incomeDonutActive}
                             setActive={setIncomeDonutActive}
                         />
                     </div>
-                </div>
-
+                </div>,
+            ),
+            category: widgetCard(
+                290,
+                220,
                 <div className="card chart-card">
                     <div className="chart-card__head">
                         <div className="chart-card__title">Category by month</div>
@@ -388,8 +423,11 @@ export default function DashboardPage({
                             </div>
                         )}
                     </div>
-                </div>
-
+                </div>,
+            ),
+            cumulative: widgetCard(
+                220,
+                210,
                 <div className="card chart-card">
                     <div className="chart-card__head">
                         <div className="chart-card__title">Cumulative net</div>
@@ -414,8 +452,11 @@ export default function DashboardPage({
                             />
                         </ChartBoundary>
                     </div>
-                </div>
-
+                </div>,
+            ),
+            groups: widgetCard(
+                350,
+                250,
                 <div className="card chart-card">
                     <div className="chart-card__head">
                         <div className="chart-card__title">Expense structure by group</div>
@@ -441,17 +482,47 @@ export default function DashboardPage({
                             />
                         </ChartBoundary>
                     </div>
-                </div>
+                </div>,
+            ),
+        },
+    };
+}
+export default function DashboardPage(props: Parameters<typeof useDashboardCards>[0]) {
+    const cards = useDashboardCards(props);
+    return <StaticDashboard cards={cards} />;
+}
+export function StaticDashboard({ cards }: { cards: ReturnType<typeof useDashboardCards> }) {
+    const { filter, balances, metrics, charts } = cards;
+    return (
+        <div className="fade-in">
+            <div className="dash-head">
+                <h1 className="page-title" style={{ margin: 0 }}>
+                    Dashboard
+                </h1>
+                {filter}
+            </div>
+            {balances.length > 0 && <div className="balance-row">{balances}</div>}
+            <div className="kpi-row">
+                {Object.entries(metrics).map(([id, { node }]) => (
+                    <Fragment key={id}>{node}</Fragment>
+                ))}
+            </div>
+            <div className="charts-grid">
+                {Object.entries(charts).map(([id, { node }]) => (
+                    <Fragment key={id}>{node}</Fragment>
+                ))}
             </div>
         </div>
     );
 }
 
 function CategoryDonut({
+    fluid,
     data,
     active,
     setActive,
 }: {
+    fluid: boolean;
     data: DonutChartCell[];
     active: string | null;
     setActive: (value: string | null) => void;
@@ -463,6 +534,12 @@ function CategoryDonut({
                 <DonutChart
                     data={data}
                     size={196}
+                    {...(fluid
+                        ? {
+                              className: "dash-grid-ring",
+                              pieProps: { outerRadius: "100%", innerRadius: "63%" },
+                          }
+                        : {})}
                     thickness={36}
                     paddingAngle={0}
                     strokeWidth={0}
@@ -516,7 +593,9 @@ function Kpi({
                 className="kpi__value"
                 style={color == null || color === "" ? undefined : { color }}
             >
-                {value}
+                <span className="widget-number" ref={fitNumber}>
+                    {value}
+                </span>
             </div>
             {sub !== "" && <div className="kpi__sub">{sub}</div>}
         </div>

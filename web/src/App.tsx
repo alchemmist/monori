@@ -37,10 +37,8 @@ import { computeRange, budgetYears } from "./engine/budget.js";
 import BudgetPage from "./pages/BudgetPage.jsx";
 
 // the whole d3/charts stack is only used here — keep it out of the entry chunk
-const loadDashboard = () => import("./pages/DashboardPage.jsx");
-const loadAnalytics = () => import("./pages/AnalyticsPage.jsx");
+const loadDashboard = () => import("./pages/DashboardLayout.jsx");
 const DashboardPage = memo(lazy(loadDashboard));
-const AnalyticsPage = memo(lazy(loadAnalytics));
 const AdminPage = lazy(() => import("./pages/AdminPage.jsx"));
 const loadTransactions = () => import("./pages/TransactionsPage.jsx");
 const TransactionsPage = lazy(loadTransactions);
@@ -140,7 +138,7 @@ export default function App({
     const page = pageFromPath(location.pathname);
     useEffect(() => {
         // Warm route chunks while the ledger loads. React.lazy handles render-time errors.
-        if (page === "dashboard") void Promise.allSettled([loadDashboard(), loadAnalytics()]);
+        if (page === "dashboard") void Promise.allSettled([loadDashboard()]);
         if (page === "transactions") void Promise.allSettled([loadTransactions()]);
     }, [page]);
 
@@ -296,14 +294,13 @@ export default function App({
                             />
                         )}
                         {page === "dashboard" && !txProgress && results && (
-                            <>
-                                <DashboardPage firstYear={firstYear} lastYear={lastYear} />
-                                <AnalyticsPage
-                                    results={results}
-                                    firstYear={firstYear}
-                                    lastYear={lastYear}
-                                />
-                            </>
+                            <DashboardPage
+                                key={demo ? "demo" : user?.id}
+                                owner={demo ? "demo" : String(user?.id)}
+                                results={results}
+                                firstYear={firstYear}
+                                lastYear={lastYear}
+                            />
                         )}
                         {page === "transactions" && <TransactionsPage key={location.key} />}
                         {page === "accounts" && !txProgress && !incomplete && <AccountsPage />}
