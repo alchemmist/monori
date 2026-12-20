@@ -1,24 +1,7 @@
-@font-face {
-    font-family: "M PLUS Rounded 1c";
-    font-style: normal;
-    font-weight: 800;
-    font-display: swap;
-    src: url("./assets/fonts/mplus-rounded-1c-800-monori.woff2") format("woff2");
-    unicode-range: U+306E, U+3082, U+308A;
-}
-
 :root {
     --docs-max: 1140px;
     --article-max: 760px;
     --top-h: 56px;
-}
-
-body {
-    background: var(--m-bg);
-}
-
-a {
-    color: inherit;
 }
 
 /* ---------- wordmark ---------- */
@@ -1113,23 +1096,6 @@ a {
 .docs-footer__copy {
     color: var(--m-text-faint);
     font-size: 12.5px;
-}
-
-/* ---------- animation ---------- */
-.fade-in {
-    animation: fadeIn 0.25s ease;
-}
-
-@keyframes fadeIn {
-    from {
-        opacity: 0;
-        transform: translateY(4px);
-    }
-
-    to {
-        opacity: 1;
-        transform: none;
-    }
 }
 
 /* ---------- responsive ---------- */

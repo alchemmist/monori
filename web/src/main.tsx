@@ -6,7 +6,6 @@ import "@mantine/notifications/styles.css";
 import "./ui/mantine.css";
 import "./theme.css";
 import "./app.css";
-import "./docs.css";
 import Root from "./Root.jsx";
 
 const root = document.getElementById("root");

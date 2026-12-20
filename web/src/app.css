@@ -7,6 +7,10 @@
     unicode-range: U+306E, U+3082, U+308A;
 }
 
+a {
+    color: inherit;
+}
+
 .layout {
     --sidebar-width: 208px;
     --rail-width: 60px;
