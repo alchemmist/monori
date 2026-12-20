@@ -124,7 +124,7 @@ class TransactionListFilters:
     uncategorized: bool = False
     hidden: bool = False
     q: str | None = None
-    limit: Annotated[int, Query(ge=1, le=1000)] = 100
+    limit: Annotated[int, Query(ge=1, le=5000)] = 100
     offset: Annotated[int, Query(ge=0)] = 0
 
 

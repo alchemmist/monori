@@ -883,3 +883,8 @@ def test_refund_part_survives_reorder_and_rejects_stale_or_excess_writes(
     assert client.delete(link).status_code == 200
     assert client.delete(f"/api/transactions/{second}/refund").status_code == 200
     assert client.put(url, json={"parts": []}).status_code == 200
+
+
+def test_transaction_page_limit(client: TestClient) -> None:
+    assert client.get("/api/transactions?limit=5000").status_code == 200
+    assert client.get("/api/transactions?limit=5001").status_code == 422

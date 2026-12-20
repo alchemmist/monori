@@ -138,7 +138,7 @@ interface StoreState {
 }
 
 /** Rows per background chunk once the light snapshot has painted. */
-export const TX_CHUNK = 1000;
+export const TX_CHUNK = 5000;
 
 /** How long chunks are allowed to pile up before they land in the snapshot.
  * Every snapshot write re-runs the budget/dashboard math over the whole ledger,
