@@ -824,3 +824,22 @@ it("does not retry a speculative read after logout during handoff", async () => 
     expect(api.snapshot).toHaveBeenCalledTimes(2);
     expect(api.transactions).not.toHaveBeenCalled();
 });
+
+it("opens an exact description draft from a selected ledger row", async () => {
+    const rules = await import("./pages/rules/model.js");
+    const read = vi.spyOn(rules, "read").mockResolvedValue({ version: 1, revision: 0, rules: [] });
+    const preview = vi.spyOn(rules, "preview").mockResolvedValue({ token: "test", rows: [] });
+    localStorage.setItem("monori_token", "session");
+    const currentUser = { id: 1, email: "test@example.com" };
+    vi.mocked(api.authMe).mockResolvedValue(currentUser);
+    useStore.setState({ user: currentUser, authChecked: true });
+    const snapshot = seed({ transactions: [tx(1, { description: "Corner Bakery" })] });
+    vi.mocked(api.snapshot).mockResolvedValue(snapshot);
+    const { user } = renderRoute("/transactions");
+    await user.click(await screen.findByLabelText("Select transaction 1"));
+    await user.click(await screen.findByRole("button", { name: "Create rule" }));
+    expect(await screen.findByPlaceholderText("Rule name")).toHaveValue("Corner Bakery");
+    expect(screen.getByText("equals")).toBeVisible();
+    read.mockRestore();
+    preview.mockRestore();
+});

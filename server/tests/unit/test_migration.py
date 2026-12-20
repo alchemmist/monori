@@ -20,7 +20,7 @@ from monori.server.tests.refund_history import add_part_link, seed_refund_histor
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-HEAD = "0038"
+HEAD = "0039"
 assert LEGACY_REVISIONS[-1] == "0006"
 
 OLD_SCHEMA = """

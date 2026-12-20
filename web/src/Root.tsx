@@ -110,6 +110,7 @@ function ThemedSite() {
                     <Route path="/dashboard" element={app} />
                     <Route path="/transactions" element={app} />
                     <Route path="/accounts" element={app} />
+                    <Route path="/rules" element={app} />
                     <Route path="/categories" element={app} />
                     <Route path="/settings" element={app} />
                     <Route path="/admin" element={app} />

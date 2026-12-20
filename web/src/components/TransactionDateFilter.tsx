@@ -151,7 +151,7 @@ export function TransactionDateCell({
     onChange: (date: string) => void;
 }) {
     const [opened, setOpened] = useState(false);
-    const formatted = fmtDate(value);
+    const formatted = value === "" ? "" : fmtDate(value);
     return (
         <div className="tx-date-cell">
             <EditableCell

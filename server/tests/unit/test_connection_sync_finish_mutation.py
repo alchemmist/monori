@@ -43,7 +43,6 @@ from monori.server.app.connectors.base import (
     SyncRow,
 )
 from monori.server.app.domain_types import ConnectionStatus
-from monori.server.app.importer import CategoryRule
 from monori.server.app.routers.connections import (
     ConnectionRow,
     LinkedAccount,
@@ -54,6 +53,7 @@ from monori.server.app.routers.connections import (
     _route_rows,
     _sync_accounts,
 )
+from monori.server.app.rules import Engine, Facts
 from monori.server.app.sync_runner import SyncRequest
 from monori.server.app.transfer_service import MergedTransfer, TransferCandidate
 
@@ -91,7 +91,9 @@ def _connection_row(**overrides: Cell) -> ConnectionRow:
 
 
 def _db(tmp_path: Path) -> dbmod.DatabaseConnection:
-    """Open a schema-current database holding one user, account and connection."""
+    """
+    Open a schema-current database holding one user, account and connection.
+    """
     c = dbmod.connect(str(tmp_path / "connections.db"))
     c.execute(
         "INSERT INTO users (email, email_canonical, password_hash, created_at)"
@@ -129,7 +131,9 @@ def _link_account(
 
 
 def _bind_tails(c: dbmod.DatabaseConnection, account_id: int, tails: str) -> None:
-    """Bind a comma-separated list of card tails to an account."""
+    """
+    Bind a comma-separated list of card tails to an account.
+    """
     c.execute("UPDATE accounts SET card_tails=? WHERE id=?", (tails, account_id))
     c.commit()
 
@@ -155,7 +159,9 @@ def _feed(*specs: tuple[str, int, str]) -> list[SyncRow]:
 
 
 def _row_on(card: str, date: str, amount: int, description: str) -> SyncRow:
-    """Build one synced operation on a given card, day and amount."""
+    """
+    Build one synced operation on a given card, day and amount.
+    """
     return SyncRow(
         date=date,
         amount=amount,
@@ -167,7 +173,9 @@ def _row_on(card: str, date: str, amount: int, description: str) -> SyncRow:
 
 
 def _sync_row(card: str) -> SyncRow:
-    """Build one synced operation on the given card."""
+    """
+    Build one synced operation on the given card.
+    """
     return SyncRow(
         date="2026-01-01",
         amount=-100,
@@ -179,7 +187,9 @@ def _sync_row(card: str) -> SyncRow:
 
 
 def _batch_rows(c: dbmod.DatabaseConnection) -> list[tuple[int, int, int, int]]:
-    """Return every import batch as ``(account_id, inserted, skipped, id)``."""
+    """
+    Return every import batch as ``(account_id, inserted, skipped, id)``.
+    """
     return [
         (int(row[0]), int(row[1]), int(row[2]), int(row[3]))
         for row in c.execute(
@@ -432,21 +442,16 @@ def test_finish_account_feeds_the_loaded_rules_to_the_categorizer(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """
-    Hand the categorizer the rules the group join actually produced.
-
-    A committed row cannot tell a rule that never loaded from a categorizer that
-    ignored it, so the hand-off itself is observed: the expense category has to
-    arrive with its lower-cased keyword list on the OUT side, which is what the
-    group join is there to decide.
+    Check the sign and normalized keyword list handed to the shared engine.
     """
-    seen: list[dict[str, list[CategoryRule]]] = []
-    real = ingest.categorize_rows
+    seen: list[Engine] = []
+    real = Engine.fallback
 
-    def spy(rows: list[SyncRow], rules: dict[str, list[CategoryRule]]) -> list[SyncRow]:
-        seen.append(rules)
-        return real(rows, rules)
+    def spy(engine: Engine, facts: Facts) -> int | None:
+        seen.append(engine)
+        return real(engine, facts)
 
-    monkeypatch.setattr(conns, "categorize_rows", spy)
+    monkeypatch.setattr(Engine, "fallback", spy)
     c = _db(tmp_path)
     c.execute(
         "INSERT INTO category_groups (id, user_id, name, sort, type_id)"
@@ -459,10 +464,8 @@ def test_finish_account_feeds_the_loaded_rules_to_the_categorizer(
     c.commit()
     feed = [_row_on("4321", "2026-01-01", -100, "CAFE")]
     _finish_account(SyncContext(c, _connection_row(), {}, None, 1), 2, SyncResult(rows=feed))
-    assert seen[0] == {
-        "IN": [],
-        "OUT": [CategoryRule(category_id=9, name="Food", keywords=["cafe"])],
-    }
+    assert seen[0].signs == {9: -1}
+    assert seen[0].keywords == [(9, ["cafe"])]
     c.close()
 
 
@@ -595,7 +598,9 @@ def _install_runner(
 
 
 def _context(c: dbmod.DatabaseConnection, **overrides: Cell) -> SyncContext:
-    """Build a sync context for connection 1 owned by user 1."""
+    """
+    Build a sync context for connection 1 owned by user 1.
+    """
     return SyncContext(
         connection=c,
         row=_connection_row(**overrides),

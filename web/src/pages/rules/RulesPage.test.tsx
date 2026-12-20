@@ -1,0 +1,452 @@
+import { fireEvent } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { beforeEach, expect, it, vi } from "vitest";
+import { renderUI, resetStore, seed, tx, screen, waitFor } from "../../test/render.jsx";
+import { api } from "../../api.js";
+import { useStore } from "../../store.js";
+import Tree from "./Tree.jsx";
+import RulesPage from "./RulesPage.jsx";
+import * as engine from "./model.js";
+
+const rule = engine.newRule(2, "Food");
+const document: engine.Document = { version: 1, revision: 0, rules: [rule] };
+const result: engine.Preview = {
+    token: "preview",
+    rows: [1, 2, 3, 4].map((id) => ({
+        id,
+        category: id <= 2 ? 2 : null,
+        pending: id <= 2,
+        comment: "Takeaway",
+        hits: id <= 2 ? [rule.id] : [],
+    })),
+};
+function mount() {
+    const snapshot = seed({
+        transactions: [
+            tx(1, { description: "Food A" }),
+            tx(2, { description: "Food B" }),
+            tx(3, { description: "Cafe", categoryId: 2, date: "2026-02-01" }),
+            tx(4, { description: "Cafe" }),
+        ],
+    });
+    return renderUI(
+        <MemoryRouter>
+            <RulesPage snapshot={snapshot} />
+        </MemoryRouter>,
+    );
+}
+beforeEach(() => {
+    vi.restoreAllMocks();
+    resetStore();
+    vi.spyOn(engine, "read").mockResolvedValue(document);
+    vi.spyOn(engine, "preview").mockResolvedValue(result);
+    vi.spyOn(engine, "activity").mockResolvedValue([]);
+});
+it("does not save or apply a dry run and sends only checked IDs", async () => {
+    const apply = vi.spyOn(engine, "apply").mockResolvedValue({ updated: 1 });
+    vi.spyOn(useStore.getState(), "load").mockResolvedValue(null);
+    const { user } = mount();
+    await user.click(await screen.findByText("Run rules"));
+    await user.click(await screen.findByLabelText("Apply to transaction 1"));
+    expect(apply).not.toHaveBeenCalled();
+    await user.click(screen.getByText("Apply 1 change"));
+    expect(apply).toHaveBeenCalledWith("preview", [2]);
+});
+it("recomputes uncovered IDs on click, not from stale summary data", async () => {
+    const link = vi.spyOn(api, "createTransactionLink").mockResolvedValue({ link: "selection" });
+    const { user } = mount();
+    await user.click(await screen.findByText("Coverage"));
+    expect(screen.getByText("2 uncovered transactions")).toBeVisible();
+    vi.mocked(engine.preview).mockResolvedValue({ ...result, rows: result.rows.slice(0, 3) });
+    await user.click(screen.getByText("Show uncovered transactions"));
+    await waitFor(() => expect(link).toHaveBeenCalledWith([3]));
+});
+it("reviews a recurring gap in the builder before saving", async () => {
+    const save = vi.spyOn(engine, "save").mockResolvedValue(document);
+    const { user } = mount();
+    await user.click(await screen.findByText("Suggestions"));
+    await user.click(screen.getByText("Review rule"));
+    expect(screen.getByPlaceholderText("Rule name")).toHaveValue("Cafe");
+    expect(save).not.toHaveBeenCalled();
+    await user.click(screen.getByText("Condition"));
+    await user.click(screen.getByText("Group"));
+    expect(screen.getAllByPlaceholderText("Value")).toHaveLength(3);
+    await user.click(screen.getAllByRole("button", { name: "Remove condition" })[1]!);
+    await waitFor(() => expect(screen.getByText("Save rule")).toBeDisabled());
+});
+it("keeps exact kopecks through nested amounts and rejects incomplete ranges", () => {
+    const range: engine.Group = {
+        mode: "any",
+        nodes: [{ field: "amount", op: "between", value: "0.01", end: "19.99" }],
+    };
+    const nested: engine.Group = { mode: "all", nodes: [range] };
+    const stored = engine.amounts(nested, true);
+    expect(engine.summary(stored)).toContain("0.01 ₽ – 19.99 ₽");
+    expect(engine.amounts(stored, false)).toEqual(nested);
+    expect(engine.complete({ mode: "all", nodes: [engine.blank()] })).toBe(false);
+});
+const click = (text: string) => fireEvent.click(screen.getByText(text));
+const change = (placeholder: string, value: string) =>
+    fireEvent.change(screen.getByPlaceholderText(placeholder), { target: { value } });
+it("edits, previews and saves the same rule id", async () => {
+    const save = vi.spyOn(engine, "save").mockResolvedValue(document);
+    const { container, user } = mount();
+    await user.click(await screen.findByText("Food"));
+    change("Rule name", "Updated");
+    change("Optional comment", "Lunch");
+    change("Value", "Soup");
+    await user.click(container.querySelector(".split section > .gsel")!);
+    await user.click(screen.getByRole("option", { name: "Rent" }));
+    await screen.findByText(/2 matches/);
+    click("Save rule");
+    expect(save).toHaveBeenCalledWith(
+        expect.objectContaining({
+            rules: [
+                expect.objectContaining({
+                    id: rule.id,
+                    comment: "Lunch",
+                    category: 3,
+                    name: "Updated",
+                }),
+            ],
+        }),
+    );
+    await waitFor(() => expect(screen.queryByPlaceholderText("Rule name")).toBeNull());
+});
+it("filters and pauses without rewriting history", async () => {
+    const save = vi.spyOn(engine, "save").mockResolvedValue(document);
+    const { container } = mount();
+    await screen.findByText("Food");
+    fireEvent.click(screen.getByText("Active rules"));
+    change("Search rules…", "unknown");
+    expect(screen.queryByText("Food")).toBeNull();
+    fireEvent.click(container.querySelector(".metrics button:last-child")!);
+    expect(screen.queryByText("Food")).toBeNull();
+    fireEvent.click(container.querySelector(".conflict-filter")!);
+    fireEvent.click(screen.getByLabelText("Food"));
+    expect(save).toHaveBeenCalledWith(
+        expect.objectContaining({ rules: [expect.objectContaining({ enabled: false })] }),
+    );
+    await waitFor(() => expect(screen.getByLabelText("Food")).toBeEnabled());
+});
+it("refreshes history on undo without waiting for the snapshot to change", async () => {
+    const undo = vi.spyOn(engine, "undo").mockResolvedValue({ updated: 1 });
+    vi.spyOn(useStore.getState(), "load").mockResolvedValue("Refresh failed");
+    vi.mocked(engine.activity).mockResolvedValueOnce([
+        { id: 4, at: "2026-03-04", kind: "rules.applied", count: 1 },
+    ]);
+    mount();
+    fireEvent.click(await screen.findByText("Activity"));
+    fireEvent.click(await screen.findByText("Undo run"));
+    expect(await screen.findByText("No rule activity yet.")).toBeVisible();
+    expect(await screen.findByText("Refresh failed")).toBeVisible();
+    expect(undo).toHaveBeenCalledWith(4);
+});
+it("reports read and activity failures", async () => {
+    vi.mocked(engine.read).mockRejectedValueOnce(new Error("Read failed"));
+    const view = mount();
+    expect(await screen.findByText("Read failed")).toBeVisible();
+    view.unmount();
+    vi.mocked(engine.activity).mockRejectedValueOnce(new Error("History failed"));
+    mount();
+    fireEvent.click(await screen.findByText("Activity"));
+    expect(await screen.findByText("History failed")).toBeVisible();
+});
+it("shows a refresh failure after converting legacy categories", async () => {
+    const convert = vi.spyOn(engine, "convert").mockResolvedValue(document);
+    vi.spyOn(useStore.getState(), "load").mockResolvedValue("Reload required");
+    mount();
+    fireEvent.click(await screen.findByText("Convert keywords to rules"));
+    expect(await screen.findByText("Reload required")).toBeVisible();
+    expect(convert).toHaveBeenCalledWith(0, [[2, ["food"]]]);
+});
+it("closes both docked panels and recovers from an apply refresh failure", async () => {
+    vi.spyOn(engine, "apply").mockResolvedValue({ updated: 2 });
+    vi.spyOn(useStore.getState(), "load").mockResolvedValue("Reload ledger");
+    mount();
+    fireEvent.click(await screen.findByText("New rule"));
+    fireEvent.click(screen.getByLabelText("Close New rule"));
+    click("Run rules");
+    fireEvent.click(await screen.findByLabelText("Close Run rules"));
+    click("Run rules");
+    fireEvent.click(await screen.findByText("Apply 2 changes"));
+    expect(await screen.findByText("Reload ledger")).toBeVisible();
+});
+it("opens a multi-row selection across months", async () => {
+    const link = vi.spyOn(api, "createTransactionLink").mockResolvedValue({ link: "many" });
+    const { container } = mount();
+    await screen.findByText("Food");
+    fireEvent.click(container.querySelectorAll(".metrics button")[1]!);
+    click("Show uncovered transactions");
+    await waitFor(() => expect(link).toHaveBeenCalledWith([3, 4]));
+});
+it("reorders via drag and rolls back a stale write, cancelling interrupted gestures", async () => {
+    const second = engine.newRule(3, "Rent bill");
+    vi.mocked(engine.read).mockResolvedValue({ ...document, rules: [rule, second] });
+    const save = vi.spyOn(engine, "save").mockRejectedValue(new Error("Revision changed"));
+    const { container } = mount();
+    await screen.findByText("Food");
+    const handle = container.querySelector<HTMLElement>(".handle")!;
+    handle.setPointerCapture = vi.fn();
+    const animate = vi.fn();
+    Object.defineProperty(HTMLElement.prototype, "animate", { value: animate, configurable: true });
+    const scroll = vi.spyOn(window, "scrollBy").mockImplementation(() => {});
+    const start = () =>
+        fireEvent.pointerDown(handle, { isPrimary: true, button: 0, clientY: 100, pointerId: 1 });
+    const drag = () => {
+        start();
+        fireEvent.pointerMove(handle, { clientY: 102 });
+        fireEvent.pointerMove(handle, { clientY: 200 });
+    };
+    for (const event of ["pointercancel", "lostpointercapture", "blur", "resize", "keydown"]) {
+        drag();
+        expect(container.querySelector(".slot")).not.toBeNull();
+        if (event === "keydown") fireEvent.keyDown(window, { key: "Escape" });
+        else fireEvent(event === "blur" || event === "resize" ? window : handle, new Event(event));
+        expect(container.querySelector(".carried")).toBeNull();
+        expect(save).not.toHaveBeenCalled();
+    }
+    drag();
+    fireEvent.pointerMove(handle, { clientY: innerHeight + 20 });
+    await waitFor(() => expect(scroll).toHaveBeenCalled());
+    fireEvent.pointerMove(handle, { clientY: 0 });
+    await waitFor(() => expect(scroll).toHaveBeenCalledWith(0, -16));
+    fireEvent.pointerMove(handle, { clientY: 200 });
+    const ghost = container.querySelector<HTMLElement>(".carried")!;
+    vi.spyOn(ghost, "getBoundingClientRect").mockReturnValue(new DOMRect(10, 30, 150, 30));
+    fireEvent.pointerUp(handle);
+    expect(await screen.findByText("Revision changed")).toBeVisible();
+    expect(save).toHaveBeenCalledExactlyOnceWith({ ...document, rules: [second, rule] });
+    expect(animate).toHaveBeenCalled();
+    expect(container.querySelector(".item .name")).toHaveTextContent("Food");
+    Reflect.deleteProperty(HTMLElement.prototype, "animate");
+    scroll.mockRestore();
+});
+it("duplicates, promotes and deletes via the row actions", async () => {
+    const second = engine.newRule(3, "Rent bill");
+    vi.mocked(engine.read).mockResolvedValue({ ...document, rules: [rule, second] });
+    const save = vi.spyOn(engine, "save").mockImplementation(async (doc) => doc);
+    const { user } = mount();
+    await screen.findByText("Food");
+    const menu = async (index: number, name: string) => {
+        await user.click(screen.getAllByLabelText("Actions")[index]!);
+        await user.click(await screen.findByText(name));
+    };
+    await menu(1, "Duplicate");
+    expect(screen.getByPlaceholderText("Rule name")).toHaveValue("Rent bill copy");
+    fireEvent.click(screen.getByLabelText("Close New rule"));
+    await menu(1, "Move to top");
+    expect(save).toHaveBeenCalledWith({ ...document, rules: [second, rule] });
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    await menu(0, "Delete");
+    expect(save).toHaveBeenLastCalledWith(document);
+});
+it("distinguishes empty account, empty document and no search results", async () => {
+    vi.mocked(engine.read)
+        .mockResolvedValueOnce({ ...document, rules: [] })
+        .mockResolvedValueOnce({ ...document, rules: [] });
+    for (const categories of [[], [{ id: 2, groupId: 2, name: "Bakery", keywords: "" }]]) {
+        const view = renderUI(
+            <MemoryRouter>
+                <RulesPage snapshot={seed({ categories })} />
+            </MemoryRouter>,
+        );
+        expect(
+            await screen.findByText(categories.length ? /Create your first/ : /Create a category/),
+        ).toBeVisible();
+        view.unmount();
+    }
+    const view = renderUI(
+        <MemoryRouter>
+            <RulesPage snapshot={seed({ categories: [] })} />
+        </MemoryRouter>,
+    );
+    await screen.findByText("Food");
+    change("Search rules…", "nothing");
+    expect(screen.getByText("No matching rules.")).toBeVisible();
+    view.unmount();
+});
+it("keeps unsaved draft disabled if the preview fails", async () => {
+    vi.mocked(engine.preview).mockResolvedValueOnce(result).mockRejectedValue(new Error("offline"));
+    mount();
+    fireEvent.click(await screen.findByText("Food"));
+    await waitFor(() => expect(engine.preview).toHaveBeenCalledTimes(2));
+    expect(screen.getByText("Save rule")).toBeDisabled();
+});
+it("handles past activity and reselecting a history row", async () => {
+    vi.mocked(engine.activity).mockResolvedValue([
+        { id: 1, kind: "rules.saved", count: 1, at: "2026-01-01" },
+        { id: 2, kind: "rules.undone", count: 3, at: "2026-01-02" },
+    ]);
+    mount();
+    fireEvent.click(await screen.findByText("Activity"));
+    expect(await screen.findByText("Saved 1 rules")).toBeVisible();
+    expect(screen.getByText("Undid 3 changes")).toBeVisible();
+    click("Run rules");
+    const box = await screen.findByLabelText("Apply to transaction 1");
+    fireEvent.click(box);
+    fireEvent.click(box);
+    expect(screen.getByText("Apply 2 changes")).toBeEnabled();
+});
+it("switches nested comparisons without leaking the previous upper bound", async () => {
+    const { user, container } = mount();
+    fireEvent.click(await screen.findByText("New rule"));
+    click("Group");
+    const choose = async (index: number, name: string) => {
+        await user.click(container.querySelectorAll(".tree .tree .gsel")[index]!);
+        await user.click(screen.getByRole("option", { name }));
+    };
+    await choose(0, "any");
+    await choose(1, "Amount");
+    await choose(2, "between");
+    change("Upper bound, ₽", "125");
+    expect(screen.getByText(/non-negative amount/)).toBeVisible();
+    await choose(1, "Account");
+    await choose(1, "Direction");
+    await choose(3, "income");
+    await choose(1, "Date");
+    await choose(2, "month");
+    await choose(3, "February");
+    await choose(2, "between");
+    await user.click(screen.getAllByRole("button", { name: "Date" })[1]!);
+    const date = screen.getByRole("textbox", { name: "Date" });
+    fireEvent.change(date, { target: { value: "12.03.2026" } });
+    fireEvent.blur(date);
+    await choose(1, "Amount");
+    await choose(2, "between");
+    expect(screen.getByPlaceholderText("Upper bound, ₽")).toHaveValue("");
+});
+it("shows protected and conflicting matches, retaining a failed draft and confirmation", async () => {
+    const extra = { ...engine.newRule(3, "Other"), enabled: false };
+    vi.mocked(engine.read).mockResolvedValue({ ...document, rules: [rule, extra] });
+    vi.mocked(engine.preview).mockResolvedValue({
+        ...result,
+        rows: [{ ...result.rows[0]!, pending: false, hits: [rule.id, extra.id] }, result.rows[1]!],
+    });
+    vi.spyOn(engine, "save").mockRejectedValue(new Error("Stale edit"));
+    vi.spyOn(engine, "apply").mockRejectedValue(new Error("Stale run"));
+    const { container } = renderUI(
+        <MemoryRouter>
+            <RulesPage snapshot={seed({ transactions: [tx(1, { description: "" }), tx(2)] })} />
+        </MemoryRouter>,
+    );
+    await screen.findByText("Food");
+    fireEvent.click(container.querySelector(".conflict-filter")!);
+    click("Food");
+    change("Rule name", "");
+    expect(await screen.findByText("#1")).toBeVisible();
+    expect(screen.getByText(/Protected/)).toBeVisible();
+    change("Rule name", "New name");
+    await waitFor(() => expect(screen.getByText("Save rule")).toBeEnabled());
+    click("Save rule");
+    expect(await screen.findAllByText("Stale edit")).toHaveLength(2);
+    fireEvent.click(screen.getByLabelText("Close Edit rule"));
+    click("Run rules");
+    fireEvent.click(await screen.findByText("Apply 1 change"));
+    expect(await screen.findAllByText("Stale run")).toHaveLength(2);
+});
+it("ranks gaps and does not infer a category from conflicting assignments", async () => {
+    vi.mocked(engine.preview).mockResolvedValue({
+        ...result,
+        rows: [...result.rows, { ...result.rows[3]!, id: 5 }].map((r) => ({
+            ...r,
+            category: null,
+        })),
+    });
+    renderUI(
+        <MemoryRouter>
+            <RulesPage
+                snapshot={seed({
+                    transactions: [1, 2, 3, 4, 5].map((id) =>
+                        tx(id, { description: id < 3 ? "Bus" : "Cafe", categoryId: (id % 2) + 2 }),
+                    ),
+                })}
+            />
+        </MemoryRouter>,
+    );
+    fireEvent.click(await screen.findByText("Suggestions"));
+    fireEvent.click(screen.getAllByText("Review rule")[0]!);
+    expect(screen.getByPlaceholderText("Rule name")).toHaveValue("Cafe");
+});
+it("renders missing range endpoints and commits a calendar bound", async () => {
+    const between: engine.Rule = {
+        ...rule,
+        when: {
+            mode: "all",
+            nodes: [
+                { field: "amount", op: "between", value: "100" },
+                { field: "date", op: "between", value: "2026-03-01" },
+            ],
+        },
+    };
+    const set = vi.fn();
+    const { user, container } = renderUI(<Tree set={set} group={between.when} accounts={[]} />);
+    expect(screen.getByPlaceholderText("Upper bound, ₽")).toHaveValue("");
+    await user.click(container.querySelectorAll(".tx-date-cell .tx-edit")[1]!);
+    const date = screen.getByRole("textbox", { name: "Date" });
+    await user.type(date, "12032026{Enter}");
+    expect(set).toHaveBeenCalledWith({
+        mode: "all",
+        nodes: [between.when.nodes[0], { ...between.when.nodes[1], end: "2026-03-12" }],
+    });
+});
+it("shifts preceding rows when dragging upwards and restores them on cancel", async () => {
+    vi.mocked(engine.read).mockResolvedValue({
+        ...document,
+        rules: [rule, engine.newRule(3, "Rent bill"), engine.newRule(2, "Food B")],
+    });
+    const { container } = mount();
+    await screen.findByText("Food");
+    const handle = container.querySelectorAll<HTMLElement>(".handle")[1]!;
+    handle.setPointerCapture = vi.fn();
+    fireEvent.pointerDown(handle, { isPrimary: true, button: 0, clientY: 100, pointerId: 1 });
+    fireEvent.pointerMove(handle, { clientY: 50 });
+    const first = container.querySelector<HTMLElement>("[data-priority]")!;
+    expect(first.style.transform).toContain("translateY");
+    fireEvent.pointerCancel(handle);
+    expect(first.style.transform).toBe("");
+});
+it("invalidates a pending run before saving an edited rule set", async () => {
+    vi.spyOn(engine, "save").mockResolvedValue({ ...document, revision: 1 });
+    mount();
+    fireEvent.click(await screen.findByText("Run rules"));
+    await screen.findByText("Apply 2 changes");
+    fireEvent.click(screen.getByLabelText("Food"));
+    expect(screen.queryByText("Apply 2 changes")).toBeNull();
+    await waitFor(() => expect(screen.getByLabelText("Food")).toBeEnabled());
+});
+it("cancels a detached drag before and after the first move", async () => {
+    vi.mocked(engine.read).mockResolvedValue({
+        ...document,
+        rules: [rule, engine.newRule(3, "Rent bill")],
+    });
+    const save = vi.spyOn(engine, "save").mockResolvedValue(document);
+    for (const started of [false, true]) {
+        const view = mount();
+        await screen.findByText("Food");
+        const handle = view.container.querySelector<HTMLElement>(".handle")!;
+        handle.setPointerCapture = vi.fn();
+        fireEvent.pointerDown(handle, { isPrimary: true, button: 0, clientY: 100, pointerId: 1 });
+        if (started) fireEvent.pointerMove(handle, { clientY: 200 });
+        const parent = handle.closest(".rule-body")!;
+        view.unmount();
+        if (!started) fireEvent.pointerMove(handle, { clientY: 200 });
+        await waitFor(() => expect(parent.querySelector(".carried")).toBeNull());
+        fireEvent.pointerUp(handle);
+        expect(save).not.toHaveBeenCalled();
+    }
+});
+it("shows range feedback and retains both draft magnitudes", () => {
+    renderUI(
+        <Tree
+            accounts={[]}
+            set={vi.fn()}
+            group={{
+                mode: "all",
+                nodes: [{ field: "amount", op: "between", value: "200", end: "100" }],
+            }}
+        />,
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent("upper bound");
+    expect(screen.getByPlaceholderText("Amount, ₽")).toHaveValue("200");
+});

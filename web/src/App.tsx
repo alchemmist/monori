@@ -10,7 +10,7 @@ import {
     useRef,
     useState,
 } from "react";
-import { Navigate, NavLink, useLocation } from "react-router-dom";
+import { Navigate, NavLink, useNavigate, useLocation } from "react-router-dom";
 import PageLoader, { LoaderOverlay } from "./components/PageLoader.jsx";
 import {
     ChartColumn,
@@ -43,6 +43,7 @@ const AdminPage = lazy(() => import("./pages/AdminPage.jsx"));
 const loadTransactions = () => import("./pages/TransactionsPage.jsx");
 const TransactionsPage = lazy(loadTransactions);
 import AccountsPage from "./pages/AccountsPage.jsx";
+const RulesPage = lazy(() => import("./pages/rules/RulesPage.jsx"));
 const CategoriesPage = lazy(() => import("./pages/CategoriesPage.jsx"));
 const SettingsPage = lazy(() => import("./pages/SettingsPage.jsx"));
 import TabHost from "./components/TabHost.jsx";
@@ -50,7 +51,14 @@ import NotFound from "./components/NotFound.jsx";
 import type { ThemePreference } from "./types.js";
 
 type Page =
-    "budget" | "dashboard" | "transactions" | "accounts" | "categories" | "settings" | "admin";
+    | "budget"
+    | "dashboard"
+    | "transactions"
+    | "accounts"
+    | "categories"
+    | "rules"
+    | "settings"
+    | "admin";
 type MainPage = Exclude<Page, "settings" | "admin">;
 
 const NAV: Array<{ id: MainPage; title: string; icon: typeof LayoutHeaderCellsLarge }> = [
@@ -58,6 +66,7 @@ const NAV: Array<{ id: MainPage; title: string; icon: typeof LayoutHeaderCellsLa
     { id: "dashboard", title: "Dashboard", icon: ChartColumn },
     { id: "transactions", title: "Transactions", icon: ListUl },
     { id: "accounts", title: "Accounts", icon: Wallet },
+    { id: "rules", title: "Rules", icon: SlidersVertical },
     { id: "categories", title: "Categories", icon: Tags },
 ];
 
@@ -67,7 +76,6 @@ const SOON = [
     { title: "Debts & loans", icon: Receipt, issue: 20 },
     { title: "Reports", icon: ChartPie, issue: 18 },
     { title: "Import history", icon: ClockArrowRotateLeft, issue: 22 },
-    { title: "Rules", icon: SlidersVertical, issue: 21 },
 ];
 
 // the sidebar's bug button opens a pre-labelled GitHub issue carrying the
@@ -87,6 +95,7 @@ const PAGE_PATHS: Record<Page, string> = {
     transactions: "/transactions",
     accounts: "/accounts",
     categories: "/categories",
+    rules: "/rules",
     settings: "/settings",
     admin: "/admin",
 };
@@ -96,6 +105,7 @@ const PAGE_ENTRIES: Array<[Page, string]> = [
     ["dashboard", PAGE_PATHS.dashboard],
     ["transactions", PAGE_PATHS.transactions],
     ["accounts", PAGE_PATHS.accounts],
+    ["rules", PAGE_PATHS.rules],
     ["categories", PAGE_PATHS.categories],
     ["settings", PAGE_PATHS.settings],
     ["admin", PAGE_PATHS.admin],
@@ -117,6 +127,7 @@ export default function App({
     onThemeChange: (value: ThemePreference) => void;
 }) {
     const location = useLocation();
+    const navigate = useNavigate();
     const snapshot = useStore((s) => s.snapshot);
     const loading = useStore((s) => s.loading);
     const txProgress = useStore((s) => s.txProgress);
@@ -256,7 +267,8 @@ export default function App({
         ) : (
             <PageLoader />
         );
-    const needsHistory = page === "budget" || page === "dashboard" || page === "accounts";
+    const needsHistory =
+        page === "budget" || page === "dashboard" || page === "accounts" || page === "rules";
     return (
         <div className="layout">
             <Sidebar page={page} basePath={basePath} />
@@ -310,9 +322,19 @@ export default function App({
                                 lastYear={lastYear}
                             />
                         )}
-                        {page === "transactions" && <TransactionsPage key={location.key} />}
+                        {page === "transactions" && (
+                            <TransactionsPage
+                                key={location.key}
+                                createRule={(ids) =>
+                                    void navigate("/rules", { state: { ruleIds: ids } })
+                                }
+                            />
+                        )}
                         {page === "accounts" && !txProgress && !incomplete && <AccountsPage />}
                         {page === "categories" && <CategoriesPage />}
+                        {page === "rules" && !demo && !txProgress && !incomplete && snapshot && (
+                            <RulesPage snapshot={snapshot} />
+                        )}
                         {page === "admin" && user?.isAdmin === true && <AdminPage />}
                         {page === "settings" && (
                             <SettingsPage
@@ -396,19 +418,21 @@ function Sidebar({ page, basePath }: { page: Page; basePath: string }) {
                     </span>
                 </div>
             </div>
-            {NAV.map(({ id, title, icon: Icon }) => (
-                <NavLink
-                    key={id}
-                    to={`${basePath}${PAGE_PATHS[id]}`}
-                    className={({ isActive }) =>
-                        `sidebar__item ${isActive ? "sidebar__item_active" : ""}`
-                    }
-                    title={collapsed ? title : undefined}
-                >
-                    <Icon width={16} height={16} />
-                    <span className="sidebar__label">{title}</span>
-                </NavLink>
-            ))}
+            {NAV.filter((item) => item.id !== "rules" || !basePath).map(
+                ({ id, title, icon: Icon }) => (
+                    <NavLink
+                        key={id}
+                        to={`${basePath}${PAGE_PATHS[id]}`}
+                        className={({ isActive }) =>
+                            `sidebar__item ${isActive ? "sidebar__item_active" : ""}`
+                        }
+                        title={collapsed ? title : undefined}
+                    >
+                        <Icon width={16} height={16} />
+                        <span className="sidebar__label">{title}</span>
+                    </NavLink>
+                ),
+            )}
 
             <div className="sidebar__gap" />
             {SOON.map(({ title, icon: Icon }) => (

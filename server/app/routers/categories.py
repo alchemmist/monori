@@ -23,6 +23,7 @@ from monori.server.app.db_records import (
 )
 from monori.server.app.deps import IdResponse, conn
 from monori.server.app.domain_types import GoalStatus
+from monori.server.app.rules import load_engine
 from monori.server.app.value_types import MAX_MONEY
 
 router = APIRouter(prefix="/api/categories", tags=["categories"])
@@ -350,10 +351,13 @@ def delete_category(
     c = conn()
     try:
         c.execute("PRAGMA foreign_keys=ON")
+        begin_write(c)
         if not _owned_category(c, cat_id, uid):
             raise HTTPException(404, "category not found")
         if c.execute("SELECT 1 FROM splits WHERE category_id=? LIMIT 1", (cat_id,)).fetchone():
             raise HTTPException(409, "category is used by transaction splits; merge it first")
+        if any(r.category == cat_id for r in load_engine(c, uid).document.rules):
+            raise HTTPException(409, "Reassign this category in Rules first.")
         c.execute("DELETE FROM categories WHERE id=?", (cat_id,))
         c.commit()
         return OkResponse(ok=True)
@@ -446,6 +450,8 @@ def merge_category(
             (_merge_keywords(dst.keywords, src.keywords), body.into),
         )
         _combine_budgets(c, cat_id, body.into)
+        if any(r.category == cat_id for r in load_engine(c, uid).document.rules):
+            raise HTTPException(409, "Reassign this category in Rules first.")
         c.execute("DELETE FROM categories WHERE id=?", (cat_id,))
         c.commit()
         return OkResponse(ok=True)

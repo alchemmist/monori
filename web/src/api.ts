@@ -203,6 +203,23 @@ async function readView(response: Response, floor: number): Promise<Snapshot> {
     return snapshot;
 }
 
+export function rulesRequest<S extends z.ZodType>(
+    path: string,
+    schema: S,
+    body?: unknown,
+    method = "POST",
+) {
+    return apiFetch(
+        "/api/rules" + path,
+        body === undefined
+            ? {}
+            : {
+                  method,
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify(body),
+              },
+    ).then(json(schema));
+}
 export const api = {
     async budgetBasis(floor: string) {
         const response = await apiFetch(`/api/budgets/basis?floor=${encodeURIComponent(floor)}`);
