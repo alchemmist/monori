@@ -78,13 +78,20 @@ test("new cards clear saved positions and narrow views leave storage intact", as
             }),
         )
         .toBe(false);
+    const preset = page.locator(".preset-row").getByRole("button", { name: "1y", exact: true });
+    await preset.click();
+    await edit.click();
+    await page.getByText("Reset layout").click();
     for (const width of [640, 390]) {
         await page.setViewportSize({ width, height: 844 });
         await expect(page.locator(".balance-row")).toBeVisible();
+        await expect(preset).toHaveAttribute("data-selected", "true");
         await expect(edit).toHaveCount(0);
         await expect(page.getByRole("heading", { name: /Yearly analytics/ })).toBeVisible();
     }
     await page.setViewportSize({ width: 1280, height: 900 });
+    await expect(preset).toHaveAttribute("data-selected", "true");
+    await page.getByText("Cancel", { exact: true }).click();
     await expect(edit).toBeVisible();
     expect(await page.evaluate((key) => localStorage.getItem(key), key)).toBe(saved);
 });

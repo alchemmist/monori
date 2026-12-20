@@ -113,6 +113,7 @@ export function useDashboardCards({
         year: String(now.getFullYear()),
         month: "all",
     });
+    const [trendRange, setTrendRange] = useState<TrendRange | null>(null);
     const [acctFilter, setAcctFilter] = useState("all");
 
     const accounts = snapshot.accounts;
@@ -210,7 +211,10 @@ export function useDashboardCards({
         filter: accounts.length > 1 && (
             <InlineSelect
                 value={acctFilter}
-                onChange={setAcctFilter}
+                onChange={(value) => {
+                    setAcctFilter(value);
+                    setTrendRange(null);
+                }}
                 data={[
                     { value: "all", label: "All accounts" },
                     ...accounts.map((a) => ({ value: String(a.id), label: a.name })),
@@ -222,7 +226,7 @@ export function useDashboardCards({
             return (
                 <div key={a.id} className="card balance-card">
                     <div className="balance-card__name">
-                        <AccountBadge account={a} size={20} /> {a.name}
+                        <AccountBadge account={a} size={20} /> <span title={a.name}>{a.name}</span>
                     </div>
                     <div
                         className="balance-card__value num"
@@ -322,7 +326,14 @@ export function useDashboardCards({
             trend: widgetCard(
                 410,
                 260,
-                <TrendChart key={acctFilter} closed={closed} now={now} rates={kpis.rates} />,
+                <TrendChart
+                    key={acctFilter}
+                    trendRange={trendRange}
+                    setTrendRange={setTrendRange}
+                    closed={closed}
+                    now={now}
+                    rates={kpis.rates}
+                />,
             ),
             spending: widgetCard(
                 220,
@@ -604,17 +615,19 @@ function Kpi({
 }
 
 function TrendChart({
+    trendRange,
+    setTrendRange,
     rates,
     closed,
     now,
 }: {
+    trendRange: TrendRange | null;
+    setTrendRange: (range: TrendRange) => void;
     rates: Record<string, number | null>;
     closed: [string, { income: number; expense: number }][];
     now: Date;
 }) {
     const items = useMemo(() => closed.map(([key, v]) => ({ key, value: v.expense })), [closed]);
-    // Time window over `closed` for the trend chart: [loIdx, hiIdx] inclusive.
-    const [trendRange, setTrendRange] = useState<TrendRange | null>(null); // null = default 3y
     const presetRange = (id: PresetId): TrendRange => {
         const n = closed.length;
         if (n === 0) return [0, 0];

@@ -19,6 +19,12 @@
     min-height: 0;
 }
 
+.dash-grid-card .balance-card__name > span:last-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
 .dash-grid-card .balance-card__value {
     font-size: 26px;
 }
