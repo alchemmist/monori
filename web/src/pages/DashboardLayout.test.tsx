@@ -126,6 +126,9 @@ it("scales only overflowing numbers and releases the observer", () => {
     const width = vi.spyOn(number.parentElement!, "clientWidth", "get").mockReturnValue(60);
     update();
     expect(number.style.transform).toBe("scale(0.5)");
+    const write = vi.spyOn(number.style, "transform", "set");
+    update();
+    expect(write).not.toHaveBeenCalled();
     width.mockReturnValue(200);
     update();
     expect(number.style.transform).toBe("");
