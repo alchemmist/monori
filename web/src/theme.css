@@ -110,18 +110,14 @@
 
 /* ---------- DARK ---------- */
 
-/*
- * Dark theme: a flat, deep near-black canvas (the approved look) with
- * frosted-glass cards that sit a step lighter than the canvas. Neutrals carry a
- * faint violet cast; the orange accent and green/red money colors are unchanged.
- */
+/* Use the same warm canvas for the page and opaque panels. */
 .theme-dark {
-    --m-bg: #08070d;
     --m-canvas: #221d22;
-    --m-surface: #0d0b15;
-    --m-surface-hover: #2a242a;
-    --m-surface-raised: #141020;
-    --m-border: #221d31;
+    --m-bg: var(--m-canvas);
+    --m-surface: var(--m-canvas);
+    --m-surface-hover: #342d34;
+    --m-surface-raised: #2a242a;
+    --m-border: #403840;
     --m-border-soft: #2c252c;
     --m-text: #f2f1f6;
     --m-text-dim: #a3a0b0;

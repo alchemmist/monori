@@ -17,11 +17,17 @@
     content: "";
     position: absolute;
     inset: 0;
-    background: var(--m-bg);
+    background: var(--m-canvas);
 }
 
+/* Keep one coin spinning while the backdrop moves into the content area. */
+.layout:has(.page-loader) ~ .loader-overlay,
 .page-loader ~ .loader-overlay {
     display: grid;
+}
+
+.layout:has(.page-loader) ~ .loader-overlay::before {
+    display: none;
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -29,7 +35,6 @@
         transition: display 820ms allow-discrete;
     }
 
-    /* Hand off directly to the in-page loader while history is still loading. */
     .layout:has(.page-loader) ~ .loader-overlay,
     .page-loader ~ .loader-overlay {
         transition: none;
@@ -54,11 +59,19 @@
         transition: opacity 520ms cubic-bezier(0.33, 0, 0.18, 1);
     }
 
-    .page-loader ~ .loader-overlay::before,
-    .page-loader ~ .loader-overlay .mint {
+    .page-loader ~ .loader-overlay::before {
         --reveal-radius: -55%;
         opacity: 1;
         transition: none;
+    }
+
+    .layout:has(.page-loader) ~ .loader-overlay .mint,
+    .page-loader ~ .loader-overlay .mint {
+        opacity: 1;
+
+        @starting-style {
+            opacity: 0;
+        }
     }
 }
 

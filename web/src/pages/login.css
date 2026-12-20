@@ -183,7 +183,7 @@
 
 /* ---------- dark variant: follows the theme from localStorage, no toggle ---------- */
 .theme-dark .login {
-    background: radial-gradient(120% 90% at 82% -12%, #17102a 0%, #0a0812 46%, #060509 100%);
+    background: var(--m-canvas);
 }
 
 .theme-dark .login__brand,
