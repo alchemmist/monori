@@ -89,6 +89,7 @@ export default function Tree({
                             onChange={(field) =>
                                 update(i, {
                                     field,
+                                    end: "",
                                     op: operators(field)[0]!,
                                     value: field === "direction" ? "expense" : "",
                                 })
@@ -159,6 +160,11 @@ export default function Tree({
                                     onChange={(end) => update(i, { ...n, end })}
                                 />
                             ))}
+                        {n.field === "amount" && (
+                            <small>
+                                Use a non-negative amount. Choose Direction for income or expense.
+                            </small>
+                        )}
                         {remove}
                     </div>
                 );

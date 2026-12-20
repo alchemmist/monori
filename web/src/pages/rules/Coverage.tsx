@@ -56,7 +56,7 @@ export function Suggestions({
                             onClick={() =>
                                 review(
                                     first.description.trim(),
-                                    new Set(assigned).size === 1 ? (assigned[0] ?? null) : null,
+                                    new Set(assigned).size === 1 ? assigned[0]! : null,
                                 )
                             }
                         >

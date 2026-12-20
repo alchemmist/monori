@@ -109,6 +109,7 @@ export function dragPriority(
     }
     handle.addEventListener("pointermove", pointer, options);
     handle.addEventListener("pointerup", () => end(true), options);
+    handle.addEventListener("pointercancel", () => end(), options);
     handle.addEventListener("lostpointercapture", () => end(), options);
     window.addEventListener("blur", () => end(), options);
     window.addEventListener("resize", () => end(), options);

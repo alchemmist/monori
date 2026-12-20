@@ -1,0 +1,59 @@
+import { expect, it, vi } from "vitest";
+import * as rules from "./model.js";
+it("round trips rule trees, activity and explicit confirmations through the authenticated API", async () => {
+    const doc: rules.Document = { version: 1, revision: 1, rules: [rules.newRule(2, "Tea")] };
+    const fetch = vi.spyOn(globalThis, "fetch");
+    const respond = (value: unknown) => fetch.mockResolvedValueOnce(Response.json(value));
+    respond(doc);
+    expect(await rules.read()).toEqual(doc);
+    respond(doc);
+    expect(await rules.save(doc)).toEqual(doc);
+    respond(doc);
+    expect(await rules.convert(1, [[2, ["tea"]]])).toEqual(doc);
+    respond([]);
+    expect(await rules.activity()).toEqual([]);
+    respond({ updated: 1 });
+    expect(await rules.apply("token", [2])).toEqual({ updated: 1 });
+    respond({ updated: 1 });
+    expect(await rules.undo(7)).toEqual({ updated: 1 });
+    expect(fetch.mock.calls.map((c) => c[0])).toEqual([
+        "/api/rules",
+        "/api/rules",
+        "/api/rules/convert",
+        "/api/rules/activity",
+        "/api/rules/apply",
+        "/api/rules/activity/7/undo",
+    ]);
+    fetch.mockRestore();
+});
+it("rejects negative values and incomplete nested bounds", () => {
+    for (const value of ["-2", "", "bad", "2"])
+        expect(
+            rules.complete(
+                rules.amounts(
+                    {
+                        mode: "all",
+                        nodes: [
+                            { mode: "any", nodes: [{ field: "amount", op: "between", value }] },
+                        ],
+                    },
+                    true,
+                ),
+            ),
+        ).toBe(false);
+});
+it("encodes a scalar amount without a stale upper bound and accepts complete nested groups", () => {
+    const group: rules.Group = {
+        mode: "any",
+        nodes: [{ field: "amount", op: "above", value: "10", end: "11" }],
+    };
+    const encoded = rules.amounts(group, true);
+    expect(encoded.nodes[0]).toMatchObject({ value: "1000", end: "" });
+    expect(rules.complete({ mode: "all", nodes: [encoded] })).toBe(true);
+});
+it("requires a four digit year", () => {
+    for (const value of ["2", "2026"])
+        expect(rules.complete({ mode: "all", nodes: [{ field: "date", op: "year", value }] })).toBe(
+            value === "2026",
+        );
+});

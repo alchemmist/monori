@@ -349,6 +349,7 @@ export default function RulesPage({ snapshot }: { snapshot: Snapshot }) {
                                         onClick={() =>
                                             void task(async () => {
                                                 await engine.undo(event.id);
+                                                setHistory(await engine.activity());
                                                 const failure = await useStore.getState().load();
                                                 if (failure != null && failure !== "")
                                                     throw new Error(failure);
