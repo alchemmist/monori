@@ -12,3 +12,7 @@ web/playwright-report
 web/reports
 web/test-results
 tools/frontend-perf
+.venv
+target
+web/mfk
+**/__pycache__

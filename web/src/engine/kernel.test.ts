@@ -1,0 +1,129 @@
+import { expect, it } from "vitest";
+import { z } from "zod";
+import { buildSnapshot } from "../test/render.js";
+import { reserveRefunds } from "./refunds.js";
+import { amounts, number, decimalMinor, economicReport, project, utility } from "./kernel.js";
+
+it("rejects unsafe inputs and surfaces kernel diagnostics", () => {
+    expect(() => utility(z.string(), { decimal: 2 ** 53 })).toThrow("safe integers");
+    expect(() => utility(z.string(), { decimal: "1.234" })).toThrow("invalid_amount");
+});
+
+it("validates canonical amounts and rejects unsafe results before rendering", () => {
+    for (const invalid of ["+1", "-0", "01", "-01", "1.0", " 1", "1 ", "x0", "0x", "1x", "x1", ""])
+        expect(amounts.safeParse({ value: invalid }).success).toBe(false);
+    expect(amounts.parse({ zero: "0", negative: "-1", positive: "123" })).toEqual({
+        zero: "0",
+        negative: "-1",
+        positive: "123",
+    });
+    expect(() => number("9007199254740992")).toThrow(RangeError);
+    expect(decimalMinor("1.234")).toBeNull();
+    expect(decimalMinor("90071992547409.92")).toBeNull();
+    expect(decimalMinor("90071992547409.91")).toBe(Number.MAX_SAFE_INTEGER);
+});
+
+it("reuses the same report only for the same floor and projection", () => {
+    const ledger = buildSnapshot({
+        transactions: [
+            { id: 1, date: "2026-03-01", categoryId: 2, amount: -500 },
+            { id: 2, date: "2026-01-01", categoryId: 2, amount: -400 },
+            { id: 3, date: "2026-02-01", categoryId: 2, amount: -200 },
+        ],
+    });
+    const full = project(ledger);
+    expect(Object.keys(full.budget.months)).toEqual(["2026-01", "2026-02", "2026-03"]);
+    expect(project(ledger)).toBe(full);
+    expect(economicReport(ledger)).toEqual(full.analytics);
+    expect(economicReport(ledger)).toBe(economicReport(ledger));
+    expect(Object.keys(project(ledger, { from: "2026-02" }).budget.months)).toEqual(["2026-02"]);
+    expect(project(ledger, { floor: "2026-01" })).not.toBe(full);
+    expect(project(ledger, { from: "2026-02" }).budget.months).toHaveProperty("2026-02");
+});
+
+it("reserves hidden credits once and keeps two independent loaded credits", () => {
+    const { transactions } = buildSnapshot({
+        transactions: [
+            { id: 1, amount: -100, refundIds: [2, 4], refundAmounts: { 2: 20, 4: 30 } },
+            { id: 2, amount: 20, refundOfId: 1 },
+            { id: 3, amount: 10, refundOfId: 1 },
+            { id: 5, amount: -50, refundIds: [6], refundAmounts: { 6: 15 } },
+        ],
+    });
+    expect(
+        reserveRefunds(transactions, [
+            [41, [1]],
+            [40, [1]],
+        ]),
+    ).toEqual({ targets: [null, 1], totals: { 1: 60, 5: 15 } });
+});
+
+it("rejects malformed decimals and includes the precise diagnostic location", () => {
+    expect(decimalMinor("2.675")).toBeNull();
+    expect(() => utility(z.string(), { decimal: "2.675" })).toThrow("MFK invalid_amount: decimal");
+});
+
+it("infers bounds with an explicit end and with no transactions", () => {
+    const ledger = buildSnapshot({
+        transactions: [
+            { date: "2026-01-01", categoryId: 2, amount: -1 },
+            { date: "2026-03-01", categoryId: 2, amount: -1 },
+        ],
+    });
+    expect(Object.keys(project(ledger, { through: "2026-02" }).budget.months)).toEqual([
+        "2026-01",
+        "2026-02",
+    ]);
+    expect(Object.keys(project(buildSnapshot(), { floor: "2026-04" }).budget.months)).toEqual([
+        "2026-04",
+    ]);
+});
+
+it("includes linked totals without reverse metadata or pending requests", () => {
+    const { transactions } = buildSnapshot({
+        transactions: [
+            { id: 1, amount: -100 },
+            { id: 2, amount: 10, refundOfId: 1 },
+        ],
+    });
+    expect(reserveRefunds(transactions, [])).toEqual({ targets: [], totals: { 1: 10 } });
+});
+
+it("keeps explicit query windows separate from cached ledger bounds after a store replacement", () => {
+    const original = buildSnapshot({
+        transactions: [
+            { id: 1, date: "2026-02-01", amount: -50, categoryId: 2 },
+            { id: 2, date: "2026-04-01", amount: -10, categoryId: 2 },
+        ],
+    });
+    const clipped = { through: "2026-03" };
+    expect(Object.keys(project(original, clipped).budget.months)).toEqual(["2026-02", "2026-03"]);
+    expect(Object.keys(project(original).budget.months)).toEqual(["2026-02", "2026-03", "2026-04"]);
+    const next = {
+        ...original,
+        transactions: [
+            ...original.transactions,
+            { ...original.transactions[0]!, id: 3, date: "2026-01-31" },
+        ],
+    };
+    expect(Object.keys(project(next, clipped).budget.months)).toEqual([
+        "2026-01",
+        "2026-02",
+        "2026-03",
+    ]);
+    expect(Object.keys(project(original, clipped).budget.months)).toEqual(["2026-02", "2026-03"]);
+});
+
+it("does not propagate a nested credit or count a reverse link twice", () => {
+    const { transactions } = buildSnapshot({
+        transactions: [
+            { id: 1, amount: -100, refundIds: [2], refundAmounts: { 2: 99 } },
+            { id: 2, amount: 20, refundOfId: 1, refundIds: [3] },
+            { id: 3, amount: 5, refundOfId: 2 },
+        ],
+    });
+    expect(reserveRefunds(transactions, [[80, [2, 1]]])).toEqual({
+        targets: [1],
+        totals: { 1: 20, 2: 5 },
+    });
+});

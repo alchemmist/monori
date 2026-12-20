@@ -53,8 +53,8 @@ def test_transaction_wire_response_preserves_nullable_ids_and_split_fields(
         "source": "sync",
         "hidden": True,
         "splits": [
-            {"id": 8, "categoryId": 19, "amount": -2345, "comment": "Soap"},
-            {"id": 3, "categoryId": 17, "amount": -10000, "comment": "Food"},
+            {"id": 8, "uid": None, "categoryId": 19, "amount": -2345, "comment": "Soap"},
+            {"id": 3, "uid": None, "categoryId": 17, "amount": -10000, "comment": "Food"},
         ],
     }
 
@@ -71,11 +71,11 @@ def test_transaction_batch_preserves_row_order_and_groups_ordered_splits() -> No
             );
             CREATE TABLE splits (
                 id INTEGER PRIMARY KEY, transaction_id INTEGER, category_id INTEGER,
-                amount INTEGER, comment TEXT, sort INTEGER
+                amount INTEGER, comment TEXT, uid TEXT DEFAULT 'test', sort INTEGER
             );
             CREATE TABLE accounts (id INTEGER PRIMARY KEY, user_id INTEGER);
             INSERT INTO accounts VALUES (7, 1);
-            CREATE TABLE refund_links (refund_tx_id INTEGER, original_tx_id INTEGER);
+            CREATE TABLE refund_links (refund_tx_id INTEGER, original_tx_id INTEGER, part_uid TEXT);
             """,
         )
         connection.executemany(
@@ -84,7 +84,8 @@ def test_transaction_batch_preserves_row_order_and_groups_ordered_splits() -> No
             ((tx_id,) for tx_id in (11, 22, 33, 44)),
         )
         connection.executemany(
-            "INSERT INTO splits VALUES (?, ?, ?, ?, ?, ?)",
+            "INSERT INTO splits (id,transaction_id,category_id,amount,comment,sort)"
+            " VALUES (?, ?, ?, ?, ?, ?)",
             [
                 (1, 11, 7, -30, "Last", 2),
                 (9, 11, 8, -50, "Second", 1),

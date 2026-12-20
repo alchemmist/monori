@@ -22,8 +22,8 @@ import {
 import { PALETTE, SERIES, buildCategoryColors, cartesian } from "./chartTheme.js";
 import "./dashboard.css";
 import "./analytics.css";
-import { netPurchases } from "../engine/refunds.js";
-import { buildTxIndex, type BudgetYearResult } from "../engine/budget.js";
+import { project, number, ratio } from "../engine/kernel.js";
+import { type BudgetYearResult } from "../engine/budget.js";
 import type { Id, Snapshot } from "../types.js";
 
 const ALL_TIME = "All time";
@@ -152,15 +152,13 @@ export default function AnalyticsPage({
     const [year, setYear] = useState(String(now.getFullYear()));
     const fullHistory = year === ALL_TIME;
     // Align all history queries with the final month included in the budget.
-    const visible = useMemo(() => {
-        if (!fullHistory) return ledger.transactions;
-        const cutoff = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
-        return ledger.transactions.filter((t) => t.date.slice(0, 7) <= cutoff);
-    }, [ledger.transactions, fullHistory, now]);
-    const snapshot = useMemo(
-        () => ({ ...ledger, transactions: netPurchases(visible) }),
-        [ledger, visible],
-    );
+    const snapshot = useMemo(() => {
+        if (!fullHistory) return ledger;
+        const year = now.getFullYear();
+        const month = now.getMonth() + 1;
+        const lastDay = new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10);
+        return { ...ledger, reportAsOf: lastDay };
+    }, [ledger, fullHistory, now]);
     // Profile and merchant queries match ISO date prefixes.
     const prefix = fullHistory ? "" : year;
     const [catShape, setCatShape] = useState("stacked");
@@ -226,11 +224,14 @@ export default function AnalyticsPage({
     const perYear = useMemo(() => yearTotals(monthly), [monthly]);
     const totals = useMemo(() => {
         if (!fullHistory) return perYear.find((r) => r.year === year);
-        const income = perYear.reduce((sum, r) => sum + r.income, 0);
-        const expense = perYear.reduce((sum, r) => sum + r.expense, 0);
-        const net = income - expense;
-        return { income, expense, net, savingsRate: income > 0 ? (net / income) * 100 : null };
-    }, [fullHistory, perYear, year]);
+        const total = project(snapshot).analytics.totals;
+        return {
+            income: number(total.income),
+            expense: number(total.expense),
+            net: number(total.net),
+            savingsRate: total.savings ? ratio(total.savings)! * 100 : null,
+        };
+    }, [fullHistory, perYear, year, snapshot]);
     const firstMonth = monthly[0]?.[0];
     const incomeMonths = fullHistory
         ? firstMonth != null
@@ -259,11 +260,8 @@ export default function AnalyticsPage({
         const upToMonth = selectedYears.at(-1) === String(now.getFullYear()) ? now.getMonth() : 11;
         return disciplineMatrix(budgets, snapshot.categories, snapshot.groups, {
             upToMonth,
-            ...(visible !== snapshot.transactions && {
-                netActivity: buildTxIndex(snapshot.transactions),
-            }),
         });
-    }, [budgets, snapshot, visible, now, selectedYears]);
+    }, [budgets, snapshot, now, selectedYears]);
 
     const planFact = useMemo(() => {
         const point = (month: string, budget: number, expense: number) => {

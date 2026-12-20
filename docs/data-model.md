@@ -127,6 +127,7 @@ erDiagram
     refund_links {
         INTEGER refund_tx_id PK, FK "-> transactions.id"
         INTEGER original_tx_id FK "-> transactions.id, required"
+        TEXT part_uid FK "-> splits.uid"
     }
     transfers {
         TEXT id PK
@@ -284,6 +285,7 @@ erDiagram
     categories |o--o{ transactions : "category_id"
     categories ||--o{ splits : "category_id"
     transactions ||--o{ splits : "transaction_id"
+    splits |o--o{ refund_links : "part_uid"
     transactions ||--o{ refund_links : "original_tx_id"
     transactions |o--o{ refund_links : "refund_tx_id"
     transactions ||--o{ transfers : "in_tx_id"

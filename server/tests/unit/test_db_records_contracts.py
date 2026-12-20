@@ -246,7 +246,7 @@ def test_enum_requires_text_without_wrapping_type_errors(
             bank_ref="bank-ref",
             card_tails="1234,5678",
         ),
-        SplitRecord(17, 28, 39, -456, "split note"),
+        SplitRecord(17, 28, 39, -456, "split note", "part-uid"),
         TransactionRecord(
             id=18,
             date="2026-02-03",

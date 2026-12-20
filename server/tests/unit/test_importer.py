@@ -45,9 +45,14 @@ def test_parse_amount_strips_both_space_kinds() -> None:
     assert parse_amount_kop("1\u00a0500,00") == 150000
 
 
-def test_parse_amount_rounds_through_cents() -> None:
-
-    assert parse_amount_kop("2,675") == 267
+def test_parse_amount_requires_exact_browser_safe_kopecks() -> None:
+    for raw in ("2,675", "-2.675", "1,000", "NaN", "inf", "90 071 992 547 409,92"):
+        assert parse_amount_kop(raw) is None
+    assert parse_amount_kop("90 071 992 547 409,91") == 9007199254740991
+    assert parse_amount_kop("-90 071 992 547 409,91") == -9007199254740991
+    assert parse_amount_kop("-,5") == -50
+    assert parse_amount_kop("+.01") == 1
+    assert parse_amount_kop("12,") == 1200
 
 
 def test_parse_amount_blank_and_dash() -> None:

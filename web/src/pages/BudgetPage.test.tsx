@@ -1007,6 +1007,24 @@ describe("BudgetPage", () => {
             return screen.getByRole("dialog");
         };
 
+        it.each(["x2026-06-01", "2026-06-01x"])(
+            "does not suggest a horizon from a malformed date %s",
+            async (date) => {
+                const ledger = seedWithGoal();
+                const result = goalResult();
+                seed({
+                    ...ledger,
+                    categories: ledger.categories.map((c) =>
+                        c.id === 4 ? { ...c, goalTargetDate: date } : c,
+                    ),
+                });
+                const { user } = renderGoal(result);
+                expect(within(await openDistribute(user)).getByRole("spinbutton")).toHaveValue(
+                    null,
+                );
+            },
+        );
+
         it("suggests the month count implied by the target date", async () => {
             seedWithGoal({
                 groups: [...seed().groups, { id: 3, name: "Dreams", kind: "goal", sort: 3 }],

@@ -705,3 +705,5 @@ CREATE TABLE transaction_selection_items (
   PRIMARY KEY(selection_id, transaction_uid)
 );
 CREATE INDEX idx_selection_transaction ON transaction_selection_items(transaction_uid);
+ALTER TABLE refund_links ADD COLUMN part_uid TEXT REFERENCES splits(uid) DEFERRABLE INITIALLY DEFERRED;
+CREATE INDEX idx_refund_part ON refund_links(part_uid);

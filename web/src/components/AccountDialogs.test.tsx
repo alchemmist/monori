@@ -51,6 +51,20 @@ describe("account dialogs", () => {
         expect(close).toHaveBeenCalled();
     });
 
+    it("does not erase a one-kopeck opening balance when renaming an account", async () => {
+        const existing = { ...account, openingBalance: -1 };
+        seed({ accounts: [existing] });
+        const save = vi.spyOn(useStore.getState(), "patchAccount").mockResolvedValue();
+        const { user } = renderUI(<AccountEditTab account={existing} onClose={vi.fn()} />);
+        expect(screen.getByLabelText("Opening balance")).toHaveValue("-0,01");
+        await user.type(screen.getByLabelText("Name"), " updated");
+        await user.click(screen.getByRole("button", { name: "Save" }));
+        expect(save).toHaveBeenCalledWith(
+            1,
+            expect.objectContaining({ openingBalance: -1, name: "Card updated" }),
+        );
+    });
+
     it("rejects an invalid opening balance before saving", async () => {
         seed({ accounts: [account] });
         const notify = vi.spyOn(useStore.getState(), "notify");
@@ -459,6 +473,31 @@ describe("account dialogs", () => {
         expect(close).toHaveBeenCalledOnce();
     });
 
+    it("retains individual kopecks in a reconciliation and rejects an unsafe delta", async () => {
+        seed({ accounts: [account] });
+        vi.spyOn(useStore.getState(), "reconcileHistory").mockResolvedValue([]);
+        const save = vi
+            .spyOn(useStore.getState(), "reconcileAccount")
+            .mockResolvedValue({ delta: 1 });
+        const tab = (balance: number) => (
+            <AccountReconcileTab account={account} balance={balance} onClose={vi.fn()} />
+        );
+        const { user, rerender } = renderUI(tab(1));
+        const field = screen.getByLabelText("Actual bank balance");
+        expect(field).toHaveValue("0,01");
+        expect(screen.queryByText(/Adjustment exceeds/)).not.toBeInTheDocument();
+        expect(screen.getByText(/No adjustment needed/)).toBeVisible();
+        await user.clear(field);
+        await user.type(field, "0,02");
+        await user.click(screen.getByRole("button", { name: "Reconcile" }));
+        expect(save).toHaveBeenCalledWith(1, 2);
+        rerender(tab(Number.MAX_SAFE_INTEGER));
+        await user.clear(field);
+        await user.type(field, "-0,01");
+        expect(screen.getByText(/Adjustment exceeds/)).toBeVisible();
+        expect(screen.getByRole("button", { name: "Reconcile" })).toBeDisabled();
+    });
+
     it("shows reconciliation validation, zero-delta result, and failure", async () => {
         seed({ accounts: [account] });
         const reconcile = vi.spyOn(useStore.getState(), "reconcileAccount");
@@ -469,6 +508,7 @@ describe("account dialogs", () => {
         await user.clear(screen.getByLabelText("Actual bank balance"));
         await user.type(screen.getByLabelText("Actual bank balance"), "-");
         await user.click(screen.getByRole("button", { name: "Reconcile" }));
+        expect(screen.queryByText(/Adjustment exceeds/)).not.toBeInTheDocument();
         expect(screen.queryByText(/No adjustment needed|will be posted/)).not.toBeInTheDocument();
         expect(reconcile).not.toHaveBeenCalled();
         expect(screen.getByRole("button", { name: "Reconcile" })).toBeDisabled();

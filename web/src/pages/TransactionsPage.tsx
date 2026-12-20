@@ -1,3 +1,4 @@
+import { reserveRefunds } from "../engine/refunds.js";
 import BankOperationLink from "../components/BankOperationLink.jsx";
 import { useTimeout } from "@mantine/hooks";
 import MergeTransferDialog from "../components/MergeTransferDialog.jsx";
@@ -373,10 +374,7 @@ export default function TransactionsPage() {
         [snapshot.transactions, hiddenTx],
     );
 
-    const transactionAmounts = useMemo(
-        () => new Map([...snapshot.transactions, ...(hiddenTx ?? [])].map((t) => [t.id, t.amount])),
-        [snapshot.transactions, hiddenTx],
-    );
+    const refundTotals = useMemo(() => reserveRefunds(combined, []).totals, [combined]);
 
     const latestDate = useMemo(
         () =>
@@ -918,15 +916,7 @@ export default function TransactionsPage() {
                             className="tx-refund-amount"
                             onClick={() => jumpToTransaction(t.refundIds![0]!)}
                         >
-                            refunded ·{" "}
-                            {transactionMoney(
-                                t.refundIds.reduce(
-                                    (total, id) =>
-                                        total +
-                                        (transactionAmounts.get(id) ?? t.refundAmounts?.[id] ?? 0),
-                                    0,
-                                ),
-                            )}
+                            refunded · {transactionMoney(refundTotals[t.id]!)}
                         </Button>
                     )}
                 </td>

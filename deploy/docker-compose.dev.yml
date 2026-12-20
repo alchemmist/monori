@@ -35,9 +35,12 @@ services:
             - "8077:8077"
 
     web:
-        image: node:22-alpine
+        build:
+            context: ..
+            dockerfile: deploy/Dockerfile.front
+            target: development
         working_dir: /app
-        command: sh -c "npm install --no-audit --no-fund && npm run dev -- --host 0.0.0.0"
+        command: sh -c "mkdir -p mfk && cp /opt/mfk/* mfk/ && npm install --no-audit --no-fund && npm run dev -- --host 0.0.0.0"
         environment:
             MONORI_API: http://api:8077
             VITE_FORCE_POLLING: "1"

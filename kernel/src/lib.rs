@@ -5,9 +5,12 @@ use serde_json::json;
 use std::collections::BTreeMap;
 use time::Date;
 mod api;
+mod dashboard;
 mod journal;
 mod model;
+mod monori;
 mod query;
+mod workbook;
 pub use api::Session;
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -146,6 +149,13 @@ pub fn calculate(input: &str) -> String {
     let Ok(facts) = serde_json::from_str(input) else {
         if let Ok(request) = serde_json::from_str(input) {
             return api::run(request).to_string();
+        }
+        if let Ok(utility) = serde_json::from_str::<monori::Utility>(input) {
+            return match utility.run() {
+                Ok(value) => json!({"value":value}),
+                Err(error) => json!({"error":error}),
+            }
+            .to_string();
         }
         return json!({"error":{"code":"invalid_request"}}).to_string();
     };

@@ -3,6 +3,7 @@ import pathlib
 import sqlite3
 import threading
 import time
+from contextlib import closing
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 from uuid import UUID
@@ -14,11 +15,12 @@ from alembic.config import Config
 import monori.server.app.db as dbmod
 from monori.server.app.db import LEGACY_REVISIONS, SCHEMA_PATH, _alembic_config, connect
 from monori.server.app.importer import tx_hash
+from monori.server.tests.refund_history import add_part_link, seed_refund_history
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-HEAD = "0036"
+HEAD = "0037"
 assert LEGACY_REVISIONS[-1] == "0006"
 
 OLD_SCHEMA = """
@@ -835,3 +837,26 @@ def test_uuid_backfill_and_insert_defaults(tmp_path: pathlib.Path, *, upgrade: b
             db.execute("UPDATE accounts SET uid=NULL")
     finally:
         db.close()
+
+
+def test_0037_preserves_whole_links_and_blocks_lossy_downgrade(tmp_path: pathlib.Path) -> None:
+    path = tmp_path / "refunds.db"
+    cfg = _alembic_config(path)
+    target = seed_refund_history(path)
+    command.upgrade(cfg, "0037")
+    add_part_link(path, target)
+    with pytest.raises(RuntimeError, match="Unlink split refunds"):
+        command.downgrade(cfg, "0036")
+    with closing(sqlite3.connect(path)) as db:
+        assert db.execute("SELECT version_num FROM alembic_version").fetchone() == ("0037",)
+        assert db.execute(
+            "SELECT refund_tx_id,original_tx_id,part_uid FROM refund_links ORDER BY refund_tx_id"
+        ).fetchall() == [(2, 1, None), (4, 3, target)]
+        assert db.execute("PRAGMA foreign_key_check").fetchall() == []
+        db.execute("DELETE FROM refund_links WHERE refund_tx_id=4")
+        db.commit()
+    command.downgrade(cfg, "0036")
+    with closing(sqlite3.connect(path)) as db:
+        assert db.execute("SELECT * FROM refund_links").fetchall() == [(2, 1)]
+        assert db.execute("SELECT uid FROM splits WHERE id=6").fetchone() == (target,)
+        assert db.execute("SELECT category_id FROM transactions WHERE id=2").fetchone() == (1,)

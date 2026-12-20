@@ -16,6 +16,8 @@ pub(crate) struct Request {
 enum Action {
     Validate,
     Project(Context),
+    Analytics(Context),
+    Dashboard(crate::dashboard::Dashboard),
     Preview(Change),
     Apply(Change),
     Verify { context: Context, witness: Value },
@@ -101,6 +103,12 @@ pub(crate) fn run(r: Request) -> Value {
 pub struct Session(Book);
 impl Session {
     pub fn load(input: &str) -> std::result::Result<Self, String> {
+        if let Ok(data) = serde_json::from_str::<crate::monori::Input>(input) {
+            return data
+                .load()
+                .map(Self)
+                .map_err(|e| response(Err(e), false).to_string());
+        }
         let state = serde_json::from_str(input)
             .map_err(|_| response(Err(err("invalid_request", "state")), false).to_string())?;
         Book::compile(state)
@@ -116,6 +124,8 @@ impl Book {
     fn execute(&self, action: Action) -> Result<Value> {
         match action {
             Action::Validate => Ok(json!({"valid":true})),
+            Action::Dashboard(request) => self.dashboard(&request),
+            Action::Analytics(ctx) => self.analytics(&ctx),
             Action::Project(ctx) => Ok(json!({"effects":self.project(&ctx)?})),
             Action::Verify {
                 mut context,
@@ -369,6 +379,9 @@ fn differences(a: &Value, b: &Value, path: &mut Vec<String>, out: &mut Vec<Value
     }
 }
 
+pub(crate) fn horizon(start: Period, deadline: &str) -> Result<i32> {
+    Ok((Period::of(day(deadline)?).0 - start.0 + 1).clamp(1, 120))
+}
 fn distribute(
     state: &mut State,
     category: CategoryId,
@@ -384,8 +397,7 @@ fn distribute(
     let target = minor(c.goal.as_deref().ok_or_else(invalid)?, &category.0)?;
     let count = match months {
         Some(n) => i32::from(n),
-        None => (Period::of(day(c.deadline.as_deref().ok_or_else(invalid)?)?).0 - start.0 + 1)
-            .clamp(1, 120),
+        None => horizon(start, c.deadline.as_deref().ok_or_else(invalid)?)?,
     };
     if !(1..=120).contains(&count) || target <= 0 || start.0 + count > 120000 {
         return Err(invalid());

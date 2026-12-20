@@ -1,3 +1,4 @@
+import { amounts, utility, number } from "./engine/kernel.js";
 /**
  * Union two keyword lists the way the server does: case-insensitive dedupe,
  * target's own keys first, order otherwise preserved.
@@ -29,19 +30,21 @@ export function mergeCategories(snapshot: Snapshot, sourceId: Id, targetId: Id):
     const target = snapshot.categories.find((c) => c.id === targetId);
     if (!source || !target) return snapshot;
 
-    const budgets = snapshot.budgets
-        .filter((b) => b.categoryId !== sourceId)
-        .map((b) => ({ ...b }));
-    const byMonth = new Map(
-        budgets.filter((b) => b.categoryId === targetId).map((b) => [`${b.year}-${b.month}`, b]),
+    const combined = utility(amounts, {
+        combine: snapshot.budgets
+            .filter((cell) => cell.categoryId === sourceId || cell.categoryId === targetId)
+            .map((cell) => [cell.year, cell.month, cell.amount]),
+    });
+    const budgets = snapshot.budgets.filter(
+        (cell) => cell.categoryId !== sourceId && cell.categoryId !== targetId,
     );
-    for (const b of snapshot.budgets) {
-        if (b.categoryId !== sourceId) continue;
-        const hit = byMonth.get(`${b.year}-${b.month}`);
-        if (hit) hit.amount += b.amount;
-        else budgets.push({ ...b, categoryId: targetId });
-    }
-
+    for (const [period, amount] of Object.entries(combined))
+        budgets.push({
+            categoryId: targetId,
+            year: +period.slice(0, 4),
+            month: +period.slice(5),
+            amount: number(amount),
+        });
     return {
         ...snapshot,
         categories: snapshot.categories
@@ -58,9 +61,17 @@ export function mergeCategories(snapshot: Snapshot, sourceId: Id, targetId: Id):
             if (transfer.inCategoryId === sourceId) transfer.inCategoryId = targetId;
             return transfer;
         }),
-        transactions: snapshot.transactions.map((t) =>
-            t.categoryId === sourceId ? { ...t, categoryId: targetId } : t,
-        ),
+        transactions: snapshot.transactions.map((t) => ({
+            ...t,
+            ...(t.categoryId === sourceId ? { categoryId: targetId } : {}),
+            ...(t.splits
+                ? {
+                      splits: t.splits.map((part) =>
+                          part.categoryId === sourceId ? { ...part, categoryId: targetId } : part,
+                      ),
+                  }
+                : {}),
+        })),
     };
 }
 import type { Id, Snapshot } from "./types.js";

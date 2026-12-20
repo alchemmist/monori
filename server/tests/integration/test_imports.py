@@ -48,6 +48,16 @@ def test_import_preview_categorizes_and_flags_errors(api: Api, client: TestClien
     assert len(prev.errors) == 1
 
 
+def test_import_preview_rejects_excess_precision_without_rounding(client: TestClient) -> None:
+    line = "05.07.2026;05.07.2026;*1;OK;-2,675;RUB;-2,675;RUB;;Transport;4111;Metro"
+    text = line + "\n" + line.replace("2,675", "2,67")
+    preview = TypeAdapter(ImportPreviewResponse).validate_python(
+        client.post("/api/import/preview", json={"text": text}).json(),
+    )
+    assert [row.amount for row in preview.rows] == [-267]
+    assert [(error.line, error.raw) for error in preview.errors] == [(1, line)]
+
+
 def test_import_preview_drops_income_category_from_expense(api: Api) -> None:
     income = api.group("Income", "income")
     api.category("Wrong direction", income, "Lenta")

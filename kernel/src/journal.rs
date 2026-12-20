@@ -33,7 +33,7 @@ impl Book {
     pub fn postings(&self, i: usize) -> Result<[Option<Posting>; 2]> {
         let entry = &self.entries[i];
         let bank = i128::from(entry.amount.minor());
-        if entry.peer.is_some() {
+        if entry.peer.is_some() || entry.isolated {
             let fee = i128::from(entry.fee);
             return Ok([
                 Some(Posting {

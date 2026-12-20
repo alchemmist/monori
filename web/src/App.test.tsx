@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { act } from "react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import App from "./App.jsx";
 import { api } from "./api.js";
@@ -111,9 +112,7 @@ describe("App", () => {
         expect(screen.queryByRole("heading", { name: "Transactions" })).not.toBeInTheDocument();
         const transactions = screen.getByRole("link", { name: "Transactions" });
         await user.click(transactions);
-        await waitFor(() =>
-            expect(screen.getByRole("heading", { name: "Transactions" })).toBeInTheDocument(),
-        );
+        expect(await screen.findByRole("heading", { name: "Transactions" })).toBeInTheDocument();
         expect(transactions).toHaveClass("sidebar__item_active");
         expect(budget).not.toHaveClass("sidebar__item_active");
         expect(screen.queryByRole("heading", { name: "Budget" })).not.toBeInTheDocument();
@@ -122,13 +121,25 @@ describe("App", () => {
         expect(screen.getByTitle("Filter by amount")).toHaveAttribute("data-variant", "light");
     });
 
-    it("marks Settings as active after navigating there", async () => {
+    it("opens Categories without mounting unrelated pages", async () => {
+        const { user } = renderDemo();
+        await user.click(await screen.findByRole("link", { name: "Categories" }));
+        expect(await screen.findByRole("heading", { name: "Categories" })).toBeVisible();
+        expect(screen.queryByRole("heading", { name: "Settings" })).not.toBeInTheDocument();
+        expect(screen.queryByRole("heading", { name: "Transactions" })).not.toBeInTheDocument();
+    });
+
+    it("marks Settings as active and opens the spreadsheet migration tab", async () => {
         const { user } = renderDemo();
         const settings = await screen.findByRole("link", { name: "Settings" });
 
         await user.click(settings);
 
+        expect(await screen.findByRole("heading", { name: "Settings" })).toBeVisible();
+        expect(screen.queryByRole("heading", { name: "Categories" })).not.toBeInTheDocument();
         expect(settings).toHaveClass("sidebar__item_active");
+        await user.click(await screen.findByRole("button", { name: "Migrate from spreadsheet" }));
+        expect(useStore.getState().tabs).toMatchObject([{ kind: "migrate" }]);
     });
 
     it("redirects the demo root to its Budget route", async () => {
@@ -482,3 +493,91 @@ it("does not render a retained previous-user ledger when a new user's load fails
     ).toBeInTheDocument();
     expect(screen.queryByText("Private previous ledger")).not.toBeInTheDocument();
 });
+
+it.each([
+    "mixed",
+    "incomplete",
+    "loading",
+    "dashboard",
+    "accounts",
+    "transactions",
+    "budgetLoading",
+])("withholds projections for %s history", async (mode) => {
+    localStorage.setItem("monori_token", "session");
+    const user = { id: 1, email: "test@example.com" };
+    vi.mocked(api.authMe).mockResolvedValue(user);
+    useStore.setState({ user, authChecked: true });
+    const snapshot = seed({
+        accounts: [
+            { id: 1, currency: "RUB" },
+            { id: 2, currency: "USD" },
+        ],
+    });
+    vi.mocked(api.snapshot).mockResolvedValue({
+        ...snapshot,
+        transactionsTotal: mode === "mixed" ? 0 : 10,
+    });
+    if (mode === "loading" || mode === "budgetLoading")
+        vi.mocked(api.transactions).mockReturnValue(new Promise(() => {}));
+    else vi.mocked(api.transactions).mockRejectedValue(new Error("offline"));
+    renderRoute(
+        mode === "transactions"
+            ? "/transactions"
+            : mode === "dashboard"
+              ? "/dashboard"
+              : mode === "loading" || mode === "accounts"
+                ? "/accounts"
+                : "/budget",
+    );
+    if (mode === "budgetLoading") {
+        await screen.findByRole("progressbar", { name: "Loading transactions" });
+        act(() => useStore.setState({ snapshot: { ...snapshot, transactionsTotal: 0 } }));
+    }
+    if (mode === "transactions") {
+        await waitFor(() => expect(useStore.getState().snapshot?.transactionsTotal).toBe(10));
+        expect(screen.queryByText(/history is incomplete/)).not.toBeInTheDocument();
+        return;
+    }
+    if (mode === "loading" || mode === "budgetLoading")
+        expect(
+            await screen.findByRole("progressbar", { name: "Loading transactions" }),
+        ).toBeInTheDocument();
+    else
+        expect(
+            await screen.findByText(
+                mode === "mixed" ? /require accounts in one currency/ : /history is incomplete/,
+            ),
+        ).toBeInTheDocument();
+    if (mode === "loading" || mode === "accounts")
+        expect(screen.queryByText(/New account/i)).not.toBeInTheDocument();
+    if (mode !== "mixed")
+        expect(
+            screen.queryByText(/require accounts in one currency|Cannot calculate this ledger/),
+        ).not.toBeInTheDocument();
+    if (mode === "loading")
+        expect(screen.queryByText(/history is incomplete/)).not.toBeInTheDocument();
+});
+
+it.each(["accounts", "transactions", "categories", "budget", "dashboard"])(
+    "does not calculate the mixed currency ledger outside reporting pages: %s",
+    async (page) => {
+        localStorage.setItem("monori_token", "session");
+        const user = { id: 1, email: "test@example.com" };
+        vi.mocked(api.authMe).mockResolvedValue(user);
+        useStore.setState({ user, authChecked: true });
+        const snapshot = seed({
+            accounts: [
+                { id: 1, currency: "RUB" },
+                { id: 2, currency: "USD" },
+            ],
+        });
+        vi.mocked(api.snapshot).mockResolvedValue({ ...snapshot, transactionsTotal: 0 });
+        const { container } = renderRoute(`/${page}`);
+        await waitFor(() => expect(container.querySelector(".sidebar")).toBeInTheDocument());
+        if (page !== "accounts") expect(screen.queryByText("New account")).not.toBeInTheDocument();
+        if (page === "budget" || page === "dashboard")
+            expect(await screen.findByText(/require accounts in one currency/)).toBeVisible();
+        else expect(screen.queryByText(/require accounts in one currency/)).not.toBeInTheDocument();
+        expect(screen.queryByText(/history is incomplete/)).not.toBeInTheDocument();
+    },
+);

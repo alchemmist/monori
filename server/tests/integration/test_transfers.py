@@ -552,3 +552,14 @@ def test_review_same_account_transfer_and_correct_atomically(api: Api, client: T
     assert api.tx_by(incoming).account_id == b
     assert {t.id for t in legs(api, linked.json()["transfer_id"])} == {out, incoming}
     assert client.get(url).json()["rows"] == []
+
+
+def test_unequal_manual_pair_remains_exportable(api: Api, client: TestClient) -> None:
+    source = api.default_account()
+    target = api.account("Savings")
+    debit = api.tx("2026-01-31T12:00:00", -500, TransactionOptions(account_id=source))
+    credit = api.tx("2026-02-01T10:00:00", 490, TransactionOptions(account_id=target))
+    linked = client.post("/api/transfers/link", json={"outTxId": debit, "inTxId": credit})
+    assert linked.status_code == 200
+    assert sorted(t.amount for t in legs(api, linked.json()["transfer_id"])) == [-500, 490]
+    assert client.get("/api/export/xlsx").status_code == 200

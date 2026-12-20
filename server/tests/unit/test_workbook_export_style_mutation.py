@@ -112,7 +112,7 @@ PINNED_COLUMNS = MONTHLY_COLUMNS + TOTALS_COLUMNS
 DANGLING_CATEGORY_ROW = 7
 UNKNOWN_ACCOUNT_ROW = 8
 SPLIT_ROW = 9
-EUR_INCOME_ROW = 10
+EUR_INCOME_ROW = 11
 CARD_REFERENCE_ROW = 5
 AMOUNT_COLUMN = 6
 CURRENCY_COLUMN = 7
@@ -212,7 +212,7 @@ def _transaction(
     )
 
 
-def _snapshot() -> SnapshotResponse:
+def _snapshot(*, mixed: bool = False) -> SnapshotResponse:
     """
     Build a ledger in which categories, months and accounts each repeat or repeat nothing.
 
@@ -229,7 +229,7 @@ def _snapshot() -> SnapshotResponse:
     return SnapshotResponse(
         accounts=[
             _account(CARD_ACCOUNT_ID, CARD_LABEL, RUB),
-            _account(EUR_ACCOUNT_ID, EUR_LABEL, EUR),
+            _account(EUR_ACCOUNT_ID, EUR_LABEL, EUR if mixed else RUB),
             _account(SHOP_ACCOUNT_ID, SHOP_LABEL, RUB),
         ],
         groups=[
@@ -253,7 +253,7 @@ def _snapshot() -> SnapshotResponse:
             TransactionResponse(
                 id=SPLIT_CONTAINER_ID,
                 date="2024-02-18",
-                amount=-15000,
+                amount=-29000 if mixed else -28000,
                 description="coffee split",
                 mcc="5541",
                 comment="split container",
@@ -262,8 +262,14 @@ def _snapshot() -> SnapshotResponse:
                 splits=[
                     SplitResponse(
                         id=FIRST_SPLIT_PART_ID,
-                        amount=-28000,
+                        amount=-28000 if mixed else -27000,
                         comment=SPLIT_COMMENT,
+                        category_id=FOOD_CATEGORY_ID,
+                    ),
+                    SplitResponse(
+                        id=FIRST_SPLIT_PART_ID + 1,
+                        amount=-1000,
+                        comment="",
                         category_id=FOOD_CATEGORY_ID,
                     ),
                 ],
@@ -627,7 +633,7 @@ def test_both_split_part_rows_keep_the_account_the_container_was_paid_on() -> No
     account of its container prints no account, and one that picks up the transaction
     default prints the card instead.
     """
-    sheet = export.build_workbook(_snapshot())[spec.SHEET_TRANSACTIONS]
+    sheet = export.build_workbook(_snapshot(mixed=True))[spec.SHEET_TRANSACTIONS]
 
     assert _cells(sheet, SPLIT_ROW, (AMOUNT_COLUMN, CURRENCY_COLUMN, DISPLAY_COLUMN)) == [
         -280.0,
@@ -659,7 +665,7 @@ def test_rows_with_nothing_to_name_print_nothing_rather_than_a_placeholder() -> 
     owns, so both blanks come from a lookup default and not from data, and each can only
     be pinned against the same column of a row whose identity really was looked up.
     """
-    sheet = export.build_workbook(_snapshot())[spec.SHEET_TRANSACTIONS]
+    sheet = export.build_workbook(_snapshot(mixed=True))[spec.SHEET_TRANSACTIONS]
 
     assert _cells(sheet, DANGLING_CATEGORY_ROW, (GROUP_COLUMN, CATEGORY_COLUMN)) == [
         NO_LABEL,

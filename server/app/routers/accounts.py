@@ -16,6 +16,7 @@ from monori.server.app.db import DatabaseConnection, begin_write
 from monori.server.app.db_records import AccountRecord, row_int, row_optional_int, row_str
 from monori.server.app.deps import AccountResponse, conn, serialize_account
 from monori.server.app.domain_types import AccountType
+from monori.server.app.finance import balances
 from monori.server.app.importer import tx_hash
 from monori.server.app.value_types import Money, TransactionDate
 
@@ -149,7 +150,7 @@ class Reorder:
 class ReconcileBody:
     """Represent ReconcileBody."""
 
-    actual_balance: int = Field(alias="actualBalance")
+    actual_balance: Money = Field(alias="actualBalance")
 
 
 @router.get("")
@@ -240,6 +241,7 @@ def patch_account(
     uid = user.id
     c = conn()
     try:
+        begin_write(c)
         _require_account(c, account_id, uid)
         _validate_account_patch(patch)
         _update_account_fields(c, account_id, uid, patch)
@@ -384,14 +386,22 @@ def delete_account(
         if has_tx:
             if reassign_to is None:
                 raise HTTPException(400, "account has transactions; a reassign target is required")
-            if (
-                reassign_to == account_id
-                or not c.execute(
-                    "SELECT id FROM accounts WHERE id=? AND user_id=?",
-                    (reassign_to, uid),
-                ).fetchone()
-            ):
+            target = c.execute(
+                "SELECT a.currency AS source_currency, b.currency AS target_currency"
+                " FROM accounts a JOIN accounts b ON b.user_id=a.user_id"
+                " WHERE a.id=? AND b.id=? AND a.id<>b.id AND a.user_id=?",
+                (account_id, reassign_to, uid),
+            ).fetchone()
+            if not target:
                 raise HTTPException(400, "unknown reassign target")
+            if row_str(target, "source_currency") != row_str(target, "target_currency"):
+                raise HTTPException(409, "cannot reassign transactions across currencies")
+            if c.execute(
+                "SELECT 1 FROM transactions a JOIN transactions b ON a.transfer_id=b.transfer_id"
+                " WHERE a.account_id=? AND b.account_id=? LIMIT 1",
+                (account_id, reassign_to),
+            ).fetchone():
+                raise HTTPException(409, "split transfers between these accounts first")
 
             moved = c.execute(
                 "SELECT id, date, amount, description FROM transactions WHERE account_id=?",
@@ -446,17 +456,13 @@ def reconcile_account(
         if not acc:
             raise HTTPException(404, "account not found")
 
-        total = c.execute(
-            "SELECT COALESCE(SUM(amount),0) AS total FROM transactions"
-            " WHERE account_id=? AND hidden = 0"
-            " AND (category_id IS NOT NULL OR transfer_id IS NOT NULL"
-            "      OR source IN ('transfer', 'adjustment'))",
-            (account_id,),
-        ).fetchone()
-        current = row_int(acc, "opening_balance") + (
-            row_int(total, "total") if total is not None else 0
-        )
-        delta = body.actual_balance - current
+        account = balances(
+            c, uid, {account_id: row_int(acc, "opening_balance")}, {account_id: body.actual_balance}
+        )[account_id]
+        current, delta = account.accepted, account.delta
+        if delta is None:
+            msg = "missing reconciliation result"
+            raise RuntimeError(msg)
         now = datetime.now(UTC)
         adjustment_id = None
         if delta != 0:

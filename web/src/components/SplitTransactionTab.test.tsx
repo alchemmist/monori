@@ -90,9 +90,9 @@ describe("SplitTransactionTab", () => {
         const sliders = screen.getAllByRole<HTMLInputElement>("slider");
         const positions = () => sliders.map((input) => input.valueAsNumber);
         const middle = sliders[1]!;
-        vi.spyOn(middle, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 1018, 20));
+        vi.spyOn(middle, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 519, 20));
         fireEvent.pointerDown(middle, { shiftKey: true, button: 0, clientX: 500 });
-        fireEvent.pointerMove(middle, { clientX: 600 });
+        fireEvent.pointerMove(middle, { clientX: 550 });
         expect(positions()).toEqual([350, 600, 850]);
         fireEvent.pointerMove(middle, { clientX: 999 });
         expect(positions()).toEqual([499, 749, 999]);
@@ -102,6 +102,21 @@ describe("SplitTransactionTab", () => {
         fireEvent.pointerUp(middle);
         fireEvent.change(middle, { target: { value: "300" } });
         expect(positions()).toEqual([1, 300, 501]);
+    });
+
+    it("moves a removed middle amount to its actual successor, not the old array index", async () => {
+        const { user } = renderDialog(
+            expense({
+                splits: [
+                    { id: 1, categoryId: 2, amount: -100, comment: "first" },
+                    { id: 2, categoryId: 3, amount: -200, comment: "middle" },
+                    { id: 3, categoryId: 2, amount: -700, comment: "last" },
+                ],
+            }),
+        );
+        await user.click(screen.getByLabelText("Remove part 2"));
+        expect(screen.getByLabelText("Part 1 amount")).toHaveValue("1");
+        expect(screen.getByLabelText("Part 2 amount")).toHaveValue("9");
     });
 
     it("updates numeric fields from the bar and manages extra parts", async () => {
@@ -201,4 +216,22 @@ describe("SplitTransactionTab", () => {
         expect(screen.queryByRole("slider")).not.toBeInTheDocument();
         expect(screen.queryByRole("button", { name: "Save split" })).not.toBeInTheDocument();
     });
+});
+
+it("resubmits durable identities when editing existing allocations", async () => {
+    resetStore();
+    seed();
+    const replace = vi.spyOn(useStore.getState(), "replaceTransactionSplits").mockResolvedValue([]);
+    const parts = [
+        { uid: "a", categoryId: 2, amount: -300, comment: "" },
+        { uid: "b", categoryId: 3, amount: -700, comment: "" },
+    ];
+    const { user } = renderUI(
+        <SplitTransactionTab
+            transaction={expense({ splits: parts.map((p, id) => ({ ...p, id: id + 1 })) })}
+            onClose={vi.fn()}
+        />,
+    );
+    await user.click(screen.getByRole("button", { name: "Save split" }));
+    expect(replace).toHaveBeenCalledWith(42, parts);
 });

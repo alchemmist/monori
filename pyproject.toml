@@ -13,7 +13,7 @@ monori-ci = { workspace = true }
 monori-server = { workspace = true }
 
 [tool.uv.workspace]
-members = ["common", "ci", "server"]
+members = ["common", "ci", "server", "mfk/bindings/python"]
 
 [dependency-groups]
 format = ["monori-ci", "ruff==0.17.6"]

@@ -329,7 +329,10 @@ def test_export_amount_uses_account_currency_symbol(api: Api, client: TestClient
         -10000,
         TransactionOptions(account_id=chf, category_id=cat, description="Cheese"),
     )
-    ws = _export(client)["Transactions"]
+    workbook = _export(client)
+    assert workbook.sheetnames == ["Export notes", "Categories", "Transactions"]
+    assert "different currencies" in workbook["Export notes"]["A1"].value
+    ws = workbook["Transactions"]
     amounts = {ws.cell(row=r, column=8).value for r in range(2, ws.max_row + 1)}
     assert "-125.50 ₽" in amounts
     assert "-300.00 $" in amounts
@@ -499,3 +502,32 @@ def test_export_later_refund_only_reduces_dashdata_purchase(api: Api, client: Te
     assert wb["DashData"]["C2"].value == 100
     assert wb["DashData"]["A3"].value is None
     assert wb["Transactions"].max_row == 4
+
+
+def test_split_refunds_have_distinct_budget_and_economic_dates(
+    api: Api, client: TestClient
+) -> None:
+    group = api.group("Shopping")
+    food = api.category("Food", group)
+    books = api.category("Books", group)
+    purchase = api.tx("2026-01-01", -10000)
+    parts = client.put(
+        f"/api/transactions/{purchase}/splits",
+        json={
+            "parts": [{"categoryId": food, "amount": -6000}, {"categoryId": books, "amount": -4000}]
+        },
+    ).json()["splits"]
+    for date, amount, part in [("2026-01-02", 1500, 0), ("2026-02-02", 2500, 1)]:
+        credit = api.tx(date, amount)
+        link = client.put(
+            f"/api/transactions/{credit}/refund",
+            json={"originalId": purchase, "partUid": parts[part]["uid"]},
+        )
+        assert link.status_code == 200
+    workbook = _export(client)
+    assert workbook["2026"]["C3"].value == 85
+    assert workbook["2026"]["F3"].value == 0
+    assert workbook["DashData"]["C2"].value == 60
+    totals = {row[0].value: row[1].value for row in workbook["DashData"].iter_rows(min_row=5)}
+    assert totals["Food"] == -45
+    assert totals["Books"] == -15

@@ -35,3 +35,31 @@ it("posts a transfer on bank dates without consuming budget across months", () =
     ]);
     expect(monthlySeries(data)).toEqual([]);
 });
+
+it("keeps independent amounts on manually linked bank rows without manufacturing a fee", () => {
+    const ledger = buildSnapshot({
+        accounts: [{ id: 1 }, { id: 2 }],
+        transactions: [
+            {
+                id: 1,
+                accountId: 1,
+                amount: -100,
+                categoryId: null,
+                date: "2026-01-31",
+                transferId: "pair",
+            },
+            {
+                id: 2,
+                accountId: 2,
+                amount: 90,
+                categoryId: null,
+                date: "2026-02-01",
+                transferId: "pair",
+            },
+        ],
+        transfers: [{ id: "pair", origin: "manual", outTxId: 1, inTxId: 2, note: "" }],
+    });
+    expect([...accountBalances(ledger).values()]).toEqual([-100, 90]);
+    expect(monthlySeries(ledger)).toEqual([]);
+    expect(computeRange(ledger, 2026, 2026).get(2026)?.available.slice(0, 2)).toEqual([0, 0]);
+});

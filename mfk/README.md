@@ -1,14 +1,14 @@
 # Monori Finance Kernel (MFK)
 
-The entire production library is in [kernel/src](../kernel/src/). `model.rs` validates facts and links, `journal.rs` builds postings, `query.rs` projects reports, `api.rs` handles transitions and `lib.rs` exposes the wire entry point and the original refund interface.
+The entire production library is in [kernel/src](../kernel/src/). `model.rs` validates facts and links, `journal.rs` builds postings, `query.rs` projects reports, `api.rs` handles transitions, `monori.rs` imports application data, `dashboard.rs` and `workbook.rs` format financial projections, and `lib.rs` exposes the wire entry point and the original refund interface.
 
 The [test suite](tests/) owns all fixtures, property tests, proofs and cross-runtime checks. The [Python](bindings/python/) and [WASM](bindings/wasm/) bindings and the [CLI](cli/) are separate workspace members. Build only the library with `cargo build --locked -p mfk`; run its Rust tests with `cargo test --locked -p mfk-tests`.
 
 ## Development
 
-Version 0.2 implements a standalone snapshot kernel. See the [contract, commands, decisions and invariants](INVARIANTS.md) and [executable snapshot examples](tests/scenarios/snapshots.json). Application consumers have not switched. No project services or database are needed for the Rust workspace.
+Version 0.2 implements a standalone snapshot kernel. See the [contract, commands, decisions and invariants](INVARIANTS.md) and [executable snapshot examples](tests/scenarios/snapshots.json). Application migration is in progress: browser projections use WASM, while reconciliation, refund validation and workbook reporting use the native Python binding. No project services or database are needed for the Rust workspace.
 
-The original compatibility input is one categorized purchase and its linked credits. Supply all amounts in minor units as canonical decimal strings. Canonical means the exact `i64` decimal representation: `-5000000` and `100` are valid; `+100`, `0100` and `-0` are not. Purchases must be negative and credits positive. Net expense and remaining refundable amount both equal gross less all linked credits, regardless of posting order. The enclosing purchase identifies the target. Ledger and available entries reference facts by ID; look up the movement date and account on that fact. Envelope outflow is a positive magnitude in the purchase period. Net expense belongs to the economic date. This interface is not yet a supported application API.
+The original compatibility input is one categorized purchase and its linked credits. Supply all amounts in minor units as canonical decimal strings. Canonical means the exact `i64` decimal representation: `-5000000` and `100` are valid; `+100`, `0100` and `-0` are not. Purchases must be negative and credits positive. Net expense and remaining refundable amount both equal gross less all linked credits, regardless of posting order. The enclosing purchase identifies the target. Ledger and available entries reference facts by ID; look up the movement date and account on that fact. Envelope outflow is a positive magnitude in the purchase period. Net expense belongs to the economic date. The server also uses this interface to validate the complete persisted set of credits on each refund target.
 
 Use Rust 1.100.0 with rustfmt and Clippy, Python 3.15, uv and Node 22:
 
@@ -18,7 +18,7 @@ cargo install --locked wasm-bindgen-cli --version 0.2.130
 (cd web && npm install && npx playwright install chromium)
 make mfk-parity # includes headless Chromium
 make mfk-proofs # requires z3
-make mfk-compare # requires installed web development dependencies
+make mfk-compare
 jq '.[0].facts' mfk/tests/scenarios/snapshots.json | target/release/mfk-cli calculate
 target/release/mfk-cli replay mfk/tests/scenarios/refunds.json REFUND-002
 jq '.[0].facts' mfk/tests/scenarios/refunds.json | target/release/mfk-cli calculate
@@ -28,7 +28,7 @@ Override `MFK_PYTHON` to select the same interpreter for wheel building and inst
 
 ## Local performance sample
 
-`make mfk-compare` transpiles the existing TS engine into target for differential testing only. Synthetic mixed data includes linked refunds, transfers, income, splits, goals and unclassified evidence. One local macOS arm64 run, Node 24, release WASM, milliseconds. WASM 930,937 bytes; initialization from bytes about 11 ms. Linear memory is the allocated high-water mark including a second full rebuild, not live object size. Results are not a production latency guarantee.
+`make mfk-compare` compares the Rust projection with frozen TypeScript results captured at `891e021e` in `tests/scenarios/legacy.json`. Synthetic mixed data includes linked refunds, transfers, income, splits, goals and unclassified evidence. One local macOS arm64 run, Node 24, release WASM, milliseconds. WASM 930,937 bytes; initialization from bytes about 11 ms. Linear memory is the allocated high-water mark including a second full rebuild, not live object size. Results are not a production latency guarantee.
 
 | Movements | Legacy selected views | Serialize state | WASM session load | First projection | Compact assignment preview | Full JSON rebuild | Linear MiB |
 | --------: | --------------------: | --------------: | ----------------: | ---------------: | -------------------------: | ----------------: | ---------: |
@@ -44,17 +44,20 @@ For valid calendar dates (`YYYY-MM-DD`), credits are processed by date, then lex
 
 ## Migration inventory (in progress)
 
-| Current owners and consumers                                                         | MFK destination                                                     | Remaining work                                                                      |
-| ------------------------------------------------------------------------------------ | ------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
-| `engine/refunds.ts`, `analytics.ts`, workbook `_refund_views`                        | Economic attribution at purchase date                               | Replace netting before filters, preserve visibility and badge differences           |
-| `budget.ts` transaction index, workbook month activity                               | Same-period envelope restoration vs later available credit          | Replace both; missing purchase currently looks late in the index                    |
-| `transactions.py` refund SUM, sign and date checks                                   | Linked purchase validation                                          | Revalidate edits and accumulated credits in write transaction                       |
-| `splits.ts`, `splitAmounts.ts`, `_replace_splits` and `refund_links`                 | Stable allocation target, parent-only ledger                        | Replace delete/reinsert; preserve part keys during reorder, reject stale writes     |
-| `analytics.accountBalances`, Accounts page, demo reconciliation, accounts router SUM | Observed and accepted ledger                                        | Demo sums all rows; SQL excludes hidden and tests parent category, UI expands parts |
-| `transfers.ts`, transfer service and matcher                                         | Validated pair and explicit fee expense                             | Retain candidate matching and display grouping outside MFK                          |
-| `budget.computeRange`, `groupTotals`                                                 | Carry positive envelopes, deduct prior deficits once                | Separate opening funds from income, preserve year chaining                          |
-| `goals.goalProgress`                                                                 | Cumulative assignments through selected month                       | Exact rounded percentage; archived status takes precedence                          |
-| `analytics.ts`, Dashboard page                                                       | Series, matrices, profiles, merchant, income and discipline reports | Replace local grouping and sign decisions                                           |
+| Surface                | Migrated                                                                                                                             | Still to check                                                               |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------- |
+| Budget and goals       | Browser WASM projects balances, carry, debt and goal progress. Goal scheduling uses a compact command preview.                       | Validate bulk/copy operations against authoritative persisted state.         |
+| Analytics              | MFK supplies monthly and annual series, merchants, profiles, discipline, dashboard buckets and ratios.                               | Profile real workloads and verify complete snapshot handling on every route. |
+| Refunds and splits     | Shared eligibility and amount checks, per-part persisted caps, immutable part UID on reorder and explicit refund target.             | Audit hidden originals, stale edits, import, backfill and sync paths.        |
+| Account reconciliation | WASM and native bindings calculate accepted balances and deltas.                                                                     | Review hidden adjustments, incomplete history and transfer presentation.     |
+| Workbook               | MFK supplies envelope and economic views. The grid retains the historical calendar-year running balance; this is not envelope carry. | Review the mixed-currency export policy and legacy invalid inputs.           |
+| Budget writes          | Single and bulk edits can send `expectedAmount` for a compare-and-set under the database write lock. Existing clients can omit it.   | Extend stale-write protection to dependent reads and copies.                 |
+
+### Application boundary
+
+The compatibility adapter accepts the current snapshot DTO (integer IDs and safe integer minor units), distinct from the versioned kernel protocol (canonical decimal strings). It normalizes persisted part UIDs before projection. Internal UI IDs for unsaved parts never become persisted refund targets. Session construction errors stop projection; there is no fallback calculator. Partial history must not be used for final budget figures.
+
+The current mixed-currency draft keeps the raw Transactions and Categories sheets and adds an Export notes sheet instead of aggregating incompatible amounts. The application does not convert currencies. Review this behavior before rollout. The dashboard retains the existing calendar-year and last-12-closed-active-month windows; its explicit local date supplies the forecast denominator.
 
 - [x] Run legacy engine tests and characterize a cross-period pair.
 - [x] Exercise linked purchases through CLI, web bindings in Node and native Python.
@@ -74,3 +77,37 @@ For valid calendar dates (`YYYY-MM-DD`), credits are processed by date, then lex
 | Feb 1  |  50000 | 50000 |   100000 |                0 |            100000 |
 
 Only use both legs known at calculation time. Neither model warrants guessing a missing leg. The experiment is not a production policy or a proof.
+
+### Statement and sync amount boundary
+
+The T-Bank DOM feed and Yandex Pay connector extract localized amount tokens. `bank_amount` normalizes whitespace, the minus sign and the decimal separator. The MFK `decimal` utility converts a signed whole number with zero to two fractional digits into checked minor units. It rejects excess precision rather than truncating it. Both connectors and the CSV/TSV importer reject results outside the browser-safe integer range before persistence. Statement previews now report `2,675` and `1,000` as row errors instead of rounding to 267 or 100 minor units. Valid rows remain available for import. Leading and trailing decimal separators (`.5`, `12,`) remain supported in statements.
+
+### Verified runtime archive
+
+The release acceptance job uploads `mfk-<commit>` as a GitHub Actions artifact. It is separate from the three OCI archives and does not change the deployment manifest. The tarball preserves the CLI executable bit and contains the platform-specific CLI and CPython wheel, web WASM and JS/TypeScript bindings, replay catalogs, contract, version/host/commit manifest and SHA-256 checksums. These are the standalone outputs of `mfk-runtime`, not files extracted from deployed containers. Actions retention applies; this is not a permanent package registry.
+
+From a clean checkout with the toolchain installed, reproduce the archive locally:
+
+```sh
+make MFK_PYTHON="$(uv python find 3.15)" mfk-runtime
+scripts/release/package-mfk.sh target/mfk-artifacts
+```
+
+Download and unpack the Actions artifact into an empty directory. From that directory verify the archive, then inspect the source revision and replay a case:
+
+```sh
+sha256sum -c mfk-*.tar.gz.sha256
+tar -xzf mfk-*.tar.gz
+cd mfk
+sha256sum -c SHA256SUMS
+cat manifest.json
+./mfk-cli replay scenarios/refunds.json REFUND-002
+```
+
+### Browser entry and concurrent writes
+
+The browser passes normalized decimal text to MFK rather than multiplying a JavaScript number by 100. The editor still accepts a leading separator (`.5`), a trailing separator (`12,`) and an empty draft. The parser rejects unsafe integers and excess fractional digits. Existing field grouping and sub-ruble display rules remain separate: ordinary fields normalize amounts below one ruble to zero, while split editing, opening balances and reconciliation preserve individual kopecks. The reconciliation preview uses the same MFK balance utility as persistence and rejects a delta outside the safe wire range. The CSV importer has a separate compatibility decision above.
+
+`server/tests/integration/test_financial_writes.py` races independent HTTP requests against the same ledger. Run it on SQLite with `uv run --group test pytest server/tests/integration/test_financial_writes.py`, or on a disposable local PostgreSQL cluster with `bash scripts/pgtests/run.sh -k test_financial_writes`. The checks cover batch rollback, contested refund capacity, replacement of linked identities and duplicate reconciliation attempts. They do not establish serializability for every application command.
+
+A Monori snapshot declaring more transactions than it contains returns `incomplete_snapshot` for sessions, workbook reports, balances, opening indexes and activity. A restored reconciliation tab waits for the remaining rows, and import previews withhold refund hints until that history is available. The all-time analytics view keeps the complete ledger and supplies the last day of the current month as an explicit cutoff instead of trimming the facts before projection.

@@ -1074,3 +1074,84 @@ describe("purchase-date analytics", () => {
         expect(ledger.transactions[0]!.amount).toBe(-2000_00);
     });
 });
+
+it("uses a report cutoff without making the loaded ledger partial or netting a future refund", () => {
+    const ledger = buildSnapshot({
+        accounts: [{ id: 1 }],
+        groups: [{ id: 1, kind: "expense" }],
+        categories: [{ id: 1, groupId: 1 }],
+        budgets: [],
+        transactions: [
+            { id: 1, accountId: 1, amount: -1000, categoryId: 1, date: "2024-02-29" },
+            { id: 2, accountId: 1, amount: 300, categoryId: 1, date: "2024-03-01", refundOfId: 1 },
+        ],
+    });
+    const complete = { ...ledger, transactionsTotal: 2 };
+    const february = { ...complete, reportAsOf: "2024-02-29" };
+    expect(monthlySeries(february)).toEqual([["2024-02", { income: 0, expense: 1000 }]]);
+    expect(monthlySeries(complete)).toEqual([["2024-02", { income: 0, expense: 700 }]]);
+    const partial = { ...complete, transactions: ledger.transactions.slice(0, 1) };
+    expect(() => monthlySeries(partial)).toThrow(/incomplete_snapshot/);
+    expect(() => accountBalances(partial)).toThrow(/incomplete_snapshot/);
+});
+
+it("retains transaction timestamps and the category scope for merchant queries", () => {
+    const ledger = buildSnapshot({
+        transactions: [
+            {
+                id: 30,
+                categoryId: 2,
+                date: "2026-03-01T10:11:12",
+                description: "Bakery",
+                amount: -200,
+            },
+            {
+                id: 10,
+                categoryId: 3,
+                date: "2026-02-01T00:00:00",
+                description: "Rent",
+                amount: -900,
+            },
+        ],
+    });
+    expect(txStats(ledger, "2026").largest).toEqual({
+        date: "2026-02-01T00:00:00",
+        description: "Rent",
+        amount: 900,
+    });
+    expect(topMerchants(ledger, "2026", 10, 2).map((m) => m.total)).toEqual([200]);
+    expect(topMerchants(ledger, "2026", 10, 999)).toEqual([]);
+    expect(categoryYearMatrix(ledger, [])).toEqual([]);
+    expect(categoryYearMatrix(ledger, "all").map((r) => r.monthly)).toEqual([[], []]);
+    expect(categoryYearMatrix(ledger, "2026", { limit: Infinity }).map((r) => r.total)).toEqual([
+        900, 200,
+    ]);
+});
+
+it("excludes funded income from discipline and retains ungrouped rows", () => {
+    const year = buildYearResult(
+        new Map(
+            [1, 2].map((id) => [
+                id,
+                Array.from({ length: 12 }, () => ({ budgeted: 100, balance: 50, outflows: -50 })),
+            ]),
+        ),
+    );
+    const categories = [
+        { id: 1, groupId: 1, name: "Salary" },
+        { id: 2, groupId: 2, name: "Legacy" },
+    ];
+    const matrix = disciplineMatrix(year, categories, [{ id: 1, name: "Income", kind: "income" }]);
+    expect(matrix.rows.map((r) => r.category.name)).toEqual(["Legacy"]);
+});
+
+it("uses the kernel day for unnumbered legacy rows", () => {
+    const ledger = buildSnapshot({
+        transactions: [
+            { date: "2026-03-01T10:11:12", categoryId: 2, amount: -100, description: "Legacy" },
+        ],
+    });
+    const unnumbered = structuredClone(ledger);
+    Reflect.deleteProperty(unnumbered.transactions[0]!, "id");
+    expect(txStats(unnumbered, "2026").largest?.date).toBe("2026-03-01");
+});

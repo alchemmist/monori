@@ -2,11 +2,13 @@
 """Provide backend functionality."""
 
 import hashlib
+import json
 import sqlite3
 from typing import Annotated
 
+import monori_mfk
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import ConfigDict, Field, model_validator
+from pydantic import ConfigDict, Field, TypeAdapter, model_validator
 from pydantic.dataclasses import dataclass as pydantic_dataclass
 
 from monori.common import JsonValue
@@ -21,6 +23,7 @@ from monori.server.app.db_records import (
 )
 from monori.server.app.deps import IdResponse, conn
 from monori.server.app.domain_types import GoalStatus
+from monori.server.app.value_types import MAX_MONEY
 
 router = APIRouter(prefix="/api/categories", tags=["categories"])
 NAME_TAKEN_SQL = (
@@ -385,6 +388,25 @@ def reorder_categories(
         c.close()
 
 
+def _combine_budgets(c: DatabaseConnection, source: int, target: int) -> None:
+    rows = c.execute(
+        "SELECT year,month,amount FROM budgets WHERE category_id IN (?,?)", (source, target)
+    )
+    cells = [(row_int(r, "year"), row_int(r, "month"), row_int(r, "amount")) for r in rows]
+    result = json.loads(monori_mfk.calculate(json.dumps({"combine": cells})))
+    if "error" in result:
+        raise HTTPException(422, result["error"]["code"])
+    merged = TypeAdapter(dict[str, int]).validate_python(result["value"])
+    for period, amount in merged.items():
+        if abs(amount) > MAX_MONEY:
+            raise HTTPException(422, "merged budget exceeds the application money range")
+        c.execute(
+            "INSERT INTO budgets (category_id,year,month,amount) VALUES (?,?,?,?)"
+            " ON CONFLICT (category_id,year,month) DO UPDATE SET amount=excluded.amount",
+            (target, int(period[:4]), int(period[5:]), amount),
+        )
+
+
 @router.post("/{cat_id}/merge")
 def merge_category(
     cat_id: int,
@@ -406,6 +428,7 @@ def merge_category(
     c = conn()
     try:
         c.execute("PRAGMA foreign_keys=ON")
+        begin_write(c)
         src = _owned_category(c, cat_id, uid)
         if not src:
             raise HTTPException(404, "category not found")
@@ -422,13 +445,7 @@ def merge_category(
             "UPDATE categories SET keywords=? WHERE id=?",
             (_merge_keywords(dst.keywords, src.keywords), body.into),
         )
-        c.execute(
-            "INSERT INTO budgets (category_id, year, month, amount)"
-            " SELECT ?, year, month, amount FROM budgets WHERE category_id=?"
-            " ON CONFLICT (category_id, year, month)"
-            " DO UPDATE SET amount = budgets.amount + excluded.amount",
-            (body.into, cat_id),
-        )
+        _combine_budgets(c, cat_id, body.into)
         c.execute("DELETE FROM categories WHERE id=?", (cat_id,))
         c.commit()
         return OkResponse(ok=True)
