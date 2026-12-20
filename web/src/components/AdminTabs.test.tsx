@@ -229,8 +229,7 @@ describe("AdminTxTab", () => {
         const load = vi
             .spyOn(api, "adminUserTransactions")
             .mockResolvedValueOnce(rows)
-            .mockResolvedValueOnce(rows)
-            .mockResolvedValueOnce(rows);
+            .mockResolvedValue(rows.filter((row) => row.id !== 1));
         const remove = vi
             .spyOn(api, "adminDeleteUserTransactions")
             .mockResolvedValue({ deleted: 1 });
@@ -244,7 +243,10 @@ describe("AdminTxTab", () => {
         await user.click(screen.getByRole("button", { name: "Delete 1 — sure?" }));
         await waitFor(() => expect(remove).toHaveBeenCalledWith(7, [1]));
         expect(useStore.getState().adminTick).toBe(1);
-        expect(load).toHaveBeenCalled();
+        expect(load).toHaveBeenCalledTimes(2);
+        expect(screen.queryByText("Coffee")).not.toBeInTheDocument();
+        expect(screen.getByText("0 selected")).toBeInTheDocument();
+        expect(screen.getByText("Deleted 1 transactions")).toBeInTheDocument();
     });
 
     it("shows an empty state after account filtering", async () => {
