@@ -648,3 +648,37 @@ fn packed_grid_preserves_exact_minor_units_and_rejects_invalid_edits() {
     );
     assert_eq!(session.budget_table(&request).unwrap(), table);
 }
+
+#[test]
+fn portable_basis_replays_late_refunds_and_rejects_malformed_input() {
+    let snapshot = json!({"accounts":[{"id":1,"openingBalance":100000}],"groups":[{"id":1,"kind":"expense"}],"categories":[{"id":1,"groupId":1}],"transactions":[{"id":1,"accountId":1,"categoryId":1,"amount":-50000,"date":"2026-01-08","description":"secret"},{"id":2,"accountId":1,"categoryId":1,"amount":47000,"date":"2026-02-01","refundOfId":1}],"budgets":[{"year":2026,"month":1,"categoryId":1,"amount":3000}]});
+    let raw = mfk::BudgetBasis::export(snapshot.to_string().as_bytes(), "2026-01").unwrap();
+    assert!(!raw.windows(6).any(|w| w == b"secret"));
+    for i in 0..raw.len() {
+        assert!(mfk::BudgetBasis::load(&raw[..i]).is_err());
+    }
+    let mut corrupt = raw.clone();
+    corrupt[5] += 1;
+    assert!(mfk::BudgetBasis::load(&corrupt).is_err());
+    corrupt = raw.clone();
+    corrupt.push(1);
+    assert!(mfk::BudgetBasis::load(&corrupt).is_err());
+    let basis = mfk::BudgetBasis::load(&raw).unwrap();
+    let full = Session::load(&json!({"snapshot":snapshot,"floor":"2026-01"}).to_string()).unwrap();
+    for amount in [3000, 60000, 0, 3000] {
+        let action = json!({"budget_grid":{"context":{"from":"2026-01","through":"2026-03","known_at":"9999-12-31","as_of":"9999-12-31"},"budgets":[{"year":2026,"month":1,"categoryId":1,"amount":amount}]}});
+        let edits = if amount == 3000 {
+            vec![]
+        } else {
+            vec![1, 2026, 1, amount]
+        };
+        assert_eq!(
+            basis.table("2026-03", &edits).unwrap(),
+            full.budget_table(&action.to_string()).unwrap()
+        );
+    }
+    assert!(basis.table("2025-12", &[]).is_err());
+    assert!(basis.table("2026-03", &[1]).is_err());
+    assert!(basis.table("2026-03", &[1, 2026, 13, 1]).is_err());
+    assert!(basis.table("2026-03", &[2, 2026, 1, 1]).is_err());
+}

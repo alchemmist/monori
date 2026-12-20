@@ -20,3 +20,16 @@ impl Session {
         self.0.execute(action)
     }
 }
+
+#[wasm_bindgen]
+pub struct BudgetBasis(mfk::BudgetBasis);
+#[wasm_bindgen]
+impl BudgetBasis {
+    #[wasm_bindgen(constructor)]
+    pub fn new(packet: &[u8]) -> Result<Self, String> {
+        mfk::BudgetBasis::load(packet).map(Self)
+    }
+    pub fn table(&self, through: &str, edits: &[i64]) -> Result<Vec<i64>, String> {
+        self.0.table(through, edits)
+    }
+}

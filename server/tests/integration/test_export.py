@@ -529,3 +529,20 @@ def test_split_refunds_restate_only_the_targeted_parts(api: Api, client: TestCli
     totals = {row[0].value: row[1].value for row in workbook["DashData"].iter_rows(min_row=5)}
     assert totals["Food"] == -45
     assert totals["Books"] == -15
+
+
+def test_binary_budget_basis(api: Api, client: TestClient) -> None:
+    _setup(api, client)
+    url = "/api/budgets/basis?floor=2026-01"
+    response = client.get(url)
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "application/vnd.monori.mfk"
+    assert response.headers["cache-control"] == "private, no-store"
+    assert response.content.startswith(b"MFKB\x01\x02")
+    assert b"Lenta" not in response.content
+    assert client.get(url).content == response.content
+    assert client.get("/api/budgets/basis?floor=2026-13").status_code == 422
+    api.account("Other", AccountOptions(currency="USD"))
+    assert client.get(url).json() == {"detail": "currency_mismatch"}
+    client.headers.clear()
+    assert client.get(url).status_code == 401

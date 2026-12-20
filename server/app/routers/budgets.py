@@ -3,14 +3,16 @@
 
 from typing import Annotated, cast
 
-from fastapi import APIRouter, Depends, HTTPException
-from pydantic import ConfigDict, Field
+import monori_mfk
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from pydantic import ConfigDict, Field, TypeAdapter
 from pydantic.dataclasses import dataclass as pydantic_dataclass
 
 from monori.server.app.auth import AuthenticatedUser, current_user
 from monori.server.app.db import DatabaseConnection, begin_write
 from monori.server.app.db_records import row_int
-from monori.server.app.deps import conn
+from monori.server.app.deps import SnapshotResponse, conn, snapshot
+from monori.server.app.pg_runtime import Connection
 from monori.server.app.value_types import Money
 
 router = APIRouter(prefix="/api/budgets", tags=["budgets"])
@@ -221,3 +223,30 @@ def copy_budgets(
         return CopyResponse(copied=len(copied), budgets=copied)
     finally:
         c.close()
+
+
+@router.get("/basis", response_class=Response)
+def budget_basis(
+    user: Annotated[AuthenticatedUser, Depends(current_user)],
+    floor: Annotated[str, Query(pattern=r"^[0-9]{4}-(0[1-9]|1[0-2])$")],
+) -> Response:
+    """Export one consistent, private budget projection without transaction details."""
+    c = conn()
+    try:
+        if isinstance(c, Connection):
+            c.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+        else:
+            c.execute("BEGIN")
+        ledger = snapshot(c, user.id)
+    finally:
+        c.close()
+    data = TypeAdapter(SnapshotResponse).dump_json(ledger, by_alias=True)
+    try:
+        packet = monori_mfk.budget_basis(data, floor)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    return Response(
+        content=packet,
+        media_type="application/vnd.monori.mfk",
+        headers={"Cache-Control": "private, no-store"},
+    )

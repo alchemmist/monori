@@ -175,6 +175,11 @@ function deleteTransferWithLegs(transferId: string): Promise<{ deleted: number }
 }
 
 export const api = {
+    async budgetBasis(floor: string) {
+        const response = await apiFetch(`/api/budgets/basis?floor=${encodeURIComponent(floor)}`);
+        if (!response.ok) return json(z.never())(response);
+        return new Uint8Array(await response.arrayBuffer());
+    },
     createTransactionLink: (ids: Id[]) =>
         apiFetch("/api/transaction-links", {
             method: "POST",

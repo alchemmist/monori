@@ -1,6 +1,8 @@
 import { deepStrictEqual, strictEqual } from "node:assert";
 import { readFileSync } from "node:fs";
-import init, { Session } from "../../target/mfk-web/mfk_wasm.js";
+import { exportBasis } from "./basis.mjs";
+import { gzipSync } from "node:zlib";
+import init, { BudgetBasis, Session } from "../../target/mfk-web/mfk_wasm.js";
 
 const wasm = await init({ module_or_path: readFileSync("target/mfk-web/mfk_wasm_bg.wasm") });
 const context = {
@@ -64,7 +66,37 @@ function benchmark(n) {
         })),
         transfers: [],
     };
+    if (process.argv.includes("--basis")) {
+        let seed = 42;
+        const sample = (n) => {
+            seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+            return Math.floor((seed / 4294967296) * n);
+        };
+        for (const row of snapshot.transactions) {
+            row.date = `${2020 + sample(8)}-${String(sample(12) + 1).padStart(2, "0")}-${String(sample(28) + 1).padStart(2, "0")}`;
+            row.amount = -1 - sample(500000);
+            row.categoryId = 1 + sample(24);
+        }
+    }
     const [input, encode] = timed(() => JSON.stringify({ snapshot, floor: context.from }));
+    const packet = process.argv.includes("--basis")
+        ? exportBasis(snapshot, context.from, true)
+        : null;
+    let binaryResult;
+    if (packet) {
+        const [basis, decode] = timed(() => new BudgetBasis(packet));
+        const [result, render] = timed(() => basis.table(context.through, [1n, 2026n, 1n, 1000n]));
+        binaryResult = result;
+        basis.free();
+        console.log({
+            n,
+            packet: packet.length,
+            compressed: gzipSync(packet).length,
+            jsonCompressed: gzipSync(input).length,
+            decode,
+            render,
+        });
+    }
     const [session, load] = timed(() => new Session(input));
     try {
         const action = (amount) =>
@@ -75,6 +107,7 @@ function benchmark(n) {
                 },
             });
         const [table, first] = timed(() => session.budget_table(action(1000)));
+        if (binaryResult) deepStrictEqual(binaryResult, table);
         const json = session.execute(action(1000));
         verify(table, JSON.parse(json).budget.months);
         const median = (run) =>
