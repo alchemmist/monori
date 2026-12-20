@@ -10,7 +10,7 @@ COPY kernel ./kernel
 COPY mfk ./mfk
 RUN make mfk-web
 
-FROM node:22-alpine AS development
+FROM node:22-alpine3.24 AS development
 COPY --from=wasm /build/web/mfk /opt/mfk
 
 FROM development AS web
@@ -24,14 +24,14 @@ COPY web/ ./
 # the docs pages bundle the markdown from ../docs at build time (import.meta.glob)
 COPY docs/ /build/docs/
 RUN cp -R /opt/mfk ./mfk && npm run build
-RUN apk add --no-cache brotli && \
+RUN apk add --no-cache brotli=~1.2 && \
     find dist/assets -type f \( -name '*.js' -o -name '*.css' -o -name '*.wasm' -o -name '*.svg' \) \
         -exec brotli -q 8 '{}' + && \
     for file in dist/assets/*.wasm; do gzip -9 -c "$file" > "$file.gz"; done
 
 # Install nginx and its Brotli modules from the same Alpine repository for ABI compatibility.
 FROM alpine:3.24
-RUN apk add --no-cache nginx-mod-http-brotli && \
+RUN apk add --no-cache nginx-mod-http-brotli=~1.30 && \
     ln -sf /dev/stdout /var/log/nginx/access.log && ln -sf /dev/stderr /var/log/nginx/error.log
 COPY deploy/nginx.conf /etc/nginx/http.d/default.conf
 COPY --from=web /build/web/dist /srv/app
