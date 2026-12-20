@@ -398,16 +398,20 @@ function ReconcileForm({ account, balance, onClose }: ReconcileTabProps) {
         }
     };
 
-    const amount = (kop: number) =>
-        new Intl.NumberFormat(undefined, {
-            style: "currency",
-            currency: account.currency,
-            minimumFractionDigits: kop % 100 === 0 ? 0 : 2,
-        }).format(kop / 100);
-    const stamp = (iso: string) =>
-        new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(
-            new Date(iso),
-        );
+    const amount = useMemo(() => {
+        const options = { style: "currency", currency: account.currency } as const;
+        const whole = new Intl.NumberFormat(undefined, { ...options, minimumFractionDigits: 0 });
+        const fractional = new Intl.NumberFormat(undefined, {
+            ...options,
+            minimumFractionDigits: 2,
+        });
+        return (kop: number) => (kop % 100 === 0 ? whole : fractional).format(kop / 100);
+    }, [account.currency]);
+    const dateTime = useMemo(
+        () => new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }),
+        [],
+    );
+    const stamp = (iso: string) => dateTime.format(new Date(iso));
     return (
         <Tab
             title={`Reconcile ${account.name}`}

@@ -3,7 +3,7 @@ use serde_json::{Value, json};
 use std::collections::BTreeMap as Map;
 use time::Date;
 
-#[derive(Default, Clone)]
+#[derive(Default, Clone, serde::Serialize, serde::Deserialize)]
 struct Month {
     income: i128,
     opening: i128,
@@ -755,4 +755,161 @@ pub(crate) fn annual(series: Map<String, [i64; 2]>) -> Result<Value> {
         assignments: vec![],
     };
     Ok(report.output(&state, 0)?["annual"].take())
+}
+
+const HEADER: &[u8] = b"MFKB\x01\x02";
+const MAX_BYTES: usize = 16 << 20;
+#[derive(serde::Serialize, serde::Deserialize)]
+struct Packet {
+    floor: Period,
+    currency: String,
+    groups: Map<GroupId, Group>,
+    categories: Vec<Category>,
+    assignments: Vec<Assignment>,
+    months: Map<Period, Month>,
+}
+
+impl Packet {
+    fn validate_amounts(&self) -> Result<()> {
+        for m in self.months.values() {
+            for &n in m
+                .cash_out
+                .values()
+                .chain(m.spent.values())
+                .chain([&m.income, &m.opening, &m.late])
+            {
+                checked(n)?;
+            }
+        }
+        Ok(())
+    }
+}
+
+pub struct BudgetBasis {
+    book: Book,
+    floor: Period,
+    months: Map<Period, Month>,
+}
+impl BudgetBasis {
+    pub fn export(snapshot: &[u8], from: &str) -> std::result::Result<Vec<u8>, String> {
+        let input: crate::monori::Snapshot =
+            serde_json::from_slice(snapshot).map_err(|_| "invalid_snapshot")?;
+        Self::encode(input, from).map_err(|e| e.code.to_string())
+    }
+    fn encode(input: crate::monori::Snapshot, from: &str) -> Result<Vec<u8>> {
+        let floor = Period::parse(from)?;
+        let book = input.book(floor)?;
+        let months = book.summarize(&Book::history(None), None, None)?.months;
+        let State {
+            currency,
+            groups,
+            categories,
+            assignments,
+            ..
+        } = book.state;
+        let packet = Packet {
+            floor,
+            currency,
+            groups,
+            categories,
+            assignments,
+            months,
+        };
+        packet.validate_amounts()?;
+        let mut bytes = HEADER.to_vec();
+        bytes.extend(postcard::to_allocvec(&packet).map_err(|_| err("invalid_basis", from))?);
+        if bytes.len() > MAX_BYTES {
+            return Err(err("basis_too_large", from));
+        }
+        Ok(bytes)
+    }
+    pub fn load(bytes: &[u8]) -> std::result::Result<Self, String> {
+        Self::decode(bytes).map_err(|e| e.code.to_string())
+    }
+    fn decode(bytes: &[u8]) -> Result<Self> {
+        let invalid = || err("invalid_basis", "packet");
+        if bytes.len() > MAX_BYTES {
+            return Err(invalid());
+        }
+        let payload = bytes.strip_prefix(HEADER).ok_or_else(invalid)?;
+        let packet: Packet = postcard::from_bytes(payload).map_err(|_| invalid())?;
+        if postcard::to_allocvec(&packet).map_err(|_| invalid())? != payload {
+            return Err(invalid());
+        }
+        packet.validate_amounts()?;
+        let Packet {
+            floor,
+            currency,
+            groups,
+            categories,
+            assignments,
+            months,
+        } = packet;
+        let book = Book::compile(State {
+            currency,
+            groups,
+            categories,
+            assignments,
+            accounts: vec![],
+            facts: vec![],
+        })?;
+        for period in months.keys().chain([&floor]) {
+            if !(12..120000).contains(&period.0) {
+                return Err(invalid());
+            }
+        }
+        for m in months.values() {
+            if m.cash_out.keys().ne(m.spent.keys())
+                || m.spent.keys().any(|id| !book.categories.contains_key(id))
+            {
+                return Err(invalid());
+            }
+        }
+        Ok(Self {
+            book,
+            floor,
+            months,
+        })
+    }
+    pub fn table(&self, through: &str, edits: &[i64]) -> std::result::Result<Vec<i64>, String> {
+        self.render(through, edits).map_err(|e| e.code.to_string())
+    }
+    fn render(&self, through: &str, edits: &[i64]) -> Result<Vec<i64>> {
+        let end = Period::parse(through)?;
+        let count = i64::from(end.0 - self.floor.0) + 1;
+        if count <= 0 || !edits.len().is_multiple_of(4) {
+            return Err(err("invalid_range", through));
+        }
+        let mut cells = self.book.cells.clone();
+        for edit in edits.as_chunks::<4>().0 {
+            let id = CategoryId(edit[0].to_string());
+            if !matches!(
+                self.book.categories.get(&id),
+                Some(Group::Expense | Group::Goal)
+            ) {
+                return Err(err("invalid_category", &id.0));
+            }
+            let period = Period::parse(&format!("{:04}-{:02}", edit[1], edit[2]))?;
+            cells.insert((period, id), edit[3]);
+        }
+        let history = self
+            .months
+            .keys()
+            .chain(cells.keys().map(|(p, _)| p))
+            .filter(|&&p| p < self.floor)
+            .collect::<std::collections::BTreeSet<_>>();
+        if (count + history.len() as i64) * (self.book.categories.len() as i64 + 1) > 1_000_000 {
+            return Err(err("invalid_range", through));
+        }
+        let mut table = vec![];
+        self.book.budget(
+            &cells,
+            self.months.clone(),
+            self.floor,
+            end,
+            None,
+            Output::Table(&mut table),
+        )?;
+        Ok(table)
+    }
 }

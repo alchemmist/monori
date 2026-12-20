@@ -28,7 +28,7 @@ pub(crate) fn day(s: &str) -> Result<Date> {
         .filter(|d| d.year() > 0 && s.len() == 10)
         .ok_or_else(|| err("invalid_date", s))
 }
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Serialize, Deserialize)]
 pub(crate) struct Period(pub i32);
 impl Period {
     pub fn of(d: Date) -> Self {

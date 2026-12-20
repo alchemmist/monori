@@ -12,6 +12,7 @@ mod monori;
 mod query;
 mod workbook;
 pub use api::Session;
+pub use query::BudgetBasis;
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

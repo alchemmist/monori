@@ -36,16 +36,14 @@ export default function BudgetPage({
     firstYear: number;
     lastYear: number;
 }) {
-    const {
-        snapshot,
-        setBudget,
-        setBudgets,
-        copyBudgetYear,
-        fillBudgetForward,
-        archiveGoal,
-        patchCategory,
-        notify,
-    } = useStore();
+    const snapshot = useStore((s) => s.snapshot);
+    const setBudget = useStore((s) => s.setBudget);
+    const setBudgets = useStore((s) => s.setBudgets);
+    const copyBudgetYear = useStore((s) => s.copyBudgetYear);
+    const fillBudgetForward = useStore((s) => s.fillBudgetForward);
+    const archiveGoal = useStore((s) => s.archiveGoal);
+    const patchCategory = useStore((s) => s.patchCategory);
+    const notify = useStore((s) => s.notify);
     if (!snapshot) throw new Error("budget page requires a loaded snapshot");
     const now = new Date();
     const todayYear = now.getFullYear();

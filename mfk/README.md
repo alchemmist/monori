@@ -4,6 +4,26 @@ The entire production library is in [kernel/src](../kernel/src/). `model.rs` val
 
 The [test suite](tests/) owns all fixtures, property tests, proofs and cross-runtime checks. The [Python](bindings/python/) and [WASM](bindings/wasm/) bindings and the [CLI](cli/) are separate workspace members. Build only the library with `cargo build --locked -p mfk`; run its Rust tests with `cargo test --locked -p mfk-tests`.
 
+## Experimental portable budget basis
+
+`GET /api/budgets/basis?floor=2026-01` authenticates the user, reads a consistent snapshot and returns `application/vnd.monori.mfk` with private, no-store caching. The native Python binding receives the internal snapshot as UTF-8 JSON bytes and returns bytes directly. No transaction rows, descriptions, account details or connection credentials cross the wire in this response. The packet still contains sensitive financial data.
+
+MFKB v1 uses the six-byte prefix `MFKB 01 02` (ASCII magic, binary protocol version, snapshot rules generation), then a canonical Postcard payload. Field order, enum variants and their types in `Packet` and nested types are part of the protocol. Change the version for incompatible changes. The payload includes the opening floor, currency, groups, categories, assignments and ordered monthly facts, keeping economic spending and cash outflows separate. The decoder rejects unknown versions, noncanonical data, invalid monetary ranges and packets larger than 16 MiB. This is a checked decode, not a native memory dump or zero-copy archive.
+
+```ts
+const basis = new BudgetBasis(await api.budgetBasis("2026-01"));
+try {
+    const original = basis.table("2026-12", []);
+    const preview = basis.table("2026-12", [42n, 2026n, 1n, 200000n]);
+} finally {
+    basis.free();
+}
+```
+
+Each preview applies ordered `[category ID, year, month, minor units]` overrides to the original assignments without mutating them. The last override wins. The result uses the grid layout below. A request may visit at most one million period/category slots including the monthly totals and sparse historical replay. This read-only API cannot authorize writes. Do not mix it with separately fetched application state: there is no shared data revision yet. The default editor still uses the complete ledger until revision binding and server-side projection reuse are available.
+
+Run `make mfk-parity` to verify a native packet in Chromium and `node mfk/tests/grid.mjs --basis --million` for a deterministic eight-year workload. The latter compares every returned table word with the full WASM calculation. Timings separate native compilation from WASM decoding and rendering (table construction only). Native time includes decoding the internal JSON but excludes database access, Python snapshot creation, HTTP and compression. Gzip sizes are simulated. The memory high-water mark includes the full reference session.
+
 ## Browser budget grid
 
 The `budget_grid` action takes a `context` and a complete replacement `budgets` array in Monori snapshot format. It returns `budget` without analytics, ledger or detailed category diagnostics. It does not modify the session. The browser reuses a session only while the opening floor, transaction count and immutable account, group, category, transfer and transaction collections match. Editing assignments reuses the ledger summary for the same context. `GRID-001` checks replacement, carry and goals.

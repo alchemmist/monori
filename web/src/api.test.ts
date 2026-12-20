@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Mock } from "vitest";
+import { BudgetBasis } from "../mfk/mfk_wasm.js";
 import { api } from "./api.js";
 
 const ok = (body: unknown = {}) => ({
@@ -558,6 +559,71 @@ describe("api", () => {
     });
     afterEach(() => {
         vi.unstubAllGlobals();
+    });
+
+    it("passes the native MFKB v1 packet directly to WASM and keeps API errors", async () => {
+        localStorage.setItem("monori_token", "basis-user");
+        const packet = Uint8Array.of(
+            77,
+            70,
+            75,
+            66,
+            1,
+            2,
+            240,
+            251,
+            2,
+            3,
+            82,
+            85,
+            66,
+            1,
+            1,
+            49,
+            1,
+            1,
+            1,
+            50,
+            1,
+            49,
+            0,
+            0,
+            0,
+            0,
+            0,
+        );
+        fetch.mockResolvedValueOnce({ ok: true, arrayBuffer: async () => packet.buffer });
+        const basis = new BudgetBasis(await api.budgetBasis("2026-01"));
+        expect(fetch).toHaveBeenCalledWith("/api/budgets/basis?floor=2026-01", {
+            headers: { Authorization: "Bearer basis-user" },
+        });
+        expect([...basis.table("2026-01", [2n, 2026n, 1n, 123n])]).toEqual([
+            1n,
+            1n,
+            1n,
+            2n,
+            1n,
+            123n,
+            0n,
+            123n,
+            0n,
+            123n,
+            0n,
+            123n,
+            0n,
+            0n,
+            -123n,
+            123n,
+            0n,
+            0n,
+        ]);
+        basis.free();
+        fetch.mockResolvedValueOnce({
+            ok: false,
+            status: 422,
+            json: async () => ({ detail: "currency_mismatch" }),
+        });
+        await expect(api.budgetBasis("2026-01")).rejects.toThrow("currency_mismatch");
     });
 
     // Load the endpoint table and its response validators together, as on a fresh page.

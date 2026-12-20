@@ -1,3 +1,11 @@
+import {
+    allColumns,
+    allLabels,
+    loadColumns,
+    saveColumns,
+    selectionWidth,
+    type Column,
+} from "../components/transactionColumns.js";
 import { reserveRefunds } from "../engine/refunds.js";
 import BankOperationLink from "../components/BankOperationLink.jsx";
 import { useTimeout } from "@mantine/hooks";
@@ -31,6 +39,7 @@ import {
     ArrowUpToLine,
     Eye,
     EyeSlash,
+    Gear,
     Magnifier,
     Plus,
 } from "@gravity-ui/icons";
@@ -187,6 +196,23 @@ export default function TransactionsPage() {
         return valid(from) && valid(to) && from <= to ? [from, to] : undefined;
     });
     const dateRange = customRange === undefined ? pairRange : customRange;
+    const [cardFilter, setCardFilter] = useState(() =>
+        params.getAll("card").filter((v) => /^\*\d{4}$/.test(v)),
+    );
+    const [currencyFilter, setCurrencyFilter] = useState(() =>
+        params.getAll("currency").filter((v) => /^[A-Z]{3}$/.test(v)),
+    );
+    const [visible, setVisible] = useState(loadColumns);
+    const columns = useMemo(() => allColumns.filter((c) => visible.includes(c.label)), [visible]);
+    const toggleColumn = (label: Column) => {
+        const next = allLabels.filter((name) =>
+            name === label ? !visible.includes(name) : visible.includes(name),
+        );
+        if (!next.length) return;
+        if (sort?.column === label) setSort(null);
+        setVisible(next);
+        saveColumns(next);
+    };
     const [acctFilter, setAcctFilter] = useState(() =>
         params.getAll("account").filter((id) => /^\d+$/.test(id)),
     );
@@ -239,6 +265,10 @@ export default function TransactionsPage() {
         }
         p.delete("category");
         p.delete("account");
+        p.delete("card");
+        p.delete("currency");
+        for (const card of cardFilter) p.append("card", card);
+        for (const currency of currencyFilter) p.append("currency", currency);
         for (const id of catFilter) p.append("category", id);
         for (const id of acctFilter) p.append("account", id);
         // Keep the router entry and input focus while typing or dragging.
@@ -256,6 +286,8 @@ export default function TransactionsPage() {
         sort,
         catFilter,
         acctFilter,
+        cardFilter,
+        currencyFilter,
     ]);
     const [transferring, setTransferring] = useState(false);
     const [selection, setSelected] = useState<Set<Id | string>>(new Set());
@@ -377,16 +409,26 @@ export default function TransactionsPage() {
         [snapshot.transactions, hiddenTx],
     );
 
-    const refundTotals = useMemo(() => reserveRefunds(combined, []).totals, [combined]);
-
-    const latestDate = useMemo(
-        () =>
-            combined
-                .map((transaction) => transaction.date.slice(0, 10))
-                .sort()
-                .at(-1),
-        [combined],
+    const currencyOf = useMemo(
+        () => (t: Pick<Transaction, "currency" | "accountId">) =>
+            (t.currency ?? "") || (acctById.get(t.accountId)?.currency ?? ""),
+        [acctById],
     );
+    const metadata = useMemo(() => {
+        const cards = new Set(cardFilter);
+        const currencies = new Set(currencyFilter);
+        let latestDate: string | undefined;
+        for (const row of combined) {
+            const date = row.date.slice(0, 10);
+            if (latestDate === undefined || date > latestDate) latestDate = date;
+            if (row.card != null && row.card !== "") cards.add(row.card);
+            const currency = currencyOf(row);
+            if (currency) currencies.add(currency);
+        }
+        return { cards: [...cards].sort(), currencies: [...currencies].sort(), latestDate };
+    }, [combined, currencyOf, cardFilter, currencyFilter]);
+
+    const refundTotals = useMemo(() => reserveRefunds(combined, []).totals, [combined]);
 
     const amountSourceRows = useMemo(() => {
         const q = query.trim().toLowerCase();
@@ -404,6 +446,9 @@ export default function TransactionsPage() {
             const ids = new Set(acctFilter.map(Number));
             rows = rows.filter((t) => ids.has(t.accountId));
         }
+        if (cardFilter.length) rows = rows.filter((t) => cardFilter.includes(t.card ?? ""));
+        if (currencyFilter.length)
+            rows = rows.filter((t) => currencyFilter.includes(currencyOf(t)));
         if (catFilter.length) {
             const ids = new Set(catFilter);
             rows = rows.filter((t) => {
@@ -424,7 +469,18 @@ export default function TransactionsPage() {
                     (t.splits?.some((part) => part.comment.toLowerCase().includes(q)) ?? false),
             );
         return [...rows].reverse(); // newest first
-    }, [link, linkedRows, combined, query, catFilter, dateRange, acctFilter]);
+    }, [
+        link,
+        linkedRows,
+        combined,
+        query,
+        catFilter,
+        dateRange,
+        acctFilter,
+        cardFilter,
+        currencyFilter,
+        currencyOf,
+    ]);
 
     // signed, not absolute: income and expenses live on opposite sides of zero,
     // and a range that ignores the sign cannot tell "-500 ₽" from "+500 ₽"
@@ -800,7 +856,7 @@ export default function TransactionsPage() {
         const transactionId =
             typeof t.id === "number" ? t.id : "parentId" in t ? t.parentId : undefined;
         if (transactionId == null) return null;
-        const currency = (t.currency ?? "") || (acctById.get(t.accountId)?.currency ?? "");
+        const currency = currencyOf(t);
         const amount =
             currency && currency !== "RUB"
                 ? transactionAmount.format(t.amount / 100)
@@ -824,188 +880,210 @@ export default function TransactionsPage() {
                 className={`cat-row${leg ? " tx-row_leg" : ""}${splitPart ? " tx-row_leg" : ""}${t.hidden === true ? " tx-hidden-row" : ""}`}
             >
                 <td className="tx-selection">{selectionBox(index)}</td>
-                <td style={{ textAlign: "left" }} className="tx-cell num">
-                    {editable ? (
-                        <TransactionDateCell
-                            value={t.date.slice(0, 10)}
-                            onChange={(date) => {
-                                // Keep the original time when changing only the day.
-                                void updateTransaction(transactionId, {
-                                    date: date + t.date.slice(10),
-                                });
-                            }}
-                        />
-                    ) : (
-                        fmtDate(t.date)
-                    )}
-                </td>
-                <td
-                    className="tx-cell"
-                    style={{
-                        textAlign: "left",
-                        maxWidth: 380,
-                        overflow: "hidden",
-                        textOverflow: "ellipsis",
-                    }}
-                >
-                    {splits.length > 0 && (
-                        <>
-                            <button
-                                type="button"
-                                className="tx-transfer__toggle"
-                                aria-expanded={splitExpanded}
-                                aria-label={`split · ${splits.length}`}
-                                title={`${splitExpanded ? "Hide" : "Show"} split parts (${splits.length})`}
-                                onClick={() => toggleSplit(transactionId)}
-                            >
-                                <Chevron width={12} height={12} />
-                            </button>
-                            <BranchesRight className="tx-transfer__icon" width={14} height={14} />
-                        </>
-                    )}
-                    <div className="tx-description">
+                {visible.includes("Date") && (
+                    <td style={{ textAlign: "left" }} className="tx-cell num tx-date">
                         {editable ? (
-                            <EditableCell
-                                label="Description"
-                                placeholder="No description"
-                                draft={t.description}
-                                display={t.description}
-                                onCommit={(v) =>
-                                    void updateTransaction(transactionId, { description: v })
-                                }
-                            />
-                        ) : (
-                            t.description
-                        )}
-                        {t.source === "adjustment" && (
-                            <Tag theme="warning" style={{ marginLeft: 8 }}>
-                                adjustment
-                            </Tag>
-                        )}
-                        {t.transferId != null && !leg && (
-                            <Tag theme="info" style={{ marginLeft: 8 }}>
-                                transfer
-                            </Tag>
-                        )}
-                        {!leg && t.refundOfId != null && (
-                            <Button
-                                variant="subtle"
-                                size="compact-xs"
-                                style={{ marginLeft: 8 }}
-                                onClick={() => jumpToTransaction(t.refundOfId!)}
-                            >
-                                refund
-                            </Button>
-                        )}
-                        {t.hidden === true && <Tag style={{ marginLeft: 8 }}>hidden</Tag>}
-                    </div>
-                </td>
-                <td className="tx-cell">
-                    <span className={`tx-amount money num ${t.amount > 0 ? "money_pos" : ""}`}>
-                        {editable ? (
-                            <EditableCell
-                                currency
-                                label="Amount"
-                                align="right"
-                                draft={amountInput(t.amount) || "0"}
-                                display={amount}
-                                onCommit={(v) => {
-                                    // typed in rubles, stored in kopecks; the sign is
-                                    // part of what you type, so an expense keeps its
-                                    // minus and a refund can be flipped to income
-                                    if (v === "") return;
-                                    const kop = parseRub(v);
-                                    if (kop != null && kop !== t.amount)
-                                        void updateTransaction(transactionId, { amount: kop });
+                            <TransactionDateCell
+                                value={t.date.slice(0, 10)}
+                                onChange={(date) => {
+                                    // Keep the original time when changing only the day.
+                                    void updateTransaction(transactionId, {
+                                        date: date + t.date.slice(10),
+                                    });
                                 }}
                             />
                         ) : (
-                            amount
+                            fmtDate(t.date)
                         )}
-                    </span>
-                    {!leg && t.refundIds != null && t.refundIds.length > 0 && (
-                        <Button
-                            variant="subtle"
-                            size="compact-xs"
-                            className="tx-refund-amount"
-                            onClick={() => jumpToTransaction(t.refundIds![0]!)}
-                        >
-                            refunded · {transactionMoney(refundTotals[t.id]!)}
-                        </Button>
-                    )}
-                </td>
-                <td style={{ textAlign: "left" }}>{currency}</td>
-                <td style={{ textAlign: "left" }}>{t.card}</td>
-                <td style={{ textAlign: "left", color: "var(--m-text-dim)" }}>{t.bankCategory}</td>
-                <td className="tx-cell" style={{ textAlign: "left" }}>
-                    {t.transferId != null || t.hidden === true || splitPart ? (
-                        <span style={{ color: "var(--m-text-dim)", paddingLeft: 4 }}>
-                            {acctName.get(t.accountId) ?? "—"}
+                    </td>
+                )}
+                {visible.includes("Description") && (
+                    <td
+                        className="tx-cell"
+                        style={{
+                            textAlign: "left",
+                            maxWidth: 380,
+                            overflow: "hidden",
+                            textOverflow: "ellipsis",
+                        }}
+                    >
+                        {splits.length > 0 && (
+                            <>
+                                <button
+                                    type="button"
+                                    className="tx-transfer__toggle"
+                                    aria-expanded={splitExpanded}
+                                    aria-label={`split · ${splits.length}`}
+                                    title={`${splitExpanded ? "Hide" : "Show"} split parts (${splits.length})`}
+                                    onClick={() => toggleSplit(transactionId)}
+                                >
+                                    <Chevron width={12} height={12} />
+                                </button>
+                                <BranchesRight
+                                    className="tx-transfer__icon"
+                                    width={14}
+                                    height={14}
+                                />
+                            </>
+                        )}
+                        <div className="tx-description">
+                            {editable ? (
+                                <EditableCell
+                                    label="Description"
+                                    placeholder="No description"
+                                    draft={t.description}
+                                    display={t.description}
+                                    onCommit={(v) =>
+                                        void updateTransaction(transactionId, { description: v })
+                                    }
+                                />
+                            ) : (
+                                t.description
+                            )}
+                            {t.source === "adjustment" && (
+                                <Tag theme="warning" style={{ marginLeft: 8 }}>
+                                    adjustment
+                                </Tag>
+                            )}
+                            {t.transferId != null && !leg && (
+                                <Tag theme="info" style={{ marginLeft: 8 }}>
+                                    transfer
+                                </Tag>
+                            )}
+                            {!leg && t.refundOfId != null && (
+                                <Button
+                                    variant="subtle"
+                                    size="compact-xs"
+                                    style={{ marginLeft: 8 }}
+                                    onClick={() => jumpToTransaction(t.refundOfId!)}
+                                >
+                                    refund
+                                </Button>
+                            )}
+                            {t.hidden === true && <Tag style={{ marginLeft: 8 }}>hidden</Tag>}
+                        </div>
+                    </td>
+                )}
+                {visible.includes("Amount") && (
+                    <td className="tx-cell">
+                        <span className={`tx-amount money num ${t.amount > 0 ? "money_pos" : ""}`}>
+                            {editable ? (
+                                <EditableCell
+                                    currency
+                                    label="Amount"
+                                    align="right"
+                                    draft={amountInput(t.amount) || "0"}
+                                    display={amount}
+                                    onCommit={(v) => {
+                                        // typed in rubles, stored in kopecks; the sign is
+                                        // part of what you type, so an expense keeps its
+                                        // minus and a refund can be flipped to income
+                                        if (v === "") return;
+                                        const kop = parseRub(v);
+                                        if (kop != null && kop !== t.amount)
+                                            void updateTransaction(transactionId, { amount: kop });
+                                    }}
+                                />
+                            ) : (
+                                amount
+                            )}
                         </span>
-                    ) : (
-                        <InlineSelect
-                            small
-                            borderless
-                            value={String(t.accountId)}
-                            onChange={(v) => {
-                                if (v !== "") setTxAccount(transactionId, +v);
-                            }}
-                            data={acctOptionsFor(t)}
-                        />
-                    )}
-                </td>
-                <td className="tx-cell" style={{ textAlign: "left" }}>
-                    {splitPart ? (
-                        <InlineSelect
-                            small
-                            borderless
-                            searchable
-                            placeholder={categoryLabel ?? "—"}
-                            value={t.categoryId != null ? String(t.categoryId) : null}
-                            onChange={(value) => {
-                                if (value !== "") void setSplitCategory(t, +value);
-                            }}
-                            data={catSectionsFor(t)}
-                        />
-                    ) : t.transferId != null ||
-                      t.hidden === true ||
-                      (t.splits != null && t.splits.length > 0) ? (
-                        <span style={{ color: "var(--m-text-faint)", paddingLeft: 4 }}>
-                            {t.hidden === true
-                                ? t.categoryId == null
-                                    ? "—"
-                                    : (catById.get(t.categoryId)?.name ?? "—")
-                                : splits.length > 0
-                                  ? "Split"
-                                  : "—"}
-                        </span>
-                    ) : (
-                        <InlineSelect
-                            small
-                            borderless
-                            searchable
-                            placeholder={categoryLabel ?? "—"}
-                            value={t.categoryId != null ? String(t.categoryId) : null}
-                            onChange={(v) => setTxCategory(transactionId, v ? +v : null)}
-                            data={catSectionsFor(t)}
-                        />
-                    )}
-                </td>
-                <td className="tx-cell tx-comment" style={{ textAlign: "left" }}>
-                    {editable ? (
-                        <EditableCell
-                            label="Comment"
-                            placeholder="Add a comment"
-                            draft={t.comment}
-                            display={t.comment}
-                            onCommit={(v) => void updateTransaction(transactionId, { comment: v })}
-                        />
-                    ) : (
-                        <span style={{ color: "var(--m-text-dim)", paddingLeft: 4 }}>
-                            {t.comment}
-                        </span>
-                    )}
-                </td>
+                        {!leg && t.refundIds != null && t.refundIds.length > 0 && (
+                            <Button
+                                variant="subtle"
+                                size="compact-xs"
+                                className="tx-refund-amount"
+                                onClick={() => jumpToTransaction(t.refundIds![0]!)}
+                            >
+                                refunded · {transactionMoney(refundTotals[t.id]!)}
+                            </Button>
+                        )}
+                    </td>
+                )}
+                {visible.includes("Currency") && <td style={{ textAlign: "left" }}>{currency}</td>}
+                {visible.includes("Card") && <td style={{ textAlign: "left" }}>{t.card}</td>}
+                {visible.includes("Bank category") && (
+                    <td style={{ textAlign: "left", color: "var(--m-text-dim)" }}>
+                        {t.bankCategory}
+                    </td>
+                )}
+                {visible.includes("Account") && (
+                    <td className="tx-cell" style={{ textAlign: "left" }}>
+                        {t.transferId != null || t.hidden === true || splitPart ? (
+                            <span style={{ color: "var(--m-text-dim)", paddingLeft: 4 }}>
+                                {acctName.get(t.accountId) ?? "—"}
+                            </span>
+                        ) : (
+                            <InlineSelect
+                                small
+                                borderless
+                                value={String(t.accountId)}
+                                onChange={(v) => {
+                                    if (v !== "") setTxAccount(transactionId, +v);
+                                }}
+                                data={acctOptionsFor(t)}
+                            />
+                        )}
+                    </td>
+                )}
+                {visible.includes("Category") && (
+                    <td className="tx-cell" style={{ textAlign: "left" }}>
+                        {splitPart ? (
+                            <InlineSelect
+                                small
+                                borderless
+                                searchable
+                                placeholder={categoryLabel ?? "—"}
+                                value={t.categoryId != null ? String(t.categoryId) : null}
+                                onChange={(value) => {
+                                    if (value !== "") void setSplitCategory(t, +value);
+                                }}
+                                data={catSectionsFor(t)}
+                            />
+                        ) : t.transferId != null ||
+                          t.hidden === true ||
+                          (t.splits != null && t.splits.length > 0) ? (
+                            <span style={{ color: "var(--m-text-faint)", paddingLeft: 4 }}>
+                                {t.hidden === true
+                                    ? t.categoryId == null
+                                        ? "—"
+                                        : (catById.get(t.categoryId)?.name ?? "—")
+                                    : splits.length > 0
+                                      ? "Split"
+                                      : "—"}
+                            </span>
+                        ) : (
+                            <InlineSelect
+                                small
+                                borderless
+                                searchable
+                                placeholder={categoryLabel ?? "—"}
+                                value={t.categoryId != null ? String(t.categoryId) : null}
+                                onChange={(v) => setTxCategory(transactionId, v ? +v : null)}
+                                data={catSectionsFor(t)}
+                            />
+                        )}
+                    </td>
+                )}
+                {visible.includes("Comment") && (
+                    <td className="tx-cell tx-comment" style={{ textAlign: "left" }}>
+                        {editable ? (
+                            <EditableCell
+                                label="Comment"
+                                placeholder="Add a comment"
+                                draft={t.comment}
+                                display={t.comment}
+                                onCommit={(v) =>
+                                    void updateTransaction(transactionId, { comment: v })
+                                }
+                            />
+                        ) : (
+                            <span style={{ color: "var(--m-text-dim)", paddingLeft: 4 }}>
+                                {t.comment}
+                            </span>
+                        )}
+                    </td>
+                )}
             </tr>
         );
     };
@@ -1075,7 +1153,7 @@ export default function TransactionsPage() {
                     <TransactionDateFilter
                         value={dateRange}
                         onChange={resetScroll(setDateRange)}
-                        latestDate={latestDate}
+                        latestDate={metadata.latestDate}
                     />
                     {(activeAccounts.length > 1 || acctFilter.length > 0) && (
                         <InlineSelect
@@ -1103,6 +1181,22 @@ export default function TransactionsPage() {
                         onRangeChange={resetScroll(setAmountRange)}
                         count={filtered.length}
                         total={total}
+                    />
+                    <InlineSelect
+                        multiple
+                        resetValue="all"
+                        value={cardFilter}
+                        onChange={resetScroll(setCardFilter)}
+                        searchable
+                        data={[{ value: "all", label: "All cards" }, ...metadata.cards]}
+                    />
+                    <InlineSelect
+                        multiple
+                        resetValue="all"
+                        value={currencyFilter}
+                        onChange={resetScroll(setCurrencyFilter)}
+                        searchable
+                        data={[{ value: "all", label: "All currencies" }, ...metadata.currencies]}
                     />
                     <Popover
                         position="bottom-end"
@@ -1174,6 +1268,38 @@ export default function TransactionsPage() {
                         </Tooltip>
                     )}
                 </div>
+                <Popover position="bottom-end" trapFocus width={192}>
+                    <Popover.Target>
+                        <ActionIcon
+                            className="tx-columns"
+                            variant="default"
+                            aria-label="Choose columns"
+                            title="Choose columns"
+                            size={36}
+                        >
+                            <Gear width={17} height={17} />
+                        </ActionIcon>
+                    </Popover.Target>
+                    <Popover.Dropdown className="glass" p={4}>
+                        {allLabels.map((label) => (
+                            <UnstyledButton
+                                key={label}
+                                role="checkbox"
+                                aria-checked={visible.includes(label)}
+                                disabled={visible.length === 1 && visible.includes(label)}
+                                className="tx-visibility-option"
+                                onClick={() => toggleColumn(label)}
+                            >
+                                <span>
+                                    {visible.includes(label) && (
+                                        <Check width={14} height={14} aria-hidden />
+                                    )}
+                                </span>
+                                {label}
+                            </UnstyledButton>
+                        ))}
+                    </Popover.Dropdown>
+                </Popover>
                 <div className="tx-count">
                     <span aria-live={link !== null ? "polite" : undefined}>
                         {linkFailed
@@ -1335,8 +1461,20 @@ export default function TransactionsPage() {
             </TransactionDock>
 
             <div className="card tx-table">
-                <table className="budget-grid tx-grid ledger-grid">
+                <table
+                    className="budget-grid tx-grid ledger-grid"
+                    style={{
+                        minWidth: columns.reduce(
+                            (sum, c) =>
+                                sum +
+                                (columns.length === allColumns.length ? (c.width ?? 140) : c.min),
+                            selectionWidth,
+                        ),
+                    }}
+                >
                     <TransactionHeader
+                        key={visible.join(".")}
+                        columns={columns}
                         selection={
                             <input
                                 type="checkbox"
@@ -1366,7 +1504,7 @@ export default function TransactionsPage() {
                         {padTop > 0 && (
                             <tr aria-hidden="true">
                                 <td
-                                    colSpan={10}
+                                    colSpan={columns.length + 1}
                                     style={{ height: padTop, padding: 0, border: 0 }}
                                 />
                             </tr>
@@ -1374,6 +1512,7 @@ export default function TransactionsPage() {
                         {visibleRows.map((item, index) =>
                             item.kind === "transfer" ? (
                                 <TransferRow
+                                    visible={visible}
                                     key={item.key}
                                     item={item}
                                     selection={selectionBox(start + index)}
@@ -1393,7 +1532,7 @@ export default function TransactionsPage() {
                         {padBottom > 0 && (
                             <tr aria-hidden="true">
                                 <td
-                                    colSpan={10}
+                                    colSpan={columns.length + 1}
                                     style={{ height: padBottom, padding: 0, border: 0 }}
                                 />
                             </tr>
@@ -1401,7 +1540,7 @@ export default function TransactionsPage() {
                         {filtered.length === 0 && (
                             <tr>
                                 <td
-                                    colSpan={10}
+                                    colSpan={columns.length + 1}
                                     style={{
                                         textAlign: "center",
                                         color: "var(--m-text-faint)",

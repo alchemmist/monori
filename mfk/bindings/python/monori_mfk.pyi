@@ -1,5 +1,6 @@
 # Copyright (c) 2026
 
+def budget_basis(snapshot: bytes, floor: str, /) -> bytes: ...
 def calculate(request: str, /) -> str: ...
 
 class Session:

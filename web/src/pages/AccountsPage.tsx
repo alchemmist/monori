@@ -34,7 +34,9 @@ interface AccountDrag {
 }
 
 export default function AccountsPage() {
-    const { snapshot, notify, openTab } = useStore();
+    const snapshot = useStore((s) => s.snapshot);
+    const notify = useStore((s) => s.notify);
+    const openTab = useStore((s) => s.openTab);
     if (!snapshot) throw new Error("accounts page requires a loaded snapshot");
     const [deleting, setDeleting] = useState<Account | null>(null);
 

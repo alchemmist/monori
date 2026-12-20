@@ -16,6 +16,8 @@ export function mergeTransactions(existing: Transaction[], incoming: Transaction
     const seen = new Set(existing.map((t) => t.id));
     const fresh = incoming.filter((t) => !seen.has(t.id));
     if (!fresh.length) return existing;
+    // Older pages usually precede the entire loaded range after deduplication.
+    if (compareTx(fresh[fresh.length - 1]!, existing[0]!) < 0) return fresh.concat(existing);
     const out: Transaction[] = [];
     let i = 0;
     let j = 0;

@@ -1192,6 +1192,39 @@ describe("TransactionsPage", () => {
         expect(screen.queryByText("Old food")).not.toBeInTheDocument();
     });
 
+    it("filters by masked card and effective currency even with hidden columns", async () => {
+        seed({
+            accounts: [{ ...accounts[0]!, currency: "USD" }],
+            transactions: [
+                tx(1, { description: "Match", card: "*0012" }),
+                tx(2, { description: "Wrong currency", card: "*0012", currency: "EUR" }),
+                tx(3, { description: "Wrong card", card: "*3333" }),
+            ],
+        });
+        const { user, unmount } = renderUI(<TransactionsPage />);
+        try {
+            await user.click(screen.getByRole("button", { name: "Choose columns" }));
+            await user.click(screen.getByRole("checkbox", { name: "Card" }));
+            await user.keyboard("{Escape}");
+            await user.click(screen.getByRole("button", { name: "All cards" }));
+            await user.click(screen.getByRole("option", { name: "*0012" }));
+            await user.keyboard("{Escape}");
+            await user.click(screen.getByRole("button", { name: "All currencies" }));
+            await user.click(screen.getByRole("option", { name: "USD" }));
+            await user.keyboard("{Escape}");
+            expect(screen.getByText("Match")).toBeInTheDocument();
+            expect(screen.queryByText("Wrong currency")).not.toBeInTheDocument();
+            expect(screen.queryByText("Wrong card")).not.toBeInTheDocument();
+            unmount();
+            const { container } = renderUI(<TransactionsPage />);
+            expect(container.querySelectorAll("thead th")).toHaveLength(9);
+            expect(container.querySelectorAll("tr.cat-row td")).toHaveLength(9);
+            expect(screen.queryByRole("columnheader", { name: "Card" })).not.toBeInTheDocument();
+        } finally {
+            localStorage.removeItem("monori.transactions.hiddenColumns.v1");
+        }
+    });
+
     it("combines multiple accounts and categories without closing each picker", async () => {
         seed({
             accounts,
