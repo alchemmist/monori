@@ -2,6 +2,7 @@
 """Provide backend functionality."""
 
 import json
+import sqlite3
 from typing import Annotated
 
 import monori_mfk
@@ -367,10 +368,15 @@ def list_transactions(
             msg = "transaction count query returned no row"
             raise RuntimeError(msg)
         total = db_int(count_row[0], "transaction count")
-        rows = c.execute(
-            "SELECT *" + where + " ORDER BY date DESC, id DESC LIMIT :limit OFFSET :offset",
-            params,
-        )
+        order = " ORDER BY date DESC, id DESC"
+        page = where + order + " LIMIT :limit OFFSET :offset"
+        if isinstance(c, sqlite3.Connection) and filters.offset >= filters.limit:
+            # Keep skipped rows out of SQLite's wide temporary sort. IN loses ordering.
+            ids = "SELECT id" + page
+            query = f"SELECT * FROM transactions WHERE id IN ({ids}){order}"  # noqa: S608 - values are bound via params
+        else:
+            query = "SELECT *" + page
+        rows = c.execute(query, params)
         cursor = c.cursor()
         return TransactionListResponse(total=total, rows=serialize_transactions(cursor, rows))
     finally:
