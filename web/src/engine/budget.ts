@@ -1,4 +1,4 @@
-import { amounts, project, number, utility, period } from "./kernel.js";
+import { amounts, budgetMonths, number, utility, period } from "./kernel.js";
 import type { Account, BudgetCell, Category, Id, Snapshot, Transaction } from "../types.js";
 
 type BudgetTransaction = Pick<Transaction, "date" | "amount" | "categoryId"> &
@@ -70,11 +70,7 @@ export function firstBudgetYear(
 }
 export function computeRange(snapshot: Snapshot, firstYear: number, lastYear: number) {
     const floor = period(firstYear, 1);
-    const { months } = project(snapshot, {
-        floor,
-        from: floor,
-        through: period(lastYear, 12),
-    }).budget;
+    const months = budgetMonths(snapshot, floor, period(lastYear, 12));
     const results = new Map<number, BudgetYearResult>();
     for (let year = firstYear; year <= lastYear; year++) {
         const rows = Array.from({ length: 12 }, (_, i) => months[period(year, i + 1)]!);

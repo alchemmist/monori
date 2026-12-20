@@ -56,7 +56,7 @@ struct Part {
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Cell {
+pub(crate) struct Cell {
     category_id: i64,
     amount: i64,
     year: i32,
@@ -78,6 +78,20 @@ struct Transaction {
     splits: Vec<Part>,
     hidden: bool,
     has_parts: bool,
+}
+pub(crate) fn budget_assignments(
+    budgets: Vec<Cell>,
+    kind: impl Fn(i64) -> Option<Group>,
+) -> Vec<Assignment> {
+    budgets
+        .into_iter()
+        .filter(|b| matches!(kind(b.category_id), Some(Group::Expense | Group::Goal)))
+        .map(|b| Assignment {
+            category: CategoryId(b.category_id.to_string()),
+            period: format!("{:04}-{:02}", b.year, b.month),
+            amount: b.amount.to_string(),
+        })
+        .collect()
 }
 fn opening(a: &Bank, first: Option<&str>, floor: Period) -> Period {
     let raw = a.opening_date.as_deref().or(first).unwrap_or_default();
@@ -177,21 +191,7 @@ impl Snapshot {
                 deadline: c.goal_target_date.filter(|v| !v.is_empty()),
             });
         }
-        let assignments = self
-            .budgets
-            .into_iter()
-            .filter(|b| {
-                matches!(
-                    kinds.get(&b.category_id),
-                    Some(Group::Expense | Group::Goal)
-                )
-            })
-            .map(|b| Assignment {
-                category: CategoryId(b.category_id.to_string()),
-                period: format!("{:04}-{:02}", b.year, b.month),
-                amount: b.amount.to_string(),
-            })
-            .collect();
+        let assignments = budget_assignments(self.budgets, |id| kinds.get(&id).copied());
         let mut pairs = Map::new();
         let mut manual_pairs = BTreeSet::new();
         for pair in self.transfers {

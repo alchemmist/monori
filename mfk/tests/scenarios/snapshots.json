@@ -2319,5 +2319,68 @@
             "/diff": null,
             "/effects/ledger/bank": "0"
         }
+    },
+    {
+        "id": "GRID-001",
+        "facts": {
+            "version": 1,
+            "state": {
+                "currency": "RUB",
+                "accounts": [],
+                "groups": {
+                    "1": "expense",
+                    "2": "goal"
+                },
+                "categories": [
+                    {
+                        "id": "10",
+                        "group": "1"
+                    },
+                    {
+                        "id": "20",
+                        "group": "2",
+                        "goal": "2000"
+                    }
+                ],
+                "facts": [],
+                "assignments": [
+                    {
+                        "period": "2026-01",
+                        "category": "10",
+                        "amount": "999"
+                    }
+                ]
+            },
+            "action": {
+                "budget_grid": {
+                    "context": {
+                        "from": "2026-01",
+                        "through": "2026-02",
+                        "as_of": "2026-02-28",
+                        "known_at": "2026-02-28"
+                    },
+                    "budgets": [
+                        {
+                            "categoryId": 10,
+                            "year": 2026,
+                            "month": 1,
+                            "amount": 500
+                        },
+                        {
+                            "categoryId": 20,
+                            "year": 2026,
+                            "month": 1,
+                            "amount": 1000
+                        }
+                    ]
+                }
+            }
+        },
+        "checks": {
+            "/budget/months/2026-01/assigned": "1500",
+            "/budget/months/2026-02/available": "-1500",
+            "/budget/months/2026-02/categories/10/balance": "500",
+            "/budget/months/2026-02/categories/20/goal/percent": 50
+        }
     }
 ]

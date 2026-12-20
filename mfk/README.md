@@ -4,6 +4,12 @@ The entire production library is in [kernel/src](../kernel/src/). `model.rs` val
 
 The [test suite](tests/) owns all fixtures, property tests, proofs and cross-runtime checks. The [Python](bindings/python/) and [WASM](bindings/wasm/) bindings and the [CLI](cli/) are separate workspace members. Build only the library with `cargo build --locked -p mfk`; run its Rust tests with `cargo test --locked -p mfk-tests`.
 
+## Browser budget grid
+
+The `budget_grid` action takes a `context` and a complete replacement `budgets` array in Monori snapshot format. It returns `budget` without analytics, ledger or detailed category diagnostics. It does not modify the session. The browser reuses a session only while the opening floor, transaction count and immutable account, group, category, transfer and transaction collections match. Editing assignments reuses the ledger summary for the same context. `GRID-001` checks replacement, carry and goals.
+
+`make mfk-web` uses the size-optimized Cargo `wasm` profile with overflow checks. Vite resolves the HTML preload and binding to the same fingerprinted URL. The production image serves precompressed gzip when accepted and retains the original WASM for other clients.
+
 ## Development
 
 Version 0.2 implements a standalone snapshot kernel. See the [contract, commands, decisions and invariants](INVARIANTS.md) and [executable snapshot examples](tests/scenarios/snapshots.json). Application migration is in progress: browser projections use WASM, while reconciliation, refund validation and workbook reporting use the native Python binding. No project services or database are needed for the Rust workspace.

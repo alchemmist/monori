@@ -495,8 +495,8 @@ mfk-test:
 	cargo run --locked --release -p mfk-cli -- replay mfk/tests/scenarios/snapshots.json
 
 mfk-wasm:
-	cargo build --locked --release -p mfk-wasm --target wasm32-unknown-unknown
-	wasm-bindgen --target web --out-dir target/mfk-web target/wasm32-unknown-unknown/release/mfk_wasm.wasm
+	cargo build --locked --profile wasm -p mfk-wasm --target wasm32-unknown-unknown
+	wasm-bindgen --target web --out-dir target/mfk-web target/wasm32-unknown-unknown/wasm/mfk_wasm.wasm
 
 mfk-wheel:
 	rm -f target/mfk-wheels/monori_mfk-*.whl

@@ -193,6 +193,9 @@ impl Book {
         self.with_assignments(c, &self.cells)
     }
     pub fn with_assignments(&self, c: &Context, cells: &Cells) -> Result<Value> {
+        self.projection(c, cells, false)
+    }
+    pub(crate) fn projection(&self, c: &Context, cells: &Cells, grid: bool) -> Result<Value> {
         let local;
         let detail = c.journal || c.explain || c.activity;
         let summary = if let Some(value) = self.cache.get().filter(|v| v.context == *c) {
@@ -213,7 +216,11 @@ impl Book {
             local = self.summarize(c, None, None)?;
             &local
         };
-        let mut result = summary.effects.clone();
+        let mut result = if grid {
+            Value::Null
+        } else {
+            summary.effects.clone()
+        };
         let trace = if c.explain {
             result["derivation"].as_array_mut()
         } else {
@@ -225,6 +232,7 @@ impl Book {
             summary.start,
             summary.end,
             trace,
+            grid,
         )?;
         result["budget"] = budget;
         Ok(result)
@@ -506,6 +514,7 @@ impl Book {
         start: Period,
         end: Period,
         mut trace: Option<&mut Vec<Value>>,
+        grid: bool,
     ) -> Result<Value> {
         for (p, _) in assignments.keys() {
             months.entry(*p).or_default();
@@ -590,11 +599,20 @@ impl Book {
                     }
                 }
                 let mut cell = json!({
-                    "assigned": money(allocation)?, "outflow": money(out)?, "cash_outflow": money(cash_out)?,
-                    "cash_balance": money(*cash_balance)?, "balance": money(balance)?, "funds": money(funds)?,
-                    "spent": money(spent)?, "overrun": money(over)?,
-                    "unfunded": funds<=0&&spent>0, "ratio": ratio(spent,funds.max(0))?
+                    "assigned": money(allocation)?, "outflow": money(out)?,
+                    "balance": money(balance)?, "spent": money(spent)?
                 });
+                let cash = money(cash_out)?;
+                let available_funds = money(funds)?;
+                let overrun = money(over)?;
+                if !grid {
+                    cell["cash_outflow"] = cash.into();
+                    cell["cash_balance"] = money(*cash_balance)?.into();
+                    cell["funds"] = available_funds.into();
+                    cell["overrun"] = overrun.into();
+                    cell["unfunded"] = (funds <= 0 && spent > 0).into();
+                    cell["ratio"] = ratio(spent, funds.max(0))?;
+                }
                 if let Some(target) = &cat.goal {
                     let n = i128::from(minor(target, &id.0)?);
                     let percent = if n == 0 {

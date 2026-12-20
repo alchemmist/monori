@@ -2,7 +2,15 @@ import { expect, it } from "vitest";
 import { z } from "zod";
 import { buildSnapshot } from "../test/render.js";
 import { reserveRefunds } from "./refunds.js";
-import { amounts, number, decimalMinor, economicReport, project, utility } from "./kernel.js";
+import {
+    budgetMonths,
+    amounts,
+    number,
+    decimalMinor,
+    economicReport,
+    project,
+    utility,
+} from "./kernel.js";
 
 it("rejects unsafe inputs and surfaces kernel diagnostics", () => {
     expect(() => utility(z.string(), { decimal: 2 ** 53 })).toThrow("safe integers");
@@ -126,4 +134,33 @@ it("does not propagate a nested credit or count a reverse link twice", () => {
         targets: [1],
         totals: { 1: 20, 2: 5 },
     });
+});
+
+it("reuses ledger facts for budget edits and matches full projections after replacements", () => {
+    const source = buildSnapshot({
+        transactions: [{ id: 1, date: "2026-01-03", categoryId: 2, amount: -500 }],
+    });
+    const floor = "2026-01";
+    const through = "2026-03";
+    const months = (snapshot: typeof source) => budgetMonths(snapshot, floor, through);
+    const initial = months(source);
+    expect(months({ ...source })).toBe(initial);
+    const cell = { year: 2026, month: 1, categoryId: 2, amount: 900 };
+    const edit = { ...source, budgets: [cell] };
+    expect(months(edit)[floor]!.categories[2]!.balance).toBe("400");
+    expect(() => months({ ...source, budgets: [cell, cell] })).toThrow("duplicate_assignment");
+    expect(months(source)).toEqual(initial);
+    for (const snapshot of [
+        edit,
+        { ...edit, accounts: edit.accounts.map((a) => ({ ...a, openingBalance: 1000 })) },
+        { ...edit, transactions: [] },
+        { ...edit, budgets: [] },
+    ]) {
+        expect(project(snapshot, { floor, from: floor, through }).budget.months).toEqual(
+            months(snapshot),
+        );
+    }
+    expect(() => months({ ...source, transactionsTotal: 2 })).toThrow("incomplete_snapshot");
+    expect(Object.keys(budgetMonths(source, floor, "2026-02"))).toHaveLength(2);
+    expect(budgetMonths(source, "2025-12", through)).toHaveProperty("2025-12");
 });

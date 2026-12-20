@@ -198,6 +198,33 @@ export function project(...args: Parameters<typeof query>) {
     }
     return result;
 }
+const gridResult = effects.pick({ budget: true });
+const grids = new WeakMap<
+    Snapshot["transactions"],
+    {
+        inputs: readonly unknown[];
+        session: Session;
+        last?: { action: string; months: Effects["budget"]["months"] };
+    }
+>();
+export function budgetMonths(snapshot: Snapshot, floor: string, through: string) {
+    const { accounts, groups, categories, transactions, transactionsTotal, transfers, budgets } =
+        snapshot;
+    const inputs = [floor, accounts, groups, categories, transactionsTotal, transfers];
+    const cached = grids.get(transactions);
+    let grid: NonNullable<typeof cached>;
+    if (!cached || inputs.some((input, i) => input !== cached.inputs[i])) {
+        const ledger = { accounts, groups, categories, transactions, transactionsTotal, transfers };
+        grid = { inputs, session: new Session(encode({ snapshot: ledger, floor })) };
+        grids.set(transactions, grid);
+    } else grid = cached;
+    const action = encode({ budget_grid: { context: context(floor, through), budgets } });
+    if (grid.last?.action !== action) {
+        const { budget } = gridResult.parse(read(grid.session.execute(action)));
+        grid.last = { action, months: budget.months };
+    }
+    return grid.last.months;
+}
 export function balances(
     snapshot: {
         accounts: { id: number; openingBalance?: number }[];

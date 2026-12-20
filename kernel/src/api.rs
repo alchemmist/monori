@@ -16,11 +16,18 @@ pub(crate) struct Request {
 enum Action {
     Validate,
     Project(Context),
+    BudgetGrid {
+        context: Context,
+        budgets: Vec<crate::monori::Cell>,
+    },
     Analytics(Context),
     Dashboard(crate::dashboard::Dashboard),
     Preview(Change),
     Apply(Change),
-    Verify { context: Context, witness: Value },
+    Verify {
+        context: Context,
+        witness: Value,
+    },
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -126,6 +133,13 @@ impl Book {
             Action::Validate => Ok(json!({"valid":true})),
             Action::Dashboard(request) => self.dashboard(&request),
             Action::Analytics(ctx) => self.analytics(&ctx),
+            Action::BudgetGrid { context, budgets } => {
+                let assignments = crate::monori::budget_assignments(budgets, |id| {
+                    self.categories.get(&CategoryId(id.to_string())).copied()
+                });
+                let cells = Self::assignments(&self.categories, &assignments)?;
+                self.projection(&context, &cells, true)
+            }
             Action::Project(ctx) => Ok(json!({"effects":self.project(&ctx)?})),
             Action::Verify {
                 mut context,

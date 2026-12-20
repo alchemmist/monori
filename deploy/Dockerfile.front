@@ -23,7 +23,7 @@ RUN npm install --no-audit --no-fund --ignore-scripts
 COPY web/ ./
 # the docs pages bundle the markdown from ../docs at build time (import.meta.glob)
 COPY docs/ /build/docs/
-RUN cp -R /opt/mfk ./mfk && npm run build
+RUN cp -R /opt/mfk ./mfk && npm run build && for file in dist/assets/*.wasm; do gzip -9 -c "$file" > "$file.gz"; done
 
 FROM docker.io/library/nginx:1.31-alpine
 COPY deploy/nginx.conf /etc/nginx/conf.d/default.conf
