@@ -3,7 +3,7 @@ import { useDebouncedValue } from "@mantine/hooks";
 import { FocusTrap } from "@mantine/core";
 import { Notifications, notifications, notificationsStore } from "@mantine/notifications";
 import { Bell, Check, ChevronLeft, TrashBin } from "@gravity-ui/icons";
-
+import { neutralToast } from "./notify.js";
 import { z } from "zod";
 import "./notifications.css";
 
@@ -46,7 +46,7 @@ function useInbox(scope: string) {
                     id: item.id!,
                     title: typeof item.title === "string" ? item.title : "",
                     message: typeof item.message === "string" ? item.message : "",
-                    color: item.color ?? "gray",
+                    color: item.color ?? neutralToast,
                     time: Date.now(),
                     read: false,
                 }));
@@ -207,7 +207,7 @@ export function NotificationCenter({ scope }: { scope: string }) {
                                         <article
                                             className={
                                                 "glass " +
-                                                (item.color === "gray" ? "" : "toast-tinted")
+                                                (item.color === neutralToast ? "" : "toast-tinted")
                                             }
                                             style={{
                                                 ["--notification-color" as string]: item.color,

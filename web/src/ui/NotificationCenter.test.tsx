@@ -79,7 +79,7 @@ describe("notification center", () => {
                 time: date.getTime(),
                 title: `Reminder ${days}`,
                 message: "",
-                color: "gray",
+                color: "var(--m-text-faint)",
                 read: false,
             };
         });

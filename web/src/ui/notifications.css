@@ -13,7 +13,7 @@
 
 body:not(.theme-dark) .inbox-tab[aria-expanded="false"],
 body:not(.theme-dark) .mantine-Notification-root.glass {
-    --glass-fill: rgb(255 255 255 / 42%);
+    --glass-fill: color-mix(in srgb, var(--m-bg) 42%, transparent);
     backdrop-filter: blur(var(--glass-blur)) saturate(150%);
 }
 
@@ -58,7 +58,7 @@ body:not(.theme-dark) .mantine-Notification-root.glass {
     position: fixed;
     inset: 0;
     z-index: 179;
-    background: rgb(0 0 0 / 11%);
+    background: color-mix(in srgb, var(--mantine-color-black) 11%, transparent);
     opacity: 0;
     pointer-events: none;
     transition: opacity 350ms ease;
@@ -110,7 +110,7 @@ body:has(.inbox-track[data-open="true"]) {
     border-radius: 21px 0 0 21px;
     padding: 0;
     border: 0;
-    box-shadow: 0 4px 20px rgb(15 18 28 / 18%);
+    box-shadow: 0 4px 20px color-mix(in srgb, var(--mantine-color-black) 18%, transparent);
     gap: 0;
     cursor: pointer;
     transition:
@@ -127,7 +127,7 @@ body:has(.inbox-track[data-open="true"]) {
     width: 7px;
     height: 7px;
     border-radius: 50%;
-    background: #ef393e;
+    background: var(--mantine-color-red-6);
     margin-right: 8px;
     vertical-align: 2px;
     transition:
@@ -240,7 +240,7 @@ body:has(.inbox-track[data-open="true"]) {
     border: 0;
     border-radius: 14px;
     overflow-wrap: anywhere;
-    box-shadow: 0 3px 16px #1212220e;
+    box-shadow: var(--glass-shadow);
 }
 
 .inbox article p {
