@@ -6,12 +6,22 @@ const change = z.object({ cursor: z.string(), refresh: z.boolean() });
 const tab = crypto.getRandomValues(new Uint32Array(4)).join("-");
 let pending = 0;
 let writes = 0;
+let uncertain = 0;
 
-export function sendWrite(url: string, opts: RequestInit, headers: Record<string, string>) {
+export async function sendWrite(url: string, opts: RequestInit, headers: Record<string, string>) {
     if (headers["Authorization"] != null && url !== "/api/mcp-token") headers["X-Monori-Tab"] = tab;
     writes++;
     pending++;
-    return fetch(url, { ...opts, headers }).finally(() => pending--);
+    try {
+        const response = await fetch(url, { ...opts, headers });
+        if (!response.ok) uncertain++;
+        return response;
+    } catch (error) {
+        uncertain++;
+        throw error;
+    } finally {
+        pending--;
+    }
 }
 
 const hidden = () => document.hidden;
@@ -27,6 +37,7 @@ export function watchChanges(
     const active = () => !signal.aborted && token === localStorage.getItem("monori_token");
 
     async function listen() {
+        let reconciled = uncertain;
         let dirty = false;
         let retry = 1000;
         while (active()) {
@@ -55,7 +66,7 @@ export function watchChanges(
                     if (!response.ok) throw new Error(response.statusText);
                     const next = change.parse(await response.json());
                     cursor = next.cursor;
-                    dirty = next.refresh;
+                    dirty = next.refresh || reconciled !== uncertain;
                     if (dirty) await wait(200);
                 }
                 if (dirty) {
@@ -69,6 +80,7 @@ export function watchChanges(
                         continue;
                     }
                 }
+                reconciled = uncertain;
                 dirty = false;
                 retry = 1000;
             } catch {

@@ -87,3 +87,55 @@ it("uses the same tab for an early authorized write and the initial poll", async
     expect(new Headers(poll.mock.calls[1]?.[1]?.headers).get("X-Monori-Tab")).toBe(source);
     stop();
 });
+
+it("restarts the initial hidden read, rejecting stale rows and clearing the load error", async () => {
+    useStore.setState({
+        snapshot: buildSnapshot(),
+        loading: false,
+        error: "offline",
+        hiddenTx: null,
+    });
+    let resolve!: (value: Awaited<ReturnType<typeof api.hiddenTx>>) => void;
+    const page = new Promise<Awaited<ReturnType<typeof api.hiddenTx>>>((done) => {
+        resolve = done;
+    });
+    vi.spyOn(api, "hiddenTx").mockReturnValueOnce(page).mockResolvedValue({ total: 0, rows: [] });
+    vi.spyOn(api, "snapshot").mockResolvedValue(buildSnapshot());
+    const stale = useStore.getState().loadHiddenTx();
+    await refreshLive(() => true);
+    const fresh = useStore.getState().hiddenTx;
+    resolve({ total: 0, rows: [] });
+    await stale;
+    expect(api.hiddenTx).toHaveBeenCalledTimes(2);
+    expect(fresh).toEqual([]);
+    expect(useStore.getState().hiddenTx).toBe(fresh);
+    expect(useStore.getState().error).toBeNull();
+});
+
+it("reconciles an uncertain local write even if the server suppresses its echo", async () => {
+    vi.useFakeTimers();
+    localStorage.setItem("monori_token", "session");
+    const poll = vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(Response.json({ cursor: "b", refresh: false }))
+        .mockRejectedValueOnce(new Error("lost response"))
+        .mockImplementation(() => new Promise(() => {}));
+    vi.stubGlobal("fetch", poll);
+    const refresh = vi.fn().mockResolvedValue(true);
+    const stop = watchChanges("a", refresh);
+    await expect(sendWrite("/api/groups", { method: "POST" }, {})).rejects.toThrow();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(refresh).toHaveBeenCalledTimes(1);
+    stop();
+});
+
+it("merges late creations into the current snapshot without duplicating live rows", async () => {
+    useStore.setState({ snapshot: buildSnapshot() });
+    vi.spyOn(api, "createGroup").mockResolvedValue({ id: 42 });
+    const group = { name: "External", kind: "expense" as const };
+    const pending = useStore.getState().createGroup(group);
+    const fresh = buildSnapshot({ groups: [{ ...group, id: 42, sort: 1 }] });
+    useStore.setState({ snapshot: fresh });
+    await pending;
+    expect(useStore.getState().snapshot).toBe(fresh);
+});

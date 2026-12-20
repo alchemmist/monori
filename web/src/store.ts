@@ -155,6 +155,7 @@ let snapshotReplacementEpoch = {};
 
 /** Each hidden-list read owns its response; session changes invalidate old reads. */
 let hiddenEpoch = {};
+let hiddenRequest: object | null = null;
 let hiddenRevisions = new Map<
     Id,
     { revision: { hidden: boolean; row: Transaction }; confirmedHidden: boolean }
@@ -1214,7 +1215,7 @@ export const useStore = create<StoreState>((set, get) => ({
             return;
         }
         sessionStamp();
-        const epoch = (hiddenEpoch = {});
+        const epoch = (hiddenRequest = hiddenEpoch = {});
         const mutationEpoch = txMutationEpoch;
         try {
             let rows: Transaction[] = [];
@@ -1248,6 +1249,8 @@ export const useStore = create<StoreState>((set, get) => ({
                     content: String(e),
                 },
             });
+        } finally {
+            if (hiddenRequest === epoch) hiddenRequest = null;
         }
     },
 
@@ -1514,10 +1517,13 @@ export const useStore = create<StoreState>((set, get) => ({
     },
 
     async createAccount(body) {
-        const snapshot = requireSnapshot(get().snapshot);
+        const stamp = sessionStamp();
         const id = isDemo()
-            ? Math.max(0, ...snapshot.accounts.map((a) => a.id)) + 1
+            ? Math.max(0, ...requireSnapshot(get().snapshot).accounts.map((a) => a.id)) + 1
             : (await api.createAccount(body)).id;
+        assertCurrentSession(stamp);
+        const snapshot = requireSnapshot(get().snapshot);
+        if (snapshot.accounts.some((row) => row.id === id)) return id;
         const accounts = [
             ...snapshot.accounts,
             {
@@ -1898,10 +1904,13 @@ export const useStore = create<StoreState>((set, get) => ({
     },
 
     async createCategory(body) {
-        const snapshot = requireSnapshot(get().snapshot);
+        const stamp = sessionStamp();
         const id = isDemo()
-            ? Math.max(0, ...snapshot.categories.map((c) => c.id)) + 1
+            ? Math.max(0, ...requireSnapshot(get().snapshot).categories.map((c) => c.id)) + 1
             : (await api.createCategory(body)).id;
+        assertCurrentSession(stamp);
+        const snapshot = requireSnapshot(get().snapshot);
+        if (snapshot.categories.some((row) => row.id === id)) return id;
         const categories = [
             ...snapshot.categories,
             {
@@ -2017,10 +2026,13 @@ export const useStore = create<StoreState>((set, get) => ({
     },
 
     async createGroup(body) {
-        const snapshot = requireSnapshot(get().snapshot);
+        const stamp = sessionStamp();
         const id = isDemo()
-            ? Math.max(0, ...snapshot.groups.map((g) => g.id)) + 1
+            ? Math.max(0, ...requireSnapshot(get().snapshot).groups.map((g) => g.id)) + 1
             : (await api.createGroup(body)).id;
+        assertCurrentSession(stamp);
+        const snapshot = requireSnapshot(get().snapshot);
+        if (snapshot.groups.some((row) => row.id === id)) return id;
         const groups = [...snapshot.groups, { id, name: body.name, kind: body.kind, sort: 1e9 }];
         set({ snapshot: { ...snapshot, groups } });
         return id;
@@ -2182,7 +2194,13 @@ export async function refreshLive(current: () => boolean) {
         return false;
     snapshotReplacementEpoch = {};
     fillGeneration = {};
-    useStore.setState({ snapshot, cursor: cursors.get(snapshot) ?? state.cursor });
-    if (state.hiddenTx !== null) void state.loadHiddenTx();
+    const reloadHidden = state.hiddenTx !== null || hiddenRequest === hiddenEpoch;
+    useStore.setState({
+        snapshot,
+        error: null,
+        hiddenTx: null,
+        cursor: cursors.get(snapshot) ?? state.cursor,
+    });
+    if (reloadHidden) void state.loadHiddenTx();
     return true;
 }
