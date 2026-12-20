@@ -82,15 +82,11 @@ function ThemedSite() {
     }, [theme]);
 
     // MantineProvider drives its own dark styles via data-mantine-color-scheme
-    const app = (
-        <>
-            <WorkspaceNotifications demo={demo} />
-            <App theme={preference} onThemeChange={changeTheme} />
-        </>
-    );
+    const app = <App theme={preference} onThemeChange={changeTheme} />;
 
     return (
         <MantineProvider theme={mantineTheme} forceColorScheme={theme}>
+            <WorkspaceNotifications demo={demo} />
             <Suspense fallback={<PageLoader />}>
                 <Routes>
                     {/* marketing landing + documentation share the docs Shell */}

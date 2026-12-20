@@ -1,3 +1,4 @@
+import { randomId } from "@mantine/hooks";
 import { notifications, notificationsStore } from "@mantine/notifications";
 import type { ToastMessage } from "../types.js";
 
@@ -35,7 +36,19 @@ export function showToast({ title, content, theme = "" }: ToastMessage) {
     }
     const color = isToastTheme(theme) ? COLORS[theme] : neutralToast;
     const message = content ?? "";
-    const id = notifications.show({
+    const id = randomId();
+    notifications.show({
+        id,
+        tabIndex: 0,
+        onKeyDown(event) {
+            if (
+                event.target === event.currentTarget &&
+                (event.key === "Enter" || event.key === " ")
+            ) {
+                event.preventDefault();
+                event.currentTarget.click();
+            }
+        },
         title,
         message,
         color,

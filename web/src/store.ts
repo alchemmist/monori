@@ -441,7 +441,7 @@ export const useStore = create<StoreState>((set, get) => ({
         resetBudgetSession();
         localStorage.removeItem("monori_token");
         get().setTabs([]);
-        set({ user: null, hiddenTx: null, cursor: null });
+        set({ user: null, hiddenTx: null, cursor: null, toast: null });
     },
 
     /**

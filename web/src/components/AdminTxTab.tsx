@@ -82,8 +82,10 @@ export default function AdminTxTab({ user, onClose }: { user: User; onClose: () 
             return;
         }
         setBusy(true);
+        const session = localStorage.getItem("monori_token");
         try {
             const { deleted } = await api.adminDeleteUserTransactions(user.id, [...selected]);
+            if (session !== localStorage.getItem("monori_token")) return;
             showToast({
                 title: `Deleted ${deleted} transactions`,
                 content: user.email,
@@ -94,6 +96,7 @@ export default function AdminTxTab({ user, onClose }: { user: User; onClose: () 
             setRows(await load());
             useStore.getState().bumpAdminTick();
         } catch (e) {
+            if (session !== localStorage.getItem("monori_token")) return;
             showToast({ title: "Delete failed", content: String(e), theme: "danger" });
         } finally {
             setBusy(false);

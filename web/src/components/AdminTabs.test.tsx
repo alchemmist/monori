@@ -1,3 +1,4 @@
+import { notifications } from "@mantine/notifications";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { forwardRef } from "react";
 import type { ComponentPropsWithoutRef, ReactNode } from "react";
@@ -301,6 +302,27 @@ describe("AdminTxTab", () => {
         expect(load).toHaveBeenNthCalledWith(2, 7, { limit: 1000, offset: 1000 });
     });
 
+    it.each([true, false])(
+        "drops deletion results after a session change (failure: %s)",
+        async (fail) => {
+            const show = vi.spyOn(notifications, "show");
+            vi.spyOn(api, "adminUserTransactions").mockResolvedValue(rows);
+            const request = vi.spyOn(api, "adminDeleteUserTransactions").mockImplementation(() => {
+                localStorage.setItem("monori_token", "replacement");
+                return fail
+                    ? Promise.reject(new Error("expired"))
+                    : Promise.resolve({ deleted: 1 });
+            });
+            const { user } = renderUI(
+                <AdminTxTab user={{ id: 7, email: "person@example.test" }} onClose={vi.fn()} />,
+            );
+            await user.click(await screen.findByText("Coffee"));
+            await user.click(screen.getByRole("button", { name: "Delete selected" }));
+            await user.click(screen.getByRole("button", { name: "Delete 1 — sure?" }));
+            expect(request).toHaveBeenCalledOnce();
+            expect(show).not.toHaveBeenCalled();
+        },
+    );
     it("disarms deletion after a selection changes and reports a failed delete", async () => {
         vi.spyOn(api, "adminUserTransactions").mockResolvedValue(rows);
         const remove = vi

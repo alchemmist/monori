@@ -1,4 +1,4 @@
-import { useEffect, useState, useLayoutEffect, useRef } from "react";
+import { useCallback, useEffect, useState, useLayoutEffect, useRef } from "react";
 import { useDebouncedValue, useHotkeys, useDisclosure } from "@mantine/hooks";
 import { FocusTrap } from "@mantine/core";
 import { Notifications, notifications } from "@mantine/notifications";
@@ -18,7 +18,8 @@ const entry = z.object({
 const historyLimit = 100;
 function useInbox(scope: string) {
     const key = `monori:notifications:v1:${scope}`;
-    const [feed, setFeed] = useState(() => {
+    type Feed = z.infer<typeof entry>[];
+    const snapshot = useCallback((): Feed => {
         try {
             return entry
                 .array()
@@ -27,14 +28,43 @@ function useInbox(scope: string) {
         } catch {
             return [];
         }
-    });
+    }, [key]);
+    const [feed, renderFeed] = useState(snapshot);
+    const pending = useRef(0);
+    const setFeed = useCallback(
+        (change: (items: Feed) => Feed) => {
+            pending.current++;
+            renderFeed(change);
+            // Serialize read-modify-write across tabs. Never replay a stale component snapshot.
+            function persist() {
+                try {
+                    const next = change(snapshot());
+                    localStorage.setItem(key, JSON.stringify(next));
+                    if (pending.current === 1) renderFeed(next);
+                } catch {
+                    /* In-memory mode. */
+                } finally {
+                    pending.current--;
+                }
+            }
+            if ("locks" in navigator) void navigator.locks.request(key, persist).catch(persist);
+            else persist();
+        },
+        [key, snapshot],
+    );
     useEffect(() => {
-        try {
-            localStorage.setItem(key, JSON.stringify(feed));
-        } catch {
-            /* Keep in-memory history if storage is unavailable. */
+        function sync(event: StorageEvent) {
+            if (event.key === key && pending.current === 0) renderFeed(snapshot());
         }
-    }, [key, feed]);
+        window.addEventListener("storage", sync);
+        return () => window.removeEventListener("storage", sync);
+    }, [key, snapshot]);
+    const mark = useCallback(
+        (id: string, read = true) => {
+            setFeed((items) => items.map((item) => (item.id === id ? { ...item, read } : item)));
+        },
+        [setFeed],
+    );
     useLayoutEffect(() => {
         const unsubscribe = listenToToasts({
             receive(toast) {
@@ -47,10 +77,7 @@ function useInbox(scope: string) {
             unsubscribe();
             notifications.clean();
         };
-    }, []);
-    function mark(id: string, read = true) {
-        setFeed((items) => items.map((item) => (item.id === id ? { ...item, read } : item)));
-    }
+    }, [mark, setFeed]);
     function remove(id: string) {
         notifications.hide(id);
         setFeed((items) => items.filter((item) => item.id !== id));
@@ -117,7 +144,11 @@ function AnimatedNotifications() {
 export function NotificationCenter({ scope }: { scope: string }) {
     const { feed, mark, remove, readAll } = useInbox(scope);
     const [onlyNew, filter] = useState(false);
-    const [open, { toggle, close }] = useDisclosure(false, { onOpen: () => filter(false) });
+    const tab = useRef<HTMLButtonElement>(null);
+    const [open, { toggle, close }] = useDisclosure(false, {
+        onOpen: () => filter(false),
+        onClose: () => tab.current?.focus(),
+    });
     const [wasOpen] = useDebouncedValue(open, 420);
     useHotkeys(open ? [["Escape", close]] : []);
     const unread = feed.filter((item) => !item.read);
@@ -135,6 +166,7 @@ export function NotificationCenter({ scope }: { scope: string }) {
                     aria-label={open ? "Notifications" : undefined}
                 >
                     <button
+                        ref={tab}
                         className="glass inbox-tab"
                         aria-label={
                             open ? "Close notifications" : `Notifications, ${unread.length} unread`

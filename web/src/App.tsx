@@ -163,12 +163,13 @@ export default function App({
     }, [load, user]);
 
     useEffect(() => {
+        if (!demo && !user) return;
         const pending = useStore.getState().toast;
         if (pending) {
             useStore.setState({ toast: null });
             showToast(pending);
         }
-    }, [toast]);
+    }, [toast, demo, user]);
 
     const { firstYear, lastYear } = useMemo(
         () => budgetYears(snapshot, DEFAULT_FIRST_YEAR, new Date().getFullYear()),

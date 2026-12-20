@@ -76,13 +76,13 @@ describe("Root", () => {
         expect(screen.queryByLabelText(/Notifications,/)).not.toBeInTheDocument();
         act(() => useStore.setState({ user: { id: 8, email: "member@example.com" } }));
         expect(screen.getByLabelText("Notifications, 0 unread")).toBeInTheDocument();
-        expect(localStorage.getItem("monori:notifications:v1:user:8")).toBe("[]");
+        expect(localStorage.getItem("monori:notifications:v1:user:8")).toBeNull();
         view.unmount();
         resetStore();
         window.history.replaceState({}, "", "/demo/dashboard");
         renderUI(<Root />);
         expect(screen.getByLabelText("Notifications, 0 unread")).toBeInTheDocument();
-        expect(localStorage.getItem("monori:notifications:v1:demo")).toBe("[]");
+        expect(localStorage.getItem("monori:notifications:v1:demo")).toBeNull();
     });
 
     it("follows live device changes for a saved system preference", async () => {

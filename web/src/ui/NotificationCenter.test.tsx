@@ -36,6 +36,20 @@ describe("notification center", () => {
         view.unmount();
         expect(disconnect).toHaveBeenCalled();
     });
+    it("rebases writes on remote deletions and follows storage changes", () => {
+        const key = "monori:notifications:v1:demo";
+        mount();
+        act(() => showToast({ title: "Deleted elsewhere" }));
+        localStorage.setItem(key, "[]");
+        act(() => showToast({ title: "New" }));
+        expect(localStorage.getItem(key)).not.toContain("Deleted elsewhere");
+        expect(screen.getByText("All 1")).toBeInTheDocument();
+        localStorage.setItem(key, "[]");
+        act(() => {
+            window.dispatchEvent(new StorageEvent("storage", { key }));
+        });
+        expect(openInbox().getByText("All 0")).toBeInTheDocument();
+    });
     it("keeps timed-out messages unread across reloads and isolates scopes", () => {
         const view = mount();
         act(() => showToast({ title: "Import failed", theme: "danger" }));
@@ -58,6 +72,21 @@ describe("notification center", () => {
         expect(panel.getByText("Unread 0")).toBeInTheDocument();
         fireEvent.click(panel.getByLabelText("Delete notification"));
         expect(panel.getByText("No notifications yet")).toBeInTheDocument();
+    });
+    it("pins from the keyboard without hijacking the dismiss button and restores focus", () => {
+        mount();
+        act(() => showToast({ title: "Keyboard" }));
+        const card = screen.getByText("Keyboard").closest(".mantine-Notification-root")!;
+        expect(card).toHaveAttribute("tabindex", "0");
+        fireEvent.keyDown(card.querySelector("button")!, { key: "Enter" });
+        fireEvent.keyDown(card, { key: "Tab" });
+        expect(notificationsStore.getState().notifications[0]?.autoClose).toBe(5000);
+        fireEvent.keyDown(card, { key: "Enter" });
+        expect(notificationsStore.getState().notifications[0]?.autoClose).toBe(false);
+        const panel = openInbox();
+        panel.getByText("All 1").focus();
+        fireEvent.keyDown(document.body, { key: "Escape", code: "Escape" });
+        expect(screen.getByLabelText("Notifications, 0 unread")).toHaveFocus();
     });
     it("pins on click, preserves pinned cards during a burst and archives manual dismissals as read", () => {
         mount();
@@ -185,7 +214,7 @@ describe("notification center", () => {
             ),
         );
         const view = mount();
-        expect(JSON.parse(localStorage.getItem(key)!)).toHaveLength(100);
+        expect(screen.getByText("All 100")).toBeInTheDocument();
         act(() => {
             for (let i = 0; i < 101; i++) showToast({ title: `Event ${i}` });
         });
