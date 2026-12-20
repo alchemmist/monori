@@ -733,8 +733,6 @@
     }
 
     .rule-page .handle {
-    touch-action: none;
-    user-select: none;
         grid-row: 1/3;
         font-size: 0;
         gap: 0;
