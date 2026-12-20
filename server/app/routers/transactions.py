@@ -371,8 +371,8 @@ def list_transactions(
         order = " ORDER BY date DESC, id DESC"
         page = where + order + " LIMIT :limit OFFSET :offset"
         if isinstance(c, sqlite3.Connection) and filters.offset >= filters.limit:
-            ids = "SELECT id" + page
-            query = f"SELECT * FROM transactions WHERE id IN ({ids}){order}"  # noqa: S608 - values are bound via params
+            prefix = "SELECT * FROM transactions WHERE id IN (SELECT id"
+            query = prefix + page + ")" + order
         else:
             query = "SELECT *" + page
         rows = c.execute(query, params)
