@@ -1,3 +1,4 @@
+import { budgetFixture } from "./test/budgetView.js";
 import { afterEach, expect, it, vi } from "vitest";
 import { api } from "./api.js";
 import { sendWrite, watchChanges } from "./live.js";
@@ -152,4 +153,13 @@ it("waits a poll window on capacity errors and cancels backoff immediately", asy
     expect(poll).toHaveBeenCalledTimes(2);
     stop();
     expect(vi.getTimerCount()).toBe(0);
+});
+
+it("refreshes only the budget view when another tab edits its ledger", async () => {
+    useStore.setState({ snapshot: budgetFixture(), loading: false, txProgress: null });
+    const updated = budgetFixture();
+    const read = vi.spyOn(api, "snapshot").mockResolvedValue(updated);
+    expect(await refreshLive(() => true)).toBe(true);
+    expect(read).toHaveBeenCalledWith({ budgetFloor: 2020 });
+    expect(useStore.getState().snapshot).toBe(updated);
 });

@@ -1,3 +1,4 @@
+import { budgetFixture } from "../test/budgetView.js";
 import { expect, it, vi } from "vitest";
 import { Session } from "../../mfk/mfk_wasm.js";
 import { z } from "zod";
@@ -215,4 +216,28 @@ it("rejects malformed or unsafe packed tables before rendering", () => {
     } finally {
         table.mockRestore();
     }
+});
+
+it("previews portable assignments, deletions and rollbacks without a partial ledger calculation", () => {
+    const snapshot = budgetFixture();
+    const full = buildSnapshot({
+        groups: snapshot.groups,
+        categories: snapshot.categories,
+        transactions: [{ id: 1, accountId: 1, categoryId: 2, date: "2026-01-01", amount: -125 }],
+    });
+    const cell = snapshot.budgets[0]!;
+    for (const budgets of [
+        snapshot.budgets,
+        [],
+        [{ ...cell, amount: 990 }],
+        [cell, { ...cell, month: 2 }],
+        snapshot.budgets,
+    ]) {
+        expect(computeRange({ ...snapshot, budgets }, 2020, 2027)).toEqual(
+            computeRange({ ...full, budgets }, 2020, 2027),
+        );
+    }
+    expect(() =>
+        computeRange({ ...snapshot, budgets: [{ ...cell, amount: 2 ** 53 }] }, 2020, 2027),
+    ).toThrow("safe integers");
 });

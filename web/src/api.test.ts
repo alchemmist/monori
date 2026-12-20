@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Mock } from "vitest";
 import { BudgetBasis } from "../mfk/mfk_wasm.js";
+import { cursors } from "./live.js";
 import { api } from "./api.js";
 
 const ok = (body: unknown = {}) => ({
@@ -559,6 +560,49 @@ describe("api", () => {
     });
     afterEach(() => {
         vi.unstubAllGlobals();
+    });
+
+    it("decodes editor metadata and retains the exact packet and live cursor", async () => {
+        const metadata = new TextEncoder().encode(
+            JSON.stringify({
+                accounts: [],
+                categories: [],
+                groups: [],
+                connections: [],
+                budgets: [],
+                transactionsTotal: 12,
+                first: 2018,
+                last: 2027,
+                start: 2017,
+                counts: { 3: 2 },
+            }),
+        );
+        const frame = new Uint8Array(8 + metadata.length + 4);
+        frame.set(new TextEncoder().encode("MBV1"));
+        new DataView(frame.buffer).setUint32(4, metadata.length, true);
+        frame.set(metadata, 8);
+        frame.set([0, 255, 42, 128], 8 + metadata.length);
+        fetch.mockResolvedValueOnce(
+            new Response(frame, { headers: { "X-Monori-Cursor": "next" } }),
+        );
+        const snapshot = await api.snapshot({ budgetFloor: 2020 });
+        expect(cursors.get(snapshot)).toBe("next");
+        expect(snapshot.budgetView?.packet).toEqual(Uint8Array.of(0, 255, 42, 128));
+        expect(snapshot.transactions).toEqual([]);
+        expect(snapshot.transactionsTotal).toBe(12);
+        expect(snapshot.budgetView?.counts).toEqual({ 3: 2 });
+        frame[0] = 0;
+        fetch.mockResolvedValueOnce(new Response(frame));
+        await expect(api.snapshot({ budgetFloor: 2020 })).rejects.toThrow("Invalid budget view");
+        fetch.mockResolvedValueOnce(new Response(null, { status: 503 }));
+        await expect(api.snapshot({ budgetFloor: 2020 })).rejects.toThrow("503");
+        for (const status of [404, 422]) {
+            fetch.mockResolvedValueOnce(new Response(null, { status }));
+            expect(await api.snapshot({ budgetFloor: 2020, light: true })).toEqual(
+                snapshotResponse,
+            );
+            expect(fetch.mock.calls.at(-1)?.[0]).toBe("/api/snapshot?light=1");
+        }
     });
 
     it("passes the native MFKB v1 packet directly to WASM and keeps API errors", async () => {

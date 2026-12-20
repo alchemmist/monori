@@ -1,6 +1,10 @@
 # Copyright (c) 2026
 """Provide backend functionality."""
 
+import json
+from collections import Counter
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Annotated, cast
 
 import monori_mfk
@@ -8,9 +12,10 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import ConfigDict, Field, TypeAdapter
 from pydantic.dataclasses import dataclass as pydantic_dataclass
 
+from monori.server.app import live
 from monori.server.app.auth import AuthenticatedUser, current_user
 from monori.server.app.db import DatabaseConnection, begin_write
-from monori.server.app.db_records import row_int
+from monori.server.app.db_records import row_int, row_optional_int, row_optional_str, row_str
 from monori.server.app.deps import SnapshotResponse, conn, snapshot
 from monori.server.app.pg_runtime import Connection
 from monori.server.app.value_types import Money
@@ -225,28 +230,116 @@ def copy_budgets(
         c.close()
 
 
-@router.get("/basis", response_class=Response)
-def budget_basis(
-    user: Annotated[AuthenticatedUser, Depends(current_user)],
-    floor: Annotated[str, Query(pattern=r"^[0-9]{4}-(0[1-9]|1[0-2])$")],
-) -> Response:
-    """Export one consistent, private budget projection without transaction details."""
+@contextmanager
+def _read() -> Iterator[DatabaseConnection]:
+    """Keep the presentation metadata and the financial packet on one read snapshot."""
     c = conn()
     try:
         if isinstance(c, Connection):
             c.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
         else:
             c.execute("BEGIN")
-        ledger = snapshot(c, user.id)
+        yield c
     finally:
         c.close()
-    data = TypeAdapter(SnapshotResponse).dump_json(ledger, by_alias=True)
+
+
+def _packet(data: bytes, floor: str) -> bytes:
+    """Compile authenticated facts using the native binding."""
     try:
-        packet = monori_mfk.budget_basis(data, floor)
+        return monori_mfk.budget_basis(data, floor)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
+
+
+@router.get("/basis", response_class=Response)
+def budget_basis(
+    user: Annotated[AuthenticatedUser, Depends(current_user)],
+    floor: Annotated[str, Query(pattern=r"^[0-9]{4}-(0[1-9]|1[0-2])$")],
+) -> Response:
+    """Export one consistent, private budget projection without transaction details."""
+    with _read() as c:
+        ledger = snapshot(c, user.id)
     return Response(
-        content=packet,
+        content=_packet(TypeAdapter(SnapshotResponse).dump_json(ledger, by_alias=True), floor),
         media_type="application/vnd.monori.mfk",
         headers={"Cache-Control": "private, no-store"},
+    )
+
+
+@router.get("/view", response_class=Response)
+def budget_view(
+    user: Annotated[AuthenticatedUser, Depends(current_user)],
+    floor: Annotated[int, Query(ge=1000, le=9999)],
+) -> Response:
+    """Frame the editor metadata and native packet without shipping ledger rows."""
+    cursor = live.revision(user.id).cursor
+    counts: Counter[int] = Counter()
+    first = last = floor
+    with _read() as c:
+        ledger = snapshot(c, user.id, tx_limit=0)
+        parts: dict[int, list[dict[str, int | str | None]]] = {}
+        for part in c.execute(
+            """SELECT s.id, s.transaction_id, s.category_id, s.amount, CAST(s.uid AS TEXT) AS uid
+               FROM splits s JOIN transactions t ON t.id=s.transaction_id
+               JOIN accounts a ON a.id=t.account_id WHERE a.user_id=? AND t.hidden=0
+               ORDER BY s.transaction_id, s.sort, s.id""",
+            (user.id,),
+        ):
+            category = row_int(part, "category_id")
+            counts[category] += 1
+            parts.setdefault(row_int(part, "transaction_id"), []).append(
+                {
+                    "id": row_int(part, "id"),
+                    "uid": row_optional_str(part, "uid"),
+                    "categoryId": category,
+                    "amount": row_int(part, "amount"),
+                }
+            )
+        rows = []
+        for tx in c.execute(
+            """SELECT t.id, t.date, t.amount, t.category_id, t.account_id, t.transfer_id, t.source,
+                      r.original_tx_id, CAST(r.part_uid AS TEXT) AS part_uid
+               FROM transactions t JOIN accounts a ON a.id=t.account_id
+               LEFT JOIN refund_links r ON r.refund_tx_id=t.id AND EXISTS (
+                   SELECT 1 FROM transactions p JOIN accounts b ON b.id=p.account_id
+                   WHERE p.id=r.original_tx_id AND b.user_id=a.user_id)
+               WHERE a.user_id=? AND t.hidden=0""",
+            (user.id,),
+        ):
+            tx_id = row_int(tx, "id")
+            category_id = row_optional_int(tx, "category_id")
+            if tx_id not in parts and category_id is not None:
+                counts[category_id] += 1
+            date = row_str(tx, "date")[:10]
+            if not date[:4].isascii() or not date[:4].isdigit():
+                raise HTTPException(422, "invalid_date")
+            year = int(date[:4])
+            first = min(first, year)
+            last = max(last, year)
+            rows.append(
+                {
+                    "id": tx_id,
+                    "date": date,
+                    "amount": row_int(tx, "amount"),
+                    "accountId": row_int(tx, "account_id"),
+                    "categoryId": category_id,
+                    "source": row_str(tx, "source"),
+                    "transferId": row_optional_str(tx, "transfer_id"),
+                    "refundOfId": row_optional_int(tx, "original_tx_id"),
+                    "refundPartId": row_optional_str(tx, "part_uid"),
+                    "splits": parts.get(tx_id, []),
+                }
+            )
+    start = min(first, min((cell.year for cell in ledger.budgets), default=first))
+    metadata = TypeAdapter(SnapshotResponse).dump_python(ledger, mode="json", by_alias=True)
+    metadata["transactions"] = rows
+    packet = _packet(json.dumps(metadata, separators=(",", ":")).encode(), f"{start:04d}-01")
+    del metadata["transactions"], metadata["transfers"]
+    metadata.update(first=first, last=last, start=start, counts=counts)
+    payload = json.dumps(metadata, ensure_ascii=False, separators=(",", ":")).encode()
+    return Response(
+        content=b"MBV1" + len(payload).to_bytes(4, "little") + payload + packet,
+        media_type="application/vnd.monori.budget",
+        headers={"Cache-Control": "private, no-store", "X-Monori-Cursor": cursor},
     )

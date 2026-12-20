@@ -114,12 +114,19 @@ export default function BudgetPage({
     const hasUnused = unusedCount > 0;
 
     const txCountByCat = useMemo(() => {
+        if (snapshot.budgetView)
+            return new Map(
+                Object.entries(snapshot.budgetView.counts).map(([id, count]) => [
+                    Number(id),
+                    count,
+                ]),
+            );
         const m = new Map<Id, number>();
         for (const t of effectiveTransactions(snapshot.transactions)) {
             if (t.categoryId != null) m.set(t.categoryId, (m.get(t.categoryId) ?? 0) + 1);
         }
         return m;
-    }, [snapshot.transactions]);
+    }, [snapshot.transactions, snapshot.budgetView]);
 
     const years: number[] = [];
     for (let y = firstYear; y <= lastYear; y++) years.push(y);

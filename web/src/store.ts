@@ -67,7 +67,7 @@ interface StoreState {
     register: (email: string, password: string) => Promise<void>;
     patchMe: (patch: Partial<Pick<User, "defaultAccountId">>) => Promise<User>;
     logout: () => void;
-    load: (options?: { preserveView?: boolean }) => Promise<string | null>;
+    load: (options?: { preserveView?: boolean; budgetFloor?: number }) => Promise<string | null>;
     fillTransactions: (generation?: object) => Promise<void>;
     notify: (toast: ToastMessage) => void;
     setBudget: (categoryId: Id, year: number, month: number, amount: number) => Promise<void>;
@@ -445,10 +445,9 @@ export const useStore = create<StoreState>((set, get) => ({
     },
 
     /**
-     * First paint waits only on the light snapshot — everything but the bulk of
-     * the ledger, plus its newest page. The rest streams in behind it.
+     * Budget-only clients receive one complete projection. Other routes page the ledger.
      */
-    async load({ preserveView = false } = {}) {
+    async load({ preserveView = false, budgetFloor } = {}) {
         // claimed before the await, so two overlapping loads (React StrictMode
         // remounts, a reload during a fill) leave only the last one filling
         const request = (loadGeneration = {});
@@ -474,7 +473,10 @@ export const useStore = create<StoreState>((set, get) => ({
             return null;
         }
         try {
-            const snapshot = await api.snapshot({ light: true });
+            if (get().snapshot?.budgetView) await budgetOperationTail;
+            const snapshot = await api.snapshot(
+                budgetFloor == null ? { light: true } : { light: true, budgetFloor },
+            );
             if (
                 request !== loadGeneration ||
                 generation !== fillGeneration ||
@@ -482,7 +484,14 @@ export const useStore = create<StoreState>((set, get) => ({
             )
                 return "Transaction list changed during refresh. Please retry.";
             snapshotReplacementEpoch = {};
-            set({ snapshot, cursor: cursors.get(snapshot) ?? null, loading: false, error: null });
+            set({
+                snapshot,
+                cursor: cursors.get(snapshot) ?? null,
+                loading: false,
+                error: null,
+                txProgress: null,
+            });
+            if (snapshot.budgetView) return null;
         } catch (e) {
             const error = String(e);
             if (request === loadGeneration && generation === fillGeneration && !preserveView)
@@ -2188,7 +2197,8 @@ export async function refreshLive(current: () => boolean) {
     const before = useStore.getState();
     if (!before.snapshot || before.txProgress || before.loading) return false;
     const generation = loadGeneration;
-    const snapshot = await api.snapshot();
+    const view = before.snapshot.budgetView;
+    const snapshot = view ? await api.snapshot({ budgetFloor: view.floor }) : await api.snapshot();
     const state = useStore.getState();
     if (!current() || state.snapshot !== before.snapshot || generation !== loadGeneration)
         return false;

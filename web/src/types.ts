@@ -144,7 +144,18 @@ export interface ReconcileEvent {
     adjustmentTxId: Id | null;
 }
 
+export interface BudgetView {
+    original: Snapshot;
+    packet: Uint8Array;
+    start: number;
+    floor: number;
+    first: number;
+    last: number;
+    counts: Record<string, number>;
+}
+
 export interface Snapshot {
+    budgetView?: BudgetView;
     demoReconciles?: Record<Id, ReconcileEvent[]>;
     accounts: Account[];
     groups: CategoryGroup[];

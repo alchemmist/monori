@@ -1,10 +1,12 @@
 # Copyright (c) 2026
+import json
 from io import BytesIO
 
 import pytest
 from fastapi.testclient import TestClient
 from openpyxl import Workbook, load_workbook
 
+from monori.server.app.deps import conn
 from monori.server.app.workbook.parser import parse_workbook
 from monori.server.tests.conftest import AccountOptions, Api, TransactionOptions
 
@@ -546,3 +548,55 @@ def test_binary_budget_basis(api: Api, client: TestClient) -> None:
     assert client.get(url).json() == {"detail": "currency_mismatch"}
     client.headers.clear()
     assert client.get(url).status_code == 401
+
+
+def test_budget_view_uses_an_atomic_private_projection(api: Api, client: TestClient) -> None:
+    """The slim financial input must compile into the same packet as the full ledger."""
+    cat, account = _setup(api, client)
+    other = api.category("Books", api.group("Shopping"))
+    purchase = api.tx("2018-12-30", -10000, TransactionOptions(account_id=account))
+    parts = client.put(
+        f"/api/transactions/{purchase}/splits",
+        json={
+            "parts": [{"categoryId": cat, "amount": -6000}, {"categoryId": other, "amount": -4000}]
+        },
+    ).json()["splits"]
+    refund = api.tx("2027-01-03", 1500, TransactionOptions(account_id=account))
+    assert client.put(
+        f"/api/transactions/{refund}/refund",
+        json={"originalId": purchase, "partUid": parts[1]["uid"]},
+    ).is_success
+    url = "/api/budgets/view?floor=2020"
+    result = client.get(url)
+    assert result.status_code == 200
+    assert result.headers["cache-control"] == "private, no-store"
+    assert result.headers["content-type"] == "application/vnd.monori.budget"
+    assert (
+        result.headers["x-monori-cursor"] == client.get("/api/snapshot").headers["x-monori-cursor"]
+    )
+    data = result.content
+    assert data[:4] == b"MBV1"
+    end = 8 + int.from_bytes(data[4:8], "little")
+    info = json.loads(data[8:end])
+    assert (info["start"], info["first"], info["last"]) == (2018, 2018, 2027)
+    assert info["counts"][str(cat)] == 2
+    assert info["transactionsTotal"] == 4
+    assert "transactions" not in info
+    assert "transfers" not in info
+    assert b"Lenta" not in data
+    assert data[end:] == client.get("/api/budgets/basis?floor=2018-01").content
+    client.headers.clear()
+    assert client.get(url).status_code == 401
+
+
+def test_budget_view_rejects_an_invalid_legacy_date(api: Api, client: TestClient) -> None:
+    tx = api.tx("2026-03-01", -200)
+    c = conn()
+    try:
+        c.execute("UPDATE transactions SET date=? WHERE id=?", ("not-a-date", tx))
+        c.commit()
+    finally:
+        c.close()
+    response = client.get("/api/budgets/view?floor=2020")
+    assert response.status_code == 422
+    assert response.json() == {"detail": "invalid_date"}

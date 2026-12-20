@@ -1,5 +1,15 @@
 import { historyIncomplete } from "./engine/kernel.js";
-import { Suspense, lazy, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+    Suspense,
+    lazy,
+    memo,
+    useEffectEvent,
+    useEffect,
+    useLayoutEffect,
+    useMemo,
+    useRef,
+    useState,
+} from "react";
 import { Navigate, NavLink, useLocation } from "react-router-dom";
 import { Loader } from "@mantine/core";
 import {
@@ -138,8 +148,13 @@ export default function App({
         void checkAuth();
     }, [checkAuth]);
 
+    const hasTabs = useStore((s) => s.tabs.length !== 0);
+    const budgetRoute = page === "budget" || location.pathname === "/";
+    const initialLoad = useEffectEvent(() =>
+        load(budgetRoute && !hasTabs ? { budgetFloor: DEFAULT_FIRST_YEAR } : {}),
+    );
     useEffect(() => {
-        if (isDemo() || user) void load();
+        if (isDemo() || user) void initialLoad();
     }, [load, user]);
 
     useEffect(() => {
@@ -151,11 +166,24 @@ export default function App({
         [snapshot],
     );
 
-    // A light snapshot is followed by progressively older transaction pages.
-    // Computing and painting the budget for every intermediate snapshot makes
-    // its balances visibly jump year by year. Keep derived pages behind a
-    // loadscreen and calculate them once, from the completed ledger.
-    const incomplete = snapshot != null && historyIncomplete(snapshot);
+    // A complete budget basis is not a ledger. Never mount other consumers against it.
+    const view = snapshot?.budgetView;
+    const needsLedger = view != null && (!budgetRoute || hasTabs);
+    const invalidView =
+        snapshot != null &&
+        view != null &&
+        (firstYear !== view.start ||
+            view.original.categories !== snapshot.categories ||
+            view.original.groups !== snapshot.groups ||
+            view.original.accounts !== snapshot.accounts ||
+            view.original.transactions !== snapshot.transactions ||
+            view.original.transfers !== snapshot.transfers);
+    const reloadView = needsLedger || invalidView;
+    useEffect(() => {
+        if (user && reloadView && error == null)
+            void load(needsLedger ? {} : { budgetFloor: DEFAULT_FIRST_YEAR });
+    }, [reloadView, needsLedger, user, load, error]);
+    const incomplete = snapshot != null && (reloadView || (!view && historyIncomplete(snapshot)));
     const projection = useMemo(() => {
         if (!snapshot || txProgress || incomplete || (page !== "budget" && page !== "dashboard"))
             return null;
@@ -186,7 +214,7 @@ export default function App({
     }
     if (page == null) return <NotFound />;
     if (page === "admin" && user?.isAdmin !== true) return <NotFound />;
-    if (loading) {
+    if (loading || (reloadView && error == null)) {
         return (
             <div style={{ display: "grid", placeItems: "center", height: "100vh" }}>
                 <Loader size="lg" type="bars" />

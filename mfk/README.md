@@ -4,7 +4,7 @@ The entire production library is in [kernel/src](../kernel/src/). `model.rs` val
 
 The [test suite](tests/) owns all fixtures, property tests, proofs and cross-runtime checks. The [Python](bindings/python/) and [WASM](bindings/wasm/) bindings and the [CLI](cli/) are separate workspace members. Build only the library with `cargo build --locked -p mfk`; run its Rust tests with `cargo test --locked -p mfk-tests`.
 
-## Experimental portable budget basis
+## Portable budget basis
 
 `GET /api/budgets/basis?floor=2026-01` authenticates the user, reads a consistent snapshot and returns `application/vnd.monori.mfk` with private, no-store caching. The native Python binding receives the internal snapshot as UTF-8 JSON bytes and returns bytes directly. No transaction rows, descriptions, account details or connection credentials cross the wire in this response. The packet still contains sensitive financial data.
 
@@ -20,7 +20,11 @@ try {
 }
 ```
 
-Each preview applies ordered `[category ID, year, month, minor units]` overrides to the original assignments without mutating them. The last override wins. The result uses the grid layout below. A request may visit at most one million period/category slots including the monthly totals and sparse historical replay. This read-only API cannot authorize writes. Do not mix it with separately fetched application state: there is no shared data revision yet. The default editor still uses the complete ledger until revision binding and server-side projection reuse are available.
+Each preview applies ordered `[category ID, year, month, minor units]` overrides to the original assignments without mutating them. The last override wins. The result uses the grid layout below. A request may visit at most one million period/category slots including the monthly totals and sparse historical replay. This read-only API cannot authorize writes. Do not mix it with separately fetched application state.
+
+The signed-in browser opens `/budget` with `GET /api/budgets/view?floor=2020`. The response contains ASCII `MBV1`, a little-endian 32-bit metadata length, that many bytes of UTF-8 JSON, then the MFKB packet. One database read transaction supplies both sections. Metadata contains editor labels, assignments, year bounds, effective category counts and the real transaction total, without transaction rows or transfer pairs. The server captures the live change cursor before starting the read. External writes refresh the whole frame; local edits pass only overrides to the immutable WASM basis. No server cache is required.
+
+Changing the opening floor or category inputs invalidates the basis. Other routes, restored detail tabs and the demo use the ledger path. The browser can also use the existing ledger path against an older API (404) or when a basis cannot be compiled (422), preserving mixed-currency diagnostics. A missing history is never a complete ledger for other financial calculations.
 
 Run `make mfk-parity` to verify a native packet in Chromium and `node mfk/tests/grid.mjs --basis --million` for a deterministic eight-year workload. The latter compares every returned table word with the full WASM calculation. Timings separate native compilation from WASM decoding and rendering (table construction only). Native time includes decoding the internal JSON but excludes database access, Python snapshot creation, HTTP and compression. Gzip sizes are simulated. The memory high-water mark includes the full reference session.
 

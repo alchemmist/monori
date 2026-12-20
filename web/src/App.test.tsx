@@ -1,3 +1,4 @@
+import { budgetFixture } from "./test/budgetView.js";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { act } from "react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
@@ -581,3 +582,35 @@ it.each(["accounts", "transactions", "categories", "budget", "dashboard"])(
         expect(screen.queryByText(/history is incomplete/)).not.toBeInTheDocument();
     },
 );
+
+it("loads a private budget without paging and switches to the ledger for other routes", async () => {
+    localStorage.setItem("monori_token", "session");
+    vi.mocked(api.authMe).mockResolvedValue({ id: 1, email: "test@example.com" });
+    const view = budgetFixture();
+    vi.mocked(api.snapshot)
+        .mockResolvedValueOnce(view)
+        .mockResolvedValue({ ...view.budgetView!.original, transactionsTotal: 0 });
+    const { user } = renderRoute("/budget");
+    await screen.findByRole("heading", { name: "Budget" });
+    expect(api.snapshot).toHaveBeenCalledWith({ budgetFloor: 2020, light: true });
+    expect(api.transactions).not.toHaveBeenCalled();
+    expect(screen.queryByRole("progressbar")).toBeNull();
+    await user.click(screen.getByRole("link", { name: "Accounts" }));
+    await screen.findByRole("heading", { name: "Accounts" });
+    expect(api.snapshot).toHaveBeenLastCalledWith({ light: true });
+    expect(useStore.getState().snapshot?.budgetView).toBeUndefined();
+});
+
+it("replaces the budget basis when its categories change", async () => {
+    localStorage.setItem("monori_token", "session");
+    vi.mocked(api.authMe).mockResolvedValue({ id: 1, email: "test@example.com" });
+    const view = budgetFixture();
+    const updated = budgetFixture();
+    vi.mocked(api.snapshot).mockResolvedValueOnce(view).mockResolvedValue(updated);
+    renderRoute("/budget");
+    await screen.findByRole("heading", { name: "Budget" });
+    act(() => useStore.setState({ snapshot: { ...view, categories: [...view.categories] } }));
+    await waitFor(() => expect(useStore.getState().snapshot).toBe(updated));
+    expect(api.snapshot).toHaveBeenLastCalledWith({ budgetFloor: 2020, light: true });
+    expect(api.transactions).not.toHaveBeenCalled();
+});

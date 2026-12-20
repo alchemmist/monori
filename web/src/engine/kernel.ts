@@ -1,6 +1,6 @@
 import { z } from "zod";
-import init, { calculate, Session } from "../../mfk/mfk_wasm.js";
-import type { Snapshot } from "../types.js";
+import init, { BudgetBasis, calculate, Session } from "../../mfk/mfk_wasm.js";
+import type { BudgetCell, BudgetView, Snapshot } from "../types.js";
 
 await init();
 
@@ -198,6 +198,31 @@ export function project(...args: Parameters<typeof query>) {
     }
     return result;
 }
+const bases = new WeakMap<BudgetView, BudgetBasis>();
+function viewTable(view: BudgetView, budgets: BudgetCell[], through: string) {
+    let basis = bases.get(view);
+    if (!basis) {
+        basis = new BudgetBasis(view.packet);
+        bases.set(view, basis);
+    }
+    if (budgets === view.original.budgets) return basis.table(through, []);
+    const key = (cell: BudgetCell) => `${cell.categoryId}/${cell.year}/${cell.month}`;
+    const original = new Map(view.original.budgets.map((cell) => [key(cell), cell]));
+    const changes: bigint[] = [];
+    function add(cell: BudgetCell, amount: number) {
+        for (const n of [cell.categoryId, cell.year, cell.month, amount]) {
+            if (!Number.isSafeInteger(n)) throw new RangeError("MFK inputs require safe integers");
+            changes.push(BigInt(n));
+        }
+    }
+    for (const cell of budgets) {
+        const id = key(cell);
+        if (original.get(id)?.amount !== cell.amount) add(cell, cell.amount);
+        original.delete(id);
+    }
+    for (const cell of original.values()) add(cell, 0);
+    return basis.table(through, changes);
+}
 const grids = new WeakMap<
     Snapshot["transactions"],
     {
@@ -207,6 +232,7 @@ const grids = new WeakMap<
     }
 >();
 export function budgetTable(snapshot: Snapshot, floor: string, through: string) {
+    if (snapshot.budgetView) return viewTable(snapshot.budgetView, snapshot.budgets, through);
     const { accounts, groups, categories, transactions, transactionsTotal, transfers, budgets } =
         snapshot;
     const inputs = [floor, accounts, groups, categories, transactionsTotal, transfers];

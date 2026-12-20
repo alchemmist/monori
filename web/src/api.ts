@@ -176,6 +176,31 @@ function deleteTransferWithLegs(transferId: string): Promise<{ deleted: number }
     );
 }
 
+const viewSchema = snapshotSchema.omit({ transactions: true, transfers: true }).extend({
+    start: z.number().int(),
+    first: z.number().int(),
+    last: z.number().int(),
+    counts: z.record(z.string(), z.number().int().positive()),
+});
+async function readView(response: Response, floor: number): Promise<Snapshot> {
+    if (!response.ok) return json(z.never())(response);
+    const buffer = await response.arrayBuffer();
+    const frame = new DataView(buffer);
+    if (frame.getUint32(0) !== 0x4d425631) throw new Error("Invalid budget view");
+    const size = frame.getUint32(4, true);
+    const text = new TextDecoder("utf-8", { fatal: true }).decode(new Uint8Array(buffer, 8, size));
+    const { start, first, last, counts, ...metadata } = viewSchema.parse(JSON.parse(text));
+    const original: Snapshot = { ...metadata, transactions: [], transfers: [] };
+    const packet = new Uint8Array(buffer, 8 + size);
+    const snapshot = {
+        ...original,
+        budgetView: { original, start, first, last, counts, packet, floor },
+    };
+    const cursor = response.headers.get("X-Monori-Cursor");
+    if (cursor != null) cursors.set(snapshot, cursor);
+    return snapshot;
+}
+
 export const api = {
     async budgetBasis(floor: string) {
         const response = await apiFetch(`/api/budgets/basis?floor=${encodeURIComponent(floor)}`);
@@ -198,10 +223,16 @@ export const api = {
         const response = await apiFetch("/api/mcp-token", { method: "DELETE" });
         if (!response.ok) throw new Error("Could not revoke MCP access");
     },
-    snapshot: ({
+    snapshot: async ({
         light = false,
         limit,
-    }: { light?: boolean; limit?: number } = {}): Promise<Snapshot> => {
+        budgetFloor,
+    }: { light?: boolean; limit?: number; budgetFloor?: number } = {}): Promise<Snapshot> => {
+        if (budgetFloor != null) {
+            const response = await apiFetch(`/api/budgets/view?floor=${budgetFloor}`);
+            if (response.status !== 404 && response.status !== 422)
+                return readView(response, budgetFloor);
+        }
         const qs = new URLSearchParams();
         if (light) qs.set("light", "1");
         if (limit != null) qs.set("limit", String(limit));

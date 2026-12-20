@@ -62,13 +62,14 @@ export function budgetYears(
     snapshot: {
         transactions: Array<Pick<Transaction, "date">>;
         budgets: Array<Pick<BudgetCell, "year">>;
+        budgetView?: Pick<NonNullable<Snapshot["budgetView"]>, "first" | "last">;
     } | null,
     floor: number,
     current: number,
 ) {
     if (!snapshot) return { firstYear: floor, lastYear: current };
     const { transactions, budgets } = snapshot;
-    let bounds = historyYears.get(transactions);
+    let bounds = snapshot.budgetView ?? historyYears.get(transactions);
     if (!bounds) {
         let first = Infinity;
         let last = -Infinity;
