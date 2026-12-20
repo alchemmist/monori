@@ -1,5 +1,5 @@
 import { useEffect, useState, useLayoutEffect, useRef } from "react";
-import { useDebouncedValue } from "@mantine/hooks";
+import { useDebouncedValue, useHotkeys } from "@mantine/hooks";
 import { FocusTrap } from "@mantine/core";
 import { Notifications, notifications, notificationsStore } from "@mantine/notifications";
 import { Bell, Check, ChevronLeft, TrashBin } from "@gravity-ui/icons";
@@ -96,7 +96,7 @@ function AnimatedNotifications({ mark }: { mark: (id: string) => void }) {
                     ) || 0;
                 const target = top - shift;
                 positions.set(card, target);
-                if (previous === undefined || Math.abs(previous - target) < 0.5) continue;
+                if (previous === undefined || previous === target) continue;
                 // Continue from the visible position even during a burst. Mantine owns transform.
                 motions.get(card)?.cancel();
                 if (matchMedia("(prefers-reduced-motion: reduce)").matches) continue;
@@ -134,16 +134,9 @@ function AnimatedNotifications({ mark }: { mark: (id: string) => void }) {
 export function NotificationCenter({ scope }: { scope: string }) {
     const { feed, mark, remove, readAll } = useInbox(scope);
     const [open, setOpen] = useState(false);
-    const [wasOpen] = useDebouncedValue(open, 420, { leading: true });
+    const [wasOpen] = useDebouncedValue(open, 420);
     const [onlyNew, filter] = useState(false);
-    useEffect(() => {
-        if (!open) return;
-        function escape(event: KeyboardEvent) {
-            if (event.key === "Escape") setOpen(false);
-        }
-        document.addEventListener("keydown", escape);
-        return () => document.removeEventListener("keydown", escape);
-    }, [open]);
+    useHotkeys(open ? [["Escape", () => setOpen(false)]] : []);
     const unread = feed.filter((item) => !item.read);
     const items = open || wasOpen ? (onlyNew ? unread : feed) : [];
     return (
@@ -155,7 +148,7 @@ export function NotificationCenter({ scope }: { scope: string }) {
                     className="inbox-track"
                     data-open={open}
                     role={open ? "dialog" : undefined}
-                    aria-modal={open || undefined}
+                    aria-modal={open ? true : undefined}
                     aria-label={open ? "Notifications" : undefined}
                 >
                     <button
@@ -197,6 +190,9 @@ export function NotificationCenter({ scope }: { scope: string }) {
                                 </div>
                             )}
                             {items.map((item, index) => {
+                                const tint: React.CSSProperties & {
+                                    "--notification-color": string;
+                                } = { "--notification-color": item.color };
                                 const action = item.read ? "Mark as unread" : "Mark as read";
                                 return (
                                     <section key={item.id}>
@@ -209,9 +205,7 @@ export function NotificationCenter({ scope }: { scope: string }) {
                                                 "glass " +
                                                 (item.color === neutralToast ? "" : "toast-tinted")
                                             }
-                                            style={{
-                                                ["--notification-color" as string]: item.color,
-                                            }}
+                                            style={tint}
                                             onClick={() => mark(item.id)}
                                         >
                                             <strong>

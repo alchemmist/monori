@@ -62,7 +62,7 @@ describe("notification center", () => {
         const panel = openInbox();
         expect(panel.getByText("All 6")).toBeInTheDocument();
         expect(panel.getByText("Unread 4")).toBeInTheDocument();
-        fireEvent.keyDown(document, { key: "Escape" });
+        fireEvent.keyDown(document.body, { key: "Escape", code: "Escape" });
         expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     });
     it("starts fresh on malformed history and groups older messages by local date", () => {
@@ -86,6 +86,15 @@ describe("notification center", () => {
         localStorage.setItem(key, JSON.stringify(entries));
         const { container } = mount();
         const panel = openInbox();
+        expect(
+            panel.getByText(
+                new Date(entries[1]!.time).toLocaleDateString("en-GB", {
+                    day: "numeric",
+                    month: "long",
+                    year: "numeric",
+                }),
+            ),
+        ).toBeInTheDocument();
         expect(panel.getByText("Yesterday")).toBeInTheDocument();
         expect(panel.getAllByRole("heading", { level: 3 })).toHaveLength(2);
         fireEvent.click(panel.getByText("Reminder 3"));
@@ -104,5 +113,91 @@ describe("notification center", () => {
             [{ translate: "0 72px" }, { translate: "0 0" }],
             expect.objectContaining({ duration: 450 }),
         );
+        const cancel = vi.spyOn(animate.mock.results[0]!.value, "cancel");
+        card.style.translate = "0 30px";
+        vi.spyOn(card, "getBoundingClientRect").mockReturnValue(new DOMRect(0, -114, 300, 72));
+        await act(async () => showToast({ title: "Third" }));
+        expect(cancel).toHaveBeenCalledOnce();
+        expect(animate).toHaveBeenLastCalledWith(
+            [{ translate: "0 102px" }, { translate: "0 0" }],
+            expect.objectContaining({ duration: 450 }),
+        );
+        await act(async () => showToast({ title: "Unchanged" }));
+        expect(animate).toHaveBeenCalledTimes(2);
+    });
+    it("keeps the newest 100 messages and never replays toasts after changing accounts", () => {
+        const view = mount();
+        act(() => {
+            for (let i = 0; i < 101; i++) showToast({ title: `Event ${i}` });
+        });
+        const panel = openInbox();
+        expect(panel.getByText("All 100")).toBeInTheDocument();
+        expect(panel.queryByText("Event 0")).toBeNull();
+        expect(panel.getAllByRole("article")[0]).toHaveTextContent("Event 100");
+        view.unmount();
+        expect(notificationsStore.getState().notifications).toHaveLength(0);
+        mount("user:2");
+        expect(openInbox().getByText("No notifications yet")).toBeInTheDocument();
+    });
+    it("does not displace any pinned messages and records queued arrivals exactly once", () => {
+        mount();
+        for (let i = 0; i < 5; i++) {
+            act(() => showToast({ title: `Important ${i}` }));
+            fireEvent.click(screen.getByText(`Important ${i}`));
+        }
+        act(() => showToast({ title: "Queued" }));
+        expect(notificationsStore.getState().queue).toHaveLength(1);
+        expect(screen.queryByText("Queued")).toBeNull();
+        fireEvent.click(screen.getAllByLabelText("Dismiss notification")[0]!);
+        expect(screen.getByText("Queued")).toBeInTheDocument();
+        const panel = openInbox();
+        expect(panel.getByText("Unread 1")).toBeInTheDocument();
+        expect(panel.getByText("All 6")).toBeInTheDocument();
+        fireEvent.click(panel.getAllByLabelText("Delete notification")[0]!);
+        expect(notificationsStore.getState().notifications.map((item) => item.title)).not.toContain(
+            "Queued",
+        );
+        expect(panel.getByText("All 5")).toBeInTheDocument();
+    });
+    it("shows semantic tints, message text, unread indicators and accessible filter state", () => {
+        const { container } = mount();
+        const tab = screen.getByRole("button", { name: "Notifications, 0 unread" });
+        const dot = tab.querySelector("i");
+        expect(dot).toHaveAttribute("aria-hidden", "true");
+        expect(container.querySelector(".inbox-panel")).toHaveAttribute("inert");
+        act(() => showToast({ title: "Plain" }));
+        act(() => showToast({ title: "Saved", content: "3 rows", theme: "success" }));
+        expect(dot).toHaveAttribute("aria-hidden", "false");
+        expect(screen.getByText("Plain").closest(".mantine-Notification-root")).not.toHaveClass(
+            "toast-tinted",
+        );
+        expect(screen.getByText("Saved").closest(".mantine-Notification-root")).toHaveClass(
+            "toast-tinted",
+        );
+        fireEvent.click(screen.getByText("Plain"));
+        expect(notificationsStore.getState().notifications[1]?.autoClose).toBe(5000);
+        const panel = openInbox();
+        expect(screen.getByRole("dialog")).toHaveAttribute("aria-modal", "true");
+        expect(container.querySelector(".inbox-panel")).not.toHaveAttribute("inert");
+        expect(panel.getByText("Today")).toBeInTheDocument();
+        expect(panel.queryByText("No notifications yet")).toBeNull();
+        expect(panel.getByText("All 2")).toHaveAttribute("aria-pressed", "true");
+        const saved = panel.getByText("3 rows").closest("article")!;
+        expect(saved).toHaveClass("toast-tinted");
+        expect(saved.style.getPropertyValue("--notification-color")).toBe("var(--m-income)");
+        expect(panel.getByText("Plain").closest("article")).not.toHaveClass("toast-tinted");
+        fireEvent.click(panel.getByLabelText("Mark as unread"));
+        expect(panel.getByText("Unread 2")).toBeInTheDocument();
+        fireEvent.click(panel.getByText("Unread 2"));
+        fireEvent.keyDown(document.body, { key: "Enter" });
+        expect(screen.getByRole("dialog")).toBeInTheDocument();
+        fireEvent.click(tab);
+        expect(tab).toHaveAttribute("aria-expanded", "false");
+        expect(container.querySelector(".inbox-track")).not.toHaveAttribute("aria-modal");
+        fireEvent.click(tab);
+        expect(panel.getByText("All 2")).toHaveAttribute("aria-pressed", "true");
+        fireEvent.click(panel.getByText("Mark all as read"));
+        expect(panel.getByText("Mark all as read")).toBeDisabled();
+        expect(dot).toHaveAttribute("aria-hidden", "true");
     });
 });
