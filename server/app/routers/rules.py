@@ -4,16 +4,26 @@
 import hashlib
 from datetime import UTC, datetime
 from typing import Annotated
+from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import Field, TypeAdapter
+from pydantic import Field, TypeAdapter, ValidationError
 from pydantic.dataclasses import dataclass as validated
 
 from monori.server.app.auth import AuthenticatedUser, current_user
 from monori.server.app.db import DatabaseConnection, begin_write
 from monori.server.app.db_records import row_int, row_str
 from monori.server.app.deps import conn
-from monori.server.app.rules import CONFIG, Engine, Facts, Rules, load_engine
+from monori.server.app.rules import (
+    CONFIG,
+    Condition,
+    Engine,
+    Facts,
+    Group,
+    Rule,
+    Rules,
+    load_engine,
+)
 
 router = APIRouter(prefix="/api/rules", tags=["rules"])
 User = Annotated[AuthenticatedUser, Depends(current_user)]
@@ -43,6 +53,7 @@ class Confirmation:
     """A token returned by the saved rules preview."""
 
     token: str = Field(min_length=64, max_length=64)
+    ids: list[int] | None = None
 
 
 @validated(config=CONFIG)
@@ -115,6 +126,77 @@ def check(engine: Engine, body: Rules) -> None:
         raise HTTPException(422, "Choose an active category for every rule.")
 
 
+def store(c: DatabaseConnection, uid: int, body: Rules) -> None:
+    """Store a validated document and advance its revision inside the caller's lock."""
+    body.revision += 1
+    c.execute(
+        "INSERT INTO transaction_rules(user_id,revision,document) VALUES(?,?,?)"
+        " ON CONFLICT(user_id) DO UPDATE SET revision=excluded.revision,"
+        " document=excluded.document",
+        (uid, body.revision, TypeAdapter(Rules).dump_json(body).decode()),
+    )
+    record(c, uid, "rules.saved", Event(count=len(body.rules)))
+
+
+@validated(config=CONFIG)
+class Conversion:
+    """The complete ordered keyword snapshot the caller agreed to move."""
+
+    revision: int
+    entries: list[tuple[int, list[str]]] = Field(min_length=1, max_length=200)
+
+
+@router.post("/convert")
+def convert(body: Conversion, user: User) -> Rules:
+    """Move legacy keywords atomically, retaining order and sign compatibility."""
+    c = conn()
+    try:
+        begin_write(c)
+        engine = load_engine(c, user.id)
+        if body.revision != engine.document.revision or body.entries != engine.keywords:
+            raise HTTPException(409, "Keywords or rules changed. Reload before converting.")
+        names = {
+            row_int(r, "id"): row_str(r, "name")
+            for r in c.execute(
+                "SELECT c.id,c.name FROM categories c JOIN category_groups g ON g.id=c.group_id"
+                " WHERE g.user_id=?",
+                (user.id,),
+            )
+        }
+        rules = engine.document.rules.copy()
+        for cid, words in engine.keywords:
+            conditions: list[Condition | Group] = [
+                Condition(field="description", op="contains", value=w) for w in dict.fromkeys(words)
+            ]
+            width = 32
+            if len(conditions) > width:
+                conditions = [
+                    Group(mode="any", nodes=conditions[i : i + width])
+                    for i in range(0, len(conditions), width)
+                ]
+            rules.append(
+                Rule(
+                    id=str(uuid4()),
+                    name=names[cid][:100],
+                    category=cid,
+                    enabled=True,
+                    when=Group(mode="any", nodes=conditions),
+                )
+            )
+        document = Rules(revision=body.revision, rules=rules)
+        store(c, user.id, document)
+        c.executemany(
+            "UPDATE categories SET keywords='' WHERE id=?", [(cid,) for cid, _ in engine.keywords]
+        )
+        c.commit()
+    except ValidationError as exc:
+        raise HTTPException(422, "Keywords exceed rule limits. No changes were made.") from exc
+    else:
+        return document
+    finally:
+        c.close()
+
+
 @router.put("")
 def save_rules(body: Rules, user: User) -> Rules:
     """Commit edits and priority changes atomically."""
@@ -122,14 +204,7 @@ def save_rules(body: Rules, user: User) -> Rules:
     try:
         begin_write(c)
         check(load_engine(c, user.id), body)
-        body.revision += 1
-        c.execute(
-            "INSERT INTO transaction_rules(user_id,revision,document) VALUES(?,?,?)"
-            " ON CONFLICT(user_id) DO UPDATE SET revision=excluded.revision,"
-            " document=excluded.document",
-            (user.id, body.revision, TypeAdapter(Rules).dump_json(body).decode()),
-        )
-        record(c, user.id, "rules.saved", Event(count=len(body.rules)))
+        store(c, user.id, body)
         c.commit()
         return body
     finally:
@@ -197,7 +272,14 @@ def apply_rules(body: Confirmation, user: User) -> dict[str, int]:
         result = predict(c, user.id, engine)
         if result.token != body.token:
             raise HTTPException(409, "Ledger or rules changed. Preview again.")
-        updates = [(x.category, x.comment, x.id) for x in result.rows if x.pending]
+        selected = set(body.ids) if body.ids is not None else None
+        updates = [
+            (x.category, x.comment, x.id)
+            for x in result.rows
+            if x.pending and (selected is None or x.id in selected)
+        ]
+        if selected is not None and len(selected) != len(updates):
+            raise HTTPException(409, "Selection includes unavailable transactions.")
         if updates:
             c.executemany(
                 "UPDATE transactions SET category_id=?,comment=CASE WHEN comment='' THEN ?"

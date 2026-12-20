@@ -387,12 +387,11 @@
     padding: 12px;
     background: var(--m-surface-hover);
     border: var(--line);
-    border-left: 2px solid var(--m-accent);
     border-radius: 6px;
     margin: 10px 0;
 }
 .rule-page .tree .tree {
-    border-left-color: var(--m-chart-2);
+    background: var(--m-surface);
 }
 .rule-page .tree .flex {
     font-size: 12px;

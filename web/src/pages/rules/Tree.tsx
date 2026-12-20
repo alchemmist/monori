@@ -22,9 +22,9 @@ const fields = [
 function operators(field: string) {
     switch (field) {
         case "date":
-            return ["year", "before", "after", "equals"];
+            return ["year", "month", "before", "after", "equals", "between"];
         case "amount":
-            return ["above", "below", "equals"];
+            return ["above", "below", "equals", "at least", "at most", "between"];
         case "account":
         case "direction":
             return ["equals"];
@@ -98,7 +98,12 @@ export default function Tree({
                             data={operators(n.field)}
                             value={n.op}
                             onChange={(op) =>
-                                update(i, { ...n, op, value: n.field === "date" ? "" : n.value })
+                                update(i, {
+                                    ...n,
+                                    op,
+                                    end: "",
+                                    value: n.field === "date" ? "" : n.value,
+                                })
                             }
                         />
                         {n.field === "account" || n.field === "direction" ? (
@@ -120,6 +125,17 @@ export default function Tree({
                                 value={n.value}
                                 onChange={change}
                             />
+                        ) : n.op === "month" ? (
+                            <InlineSelect
+                                data={Array.from({ length: 12 }, (_, i) => ({
+                                    value: String(i + 1).padStart(2, "0"),
+                                    label: new Date(2026, i, 1).toLocaleString("en-US", {
+                                        month: "long",
+                                    }),
+                                }))}
+                                value={n.value}
+                                onChange={change}
+                            />
                         ) : n.field === "date" && n.op !== "year" ? (
                             <TransactionDateCell value={n.value} onChange={change} />
                         ) : (
@@ -130,6 +146,19 @@ export default function Tree({
                                 onChange={(e) => change(e.currentTarget.value)}
                             />
                         )}
+                        {n.op === "between" &&
+                            (n.field === "amount" ? (
+                                <FAmountInput
+                                    placeholder="Upper bound, ₽"
+                                    value={n.end ?? ""}
+                                    onChange={(end) => update(i, { ...n, end })}
+                                />
+                            ) : (
+                                <TransactionDateCell
+                                    value={n.end ?? ""}
+                                    onChange={(end) => update(i, { ...n, end })}
+                                />
+                            ))}
                         {remove}
                     </div>
                 );

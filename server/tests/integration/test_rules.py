@@ -113,3 +113,65 @@ def test_undo(api: Api, client: TestClient) -> None:
     api.tx("2026-01-03", -4000)
     assert client.post(path).status_code == 409
     assert api.tx_by(tx).category_id is not None
+
+
+def test_convert(api: Api, client: TestClient) -> None:
+    """Reject stale keyword edits and preserve sign, priority and matches on conversion."""
+    group = api.group("Rule expenses")
+    cat = api.category("Food", group, "Lenta | Okey")
+    api.tx("2026-01-03", -4000, TransactionOptions(description="Lenta"))
+    assert (
+        client.post(
+            "/api/rules/convert", json={"revision": 0, "entries": [[cat, ["lenta"]]]}
+        ).status_code
+        == 409
+    )
+    before = api.preview(api.statement)
+    converted = client.post(
+        "/api/rules/convert", json={"revision": 0, "entries": [[cat, ["lenta", "okey"]]]}
+    )
+    assert converted.status_code == 200, converted.text
+    assert converted.json()["rules"][0]["when"]["mode"] == "any"
+    assert [r.category_id for r in before] == [cat, cat]
+    assert api.preview(api.statement) == before
+    assert api.snapshot().transactions[0].category_id is None
+    assert api.snapshot().categories[0].keywords == ""
+
+
+@pytest.mark.parametrize(
+    ("field", "lower", "upper"),
+    [("amount", "10000", "20000"), ("date", "2026-01-05", "2026-01-06")],
+)
+def test_ranges(api: Api, client: TestClient, field: str, lower: str, upper: str) -> None:
+    """Both endpoints are inclusive, and reversed ranges must never get persisted."""
+    cat = api.category("Food", api.group("Rule expenses"))
+    node = {"field": field, "op": "between", "value": lower, "end": upper}
+    rule = {
+        "id": "r",
+        "name": "Range",
+        "enabled": True,
+        "category": cat,
+        "when": {"mode": "all", "nodes": [node, {"field": "date", "op": "month", "value": "01"}]},
+    }
+    assert client.put("/api/rules", json={"revision": 0, "rules": [rule]}).status_code == 200
+    assert [r.category_id for r in api.preview(api.statement)] == [cat, cat]
+    node.update(value=upper, end=lower)
+    assert client.put("/api/rules", json={"revision": 1, "rules": [rule]}).status_code == 422
+
+
+def test_scope(api: Api, client: TestClient) -> None:
+    """Apply precisely the eligible IDs checked by the user, or none on mismatch."""
+    cat = api.category("Food", api.group("Rule expenses"), "coffee")
+    first = api.tx("2026-01-03", -4000, TransactionOptions(description="Coffee"))
+    second = api.tx("2026-01-04", -4000, TransactionOptions(description="Coffee"))
+    third = api.tx("2026-01-04", -2000, TransactionOptions(description="Bus"))
+    token = client.post("/api/rules/preview", json={"revision": 0, "rules": []}).json()["token"]
+    assert (
+        client.post("/api/rules/apply", json={"token": token, "ids": [first, third]}).status_code
+        == 409
+    )
+    assert client.post("/api/rules/apply", json={"token": token, "ids": [first]}).json() == {
+        "updated": 1
+    }
+    assert api.tx_by(first).category_id == cat
+    assert api.tx_by(second).category_id is None

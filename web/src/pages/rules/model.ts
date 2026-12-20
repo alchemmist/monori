@@ -1,7 +1,12 @@
 import { z } from "zod";
 import { rulesRequest } from "../../api.js";
 import { parseExactRub } from "../../format.js";
-const condition = z.object({ field: z.string(), op: z.string(), value: z.string() });
+const condition = z.object({
+    field: z.string(),
+    op: z.string(),
+    value: z.string(),
+    end: z.string().optional(),
+});
 export type Condition = z.infer<typeof condition>;
 export type Group = { mode: "all" | "any"; nodes: (Group | Condition)[] };
 const group: z.ZodType<Group> = z.lazy(() =>
@@ -39,8 +44,8 @@ export type Preview = z.infer<typeof previewSchema>;
 export const read = () => rulesRequest("", documentSchema);
 export const save = (doc: Document) => rulesRequest("", documentSchema, doc, "PUT");
 export const preview = (doc: Document) => rulesRequest("/preview", previewSchema, doc);
-export const apply = (token: string) =>
-    rulesRequest("/apply", z.object({ updated: z.number() }), { token });
+export const apply = (token: string, ids: number[]) =>
+    rulesRequest("/apply", z.object({ updated: z.number() }), { token, ids });
 export const blank = (): Condition => ({ field: "description", op: "contains", value: "" });
 export function newRule(category: number, text = ""): Rule {
     return {
@@ -66,18 +71,33 @@ export function amounts(g: Group, encode: boolean): Group {
         nodes: g.nodes.map((n) => {
             if ("nodes" in n) return amounts(n, encode);
             if (n.field !== "amount") return n;
-            const v = encode ? parseExactRub(n.value) : Number(n.value) / 100;
-            return { ...n, value: v === null || v < 0 ? "" : String(v) };
+            function convertAmount(value: string) {
+                if (!value.trim()) return "";
+                if (!encode)
+                    return value
+                        .padStart(3, "0")
+                        .replace(/(\d{2})$/, ".$1")
+                        .replace(/^0+(?=\d)/, "");
+                const v = parseExactRub(value);
+                return v === null || v < 0 ? "" : String(v);
+            }
+            return {
+                ...n,
+                value: convertAmount(n.value),
+                end: n.op === "between" ? convertAmount(n.end ?? "") : "",
+            };
         }),
     };
 }
 export function summary(g: Group): string {
     return g.nodes
-        .map((n) =>
-            "nodes" in n
-                ? `(${summary(n)})`
-                : `${n.field.replace("_", " ")} ${n.op} ${n.field === "amount" ? String(Number(n.value) / 100) + " ₽" : n.value}`,
-        )
+        .map((n) => {
+            if ("nodes" in n) return `(${summary(n)})`;
+            const format = (value: string) =>
+                n.field === "amount" ? `${Number(value) / 100} ₽` : value;
+            const range = n.op === "between" && n.end != null ? ` – ${format(n.end)}` : "";
+            return `${n.field.replace("_", " ")} ${n.op} ${format(n.value)}${range}`;
+        })
         .join(g.mode === "all" ? " AND " : " OR ");
 }
 
@@ -95,3 +115,15 @@ export const activity = () =>
     );
 export const undo = (id: number) =>
     rulesRequest(`/activity/${id}/undo`, z.object({ updated: z.number() }), {});
+
+export const convert = (revision: number, entries: [number, string[]][]) =>
+    rulesRequest("/convert", documentSchema, { revision, entries });
+export function complete(group: Group): boolean {
+    return group.nodes.every((n) =>
+        "nodes" in n
+            ? complete(n)
+            : n.value.trim() !== "" &&
+              (n.op !== "between" || Boolean(n.end)) &&
+              (n.op !== "year" || /^\d{4}$/.test(n.value)),
+    );
+}

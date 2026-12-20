@@ -6,6 +6,7 @@ import { api } from "../../api.js";
 import { useStore } from "../../store.js";
 import { money } from "../../format.js";
 import type { Snapshot } from "../../types.js";
+import TransactionDateFilter, { type DateRange } from "../../components/TransactionDateFilter.jsx";
 import Tab from "../../ui/Tab.jsx";
 import InlineSelect from "../../ui/InlineSelect.jsx";
 import RowMenu from "../../ui/RowMenu.jsx";
@@ -47,9 +48,12 @@ export default function RulesPage({ snapshot }: { snapshot: Snapshot }) {
         return rule;
     });
     const [test, setTest] = useState<Preview>();
+    const [range, setRange] = useState<DateRange>(null);
+    const [skipped, skip] = useState<number[]>([]);
     const [run, setRun] = useState<Preview>();
     const [query, search] = useState("");
     const [conflicts, filter] = useState(false);
+    const [targets, setTargets] = useState<string[]>([]);
     const [status, setStatus] = useState("All statuses");
     const [params, setParams] = useSearchParams();
     const tab = params.get("tab") ?? "All rules";
@@ -97,6 +101,7 @@ export default function RulesPage({ snapshot }: { snapshot: Snapshot }) {
                 enabled: true,
                 when: engine.amounts(draft.when, true),
             };
+            if (!candidate.category || !engine.complete(candidate.when)) return;
             void engine
                 .preview(engine.replace(doc, candidate))
                 .then((p) => {
@@ -156,9 +161,16 @@ export default function RulesPage({ snapshot }: { snapshot: Snapshot }) {
     }
     const persist = (next: Document) =>
         void task(async () => {
-            const saved = await engine.save(next);
+            const reorder =
+                next.rules.length === doc.rules.length &&
+                next.rules.every((r) => doc.rules.includes(r));
+            if (reorder) setDoc(next);
+            const saved = await engine.save(next).catch((e: unknown) => {
+                if (reorder) setDoc(doc);
+                throw e;
+            });
             setDoc(saved);
-            edit(undefined);
+            if (!reorder) edit(undefined);
             setPreview(await engine.preview(saved));
         });
     const move = (from: number, to: number) => {
@@ -182,20 +194,43 @@ export default function RulesPage({ snapshot }: { snapshot: Snapshot }) {
         void task(async () => {
             const p = await engine.preview(doc);
             setPreview(p);
+            setRange(null);
+            skip([]);
             setRun(p);
         });
     const matches =
         test?.rows.filter((x) => draft !== undefined && x.hits.includes(draft.id)) ?? [];
-    const changes = run?.rows.filter((x) => x.pending) ?? [];
+    const scoped =
+        run?.rows.filter((x) => {
+            if (!x.pending) return false;
+            const date = transactions.get(x.id)?.date.slice(0, 10);
+            return !range || date === undefined || (date >= range[0] && date <= range[1]);
+        }) ?? [];
+    const omitted = new Set(skipped);
+    const changes = scoped.filter((x) => !omitted.has(x.id));
     const meter: React.CSSProperties & { "--ratio": string } = {
         "--ratio": percent(covered, rows.length),
     };
-    const list = (items: Preview["rows"]) => (
+    const list = (items: Preview["rows"], selectable = false) => (
         <>
             {items.map((x) => {
                 const t = transactions.get(x.id);
                 return t ? (
                     <div className="diff" key={x.id}>
+                        {selectable && (
+                            <input
+                                type="checkbox"
+                                aria-label={`Apply to transaction ${t.id}`}
+                                checked={!omitted.has(x.id)}
+                                onChange={(e) =>
+                                    skip(
+                                        e.target.checked
+                                            ? skipped.filter((v) => v !== x.id)
+                                            : [...skipped, x.id],
+                                    )
+                                }
+                            />
+                        )}
                         <b>{t.description || `#${x.id}`}</b>
                         <p>
                             {t.date.slice(0, 10)} · {money(t.amount)}
@@ -208,8 +243,20 @@ export default function RulesPage({ snapshot }: { snapshot: Snapshot }) {
             })}
         </>
     );
+    const legacy = categories
+        .filter((c) => snapshot.groups.some((g) => g.id === c.groupId && g.kind !== "goal"))
+        .sort((a, b) => a.sort - b.sort || a.id - b.id)
+        .map((c): [number, string[]] => [
+            c.id,
+            c.keywords
+                .split("|")
+                .map((w) => w.trim().toLowerCase())
+                .filter(Boolean),
+        ])
+        .filter(([, words]) => words.length > 0);
     const visible = doc.rules.filter(
         (r) =>
+            (!targets.length || targets.includes(String(r.category))) &&
             (!conflicts || overlaps.some((x) => x.hits.includes(r.id))) &&
             (status === "All statuses" || r.enabled === (status === "Active")) &&
             [r.name, category(r.category), engine.summary(r.when)]
@@ -264,6 +311,7 @@ export default function RulesPage({ snapshot }: { snapshot: Snapshot }) {
                             filter(true);
                             search("");
                             setStatus("All statuses");
+                            setTargets([]);
                         }}
                     >
                         Conflicts<strong>{overlaps.length}</strong>
@@ -332,6 +380,13 @@ export default function RulesPage({ snapshot }: { snapshot: Snapshot }) {
                                 data={["All statuses", "Active", "Paused"]}
                                 value={status}
                                 onChange={setStatus}
+                            />
+                            <InlineSelect
+                                data={[{ value: "", label: "All categories" }, ...options]}
+                                multiple
+                                resetValue=""
+                                value={targets}
+                                onChange={setTargets}
                             />
                             <button
                                 className="conflict-filter"
@@ -446,12 +501,43 @@ export default function RulesPage({ snapshot }: { snapshot: Snapshot }) {
                                 </div>
                             );
                         })}
-                        {!visible.length && (
+                        {legacy.length > 0 && (
+                            <section>
+                                <h3>Category keywords</h3>
+                                <p>
+                                    These matches run after your rules. Convert them to editable
+                                    rules in the same order. The original keyword fields will be
+                                    cleared. History stays unchanged.
+                                </p>
+                                {legacy.map(([id, words]) => (
+                                    <div key={id} className="flex wrap item">
+                                        <b>{category(id)}</b>
+                                        {words.map((word, index) => (
+                                            <em key={index}>{word}</em>
+                                        ))}
+                                    </div>
+                                ))}
+                                <button
+                                    disabled={busy}
+                                    onClick={() =>
+                                        void task(async () => {
+                                            await engine.convert(doc.revision, legacy);
+                                            const failure = await useStore.getState().load();
+                                            if (failure != null && failure !== "")
+                                                throw new Error(failure);
+                                        })
+                                    }
+                                >
+                                    Convert keywords to rules
+                                </button>
+                            </section>
+                        )}
+                        {!visible.length && !legacy.length && (
                             <p>
                                 {doc.rules.length
                                     ? "No matching rules."
                                     : categories.length
-                                      ? "Create your first rule. Existing category keywords still run after these rules."
+                                      ? "Create your first rule to categorize incoming transactions."
                                       : "Create a category before adding rules."}
                             </p>
                         )}
@@ -524,7 +610,7 @@ export default function RulesPage({ snapshot }: { snapshot: Snapshot }) {
                                     ? `${matches.length} matches · ${matches.filter((x) => x.hits[0] === draft.id).length} won by this rule`
                                     : "Complete the conditions to preview."}
                             </p>
-                            {list(matches.slice(0, 100))}
+                            {list(matches)}
                         </section>
                     </div>
                 </Tab>
@@ -546,7 +632,10 @@ export default function RulesPage({ snapshot }: { snapshot: Snapshot }) {
                                 }
                                 onClick={() =>
                                     void task(async () => {
-                                        await engine.apply(run.token);
+                                        await engine.apply(
+                                            run.token,
+                                            changes.map((x) => x.id),
+                                        );
                                         setRun(undefined);
                                         const failure = await useStore.getState().load();
                                         if (failure != null && failure !== "")
@@ -564,7 +653,15 @@ export default function RulesPage({ snapshot }: { snapshot: Snapshot }) {
                             Only unassigned transactions will change. Existing assignments are
                             protected.
                         </p>
-                        {list(changes)}
+                        <TransactionDateFilter
+                            value={range}
+                            onChange={setRange}
+                            latestDate={snapshot.transactions.at(-1)?.date.slice(0, 10)}
+                        />
+                        <p>
+                            {changes.length} selected · {scoped.length} eligible
+                        </p>
+                        {list(scoped, true)}
                     </section>
                 </Tab>
             )}

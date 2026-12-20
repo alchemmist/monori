@@ -69,3 +69,33 @@ test("create from a selection and recompute single-row coverage after pausing", 
     await page.goto(original);
     await expect(page.locator(".tx-grid .cat-row")).toHaveCount(1);
 });
+
+test("convert existing keywords and drag the winning rule below a conflicting rule", async ({
+    page,
+    user,
+}) => {
+    const group = await user.api.createGroup("Expenses");
+    await user.api.createCategory("Food", group.id, "Deli|Cafe");
+    await user.api.createCategory("Travel", group.id, "Bus|Cafe");
+    const accountId = (await user.api.snapshot()).accounts[0]!.id;
+    await user.api.addTransaction({ accountId, amount: -12000, description: "Cafe" });
+    await openApp(page, user);
+    await gotoSection(page, "Rules");
+    await page.getByText("Convert keywords to rules").click();
+    const handles = page.locator(".rule-page .handle");
+    await expect(handles).toHaveCount(2);
+    const start = await handles.first().boundingBox();
+    const end = await handles.last().boundingBox();
+    await page.mouse.move(start!.x + 5, start!.y + 10);
+    await page.mouse.down();
+    await page.mouse.move(end!.x + 5, end!.y + 30, { steps: 10 });
+    const response = page.waitForResponse(
+        (r) => r.url().endsWith("/api/rules") && r.request().method() === "PUT",
+    );
+    await page.mouse.up();
+    expect((await response).ok()).toBeTruthy();
+    await reloadCurrentPage(page);
+    await expect(page.locator(".rule-page .name").first()).toHaveText("Travel");
+    await page.getByText("Run rules", { exact: true }).click();
+    await expect(page.locator(".diff strong")).toHaveText("Travel");
+});

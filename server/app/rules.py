@@ -40,38 +40,30 @@ class Condition:
         "direction",
     ]
     op: Literal[
-        "contains", "equals", "starts", "excludes", "above", "below", "year", "before", "after"
+        "contains",
+        "equals",
+        "starts",
+        "excludes",
+        "above",
+        "below",
+        "year",
+        "before",
+        "after",
+        "month",
+        "between",
+        "at least",
+        "at most",
     ]
     value: str = Field(min_length=1, max_length=256)
+    end: str = Field(default="", max_length=256)
 
     @model_validator(mode="after")
     def compatible(self) -> Self:
         """Reject invalid combinations before they can reach an import."""
         if self.field in ("amount", "account"):
-            if (
-                not self.value.isascii()
-                or not self.value.isdigit()
-                or int(self.value) > 2**53 - 1
-                or self.op
-                not in (("equals", "above", "below") if self.field == "amount" else ("equals",))
-            ):
-                msg = "Expected integer kopecks or account ID"
-                raise ValueError(msg)
+            self._numeric()
         elif self.field == "date":
-            if self.op == "year":
-                if (
-                    len(self.value) != YEAR_LENGTH
-                    or not self.value.isascii()
-                    or not self.value.isdigit()
-                ):
-                    msg = "Expected a year"
-                    raise ValueError(msg)
-            elif (
-                self.op not in ("before", "after", "equals")
-                or date.fromisoformat(self.value).isoformat() != self.value
-            ):
-                msg = "Expected ISO date"
-                raise ValueError(msg)
+            self._date()
         elif self.field == "direction":
             if self.op != "equals" or self.value not in ("income", "expense"):
                 msg = "Invalid direction"
@@ -81,31 +73,77 @@ class Condition:
             raise ValueError(msg)
         return self
 
+    def _numeric(self) -> None:
+        allowed = (
+            ("equals", "above", "below", "at least", "at most", "between")
+            if self.field == "amount"
+            else ("equals",)
+        )
+        values = [self.value, self.end] if self.op == "between" else [self.value]
+        if (
+            self.op not in allowed
+            or any(not v.isascii() or not v.isdigit() or int(v) > 2**53 - 1 for v in values)
+            or int(values[-1]) < int(values[0])
+        ):
+            msg = "Expected ordered integer kopecks or an account ID"
+            raise ValueError(msg)
+
+    def _date(self) -> None:
+        if self.op == "year":
+            valid = len(self.value) == YEAR_LENGTH and self.value.isascii() and self.value.isdigit()
+        elif self.op == "month":
+            valid = self.value in {f"{m:02}" for m in range(1, 13)}
+        elif self.op in ("before", "after", "equals", "between"):
+            valid = date.fromisoformat(self.value).isoformat() == self.value
+            if self.op == "between":
+                valid = (
+                    valid
+                    and date.fromisoformat(self.end).isoformat() == self.end
+                    and self.end >= self.value
+                )
+        else:
+            valid = False
+        if not valid:
+            msg = "Invalid date condition"
+            raise ValueError(msg)
+
+    def _amount_matches(self, n: int) -> bool:
+        v = int(self.value)
+        if self.op == "between":
+            return v <= n <= int(self.end)
+        return {
+            "above": n > v,
+            "below": n < v,
+            "at least": n >= v,
+            "at most": n <= v,
+            "equals": n == v,
+        }[self.op]
+
+    def _date_matches(self, day: str) -> bool:
+        if self.op == "between":
+            return self.value <= day <= self.end
+        return {
+            "month": day[5:7] == self.value,
+            "year": day[:4] == self.value,
+            "before": day < self.value,
+            "after": day > self.value,
+            "equals": day == self.value,
+        }[self.op]
+
     def matches(self, row: Facts) -> bool:
         """Compare integer magnitudes separately from direction."""
         if self.field == "amount":
-            n = abs(row.amount)
-            v = int(self.value)
-            return n > v if self.op == "above" else n < v if self.op == "below" else n == v
+            return self._amount_matches(abs(row.amount))
         if self.field == "account":
             return row.account == int(self.value)
         if self.field == "direction":
             return self.value == ("income" if row.amount > 0 else "expense")
         if self.field == "date":
-            day = row.date[:10]
-            if self.op == "year":
-                return day[:4] == self.value
-            return (
-                day < self.value
-                if self.op == "before"
-                else day > self.value
-                if self.op == "after"
-                else day == self.value
-            )
-        return self._text(str(getattr(row, self.field)).casefold())
+            return self._date_matches(row.date[:10])
+        return self._text(str(getattr(row, self.field)).lower())
 
     def _text(self, text: str) -> bool:
-        value = self.value.casefold()
+        value = self.value.lower()
         if self.op == "equals":
             return text == value
         if self.op == "starts":
