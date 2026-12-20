@@ -113,6 +113,7 @@ describe("App", () => {
         expect(screen.queryByRole("heading", { name: "Transactions" })).not.toBeInTheDocument();
         const transactions = screen.getByRole("link", { name: "Transactions" });
         await user.click(transactions);
+        await act(() => vi.dynamicImportSettled());
         expect(await screen.findByRole("heading", { name: "Transactions" })).toBeInTheDocument();
         expect(transactions).toHaveClass("sidebar__item_active");
         expect(budget).not.toHaveClass("sidebar__item_active");
@@ -125,6 +126,7 @@ describe("App", () => {
     it("opens Categories without mounting unrelated pages", async () => {
         const { user } = renderDemo();
         await user.click(await screen.findByRole("link", { name: "Categories" }));
+        await act(() => vi.dynamicImportSettled());
         expect(await screen.findByRole("heading", { name: "Categories" })).toBeVisible();
         expect(screen.queryByRole("heading", { name: "Settings" })).not.toBeInTheDocument();
         expect(screen.queryByRole("heading", { name: "Transactions" })).not.toBeInTheDocument();
@@ -135,6 +137,7 @@ describe("App", () => {
         const settings = await screen.findByRole("link", { name: "Settings" });
 
         await user.click(settings);
+        await act(() => vi.dynamicImportSettled());
 
         expect(await screen.findByRole("heading", { name: "Settings" })).toBeVisible();
         expect(screen.queryByRole("heading", { name: "Categories" })).not.toBeInTheDocument();
