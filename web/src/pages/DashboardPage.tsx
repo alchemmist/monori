@@ -94,7 +94,7 @@ export default function DashboardPage({
     firstYear: number;
     lastYear: number;
 }) {
-    const { snapshot } = useStore();
+    const snapshot = useStore((s) => s.snapshot);
     if (!snapshot) throw new Error("Dashboard requires a loaded snapshot");
     const now = useMemo(() => new Date(), []);
     const [donutYear, setDonutYear] = useState(String(now.getFullYear()));

@@ -146,7 +146,7 @@ export default function AnalyticsPage({
     firstYear: number;
     lastYear: number;
 }) {
-    const { snapshot: ledger } = useStore();
+    const ledger = useStore((s) => s.snapshot);
     if (!ledger) throw new Error("Analytics requires a loaded snapshot");
     const now = useMemo(() => new Date(), []);
     const [year, setYear] = useState(String(now.getFullYear()));
