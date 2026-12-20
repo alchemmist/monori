@@ -156,6 +156,7 @@ const SECTION_PATHS = {
     Transactions: "/transactions",
     Accounts: "/accounts",
     Categories: "/categories",
+    Rules: "/rules",
     Settings: "/settings",
     Admin: "/admin",
 } as const;

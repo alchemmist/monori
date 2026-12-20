@@ -12,22 +12,19 @@ from pydantic.dataclasses import dataclass as pydantic_dataclass
 
 from monori.server.app.auth import AuthenticatedUser, current_user
 from monori.server.app.connectors.base import SyncRow
-from monori.server.app.db_records import db_optional_str, row_int, row_str
+from monori.server.app.db_records import db_optional_str, row_int
 from monori.server.app.db_types import DatabaseConnection
 from monori.server.app.deps import conn
 from monori.server.app.domain_types import TransactionSource
 from monori.server.app.importer import (
-    CategoryDefinition,
-    CategoryRule,
     ImportRow,
     ParseError,
-    build_rules,
-    categorize,
     masked_card,
     parse_statement,
     tx_hash,
 )
 from monori.server.app.ingest import commit_rows, existing_hash_counts
+from monori.server.app.rules import Facts, load_engine
 from monori.server.app.transfer_service import detect
 from monori.server.app.value_types import Money, TransactionDate
 from monori.server.app.workbook.apply import apply_workbook, budget_conflicts
@@ -252,31 +249,6 @@ def _serialize_workbook_error(error: WorkbookParseError) -> WorkbookParseErrorRe
     return WorkbookParseErrorResponse(row=error.row, error=error.error)
 
 
-def _load_user_rules(c: DatabaseConnection, uid: int) -> dict[str, list[CategoryRule]]:
-    groups = {
-        row_int(r, "id"): row_str(r, "kind")
-        for r in c.execute(
-            "SELECT g.id, t.type AS kind FROM category_groups g"
-            " JOIN category_group_types t ON t.id=g.type_id WHERE g.user_id=?",
-            (uid,),
-        )
-    }
-    cats: list[CategoryDefinition] = [
-        CategoryDefinition(
-            id=row_int(r, "id"),
-            name=row_str(r, "name"),
-            keywords=db_optional_str(r["keywords"], "keywords"),
-            group_id=row_int(r, "group_id"),
-        )
-        for r in c.execute(
-            "SELECT c.id, c.name, c.keywords, c.group_id FROM categories c"
-            " JOIN category_groups g ON g.id = c.group_id WHERE g.user_id=? ORDER BY c.sort",
-            (uid,),
-        )
-    ]
-    return build_rules(cats, groups)
-
-
 def _owned_account(c: DatabaseConnection, account_id: int | None, uid: int) -> bool:
     return (
         account_id is not None
@@ -379,7 +351,7 @@ def import_preview(
     c = _connection()
     try:
         rows, errors = parse_statement(body.text)
-        rules = _load_user_rules(c, uid)
+        rules = load_engine(c, uid)
         fallback_account_id = (
             body.account_id
             if body.account_id is not None and _owned_account(c, body.account_id, uid)
@@ -388,7 +360,17 @@ def import_preview(
         _detect_row_accounts(c, uid, rows, fallback_account_id)
 
         for row in rows:
-            row.category_id = categorize(row.description, row.amount, rules)
+            row.category_id = rules.category(
+                Facts(
+                    row.description,
+                    row.amount,
+                    row.date,
+                    row.bank_category,
+                    row.mcc,
+                    row.account_id,
+                    "import",
+                )
+            )
         _mark_duplicates(c, rows)
         return ImportPreviewResponse(
             rows=[_serialize_import_row(row) for row in rows],

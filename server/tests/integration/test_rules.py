@@ -1,0 +1,92 @@
+# Copyright (c) 2026
+"""Rules API and history safety."""
+
+import pytest
+from fastapi.testclient import TestClient
+
+from monori.server.tests.conftest import Api, TransactionOptions, login_as
+
+pytestmark = pytest.mark.integration
+
+
+def test_history(api: Api, client: TestClient) -> None:
+    """Evaluate nested conditions, protect assignments and reject stale runs."""
+    group = api.group("Rule expenses")
+    cat = api.category("Coffee", group)
+    other = api.category("Food", group)
+    options = TransactionOptions(description="COFFEE")
+    tx = api.tx("2026-01-02", -1234, options)
+    assigned = api.tx(
+        "2026-01-03", -1234, TransactionOptions(description="coffee", category_id=other)
+    )
+    api.tx("2026-01-04", 1234, options)
+    rule = {
+        "id": "a",
+        "name": "Cafe",
+        "comment": "Takeaway",
+        "enabled": True,
+        "category": cat,
+        "when": {
+            "mode": "all",
+            "nodes": [
+                {"field": "amount", "op": "above", "value": "1000"},
+                {
+                    "mode": "any",
+                    "nodes": [{"field": "description", "op": "contains", "value": "coffee"}],
+                },
+            ],
+        },
+    }
+    body = {"revision": 0, "rules": [rule, {**rule, "id": "b", "category": other}]}
+    response = client.put("/api/rules", json=body)
+    assert response.status_code == 200, response.text
+    assert client.put("/api/rules", json=body).status_code == 409
+    saved = response.json()
+    preview = client.post("/api/rules/preview", json=saved).json()
+    assert [r["id"] for r in preview["rows"] if r["pending"]] == [tx]
+    assert preview["rows"][0]["hits"] == ["a", "b"]
+    assert api.tx_by(tx).category_id is None
+    api.tx("2026-02-01", -3000, options)
+    assert client.post("/api/rules/apply", json={"token": preview["token"]}).status_code == 409
+    token = client.post("/api/rules/preview", json=saved).json()["token"]
+    assert client.post("/api/rules/apply", json={"token": token}).json() == {"updated": 2}
+    assert api.tx_by(tx).category_id == cat
+    assert api.tx_by(tx).comment == "Takeaway"
+    assert api.tx_by(assigned).category_id == other
+    headers = login_as(client, "rules2@example.com")
+    assert client.get("/api/rules", headers=headers).json()["rules"] == []
+    assert client.put("/api/rules", headers=headers, json=body).status_code == 422
+
+
+def test_import_rules(api: Api, client: TestClient) -> None:
+    """Use routed accounts, integer amounts, dates and keyword fallback in one batch."""
+    group = api.group("Rule expenses")
+    first = api.category("First", group)
+    second = api.category("Legacy", group, "lenta|okey")
+    nodes = [
+        {"field": field, "op": op, "value": value}
+        for field, op, value in [
+            ("amount", "below", "10001"),
+            ("date", "year", "2026"),
+            ("direction", "equals", "expense"),
+            ("mcc", "equals", "5411"),
+            ("bank_category", "equals", "super"),
+            ("source", "equals", "import"),
+            ("account", "equals", str(api.default_account())),
+            ("description", "starts", "len"),
+        ]
+    ]
+    rule = {
+        "id": "shop",
+        "name": "Shop",
+        "enabled": True,
+        "category": first,
+        "comment": "Weekly",
+        "when": {"mode": "all", "nodes": nodes},
+    }
+    assert client.put("/api/rules", json={"revision": 0, "rules": [rule]}).status_code == 200
+    rows = api.preview(api.statement)
+    assert [r.category_id for r in rows] == [first, second]
+    assert client.delete(f"/api/categories/{first}").status_code == 409
+    nodes[0]["value"] = "1.5"
+    assert client.put("/api/rules", json={"revision": 1, "rules": [rule]}).status_code == 422

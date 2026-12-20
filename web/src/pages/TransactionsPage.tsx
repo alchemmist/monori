@@ -6,6 +6,7 @@ import {
     selectionWidth,
     type Column,
 } from "../components/transactionColumns.js";
+import { SlidersVertical } from "@gravity-ui/icons";
 import { reserveRefunds } from "../engine/refunds.js";
 import BankOperationLink from "../components/BankOperationLink.jsx";
 import { useTimeout } from "@mantine/hooks";
@@ -108,7 +109,7 @@ function ledgerShortcut(event: Event) {
     );
 }
 
-export default function TransactionsPage() {
+export default function TransactionsPage({ createRule }: { createRule?: (ids: number[]) => void }) {
     const snapshot = useStore((s) => s.snapshot);
     const txProgress = useStore((s) => s.txProgress);
     const setTxCategory = useStore((s) => s.setTxCategory);
@@ -1352,6 +1353,20 @@ export default function TransactionsPage() {
                 />
                 {hasSelection && !bulkBusy && !unmerging && (
                     <div className="tx-dock-context">
+                        {createRule &&
+                            !isDemo() &&
+                            chosen.length === selected.size &&
+                            chosen.length <= 32 &&
+                            chosen.every(
+                                (t) =>
+                                    t.description.trim().length > 0 && t.description.length <= 256,
+                            ) && (
+                                <DockAction
+                                    label="Create rule"
+                                    icon={SlidersVertical}
+                                    onClick={() => createRule(chosen.map((t) => t.id))}
+                                />
+                            )}
                         {selected.size === 1 && <BankOperationLink url={chosen[0]?.bankUrl} />}
                         {!isDemo() && (
                             <DockAction

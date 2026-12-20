@@ -23,12 +23,13 @@ from monori.server.app.importer import (
     masked_card,
     tx_hash,
 )
+from monori.server.app.rules import Facts, load_engine
 
 INSERT_SQL = """
 INSERT INTO transactions
    (date, amount, description, bank_category, mcc, category_id, account_id,
-    batch_id, hash, source, bank_operation, currency, card)
-   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    batch_id, hash, source, bank_operation, currency, card, comment)
+   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 """
 
 
@@ -295,6 +296,14 @@ def commit_rows(
         existing = existing_hash_counts(c, account_id)
     seen: dict[str, int] = {}
     inserted = 0
+    owner = c.execute("SELECT user_id FROM accounts WHERE id=?", (account_id,)).fetchone()
+    rules = (
+        load_engine(c, db_int(owner["user_id"], "user_id"))
+        if owner
+        and owner["user_id"] is not None
+        and source in (TransactionSource.IMPORT, TransactionSource.SYNC)
+        else None
+    )
     for r in rows:
         h = tx_hash(account_id, r.date, r.amount, r.description)
         n_batch = seen.get(h, 0)
@@ -302,6 +311,16 @@ def commit_rows(
         if n_batch < existing.get(h, 0):
             skipped += 1
             continue
+        comment = ""
+        if rules:
+            facts = Facts(
+                r.description, r.amount, r.date, r.bank_category, r.mcc, account_id, source
+            )
+            hits = rules.hits(facts)
+            if source == TransactionSource.SYNC:
+                r.category_id = hits[0].category if hits else rules.fallback(facts)
+            if hits and r.category_id == hits[0].category:
+                comment = next((x.comment for x in hits if x.comment), "")
         c.execute(
             INSERT_SQL,
             (
@@ -318,6 +337,7 @@ def commit_rows(
                 r.bank_operation if source == TransactionSource.SYNC else None,
                 r.currency,
                 masked_card(r.card),
+                comment,
             ),
         )
         inserted += 1

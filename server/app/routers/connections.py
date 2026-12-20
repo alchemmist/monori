@@ -59,9 +59,7 @@ from monori.server.app.db_records import (
 from monori.server.app.db_types import DatabaseRow
 from monori.server.app.deps import conn
 from monori.server.app.domain_types import ConnectionStatus, TransactionSource
-from monori.server.app.importer import CategoryDefinition, CategoryRule, build_rules
 from monori.server.app.ingest import (
-    categorize_rows,
     commit_rows,
     drop_already_present,
     historical_day_counts,
@@ -265,31 +263,6 @@ def _linked_accounts(c: dbmod.DatabaseConnection, cid: int, uid: int) -> list[Li
     ]
 
 
-def _load_user_rules(c: dbmod.DatabaseConnection, uid: int) -> dict[str, list[CategoryRule]]:
-    groups = {
-        row_int(r, "id"): row_str(r, "kind")
-        for r in c.execute(
-            "SELECT g.id, t.type AS kind FROM category_groups g"
-            " JOIN category_group_types t ON t.id=g.type_id WHERE g.user_id=?",
-            (uid,),
-        )
-    }
-    cats: list[CategoryDefinition] = [
-        CategoryDefinition(
-            id=row_int(r, "id"),
-            name=row_str(r, "name"),
-            keywords=row_optional_str(r, "keywords"),
-            group_id=row_int(r, "group_id"),
-        )
-        for r in c.execute(
-            "SELECT c.id, c.name, c.keywords, c.group_id FROM categories c"
-            " JOIN category_groups g ON g.id = c.group_id WHERE g.user_id=? ORDER BY c.sort",
-            (uid,),
-        )
-    ]
-    return build_rules(cats, groups)
-
-
 def _require_crypto() -> None:
     if not crypto.available():
         raise HTTPException(400, "MONORI_ENCRYPTION_KEY is not set; bank connections are disabled")
@@ -451,8 +424,6 @@ def _finish_account(
     Stage the source batch and session. A scoped bank statement never follows card routes.
     """
     c, row, uid = context.connection, context.row, context.user_id
-    rules = _load_user_rules(c, uid)
-    categorize_rows(result.rows, rules)
 
     rows, redelivered = result.rows, 0
     manual = isinstance(result, PeriodResult)
