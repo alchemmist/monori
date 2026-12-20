@@ -80,6 +80,7 @@ def test_import_rules(api: Api, client: TestClient) -> None:
             ("source", "equals", "import"),
             ("account", "equals", str(api.default_account())),
             ("description", "starts", "len"),
+            ("description", "excludes", "bus"),
         ]
     ]
     rule = {
@@ -94,6 +95,17 @@ def test_import_rules(api: Api, client: TestClient) -> None:
     rows = api.preview(api.statement)
     assert [r.category_id for r in rows] == [first, second]
     assert client.delete(f"/api/categories/{first}").status_code == 409
+    assert client.post(f"/api/categories/{first}/merge", json={"into": second}).status_code == 409
+    payload = client.post(
+        "/api/import/preview", json={"text": api.statement, "accountId": api.default_account()}
+    ).json()["rows"]
+    assert (
+        client.post(
+            "/api/import/commit", json={"accountId": api.default_account(), "rows": payload}
+        ).status_code
+        == 200
+    )
+    assert any(t.comment == "Weekly" for t in api.snapshot().transactions)
     nodes[0]["value"] = "1.5"
     assert client.put("/api/rules", json={"revision": 1, "rules": [rule]}).status_code == 422
 
@@ -189,3 +201,47 @@ def test_scope(api: Api, client: TestClient) -> None:
     }
     assert api.tx_by(first).category_id == cat
     assert api.tx_by(second).category_id is None
+
+
+@pytest.mark.parametrize(
+    ("field", "op", "value"),
+    [
+        ("date", "equals", "2026-02-31"),
+        ("date", "above", "2026"),
+        ("direction", "equals", "debit"),
+        ("description", "below", "0"),
+    ],
+)
+def test_invalid_term(api: Api, client: TestClient, field: str, op: str, value: str) -> None:
+    """
+    Reject invalid field/operator pairs and malformed calendar dates before saving.
+    """
+    cat = api.category("Food", api.group("Rule expenses"))
+    rule = {
+        "id": "r",
+        "name": "Test",
+        "category": cat,
+        "enabled": True,
+        "when": {"mode": "all", "nodes": [{"field": field, "op": op, "value": value}]},
+    }
+    assert client.put("/api/rules", json={"revision": 0, "rules": [rule]}).status_code == 422
+
+
+def test_conversion_limits(api: Api, client: TestClient) -> None:
+    """
+    Chunk long keyword lists and leave invalid keywords intact on failure.
+    """
+    words = [str(i) for i in range(33)]
+    cat = api.category("Food", api.group("Rule expenses"), "|".join(words))
+    path = "/api/rules/convert"
+    data = client.post(path, json={"revision": 0, "entries": [[cat, words]]}).json()
+    rule = data["rules"][0]
+    assert len(rule["when"]["nodes"]) == 2
+    assert client.put("/api/rules", json={"revision": 1, "rules": [rule, rule]}).status_code == 422
+    for _ in range(5):
+        rule["when"] = {"mode": "all", "nodes": [rule["when"]]}
+    assert client.put("/api/rules", json=data).status_code == 422
+    long = "x" * 257
+    other = api.category("Other", api.group("Other expenses"), long)
+    assert client.post(path, json={"revision": 1, "entries": [[other, [long]]]}).status_code == 422
+    assert any(c.keywords == long for c in api.snapshot().categories)

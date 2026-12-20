@@ -275,7 +275,7 @@ class Engine:
             (
                 cid
                 for cid, words in self.keywords
-                if row.amount * self.signs[cid] > 0 and any(w in text for w in words)
+                if row.amount * self.signs.get(cid, 0) > 0 and any(w in text for w in words)
             ),
             None,
         )

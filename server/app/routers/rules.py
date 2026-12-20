@@ -316,7 +316,7 @@ def apply_rules(body: Confirmation, user: User) -> dict[str, int]:
             for x in result.rows
             if x.pending and (selected is None or x.id in selected)
         ]
-        if selected is not None and len(selected) != len(updates):
+        if selected is not None and selected != {tid for _, _, tid in updates}:
             raise HTTPException(409, "Selection includes unavailable transactions.")
         if updates:
             c.executemany(
