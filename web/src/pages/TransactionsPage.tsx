@@ -13,6 +13,9 @@ import AppDialog from "../ui/AppDialog.jsx";
 import Tag from "../ui/Tag.jsx";
 import ProgressRing from "../ui/ProgressRing.jsx";
 import {
+    BranchesRight,
+    ChevronDown,
+    ChevronRight,
     FileArrowDown,
     ArrowRightArrowLeft,
     ArrowUturnCcwLeft,
@@ -806,6 +809,8 @@ export default function TransactionsPage() {
         const categoryLabel = t.categoryId != null ? catById.get(t.categoryId)?.name : undefined;
         const editable = !splitPart && isEditable(t, leg);
         const splits = t.splits ?? [];
+        const splitExpanded = expanded.has(`s${transactionId}`);
+        const Chevron = splitExpanded ? ChevronDown : ChevronRight;
         return (
             <tr
                 key={leg ? `l${t.id}` : t.id}
@@ -843,6 +848,21 @@ export default function TransactionsPage() {
                         textOverflow: "ellipsis",
                     }}
                 >
+                    {splits.length > 0 && (
+                        <>
+                            <button
+                                type="button"
+                                className="tx-transfer__toggle"
+                                aria-expanded={splitExpanded}
+                                aria-label={`split · ${splits.length}`}
+                                title={`${splitExpanded ? "Hide" : "Show"} split parts (${splits.length})`}
+                                onClick={() => toggleSplit(transactionId)}
+                            >
+                                <Chevron width={12} height={12} />
+                            </button>
+                            <BranchesRight className="tx-transfer__icon" width={14} height={14} />
+                        </>
+                    )}
                     <div className="tx-description">
                         {editable ? (
                             <EditableCell
@@ -875,16 +895,6 @@ export default function TransactionsPage() {
                                 onClick={() => jumpToTransaction(t.refundOfId!)}
                             >
                                 refund
-                            </Button>
-                        )}
-                        {splits.length > 0 && (
-                            <Button
-                                variant="subtle"
-                                size="compact-xs"
-                                style={{ marginLeft: 8 }}
-                                onClick={() => toggleSplit(transactionId)}
-                            >
-                                split · {splits.length}
                             </Button>
                         )}
                         {t.hidden === true && <Tag style={{ marginLeft: 8 }}>hidden</Tag>}

@@ -1655,10 +1655,16 @@ describe("TransactionsPage", () => {
             ],
         });
         const { user } = renderUI(<TransactionsPage />);
-        await user.click(screen.getByRole("button", { name: /split · 2/i }));
+        const toggle = screen.getByRole("button", { name: /split · 2/i });
+        expect(toggle.closest("td")?.firstElementChild).toBe(toggle);
+        expect(toggle).toHaveAttribute("aria-expanded", "false");
+        await user.click(toggle);
+        expect(toggle).toHaveAttribute("aria-expanded", "true");
 
         const rows = screen.getAllByRole("row").filter((r) => r.classList.contains("cat-row"));
-        const parentRow = rows.find((r) => r.classList.contains("tx-row_leg"));
+        const parts = rows.filter((r) => r.classList.contains("tx-row_leg"));
+        expect(parts).toHaveLength(2);
+        const parentRow = parts[0];
         expect(parentRow).toBeInTheDocument();
         expect(parentRow).toHaveTextContent("Food");
         expect(within(parentRow!).queryByRole("checkbox")).toBeNull();
