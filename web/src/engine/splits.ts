@@ -1,4 +1,4 @@
-import type { Transaction, TransactionSplit } from "../types.js";
+import type { Snapshot, Transaction, TransactionSplit } from "../types.js";
 
 export type EffectiveTransaction = Omit<Transaction, "id"> & {
     id: number | string;
@@ -28,4 +28,14 @@ export function effectiveTransactions(transactions: Transaction[] = []): Effecti
         if (transaction.splits == null || transaction.splits.length === 0) return transaction;
         return transaction.splits.map((part) => splitPartTransaction(transaction, part));
     });
+}
+
+export function categoryUsage(transactions: Transaction[], budgetView: Snapshot["budgetView"]) {
+    if (budgetView)
+        return new Map(Object.entries(budgetView.counts).map(([id, count]) => [Number(id), count]));
+    const m = new Map<number, number>();
+    for (const t of effectiveTransactions(transactions)) {
+        if (t.categoryId != null) m.set(t.categoryId, (m.get(t.categoryId) ?? 0) + 1);
+    }
+    return m;
 }

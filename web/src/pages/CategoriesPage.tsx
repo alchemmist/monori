@@ -12,7 +12,7 @@ import RowMenu from "../ui/RowMenu.jsx";
 import Tag from "../ui/Tag.jsx";
 import { Plus } from "@gravity-ui/icons";
 import { useStore } from "../store.js";
-import { effectiveTransactions } from "../engine/splits.js";
+import { categoryUsage } from "../engine/splits.js";
 import { orderedGroups, categoriesByGroup } from "../categoryOrder.js";
 import {
     CategoryEditDialog,
@@ -170,13 +170,10 @@ export default function CategoriesPage() {
         [snapshot.categories, groups],
     );
 
-    const txCountByCat = useMemo(() => {
-        const m = new Map<Id, number>();
-        for (const t of effectiveTransactions(snapshot.transactions)) {
-            if (t.categoryId != null) m.set(t.categoryId, (m.get(t.categoryId) ?? 0) + 1);
-        }
-        return m;
-    }, [snapshot.transactions]);
+    const txCountByCat = useMemo(
+        () => categoryUsage(snapshot.transactions, snapshot.budgetView),
+        [snapshot.transactions, snapshot.budgetView],
+    );
 
     // live previews: the dragged card/column is spliced, as a dashed ghost slot,
     // into the hovered position — it acts as its own placeholder, parting the

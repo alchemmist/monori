@@ -600,3 +600,34 @@ def test_budget_view_rejects_an_invalid_legacy_date(api: Api, client: TestClient
     response = client.get("/api/budgets/view?floor=2020")
     assert response.status_code == 422
     assert response.json() == {"detail": "invalid_date"}
+
+
+def test_view_reuse_requires_identical_facts(
+    api: Api, client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("monori.server.app.routers.budgets._VIEWS", {})
+    monkeypatch.setattr("monori.server.app.routers.budgets._VIEW_LIMIT", 1)
+    cat, account = _setup(api, client)
+    tx = api.tx("2026-03-01", -200, TransactionOptions(account_id=account, category_id=cat))
+    url = "/api/budgets/view?floor=2019"
+    first = client.get(url)
+    second = client.get(url)
+    assert first.is_success
+    assert second.content == first.content
+    assert "cache;desc=hit" in second.headers["server-timing"]
+    c = conn()
+    try:
+        c.execute("UPDATE transactions SET amount=? WHERE id=?", (-201, tx))
+        c.commit()
+    finally:
+        c.close()
+    changed = client.get(url)
+    assert changed.is_success
+    assert changed.content != first.content
+    assert "cache;desc=miss" in changed.headers["server-timing"]
+    assert client.get(url).content == changed.content
+    client.put("/api/budgets", json={"categoryId": cat, "year": 2026, "month": 1, "amount": 35})
+    assert client.get(url).content != changed.content
+    alternate = client.get("/api/budgets/view?floor=2017")
+    assert "cache;desc=miss" in alternate.headers["server-timing"]
+    assert "cache;desc=miss" in client.get(url).headers["server-timing"]

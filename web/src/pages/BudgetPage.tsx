@@ -16,7 +16,7 @@ import { goalProgress, goalSchedule, suggestedHorizon } from "../engine/goals.js
 import GoalCategoryLabel from "../components/GoalCategoryLabel.jsx";
 import "../components/yeargrid.css";
 import "./budget.css";
-import { effectiveTransactions } from "../engine/splits.js";
+import { categoryUsage } from "../engine/splits.js";
 import type { BudgetYearResult } from "../engine/budget.js";
 import type { BudgetCell as BudgetCellModel, Category, Id, ToastMessage } from "../types.js";
 import type { RowMenuItem } from "../ui/RowMenu.js";
@@ -113,20 +113,10 @@ export default function BudgetPage({
     const canCreateYear = year === lastYear && year > 2000 && year <= 2100;
     const hasUnused = unusedCount > 0;
 
-    const txCountByCat = useMemo(() => {
-        if (snapshot.budgetView)
-            return new Map(
-                Object.entries(snapshot.budgetView.counts).map(([id, count]) => [
-                    Number(id),
-                    count,
-                ]),
-            );
-        const m = new Map<Id, number>();
-        for (const t of effectiveTransactions(snapshot.transactions)) {
-            if (t.categoryId != null) m.set(t.categoryId, (m.get(t.categoryId) ?? 0) + 1);
-        }
-        return m;
-    }, [snapshot.transactions, snapshot.budgetView]);
+    const txCountByCat = useMemo(
+        () => categoryUsage(snapshot.transactions, snapshot.budgetView),
+        [snapshot.transactions, snapshot.budgetView],
+    );
 
     const years: number[] = [];
     for (let y = firstYear; y <= lastYear; y++) years.push(y);

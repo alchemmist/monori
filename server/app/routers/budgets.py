@@ -1,10 +1,13 @@
 # Copyright (c) 2026
 """Provide backend functionality."""
 
+import hashlib
 import json
 from collections import Counter
 from collections.abc import Iterator
 from contextlib import contextmanager
+from threading import Lock
+from time import perf_counter
 from typing import Annotated, cast
 
 import monori_mfk
@@ -15,7 +18,7 @@ from pydantic.dataclasses import dataclass as pydantic_dataclass
 from monori.server.app import live
 from monori.server.app.auth import AuthenticatedUser, current_user
 from monori.server.app.db import DatabaseConnection, begin_write
-from monori.server.app.db_records import row_int, row_optional_int, row_optional_str, row_str
+from monori.server.app.db_records import row_int, row_optional_str, row_str
 from monori.server.app.deps import SnapshotResponse, conn, snapshot
 from monori.server.app.pg_runtime import Connection
 from monori.server.app.value_types import Money
@@ -267,12 +270,52 @@ def budget_basis(
     )
 
 
+_VIEWS: dict[tuple[int, int, bytes], bytes] = {}
+_VIEW_LOCK = Lock()
+_VIEW_LIMIT = 32
+_MAX_FRAME = 1024 * 1024
+
+
+def _facts(c: DatabaseConnection, user_id: int) -> str:
+    """Fetch only projection inputs, without constructing a Python record per movement."""
+    aggregate = (
+        "SELECT COALESCE(CAST(json_agg(json_build_array("
+        if isinstance(c, Connection)
+        else "SELECT COALESCE(CAST(json_group_array(json_array("
+    )
+    fields = """t.id, t.date, t.amount, t.category_id, t.account_id, t.transfer_id, t.source,
+                      r.original_tx_id, CAST(r.part_uid AS TEXT))) AS TEXT), '[]') AS facts
+               FROM transactions t JOIN accounts a ON a.id=t.account_id
+               LEFT JOIN refund_links r ON r.refund_tx_id=t.id AND EXISTS (
+                   SELECT 1 FROM transactions p JOIN accounts b ON b.id=p.account_id
+                   WHERE p.id=r.original_tx_id AND b.user_id=a.user_id)
+               WHERE a.user_id=? AND t.hidden=0"""
+    (row,) = c.execute(aggregate + fields, (user_id,)).fetchall()
+    return row_str(row, "facts")
+
+
+def _response(frame: bytes, cursor: str, started: float, read: float, *, hit: bool) -> Response:
+    """Return timings without exposing financial facts or internal identifiers."""
+    cache = "hit" if hit else "miss"
+    return Response(
+        content=frame,
+        media_type="application/vnd.monori.budget",
+        headers={
+            "Cache-Control": "private, no-store",
+            "X-Monori-Cursor": cursor,
+            "Server-Timing": f"read;dur={(read - started) * 1000:.2f}, "
+            f"project;dur={(perf_counter() - read) * 1000:.2f}, cache;desc={cache}",
+        },
+    )
+
+
 @router.get("/view", response_class=Response)
 def budget_view(
     user: Annotated[AuthenticatedUser, Depends(current_user)],
     floor: Annotated[int, Query(ge=1000, le=9999)],
 ) -> Response:
     """Frame the editor metadata and native packet without shipping ledger rows."""
+    started = perf_counter()
     cursor = live.revision(user.id).cursor
     counts: Counter[int] = Counter()
     first = last = floor
@@ -296,50 +339,60 @@ def budget_view(
                     "amount": row_int(part, "amount"),
                 }
             )
-        rows = []
-        for tx in c.execute(
-            """SELECT t.id, t.date, t.amount, t.category_id, t.account_id, t.transfer_id, t.source,
-                      r.original_tx_id, CAST(r.part_uid AS TEXT) AS part_uid
-               FROM transactions t JOIN accounts a ON a.id=t.account_id
-               LEFT JOIN refund_links r ON r.refund_tx_id=t.id AND EXISTS (
-                   SELECT 1 FROM transactions p JOIN accounts b ON b.id=p.account_id
-                   WHERE p.id=r.original_tx_id AND b.user_id=a.user_id)
-               WHERE a.user_id=? AND t.hidden=0""",
-            (user.id,),
-        ):
-            tx_id = row_int(tx, "id")
-            category_id = row_optional_int(tx, "category_id")
-            if tx_id not in parts and category_id is not None:
-                counts[category_id] += 1
-            date = row_str(tx, "date")[:10]
-            if not date[:4].isascii() or not date[:4].isdigit():
-                raise HTTPException(422, "invalid_date")
-            year = int(date[:4])
-            first = min(first, year)
-            last = max(last, year)
-            rows.append(
-                {
-                    "id": tx_id,
-                    "date": date,
-                    "amount": row_int(tx, "amount"),
-                    "accountId": row_int(tx, "account_id"),
-                    "categoryId": category_id,
-                    "source": row_str(tx, "source"),
-                    "transferId": row_optional_str(tx, "transfer_id"),
-                    "refundOfId": row_optional_int(tx, "original_tx_id"),
-                    "refundPartId": row_optional_str(tx, "part_uid"),
-                    "splits": parts.get(tx_id, []),
-                }
-            )
-    start = min(first, min((cell.year for cell in ledger.budgets), default=first))
+        facts = _facts(c, user.id)
+    read = perf_counter()
     metadata = TypeAdapter(SnapshotResponse).dump_python(ledger, mode="json", by_alias=True)
+    digest = hashlib.sha256(json.dumps([metadata, parts], separators=(",", ":")).encode())
+    digest.update(facts.encode())
+    key = (user.id, floor, digest.digest())
+    with _VIEW_LOCK:
+        cached = _VIEWS.get(key)
+    if cached is not None:
+        return _response(cached, cursor, started, read, hit=True)
+    rows = []
+    for (
+        tx_id,
+        timestamp,
+        amount,
+        category_id,
+        account,
+        transfer,
+        source,
+        refund,
+        part_uid,
+    ) in json.loads(facts):
+        if tx_id not in parts and category_id is not None:
+            counts[category_id] += 1
+        date = timestamp[:10]
+        if not date[:4].isascii() or not date[:4].isdigit():
+            raise HTTPException(422, "invalid_date")
+        year = int(date[:4])
+        first = min(first, year)
+        last = max(last, year)
+        rows.append(
+            {
+                "id": tx_id,
+                "date": date,
+                "amount": amount,
+                "accountId": account,
+                "categoryId": category_id,
+                "source": source,
+                "transferId": transfer,
+                "refundOfId": refund,
+                "refundPartId": part_uid,
+                "splits": parts.get(tx_id, []),
+            }
+        )
+    start = min(first, min((cell.year for cell in ledger.budgets), default=first))
     metadata["transactions"] = rows
     packet = _packet(json.dumps(metadata, separators=(",", ":")).encode(), f"{start:04d}-01")
     del metadata["transactions"], metadata["transfers"]
     metadata.update(first=first, last=last, start=start, counts=counts)
     payload = json.dumps(metadata, ensure_ascii=False, separators=(",", ":")).encode()
-    return Response(
-        content=b"MBV1" + len(payload).to_bytes(4, "little") + payload + packet,
-        media_type="application/vnd.monori.budget",
-        headers={"Cache-Control": "private, no-store", "X-Monori-Cursor": cursor},
-    )
+    frame = b"MBV1" + len(payload).to_bytes(4, "little") + payload + packet
+    if len(frame) <= _MAX_FRAME:
+        with _VIEW_LOCK:
+            if len(_VIEWS) >= _VIEW_LIMIT:
+                _VIEWS.pop(next(iter(_VIEWS)))
+            _VIEWS[key] = frame
+    return _response(frame, cursor, started, read, hit=False)

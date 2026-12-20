@@ -149,9 +149,14 @@ export default function App({
     }, [checkAuth]);
 
     const hasTabs = useStore((s) => s.tabs.length !== 0);
-    const budgetRoute = page === "budget" || location.pathname === "/";
+    const compactRoute =
+        page === "budget" ||
+        location.pathname === "/" ||
+        page === "settings" ||
+        page === "categories" ||
+        page === "admin";
     const initialLoad = useEffectEvent(() =>
-        load(budgetRoute && !hasTabs ? { budgetFloor: DEFAULT_FIRST_YEAR } : {}),
+        load(compactRoute && !hasTabs ? { budgetFloor: DEFAULT_FIRST_YEAR } : {}),
     );
     useEffect(() => {
         if (isDemo() || user) void initialLoad();
@@ -168,7 +173,7 @@ export default function App({
 
     // A complete budget basis is not a ledger. Never mount other consumers against it.
     const view = snapshot?.budgetView;
-    const needsLedger = view != null && (!budgetRoute || hasTabs);
+    const needsLedger = view != null && (!compactRoute || hasTabs);
     const invalidView =
         snapshot != null &&
         view != null &&
@@ -210,7 +215,7 @@ export default function App({
     }
     if (page == null) return <NotFound />;
     if (page === "admin" && user?.isAdmin !== true) return <NotFound />;
-    if (loading || (reloadView && error == null)) {
+    if (loading) {
         return <PageLoader />;
     }
     if (error != null && error !== "") {
@@ -254,53 +259,49 @@ export default function App({
                         </a>
                     </div>
                 )}
-                {projection?.message != null && <p role="alert">{projection.message}</p>}
-                {needsHistory && txProgress && <TransactionLoader progress={txProgress} />}
-                {needsHistory && incomplete && !txProgress && (
-                    <p role="alert">
-                        Transaction history is incomplete. Reload to calculate balances.
-                    </p>
-                )}
-                {page === "budget" && !txProgress && results && (
-                    <BudgetPage results={results} firstYear={firstYear} lastYear={lastYear} />
-                )}
-                {page === "dashboard" && !txProgress && results && (
+                {reloadView ? (
+                    <PageLoader />
+                ) : (
                     <Suspense fallback={<PageLoader />}>
-                        <DashboardPage firstYear={firstYear} lastYear={lastYear} />
-                        <AnalyticsPage
-                            results={results}
-                            firstYear={firstYear}
-                            lastYear={lastYear}
-                        />
-                    </Suspense>
-                )}
-                {page === "transactions" && (
-                    <Suspense fallback={<PageLoader />}>
-                        <TransactionsPage key={location.key} />
-                    </Suspense>
-                )}
-                {page === "accounts" && !txProgress && !incomplete && <AccountsPage />}
-                {page === "categories" && (
-                    <Suspense fallback={<PageLoader />}>
-                        <CategoriesPage />
-                    </Suspense>
-                )}
-                {page === "admin" && user?.isAdmin === true && (
-                    <Suspense fallback={<PageLoader />}>
-                        <AdminPage />
-                    </Suspense>
-                )}
-                {page === "settings" && (
-                    <Suspense fallback={<PageLoader />}>
-                        <SettingsPage
-                            theme={theme}
-                            onThemeChange={onThemeChange}
-                            onMigrate={() => openTab("migrate", {}, "migrate")}
-                        />
+                        {projection?.message != null && <p role="alert">{projection.message}</p>}
+                        {needsHistory && txProgress && <TransactionLoader progress={txProgress} />}
+                        {needsHistory && incomplete && !txProgress && (
+                            <p role="alert">
+                                Transaction history is incomplete. Reload to calculate balances.
+                            </p>
+                        )}
+                        {page === "budget" && !txProgress && results && (
+                            <BudgetPage
+                                results={results}
+                                firstYear={firstYear}
+                                lastYear={lastYear}
+                            />
+                        )}
+                        {page === "dashboard" && !txProgress && results && (
+                            <>
+                                <DashboardPage firstYear={firstYear} lastYear={lastYear} />
+                                <AnalyticsPage
+                                    results={results}
+                                    firstYear={firstYear}
+                                    lastYear={lastYear}
+                                />
+                            </>
+                        )}
+                        {page === "transactions" && <TransactionsPage key={location.key} />}
+                        {page === "accounts" && !txProgress && !incomplete && <AccountsPage />}
+                        {page === "categories" && <CategoriesPage />}
+                        {page === "admin" && user?.isAdmin === true && <AdminPage />}
+                        {page === "settings" && (
+                            <SettingsPage
+                                theme={theme}
+                                onThemeChange={onThemeChange}
+                                onMigrate={() => openTab("migrate", {}, "migrate")}
+                            />
+                        )}
                     </Suspense>
                 )}
             </main>
-            <TabHost />
+            {!reloadView && <TabHost />}
         </div>
     );
 }

@@ -92,6 +92,14 @@ test("activity and balance reflect seeded transactions", async ({ page, user }) 
     await expect(row.locator("td").nth(base)).toHaveText("300");
     await expect(row.locator("td").nth(base + 1)).toHaveText("-200");
     await expect(row.locator("td").nth(base + 2)).toHaveText("100");
+    await gotoSection(page, "Categories");
+    await expect(
+        page.locator(".kb-card", { hasText: "Cafe" }).locator(".kb-card__usage"),
+    ).toHaveText("1");
+    await gotoSection(page, "Settings");
+    await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
+    await gotoSection(page, "Budget");
+    await expect(row.locator("td").nth(base + 2)).toHaveText("100");
     expect(requests).toEqual(["/api/budgets/view"]);
     await user.api.setBudget(cid, YEAR, MONTH, 45000);
     await expect(row.locator("td").nth(base + 2)).toHaveText("250", { timeout: 10000 });

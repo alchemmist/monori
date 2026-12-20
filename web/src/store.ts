@@ -2022,12 +2022,17 @@ export const useStore = create<StoreState>((set, get) => ({
         set({ snapshot: { ...snapshot, categories } });
         if (isDemo()) return;
         try {
-            const patchBody = cat
-                ? { ...(groupChanged ? { groupId: toGroupId } : {}), ...categoryPatch }
-                : {};
-            if (Object.keys(patchBody).length > 0) await api.patchCategory(id, patchBody);
-            await api.reorderCategories(orderedIds);
+            const stamp = sessionStamp();
+            await chainedBudgetOperation(stamp, async () => {
+                const patchBody = cat
+                    ? { ...(groupChanged ? { groupId: toGroupId } : {}), ...categoryPatch }
+                    : {};
+                if (Object.keys(patchBody).length > 0) await api.patchCategory(id, patchBody);
+                assertCurrentSession(stamp);
+                await api.reorderCategories(orderedIds);
+            });
         } catch (e) {
+            if (e instanceof SessionChangedError) throw e;
             get().notify({ title: "Failed to move category", theme: "danger", content: String(e) });
             await get().load();
             throw e;
@@ -2069,14 +2074,17 @@ export const useStore = create<StoreState>((set, get) => ({
         });
         set({ snapshot: { ...snapshot, groups } });
         if (isDemo()) return;
-        api.reorderGroups(orderedIds).catch(async (e) => {
-            get().notify({
-                title: "Failed to reorder groups",
-                theme: "danger",
-                content: String(e),
-            });
-            await get().load();
-        });
+        await chainedBudgetOperation(sessionStamp(), () => api.reorderGroups(orderedIds)).catch(
+            async (e) => {
+                if (e instanceof SessionChangedError) return;
+                get().notify({
+                    title: "Failed to reorder groups",
+                    theme: "danger",
+                    content: String(e),
+                });
+                await get().load();
+            },
+        );
     },
 
     async commitImport(rows) {

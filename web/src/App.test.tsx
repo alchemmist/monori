@@ -596,6 +596,12 @@ it("loads a private budget without paging and switches to the ledger for other r
     expect(api.snapshot).toHaveBeenCalledWith({ budgetFloor: 2020, light: true });
     expect(api.transactions).not.toHaveBeenCalled();
     expect(screen.queryByRole("progressbar")).toBeNull();
+    for (const name of ["Categories", "Settings", "Budget"]) {
+        await user.click(screen.getByRole("link", { name }));
+        await screen.findByRole("heading", { name });
+        expect(useStore.getState().snapshot).toBe(view);
+    }
+    expect(api.transactions).not.toHaveBeenCalled();
     await user.click(screen.getByRole("link", { name: "Accounts" }));
     await screen.findByRole("heading", { name: "Accounts" });
     expect(api.snapshot).toHaveBeenLastCalledWith({ light: true });
@@ -614,4 +620,61 @@ it("replaces the budget basis when its categories change", async () => {
     await waitFor(() => expect(useStore.getState().snapshot).toBe(updated));
     expect(api.snapshot).toHaveBeenLastCalledWith({ budgetFloor: 2020, light: true });
     expect(api.transactions).not.toHaveBeenCalled();
+});
+
+it.each(["reorderCategories", "reorderGroups"] as const)(
+    "waits for %s before rebuilding the budget basis",
+    async (method) => {
+        localStorage.setItem("monori_token", "session");
+        vi.mocked(api.authMe).mockResolvedValue({ id: 1, email: "test@example.com" });
+        const view = budgetFixture();
+        const updated = budgetFixture();
+        vi.mocked(api.snapshot).mockResolvedValueOnce(view).mockResolvedValue(updated);
+        let release!: () => void;
+        const gate = new Promise<void>((resolve) => {
+            release = resolve;
+        });
+        vi.mocked(api[method]).mockImplementation(async () => {
+            await gate;
+            return {};
+        });
+        renderRoute("/budget");
+        await screen.findByRole("heading", { name: "Budget" });
+        const store = useStore.getState();
+        act(() => {
+            void (method === "reorderGroups"
+                ? store.reorderGroups([2])
+                : store.moveCategory(2, 2, [2]));
+        });
+        await waitFor(() => expect(api[method]).toHaveBeenCalled());
+        expect(useStore.getState().snapshot?.budgetView).toBe(view.budgetView);
+        release();
+        await waitFor(() => expect(useStore.getState().snapshot).toBe(updated));
+    },
+);
+
+it("does not continue a category move or reload after logout", async () => {
+    setPath("/categories");
+    localStorage.setItem("monori_token", "session");
+    useStore.setState({ snapshot: budgetFixture() });
+    const store = useStore.getState();
+    vi.mocked(api.patchCategory).mockImplementation(async () => {
+        store.logout();
+        return {};
+    });
+    await expect(store.moveCategory(2, 3, [2])).rejects.toThrow("session changed");
+    expect(api.reorderCategories).not.toHaveBeenCalled();
+    expect(api.snapshot).not.toHaveBeenCalled();
+});
+
+it("discards a group reorder queued before logout", async () => {
+    setPath("/categories");
+    localStorage.setItem("monori_token", "session");
+    useStore.setState({ snapshot: budgetFixture() });
+    const store = useStore.getState();
+    const pending = store.reorderGroups([2]);
+    store.logout();
+    await pending;
+    expect(api.reorderGroups).not.toHaveBeenCalled();
+    expect(api.snapshot).not.toHaveBeenCalled();
 });
