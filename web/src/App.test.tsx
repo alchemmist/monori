@@ -81,7 +81,8 @@ afterEach(() => {
 });
 
 describe("App", () => {
-    it("does not consume pending messages before authentication", async () => {
+    it("keeps only the latest pending message until authentication or logout", async () => {
+        useStore.getState().notify({ title: "Earlier" });
         useStore.getState().notify({ title: "Pending" });
         renderRoute("/budget");
         await screen.findByTestId("current-location");
@@ -763,6 +764,18 @@ it.each(["first", "page", "changed"])(
         expect(api.snapshot).toHaveBeenCalledTimes(mode === "page" ? 2 : 3);
     },
 );
+
+it("stops speculative paging without a total and leaves the inbox quiet", async () => {
+    localStorage.setItem("monori_token", "session");
+    const view = budgetFixture();
+    const first = { ...view.budgetView!.original, transactions: [tx(1)] };
+    delete first.transactionsTotal;
+    vi.mocked(api.snapshot).mockResolvedValueOnce(view).mockResolvedValueOnce(first);
+    await useStore.getState().load({ budgetFloor: 2020, prefetch: true });
+    expect(api.snapshot).toHaveBeenCalledTimes(2);
+    expect(api.transactions).not.toHaveBeenCalled();
+    expect(useStore.getState().toast).toBeNull();
+});
 
 it("does not retry a speculative read after logout during handoff", async () => {
     localStorage.setItem("monori_token", "session");
