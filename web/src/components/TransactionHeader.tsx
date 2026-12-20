@@ -6,23 +6,11 @@ import {
 import type { LedgerSort } from "../engine/transfers.js";
 import { useLayoutEffect, useRef, useState } from "react";
 
-const selectionWidth = 36;
-const columns = [
-    { label: "Date", width: 128, min: 122 },
-    { label: "Description", width: undefined, min: 100 },
-    { label: "Amount", width: 128, min: 96 },
-    { label: "Currency", width: 96, min: 84 },
-    { label: "Card", width: 78, min: 66 },
-    { label: "Bank category", width: 144, min: 130 },
-    { label: "Account", width: 132, min: 96 },
-    { label: "Category", width: 146, min: 98 },
-    { label: "Comment", width: 166, min: 112 },
-];
-const minimum = columns.reduce((total, column) => total + column.min, 0);
-const fixedWidth = columns.reduce((total, column) => total + (column.width ?? 0), 0);
-const storageKey = "monori.transactions.columnShares.v1";
+import { allColumns, selectionWidth } from "./transactionColumns.js";
+type Columns = readonly (typeof allColumns)[number][];
+const defaultKey = "monori.transactions.columnShares.v1";
 
-function loadShares(): number[] | null {
+function loadShares(storageKey: string, columns: Columns): number[] | null {
     try {
         const saved: unknown = JSON.parse(localStorage.getItem(storageKey) ?? "null");
         if (
@@ -39,7 +27,7 @@ function loadShares(): number[] | null {
 }
 
 // Share only the space above each minimum, so resizing the viewport cannot hide a column.
-function resize(widths: number[], index: number, delta: number) {
+function resize(columns: Columns, widths: number[], index: number, delta: number) {
     const extra = widths.map((width, i) => Math.max(0, width - columns[i]!.min));
     const shift = Math.max(-extra[index - 1]!, Math.min(delta, extra[index]!));
     extra[index - 1] = extra[index - 1]! + shift;
@@ -52,12 +40,20 @@ export default function TransactionHeader({
     sort,
     onSort,
     selection,
+    columns = allColumns,
 }: {
+    columns?: Columns;
     selection?: React.ReactNode;
     sort: LedgerSort;
     onSort: (sort: LedgerSort) => void;
 }) {
-    const [shares, setShares] = useState(loadShares);
+    const minimum = columns.reduce((total, column) => total + column.min, 0);
+    const fixedWidth = columns.reduce((total, column) => total + (column.width ?? 0), 0);
+    const storageKey =
+        columns.length === allColumns.length
+            ? defaultKey
+            : `${defaultKey}.${columns.map((c) => c.label).join(".")}`;
+    const [shares, setShares] = useState(() => loadShares(storageKey, columns));
     const row = useRef<HTMLTableRowElement>(null);
     const drag = useRef<{
         x: number;
@@ -73,11 +69,16 @@ export default function TransactionHeader({
         const observer = new ResizeObserver(update);
         observer.observe(header);
         return () => observer.disconnect();
-    }, []);
+    }, [minimum]);
     const tableWidth = minimum + available;
     const custom = shares && available > 0 ? shares : null;
+    const compact = columns.length < allColumns.length && tableWidth < fixedWidth + 100;
     const widths = columns.map((column, i) =>
-        custom ? column.min + available * custom[i]! : (column.width ?? tableWidth - fixedWidth),
+        custom
+            ? column.min + available * custom[i]!
+            : compact
+              ? column.min + Math.max(0, available) / columns.length
+              : (column.width ?? tableWidth - fixedWidth),
     );
     const measure = () =>
         Array.from(row.current!.cells)
@@ -112,9 +113,10 @@ export default function TransactionHeader({
                             aria-sort={direction}
                             style={{
                                 textAlign: label === "Amount" ? "right" : "left",
-                                width: custom
-                                    ? `${(widths[i]! / (tableWidth + selectionWidth)) * 100}%`
-                                    : width,
+                                width:
+                                    custom || compact
+                                        ? `${(widths[i]! / (tableWidth + selectionWidth)) * 100}%`
+                                        : width,
                             }}
                         >
                             {label}
@@ -169,7 +171,14 @@ export default function TransactionHeader({
                                     onPointerMove={(e) => {
                                         const start = drag.current;
                                         if (start?.pointer === e.pointerId)
-                                            setShares(resize(start.widths, i, e.clientX - start.x));
+                                            setShares(
+                                                resize(
+                                                    columns,
+                                                    start.widths,
+                                                    i,
+                                                    e.clientX - start.x,
+                                                ),
+                                            );
                                     }}
                                     onPointerUp={(e) => {
                                         const start = drag.current;
@@ -178,7 +187,12 @@ export default function TransactionHeader({
                                         save(
                                             e.clientX === start.x
                                                 ? start.original
-                                                : resize(start.widths, i, e.clientX - start.x),
+                                                : resize(
+                                                      columns,
+                                                      start.widths,
+                                                      i,
+                                                      e.clientX - start.x,
+                                                  ),
                                         );
                                     }}
                                     onLostPointerCapture={(e) => {
@@ -191,7 +205,14 @@ export default function TransactionHeader({
                                     onKeyDown={(e) => {
                                         if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
                                         e.preventDefault();
-                                        save(resize(measure(), i, e.key === "ArrowLeft" ? -8 : 8));
+                                        save(
+                                            resize(
+                                                columns,
+                                                measure(),
+                                                i,
+                                                e.key === "ArrowLeft" ? -8 : 8,
+                                            ),
+                                        );
                                     }}
                                 />
                             )}
