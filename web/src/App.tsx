@@ -11,7 +11,7 @@ import {
     useState,
 } from "react";
 import { Navigate, NavLink, useLocation } from "react-router-dom";
-import PageLoader, { TransactionLoader } from "./components/PageLoader.jsx";
+import PageLoader from "./components/PageLoader.jsx";
 import {
     ChartColumn,
     ListUl,
@@ -155,11 +155,20 @@ export default function App({
         page === "settings" ||
         page === "categories" ||
         page === "admin";
-    const initialLoad = useEffectEvent(() =>
-        load(compactRoute && !hasTabs ? { budgetFloor: DEFAULT_FIRST_YEAR } : {}),
+    const initialLoad = useEffectEvent((entering = false) =>
+        load(
+            compactRoute && !hasTabs
+                ? {
+                      budgetFloor: DEFAULT_FIRST_YEAR,
+                      prefetch: entering && (page === "budget" || location.pathname === "/"),
+                  }
+                : page === "transactions"
+                  ? { ledgerEntry: true }
+                  : {},
+        ),
     );
     useEffect(() => {
-        if (isDemo() || user) void initialLoad();
+        if (isDemo() || user) void initialLoad(true);
     }, [load, user]);
 
     useEffect(() => {
@@ -190,8 +199,7 @@ export default function App({
             view.original.transfers !== snapshot.transfers);
     const reloadView = needsLedger || invalidView;
     useEffect(() => {
-        if (user && reloadView && error == null)
-            void load(needsLedger ? {} : { budgetFloor: DEFAULT_FIRST_YEAR });
+        if (user && reloadView && error == null) void initialLoad();
     }, [reloadView, needsLedger, user, load, error]);
     const incomplete = snapshot != null && (reloadView || (!view && historyIncomplete(snapshot)));
     const projection = useMemo(() => {
@@ -220,7 +228,7 @@ export default function App({
     }
     if (page == null) return <NotFound />;
     if (page === "admin" && user?.isAdmin !== true) return <NotFound />;
-    if (loading) {
+    if (loading && page !== "transactions") {
         return <PageLoader />;
     }
     if (error != null && error !== "") {
@@ -238,6 +246,18 @@ export default function App({
         );
     }
 
+    const waiting =
+        page === "transactions" ? (
+            <div className="tx-ledger" aria-busy="true">
+                <div className="budget-toolbar tx-toolbar">
+                    <h1 className="page-title" style={{ margin: 0 }}>
+                        Transactions
+                    </h1>
+                </div>
+            </div>
+        ) : (
+            <PageLoader />
+        );
     const needsHistory = page === "budget" || page === "dashboard" || page === "accounts";
     return (
         <div className="layout">
@@ -264,12 +284,13 @@ export default function App({
                         </a>
                     </div>
                 )}
-                {reloadView ? (
-                    <PageLoader />
+                {loading || reloadView ? (
+                    waiting
                 ) : (
-                    <Suspense fallback={<PageLoader />}>
+                    <Suspense fallback={waiting}>
+                        {txProgress?.start && <BeginPaging start={txProgress.start} />}
                         {projection?.message != null && <p role="alert">{projection.message}</p>}
-                        {needsHistory && txProgress && <TransactionLoader progress={txProgress} />}
+                        {needsHistory && txProgress && <PageLoader />}
                         {needsHistory && incomplete && !txProgress && (
                             <p role="alert">
                                 Transaction history is incomplete. Reload to calculate balances.
@@ -306,9 +327,14 @@ export default function App({
                     </Suspense>
                 )}
             </main>
-            {!reloadView && <TabHost />}
+            {!loading && !reloadView && <TabHost />}
         </div>
     );
+}
+
+function BeginPaging({ start }: { start: () => void }) {
+    useEffect(start, [start]);
+    return null;
 }
 
 function Sidebar({ page, basePath }: { page: Page; basePath: string }) {

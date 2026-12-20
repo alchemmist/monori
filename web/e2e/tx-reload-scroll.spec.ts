@@ -16,7 +16,7 @@ test("only reload restores the ledger bottom after the last batch arrives", asyn
         release = resolve;
     });
     let reloading = false;
-    await page.route("**/api/snapshot?light=1", (route) =>
+    await page.route("**/api/snapshot?light=1&limit=100", (route) =>
         route.fulfill({
             json: {
                 ...snapshot,
@@ -52,4 +52,43 @@ test("only reload restores the ledger bottom after the last batch arrives", asyn
     await gotoSection(page, "Transactions");
     await expect(count).toContainText("250 transactions");
     await expect.poll(top).toBe(0);
+});
+
+test("budget opens the first ledger rows before the background page completes", async ({
+    page,
+    user,
+}) => {
+    const accountId = (await user.api.snapshot()).accounts[0]!.id;
+    for (let i = 0; i < 101; i++)
+        await user.api.addTransaction({ accountId, amount: -500, description: "Recent purchase" });
+    let reads = 0;
+    let pages = 0;
+    page.on("request", (request) => {
+        if (new URL(request.url()).pathname === "/api/snapshot") reads++;
+    });
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+        release = resolve;
+    });
+    await page.route("**/api/transactions?limit=5000&offset=100", async (route) => {
+        pages++;
+        await gate;
+        await route.continue();
+    });
+    await page.addInitScript((token) => localStorage.setItem("monori_token", token), user.token);
+    await page.goto("/budget");
+    await expect(page.locator(".year-grid")).toBeVisible();
+    await expect.poll(() => pages).toBe(1);
+    await expect(page.locator(".progress-ring, .page-loader")).toHaveCount(0);
+    await gotoSection(page, "Transactions");
+    const count = page.locator(".tx-count");
+    await expect(count).toHaveText("100 transactions");
+    await expect(count.locator(".progress-ring__svg")).toBeVisible();
+    await expect(page.locator(".page-loader")).toHaveCount(0);
+    await expect(page.locator("[data-transaction-id]").first()).toBeInViewport();
+    await page.getByPlaceholder("Search description or comment").fill("Recent");
+    release();
+    await expect(count).toHaveText("101 transactions");
+    expect([reads, pages]).toEqual([1, 1]);
+    await expect(count.locator(".progress-ring")).toHaveCount(0);
 });

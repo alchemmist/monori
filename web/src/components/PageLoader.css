@@ -1,26 +1,8 @@
-/* Equal outer tracks keep the coin centered independently of the caption. */
 .page-loader {
     display: grid;
-    grid-template-rows: minmax(0, 1fr) auto minmax(0, 1fr);
-    justify-items: center;
+    place-items: center;
     height: 100dvh;
     pointer-events: none;
-}
-
-.page-loader__caption {
-    grid-row: 3;
-    margin-top: 12px;
-    text-align: center;
-    color: var(--m-text);
-    font-weight: 600;
-}
-
-.page-loader__progress {
-    margin-top: 10px;
-    font-size: 12px;
-    font-weight: 400;
-    font-variant-numeric: tabular-nums;
-    color: var(--m-text-faint);
 }
 
 @property --mint-angle {
@@ -31,7 +13,6 @@
 
 .mint {
     --mint-angle: 0deg;
-    grid-row: 2;
     position: relative;
     display: grid;
     place-items: center;
