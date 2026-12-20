@@ -509,7 +509,7 @@
     text-transform: uppercase;
     color: var(--m-text-faint);
     padding: 10px 14px;
-    border-bottom: 1px solid var(--m-border);
+    border-bottom: 1px solid var(--m-border-soft);
     background: var(--m-surface);
     position: sticky;
     top: 0;
@@ -677,6 +677,7 @@
 .card.budget-month-card,
 .theme-dark .card.tx-table,
 .theme-dark .card.budget-month-card {
+    border-block-color: var(--m-border-soft);
     border-radius: 0;
     box-shadow: none;
 }
@@ -1057,6 +1058,7 @@
 
 .theme-dark .card.tx-table,
 .theme-dark .card.budget-month-card {
+    border-block-color: var(--m-border-soft);
     background: var(--m-canvas);
     backdrop-filter: none;
 }
