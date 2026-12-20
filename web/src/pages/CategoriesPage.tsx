@@ -71,7 +71,9 @@ interface DragHandlers {
 }
 
 export default function CategoriesPage() {
-    const { snapshot, moveCategory, reorderGroups } = useStore();
+    const snapshot = useStore((s) => s.snapshot);
+    const moveCategory = useStore((s) => s.moveCategory);
+    const reorderGroups = useStore((s) => s.reorderGroups);
     if (!snapshot) throw new Error("categories page requires a loaded snapshot");
     const [dialog, setDialog] = useState<CategoryDialog | null>(null);
     const [drag, setDrag] = useState<DragVisual | null>(null);
