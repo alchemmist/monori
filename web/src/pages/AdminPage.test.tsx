@@ -96,6 +96,8 @@ describe("AdminPage", () => {
             await user.click(screen.getByRole("button", { name: "Sure?" }));
             expect(request).toHaveBeenCalledOnce();
             expect(show).not.toHaveBeenCalled();
+            expect(screen.getByRole("button", { name: "Delete" })).toBeEnabled();
+            expect(api.adminOverview).toHaveBeenCalledTimes(1);
         },
     );
     it("reports a deletion failure to the original session and enables retry", async () => {

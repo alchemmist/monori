@@ -31,6 +31,7 @@ function useInbox(scope: string) {
     }, [key]);
     const [feed, renderFeed] = useState(snapshot);
     const pending = useRef(0);
+    const [ready, setReady] = useState(false);
     const setFeed = useCallback(
         (change: (items: Feed) => Feed) => {
             pending.current++;
@@ -66,6 +67,9 @@ function useInbox(scope: string) {
         [setFeed],
     );
     useLayoutEffect(() => {
+        // The global Mantine store can outlive a session. Never adopt unowned cards.
+        notifications.clean();
+        setReady(true);
         const unsubscribe = listenToToasts({
             receive(toast) {
                 const next = { ...toast, time: Date.now(), read: false };
@@ -85,7 +89,7 @@ function useInbox(scope: string) {
     function readAll() {
         setFeed((items) => items.map((item) => ({ ...item, read: true })));
     }
-    return { feed, mark, remove, readAll };
+    return { feed, mark, remove, readAll, ready };
 }
 
 function day(time: number) {
@@ -142,7 +146,7 @@ function AnimatedNotifications() {
 }
 
 export function NotificationCenter({ scope }: { scope: string }) {
-    const { feed, mark, remove, readAll } = useInbox(scope);
+    const { feed, mark, remove, readAll, ready } = useInbox(scope);
     const [onlyNew, filter] = useState(false);
     const tab = useRef<HTMLButtonElement>(null);
     const [open, { toggle, close }] = useDisclosure(false, {
@@ -155,7 +159,7 @@ export function NotificationCenter({ scope }: { scope: string }) {
     const items = open || wasOpen ? (onlyNew ? unread : feed) : [];
     return (
         <>
-            <AnimatedNotifications />
+            {ready && <AnimatedNotifications />}
             <div className="inbox-shade" data-open={open} onClick={close} />
             <FocusTrap active={open}>
                 <div

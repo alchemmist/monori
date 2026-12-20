@@ -97,6 +97,14 @@ describe("notification center", () => {
         });
         expect(openInbox().getByText("All 0")).toBeInTheDocument();
     });
+    it("does not adopt a late direct toast from outside the active workspace", () => {
+        showToast({ title: "Previous admin result" });
+        expect(notificationsStore.getState().notifications).toHaveLength(1);
+        mount("user:42");
+        expect(notificationsStore.getState().notifications).toHaveLength(0);
+        expect(screen.queryByText("Previous admin result")).not.toBeInTheDocument();
+        expect(openInbox().getByText("No notifications yet")).toBeInTheDocument();
+    });
     it("keeps timed-out messages unread across reloads and isolates scopes", () => {
         const view = mount();
         act(() => showToast({ title: "Import failed", theme: "danger" }));

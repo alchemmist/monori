@@ -320,6 +320,7 @@ function UserRow({
         } catch (err) {
             if (session !== localStorage.getItem("monori_token")) return;
             showToast({ title: "Delete failed", content: String(err), theme: "danger" });
+        } finally {
             setBusy(false);
             setArming(false);
         }
