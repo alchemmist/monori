@@ -800,7 +800,7 @@ export default function TransactionsPage() {
         const transactionId =
             typeof t.id === "number" ? t.id : "parentId" in t ? t.parentId : undefined;
         if (transactionId == null) return null;
-        const currency = t.currency || acctById.get(t.accountId)?.currency || "";
+        const currency = (t.currency ?? "") || (acctById.get(t.accountId)?.currency ?? "");
         const amount =
             currency && currency !== "RUB"
                 ? transactionAmount.format(t.amount / 100)

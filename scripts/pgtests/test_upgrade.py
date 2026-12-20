@@ -16,28 +16,38 @@ from monori.server.app.workbook.export import build_workbook
 from monori.server.tests.refund_history import add_part_link, seed_refund_history
 
 
-@pytest.fixture(params=["0036", "0037"])
+@pytest.fixture(params=["0036", "0037", "0038"])
 def pg_source(tmp_path, request):
     path = tmp_path / "history.sqlite"
     target = seed_refund_history(path)
-    if request.param == "0037":
+    if request.param >= "0037":
         command.upgrade(_alembic_config(path), "0037")
         add_part_link(path, target)
+    if request.param == "0038":
+        command.upgrade(_alembic_config(path), "0038")
+        with closing(sqlite3.connect(path)) as db:
+            db.execute("UPDATE transactions SET currency='RUB',card='1234' WHERE id=3")
+            db.commit()
     return path
 
 
 def test_refund_upgrade(pg_target, pg_source):
-    migration = Path(__file__).resolve().parents[2] / "server/postgres/0037_refund_parts.sql"
+    migrations = Path(__file__).resolve().parents[2] / "server/postgres"
     with closing(sqlite3.connect(pg_source)) as src:
         target = src.execute("SELECT uid FROM splits WHERE id=6").fetchone()[0]
         version = src.execute("SELECT version_num FROM alembic_version").fetchone()[0]
     with psycopg.connect(pg_target) as db:
         assert db.execute("SELECT version_num FROM alembic_version").fetchone() == (version,)
         if version == "0036":
-            db.execute(migration.read_text())
-            db.commit()
+            db.execute((migrations / "0037_refund_parts.sql").read_text())
+        if version < "0038":
+            db.execute((migrations / "0038_transaction_metadata.sql").read_text())
+        db.commit()
+        if version == "0036":
             link_refund(4, RefundBody(originalId=3, partUid=target), user_by_id(1))
-        assert db.execute("SELECT version_num FROM alembic_version").fetchone() == ("0037",)
+        assert db.execute("SELECT version_num FROM alembic_version").fetchone() == ("0038",)
+        metadata = db.execute("SELECT currency,card FROM transactions WHERE id=3").fetchone()
+        assert metadata == (("RUB", "1234") if version == "0038" else ("", ""))
         assert db.execute(
             "SELECT refund_tx_id,original_tx_id,part_uid::text,t.category_id,t.amount"
             " FROM refund_links JOIN transactions t ON t.id=refund_tx_id ORDER BY refund_tx_id"

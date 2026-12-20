@@ -8,15 +8,15 @@ import { fireEvent, renderUI } from "../test/render.jsx";
 import TransactionHeader from "./TransactionHeader.jsx";
 
 const key = "monori.transactions.columnShares.v1";
-const initial = [128, 234, 128, 164, 132, 166, 248];
-const minimum = [122, 100, 96, 130, 96, 98, 112];
-const free = 1200 - minimum.reduce((a, b) => a + b);
+const initial = [128, 234, 128, 96, 78, 144, 132, 146, 166];
+const minimum = [122, 100, 96, 84, 66, 130, 96, 98, 112];
+const free = 1252 - minimum.reduce((a, b) => a + b);
 
 afterEach(() => {
     vi.restoreAllMocks();
     localStorage.removeItem(key);
 });
-function mount(width = 1200) {
+function mount(width = 1252) {
     vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(width + 36);
     const { container, unmount } = renderUI(
         <table>
@@ -49,11 +49,13 @@ function mount(width = 1200) {
         "left",
         "left",
         "left",
+        "left",
+        "left",
     ]);
-    expect(handles).toHaveLength(6);
+    expect(handles).toHaveLength(8);
     expect(handles[0]).toHaveAccessibleName("Resize Date and Description");
     expect(container.querySelectorAll(".tx-sort")).toHaveLength(2);
-    return { unmount, cells, pixels, capture, handle: handles[0]!, last: handles[5]! };
+    return { unmount, cells, pixels, capture, handle: handles[0]!, last: handles[7]! };
 }
 
 it("previews only adjacent widths, saves the final pointer, restores proportions and resets", () => {
@@ -76,21 +78,23 @@ it("previews only adjacent widths, saves the final pointer, restores proportions
     fireEvent.pointerUp(handle, { pointerId: 1, clientX: 155 });
     expect(pixels()).toEqual([183, 179, ...initial.slice(2)]);
     expect(JSON.parse(localStorage.getItem(key)!)).toEqual(
-        [61, 79, 32, 34, 36, 68, 136].map((v) => v / free),
+        [61, 79, 32, 12, 12, 14, 36, 48, 54].map((v) => v / free),
     );
     unmount();
-    const restored = mount(1200 + free);
-    expect(restored.pixels()).toEqual([244, 258, 160, 198, 168, 234, 384]);
+    const restored = mount(1252 + free);
+    expect(restored.pixels()).toEqual([244, 258, 160, 108, 90, 158, 168, 194, 220]);
     for (let step = 1; step <= 5; step++) {
         fireEvent.keyDown(restored.handle, { key: "ArrowRight" });
         expect(restored.pixels()).toEqual([
             244 + 8 * step,
             258 - 8 * step,
             160,
-            198,
+            108,
+            90,
+            158,
             168,
-            234,
-            384,
+            194,
+            220,
         ]);
     }
     fireEvent.doubleClick(restored.last);
@@ -122,7 +126,7 @@ it("resizes with arrows even when storage is unavailable", () => {
     expect(fireEvent.keyDown(last, { key: "Enter" })).toBe(true);
     expect(pixels()).toEqual(initial);
     expect(fireEvent.keyDown(last, { key: "ArrowLeft" })).toBe(false);
-    expect(pixels().slice(-2)).toEqual([158, 256]);
+    expect(pixels().slice(-2)).toEqual([138, 174]);
     fireEvent.keyDown(last, { key: "ArrowRight" });
     expect(pixels()).toEqual(initial);
 });
@@ -131,10 +135,10 @@ it.each([
     "{",
     "{}",
     "[1]",
-    "[1,null,0,0,0,0,0]",
-    "[1,0,0,0,0,0,1]",
-    "[2,-1,0,0,0,0,0]",
-    '[1,"0",0,0,0,0,0]',
+    "[1,null,0,0,0,0,0,0,0]",
+    "[1,0,0,0,0,0,0,0,1]",
+    "[2,-1,0,0,0,0,0,0,0]",
+    '[1,"0",0,0,0,0,0,0,0]',
 ])("ignores invalid storage %s", (data) => {
     localStorage.setItem(key, data);
     expect(mount().cells[0]!.style.width).toBe("128px");
@@ -151,13 +155,13 @@ it("reports the flexible description width and updates after a resize", () => {
 });
 
 it("uses defaults before the header has measurable space", () => {
-    localStorage.setItem(key, "[1,0,0,0,0,0,0]");
-    expect(mount(1200 - free).cells[0]!.style.width).toBe("128px");
+    localStorage.setItem(key, "[1,0,0,0,0,0,0,0,0]");
+    expect(mount(1252 - free).cells[0]!.style.width).toBe("128px");
 });
 
 it("allows saved zero shares and minor floating point drift", () => {
-    localStorage.setItem(key, "[0,0.500001,0,0,0,0,0.5]");
-    expect(mount().pixels()).toEqual([122, 323, 96, 130, 96, 98, 335]);
+    localStorage.setItem(key, "[0,0.500001,0,0,0,0,0,0,0.5]");
+    expect(mount().pixels()).toEqual([122, 274, 96, 84, 66, 130, 96, 98, 286]);
 });
 
 it("subscribes to geometry changes and releases its observer", () => {

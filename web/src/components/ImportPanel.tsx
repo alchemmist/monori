@@ -324,7 +324,7 @@ export default function ImportPanel({ onClose }: { onClose: () => void }) {
                                                 <span
                                                     className={`money num ${row.amount > 0 ? "money_pos" : ""}`}
                                                 >
-                                                    {row.currency
+                                                    {(row.currency ?? "") !== ""
                                                         ? `${rubExact(row.amount)} ${row.currency}`
                                                         : money(row.amount)}
                                                 </span>
