@@ -406,3 +406,47 @@ it("shifts preceding rows when dragging upwards and restores them on cancel", as
     fireEvent.pointerCancel(handle);
     expect(first.style.transform).toBe("");
 });
+it("invalidates a pending run before saving an edited rule set", async () => {
+    vi.spyOn(engine, "save").mockResolvedValue({ ...document, revision: 1 });
+    mount();
+    fireEvent.click(await screen.findByText("Run rules"));
+    await screen.findByText("Apply 2 changes");
+    fireEvent.click(screen.getByLabelText("Food"));
+    expect(screen.queryByText("Apply 2 changes")).toBeNull();
+    await waitFor(() => expect(screen.getByLabelText("Food")).toBeEnabled());
+});
+it("cancels a detached drag before and after the first move", async () => {
+    vi.mocked(engine.read).mockResolvedValue({
+        ...document,
+        rules: [rule, engine.newRule(3, "Rent bill")],
+    });
+    const save = vi.spyOn(engine, "save").mockResolvedValue(document);
+    for (const started of [false, true]) {
+        const view = mount();
+        await screen.findByText("Food");
+        const handle = view.container.querySelector<HTMLElement>(".handle")!;
+        handle.setPointerCapture = vi.fn();
+        fireEvent.pointerDown(handle, { isPrimary: true, button: 0, clientY: 100, pointerId: 1 });
+        if (started) fireEvent.pointerMove(handle, { clientY: 200 });
+        const parent = handle.closest(".rule-body")!;
+        view.unmount();
+        if (!started) fireEvent.pointerMove(handle, { clientY: 200 });
+        await waitFor(() => expect(parent.querySelector(".carried")).toBeNull());
+        fireEvent.pointerUp(handle);
+        expect(save).not.toHaveBeenCalled();
+    }
+});
+it("shows range feedback and retains both draft magnitudes", () => {
+    renderUI(
+        <Tree
+            accounts={[]}
+            set={vi.fn()}
+            group={{
+                mode: "all",
+                nodes: [{ field: "amount", op: "between", value: "200", end: "100" }],
+            }}
+        />,
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent("upper bound");
+    expect(screen.getByPlaceholderText("Amount, ₽")).toHaveValue("200");
+});

@@ -50,7 +50,15 @@ export default function RulesPage({ snapshot }: { snapshot: Snapshot }) {
     const [test, setTest] = useState<Preview>();
     const [range, setRange] = useState<DateRange>(null);
     const [skipped, skip] = useState<number[]>([]);
-    const [run, setRun] = useState<Preview>();
+    const [confirmation, setRun] = useState<{
+        preview: Preview;
+        document: Document;
+        ledger: Snapshot;
+    }>();
+    const run =
+        confirmation && confirmation.document === doc && confirmation.ledger === snapshot
+            ? confirmation.preview
+            : undefined;
     const [query, search] = useState("");
     const [conflicts, filter] = useState(false);
     const [targets, setTargets] = useState<string[]>([]);
@@ -164,6 +172,7 @@ export default function RulesPage({ snapshot }: { snapshot: Snapshot }) {
             const reorder =
                 next.rules.length === doc.rules.length &&
                 next.rules.every((r) => doc.rules.includes(r));
+            setRun(undefined);
             if (reorder) setDoc(next);
             const saved = await engine.save(next).catch((e: unknown) => {
                 if (reorder) setDoc(doc);
@@ -196,7 +205,7 @@ export default function RulesPage({ snapshot }: { snapshot: Snapshot }) {
             setPreview(p);
             setRange(null);
             skip([]);
-            setRun(p);
+            setRun({ preview: p, document: doc, ledger: snapshot });
         });
     const matches =
         test?.rows.filter((x) => draft !== undefined && x.hits.includes(draft.id)) ?? [];
@@ -638,6 +647,7 @@ export default function RulesPage({ snapshot }: { snapshot: Snapshot }) {
                                             changes.map((x) => x.id),
                                         );
                                         setRun(undefined);
+                                        setTest(undefined);
                                         const failure = await useStore.getState().load();
                                         if (failure != null && failure !== "")
                                             throw new Error(failure);

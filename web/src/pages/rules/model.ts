@@ -118,12 +118,28 @@ export const undo = (id: number) =>
 
 export const convert = (revision: number, entries: [number, string[]][]) =>
     rulesRequest("/convert", documentSchema, { revision, entries });
+export function issue(n: Condition): string {
+    const upper = n.op === "between" ? n.end : undefined;
+    if (
+        n.field === "amount" &&
+        [n.value, upper].some((v) => v != null && v.trim() !== "" && !/^\d+$/.test(v))
+    )
+        return "Enter a non-negative amount.";
+    if (
+        upper != null &&
+        upper !== "" &&
+        (n.field === "amount" ? Number(upper) < Number(n.value) : upper < n.value)
+    )
+        return "The upper bound must not be below the lower bound.";
+    return "";
+}
 export function complete(group: Group): boolean {
     return group.nodes.every((n) =>
         "nodes" in n
             ? complete(n)
             : n.value.trim() !== "" &&
               (n.op !== "between" || Boolean(n.end)) &&
-              (n.op !== "year" || /^\d{4}$/.test(n.value)),
+              (n.op !== "year" || /^\d{4}$/.test(n.value)) &&
+              issue(n) === "",
     );
 }

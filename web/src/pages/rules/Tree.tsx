@@ -1,8 +1,9 @@
+import { parseExactRub } from "../../format.js";
 import { Plus, Xmark } from "@gravity-ui/icons";
 import { FAmountInput, FTextInput } from "../../ui/fields.jsx";
 import InlineSelect from "../../ui/InlineSelect.jsx";
 import { TransactionDateCell } from "../../components/TransactionDateFilter.jsx";
-import { blank, type Group } from "./model.js";
+import { blank, issue, type Group } from "./model.js";
 import type { Snapshot } from "../../types.js";
 const fields = [
     "description",
@@ -80,6 +81,12 @@ export default function Tree({
                             {remove}
                         </div>
                     );
+                const magnitude = (v: string) => (v.trim() === "" ? "" : String(parseExactRub(v)));
+                const problem = issue(
+                    n.field === "amount"
+                        ? { ...n, value: magnitude(n.value), end: magnitude(n.end ?? "") }
+                        : n,
+                );
                 const change = (value: string) => update(i, { ...n, value });
                 return (
                     <div className="line" key={i}>
@@ -160,6 +167,7 @@ export default function Tree({
                                     onChange={(end) => update(i, { ...n, end })}
                                 />
                             ))}
+                        {problem !== "" && <small role="alert">{problem}</small>}
                         {n.field === "amount" && (
                             <small>
                                 Use a non-negative amount. Choose Direction for income or expense.

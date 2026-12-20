@@ -9,7 +9,9 @@ export function dragPriority(
     if (!event.isPrimary || event.button !== 0) return;
     const handle = event.currentTarget,
         row = handle.closest<HTMLElement>("[data-priority]")!;
-    const items = Array.from(row.parentElement!.querySelectorAll<HTMLElement>("[data-priority]"));
+    const parent = row.parentElement!;
+    const items = Array.from(parent.querySelectorAll<HTMLElement>("[data-priority]"));
+    const valid = () => parent.isConnected && items.every((el) => el.parentElement === parent);
     if (items.length < 2) return;
     event.preventDefault();
     const from = items.indexOf(row),
@@ -52,6 +54,7 @@ export function dragPriority(
         });
     }
     function scroll() {
+        if (!valid()) return end();
         const speed = Math.max(
             -16,
             Math.min(16, (y < 60 ? y - 60 : Math.max(0, y - innerHeight + 60)) / 3),
@@ -61,6 +64,7 @@ export function dragPriority(
         frame = requestAnimationFrame(scroll);
     }
     function pointer(e: PointerEvent) {
+        if (!valid()) return end();
         x = e.clientX;
         y = e.clientY;
         if (!ghost) {
@@ -79,7 +83,7 @@ export function dragPriority(
             });
             row.closest(".rule-body")!.append(ghost);
             row.classList.add("slot");
-            row.parentElement!.classList.add("sorting");
+            parent.classList.add("sorting");
             frame = requestAnimationFrame(scroll);
         }
         paint();
@@ -91,9 +95,9 @@ export function dragPriority(
         const positions = items.map((el) => (el === row ? ghost! : el).getBoundingClientRect());
         ghost.remove();
         row.classList.remove("slot");
-        row.parentElement!.classList.remove("sorting");
+        parent.classList.remove("sorting");
         items.forEach((el) => el.style.removeProperty("transform"));
-        if (commit && from !== to)
+        if (commit && valid() && from !== to)
             flushSync(() => move(+row.dataset["priority"]!, +items[to]!.dataset["priority"]!));
         if (!reduced)
             items.forEach((el, i) => {

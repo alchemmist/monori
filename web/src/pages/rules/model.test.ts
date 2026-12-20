@@ -57,3 +57,20 @@ it("requires a four digit year", () => {
             value === "2026",
         );
 });
+it("checks numeric magnitudes and calendar bounds before preview", () => {
+    for (const [field, value, end] of [
+        ["amount", "bad", "10"],
+        ["amount", "100", "99"],
+        ["date", "2026-03-01", "2026-01-01"],
+    ] as const) {
+        expect(rules.complete({ mode: "all", nodes: [{ field, op: "between", value, end }] })).toBe(
+            false,
+        );
+    }
+    expect(
+        rules.complete({
+            mode: "all",
+            nodes: [{ field: "amount", op: "between", value: "99", end: "100" }],
+        }),
+    ).toBe(true);
+});
