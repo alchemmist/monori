@@ -358,7 +358,6 @@ def parse_statement(
             continue
         if rec["status"] and rec["status"].upper() == "FAILED":
             continue
-        # Named statements use the operation amount; positional rows use payment amount.
         currency = (
             rec["op_currency"] if header_map and "op_currency" in header_map else rec["currency"]
         )
