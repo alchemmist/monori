@@ -1,3 +1,4 @@
+import { StrictMode } from "react";
 import { MantineProvider } from "@mantine/core";
 import { notifications, notificationsStore } from "@mantine/notifications";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
@@ -19,6 +20,22 @@ function openInbox() {
 
 describe("notification center", () => {
     beforeEach(() => localStorage.clear());
+    it("releases subscriptions and motion observers across strict-mode remounts", () => {
+        const disconnect = vi.spyOn(MutationObserver.prototype, "disconnect");
+        const view = render(
+            <StrictMode>
+                <MantineProvider>
+                    <NotificationCenter scope="demo" />
+                </MantineProvider>
+            </StrictMode>,
+        );
+        act(() => showToast({ title: "Once" }));
+        expect(view.container).toContainElement(screen.getByText("Once"));
+        expect(openInbox().getByText("All 1")).toBeInTheDocument();
+        disconnect.mockClear();
+        view.unmount();
+        expect(disconnect).toHaveBeenCalled();
+    });
     it("keeps timed-out messages unread across reloads and isolates scopes", () => {
         const view = mount();
         act(() => showToast({ title: "Import failed", theme: "danger" }));
@@ -58,7 +75,9 @@ describe("notification center", () => {
             "Card 5",
         ]);
         const card = screen.getByText("Card 5").closest(".mantine-Notification-root")!;
+        const pin = vi.spyOn(notifications, "updateState");
         fireEvent.click(card.querySelector("button")!);
+        expect(pin).not.toHaveBeenCalled();
         const panel = openInbox();
         expect(panel.getByText("All 6")).toBeInTheDocument();
         expect(panel.getByText("Unread 4")).toBeInTheDocument();
@@ -103,11 +122,13 @@ describe("notification center", () => {
         expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     });
     it("slides an existing notification up by the height of the arriving card", async () => {
-        mount();
+        const view = mount();
+        const animate = vi.spyOn(HTMLElement.prototype, "animate");
         await act(async () => showToast({ title: "First" }));
+        expect(animate).not.toHaveBeenCalled();
         const card = screen.getByText("First").closest<HTMLElement>(".mantine-Notification-root")!;
         vi.spyOn(card, "getBoundingClientRect").mockReturnValue(new DOMRect(0, -72, 300, 72));
-        const animate = vi.spyOn(card, "animate");
+
         await act(async () => showToast({ title: "Next" }));
         expect(animate).toHaveBeenCalledWith(
             [{ translate: "0 72px" }, { translate: "0 0" }],
@@ -124,9 +145,47 @@ describe("notification center", () => {
         );
         await act(async () => showToast({ title: "Unchanged" }));
         expect(animate).toHaveBeenCalledTimes(2);
+        const original = window.matchMedia.bind(window);
+        vi.spyOn(window, "matchMedia").mockImplementation((query) =>
+            Object.assign(original(query), { matches: query.includes("reduced-motion") }),
+        );
+        vi.spyOn(card, "getBoundingClientRect").mockReturnValue(new DOMRect(0, -186, 300, 72));
+        await act(async () => showToast({ title: "Reduced" }));
+        expect(animate).toHaveBeenCalledTimes(2);
+        view.unmount();
+    });
+    it("leaves drag selection and horizontal wheel events to the browser", () => {
+        const { container } = mount();
+        act(() => showToast({ title: "Copy this", content: "Some text to select" }));
+        const card = screen
+            .getByText("Copy this")
+            .closest<HTMLElement>(".mantine-Notification-root")!;
+        expect(container).toContainElement(card);
+        fireEvent.mouseEnter(card);
+        expect(fireEvent.wheel(card, { deltaX: 90, deltaY: 0 })).toBe(true);
+        fireEvent.pointerDown(card, { button: 0, pointerId: 1, clientX: 12 });
+        fireEvent.pointerMove(document, { pointerId: 1, clientX: 160 });
+        expect(card.style.getPropertyValue("--notifications-swipe-offset")).toBe("0px");
+        fireEvent.pointerUp(document, { pointerId: 1, clientX: 160 });
+        expect(notificationsStore.getState().notifications[0]?.autoClose).toBe(5000);
     });
     it("keeps the newest 100 messages and never replays toasts after changing accounts", () => {
+        const key = "monori:notifications:v1:demo";
+        localStorage.setItem(
+            key,
+            JSON.stringify(
+                Array.from({ length: 105 }, (_, i) => ({
+                    id: `old${i}`,
+                    title: "Old",
+                    message: "",
+                    color: "var(--m-text-faint)",
+                    read: true,
+                    time: Date.now(),
+                })),
+            ),
+        );
         const view = mount();
+        expect(JSON.parse(localStorage.getItem(key)!)).toHaveLength(100);
         act(() => {
             for (let i = 0; i < 101; i++) showToast({ title: `Event ${i}` });
         });
@@ -165,6 +224,7 @@ describe("notification center", () => {
         const dot = tab.querySelector("i");
         expect(dot).toHaveAttribute("aria-hidden", "true");
         expect(container.querySelector(".inbox-panel")).toHaveAttribute("inert");
+        expect(screen.getByText("All 0")).toHaveAttribute("aria-pressed", "true");
         act(() => showToast({ title: "Plain" }));
         act(() => showToast({ title: "Saved", content: "3 rows", theme: "success" }));
         expect(dot).toHaveAttribute("aria-hidden", "false");

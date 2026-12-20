@@ -81,6 +81,14 @@ afterEach(() => {
 });
 
 describe("App", () => {
+    it("consumes each store notification once so it cannot replay in a later workspace", async () => {
+        renderDemo();
+        await screen.findByText("Demo");
+        act(() => useStore.getState().notify({ title: "Budget saved" }));
+        expect(await screen.findByText("Budget saved")).toBeInTheDocument();
+        expect(useStore.getState().toast).toBeNull();
+    });
+
     it("renders the sidebar, the logo and the demo banner once the data is in", async () => {
         const { container, user } = renderDemo();
         await waitFor(() =>

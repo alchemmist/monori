@@ -1,9 +1,9 @@
 import { useEffect, useState, useLayoutEffect, useRef } from "react";
-import { useDebouncedValue, useHotkeys } from "@mantine/hooks";
+import { useDebouncedValue, useHotkeys, useDisclosure } from "@mantine/hooks";
 import { FocusTrap } from "@mantine/core";
-import { Notifications, notifications, notificationsStore } from "@mantine/notifications";
+import { Notifications, notifications } from "@mantine/notifications";
 import { Bell, Check, ChevronLeft, TrashBin } from "@gravity-ui/icons";
-import { neutralToast } from "./notify.js";
+import { listenToToasts, neutralToast } from "./notify.js";
 import { z } from "zod";
 import "./notifications.css";
 
@@ -36,22 +36,12 @@ function useInbox(scope: string) {
         }
     }, [key, feed]);
     useLayoutEffect(() => {
-        let active = new Set<string>();
-        const unsubscribe = notificationsStore.subscribe((state) => {
-            const current = [...state.notifications, ...state.queue];
-            const added = current
-                .filter((item) => item.id != null && !active.has(item.id))
-                .reverse()
-                .map((item) => ({
-                    id: item.id!,
-                    title: typeof item.title === "string" ? item.title : "",
-                    message: typeof item.message === "string" ? item.message : "",
-                    color: item.color ?? neutralToast,
-                    time: Date.now(),
-                    read: false,
-                }));
-            active = new Set(current.map((item) => item.id!));
-            if (added.length) setFeed((old) => [...added, ...old].slice(0, historyLimit));
+        const unsubscribe = listenToToasts({
+            receive(toast) {
+                const next = { ...toast, time: Date.now(), read: false };
+                setFeed((items) => [next, ...items].slice(0, historyLimit));
+            },
+            read: mark,
         });
         return () => {
             unsubscribe();
@@ -79,7 +69,7 @@ function day(time: number) {
     if (date.toDateString() === today.toDateString()) return "Yesterday";
     return date.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
 }
-function AnimatedNotifications({ mark }: { mark: (id: string) => void }) {
+function AnimatedNotifications() {
     const host = useRef<HTMLDivElement>(null);
     useEffect(() => {
         const root = host.current!;
@@ -113,14 +103,7 @@ function AnimatedNotifications({ mark }: { mark: (id: string) => void }) {
         return () => observer.disconnect();
     }, []);
     return (
-        <div
-            ref={host}
-            onClickCapture={(e) => {
-                if (!(e.target instanceof Element)) return;
-                const card = e.target.closest(".mantine-Notification-root");
-                if (card) mark(card.id);
-            }}
-        >
+        <div ref={host}>
             <Notifications
                 withinPortal={false}
                 position="bottom-right"
@@ -133,16 +116,16 @@ function AnimatedNotifications({ mark }: { mark: (id: string) => void }) {
 
 export function NotificationCenter({ scope }: { scope: string }) {
     const { feed, mark, remove, readAll } = useInbox(scope);
-    const [open, setOpen] = useState(false);
-    const [wasOpen] = useDebouncedValue(open, 420);
     const [onlyNew, filter] = useState(false);
-    useHotkeys(open ? [["Escape", () => setOpen(false)]] : []);
+    const [open, { toggle, close }] = useDisclosure(false, { onOpen: () => filter(false) });
+    const [wasOpen] = useDebouncedValue(open, 420);
+    useHotkeys(open ? [["Escape", close]] : []);
     const unread = feed.filter((item) => !item.read);
     const items = open || wasOpen ? (onlyNew ? unread : feed) : [];
     return (
         <>
-            <AnimatedNotifications mark={mark} />
-            <div className="inbox-shade" data-open={open} onClick={() => setOpen(false)} />
+            <AnimatedNotifications />
+            <div className="inbox-shade" data-open={open} onClick={close} />
             <FocusTrap active={open}>
                 <div
                     className="inbox-track"
@@ -157,10 +140,7 @@ export function NotificationCenter({ scope }: { scope: string }) {
                             open ? "Close notifications" : `Notifications, ${unread.length} unread`
                         }
                         aria-expanded={open}
-                        onClick={() => {
-                            if (!open) filter(false);
-                            setOpen(!open);
-                        }}
+                        onClick={toggle}
                     >
                         <ChevronLeft className="inbox-arrow" width={14} height={14} />
                         <Bell width={19} height={19} />
@@ -206,13 +186,17 @@ export function NotificationCenter({ scope }: { scope: string }) {
                                                 (item.color === neutralToast ? "" : "toast-tinted")
                                             }
                                             style={tint}
-                                            onClick={() => mark(item.id)}
                                         >
-                                            <strong>
-                                                <i className="inbox-dot" aria-hidden={item.read} />
-                                                {item.title}
-                                            </strong>
-                                            <p>{item.message}</p>
+                                            <div onClick={() => mark(item.id)}>
+                                                <strong>
+                                                    <i
+                                                        className="inbox-dot"
+                                                        aria-hidden={item.read}
+                                                    />
+                                                    {item.title}
+                                                </strong>
+                                                <p>{item.message}</p>
+                                            </div>
                                             <footer>
                                                 <time>
                                                     {new Date(item.time).toLocaleTimeString(
@@ -227,20 +211,14 @@ export function NotificationCenter({ scope }: { scope: string }) {
                                                     aria-label={action}
                                                     title={action}
                                                     aria-pressed={item.read}
-                                                    onClick={(e) => {
-                                                        e.stopPropagation();
-                                                        mark(item.id, !item.read);
-                                                    }}
+                                                    onClick={() => mark(item.id, !item.read)}
                                                 >
                                                     <Check />
                                                 </button>
                                                 <button
                                                     aria-label="Delete notification"
                                                     title="Delete notification"
-                                                    onClick={(e) => {
-                                                        e.stopPropagation();
-                                                        remove(item.id);
-                                                    }}
+                                                    onClick={() => remove(item.id)}
                                                 >
                                                     <TrashBin />
                                                 </button>

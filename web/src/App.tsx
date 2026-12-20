@@ -163,9 +163,10 @@ export default function App({
     }, [load, user]);
 
     useEffect(() => {
-        if (toast && useStore.getState().toast === toast) {
+        const pending = useStore.getState().toast;
+        if (pending) {
             useStore.setState({ toast: null });
-            showToast(toast);
+            showToast(pending);
         }
     }, [toast]);
 

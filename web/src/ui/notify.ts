@@ -3,6 +3,18 @@ import type { ToastMessage } from "../types.js";
 
 export const neutralToast = "var(--m-text-faint)";
 
+interface ToastListener {
+    receive: (toast: { id: string; title: string; message: string; color: string }) => void;
+    read: (id: string) => void;
+}
+const listeners = new Set<ToastListener>();
+export function listenToToasts(listener: ToastListener) {
+    listeners.add(listener);
+    return () => {
+        listeners.delete(listener);
+    };
+}
+
 const COLORS = {
     danger: "var(--m-expense)",
     success: "var(--m-income)",
@@ -15,26 +27,33 @@ const isToastTheme = (theme: string): theme is ToastTheme => Object.hasOwn(COLOR
 
 /* Store toasts keep the gravity shape ({ title, content, theme }) so call
  * sites didn't have to change; this maps them onto Mantine notifications. */
-export function showToast({ title, content, theme }: ToastMessage) {
+export function showToast({ title, content, theme = "" }: ToastMessage) {
     const { notifications: visible, limit } = notificationsStore.getState();
     if (visible.length >= limit) {
         const oldest = visible.find((item) => item.autoClose !== false);
         if (oldest?.id != null) notifications.hide(oldest.id);
     }
-    const color = theme != null && isToastTheme(theme) ? COLORS[theme] : neutralToast;
-    notifications.show({
+    const color = isToastTheme(theme) ? COLORS[theme] : neutralToast;
+    const message = content ?? "";
+    const id = notifications.show({
         title,
-        message: content ?? "",
+        message,
         color,
         classNames: { root: color === neutralToast ? "glass" : "glass toast-tinted" },
-        closeButtonProps: { "aria-label": "Dismiss notification" },
-        onClick(event) {
-            if (event.target instanceof Element && event.target.closest("button")) return;
-            const id = event.currentTarget.id;
+        closeButtonProps: {
+            "aria-label": "Dismiss notification",
+            onClick(event) {
+                event.stopPropagation();
+                for (const listener of listeners) listener.read(id);
+            },
+        },
+        onClick() {
+            for (const listener of listeners) listener.read(id);
             notifications.updateState(notificationsStore, (items) =>
                 items.map((item) => (item.id === id ? { ...item, autoClose: false } : item)),
             );
         },
         autoClose: 5000,
     });
+    for (const listener of listeners) listener.receive({ id, title, message, color });
 }

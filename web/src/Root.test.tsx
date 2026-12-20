@@ -71,6 +71,20 @@ describe("Root", () => {
         window.history.replaceState({}, "", "/");
     });
 
+    it("only exposes the inbox inside demo or authenticated workspaces", () => {
+        const view = renderUI(<Root />);
+        expect(screen.queryByLabelText(/Notifications,/)).not.toBeInTheDocument();
+        act(() => useStore.setState({ user: { id: 8, email: "member@example.com" } }));
+        expect(screen.getByLabelText("Notifications, 0 unread")).toBeInTheDocument();
+        expect(localStorage.getItem("monori:notifications:v1:user:8")).toBe("[]");
+        view.unmount();
+        resetStore();
+        window.history.replaceState({}, "", "/demo/dashboard");
+        renderUI(<Root />);
+        expect(screen.getByLabelText("Notifications, 0 unread")).toBeInTheDocument();
+        expect(localStorage.getItem("monori:notifications:v1:demo")).toBe("[]");
+    });
+
     it("follows live device changes for a saved system preference", async () => {
         const query = "(prefers-color-scheme: dark)";
         const original = window.matchMedia.bind(window);
