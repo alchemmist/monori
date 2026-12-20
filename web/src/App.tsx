@@ -11,7 +11,7 @@ import {
     useState,
 } from "react";
 import { Navigate, NavLink, useLocation } from "react-router-dom";
-import { Loader } from "@mantine/core";
+import PageLoader, { TransactionLoader } from "./components/PageLoader.jsx";
 import {
     ChartColumn,
     ListUl,
@@ -199,11 +199,7 @@ export default function App({
     const results = projection?.results;
 
     if (!isDemo() && !authChecked) {
-        return (
-            <div style={{ display: "grid", placeItems: "center", height: "100vh" }}>
-                <Loader size="lg" type="bars" />
-            </div>
-        );
+        return <PageLoader />;
     }
     if (!demo && !user) {
         if (location.pathname === "/") return <Navigate to="/welcome" replace />;
@@ -215,11 +211,7 @@ export default function App({
     if (page == null) return <NotFound />;
     if (page === "admin" && user?.isAdmin !== true) return <NotFound />;
     if (loading || (reloadView && error == null)) {
-        return (
-            <div style={{ display: "grid", placeItems: "center", height: "100vh" }}>
-                <Loader size="lg" type="bars" />
-            </div>
-        );
+        return <PageLoader />;
     }
     if (error != null && error !== "") {
         return (
@@ -236,6 +228,7 @@ export default function App({
         );
     }
 
+    const needsHistory = page === "budget" || page === "dashboard" || page === "accounts";
     return (
         <div className="layout">
             <Sidebar page={page} basePath={basePath} />
@@ -262,21 +255,14 @@ export default function App({
                     </div>
                 )}
                 {projection?.message != null && <p role="alert">{projection.message}</p>}
-                {incomplete &&
-                    !txProgress &&
-                    (page === "budget" || page === "dashboard" || page === "accounts") && (
-                        <p role="alert">
-                            Transaction history is incomplete. Reload to calculate balances.
-                        </p>
-                    )}
-                {page === "budget" &&
-                    (txProgress ? (
-                        <DerivedDataLoadscreen progress={txProgress} />
-                    ) : !results ? null : (
-                        <BudgetPage results={results} firstYear={firstYear} lastYear={lastYear} />
-                    ))}
-                {page === "dashboard" && txProgress && (
-                    <DerivedDataLoadscreen progress={txProgress} />
+                {needsHistory && txProgress && <TransactionLoader progress={txProgress} />}
+                {needsHistory && incomplete && !txProgress && (
+                    <p role="alert">
+                        Transaction history is incomplete. Reload to calculate balances.
+                    </p>
+                )}
+                {page === "budget" && !txProgress && results && (
+                    <BudgetPage results={results} firstYear={firstYear} lastYear={lastYear} />
                 )}
                 {page === "dashboard" && !txProgress && results && (
                     <Suspense fallback={<PageLoader />}>
@@ -292,9 +278,6 @@ export default function App({
                     <Suspense fallback={<PageLoader />}>
                         <TransactionsPage key={location.key} />
                     </Suspense>
-                )}
-                {page === "accounts" && txProgress && (
-                    <DerivedDataLoadscreen progress={txProgress} />
                 )}
                 {page === "accounts" && !txProgress && !incomplete && <AccountsPage />}
                 {page === "categories" && (
@@ -319,34 +302,6 @@ export default function App({
             </main>
             <TabHost />
         </div>
-    );
-}
-
-function PageLoader({ children }: { children?: React.ReactNode }) {
-    return (
-        <div className="page-loader">
-            <Loader size="lg" type="bars" />
-            {children != null && <div className="derived-loadscreen">{children}</div>}
-        </div>
-    );
-}
-
-function DerivedDataLoadscreen({ progress }: { progress: { loaded: number; total: number } }) {
-    const percent = progress.total ? Math.round((progress.loaded / progress.total) * 100) : 0;
-    return (
-        <PageLoader>
-            <div className="derived-loadscreen__title">Calculating your budget…</div>
-            <div
-                className="derived-loadscreen__progress"
-                role="progressbar"
-                aria-label="Loading transactions"
-                aria-valuemin={0}
-                aria-valuemax={100}
-                aria-valuenow={percent}
-            >
-                Loading transactions · {percent}%
-            </div>
-        </PageLoader>
     );
 }
 

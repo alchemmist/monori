@@ -318,10 +318,10 @@ describe("App", () => {
     it("replaces the app with a loader while the snapshot is on its way", async () => {
         renderDemo();
         await screen.findByRole("link", { name: "Budget" });
-        useStore.setState({ loading: true });
-        await waitFor(() =>
-            expect(screen.queryByRole("button", { name: "Budget" })).not.toBeInTheDocument(),
-        );
+        act(() => useStore.setState({ loading: true }));
+        expect(await screen.findByRole("status", { name: "Loading" })).toBeInTheDocument();
+        expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
+        expect(screen.queryByRole("link", { name: "Budget" })).not.toBeInTheDocument();
     });
 
     it("replaces the app with the failure message when loading fails", async () => {
@@ -443,7 +443,8 @@ it.each([false, true])(
             await user.click(screen.getByRole("link", { name: "Budget" }));
             expect(
                 await screen.findByRole("progressbar", { name: "Loading transactions" }),
-            ).toBeInTheDocument();
+            ).toHaveAttribute("aria-valuenow", "10");
+            expect(screen.getByText("Loading transactions · 10%")).toBeInTheDocument();
             expect(convert).toHaveBeenCalledOnce();
             return;
         }

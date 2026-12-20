@@ -1,9 +1,10 @@
 import { SsoCallback } from "./components/SsoButton.jsx";
 import { Suspense, lazy, useEffect, useLayoutEffect, useState } from "react";
-import { Loader, MantineProvider } from "@mantine/core";
+import { MantineProvider } from "@mantine/core";
 import { Notifications } from "@mantine/notifications";
 import { BrowserRouter, Routes, Route, Navigate, useMatch } from "react-router-dom";
 import { useColorScheme } from "@mantine/hooks";
+import PageLoader from "./components/PageLoader.jsx";
 import App from "./App.jsx";
 import LoginPage from "./pages/LoginPage.jsx";
 import LogoutPage from "./pages/LogoutPage.jsx";
@@ -29,11 +30,7 @@ function LoginRoute() {
     }, [authChecked, checkAuth]);
 
     if (!authChecked) {
-        return (
-            <div style={{ display: "grid", placeItems: "center", height: "100vh" }}>
-                <Loader size="lg" type="bars" />
-            </div>
-        );
+        return <PageLoader />;
     }
     if (user) return <Navigate to="/budget" replace />;
     return <LoginPage />;
@@ -89,13 +86,7 @@ function ThemedSite() {
 
     return (
         <MantineProvider theme={mantineTheme} forceColorScheme={theme}>
-            <Suspense
-                fallback={
-                    <div style={{ display: "grid", placeItems: "center", height: "100vh" }}>
-                        <Loader size="lg" type="bars" />
-                    </div>
-                }
-            >
+            <Suspense fallback={<PageLoader />}>
                 <Routes>
                     {/* marketing landing + documentation share the docs Shell */}
                     <Route element={<Shell theme={theme} onToggleTheme={toggleTheme} />}>
