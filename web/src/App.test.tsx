@@ -444,10 +444,8 @@ it.each([false, true])(
             expect(useStore.getState().txProgress).toEqual({ loaded: 1, total: 10 });
             await user.click(screen.getByRole("button", { name: "Close" }));
             await user.click(screen.getByRole("link", { name: "Budget" }));
-            expect(
-                await screen.findByRole("progressbar", { name: "Loading transactions" }),
-            ).toHaveAttribute("aria-valuenow", "10");
-            expect(screen.getByText("Loading transactions · 10%")).toBeInTheDocument();
+            expect(await screen.findByRole("status", { name: "Loading" })).toHaveTextContent(/^$/);
+            expect(screen.queryByText(/Loading transactions|Calculating your budget/)).toBeNull();
             expect(convert).toHaveBeenCalledOnce();
             return;
         }
@@ -535,7 +533,7 @@ it.each([
                 : "/budget",
     );
     if (mode === "budgetLoading") {
-        await screen.findByRole("progressbar", { name: "Loading transactions" });
+        await waitFor(() => expect(useStore.getState().txProgress).not.toBeNull());
         act(() => useStore.setState({ snapshot: { ...snapshot, transactionsTotal: 0 } }));
     }
     if (mode === "transactions") {
@@ -544,9 +542,7 @@ it.each([
         return;
     }
     if (mode === "loading" || mode === "budgetLoading")
-        expect(
-            await screen.findByRole("progressbar", { name: "Loading transactions" }),
-        ).toBeInTheDocument();
+        expect(await screen.findByRole("status", { name: "Loading" })).toBeInTheDocument();
     else
         expect(
             await screen.findByText(

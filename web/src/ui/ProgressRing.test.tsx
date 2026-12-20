@@ -24,7 +24,7 @@ describe("ProgressRing", () => {
     it("draws the ring and labels it for assistive tech", () => {
         const { container } = renderUI(<ProgressRing value={0.42} label="Importing" />);
         const ring = screen.getByRole("status", { name: "Importing" });
-        expect(ring).toHaveTextContent("42%");
+        expect(ring).toHaveTextContent(/^$/);
         expect(ring).toHaveAttribute("title", "Importing");
         expect(container.querySelector<HTMLElement>("svg")!).toHaveAttribute("aria-hidden", "true");
     });
@@ -56,21 +56,23 @@ describe("ProgressRing", () => {
 
     it("clamps values outside 0..1 instead of overdrawing", () => {
         const { unmount } = renderUI(<ProgressRing value={-3} label="under" />);
-        expect(screen.getByRole("status")).toHaveTextContent("0%");
+        const arc = screen.getByRole("status").querySelector(".progress-ring__value")!;
+        expect(arc.getAttribute("stroke-dashoffset")).toBe(arc.getAttribute("stroke-dasharray"));
         unmount();
         renderUI(<ProgressRing value={7} label="over" />);
-        expect(screen.getByRole("status")).toHaveTextContent("100%");
+        expect(screen.getByRole("status").querySelector(".progress-ring__value")).toHaveAttribute(
+            "stroke-dashoffset",
+            "0",
+        );
     });
 
-    it("shows the bare percentage and no svg under reduced motion", () => {
+    it("keeps the static ring without a percentage under reduced motion", () => {
         reduceMotion();
         const { container } = renderUI(<ProgressRing value={0.6} label="Importing" />);
-        expect(screen.getByRole("status", { name: "Importing" })).toHaveTextContent("60%");
-        expect(container.querySelector<HTMLElement>("svg")!).toBeNull();
+        expect(screen.getByRole("status", { name: "Importing" })).toHaveTextContent(/^$/);
+        expect(container.querySelector<HTMLElement>("svg")!).toBeInTheDocument();
     });
 
-    // an environment that cannot answer the query has not asked for reduced
-    // motion — assuming it did would strip the ring from every such browser.
     // These render without the Mantine provider, which needs a real matchMedia.
     it.each([
         ["answers nothing", () => undefined],

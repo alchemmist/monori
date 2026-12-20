@@ -762,7 +762,9 @@ describe("TransactionsPage", () => {
             txProgress: { total: 0, loaded: 0 },
         });
         const { user, container } = renderUI(<TransactionsPage />);
-        expect(screen.getByRole("status")).toHaveTextContent("0%");
+        expect(screen.getByRole("status")).toHaveAccessibleName(
+            "Loading older transactions: 0 of 0",
+        );
         expect(container.querySelector(".money_pos")).toBeNull();
         expect(screen.queryByRole("button", { name: "Hide transaction" })).toBeNull();
         await user.click(screen.getByLabelText("Select transaction 1"));
@@ -930,9 +932,7 @@ describe("TransactionsPage", () => {
         expect(screen.getByText("transfer")).toBeInTheDocument();
         expect(screen.queryByLabelText("Select transaction 2")).toBeNull();
         expect(screen.queryByRole("button", { name: "Hide transaction" })).toBeNull();
-        expect(screen.getByLabelText("Loading older transactions: 2 of 5")).toHaveTextContent(
-            "40%",
-        );
+        expect(screen.getByLabelText("Loading older transactions: 2 of 5")).toHaveTextContent(/^$/);
         expect(screen.getAllByText("Savings").length).toBeGreaterThan(0);
     });
 

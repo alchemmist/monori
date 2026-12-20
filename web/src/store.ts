@@ -48,7 +48,7 @@ interface StoreState {
     cursor: string | null;
     snapshot: Snapshot | null;
     loading: boolean;
-    txProgress: { loaded: number; total: number } | null;
+    txProgress: { loaded: number; total: number; start?: () => void } | null;
     error: string | null;
     toast: ToastMessage | null;
     user: User | null;
@@ -67,7 +67,11 @@ interface StoreState {
     register: (email: string, password: string) => Promise<void>;
     patchMe: (patch: Partial<Pick<User, "defaultAccountId">>) => Promise<User>;
     logout: () => void;
-    load: (options?: { preserveView?: boolean; budgetFloor?: number }) => Promise<string | null>;
+    load: (options?: {
+        preserveView?: boolean;
+        budgetFloor?: number;
+        ledgerEntry?: boolean;
+    }) => Promise<string | null>;
     fillTransactions: (generation?: object) => Promise<void>;
     notify: (toast: ToastMessage) => void;
     setBudget: (categoryId: Id, year: number, month: number, amount: number) => Promise<void>;
@@ -447,7 +451,7 @@ export const useStore = create<StoreState>((set, get) => ({
     /**
      * Budget-only clients receive one complete projection. Other routes page the ledger.
      */
-    async load({ preserveView = false, budgetFloor } = {}) {
+    async load({ preserveView = false, budgetFloor, ledgerEntry = false } = {}) {
         // claimed before the await, so two overlapping loads (React StrictMode
         // remounts, a reload during a fill) leave only the last one filling
         const request = (loadGeneration = {});
@@ -475,7 +479,11 @@ export const useStore = create<StoreState>((set, get) => ({
         try {
             if (get().snapshot?.budgetView) await budgetOperationTail;
             const snapshot = await api.snapshot(
-                budgetFloor == null ? { light: true } : { light: true, budgetFloor },
+                ledgerEntry
+                    ? { light: true, limit: 100 }
+                    : budgetFloor == null
+                      ? { light: true }
+                      : { light: true, budgetFloor },
             );
             if (
                 request !== loadGeneration ||
@@ -484,21 +492,30 @@ export const useStore = create<StoreState>((set, get) => ({
             )
                 return "Transaction list changed during refresh. Please retry.";
             snapshotReplacementEpoch = {};
+            const loaded = snapshot.transactions.length;
+            const total = snapshot.transactionsTotal ?? loaded;
+            // Commit the first rows before paging, even on a cold lazy route.
+            const start = () => {
+                if (generation === fillGeneration)
+                    void get().fillTransactions((fillGeneration = {}));
+            };
+            const staged = ledgerEntry && loaded < total;
             set({
                 snapshot,
                 cursor: cursors.get(snapshot) ?? null,
                 loading: false,
                 error: null,
-                txProgress: null,
+                txProgress: staged ? { loaded, total, start } : null,
             });
             if (snapshot.budgetView) return null;
+            if (reloadHidden) void get().loadHiddenTx();
+            if (staged) return null;
         } catch (e) {
             const error = String(e);
             if (request === loadGeneration && generation === fillGeneration && !preserveView)
                 set({ error, loading: false, txProgress: null });
             return error;
         }
-        if (reloadHidden) void get().loadHiddenTx();
         void get().fillTransactions((fillGeneration = {}));
         return null;
     },
