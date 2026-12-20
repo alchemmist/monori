@@ -31,7 +31,8 @@ const loadAnalytics = () => import("./pages/AnalyticsPage.jsx");
 const DashboardPage = memo(lazy(loadDashboard));
 const AnalyticsPage = memo(lazy(loadAnalytics));
 const AdminPage = lazy(() => import("./pages/AdminPage.jsx"));
-import TransactionsPage from "./pages/TransactionsPage.jsx";
+const loadTransactions = () => import("./pages/TransactionsPage.jsx");
+const TransactionsPage = lazy(loadTransactions);
 import AccountsPage from "./pages/AccountsPage.jsx";
 const CategoriesPage = lazy(() => import("./pages/CategoriesPage.jsx"));
 const SettingsPage = lazy(() => import("./pages/SettingsPage.jsx"));
@@ -122,8 +123,9 @@ export default function App({
     const basePath = demo ? "/demo" : "";
     const page = pageFromPath(location.pathname);
     useEffect(() => {
-        // Warm both chunks while the ledger loads. React.lazy handles render-time errors.
+        // Warm route chunks while the ledger loads. React.lazy handles render-time errors.
         if (page === "dashboard") void Promise.allSettled([loadDashboard(), loadAnalytics()]);
+        if (page === "transactions") void Promise.allSettled([loadTransactions()]);
     }, [page]);
 
     useEffect(() => {
@@ -258,7 +260,11 @@ export default function App({
                         />
                     </Suspense>
                 )}
-                {page === "transactions" && <TransactionsPage key={location.key} />}
+                {page === "transactions" && (
+                    <Suspense fallback={<Loader size="lg" type="bars" />}>
+                        <TransactionsPage key={location.key} />
+                    </Suspense>
+                )}
                 {page === "accounts" && txProgress && (
                     <DerivedDataLoadscreen progress={txProgress} />
                 )}
