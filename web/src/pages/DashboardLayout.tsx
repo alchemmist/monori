@@ -218,7 +218,7 @@ export default function DashboardLayout({ owner, ...props }: Props) {
                         <Group gap="xs">
                             <Button
                                 variant="subtle"
-                                color="gray"
+                                c="var(--m-text-dim)"
                                 onClick={() => setDraft(defaults)}
                             >
                                 Reset layout
