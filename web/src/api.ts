@@ -1,3 +1,4 @@
+import { beginLoad, durations, traceRead } from "./loadTrace.js";
 import { cursors, sendWrite } from "./live.js";
 import type {
     AccountCreate,
@@ -91,6 +92,7 @@ const apiFetch = (url: string, opts: RequestInit = {}) => {
         Object.assign(headers, opts.headers);
     }
     if (opts.method != null && opts.method !== "GET") return sendWrite(url, opts, headers);
+    traceRead(url, headers);
     return fetch(url, { ...opts, headers });
 };
 
@@ -229,9 +231,13 @@ export const api = {
         budgetFloor,
     }: { light?: boolean; limit?: number; budgetFloor?: number } = {}): Promise<Snapshot> => {
         if (budgetFloor != null) {
+            const started = performance.now();
             const response = await apiFetch(`/api/budgets/view?floor=${budgetFloor}`);
-            if (response.status !== 404 && response.status !== 422)
-                return readView(response, budgetFloor);
+            if (response.status !== 404 && response.status !== 422) {
+                const view = await readView(response, budgetFloor);
+                durations.fetch = performance.now() - started;
+                return view;
+            }
         }
         const qs = new URLSearchParams();
         if (light) qs.set("light", "1");
@@ -646,7 +652,10 @@ export const api = {
     },
     authMe: (token: string): Promise<User> =>
         apiFetch("/api/auth/me", { headers: { Authorization: `Bearer ${token}` } }).then(
-            json(userSchema),
+            (response) => {
+                beginLoad(response, token);
+                return json(userSchema)(response);
+            },
         ),
     authPatchMe: (patch: Partial<Pick<User, "defaultAccountId">>): Promise<User> =>
         apiFetch("/api/auth/me", {
