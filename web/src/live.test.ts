@@ -139,3 +139,17 @@ it("merges late creations into the current snapshot without duplicating live row
     await pending;
     expect(useStore.getState().snapshot).toBe(fresh);
 });
+
+it("waits a poll window on capacity errors and cancels backoff immediately", async () => {
+    vi.useFakeTimers();
+    localStorage.setItem("monori_token", "session");
+    const poll = vi.fn<typeof fetch>().mockResolvedValue(new Response(null, { status: 429 }));
+    vi.stubGlobal("fetch", poll);
+    const stop = watchChanges("a", refreshLive);
+    await vi.advanceTimersByTimeAsync(19999);
+    expect(poll).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(poll).toHaveBeenCalledTimes(2);
+    stop();
+    expect(vi.getTimerCount()).toBe(0);
+});

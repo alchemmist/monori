@@ -25,7 +25,6 @@ export async function sendWrite(url: string, opts: RequestInit, headers: Record<
 }
 
 const hidden = () => document.hidden;
-const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 export function watchChanges(
     cursor: string,
@@ -34,6 +33,17 @@ export function watchChanges(
     const token = localStorage.getItem("monori_token");
     const controller = new AbortController();
     const { signal } = controller;
+    const wait = (ms: number) =>
+        new Promise<void>((resolve) => {
+            function done() {
+                clearTimeout(timer);
+                signal.removeEventListener("abort", done);
+                resolve();
+            }
+            const timer = setTimeout(done, ms);
+            if (signal.aborted) done();
+            else signal.addEventListener("abort", done, { once: true });
+        });
     const active = () => !signal.aborted && token === localStorage.getItem("monori_token");
 
     async function listen() {
@@ -63,6 +73,10 @@ export function watchChanges(
                         },
                     );
                     if (response.status === 401 || response.status === 403) return;
+                    if (response.status === 429) {
+                        await wait(20000);
+                        continue;
+                    }
                     if (!response.ok) throw new Error(response.statusText);
                     const next = change.parse(await response.json());
                     cursor = next.cursor;
@@ -70,8 +84,8 @@ export function watchChanges(
                     if (dirty) await wait(200);
                 }
                 if (dirty) {
+                    while (active() && pending && !hidden()) await wait(500);
                     if (hidden()) continue;
-                    while (active() && pending) await wait(500);
                     if (!active()) return;
                     const version = writes;
                     if (!(await refresh(() => active() && version === writes))) {
