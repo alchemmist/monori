@@ -1,4 +1,4 @@
-import { fireEvent } from "@testing-library/react";
+import { act, fireEvent } from "@testing-library/react";
 import type { GridLayoutProps } from "react-grid-layout";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { computeRange } from "../engine/budget.js";
@@ -188,4 +188,37 @@ it("snaps saved heights to the new pitch without rewriting the saved dimensions"
     check(11);
     click("Cancel");
     expect(localStorage.getItem(key)).toBe(saved);
+});
+
+it("prevents a stale editor from overwriting a newer layout and reloads on cancel", () => {
+    renderUI(dashboard());
+    click("Edit layout");
+    const newer = JSON.stringify([{ i: "year:income", x: 0, y: 0, w: 18, h: 2 }]);
+    localStorage.setItem(key, newer);
+    click("Save");
+    expect(screen.getByRole("alert")).toHaveTextContent("another tab");
+    expect(localStorage.getItem(key)).toBe(newer);
+    click("Cancel");
+    click("Edit layout");
+    click("Save");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(JSON.parse(localStorage.getItem(key)!)).toContainEqual(
+        expect.objectContaining({ i: "year:income", w: 18 }),
+    );
+});
+it("edits accounts added mid-draft without losing annual changes", () => {
+    renderUI(dashboard());
+    click("Edit layout");
+    fireEvent.click(screen.getAllByText("Resize section")[1]!);
+    act(() => {
+        seed({ accounts: [{ id: 1 }, { id: 2 }] });
+    });
+    fireEvent.click(screen.getAllByText("Resize section")[0]!);
+    click("Save");
+    expect(JSON.parse(localStorage.getItem(key)!)).toEqual(
+        expect.arrayContaining([
+            expect.objectContaining({ i: "account:2", w: 16 }),
+            expect.objectContaining({ i: "year:income", w: 16 }),
+        ]),
+    );
 });

@@ -109,15 +109,18 @@ export default function DashboardLayout({ owner, ...props }: Props) {
     const key = `monori.dashboard.layout.v1.${owner}`;
     const [saved, setSaved] = useState(() => load(key));
     const [draft, setDraft] = useState<Widget[] | null>(null);
-    const [error, setError] = useState(false);
+    const [error, setError] = useState("");
     const movable = draft !== null;
     const pitch = gridPitch(width);
     const scale = savedStride / pitch;
     const cards = useDashboardCards({ ...props, fluidDonuts: width >= 660 });
     const annual = useAnalyticsCards(props);
     const { nodes, layout: defaults } = dashboardLayout(cards, annual);
-    const positions = new Map((draft ?? saved).map((item) => [item.i, item]));
-    const items = defaults.map((item) => positions.get(item.i) ?? item);
+    function reconcile(source: Widget[]) {
+        const positions = new Map(source.map((item) => [item.i, item]));
+        return defaults.map((item) => positions.get(item.i) ?? item);
+    }
+    const items = reconcile(draft ?? saved);
     function limits(item: Widget) {
         const { minWidth, minHeight } = nodes.get(item.i)!;
         return {
@@ -127,31 +130,39 @@ export default function DashboardLayout({ owner, ...props }: Props) {
     }
     function move(layout: Layout) {
         if (!movable) return;
+        const boxes = new Map(layout.map((box) => [box.i, box]));
         setDraft(
             (current) =>
-                current?.map((item) => {
-                    const box = layout.find((b) => b.i === item.i);
+                current &&
+                reconcile(current).map((item) => {
+                    const box = boxes.get(item.i);
                     if (!box) return item;
                     const { x, y, w, h } = box;
                     return { ...item, x, y: y / scale, w, h: h / scale };
-                }) ?? null,
+                }),
         );
     }
     function save() {
         try {
+            if (JSON.stringify(load(key)) !== JSON.stringify(saved)) {
+                setError("Layout changed in another tab. Cancel to load the latest layout.");
+                return;
+            }
             localStorage.setItem(key, JSON.stringify(items));
             setSaved(items);
             setDraft(null);
-            setError(false);
+            setError("");
         } catch {
-            setError(true);
+            setError("Could not save this layout in your browser.");
         }
     }
     const guide = useMemo<(React.CSSProperties & { "--dash-grid-guides": string }) | undefined>(
         () => (movable && width >= 660 ? { "--dash-grid-guides": guides(width) } : undefined),
         [movable, width],
     );
-    const main = items.filter((item) => !yearly(item));
+    const main: Widget[] = [],
+        annualItems: Widget[] = [];
+    for (const item of items) (yearly(item) ? annualItems : main).push(item);
     const [mainResize] = useState(createResizeBehavior);
     const [annualResize] = useState(createResizeBehavior);
     function renderGrid(section: Widget[], resize: ReturnType<typeof createResizeBehavior>) {
@@ -226,8 +237,9 @@ export default function DashboardLayout({ owner, ...props }: Props) {
                             <Button
                                 variant="default"
                                 onClick={() => {
+                                    setSaved(load(key));
                                     setDraft(null);
-                                    setError(false);
+                                    setError("");
                                 }}
                             >
                                 Cancel
@@ -246,12 +258,12 @@ export default function DashboardLayout({ owner, ...props }: Props) {
                     )}
                 </Group>
             </Group>
-            {error && <p role="alert">Could not save this layout in your browser.</p>}
+            {error && <p role="alert">{error}</p>}
             {movable && <p>Drag a grip to move a card or either bottom corner to resize.</p>}
             {renderGrid(main, mainResize)}
             <div className="dash-section">
                 {annual.heading}
-                {renderGrid(items.filter(yearly), annualResize)}
+                {renderGrid(annualItems, annualResize)}
             </div>
         </section>
     );
