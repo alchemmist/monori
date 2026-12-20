@@ -196,6 +196,10 @@ def test_scope(api: Api, client: TestClient) -> None:
         client.post("/api/rules/apply", json={"token": token, "ids": [first, third]}).status_code
         == 409
     )
+    assert (
+        client.post("/api/rules/apply", json={"token": token, "ids": [first, first]}).status_code
+        == 422
+    )
     assert client.post("/api/rules/apply", json={"token": token, "ids": [first]}).json() == {
         "updated": 1
     }
@@ -208,6 +212,7 @@ def test_scope(api: Api, client: TestClient) -> None:
     [
         ("date", "equals", "2026-02-31"),
         ("date", "above", "2026"),
+        ("amount", "between", "100"),
         ("direction", "equals", "debit"),
         ("description", "below", "0"),
     ],

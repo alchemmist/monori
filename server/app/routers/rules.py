@@ -311,6 +311,8 @@ def apply_rules(body: Confirmation, user: User) -> dict[str, int]:
         if result.token != body.token:
             raise HTTPException(409, "Ledger or rules changed. Preview again.")
         selected = set(body.ids) if body.ids is not None else None
+        if body.ids is not None and len(set(body.ids)) != len(body.ids):
+            raise HTTPException(422, "Duplicate transaction IDs.")
         updates = [
             (x.category, x.comment, x.id)
             for x in result.rows
