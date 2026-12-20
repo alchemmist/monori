@@ -3,8 +3,10 @@
 
 from concurrent.futures import ThreadPoolExecutor
 
+import pytest
 from fastapi.testclient import TestClient
 
+from monori.server.app import live
 from monori.server.tests.conftest import login_as
 
 
@@ -35,3 +37,10 @@ def test_pending_poll(client: TestClient) -> None:
         poll = pool.submit(client.get, f"/api/changes?since={cursor}")
         assert client.post("/api/accounts", json={"name": "Third wallet"}).is_success
         assert poll.result(timeout=3).json()["refresh"] is True
+
+
+def test_poll_limit(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Excess waits are rejected without blocking snapshot requests."""
+    monkeypatch.setattr(live, "_MAX_POLLS", 0)
+    cursor = client.get("/api/snapshot").headers["x-monori-cursor"]
+    assert client.get(f"/api/changes?since={cursor}").status_code == 429

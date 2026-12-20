@@ -63,7 +63,9 @@ Mixed-source changes or a server restart cause a conservative refresh.
 
 This targets a **single API worker**. Notifications are in memory, scoped to
 the authenticated user, and triggered by successful financial REST and MCP
-writes. Scheduled jobs and direct database edits do not publish notifications.
+writes, admin deletions and manual background sync completion. Each user may
+hold 16 concurrent waits; excess waits receive HTTP 429.
+Scheduled jobs and direct database edits do not publish notifications.
 Do not distribute polls across independent workers; their cursors differ.
 
 ### `GET /api/snapshot`

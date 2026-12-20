@@ -3,11 +3,12 @@
 
 import asyncio
 import contextlib
+import threading
 from dataclasses import dataclass, field
 from typing import Annotated
 from uuid import uuid4
 
-from fastapi import Depends, Request, Response
+from fastapi import Depends, HTTPException, Request, Response
 
 from monori.server.app.auth import AuthenticatedUser, current_user
 
@@ -19,23 +20,30 @@ class Revision:
     cursor: str = field(default_factory=lambda: uuid4().hex)
     previous: tuple[str, ...] = ()
     source: str = ""
-    changed: asyncio.Event = field(default_factory=asyncio.Event)
 
 
+_lock = threading.RLock()
+_MAX_POLLS = 16
+_waiters: dict[int, dict[asyncio.Event, asyncio.AbstractEventLoop]] = {}
 _revisions: dict[int, Revision] = {}
 
 
 def revision(user_id: int) -> Revision:
     """Read the cursor before starting the snapshot query."""
-    return _revisions.setdefault(user_id, Revision())
+    with _lock:
+        if user_id not in _revisions:
+            _revisions[user_id] = Revision()
+        return _revisions[user_id]
 
 
 def publish(user_id: int, source: str = "") -> None:
     """Wake every waiting tab after a successful write."""
-    old = revision(user_id)
-    previous = old.previous[-31:] if source and source == old.source else ()
-    _revisions[user_id] = Revision(previous=(*previous, old.cursor), source=source[:64])
-    old.changed.set()
+    with _lock:
+        old = revision(user_id)
+        previous = old.previous[-31:] if source and source == old.source else ()
+        _revisions[user_id] = Revision(previous=(*previous, old.cursor), source=source[:64])
+        for event, loop in _waiters.get(user_id, {}).items():
+            loop.call_soon_threadsafe(event.set)
 
 
 async def identify(
@@ -53,11 +61,25 @@ async def changes(
 ) -> dict[str, str | bool]:
     """Wait without holding a database connection or a worker thread."""
     response.headers["Cache-Control"] = "no-store"
-    current = revision(user.id)
-    if current.cursor == since:
-        with contextlib.suppress(TimeoutError):
-            await asyncio.wait_for(current.changed.wait(), timeout=20)
+    with _lock:
         current = revision(user.id)
+        if current.cursor != since:
+            return _result(request, current, since)
+        waiting = _waiters.setdefault(user.id, {})
+        if len(waiting) >= _MAX_POLLS:
+            raise HTTPException(429, "Too many active change polls")
+        event = asyncio.Event()
+        waiting[event] = asyncio.get_running_loop()
+    try:
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(event.wait(), timeout=20)
+    finally:
+        with _lock:
+            del waiting[event]
+    return _result(request, revision(user.id), since)
+
+
+def _result(request: Request, current: Revision, since: str) -> dict[str, str | bool]:
     source = request.headers.get("x-monori-tab")
     own = bool(source and since in current.previous and current.source == source)
     return {"cursor": current.cursor, "refresh": current.cursor != since and not own}

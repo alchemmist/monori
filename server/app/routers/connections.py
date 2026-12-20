@@ -33,7 +33,7 @@ from pydantic import ConfigDict, Field, TypeAdapter
 from pydantic.dataclasses import dataclass as pydantic_dataclass
 
 from monori.common import JsonObject
-from monori.server.app import crypto, preview_storage, sync_lease, sync_schedule
+from monori.server.app import crypto, live, preview_storage, sync_lease, sync_schedule
 from monori.server.app import db as dbmod
 from monori.server.app.auth import AuthenticatedUser, current_user
 from monori.server.app.connectors import base as connectors
@@ -1315,6 +1315,7 @@ def _background(
         log.exception("Background sync interrupted", exc_info=RuntimeError("Worker error redacted"))
     finally:
         _slots.release()
+        live.publish(run.deliveries[0].user_id)
 
 
 def _accepted(context: SyncContext, run: _ManualRun) -> sync_progress.Progress:
