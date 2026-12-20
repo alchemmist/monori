@@ -10,7 +10,7 @@ COPY kernel ./kernel
 COPY mfk ./mfk
 RUN make mfk-web
 
-FROM node:22-alpine AS development
+FROM node:22-alpine3.24 AS development
 COPY --from=wasm /build/web/mfk /opt/mfk
 
 FROM development AS web

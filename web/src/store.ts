@@ -1,3 +1,4 @@
+import { cursors } from "./live.js";
 import { z } from "zod";
 import { utility, balances, number as minor } from "./engine/kernel.js";
 import { create } from "zustand";
@@ -44,6 +45,7 @@ const TRANSACTION_PATCH_KEYS = [
 ] satisfies ReadonlyArray<keyof TransactionPatch>;
 
 interface StoreState {
+    cursor: string | null;
     snapshot: Snapshot | null;
     loading: boolean;
     txProgress: { loaded: number; total: number } | null;
@@ -153,6 +155,7 @@ let snapshotReplacementEpoch = {};
 
 /** Each hidden-list read owns its response; session changes invalidate old reads. */
 let hiddenEpoch = {};
+let hiddenRequest: object | null = null;
 let hiddenRevisions = new Map<
     Id,
     { revision: { hidden: boolean; row: Transaction }; confirmedHidden: boolean }
@@ -329,6 +332,7 @@ const restoredTabs = loadTabs();
 let nextTabId = restoredTabs.reduce((max, t) => Math.max(max, t.id), 0) + 1;
 
 export const useStore = create<StoreState>((set, get) => ({
+    cursor: null,
     snapshot: null,
     loading: true,
     /** `{loaded, total}` while the background fill runs, null when it's done. */
@@ -437,7 +441,7 @@ export const useStore = create<StoreState>((set, get) => ({
         resetBudgetSession();
         localStorage.removeItem("monori_token");
         get().setTabs([]);
-        set({ user: null, hiddenTx: null });
+        set({ user: null, hiddenTx: null, cursor: null });
     },
 
     /**
@@ -478,7 +482,7 @@ export const useStore = create<StoreState>((set, get) => ({
             )
                 return "Transaction list changed during refresh. Please retry.";
             snapshotReplacementEpoch = {};
-            set({ snapshot, loading: false, error: null });
+            set({ snapshot, cursor: cursors.get(snapshot) ?? null, loading: false, error: null });
         } catch (e) {
             const error = String(e);
             if (request === loadGeneration && generation === fillGeneration && !preserveView)
@@ -1211,7 +1215,7 @@ export const useStore = create<StoreState>((set, get) => ({
             return;
         }
         sessionStamp();
-        const epoch = (hiddenEpoch = {});
+        const epoch = (hiddenRequest = hiddenEpoch = {});
         const mutationEpoch = txMutationEpoch;
         try {
             let rows: Transaction[] = [];
@@ -1245,6 +1249,8 @@ export const useStore = create<StoreState>((set, get) => ({
                     content: String(e),
                 },
             });
+        } finally {
+            if (hiddenRequest === epoch) hiddenRequest = null;
         }
     },
 
@@ -1511,10 +1517,13 @@ export const useStore = create<StoreState>((set, get) => ({
     },
 
     async createAccount(body) {
-        const snapshot = requireSnapshot(get().snapshot);
+        const stamp = sessionStamp();
         const id = isDemo()
-            ? Math.max(0, ...snapshot.accounts.map((a) => a.id)) + 1
+            ? Math.max(0, ...requireSnapshot(get().snapshot).accounts.map((a) => a.id)) + 1
             : (await api.createAccount(body)).id;
+        assertCurrentSession(stamp);
+        const snapshot = requireSnapshot(get().snapshot);
+        if (snapshot.accounts.some((row) => row.id === id)) return id;
         const accounts = [
             ...snapshot.accounts,
             {
@@ -1895,10 +1904,13 @@ export const useStore = create<StoreState>((set, get) => ({
     },
 
     async createCategory(body) {
-        const snapshot = requireSnapshot(get().snapshot);
+        const stamp = sessionStamp();
         const id = isDemo()
-            ? Math.max(0, ...snapshot.categories.map((c) => c.id)) + 1
+            ? Math.max(0, ...requireSnapshot(get().snapshot).categories.map((c) => c.id)) + 1
             : (await api.createCategory(body)).id;
+        assertCurrentSession(stamp);
+        const snapshot = requireSnapshot(get().snapshot);
+        if (snapshot.categories.some((row) => row.id === id)) return id;
         const categories = [
             ...snapshot.categories,
             {
@@ -2014,10 +2026,13 @@ export const useStore = create<StoreState>((set, get) => ({
     },
 
     async createGroup(body) {
-        const snapshot = requireSnapshot(get().snapshot);
+        const stamp = sessionStamp();
         const id = isDemo()
-            ? Math.max(0, ...snapshot.groups.map((g) => g.id)) + 1
+            ? Math.max(0, ...requireSnapshot(get().snapshot).groups.map((g) => g.id)) + 1
             : (await api.createGroup(body)).id;
+        assertCurrentSession(stamp);
+        const snapshot = requireSnapshot(get().snapshot);
+        if (snapshot.groups.some((row) => row.id === id)) return id;
         const groups = [...snapshot.groups, { id, name: body.name, kind: body.kind, sort: 1e9 }];
         set({ snapshot: { ...snapshot, groups } });
         return id;
@@ -2167,4 +2182,25 @@ function refundTargets(snapshot: Snapshot, refund: Transaction): Record<string, 
     return utility(z.record(z.string(), z.array(z.string().nullable())), {
         eligible: { credit: refund.amount, purchases, linked },
     });
+}
+
+export async function refreshLive(current: () => boolean) {
+    const before = useStore.getState();
+    if (!before.snapshot || before.txProgress || before.loading) return false;
+    const generation = loadGeneration;
+    const snapshot = await api.snapshot();
+    const state = useStore.getState();
+    if (!current() || state.snapshot !== before.snapshot || generation !== loadGeneration)
+        return false;
+    snapshotReplacementEpoch = {};
+    fillGeneration = {};
+    const reloadHidden = state.hiddenTx !== null || hiddenRequest === hiddenEpoch;
+    useStore.setState({
+        snapshot,
+        error: null,
+        hiddenTx: null,
+        cursor: cursors.get(snapshot) ?? state.cursor,
+    });
+    if (reloadHidden) void state.loadHiddenTx();
+    return true;
 }

@@ -17,11 +17,13 @@ export default function BudgetCell({ value, onChange, onSelect, tabIndex = 0 }: 
     const normalizedValue = normalizeKop(value);
     const display = amountInput(normalizedValue);
     const [editing, setEditing] = useState(false);
+    const [baseline, setBaseline] = useState(normalizedValue);
     const [draft, setDraft] = useState("");
     const amount = useAmountField(setDraft);
 
     const start = () => {
         onSelect?.();
+        setBaseline(normalizedValue);
         setDraft(display);
         setEditing(true);
     };
@@ -29,7 +31,7 @@ export default function BudgetCell({ value, onChange, onSelect, tabIndex = 0 }: 
     const commit = () => {
         const kop = parseRub(draft);
         setEditing(false);
-        if (kop !== null && kop !== normalizedValue) onChange(kop);
+        if (kop !== null && kop !== baseline && kop !== normalizedValue) onChange(kop);
     };
 
     if (editing) {

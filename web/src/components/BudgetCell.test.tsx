@@ -96,3 +96,13 @@ describe("BudgetCell", () => {
         expect(onChange).toHaveBeenCalledWith(0);
     });
 });
+
+it("does not write an unchanged draft over a live update", async () => {
+    const change = vi.fn();
+    const { user, rerender } = renderUI(<BudgetCell value={10000} onChange={change} />);
+    await user.click(screen.getByRole("button"));
+    rerender(<BudgetCell value={20000} onChange={change} />);
+    await user.tab();
+    expect(change).not.toHaveBeenCalled();
+    expect(screen.getByRole("button")).toHaveTextContent("200");
+});

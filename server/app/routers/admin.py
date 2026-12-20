@@ -14,7 +14,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import ConfigDict, Field
 from pydantic.dataclasses import dataclass as pydantic_dataclass
 
-from monori.server.app import auth
+from monori.server.app import auth, live
 from monori.server.app import db as dbmod
 from monori.server.app.admin import admin_user
 from monori.server.app.db_records import (
@@ -446,6 +446,7 @@ def delete_user_transactions(
             c.rollback()
             raise HTTPException(400, "some transactions do not belong to this user")
         c.commit()
+        live.publish(uid)
         return {"deleted": deleted}
     finally:
         c.close()

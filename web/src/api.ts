@@ -1,3 +1,4 @@
+import { cursors, sendWrite } from "./live.js";
 import type {
     AccountCreate,
     AccountPatch,
@@ -89,6 +90,7 @@ const apiFetch = (url: string, opts: RequestInit = {}) => {
     } else if (opts.headers != null) {
         Object.assign(headers, opts.headers);
     }
+    if (opts.method != null && opts.method !== "GET") return sendWrite(url, opts, headers);
     return fetch(url, { ...opts, headers });
 };
 
@@ -204,7 +206,12 @@ export const api = {
         if (light) qs.set("light", "1");
         if (limit != null) qs.set("limit", String(limit));
         const q = qs.toString();
-        return apiFetch(`/api/snapshot${q === "" ? "" : `?${q}`}`).then(json(snapshotSchema));
+        return apiFetch(`/api/snapshot${q === "" ? "" : `?${q}`}`).then(async (response) => {
+            const snapshot = await json(snapshotSchema)(response);
+            const cursor = response.headers.get("X-Monori-Cursor");
+            if (cursor != null) cursors.set(snapshot, cursor);
+            return snapshot;
+        });
     },
     transactions: ({
         limit = 1000,
