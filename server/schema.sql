@@ -105,6 +105,8 @@ CREATE TABLE IF NOT EXISTS transactions (
   source TEXT NOT NULL DEFAULT 'import',
   batch_id INTEGER REFERENCES import_batches (id) ON DELETE SET NULL,
   hidden INTEGER NOT NULL DEFAULT 0, -- excluded everywhere but kept for sync dedup
+  currency TEXT NOT NULL DEFAULT '',
+  card TEXT NOT NULL DEFAULT '',
   bank_operation TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_tx_date ON transactions (date);

@@ -116,6 +116,28 @@ describe("ImportPanel", () => {
         await waitFor(() => expect(close).toHaveBeenCalled());
     });
 
+    it("assigns one account to all rows and checks duplicates in one request", async () => {
+        const rows = [
+            { date: "2026-07-03", description: "Shop", amount: -500, accountId: null },
+            { date: "2026-07-04", description: "Cafe", amount: -300, accountId: 1, card: "*0012" },
+        ];
+        vi.spyOn(api, "importPreview").mockResolvedValue({ rows, errors: [] });
+        const dups = vi
+            .spyOn(api, "importDuplicates")
+            .mockResolvedValue({ duplicates: [true, false] });
+        const commit = vi
+            .spyOn(useStore.getState(), "commitImport")
+            .mockResolvedValue({ inserted: 1 });
+        const { container, user } = renderUI(<ImportPanel onClose={vi.fn()} />);
+        upload(container);
+        await user.click(await screen.findByRole("button", { name: "Set account for all rows" }));
+        await user.click(await screen.findByRole("option", { name: "Cash" }));
+        expect(dups).toHaveBeenCalledTimes(1);
+        expect(dups).toHaveBeenCalledWith(rows.map((row) => ({ ...row, accountId: 2 })));
+        await user.click(await screen.findByRole("button", { name: "Import 1" }));
+        expect(commit).toHaveBeenCalledWith([{ ...rows[1], accountId: 2, duplicate: false }]);
+    });
+
     it("blocks import until every row has an account and re-checks duplicates on change", async () => {
         vi.spyOn(api, "importPreview").mockResolvedValue({
             rows: [

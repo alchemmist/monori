@@ -150,6 +150,8 @@ class TransactionResponse:
     refund_amounts: dict[int, int] = Field(
         ..., serialization_alias="refundAmounts", validation_alias="refundAmounts"
     )
+    currency: str = Field(default="", exclude_if=lambda value: not value)
+    card: str = Field(default="", exclude_if=lambda value: not value)
     bank_url: str | None = Field(
         default=None,
         serialization_alias="bankUrl",
@@ -292,6 +294,8 @@ def serialize_tx(
         comment=transaction.comment,
         source=transaction.source,
         hidden=transaction.hidden,
+        currency=transaction.currency,
+        card=transaction.card,
         bank_url=detail_url(transaction.bank_operation),
         refund_of_id=refund_of_id,
         refund_part_id=refund_part_id,
@@ -411,7 +415,8 @@ LIGHT_SNAPSHOT_TX_LIMIT = 500
 
 TX_COLUMNS = (
     "SELECT t.id, t.date, t.amount, t.description, t.bank_category, t.mcc,"
-    " t.category_id, t.account_id, t.transfer_id, t.comment, t.source, t.hidden, t.bank_operation"
+    " t.category_id, t.account_id, t.transfer_id, t.comment, t.source, t.hidden,"
+    " t.bank_operation, t.currency, t.card"
     " FROM transactions t JOIN accounts a ON a.id = t.account_id"
     " WHERE a.user_id=? AND t.hidden = 0"
 )

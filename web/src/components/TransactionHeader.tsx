@@ -11,10 +11,12 @@ const columns = [
     { label: "Date", width: 128, min: 122 },
     { label: "Description", width: undefined, min: 100 },
     { label: "Amount", width: 128, min: 96 },
-    { label: "Bank category", width: 164, min: 130 },
+    { label: "Currency", width: 96, min: 84 },
+    { label: "Card", width: 78, min: 66 },
+    { label: "Bank category", width: 144, min: 130 },
     { label: "Account", width: 132, min: 96 },
-    { label: "Category", width: 166, min: 98 },
-    { label: "Comment", width: 248, min: 112 },
+    { label: "Category", width: 146, min: 98 },
+    { label: "Comment", width: 166, min: 112 },
 ];
 const minimum = columns.reduce((total, column) => total + column.min, 0);
 const fixedWidth = columns.reduce((total, column) => total + (column.width ?? 0), 0);

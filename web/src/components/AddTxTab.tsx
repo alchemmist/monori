@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react"
 import { Button, SegmentedControl } from "@mantine/core";
 import { useStore } from "../store.js";
 import { orderedGroups, categoriesByGroup } from "../categoryOrder.js";
-import { money, parseRub } from "../format.js";
+import { money, rubExact, parseRub } from "../format.js";
 import { FSelect, FTextInput } from "../ui/fields.jsx";
 import Tab from "../ui/Tab.jsx";
 import Txt from "../ui/Txt.jsx";
@@ -51,9 +51,12 @@ export default function AddTxTab({ onClose }: { onClose: () => void }) {
 
     const [direction, setDirection] = useState("expense");
     const [amount, setAmount] = useState("");
+    const [currency, setCurrency] = useState("");
+    const [card, setCard] = useState("");
     const [description, setDescription] = useState("");
     const [date, setDate] = useState(today());
     const [account, setAccount] = useState(accounts[0] ? String(accounts[0].id) : "");
+    const accountCurrency = accounts.find((a) => String(a.id) === account)?.currency;
     const [category, setCategory] = useState<string | null>(null);
     const [comment, setComment] = useState("");
     const [busy, setBusy] = useState(false);
@@ -77,7 +80,13 @@ export default function AddTxTab({ onClose }: { onClose: () => void }) {
     }, [account, accounts]);
 
     const amountKop = parseRub(amount);
-    const valid = !!account && !!date && amountKop != null && amountKop > 0;
+    const valid =
+        (!currency || currency.length === 3) &&
+        (!card || card.length === 4) &&
+        !!account &&
+        !!date &&
+        amountKop != null &&
+        amountKop > 0;
 
     const add = async () => {
         if (!valid || busy) return;
@@ -87,6 +96,8 @@ export default function AddTxTab({ onClose }: { onClose: () => void }) {
                 date: `${date}T12:00:00`,
                 amount: direction === "income" ? amountKop : -amountKop,
                 accountId: +account,
+                ...(currency && { currency }),
+                ...(card && { card: `*${card}` }),
                 description: description.trim(),
                 categoryId: category == null || category === "" ? null : +category,
                 comment: comment.trim(),
@@ -163,8 +174,32 @@ export default function AddTxTab({ onClose }: { onClose: () => void }) {
                 <FSelect
                     label="Account"
                     value={account || null}
-                    onChange={setAccount}
+                    onChange={(value) => {
+                        setAccount(value);
+                        setCard("");
+                        setCurrency("");
+                    }}
                     data={accounts.map((a) => ({ value: String(a.id), label: a.name }))}
+                />
+                <FTextInput
+                    label="Currency"
+                    placeholder={accountCurrency ?? "USD"}
+                    value={currency}
+                    onChange={(e) =>
+                        setCurrency(
+                            e.target.value
+                                .toUpperCase()
+                                .replace(/[^A-Z]/g, "")
+                                .slice(0, 3),
+                        )
+                    }
+                />
+                <FTextInput
+                    label="Card (last 4 digits)"
+                    placeholder="1234"
+                    inputMode="numeric"
+                    value={card}
+                    onChange={(e) => setCard(e.target.value.replace(/\D/g, "").slice(-4))}
                 />
                 <FSelect
                     label="Category"
@@ -196,7 +231,10 @@ export default function AddTxTab({ onClose }: { onClose: () => void }) {
                             <div key={t.id} className="addtx-recent__row">
                                 <span className="addtx-recent__desc">{t.description || "—"}</span>
                                 <span className={`money num ${t.amount > 0 ? "money_pos" : ""}`}>
-                                    {money(t.amount)}
+                                    {t.currency
+                                        ? `${rubExact(t.amount)} ${t.currency}`
+                                        : money(t.amount)}{" "}
+                                    {t.card}
                                 </span>
                             </div>
                         ))}

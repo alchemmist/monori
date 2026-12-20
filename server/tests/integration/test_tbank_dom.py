@@ -72,6 +72,7 @@ def test_dom_sync(client: TestClient, api: Api, monkeypatch: pytest.MonkeyPatch)
         body = response.json()
         assert (body["inserted"], body["skipped"]) == counts
         assert body["periods"][0]["outcome"] == "partial"
+    assert {(tx.currency, tx.card) for tx in api.snapshot().transactions} == {("RUB", "*0123")}
     expected = {
         f"https://www.tbank.ru/mybank/operations/{n}": amount
         for n, amount in [(11, -200), (12, -200), (13, 500)]

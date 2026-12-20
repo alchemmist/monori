@@ -5,7 +5,7 @@ import { api } from "../api.js";
 import { readStatementFile } from "../importFile.js";
 import { refundMerchantKeys, reserveRefunds } from "../engine/refunds.js";
 import { useStore } from "../store.js";
-import { money, fmtDate } from "../format.js";
+import { money, rubExact, fmtDate } from "../format.js";
 import InlineSelect from "../ui/InlineSelect.jsx";
 import Tab from "../ui/Tab.jsx";
 import Tag from "../ui/Tag.jsx";
@@ -143,10 +143,10 @@ export default function ImportPanel({ onClose }: { onClose: () => void }) {
         }
     };
 
-    const changeAccount = (index: number, value: string | null) => {
+    const changeAccount = (index: number | "all", value: string | null) => {
         if (!rows) return;
         const nextRows = rows.map((row, i) =>
-            i === index
+            index === "all" || i === index
                 ? { ...row, accountId: value == null || value === "" ? null : Number(value) }
                 : row,
         );
@@ -233,6 +233,16 @@ export default function ImportPanel({ onClose }: { onClose: () => void }) {
                             marginBottom: 12,
                         }}
                     >
+                        {rows.length > 1 && (
+                            <InlineSelect
+                                searchable
+                                disabled={busy}
+                                value={null}
+                                placeholder="Set account for all rows"
+                                data={accountOptions}
+                                onChange={(value) => changeAccount("all", value)}
+                            />
+                        )}
                         <Tag theme="success">{fresh} new</Tag>
                         <Tag theme="warning">{rows.length - fresh} duplicates skipped</Tag>
                         {checkingDuplicates && <Tag theme="info">checking duplicates</Tag>}
@@ -314,7 +324,9 @@ export default function ImportPanel({ onClose }: { onClose: () => void }) {
                                                 <span
                                                     className={`money num ${row.amount > 0 ? "money_pos" : ""}`}
                                                 >
-                                                    {money(row.amount)}
+                                                    {row.currency
+                                                        ? `${rubExact(row.amount)} ${row.currency}`
+                                                        : money(row.amount)}
                                                 </span>
                                             </td>
                                             <td

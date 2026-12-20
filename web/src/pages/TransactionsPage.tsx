@@ -797,7 +797,11 @@ export default function TransactionsPage() {
         const transactionId =
             typeof t.id === "number" ? t.id : "parentId" in t ? t.parentId : undefined;
         if (transactionId == null) return null;
-        const amount = transactionMoney(t.amount);
+        const currency = t.currency || acctById.get(t.accountId)?.currency || "";
+        const amount =
+            currency && currency !== "RUB"
+                ? transactionAmount.format(t.amount / 100)
+                : transactionMoney(t.amount);
         // Historical assignments stay visible without becoming searchable choices.
         const categoryLabel = t.categoryId != null ? catById.get(t.categoryId)?.name : undefined;
         const editable = !splitPart && isEditable(t, leg);
@@ -920,6 +924,8 @@ export default function TransactionsPage() {
                         </Button>
                     )}
                 </td>
+                <td style={{ textAlign: "left" }}>{currency}</td>
+                <td style={{ textAlign: "left" }}>{t.card}</td>
                 <td style={{ textAlign: "left", color: "var(--m-text-dim)" }}>{t.bankCategory}</td>
                 <td className="tx-cell" style={{ textAlign: "left" }}>
                     {t.transferId != null || t.hidden === true || splitPart ? (
@@ -1349,7 +1355,10 @@ export default function TransactionsPage() {
                     <tbody ref={bodyRef} {...handlers}>
                         {padTop > 0 && (
                             <tr aria-hidden="true">
-                                <td colSpan={8} style={{ height: padTop, padding: 0, border: 0 }} />
+                                <td
+                                    colSpan={10}
+                                    style={{ height: padTop, padding: 0, border: 0 }}
+                                />
                             </tr>
                         )}
                         {visibleRows.map((item, index) =>
@@ -1374,7 +1383,7 @@ export default function TransactionsPage() {
                         {padBottom > 0 && (
                             <tr aria-hidden="true">
                                 <td
-                                    colSpan={8}
+                                    colSpan={10}
                                     style={{ height: padBottom, padding: 0, border: 0 }}
                                 />
                             </tr>
@@ -1382,7 +1391,7 @@ export default function TransactionsPage() {
                         {filtered.length === 0 && (
                             <tr>
                                 <td
-                                    colSpan={8}
+                                    colSpan={10}
                                     style={{
                                         textAlign: "center",
                                         color: "var(--m-text-faint)",

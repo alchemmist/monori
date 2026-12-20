@@ -23,6 +23,7 @@ from monori.server.app.importer import (
     ParseError,
     build_rules,
     categorize,
+    masked_card,
     parse_statement,
     tx_hash,
 )
@@ -71,7 +72,9 @@ class CommitRow:
     date: TransactionDate
     amount: Money
     description: str = ""
-    bank_category: str = ""
+    bank_category: str = Field(default="", alias="bankCategory")
+    currency: str = Field(default="", pattern="^([A-Z]{3})?$")
+    card: str = ""
     mcc: str = ""
     account_id: int | None = Field(default=None, alias="accountId")
     category_id: int | None = Field(default=None, alias="categoryId")
@@ -102,6 +105,7 @@ class ImportRowResponse:
     bank_category: str
     mcc: str
     card: str
+    currency: str
     duplicate: bool
     hash: str
     account_id: int | None = Field(
@@ -231,7 +235,8 @@ def _serialize_import_row(row: ImportRow) -> ImportRowResponse:
         description=row.description,
         bank_category=row.bank_category,
         mcc=row.mcc,
-        card=row.card,
+        card=masked_card(row.card),
+        currency=row.currency,
         account_id=row.account_id,
         category_id=row.category_id,
         duplicate=row.duplicate,
@@ -451,7 +456,8 @@ def import_commit(
                     description=r.description,
                     bank_category=r.bank_category,
                     mcc=r.mcc,
-                    card="",
+                    card=r.card,
+                    currency=r.currency,
                     category_id=r.category_id,
                 ),
             )

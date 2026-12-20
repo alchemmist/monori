@@ -194,11 +194,13 @@ class _HistoryHtmlParser(HTMLParser):
             self.in_paragraph = False
         elif tag == "a" and self.in_item:
             amount = next((value for value in self.paragraphs[1:] if AMOUNT_RE.search(value)), "")
+            card = re.search(r"[*•]\s*([0-9]{4})(?!\d)", " ".join(self.paragraphs[1:]))
             self.times.append(self.heading_time)
             self.anchors.append(self.anchor)
             self.items.append(
                 {
                     "titles": cast("list[JsonValue]", self.paragraphs[:1]),
+                    **({"card": "*" + card[1]} if card else {}),
                     "amount": amount,
                     "date": self.heading,
                 }
@@ -281,6 +283,7 @@ def parse_payment_item(
         bank_category="",
         mcc="",
         card="",
+        currency="RUB",
     )
 
 
@@ -414,7 +417,8 @@ def _viewport(
                 str(titles[0]),
                 "",
                 "",
-                "",
+                str(raw.get("card", "")),
+                currency="RUB",
                 bank_operation=operation_ref("yandex_pay", anchor),
             )
         except _UncertainHistoryError as error:
@@ -1437,6 +1441,7 @@ class YandexPayConnector(PlaywrightConnector):
             titles.append(amount)
             try:
                 row = parse_payment_item(titles, [date_text], year=item_year, reference_date=today)
+                row.card = str(item.get("card", ""))
                 row.bank_operation = operation_ref("yandex_pay", anchor)
             except (ConnectorError, ValueError) as error:
                 raise PublicConnectorError(HISTORY_FORMAT_CHANGED) from error

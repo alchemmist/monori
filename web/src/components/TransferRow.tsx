@@ -63,7 +63,7 @@ export default function TransferRow({
             <td>
                 <span className="money num tx-transfer__amount">{money(item.amount)}</span>
             </td>
-            <td colSpan={4} style={{ textAlign: "left" }}>
+            <td colSpan={6} style={{ textAlign: "left" }}>
                 <span className="tx-transfer__label">Transfer</span>
             </td>
         </tr>

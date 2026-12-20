@@ -20,14 +20,15 @@ from monori.server.app.importer import (
     CategoryRule,
     build_rules,
     categorize,
+    masked_card,
     tx_hash,
 )
 
 INSERT_SQL = """
 INSERT INTO transactions
    (date, amount, description, bank_category, mcc, category_id, account_id,
-    batch_id, hash, source, bank_operation)
-   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    batch_id, hash, source, bank_operation, currency, card)
+   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 """
 
 
@@ -315,6 +316,8 @@ def commit_rows(
                 h,
                 source,
                 r.bank_operation if source == TransactionSource.SYNC else None,
+                r.currency,
+                masked_card(r.card),
             ),
         )
         inserted += 1

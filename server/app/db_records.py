@@ -281,6 +281,8 @@ class TransactionRecord:
     comment: str
     source: TransactionSource
     hidden: bool
+    currency: str = ""
+    card: str = ""
     bank_operation: str | None = None
 
     @classmethod
@@ -300,6 +302,8 @@ class TransactionRecord:
             comment=row_str(row, "comment"),
             source=row_enum(row, "source", TransactionSource),
             hidden=row_bool(row, "hidden"),
+            currency=row_str(row, "currency") if "currency" in keys else "",
+            card=row_str(row, "card") if "card" in keys else "",
             bank_operation=row_optional_str(row, "bank_operation")
             if "bank_operation" in keys
             else None,

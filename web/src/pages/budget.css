@@ -666,8 +666,8 @@
     }
 
     .tx-table .budget-grid {
-        /* Keep date, description and amount in view before the 710px of detail columns. */
-        min-width: clamp(1100px, calc(100vw + 710px), 1120px);
+        /* Keep date, description and amount in view before the 762px of detail columns. */
+        min-width: clamp(1152px, calc(100vw + 762px), 1172px);
     }
 }
 

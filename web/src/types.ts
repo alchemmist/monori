@@ -88,6 +88,8 @@ export interface Transaction {
     date: string;
     amount: number;
     description: string;
+    currency?: string | undefined;
+    card?: string | undefined;
     bankCategory: string;
     mcc?: string;
     categoryId: Id | null;
@@ -247,6 +249,8 @@ export interface TransactionCreate {
     amount: number;
     accountId: Id;
     description?: string;
+    card?: string;
+    currency?: string;
     bankCategory?: string;
     mcc?: string;
     categoryId?: Id | null;
@@ -307,6 +311,7 @@ export interface ImportRow {
     date: string;
     amount: number;
     description: string;
+    currency?: string | undefined;
     bankCategory?: string;
     mcc?: string;
     categoryId?: Id | null;

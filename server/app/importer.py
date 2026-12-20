@@ -73,6 +73,14 @@ HEADER_ALIASES = {
     "status": "status",
     "категория по-умолчанию": "bank_category",
     "category": "bank_category",
+    "категория": "bank_category",
+    "категория по умолчанию": "bank_category",
+    "bank category": "bank_category",
+    "валюта операции": "op_currency",
+    "operation currency": "op_currency",
+    "transaction currency": "op_currency",
+    "currency": "currency",
+    "валюта": "currency",
     "mcc": "mcc",
     "описание": "description",
     "description": "description",
@@ -132,6 +140,7 @@ class ImportRow:
     category_id: int | None = None
     duplicate: bool = False
     hash: str = ""
+    currency: str = ""
 
     @overload
     def __getitem__(self, key: Literal["date"]) -> str: ...
@@ -235,6 +244,7 @@ class ImportRow:
             bank_category=self.bank_category,
             mcc=self.mcc,
             card=self.card,
+            currency=self.currency,
             account_id=self.account_id,
             category_id=self.category_id,
             duplicate=self.duplicate,
@@ -298,6 +308,12 @@ def tx_hash(account_id: int, date_iso: str, amount_kop: int, description: str) -
     ).hexdigest()
 
 
+def masked_card(value: str) -> str:
+    """Keep only a four-digit card suffix, including leading zeroes."""
+    tail = re.search(r"[0-9]{4}$", re.sub(r"[ -]", "", value.strip()))
+    return "*" + tail[0] if tail else ""
+
+
 def parse_statement(
     text: str, *, delimiter: str | None = None
 ) -> tuple[list[ImportRow], list[ParseError]]:
@@ -342,6 +358,10 @@ def parse_statement(
             continue
         if rec["status"] and rec["status"].upper() == "FAILED":
             continue
+        # Named statements use the operation amount; positional rows use payment amount.
+        currency = (
+            rec["op_currency"] if header_map and "op_currency" in header_map else rec["currency"]
+        )
         date_iso = date.strftime("%Y-%m-%dT%H:%M:%S")
         rows.append(
             ImportRow(
@@ -351,6 +371,7 @@ def parse_statement(
                 bank_category=rec["bank_category"],
                 mcc=rec["mcc"],
                 card=rec["card"],
+                currency=currency.upper() if re.fullmatch("[A-Za-z]{3}", currency) else "",
             ),
         )
     return rows, errors

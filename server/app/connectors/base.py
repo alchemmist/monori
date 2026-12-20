@@ -85,6 +85,7 @@ class SyncRow:
     category_id: int | None = None
     duplicate: bool = False
     hash: str = ""
+    currency: str = ""
     bank_operation: str | None = Field(
         default=None, repr=False, exclude_if=lambda value: value is None
     )

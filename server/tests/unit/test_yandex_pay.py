@@ -958,6 +958,13 @@ def march_week(week: PullPlan, monkeypatch: pytest.MonkeyPatch) -> PullPlan:
     return week
 
 
+def test_history_keeps_masked_card(week: PullPlan) -> None:
+    html = _view(("one", "March 5, 2024"), ("old", "February 28, 2024"))
+    page = FeedPage(html.replace("</a>", "<p>Pay •• 0012</p></a>"))
+    batch = YandexPayConnector({}).download_period(page, week)
+    assert [(row.currency, row.card) for row in batch.rows] == [("RUB", "*0012")]
+
+
 def test_history_pilot_off_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("MONORI_YANDEX_HISTORY_PILOT", raising=False)
     assert history_pilot_capabilities() is None
@@ -1098,8 +1105,8 @@ def test_relative_days_use_the_bank_calendar_across_new_year(
     page = FeedPage(_view(("a", today), ("b", yesterday), ("old", "December 25, 2023")))
     batch = YandexPayConnector({}).download_period(page, plan)
     assert batch.rows == (
-        SyncRow("2024-01-01T00:00:00", -10000, "Shop", "", "", ""),
-        SyncRow("2023-12-31T00:00:00", -10000, "Shop", "", "", ""),
+        SyncRow("2024-01-01T00:00:00", -10000, "Shop", "", "", "", currency="RUB"),
+        SyncRow("2023-12-31T00:00:00", -10000, "Shop", "", "", "", currency="RUB"),
     )
     assert page.reads == 1
     assert page.scrolls == 0

@@ -267,3 +267,19 @@ def test_import_preview_does_not_infer_a_refund(api: Api) -> None:
     rows = api.preview(refund)
     assert rows[0].amount > 0
     assert rows[0].category_id is None
+
+
+def test_csv_metadata_survives_browser_commit(api: Api, client: TestClient) -> None:
+    text = (
+        "Дата операции;Дата платежа;Номер карты;Статус;Сумма операции;Валюта операции;"
+        "Сумма платежа;Валюта платежа;Кэшбэк;Категория;MCC;Описание\n"
+        "05.07.2026;;123456******0021;OK;-10;USD;-800;RUB;;Transport;4111;Metro"
+    )
+    row = client.post("/api/import/preview", json={"text": text}).json()["rows"][0]
+    assert row["card"] == "*0021"
+    row["bankCategory"] = row.pop("bank_category")
+    payload = {"accountId": api.default_account(), "rows": [row]}
+    assert counts(client.post("/api/import/commit", json=payload))["inserted"] == 1
+    saved = client.get("/api/transactions").json()["rows"][0]
+    assert saved["bankCategory"] == "Transport"
+    assert (saved["amount"], saved["currency"], saved["card"]) == (-1000, "USD", "*0021")

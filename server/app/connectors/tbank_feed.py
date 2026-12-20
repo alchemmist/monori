@@ -177,6 +177,7 @@ class _Entry:
             self.category,
             self.mcc,
             self.card,
+            currency="RUB",
             bank_operation=ref if os.getenv("MONORI_BANK_LINKS") == "1" else None,
         )
 

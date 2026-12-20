@@ -44,6 +44,8 @@ class TxCreate:
     amount: Money
     account_id: int = Field(alias="accountId")
     description: str = ""
+    currency: str = Field(default="", pattern="^([A-Z]{3})?$")
+    card: str = Field(default="", pattern=r"^(\*[0-9]{4})?$")
     bank_category: str = Field(default="", alias="bankCategory")
     mcc: str = ""
     category_id: int | None = Field(default=None, alias="categoryId")
@@ -389,8 +391,8 @@ def create_transaction(
         cur = c.execute(
             """INSERT INTO transactions
                (date, amount, description, bank_category, mcc, category_id, account_id,
-                comment, hash, source)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'manual')""",
+                comment, hash, source, currency, card)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'manual', ?, ?)""",
             (
                 body.date,
                 body.amount,
@@ -401,6 +403,8 @@ def create_transaction(
                 account,
                 body.comment,
                 tx_hash(account, body.date, body.amount, body.description),
+                body.currency,
+                body.card,
             ),
         )
         c.commit()

@@ -56,6 +56,8 @@ describe("AddTxTab", () => {
         const { user } = renderUI(<AddTxTab onClose={vi.fn()} />);
         await fillAmount(user, "12.50");
         await user.type(screen.getByLabelText("Description"), "Coffee");
+        await user.type(screen.getByLabelText("Currency"), "usd");
+        await user.type(screen.getByLabelText("Card (last 4 digits)"), "0012");
         await user.type(screen.getByLabelText("Comment"), "  latte  ");
         await user.click(screen.getByRole("button", { name: "Add" }));
         await waitFor(() =>
@@ -65,6 +67,8 @@ describe("AddTxTab", () => {
                 accountId: 1,
                 description: "Coffee",
                 categoryId: null,
+                currency: "USD",
+                card: "*0012",
                 comment: "latte",
             }),
         );

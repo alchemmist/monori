@@ -17,6 +17,7 @@
     ) => `<li><a style="display:block;height:120px" data-qa-type="atom-operations-feed-operation-root" href="/mybank/operations/${id}">
         <span data-qa-type="atom-operations-feed-operation-title">${id === 13 ? "Refund" : "Cafe"}</span>
         <h4><span data-qa-type="atom-operations-feed-operation-amount">${amount} ₽</span></h4>
+        <span data-qa-type="atom-operations-feed-operation-card">*0123</span>
         <span data-qa-type="atom-operations-feed-operation-subtitle">Food</span>
       </a></li>`;
     list.innerHTML = day("29 февраля, четверг") + item(11, "−2,00") + item(12, "−2,00");
