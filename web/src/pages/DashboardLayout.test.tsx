@@ -1,0 +1,224 @@
+import { act, fireEvent } from "@testing-library/react";
+import type { GridLayoutProps } from "react-grid-layout";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { computeRange } from "../engine/budget.js";
+import { renderUI, resetStore, screen, seed, tx } from "../test/render.jsx";
+import DashboardLayout from "./DashboardLayout.jsx";
+import { fitNumber } from "./widgetCard.js";
+
+const viewport = vi.hoisted(() => ({ width: 1188, mounted: true }));
+vi.mock("react-grid-layout", async (importOriginal) => ({
+    ...(await importOriginal<typeof import("react-grid-layout")>()),
+    useContainerWidth: () => viewport,
+    default: ({ children, layout, onLayoutChange, dragConfig }: GridLayoutProps) => (
+        <div data-testid="grid" data-rows={JSON.stringify(layout)}>
+            {dragConfig?.enabled === true && (
+                <button
+                    onClick={() =>
+                        onLayoutChange?.((layout ?? []).map((item) => ({ ...item, w: 16 })))
+                    }
+                >
+                    Resize section
+                </button>
+            )}
+            {children}
+        </div>
+    ),
+}));
+vi.mock("@mantine/charts", () => {
+    const empty = () => null;
+    return {
+        AreaChart: empty,
+        BarChart: empty,
+        LineChart: empty,
+        CompositeChart: empty,
+        DonutChart: ({ className }: { className?: string }) => (
+            <div data-testid="donut" className={className} />
+        ),
+    };
+});
+const key = "monori.dashboard.layout.v1.demo";
+function dashboard() {
+    const results = computeRange(seed(), 2025, 2026);
+    return <DashboardLayout firstYear={2025} lastYear={2026} results={results} owner="demo" />;
+}
+beforeEach(() => {
+    resetStore();
+    viewport.width = 1188;
+    viewport.mounted = true;
+});
+afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+});
+function click(name: string) {
+    fireEvent.click(screen.getByRole("button", { name }));
+}
+
+it("saves only built-in geometry, reconciles stale cards, and cancels a reset", () => {
+    localStorage.setItem(key, JSON.stringify([{ i: "gone", x: 0, y: 0, w: 4, h: 2 }]));
+    const { unmount } = renderUI(dashboard());
+    click("Edit layout");
+    expect(screen.queryByText("Add widget")).not.toBeInTheDocument();
+    fireEvent.click(screen.getAllByText("Resize section")[1]!);
+    click("Save");
+    const saved = localStorage.getItem(key);
+    expect(saved).toContain('"i":"year:income","x":0,"y":0,"w":16');
+    expect(saved).toContain('"i":"metric:net"');
+    expect(saved).not.toContain("gone");
+    unmount();
+    renderUI(dashboard());
+    click("Edit layout");
+    click("Reset layout");
+    click("Cancel");
+    expect(localStorage.getItem(key)).toBe(saved);
+    click("Edit layout");
+    click("Reset layout");
+    click("Save");
+    expect(localStorage.getItem(key)).toContain('"i":"year:income","x":0,"y":0,"w":12');
+});
+it("recovers from invalid storage and keeps a failed save editable", () => {
+    localStorage.setItem(key, "broken");
+    renderUI(dashboard());
+    click("Edit layout");
+    vi.spyOn(localStorage, "setItem").mockImplementation(() => {
+        throw new Error("quota");
+    });
+    click("Save");
+    expect(screen.getByRole("alert")).toHaveTextContent("Could not save");
+    click("Cancel");
+});
+it("keeps the original read-only layout on small screens", () => {
+    viewport.mounted = false;
+    const view = dashboard();
+    const { rerender } = renderUI(view);
+    viewport.mounted = true;
+    viewport.width = 380;
+    rerender(dashboard());
+    expect(screen.getByText("Dashboard")).toBeVisible();
+    expect(screen.getByText("Yearly analytics")).toBeVisible();
+    expect(screen.queryByLabelText("Edit layout")).not.toBeInTheDocument();
+});
+it("scales only overflowing numbers and releases the observer", () => {
+    let update = () => {};
+    const disconnect = vi.fn();
+    vi.stubGlobal(
+        "ResizeObserver",
+        class {
+            constructor(callback: () => void) {
+                update = callback;
+            }
+            observe() {}
+            disconnect = disconnect;
+        },
+    );
+    const { unmount } = renderUI(
+        <div className="dash-grid-card">
+            <div className="kpi">
+                <div>
+                    <span ref={fitNumber}>123</span>
+                </div>
+            </div>
+        </div>,
+    );
+    const number = screen.getByText("123");
+    vi.spyOn(number, "offsetWidth", "get").mockReturnValue(120);
+    const width = vi.spyOn(number.parentElement!, "clientWidth", "get").mockReturnValue(60);
+    update();
+    expect(number.style.transform).toBe("scale(0.5)");
+    const write = vi.spyOn(number.style, "transform", "set");
+    update();
+    expect(write).not.toHaveBeenCalled();
+    width.mockReturnValue(200);
+    update();
+    expect(number.style.transform).toBe("");
+    unmount();
+    expect(disconnect).toHaveBeenCalled();
+});
+
+it("uses a fluid donut inside the resizable dashboard", () => {
+    const results = computeRange(
+        seed({ transactions: [tx(1, { date: `${new Date().getFullYear()}-02-10` })] }),
+        2025,
+        2026,
+    );
+    renderUI(<DashboardLayout firstYear={2025} lastYear={2026} results={results} owner="demo" />);
+    expect(screen.getAllByTestId("donut")[0]).toHaveClass("dash-grid-ring");
+});
+
+it.each([1, 2, 3, 4, 5])(
+    "keeps integral spans and wraps %i accounts after four columns",
+    (count) => {
+        const accounts = Array.from({ length: count }, (_, i) => ({
+            id: i + 1,
+            name: `Account ${i + 1}`,
+        }));
+        const results = computeRange(seed({ accounts }), 2025, 2026);
+        renderUI(
+            <DashboardLayout firstYear={2025} lastYear={2026} results={results} owner="demo" />,
+        );
+        click("Edit layout");
+        click("Save");
+        const columns = Math.min(4, count);
+        const expected = accounts.map(({ id }, index) => ({
+            i: `account:${id}`,
+            x: (index % columns) * (48 / columns),
+            y: Math.floor(index / columns) * 2,
+            w: 48 / columns,
+            h: 2,
+        }));
+        expect(JSON.parse(localStorage.getItem(key)!)).toEqual(expect.arrayContaining(expected));
+    },
+);
+
+it("snaps saved heights to the new pitch without rewriting the saved dimensions", () => {
+    const saved = JSON.stringify([{ i: "metric:net", x: 0, y: 4, w: 12, h: 4 }]);
+    localStorage.setItem(key, saved);
+    const { rerender } = renderUI(dashboard());
+    const check = (rows: number) =>
+        expect(
+            JSON.parse(screen.getAllByTestId("grid")[0]!.getAttribute("data-rows")!),
+        ).toContainEqual(expect.objectContaining({ i: "metric:net", h: rows, y: rows }));
+    check(9);
+    viewport.width = 948;
+    rerender(dashboard());
+    check(11);
+    click("Edit layout");
+    fireEvent.click(screen.getAllByText("Resize section")[0]!);
+    check(11);
+    click("Cancel");
+    expect(localStorage.getItem(key)).toBe(saved);
+});
+
+it("prevents a stale editor from overwriting a newer layout and reloads on cancel", () => {
+    renderUI(dashboard());
+    click("Edit layout");
+    const newer = JSON.stringify([{ i: "year:income", x: 0, y: 0, w: 18, h: 2 }]);
+    localStorage.setItem(key, newer);
+    click("Save");
+    expect(screen.getByRole("alert")).toHaveTextContent("another tab");
+    expect(localStorage.getItem(key)).toBe(newer);
+    click("Cancel");
+    click("Edit layout");
+    click("Save");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(JSON.parse(localStorage.getItem(key)!)).toContainEqual(
+        expect.objectContaining({ i: "year:income", w: 18 }),
+    );
+});
+it("edits accounts added mid-draft without losing annual changes", () => {
+    renderUI(dashboard());
+    click("Edit layout");
+    fireEvent.click(screen.getAllByText("Resize section")[1]!);
+    act(() => {
+        seed({ accounts: [{ id: 1 }, { id: 2 }] });
+    });
+    fireEvent.click(screen.getAllByText("Resize section")[0]!);
+    click("Save");
+    expect(JSON.parse(localStorage.getItem(key)!)).toEqual(
+        expect.arrayContaining([
+            expect.objectContaining({ i: "account:2", w: 16 }),
+            expect.objectContaining({ i: "year:income", w: 16 }),
+        ]),
+    );
+});
