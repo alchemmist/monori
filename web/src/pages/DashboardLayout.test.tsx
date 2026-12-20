@@ -2,7 +2,7 @@ import { fireEvent } from "@testing-library/react";
 import type { GridLayoutProps } from "react-grid-layout";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { computeRange } from "../engine/budget.js";
-import { renderUI, resetStore, screen, seed } from "../test/render.jsx";
+import { renderUI, resetStore, screen, seed, tx } from "../test/render.jsx";
 import DashboardLayout from "./DashboardLayout.jsx";
 import { fitNumber } from "./widgetCard.js";
 
@@ -32,7 +32,9 @@ vi.mock("@mantine/charts", () => {
         BarChart: empty,
         LineChart: empty,
         CompositeChart: empty,
-        DonutChart: empty,
+        DonutChart: ({ className }: { className?: string }) => (
+            <div data-testid="donut" className={className} />
+        ),
     };
 });
 const key = "monori.dashboard.layout.v1.demo";
@@ -129,4 +131,14 @@ it("scales only overflowing numbers and releases the observer", () => {
     expect(number.style.transform).toBe("");
     unmount();
     expect(disconnect).toHaveBeenCalled();
+});
+
+it("uses a fluid donut inside the resizable dashboard", () => {
+    const results = computeRange(
+        seed({ transactions: [tx(1, { date: `${new Date().getFullYear()}-02-10` })] }),
+        2025,
+        2026,
+    );
+    renderUI(<DashboardLayout firstYear={2025} lastYear={2026} results={results} owner="demo" />);
+    expect(screen.getAllByTestId("donut")[0]).toHaveClass("dash-grid-ring");
 });

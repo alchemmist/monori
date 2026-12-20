@@ -218,6 +218,7 @@ export function useDashboardCards({
             />
         ),
         balances: accounts.map((a) => {
+            const balance = balances.get(a.id)!;
             return (
                 <div key={a.id} className="card balance-card">
                     <div className="balance-card__name">
@@ -226,11 +227,11 @@ export function useDashboardCards({
                     <div
                         className="balance-card__value num"
                         style={{
-                            color: (balances.get(a.id) ?? 0) < 0 ? "var(--m-expense)" : undefined,
+                            color: balance < 0 ? "var(--m-expense)" : undefined,
                         }}
                     >
                         <span className="widget-number" ref={fitNumber}>
-                            {money(balances.get(a.id) ?? 0)}
+                            {money(balance)}
                         </span>
                     </div>
                 </div>
