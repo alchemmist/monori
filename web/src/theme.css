@@ -1,8 +1,4 @@
-@import url("@fontsource/inter/400.css");
-@import url("@fontsource/inter/500.css");
-@import url("@fontsource/inter/600.css");
-@import url("@fontsource/inter/700.css");
-@import url("@fontsource/inter/800.css");
+@import url("@fontsource-variable/inter/index.css");
 
 /*
  * monori "Mono" design system — near-monochrome neutrals with a single sharp
@@ -21,7 +17,7 @@
     --m-title-weight: 800;
     --m-num-weight: 800;
 
-    --g-font-family-sans: "Inter", "Helvetica Neue", "Helvetica", "Arial", sans-serif;
+    --g-font-family-sans: "Inter Variable", "Helvetica Neue", "Helvetica", "Arial", sans-serif;
     --g-font-family-monospace:
         "Menlo", "Monaco", "Consolas", "Liberation Mono", "Ubuntu Mono", "DejaVu Sans Mono",
         "Courier New", "Courier", monospace;
