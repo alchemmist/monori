@@ -8,6 +8,16 @@ The [test suite](tests/) owns all fixtures, property tests, proofs and cross-run
 
 The `budget_grid` action takes a `context` and a complete replacement `budgets` array in Monori snapshot format. It returns `budget` without analytics, ledger or detailed category diagnostics. It does not modify the session. The browser reuses a session only while the opening floor, transaction count and immutable account, group, category, transfer and transaction collections match. Editing assignments reuses the ledger summary for the same context. `GRID-001` checks replacement, carry and goals.
 
+The browser calls `Session.budget_table` with the same `budget_grid` request. It uses the same Rust calculation and overflow checks as JSON, but returns only visible grid fields as an owned `BigInt64Array`. The first three words are format version 1, category count and group count, followed by the category IDs and group IDs in row order. For each successive month:
+
+- Each category contributes assigned, outflow, balance and spent.
+- Each group contributes assigned, outflow and positive balance.
+- The final six words are inflow, refunds, available, assigned, cash deficit and overspent.
+
+This layout requires numeric Monori IDs. The browser checks the version, dimensions and safe integer range before rendering. General-purpose JSON clients keep the existing response, including goal details. An invalid edit returns a diagnostic, never a partial table.
+
+After `make mfk-web`, run `node mfk/tests/grid.mjs` to compare every packed field to JSON and measure load, first projection and median warm edits (31 calls, milliseconds). Add `--million` for a memory-intensive million-transaction run. Warm timings include request serialization and the WASM call but not conversion to React models or rendering. Linear memory is a high-water mark, not total browser memory.
+
 `make mfk-web` uses the size-optimized Cargo `wasm` profile with overflow checks. Vite resolves the HTML preload and binding to the same fingerprinted URL. The production image serves precompressed gzip when accepted and retains the original WASM for other clients.
 
 ## Development

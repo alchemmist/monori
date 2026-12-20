@@ -181,6 +181,11 @@ impl Reports {
         }))
     }
 }
+pub(crate) enum Output<'a> {
+    Full,
+    Grid,
+    Table(&'a mut Vec<i64>),
+}
 pub(crate) struct Summary {
     context: Context,
     months: Map<Period, Month>,
@@ -193,9 +198,9 @@ impl Book {
         self.with_assignments(c, &self.cells)
     }
     pub fn with_assignments(&self, c: &Context, cells: &Cells) -> Result<Value> {
-        self.projection(c, cells, false)
+        self.projection(c, cells, Output::Full)
     }
-    pub(crate) fn projection(&self, c: &Context, cells: &Cells, grid: bool) -> Result<Value> {
+    pub(crate) fn projection(&self, c: &Context, cells: &Cells, output: Output) -> Result<Value> {
         let local;
         let detail = c.journal || c.explain || c.activity;
         let summary = if let Some(value) = self.cache.get().filter(|v| v.context == *c) {
@@ -216,7 +221,7 @@ impl Book {
             local = self.summarize(c, None, None)?;
             &local
         };
-        let mut result = if grid {
+        let mut result = if !matches!(output, Output::Full) {
             Value::Null
         } else {
             summary.effects.clone()
@@ -232,7 +237,7 @@ impl Book {
             summary.start,
             summary.end,
             trace,
-            grid,
+            output,
         )?;
         result["budget"] = budget;
         Ok(result)
@@ -514,8 +519,24 @@ impl Book {
         start: Period,
         end: Period,
         mut trace: Option<&mut Vec<Value>>,
-        grid: bool,
+        mut output: Output,
     ) -> Result<Value> {
+        if let Output::Table(table) = &mut output {
+            let categories = self
+                .state
+                .categories
+                .iter()
+                .filter(|c| self.categories[&c.id] != Group::Income);
+            let groups: std::collections::BTreeSet<_> =
+                categories.clone().map(|c| &c.group).collect();
+            table.extend([1, categories.clone().count() as i64, groups.len() as i64]);
+            for id in categories
+                .map(|c| &c.id.0)
+                .chain(groups.iter().map(|g| &g.0))
+            {
+                table.push(minor(id, id)?);
+            }
+        }
         for (p, _) in assignments.keys() {
             months.entry(*p).or_default();
         }
@@ -571,8 +592,8 @@ impl Book {
                     cash_deficit += (*cash_balance).min(0);
                     overspent += balance.min(0);
                 }
-                money(*cash_balance)?;
-                money(balance)?;
+                checked(*cash_balance)?;
+                checked(balance)?;
                 if let Some(v) = trace.as_deref_mut()
                     && (carried != 0 || allocation != 0 || cash_out != 0)
                 {
@@ -598,6 +619,21 @@ impl Book {
                         *overruns.entry(id).or_default() += over;
                     }
                 }
+                if let Output::Table(table) = &mut output {
+                    checked(cash_out)?;
+                    checked(funds)?;
+                    checked(over)?;
+                    if cat.goal.is_some() {
+                        checked(*funded)?;
+                    }
+                    table.extend([
+                        checked(allocation)?,
+                        checked(out)?,
+                        checked(balance)?,
+                        checked(spent)?,
+                    ]);
+                    continue;
+                }
                 let mut cell = json!({
                     "assigned": money(allocation)?, "outflow": money(out)?,
                     "balance": money(balance)?, "spent": money(spent)?
@@ -605,7 +641,7 @@ impl Book {
                 let cash = money(cash_out)?;
                 let available_funds = money(funds)?;
                 let overrun = money(over)?;
-                if !grid {
+                if matches!(output, Output::Full) {
                     cell["cash_outflow"] = cash.into();
                     cell["cash_balance"] = money(*cash_balance)?.into();
                     cell["funds"] = available_funds.into();
@@ -636,8 +672,8 @@ impl Book {
                 cells.insert(id, cell);
             }
             available += debt + m.income + m.opening + m.late - assigned;
-            money(available)?;
-            money(cash_deficit)?;
+            checked(available)?;
+            checked(cash_deficit)?;
             if let Some(v) = trace.as_deref_mut() {
                 v.push(json!({
                     "rule": "B1", "period": p.label(), "previous": money(previous)?,
@@ -647,6 +683,22 @@ impl Book {
                 }));
             }
             if p >= start {
+                if let Output::Table(table) = &mut output {
+                    for [a, o, b] in groups.values() {
+                        table.extend([checked(*a)?, checked(*o)?, checked(*b)?]);
+                    }
+                    checked(m.income)?;
+                    checked(m.opening)?;
+                    table.extend([
+                        checked(m.income + m.opening)?,
+                        checked(m.late)?,
+                        checked(available)?,
+                        checked(assigned)?,
+                        checked(cash_deficit)?,
+                        checked(overspent)?,
+                    ]);
+                    continue;
+                }
                 let groups = groups
                     .into_iter()
                     .map(|(id, [a, o, b])| {

@@ -6,7 +6,7 @@ import {
     buildBudgetIndex,
     buildOpeningIndex,
     computeRange,
-    firstBudgetYear,
+    budgetYears,
     groupTotals,
 } from "./budget.js";
 import type { BudgetCell } from "../types.js";
@@ -374,10 +374,10 @@ describe("groupTotals", () => {
     });
 });
 
-describe("firstBudgetYear", () => {
+describe("budgetYears", () => {
     it("falls back to the floor with no snapshot or an empty one", () => {
-        expect(firstBudgetYear(null, 2020)).toBe(2020);
-        expect(firstBudgetYear({ transactions: [], budgets: [] }, 2020)).toBe(2020);
+        expect(budgetYears(null, 2020, 2026).firstYear).toBe(2020);
+        expect(budgetYears({ transactions: [], budgets: [] }, 2020, 2026).firstYear).toBe(2020);
     });
 
     it("reaches back to the earliest transaction or budget a migration brought in", () => {
@@ -385,8 +385,20 @@ describe("firstBudgetYear", () => {
             transactions: [{ date: "2018-07-04T00:00:00", amount: -100, categoryId: 1 }],
             budgets: [{ year: 2019, month: 1, categoryId: 1, amount: 500 }],
         };
-        expect(firstBudgetYear(snapshot, 2020)).toBe(2018);
-        expect(firstBudgetYear({ ...snapshot, transactions: [] }, 2020)).toBe(2019);
+        expect(budgetYears(snapshot, 2020, 2026).firstYear).toBe(2018);
+        expect(budgetYears({ ...snapshot, transactions: [] }, 2020, 2026).firstYear).toBe(2019);
+    });
+
+    it("reuses transaction years without freezing the assignment horizon", () => {
+        const transactions = [{ date: "2030-01-03" }];
+        expect(budgetYears({ transactions, budgets: [] }, 2020, 2026)).toEqual({
+            firstYear: 2020,
+            lastYear: 2031,
+        });
+        expect(
+            budgetYears({ transactions, budgets: [{ year: 2017 }, { year: 2032 }] }, 2020, 2026),
+        ).toEqual({ firstYear: 2017, lastYear: 2033 });
+        expect(budgetYears({ transactions: [], budgets: [] }, 2020, 2026).lastYear).toBe(2027);
     });
 
     it("never starts later than the floor, so an empty later year is still shown", () => {
@@ -394,7 +406,7 @@ describe("firstBudgetYear", () => {
             transactions: [{ date: "2026-01-01T00:00:00", amount: -100, categoryId: 1 }],
             budgets: [{ year: 2026, month: 1, categoryId: 1, amount: 500 }],
         };
-        expect(firstBudgetYear(snapshot, 2020)).toBe(2020);
+        expect(budgetYears(snapshot, 2020, 2026).firstYear).toBe(2020);
     });
 });
 

@@ -161,6 +161,23 @@ describe("YearGrid", () => {
         expect(props.setBudget).toHaveBeenCalledWith(3, year, 1, 321_00);
     });
 
+    it("uses the latest edit handlers even when the month values are unchanged", async () => {
+        const { user, props, rerender } = renderGrid();
+        const setBudget = vi.fn();
+        const onSelectBudget = vi.fn();
+        rerender(<YearGrid {...props} setBudget={setBudget} onSelectBudget={onSelectBudget} />);
+        await user.click(
+            within(screen.getByText("Rent").closest<HTMLElement>("tr")!).getByRole("button", {
+                name: "200",
+            }),
+        );
+        await user.clear(screen.getByRole("textbox"));
+        await user.type(screen.getByRole("textbox"), "321{Enter}");
+        expect(onSelectBudget).toHaveBeenCalledWith({ categoryId: 3, year, month: 1 });
+        expect(setBudget).toHaveBeenCalledWith(3, year, 1, 321_00);
+        expect(props.setBudget).not.toHaveBeenCalled();
+    });
+
     it("opens the add-category action without also collapsing its group", async () => {
         const { user, props } = renderGrid();
 

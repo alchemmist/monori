@@ -618,3 +618,33 @@ fn later_reimbursement_restates_consumption_but_never_funds_earlier_months() {
         }
     }
 }
+
+#[test]
+fn packed_grid_preserves_exact_minor_units_and_rejects_invalid_edits() {
+    let mut r = fixture("GRID-001");
+    let session = Session::load(&r["state"].to_string()).unwrap();
+    let request = r["action"].to_string();
+    let table = session.budget_table(&request).unwrap();
+    assert_eq!(&table[..7], &[1, 2, 2, 10, 20, 1, 2]);
+    assert_eq!(table.len(), 7 + 2 * 20);
+    assert_eq!(&table[7..11], &[500, 0, 500, 0]);
+    assert_eq!(&table[27..31], &[0, 0, 500, 0]);
+    assert_eq!(&table[41..], &[0, 0, -1500, 0, 0, 0]);
+    let budgets = &mut r["action"]["budget_grid"]["budgets"];
+    budgets[0]["amount"] = json!(i64::MAX);
+    let invalid = r["action"].to_string();
+    let error = session.budget_table(&invalid).unwrap_err();
+    assert!(error.contains("overflow"));
+    assert_eq!(error, session.execute(&invalid));
+    r["action"]["budget_grid"]["budgets"][1]["amount"] = json!(0);
+    let exact = session.budget_table(&r["action"].to_string()).unwrap();
+    assert_eq!(exact[7], i64::MAX);
+    assert_eq!(exact[23], -i64::MAX);
+    assert!(
+        session
+            .budget_table("\"validate\"")
+            .unwrap_err()
+            .contains("invalid_request")
+    );
+    assert_eq!(session.budget_table(&request).unwrap(), table);
+}

@@ -1,4 +1,4 @@
-import { amounts, budgetMonths, number, utility, period } from "./kernel.js";
+import { amounts, budgetTable, number, utility, period } from "./kernel.js";
 import type { Account, BudgetCell, Category, Id, Snapshot, Transaction } from "../types.js";
 
 type BudgetTransaction = Pick<Transaction, "date" | "amount" | "categoryId"> &
@@ -54,67 +54,89 @@ export function buildOpeningIndex(
 export function buildBudgetIndex(budgets: BudgetCell[]) {
     return new Map(budgets.map((b) => [txKey(b.year, b.month, b.categoryId), b.amount]));
 }
-export function firstBudgetYear(
+const historyYears = new WeakMap<
+    Array<Pick<Transaction, "date">>,
+    { first: number; last: number }
+>();
+export function budgetYears(
     snapshot: {
         transactions: Array<Pick<Transaction, "date">>;
         budgets: Array<Pick<BudgetCell, "year">>;
     } | null,
     floor: number,
+    current: number,
 ) {
-    return (
-        snapshot?.budgets.reduce(
-            (y, b) => Math.min(y, b.year),
-            snapshot.transactions.reduce((y, t) => Math.min(y, +t.date.slice(0, 4)), floor),
-        ) ?? floor
-    );
+    if (!snapshot) return { firstYear: floor, lastYear: current };
+    const { transactions, budgets } = snapshot;
+    let bounds = historyYears.get(transactions);
+    if (!bounds) {
+        let first = Infinity;
+        let last = -Infinity;
+        for (const tx of transactions) {
+            const year = +tx.date.slice(0, 4);
+            first = Math.min(first, year);
+            last = Math.max(last, year);
+        }
+        bounds = { first, last };
+        historyYears.set(transactions, bounds);
+    }
+    let firstYear = Math.min(floor, bounds.first);
+    let lastYear = Math.max(floor, current, bounds.last);
+    for (const { year } of budgets) {
+        firstYear = Math.min(firstYear, year);
+        lastYear = Math.max(lastYear, year);
+    }
+    return { firstYear, lastYear: lastYear + 1 };
 }
 export function computeRange(snapshot: Snapshot, firstYear: number, lastYear: number) {
-    const floor = period(firstYear, 1);
-    const months = budgetMonths(snapshot, floor, period(lastYear, 12));
+    const table = budgetTable(snapshot, period(firstYear, 1), period(lastYear, 12));
+    let offset = 0;
+    const next = () => number(table[offset++]!);
+    const version = next();
+    const categoryCount = next();
+    const groupCount = next();
+    const stride = 4 * categoryCount + 3 * groupCount + 6;
+    if (
+        version !== 1 ||
+        categoryCount < 0 ||
+        groupCount < 0 ||
+        table.length !== 3 + categoryCount + groupCount + 12 * (lastYear - firstYear + 1) * stride
+    )
+        throw new Error("Invalid MFK budget table");
+    const categories = Array.from({ length: categoryCount }, next);
+    const groupIds = Array.from({ length: groupCount }, next);
+    const cell = () => ({ budgeted: next(), outflows: next(), balance: next() });
     const results = new Map<number, BudgetYearResult>();
     for (let year = firstYear; year <= lastYear; year++) {
-        const rows = Array.from({ length: 12 }, (_, i) => months[period(year, i + 1)]!);
-        const byCategory = new Map<Id, BudgetMonth[]>();
-        const groups = new Map<Id, BudgetMonth[]>();
-        const net = new Map<Id, number[]>();
-        for (const id of Object.keys(rows[0]!.categories)) {
-            const cells = rows.map((m) => m.categories[id]!);
-            byCategory.set(
-                +id,
-                cells.map((c) => ({
-                    budgeted: number(c.assigned),
-                    outflows: number(c.outflow),
-                    balance: number(c.balance),
-                })),
-            );
-            net.set(
-                +id,
-                cells.map((c) => number(c.spent)),
-            );
-        }
-        for (const id of Object.keys(rows[0]!.groups))
-            groups.set(
-                +id,
-                rows
-                    .map((m) => m.groups[id]!)
-                    .map((g) => ({
-                        budgeted: number(g.assigned),
-                        outflows: number(g.outflow),
-                        balance: number(g.positive),
-                    })),
-            );
-        results.set(year, {
+        const byCategory = new Map(categories.map((id) => [id, [] as BudgetMonth[]]));
+        const groups = new Map(groupIds.map((id) => [id, [] as BudgetMonth[]]));
+        const net = new Map(categories.map((id) => [id, [] as number[]]));
+        const result: BudgetYearResult = {
             year,
             byCategory,
             groups,
             net,
-            income: rows.map((m) => number(m.inflow)),
-            refunds: rows.map((m) => number(m.refunds)),
-            available: rows.map((m) => number(m.available)),
-            budgetedTotal: rows.map((m) => number(m.assigned)),
-            cashDeficit: rows.map((m) => number(m.cash_deficit)),
-            overspent: rows.map((m) => number(m.overspent)),
-        });
+            income: [],
+            refunds: [],
+            available: [],
+            budgetedTotal: [],
+            cashDeficit: [],
+            overspent: [],
+        };
+        for (let i = 0; i < 12; i++) {
+            for (const id of categories) {
+                byCategory.get(id)!.push(cell());
+                net.get(id)!.push(next());
+            }
+            for (const id of groupIds) groups.get(id)!.push(cell());
+            result.income.push(next());
+            result.refunds.push(next());
+            result.available.push(next());
+            result.budgetedTotal.push(next());
+            result.cashDeficit.push(next());
+            result.overspent.push(next());
+        }
+        results.set(year, result);
     }
     return results;
 }

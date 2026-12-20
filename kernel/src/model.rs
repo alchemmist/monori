@@ -10,10 +10,11 @@ pub(crate) fn err(code: &'static str, fact: &str) -> Diagnostic {
         fact: fact.into(),
     }
 }
+pub(crate) fn checked(value: i128) -> Result<i64> {
+    i64::try_from(value).map_err(|_| err("overflow", "projection"))
+}
 pub(crate) fn money(value: i128) -> Result<String> {
-    i64::try_from(value)
-        .map(|v| v.to_string())
-        .map_err(|_| err("overflow", "projection"))
+    Ok(checked(value)?.to_string())
 }
 pub(crate) fn minor(s: &str, id: &str) -> Result<i64> {
     s.parse::<i64>()

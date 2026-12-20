@@ -1,9 +1,11 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
+import { Session } from "../../mfk/mfk_wasm.js";
 import { z } from "zod";
+import { computeRange } from "./budget.js";
 import { buildSnapshot } from "../test/render.js";
 import { reserveRefunds } from "./refunds.js";
 import {
-    budgetMonths,
+    budgetTable,
     amounts,
     number,
     decimalMinor,
@@ -141,13 +143,13 @@ it("reuses ledger facts for budget edits and matches full projections after repl
         transactions: [{ id: 1, date: "2026-01-03", categoryId: 2, amount: -500 }],
     });
     const floor = "2026-01";
-    const through = "2026-03";
-    const months = (snapshot: typeof source) => budgetMonths(snapshot, floor, through);
+    const through = "2026-12";
+    const months = (snapshot: typeof source) => budgetTable(snapshot, floor, through);
     const initial = months(source);
     expect(months({ ...source })).toBe(initial);
     const cell = { year: 2026, month: 1, categoryId: 2, amount: 900 };
     const edit = { ...source, budgets: [cell] };
-    expect(months(edit)[floor]!.categories[2]!.balance).toBe("400");
+    expect(computeRange(edit, 2026, 2026).get(2026)!.byCategory.get(2)![0]!.balance).toBe(400);
     expect(() => months({ ...source, budgets: [cell, cell] })).toThrow("duplicate_assignment");
     expect(months(source)).toEqual(initial);
     for (const snapshot of [
@@ -156,11 +158,61 @@ it("reuses ledger facts for budget edits and matches full projections after repl
         { ...edit, transactions: [] },
         { ...edit, budgets: [] },
     ]) {
-        expect(project(snapshot, { floor, from: floor, through }).budget.months).toEqual(
-            months(snapshot),
-        );
+        const full = project(snapshot, { floor, from: floor, through }).budget.months;
+        const grid = computeRange(snapshot, 2026, 2026).get(2026)!;
+        for (const [i, m] of Object.values(full).entries()) {
+            expect([
+                grid.income[i],
+                grid.refunds[i],
+                grid.available[i],
+                grid.budgetedTotal[i],
+                grid.cashDeficit[i],
+                grid.overspent[i],
+            ]).toEqual(
+                [m.inflow, m.refunds, m.available, m.assigned, m.cash_deficit, m.overspent].map(
+                    Number,
+                ),
+            );
+            for (const [id, c] of Object.entries(m.categories)) {
+                expect(grid.byCategory.get(+id)![i]).toEqual({
+                    budgeted: +c.assigned,
+                    outflows: +c.outflow,
+                    balance: +c.balance,
+                });
+                expect(grid.net!.get(+id)![i]).toBe(+c.spent);
+            }
+            for (const [id, g] of Object.entries(m.groups))
+                expect(grid.groups!.get(+id)![i]).toEqual({
+                    budgeted: +g.assigned,
+                    outflows: +g.outflow,
+                    balance: +g.positive,
+                });
+        }
     }
     expect(() => months({ ...source, transactionsTotal: 2 })).toThrow("incomplete_snapshot");
-    expect(Object.keys(budgetMonths(source, floor, "2026-02"))).toHaveLength(2);
-    expect(budgetMonths(source, "2025-12", through)).toHaveProperty("2025-12");
+    expect(budgetTable(source, floor, "2026-02").length).toBeLessThan(initial.length);
+    expect(budgetTable(source, "2025-12", through).length).toBeGreaterThan(initial.length);
+});
+
+it("rejects malformed or unsafe packed tables before rendering", () => {
+    const table = vi.spyOn(Session.prototype, "budget_table");
+    try {
+        for (const [index, value] of [
+            [0, 2n],
+            [1, -1n],
+            [2, -1n],
+            [1, 1n],
+            [3, 9007199254740992n],
+        ] as const) {
+            const data = new BigInt64Array(3 + 12 * 6);
+            data[0] = 1n;
+            data[index] = value;
+            table.mockReturnValueOnce(data);
+            expect(() => computeRange(buildSnapshot(), 2026, 2026)).toThrow(
+                index === 3 ? "Unrepresentable" : "Invalid MFK budget table",
+            );
+        }
+    } finally {
+        table.mockRestore();
+    }
 });

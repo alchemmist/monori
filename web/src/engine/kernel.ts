@@ -69,7 +69,7 @@ const effects = z.object({
 });
 type Effects = z.infer<typeof effects>;
 const diagnostic = z.object({ error: z.object({ code: z.string(), fact: z.string().optional() }) });
-export function number(text: string): number {
+export function number(text: string | bigint): number {
     const value = Number(text);
     if (!Number.isSafeInteger(value)) throw new RangeError(`Unrepresentable MFK value: ${text}`);
     return value;
@@ -198,16 +198,15 @@ export function project(...args: Parameters<typeof query>) {
     }
     return result;
 }
-const gridResult = effects.pick({ budget: true });
 const grids = new WeakMap<
     Snapshot["transactions"],
     {
         inputs: readonly unknown[];
         session: Session;
-        last?: { action: string; months: Effects["budget"]["months"] };
+        last?: { action: string; table: BigInt64Array };
     }
 >();
-export function budgetMonths(snapshot: Snapshot, floor: string, through: string) {
+export function budgetTable(snapshot: Snapshot, floor: string, through: string) {
     const { accounts, groups, categories, transactions, transactionsTotal, transfers, budgets } =
         snapshot;
     const inputs = [floor, accounts, groups, categories, transactionsTotal, transfers];
@@ -220,10 +219,9 @@ export function budgetMonths(snapshot: Snapshot, floor: string, through: string)
     } else grid = cached;
     const action = encode({ budget_grid: { context: context(floor, through), budgets } });
     if (grid.last?.action !== action) {
-        const { budget } = gridResult.parse(read(grid.session.execute(action)));
-        grid.last = { action, months: budget.months };
+        grid.last = { action, table: grid.session.budget_table(action) };
     }
-    return grid.last.months;
+    return grid.last.table;
 }
 export function balances(
     snapshot: {

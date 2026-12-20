@@ -1,4 +1,4 @@
-use crate::{Movement, model::*};
+use crate::{Movement, model::*, query::Output};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -122,24 +122,42 @@ impl Session {
             .map(Self)
             .map_err(|e| response(Err(e), false).to_string())
     }
+    pub fn budget_table(&self, input: &str) -> std::result::Result<Vec<i64>, String> {
+        let mut table = Vec::new();
+        let result = match serde_json::from_str(input) {
+            Ok(Action::BudgetGrid { context, budgets }) => {
+                self.0.grid(&context, budgets, Output::Table(&mut table))
+            }
+            _ => Err(err("invalid_request", "budget_grid")),
+        };
+        result
+            .map(|_| table)
+            .map_err(|e| response(Err(e), false).to_string())
+    }
     pub fn execute(&self, input: &str) -> String {
         let action = serde_json::from_str(input).map_err(|_| err("invalid_request", "action"));
         response(action.and_then(|a| self.0.execute(a)), false).to_string()
     }
 }
 impl Book {
+    fn grid(
+        &self,
+        context: &Context,
+        budgets: Vec<crate::monori::Cell>,
+        output: Output,
+    ) -> Result<Value> {
+        let assignments = crate::monori::budget_assignments(budgets, |id| {
+            self.categories.get(&CategoryId(id.to_string())).copied()
+        });
+        let cells = Self::assignments(&self.categories, &assignments)?;
+        self.projection(context, &cells, output)
+    }
     fn execute(&self, action: Action) -> Result<Value> {
         match action {
             Action::Validate => Ok(json!({"valid":true})),
             Action::Dashboard(request) => self.dashboard(&request),
             Action::Analytics(ctx) => self.analytics(&ctx),
-            Action::BudgetGrid { context, budgets } => {
-                let assignments = crate::monori::budget_assignments(budgets, |id| {
-                    self.categories.get(&CategoryId(id.to_string())).copied()
-                });
-                let cells = Self::assignments(&self.categories, &assignments)?;
-                self.projection(&context, &cells, true)
-            }
+            Action::BudgetGrid { context, budgets } => self.grid(&context, budgets, Output::Grid),
             Action::Project(ctx) => Ok(json!({"effects":self.project(&ctx)?})),
             Action::Verify {
                 mut context,

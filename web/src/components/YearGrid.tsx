@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from "react";
+import { memo, useCallback, useLayoutEffect, useRef } from "react";
 import { ActionIcon } from "@mantine/core";
 import RowMenu from "../ui/RowMenu.jsx";
 import { Plus, ChevronDown, EllipsisVertical } from "@gravity-ui/icons";
@@ -101,32 +101,18 @@ export default function YearGrid({
         };
     }, []);
 
-    const metricCell = (
-        metric: Metric,
-        { budgeted, outflows, balance }: BudgetMonth,
-        onEdit?: (value: number) => void,
-    ) => {
-        if (metric === "budgeted") {
-            return onEdit ? (
-                <BudgetCell value={budgeted} onChange={onEdit} />
-            ) : (
-                <span className="yg-num">{rub(budgeted)}</span>
-            );
-        }
-        if (metric === "activity") {
-            return (
-                <span
-                    className={`yg-num ${normalizeKop(outflows) < 0 ? "yg-num_neg" : "yg-num_zero"}`}
-                >
-                    {rub(outflows)}
-                </span>
-            );
-        }
-        // balance
-        const normalized = normalizeKop(balance);
-        const cls = normalized > 0 ? "yg-num_pos" : normalized < 0 ? "yg-num_neg" : "yg-num_zero";
-        return <span className={`yg-num ${cls}`}>{rub(balance)}</span>;
-    };
+    const handlers = useRef({ setBudget, onSelectBudget });
+    useLayoutEffect(() => {
+        handlers.current = { setBudget, onSelectBudget };
+    }, [setBudget, onSelectBudget]);
+    const edit = useCallback<YearGridProps["setBudget"]>(
+        (...args) => handlers.current.setBudget(...args),
+        [],
+    );
+    const select = useCallback<NonNullable<YearGridProps["onSelectBudget"]>>(
+        (cell) => handlers.current.onSelectBudget?.(cell),
+        [],
+    );
 
     return (
         <div
@@ -362,32 +348,18 @@ export default function YearGrid({
                                                 </span>
                                             </div>
                                         </td>
-                                        {months.map((mm, m) =>
-                                            cols.map((metric) => (
-                                                <td
-                                                    key={`${m}-${metric}`}
-                                                    className={`${metric === "budgeted" ? "budget-editable" : ""} ${m === currentMonth ? "yg-cell_now" : ""}`}
-                                                >
-                                                    {metric === "budgeted" ? (
-                                                        <BudgetCell
-                                                            value={mm.budgeted}
-                                                            onChange={(v) =>
-                                                                setBudget(c.id, year, m + 1, v)
-                                                            }
-                                                            onSelect={() =>
-                                                                onSelectBudget?.({
-                                                                    categoryId: c.id,
-                                                                    year,
-                                                                    month: m + 1,
-                                                                })
-                                                            }
-                                                        />
-                                                    ) : (
-                                                        metricCell(metric, mm)
-                                                    )}
-                                                </td>
-                                            )),
-                                        )}
+                                        {months.map((mm, m) => (
+                                            <MonthCells
+                                                key={m}
+                                                {...mm}
+                                                categoryId={c.id}
+                                                year={year}
+                                                month={m + 1}
+                                                current={m === currentMonth}
+                                                edit={edit}
+                                                select={select}
+                                            />
+                                        ))}
                                         <td className="yg-total yg-num_neg">{rub(yearSpent)}</td>
                                         <td className="yg-total yg-num_dim">
                                             {rub(Math.round(yearSpent / 12))}
@@ -412,3 +384,52 @@ function BreakLine({ value, label }: { value: number; label: string }) {
         </div>
     );
 }
+
+const metricCell = (metric: Metric, { budgeted, outflows, balance }: BudgetMonth) => {
+    if (metric === "budgeted") {
+        return <span className="yg-num">{rub(budgeted)}</span>;
+    }
+    if (metric === "activity") {
+        return (
+            <span className={`yg-num ${normalizeKop(outflows) < 0 ? "yg-num_neg" : "yg-num_zero"}`}>
+                {rub(outflows)}
+            </span>
+        );
+    }
+    // balance
+    const normalized = normalizeKop(balance);
+    const cls = normalized > 0 ? "yg-num_pos" : normalized < 0 ? "yg-num_neg" : "yg-num_zero";
+    return <span className={`yg-num ${cls}`}>{rub(balance)}</span>;
+};
+
+const MonthCells = memo(function MonthCells({
+    categoryId,
+    year,
+    month,
+    current,
+    edit,
+    select,
+    ...values
+}: BudgetMonth & {
+    categoryId: Id;
+    year: number;
+    month: number;
+    current: boolean;
+    edit: YearGridProps["setBudget"];
+    select: NonNullable<YearGridProps["onSelectBudget"]>;
+}) {
+    const cls = current ? "yg-cell_now" : "";
+    return (
+        <>
+            <td className={`budget-editable ${cls}`}>
+                <BudgetCell
+                    value={values.budgeted}
+                    onChange={(v) => edit(categoryId, year, month, v)}
+                    onSelect={() => select({ categoryId, year, month })}
+                />
+            </td>
+            <td className={cls}>{metricCell("activity", values)}</td>
+            <td className={cls}>{metricCell("balance", values)}</td>
+        </>
+    );
+});

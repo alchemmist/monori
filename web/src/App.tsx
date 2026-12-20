@@ -22,7 +22,7 @@ import {
 } from "@gravity-ui/icons";
 import { useStore, isDemo } from "./store.js";
 import { showToast } from "./ui/notify.js";
-import { computeRange, firstBudgetYear } from "./engine/budget.js";
+import { computeRange, budgetYears } from "./engine/budget.js";
 import BudgetPage from "./pages/BudgetPage.jsx";
 
 // the whole d3/charts stack is only used here — keep it out of the entry chunk
@@ -65,7 +65,7 @@ const REPORT_BUG_URL = `https://github.com/alchemmist/monori/issues/new?labels=b
 )}`;
 
 // where the budget chain starts for an account with nothing in it yet; with data,
-// firstBudgetYear reads the real one off the snapshot
+// budgetYears reads the real one off the snapshot
 
 const DEFAULT_FIRST_YEAR = 2020;
 
@@ -131,20 +131,10 @@ export default function App({
         if (toast) showToast(toast);
     }, [toast]);
 
-    const firstYear = useMemo(() => firstBudgetYear(snapshot, DEFAULT_FIRST_YEAR), [snapshot]);
-
-    const lastYear = useMemo(() => {
-        if (!snapshot) return new Date().getFullYear();
-        const maxTx = snapshot.transactions.reduce(
-            (m, t) => Math.max(m, +t.date.slice(0, 4)),
-            DEFAULT_FIRST_YEAR,
-        );
-        const maxBudget = snapshot.budgets.reduce(
-            (m, b) => Math.max(m, b.year),
-            DEFAULT_FIRST_YEAR,
-        );
-        return Math.max(maxTx, maxBudget, new Date().getFullYear()) + 1;
-    }, [snapshot]);
+    const { firstYear, lastYear } = useMemo(
+        () => budgetYears(snapshot, DEFAULT_FIRST_YEAR, new Date().getFullYear()),
+        [snapshot],
+    );
 
     // A light snapshot is followed by progressively older transaction pages.
     // Computing and painting the budget for every intermediate snapshot makes
