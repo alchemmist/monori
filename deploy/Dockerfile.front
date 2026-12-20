@@ -23,9 +23,18 @@ RUN npm install --no-audit --no-fund --ignore-scripts
 COPY web/ ./
 # the docs pages bundle the markdown from ../docs at build time (import.meta.glob)
 COPY docs/ /build/docs/
-RUN cp -R /opt/mfk ./mfk && npm run build && for file in dist/assets/*.wasm; do gzip -9 -c "$file" > "$file.gz"; done
+RUN cp -R /opt/mfk ./mfk && npm run build
+RUN apk add --no-cache brotli && \
+    find dist/assets -type f \( -name '*.js' -o -name '*.css' -o -name '*.wasm' -o -name '*.svg' \) \
+        -exec brotli -q 8 '{}' + && \
+    for file in dist/assets/*.wasm; do gzip -9 -c "$file" > "$file.gz"; done
 
-FROM docker.io/library/nginx:1.31-alpine
-COPY deploy/nginx.conf /etc/nginx/conf.d/default.conf
+# Install nginx and its Brotli modules from the same Alpine repository for ABI compatibility.
+FROM alpine:3.24
+RUN apk add --no-cache nginx-mod-http-brotli && \
+    ln -sf /dev/stdout /var/log/nginx/access.log && ln -sf /dev/stderr /var/log/nginx/error.log
+COPY deploy/nginx.conf /etc/nginx/http.d/default.conf
 COPY --from=web /build/web/dist /srv/app
 EXPOSE 8000
+STOPSIGNAL SIGQUIT
+CMD ["nginx", "-g", "daemon off;"]
