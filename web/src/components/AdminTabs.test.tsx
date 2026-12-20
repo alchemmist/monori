@@ -321,6 +321,7 @@ describe("AdminTxTab", () => {
             await user.click(screen.getByRole("button", { name: "Delete 1 — sure?" }));
             expect(request).toHaveBeenCalledOnce();
             expect(show).not.toHaveBeenCalled();
+            expect(screen.getByRole("button", { name: "Delete selected" })).toBeEnabled();
         },
     );
     it("disarms deletion after a selection changes and reports a failed delete", async () => {

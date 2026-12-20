@@ -92,13 +92,13 @@ export default function AdminTxTab({ user, onClose }: { user: User; onClose: () 
                 theme: "success",
             });
             setSelected(new Set<Id>());
-            setArming(false);
             setRows(await load());
             useStore.getState().bumpAdminTick();
         } catch (e) {
             if (session !== localStorage.getItem("monori_token")) return;
             showToast({ title: "Delete failed", content: String(e), theme: "danger" });
         } finally {
+            setArming(false);
             setBusy(false);
         }
     };

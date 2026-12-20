@@ -69,11 +69,23 @@ describe("notification center", () => {
             act(() => {
                 writes[1]!();
             });
+            const panel = openInbox();
+            const item = within(panel.getByText("Two").closest("article")!);
+            fireEvent.click(item.getByLabelText("Mark as read"));
+            fireEvent.click(item.getByLabelText("Delete notification"));
+            act(() => {
+                writes[2]!();
+            });
+            expect(panel.queryByText("Two")).toBeNull();
+            act(() => {
+                writes[3]!();
+            });
+            expect(localStorage.getItem(key)).not.toContain("Two");
             localStorage.clear();
             act(() => {
                 window.dispatchEvent(new StorageEvent("storage", { key: "other" }));
             });
-            expect(screen.getByText("All 2")).toBeInTheDocument();
+            expect(screen.getByText("All 1")).toBeInTheDocument();
             view.unmount();
             for (const [name, listener] of subscribe.mock.calls) {
                 if (name === "storage") expect(cleanup).toHaveBeenCalledWith(name, listener);
@@ -143,6 +155,24 @@ describe("notification center", () => {
         panel.getByText("All 1").focus();
         fireEvent.keyDown(document.body, { key: "Escape", code: "Escape" });
         expect(screen.getByLabelText("Notifications, 0 unread")).toHaveFocus();
+    });
+    it("cancels the pending timeout even when pinned just before expiry", () => {
+        vi.useFakeTimers();
+        try {
+            mount();
+            act(() => showToast({ title: "Late pin" }));
+            act(() => {
+                vi.advanceTimersByTime(4999);
+            });
+            fireEvent.click(screen.getByText("Late pin"));
+            act(() => {
+                vi.advanceTimersByTime(6000);
+            });
+            expect(notificationsStore.getState().notifications[0]?.autoClose).toBe(false);
+            expect(screen.getByText("Late pin")).toBeInTheDocument();
+        } finally {
+            vi.useRealTimers();
+        }
     });
     it("pins on click, preserves pinned cards during a burst and archives manual dismissals as read", () => {
         mount();
