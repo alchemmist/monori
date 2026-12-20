@@ -50,6 +50,7 @@ export function createResizeBehavior() {
     let start: Layout | null = null;
     let pending: { layout: Layout; before: LayoutItem; next: LayoutItem } | null = null;
     const onResizeStart: EventCallback = (layout) => {
+        pending = null;
         start = cloneLayout(layout);
     };
     const onResize: EventCallback = (layout, before, next) => {

@@ -54,6 +54,9 @@ it("uses horizontal displacement only during a resize gesture", () => {
     behavior.onResizeStart(start, active, active, null, event, null);
     behavior.onResize(layout, active, next, null, event, null);
     expect(behavior.compactor.compact(layout, 12)[1]).toMatchObject({ x: 5, y: 0 });
+    behavior.onResizeStart(start, active, active, null, event, null);
+    expect(behavior.compactor.compact(layout, 12)[1]).toMatchObject({ x: 3, y: 2 });
+    behavior.onResize(layout, active, next, null, event, null);
     behavior.onResizeStop(layout, active, next, null, event, null);
     expect(behavior.compactor.compact(layout, 12)[1]).toMatchObject({ x: 3, y: 2 });
 });
