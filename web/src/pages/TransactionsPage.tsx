@@ -417,24 +417,18 @@ export default function TransactionsPage() {
     const metadata = useMemo(() => {
         const cards = new Set(cardFilter);
         const currencies = new Set(currencyFilter);
+        let latestDate: string | undefined;
         for (const row of combined) {
+            const date = row.date.slice(0, 10);
+            if (latestDate === undefined || date > latestDate) latestDate = date;
             if (row.card != null && row.card !== "") cards.add(row.card);
             const currency = currencyOf(row);
             if (currency) currencies.add(currency);
         }
-        return { cards: [...cards].sort(), currencies: [...currencies].sort() };
+        return { cards: [...cards].sort(), currencies: [...currencies].sort(), latestDate };
     }, [combined, currencyOf, cardFilter, currencyFilter]);
 
     const refundTotals = useMemo(() => reserveRefunds(combined, []).totals, [combined]);
-
-    const latestDate = useMemo(
-        () =>
-            combined
-                .map((transaction) => transaction.date.slice(0, 10))
-                .sort()
-                .at(-1),
-        [combined],
-    );
 
     const amountSourceRows = useMemo(() => {
         const q = query.trim().toLowerCase();
@@ -1159,7 +1153,7 @@ export default function TransactionsPage() {
                     <TransactionDateFilter
                         value={dateRange}
                         onChange={resetScroll(setDateRange)}
-                        latestDate={latestDate}
+                        latestDate={metadata.latestDate}
                     />
                     {(activeAccounts.length > 1 || acctFilter.length > 0) && (
                         <InlineSelect
