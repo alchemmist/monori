@@ -684,6 +684,33 @@ it("discards a group reorder queued before logout", async () => {
     expect(api.snapshot).not.toHaveBeenCalled();
 });
 
+it.each([true, false])(
+    "loads the dashboard layout for the current owner (demo: %s)",
+    async (demo) => {
+        const read = vi.spyOn(localStorage, "getItem");
+        try {
+            if (demo) atDemo("/demo/dashboard");
+            else {
+                localStorage.setItem("monori_token", "session");
+                const user = { id: 42, email: "owner@example.com" };
+                vi.mocked(api.authMe).mockResolvedValue(user);
+                useStore.setState({ user, authChecked: true });
+                vi.mocked(api.snapshot).mockResolvedValue({ ...seed(), transactionsTotal: 0 });
+            }
+            renderRoute(demo ? "/demo/dashboard" : "/dashboard");
+            await waitFor(
+                () =>
+                    expect(read).toHaveBeenCalledWith(
+                        `monori.dashboard.layout.v1.${demo ? "demo" : "42"}`,
+                    ),
+                { timeout: 4000 },
+            );
+        } finally {
+            read.mockRestore();
+        }
+    },
+);
+
 it("warms every older page while the budget response is pending and reuses them on dashboard entry", async () => {
     localStorage.setItem("monori_token", "session");
     const view = { ...budgetFixture(), transactionsTotal: 5002 };

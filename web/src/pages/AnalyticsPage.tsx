@@ -1,4 +1,5 @@
-import { useMemo, useState } from "react";
+import { fitNumber, widgetCard } from "./widgetCard.js";
+import { Fragment, useMemo, useState } from "react";
 import { Tooltip } from "@mantine/core";
 import { BarChart, LineChart } from "@mantine/charts";
 import { Rectangle, type BarShapeProps } from "recharts";
@@ -137,7 +138,7 @@ function MerchantTick({
 }
 
 /** Annual report: planning discipline, year-over-year shape, spending patterns. */
-export default function AnalyticsPage({
+export function useAnalyticsCards({
     results,
     firstYear,
     lastYear,
@@ -374,34 +375,57 @@ export default function AnalyticsPage({
     const stats = useMemo(() => txStats(snapshot, prefix), [snapshot, prefix]);
     const income = useMemo(() => incomeStats(snapshot, prefix), [snapshot, prefix]);
 
-    return (
-        <div className="fade-in dash-section">
+    return {
+        heading: (
             <h2 className="section-title">
                 Yearly analytics
                 <InlineSelect value={year} onChange={setYear} data={[ALL_TIME, ...years]} />
             </h2>
-
-            <div className="kpi-row">
-                <Kpi label="Income" value={`${rub(totals?.income ?? 0)} ₽`} sub={year} />
+        ),
+        metrics: {
+            income: widgetCard(
+                112,
+                90,
+                <Kpi label="Income" value={`${rub(totals?.income ?? 0)} ₽`} sub={year} />,
+            ),
+            average: widgetCard(
+                112,
+                90,
                 <Kpi
                     label="Avg income / month"
                     value={`${rub(Math.round((totals?.income ?? 0) / incomeMonths))} ₽`}
                     color="var(--m-income)"
                     sub={`${incomeMonths} month${incomeMonths === 1 ? "" : "s"}`}
-                />
-                <Kpi label="Expenses" value={`${rub(totals?.expense ?? 0)} ₽`} sub={year} />
+                />,
+            ),
+            expenses: widgetCard(
+                112,
+                90,
+                <Kpi label="Expenses" value={`${rub(totals?.expense ?? 0)} ₽`} sub={year} />,
+            ),
+            saved: widgetCard(
+                112,
+                90,
                 <Kpi
                     label="Net saved"
                     value={`${rub(totals?.net ?? 0)} ₽`}
                     color={(totals?.net ?? 0) >= 0 ? "var(--m-income)" : "var(--m-expense)"}
                     sub={year}
-                />
+                />,
+            ),
+            rate: widgetCard(
+                112,
+                90,
                 <Kpi
                     label="Savings rate"
                     value={totals?.savingsRate != null ? `${totals.savingsRate.toFixed(0)}%` : "—"}
                     color={(totals?.savingsRate ?? 0) >= 0 ? "var(--m-income)" : "var(--m-expense)"}
                     sub={year}
-                />
+                />,
+            ),
+            hit: widgetCard(
+                112,
+                90,
                 <Kpi
                     label="Budget hit rate"
                     value={discipline.hitRate != null ? `${discipline.hitRate.toFixed(0)}%` : "—"}
@@ -413,7 +437,11 @@ export default function AnalyticsPage({
                               : "var(--m-expense)"
                     }
                     sub="category-months within budget"
-                />
+                />,
+            ),
+            over: widgetCard(
+                112,
+                90,
                 <Kpi
                     label="Over budget"
                     value={`${rub(discipline.totalOverrun)} ₽`}
@@ -423,10 +451,13 @@ export default function AnalyticsPage({
                             ? `worst: ${discipline.worst.category.name}`
                             : "no overruns"
                     }
-                />
-            </div>
-
-            <div className="charts-grid">
+                />,
+            ),
+        },
+        charts: {
+            plan: widgetCard(
+                320,
+                245,
                 <div className="card chart-card chart-card_wide">
                     <div className="chart-card__head">
                         <div className="chart-card__title">Plan vs fact · {year}</div>
@@ -452,8 +483,11 @@ export default function AnalyticsPage({
                             />
                         </ChartBoundary>
                     </div>
-                </div>
-
+                </div>,
+            ),
+            categories: widgetCard(
+                420,
+                275,
                 <div className="card chart-card chart-card_wide">
                     <div className="chart-card__head">
                         <div className="chart-card__title">
@@ -509,8 +543,11 @@ export default function AnalyticsPage({
                             </div>
                         )}
                     </div>
-                </div>
-
+                </div>,
+            ),
+            sources: widgetCard(
+                400,
+                275,
                 <div className="card chart-card chart-card_wide">
                     <div className="chart-card__head">
                         <div className="chart-card__title">
@@ -575,8 +612,11 @@ export default function AnalyticsPage({
                             <div className="chart-card__empty">No categorized income in {year}</div>
                         )}
                     </div>
-                </div>
-
+                </div>,
+            ),
+            discipline: widgetCard(
+                390,
+                240,
                 <div className="card chart-card chart-card_wide">
                     <div className="chart-card__head">
                         <div className="chart-card__title">
@@ -602,8 +642,11 @@ export default function AnalyticsPage({
                         </div>
                     </div>
                     <DisciplineGrid rows={discipline.rows} year={year} years={selectedYears} />
-                </div>
-
+                </div>,
+            ),
+            expensesYoY: widgetCard(
+                285,
+                225,
                 <div className="card chart-card">
                     <div className="chart-card__head">
                         <div className="chart-card__title">Expenses year over year</div>
@@ -625,8 +668,11 @@ export default function AnalyticsPage({
                             />
                         </ChartBoundary>
                     </div>
-                </div>
-
+                </div>,
+            ),
+            incomeYoY: widgetCard(
+                285,
+                225,
                 <div className="card chart-card">
                     <div className="chart-card__head">
                         <div className="chart-card__title">Income year over year</div>
@@ -648,8 +694,11 @@ export default function AnalyticsPage({
                             />
                         </ChartBoundary>
                     </div>
-                </div>
-
+                </div>,
+            ),
+            spending: widgetCard(
+                370,
+                250,
                 <div className="card chart-card chart-card_wide">
                     <div className="chart-card__head">
                         <div className="chart-card__title">Category spending · all time</div>
@@ -690,8 +739,11 @@ export default function AnalyticsPage({
                             </div>
                         )}
                     </div>
-                </div>
-
+                </div>,
+            ),
+            report: widgetCard(
+                400,
+                205,
                 <div className="card chart-card chart-card_wide">
                     <div className="chart-card__head">
                         <div className="chart-card__title">Yearly report · all time</div>
@@ -741,8 +793,11 @@ export default function AnalyticsPage({
                             </tbody>
                         </table>
                     </div>
-                </div>
-
+                </div>,
+            ),
+            weekday: widgetCard(
+                220,
+                185,
                 <div className="card chart-card">
                     <div className="chart-card__head">
                         <div className="chart-card__title">Spending by weekday · {year}</div>
@@ -763,8 +818,11 @@ export default function AnalyticsPage({
                             />
                         </ChartBoundary>
                     </div>
-                </div>
-
+                </div>,
+            ),
+            day: widgetCard(
+                280,
+                200,
                 <div className="card chart-card">
                     <div className="chart-card__head">
                         <div className="chart-card__title">Spending by day of month · {year}</div>
@@ -782,8 +840,11 @@ export default function AnalyticsPage({
                             />
                         </ChartBoundary>
                     </div>
-                </div>
-
+                </div>,
+            ),
+            merchants: widgetCard(
+                310,
+                250,
                 <div className="card chart-card">
                     <div className="chart-card__head">
                         <div className="chart-card__title">Top merchants · {year}</div>
@@ -812,8 +873,11 @@ export default function AnalyticsPage({
                             </div>
                         )}
                     </div>
-                </div>
-
+                </div>,
+            ),
+            byCategory: widgetCard(
+                320,
+                280,
                 <div className="card chart-card">
                     <div className="chart-card__head">
                         <div className="chart-card__title">Top merchants by category · {year}</div>
@@ -855,8 +919,11 @@ export default function AnalyticsPage({
                             </div>
                         )}
                     </div>
-                </div>
-
+                </div>,
+            ),
+            transactions: widgetCard(
+                205,
+                235,
                 <div className="card chart-card">
                     <div className="chart-card__head">
                         <div className="chart-card__title">Transaction stats · {year}</div>
@@ -893,8 +960,11 @@ export default function AnalyticsPage({
                             )}
                         </div>
                     </div>
-                </div>
-
+                </div>,
+            ),
+            incomeStats: widgetCard(
+                205,
+                235,
                 <div className="card chart-card">
                     <div className="chart-card__head">
                         <div className="chart-card__title">Income stats · {year}</div>
@@ -931,7 +1001,29 @@ export default function AnalyticsPage({
                             )}
                         </div>
                     </div>
-                </div>
+                </div>,
+            ),
+        },
+    };
+}
+export default function AnalyticsPage(props: Parameters<typeof useAnalyticsCards>[0]) {
+    const cards = useAnalyticsCards(props);
+    return <StaticAnalytics cards={cards} />;
+}
+export function StaticAnalytics({ cards }: { cards: ReturnType<typeof useAnalyticsCards> }) {
+    const { heading, metrics, charts } = cards;
+    return (
+        <div className="fade-in dash-section">
+            {heading}
+            <div className="kpi-row">
+                {Object.entries(metrics).map(([id, { node }]) => (
+                    <Fragment key={id}>{node}</Fragment>
+                ))}
+            </div>
+            <div className="charts-grid">
+                {Object.entries(charts).map(([id, { node }]) => (
+                    <Fragment key={id}>{node}</Fragment>
+                ))}
             </div>
         </div>
     );
@@ -1051,7 +1143,9 @@ function Kpi({
                 className="kpi__value"
                 style={color == null || color === "" ? undefined : { color }}
             >
-                {value}
+                <span className="widget-number" ref={fitNumber}>
+                    {value}
+                </span>
             </div>
             {sub !== "" && <div className="kpi__sub">{sub}</div>}
         </div>

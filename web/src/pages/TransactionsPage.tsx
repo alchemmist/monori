@@ -4,7 +4,6 @@ import {
     loadColumns,
     saveColumns,
     selectionWidth,
-    type Column,
 } from "../components/transactionColumns.js";
 import { SlidersVertical } from "@gravity-ui/icons";
 import { reserveRefunds } from "../engine/refunds.js";
@@ -205,12 +204,10 @@ export default function TransactionsPage({ createRule }: { createRule?: (ids: nu
     );
     const [visible, setVisible] = useState(loadColumns);
     const columns = useMemo(() => allColumns.filter((c) => visible.includes(c.label)), [visible]);
-    const toggleColumn = (label: Column) => {
-        const next = allLabels.filter((name) =>
-            name === label ? !visible.includes(name) : visible.includes(name),
-        );
+    const changeColumns = (labels: string[]) => {
+        const next = allLabels.filter((label) => labels.includes(label));
         if (!next.length) return;
-        if (sort?.column === label) setSort(null);
+        if (sort && !labels.includes(sort.column)) setSort(null);
         setVisible(next);
         saveColumns(next);
     };
@@ -1269,38 +1266,29 @@ export default function TransactionsPage({ createRule }: { createRule?: (ids: nu
                         </Tooltip>
                     )}
                 </div>
-                <Popover position="bottom-end" trapFocus width={192}>
-                    <Popover.Target>
-                        <ActionIcon
-                            className="tx-columns"
-                            variant="default"
-                            aria-label="Choose columns"
-                            title="Choose columns"
-                            size={36}
-                        >
-                            <Gear width={17} height={17} />
-                        </ActionIcon>
-                    </Popover.Target>
-                    <Popover.Dropdown className="glass" p={4}>
-                        {allLabels.map((label) => (
-                            <UnstyledButton
-                                key={label}
-                                role="checkbox"
-                                aria-checked={visible.includes(label)}
-                                disabled={visible.length === 1 && visible.includes(label)}
-                                className="tx-visibility-option"
-                                onClick={() => toggleColumn(label)}
-                            >
-                                <span>
-                                    {visible.includes(label) && (
-                                        <Check width={14} height={14} aria-hidden />
-                                    )}
-                                </span>
-                                {label}
-                            </UnstyledButton>
-                        ))}
-                    </Popover.Dropdown>
-                </Popover>
+                <InlineSelect
+                    multiple
+                    searchable={false}
+                    data={allLabels.map((label) => ({
+                        label,
+                        value: label,
+                        disabled: visible.length === 1 && visible.includes(label),
+                    }))}
+                    value={visible}
+                    onChange={changeColumns}
+                    className="tx-columns"
+                    iconTrigger={{
+                        label: "Choose columns",
+                        icon: (
+                            <>
+                                <Gear width={17} height={17} aria-hidden />
+                                {visible.length < allLabels.length && (
+                                    <span className="tx-columns-dot" aria-hidden />
+                                )}
+                            </>
+                        ),
+                    }}
+                />
                 <TransactionCount
                     count={filtered.length}
                     rows={snapshot.transactions.length}

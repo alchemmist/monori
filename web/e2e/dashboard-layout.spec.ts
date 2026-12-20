@@ -1,0 +1,97 @@
+import { expect, test, type Locator, type Page } from "@playwright/test";
+
+async function drag(page: Page, handle: Locator, dx: number, dy: number) {
+    await handle.scrollIntoViewIfNeeded();
+    await handle.hover();
+    const box = await handle.boundingBox();
+    if (!box) throw new Error("Missing layout handle");
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2 + dx, box.y + box.height / 2 + dy, { steps: 12 });
+    await page.mouse.up();
+}
+
+test("dashboard saves both sections, cancels and resets without losing cards", async ({ page }) => {
+    await page.goto("/demo/dashboard");
+    const edit = page.getByRole("button", { name: "Edit layout" });
+    const main = page.locator(".react-grid-layout").first();
+    const annual = page.locator(".dash-section .react-grid-layout");
+    const card = main.locator(".balance-card").first();
+    const metric = annual.locator(".kpi").first();
+    const width = () => card.evaluate((el) => el.clientWidth);
+    const left = () => metric.evaluate((el) => el.getBoundingClientRect().left);
+    await expect(edit).toBeVisible();
+    const count = await page.locator(".dash-grid-card").count();
+    const initial = await width();
+    const origin = await left();
+    await edit.click();
+    await drag(page, main.locator(".react-resizable-handle-se").first(), -120, 0);
+    await expect.poll(width).toBeLessThan(initial - 80);
+    await drag(page, annual.locator(".dash-grid-grip").first(), 320, 0);
+    await expect.poll(left).toBeGreaterThan(origin + 200);
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await page.reload();
+    await expect(edit).toBeVisible();
+    await expect.poll(width).toBeLessThan(initial - 80);
+    await expect.poll(left).toBeGreaterThan(origin + 200);
+    await edit.click();
+    await page.getByText("Reset layout").click();
+    await expect.poll(width).toBe(initial);
+    await page.getByText("Cancel", { exact: true }).click();
+    await expect.poll(width).toBeLessThan(initial - 80);
+    await edit.click();
+    await page.getByText("Reset layout").click();
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await expect.poll(width).toBe(initial);
+    await expect.poll(left).toBe(origin);
+    await expect(page.locator(".dash-grid-card")).toHaveCount(count);
+    await expect(page.locator(".dash-grid-grip")).toHaveCount(0);
+});
+
+test("new cards clear saved positions and narrow views leave storage intact", async ({ page }) => {
+    const key = "monori.dashboard.layout.v1.demo";
+    const saved = JSON.stringify([
+        { i: "metric:net", x: 0, y: 0, w: 48, h: 2 },
+        { i: "removed", x: 0, y: 2, w: 12, h: 2 },
+    ]);
+    await page.goto("/demo/dashboard");
+    await page.evaluate(([key, value]) => localStorage.setItem(key, value), [key, saved] as const);
+    await page.reload();
+    const edit = page.getByRole("button", { name: "Edit layout" });
+    await expect(edit).toBeVisible();
+    const main = page.locator(".react-grid-layout").first();
+    await expect(main.locator(".balance-card").first()).toBeVisible();
+    await expect
+        .poll(() =>
+            main.locator(".dash-grid-card").evaluateAll((cards) => {
+                const boxes = cards.map((card) => card.getBoundingClientRect());
+                return boxes.some((a, i) =>
+                    boxes
+                        .slice(i + 1)
+                        .some(
+                            (b) =>
+                                a.left < b.right &&
+                                a.right > b.left &&
+                                a.top < b.bottom &&
+                                a.bottom > b.top,
+                        ),
+                );
+            }),
+        )
+        .toBe(false);
+    const preset = page.locator(".preset-row").getByRole("button", { name: "1y", exact: true });
+    await preset.click();
+    await edit.click();
+    await page.getByText("Reset layout").click();
+    for (const width of [640, 390]) {
+        await page.setViewportSize({ width, height: 844 });
+        await expect(page.locator(".balance-row")).toBeVisible();
+        await expect(preset).toHaveAttribute("data-selected", "true");
+        await expect(edit).toHaveCount(0);
+        await expect(page.getByRole("heading", { name: /Yearly analytics/ })).toBeVisible();
+    }
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await expect(preset).toHaveAttribute("data-selected", "true");
+    await page.getByText("Cancel", { exact: true }).click();
+    await expect(edit).toBeVisible();
+    expect(await page.evaluate((key) => localStorage.getItem(key), key)).toBe(saved);
+});

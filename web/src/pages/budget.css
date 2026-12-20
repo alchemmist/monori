@@ -69,10 +69,25 @@
     container-type: inline-size;
 }
 
-.tx-columns {
+.gsel.tx-columns {
+    position: relative;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    padding: 0;
     grid-column: 3;
     grid-row: 1;
     align-self: start;
+}
+
+.tx-columns-dot {
+    position: absolute;
+    top: 3px;
+    right: 3px;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--mantine-color-orange-6);
 }
 
 .tx-filters {
