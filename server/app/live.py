@@ -81,5 +81,5 @@ async def changes(
 
 def _result(request: Request, current: Revision, since: str) -> dict[str, str | bool]:
     source = request.headers.get("x-monori-tab")
-    own = bool(source and since in current.previous and current.source == source)
+    own = current.source != "" and current.source == source and since in current.previous
     return {"cursor": current.cursor, "refresh": current.cursor != since and not own}
