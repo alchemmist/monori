@@ -11,6 +11,7 @@ from pydantic import ConfigDict, Field, TypeAdapter
 from pydantic.dataclasses import dataclass as pydantic_dataclass
 
 from monori.server.app import db as dbmod
+from monori.server.app import load_trace
 from monori.server.app.auth import AuthenticatedUser, current_user
 from monori.server.app.db import begin_write
 from monori.server.app.db_records import (
@@ -363,7 +364,8 @@ def list_transactions(
               AND (:acct IS NULL OR account_id = :acct)
               AND (:q IS NULL OR LOWER(description) LIKE :q)
         """
-        count_row = c.execute("SELECT COUNT(*)" + where, params).fetchone()
+        with load_trace.stage("db.transactions.count"):
+            count_row = c.execute("SELECT COUNT(*)" + where, params).fetchone()
         if count_row is None:
             msg = "transaction count query returned no row"
             raise RuntimeError(msg)
@@ -375,9 +377,13 @@ def list_transactions(
             query = prefix + page + ")" + order
         else:
             query = "SELECT *" + page
-        rows = c.execute(query, params)
-        cursor = c.cursor()
-        return TransactionListResponse(total=total, rows=serialize_transactions(cursor, rows))
+        with load_trace.stage("db.transactions.page"):
+            rows = c.execute(query, params)
+            cursor = c.cursor()
+            with load_trace.stage("transactions.hydrate"):
+                return TransactionListResponse(
+                    total=total, rows=serialize_transactions(cursor, rows)
+                )
     finally:
         c.close()
 

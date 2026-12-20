@@ -1,3 +1,4 @@
+import { endLoad } from "./loadTrace.js";
 import { cursors } from "./live.js";
 import { z } from "zod";
 import { utility, balances, number as minor } from "./engine/kernel.js";
@@ -473,6 +474,7 @@ export const useStore = create<StoreState>((set, get) => ({
     },
 
     logout() {
+        endLoad();
         loadGeneration = {};
         fillGeneration = {};
         resetBudgetSession();

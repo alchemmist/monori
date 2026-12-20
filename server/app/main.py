@@ -2,6 +2,7 @@
 """Monori API. Money in/out of this API is integer kopecks everywhere."""
 
 import contextlib
+import logging
 import os
 import pathlib
 import threading
@@ -11,11 +12,12 @@ from typing import Annotated
 from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
+from opentelemetry.trace import get_current_span
 from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
 from starlette.responses import Response
 
-from monori.server.app import live, mcp_server, sync_schedule
+from monori.server.app import live, load_trace, mcp_server, sync_schedule
 from monori.server.app.admin import record_api_usage
 from monori.server.app.auth import AuthenticatedUser, current_user
 from monori.server.app.deps import LIGHT_SNAPSHOT_TX_LIMIT, SnapshotResponse, conn, snapshot
@@ -74,7 +76,7 @@ async def count_feature_usage(
     """Handle count feature usage."""
     response = await call_next(request)
 
-    if request.url.path == "/api/changes":
+    if request.url.path in {"/api/changes", "/api/performance/budget"}:
         return response
     user_id = getattr(request.state, "financial_user", None)
     if (
@@ -84,13 +86,39 @@ async def count_feature_usage(
     ):
         live.publish(user_id, request.headers.get("x-monori-tab", ""))
 
-    with contextlib.suppress(Exception):
+    with contextlib.suppress(Exception), load_trace.stage("usage.record"):
         await run_in_threadpool(
             record_api_usage,
             request.url.path,
             request.headers.get("authorization"),
         )
     return response
+
+
+app.middleware("http")(load_trace.trace_load)
+
+
+@app.post("/api/performance/budget")
+def budget_performance(
+    _user: Annotated[AuthenticatedUser, Depends(current_user)],
+    paint: Annotated[int, Query(ge=0, le=120000)],
+    wasm: Annotated[int, Query(ge=0, le=120000)],
+    grid: Annotated[int, Query(ge=0, le=120000)],
+    fetch: Annotated[int, Query(ge=0, le=120000)],
+) -> Response:
+    """Attach bounded, untrusted browser durations to the page trace."""
+    span = get_current_span()
+    for key, value in (("paint", paint), ("wasm", wasm), ("grid", grid), ("fetch", fetch)):
+        span.set_attribute(f"browser.{key}_ms", value)
+    logging.getLogger("uvicorn.error").info(
+        "monori_load trace_id=%032x paint_ms=%d wasm_ms=%d grid_ms=%d fetch_ms=%d",
+        span.get_span_context().trace_id,
+        paint,
+        wasm,
+        grid,
+        fetch,
+    )
+    return Response(status_code=204)
 
 
 STATIC_DIR = pathlib.Path(os.environ.get("MONORI_STATIC_DIR", "server/static"))
@@ -151,7 +179,8 @@ def get_snapshot(
     response.headers["X-Monori-Cursor"] = live.revision(user.id).cursor
     c = conn()
     try:
-        return snapshot(c, user.id, tx_limit=limit if light else None)
+        with load_trace.stage("db.snapshot"):
+            return snapshot(c, user.id, tx_limit=limit if light else None)
     finally:
         c.close()
 

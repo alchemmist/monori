@@ -47,3 +47,26 @@ The deterministic seed contains 500 transactions, two category groups, two categ
 ## Change an SLO
 
 Backend thresholds live in `performance/k6/api.js` and `performance/k6/journey.js`. Frontend budgets and route coverage live in `tools/frontend-perf/config.json`; the absolute interaction target lives in `tools/frontend-perf/baseline.mjs`. Update the coded threshold and this document together, then replace `baseline.md` with a complete run from the same reference host.
+
+## Signed-in page-load diagnostics
+
+For an initial Budget navigation, `GET /api/auth/me` starts a fresh `monori-api`
+trace. The browser forwards its `X-Monori-Parent` value as W3C `traceparent` only
+on the budget view, snapshot, transaction reads and the timing report during
+the first two minutes. `X-Monori-Trace` identifies the trace in DevTools.
+In Grafana, search Loki with `{k8s_namespace_name="monori"} |= "monori_load "`
+and filter by `trace_id`. Look up that ID in Tempo when the dedicated OTLP/HTTP
+exporter is configured and the sampler retained the trace. Without an endpoint
+only the correlated application logs and response headers are available.
+
+The authenticated `POST /api/performance/budget` sends only four integer query
+parameters in milliseconds (0–120000) after two animation frames following the
+first budget mount. `paint` is elapsed navigation time, not a measured screen
+presentation timestamp. `wasm` measures initialization, `grid` the first basis
+and table call, `fetch` the budget request through frame decoding. Timings are
+untrusted and can overlap. The report returns 204, does not publish financial
+changes and is never retried. Server times end at response headers, not the last
+byte. Compare `cache`, `read_ms`, `project_ms` and per-route `server_ms`; inspect
+the transaction count query, hydration, usage recording and native MFK spans
+before attributing delays to a specific layer. Never attach credentials, ledger
+contents, SQL text, descriptions or raw exceptions to telemetry.
