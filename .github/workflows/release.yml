@@ -25,7 +25,11 @@ jobs:
       - run: make release-acceptance
       - run: 'set -euo pipefail
 
-          make MFK_PYTHON="$(uv python find 3.15)" mfk-runtime
+          uv python install 3.15
+
+          interpreter=$(uv python find --managed-python 3.15)
+
+          make MFK_PYTHON="$interpreter" mfk-runtime
 
           scripts/release/package-mfk.sh "$RUNNER_TEMP/mfk"
 
@@ -47,7 +51,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ job.status }}
-          graph-digest: 3a1b1bb1cc513394ba6792e76d797ace5e4333f2316d5019e409e85232fe4aac
+          graph-digest: 4778e59bfc97af64ca9a4a1c1723370f72e7c4d99c759f5e5c3030794267bbb4
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -75,7 +79,7 @@ jobs:
       QG_OPERATION_ID: release-accept
       QG_NODE_ID: accept
       QG_NODE_TITLE: Release Accept (accept)
-      QG_GRAPH_DIGEST: 3a1b1bb1cc513394ba6792e76d797ace5e4333f2316d5019e409e85232fe4aac
+      QG_GRAPH_DIGEST: 4778e59bfc97af64ca9a4a1c1723370f72e7c4d99c759f5e5c3030794267bbb4
   build:
     name: Release Build (build)
     runs-on: ubuntu-latest
@@ -104,7 +108,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ job.status }}
-          graph-digest: 3a1b1bb1cc513394ba6792e76d797ace5e4333f2316d5019e409e85232fe4aac
+          graph-digest: 4778e59bfc97af64ca9a4a1c1723370f72e7c4d99c759f5e5c3030794267bbb4
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -134,7 +138,7 @@ jobs:
       QG_OPERATION_ID: release-build
       QG_NODE_ID: build
       QG_NODE_TITLE: Release Build (build)
-      QG_GRAPH_DIGEST: 3a1b1bb1cc513394ba6792e76d797ace5e4333f2316d5019e409e85232fe4aac
+      QG_GRAPH_DIGEST: 4778e59bfc97af64ca9a4a1c1723370f72e7c4d99c759f5e5c3030794267bbb4
   publish:
     name: Release Publish (publish)
     runs-on: ubuntu-latest
@@ -178,7 +182,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ job.status }}
-          graph-digest: 3a1b1bb1cc513394ba6792e76d797ace5e4333f2316d5019e409e85232fe4aac
+          graph-digest: 4778e59bfc97af64ca9a4a1c1723370f72e7c4d99c759f5e5c3030794267bbb4
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -208,7 +212,7 @@ jobs:
       QG_OPERATION_ID: release-publish
       QG_NODE_ID: publish
       QG_NODE_TITLE: Release Publish (publish)
-      QG_GRAPH_DIGEST: 3a1b1bb1cc513394ba6792e76d797ace5e4333f2316d5019e409e85232fe4aac
+      QG_GRAPH_DIGEST: 4778e59bfc97af64ca9a4a1c1723370f72e7c4d99c759f5e5c3030794267bbb4
   promote:
     name: Release Promote (promote)
     runs-on: ubuntu-latest
@@ -239,7 +243,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ job.status }}
-          graph-digest: 3a1b1bb1cc513394ba6792e76d797ace5e4333f2316d5019e409e85232fe4aac
+          graph-digest: 4778e59bfc97af64ca9a4a1c1723370f72e7c4d99c759f5e5c3030794267bbb4
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -269,4 +273,4 @@ jobs:
       QG_OPERATION_ID: release-promote
       QG_NODE_ID: promote
       QG_NODE_TITLE: Release Promote (promote)
-      QG_GRAPH_DIGEST: 3a1b1bb1cc513394ba6792e76d797ace5e4333f2316d5019e409e85232fe4aac
+      QG_GRAPH_DIGEST: 4778e59bfc97af64ca9a4a1c1723370f72e7c4d99c759f5e5c3030794267bbb4

@@ -407,7 +407,7 @@
       "trigger": "pull-request"
     }
   },
-  "graphDigest": "3a1b1bb1cc513394ba6792e76d797ace5e4333f2316d5019e409e85232fe4aac",
+  "graphDigest": "4778e59bfc97af64ca9a4a1c1723370f72e7c4d99c759f5e5c3030794267bbb4",
   "graphVersion": 0,
   "labels": {
     "enabled": true,
@@ -839,7 +839,7 @@
           "run": "make release-acceptance"
         },
         {
-          "run": "set -euo pipefail\nmake MFK_PYTHON=\"$(uv python find 3.15)\" mfk-runtime\nscripts/release/package-mfk.sh \"$RUNNER_TEMP/mfk\"\n"
+          "run": "set -euo pipefail\nuv python install 3.15\ninterpreter=$(uv python find --managed-python 3.15)\nmake MFK_PYTHON=\"$interpreter\" mfk-runtime\nscripts/release/package-mfk.sh \"$RUNNER_TEMP/mfk\"\n"
         },
         {
           "uses": "actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a",

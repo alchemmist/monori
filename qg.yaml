@@ -224,7 +224,9 @@ operations:
             - run: make release-acceptance
             - run: |
                   set -euo pipefail
-                  make MFK_PYTHON="$(uv python find 3.15)" mfk-runtime
+                  uv python install 3.15
+                  interpreter=$(uv python find --managed-python 3.15)
+                  make MFK_PYTHON="$interpreter" mfk-runtime
                   scripts/release/package-mfk.sh "$RUNNER_TEMP/mfk"
             - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
               with:
