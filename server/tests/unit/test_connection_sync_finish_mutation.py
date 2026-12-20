@@ -43,7 +43,6 @@ from monori.server.app.connectors.base import (
     SyncRow,
 )
 from monori.server.app.domain_types import ConnectionStatus
-from monori.server.app.importer import CategoryRule
 from monori.server.app.routers.connections import (
     ConnectionRow,
     LinkedAccount,
@@ -54,6 +53,7 @@ from monori.server.app.routers.connections import (
     _route_rows,
     _sync_accounts,
 )
+from monori.server.app.rules import Engine, Facts
 from monori.server.app.sync_runner import SyncRequest
 from monori.server.app.transfer_service import MergedTransfer, TransferCandidate
 
@@ -431,22 +431,15 @@ def test_finish_account_feeds_the_loaded_rules_to_the_categorizer(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """
-    Hand the categorizer the rules the group join actually produced.
+    """Check the sign and normalized keyword list handed to the shared engine."""
+    seen: list[Engine] = []
+    real = Engine.fallback
 
-    A committed row cannot tell a rule that never loaded from a categorizer that
-    ignored it, so the hand-off itself is observed: the expense category has to
-    arrive with its lower-cased keyword list on the OUT side, which is what the
-    group join is there to decide.
-    """
-    seen: list[dict[str, list[CategoryRule]]] = []
-    real = ingest.categorize_rows
+    def spy(engine: Engine, facts: Facts) -> int | None:
+        seen.append(engine)
+        return real(engine, facts)
 
-    def spy(rows: list[SyncRow], rules: dict[str, list[CategoryRule]]) -> list[SyncRow]:
-        seen.append(rules)
-        return real(rows, rules)
-
-    monkeypatch.setattr(conns, "categorize_rows", spy)
+    monkeypatch.setattr(Engine, "fallback", spy)
     c = _db(tmp_path)
     c.execute(
         "INSERT INTO category_groups (id, user_id, name, sort, type_id)"
@@ -459,10 +452,8 @@ def test_finish_account_feeds_the_loaded_rules_to_the_categorizer(
     c.commit()
     feed = [_row_on("4321", "2026-01-01", -100, "CAFE")]
     _finish_account(SyncContext(c, _connection_row(), {}, None, 1), 2, SyncResult(rows=feed))
-    assert seen[0] == {
-        "IN": [],
-        "OUT": [CategoryRule(category_id=9, name="Food", keywords=["cafe"])],
-    }
+    assert seen[0].signs == {9: -1}
+    assert seen[0].keywords == [(9, ["cafe"])]
     c.close()
 
 

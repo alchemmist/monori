@@ -90,3 +90,26 @@ def test_import_rules(api: Api, client: TestClient) -> None:
     assert client.delete(f"/api/categories/{first}").status_code == 409
     nodes[0]["value"] = "1.5"
     assert client.put("/api/rules", json={"revision": 1, "rules": [rule]}).status_code == 422
+
+
+def test_undo(api: Api, client: TestClient) -> None:
+    """Undo only the most recent unchanged history run, retaining the original comment."""
+    api.category("Shop", api.group("Rule expenses"), "coffee")
+    tx = api.tx("2026-01-02", -1234, TransactionOptions(description="Coffee", comment="Receipt"))
+
+    def run() -> str:
+        body = client.get("/api/rules").json()
+        token = client.post("/api/rules/preview", json=body).json()["token"]
+        assert client.post("/api/rules/apply", json={"token": token}).json() == {"updated": 1}
+        event = client.get("/api/rules/activity").json()[0]
+        return f"/api/rules/activity/{event['id']}/undo"
+
+    path = run()
+    assert client.post(path).json() == {"updated": 1}
+    assert api.tx_by(tx).category_id is None
+    assert api.tx_by(tx).comment == "Receipt"
+    assert client.post(path).status_code == 409
+    path = run()
+    api.tx("2026-01-03", -4000)
+    assert client.post(path).status_code == 409
+    assert api.tx_by(tx).category_id is not None

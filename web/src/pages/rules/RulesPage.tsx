@@ -24,6 +24,7 @@ const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 export default function RulesPage({ snapshot }: { snapshot: Snapshot }) {
     const [doc, setDoc] = useState<Document>();
     const [preview, setPreview] = useState<Preview>();
+    const [history, setHistory] = useState<Awaited<ReturnType<typeof engine.activity>>>([]);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState("");
     const location = useLocation();
@@ -110,6 +111,21 @@ export default function RulesPage({ snapshot }: { snapshot: Snapshot }) {
             clearTimeout(timer);
         };
     }, [doc, draft]);
+    useEffect(() => {
+        if (tab !== "Activity") return;
+        let active = true;
+        void engine
+            .activity()
+            .then((events) => {
+                if (active) setHistory(events);
+            })
+            .catch((e: unknown) => {
+                if (active) setError(message(e));
+            });
+        return () => {
+            active = false;
+        };
+    }, [tab, doc]);
     if (!doc || !preview) return <p role="status">{error || "Loading rules…"}</p>;
     const rows = preview.rows.flatMap((x) => {
         const tx = transactions.get(x.id);
@@ -255,7 +271,7 @@ export default function RulesPage({ snapshot }: { snapshot: Snapshot }) {
                     </button>
                 </div>
                 <div className="tabs">
-                    {["All rules", "Coverage", "Suggestions"].map((t) => (
+                    {["All rules", "Coverage", "Suggestions", "Activity"].map((t) => (
                         <button
                             key={t}
                             className={tab === t ? "chosen" : ""}
@@ -266,7 +282,39 @@ export default function RulesPage({ snapshot }: { snapshot: Snapshot }) {
                         </button>
                     ))}
                 </div>
-                {tab === "Coverage" ? (
+                {tab === "Activity" ? (
+                    <>
+                        {history.map((event, i) => (
+                            <div className="item flex log-entry" key={event.id}>
+                                <b>
+                                    {event.kind === "rules.saved"
+                                        ? `Saved ${event.count} rules`
+                                        : event.kind === "rules.undone"
+                                          ? `Undid ${event.count} changes`
+                                          : `Updated ${event.count} transactions`}
+                                </b>
+                                <i />
+                                <small>{new Date(event.at).toLocaleString()}</small>
+                                {i === 0 && event.kind === "rules.applied" && (
+                                    <button
+                                        disabled={busy}
+                                        onClick={() =>
+                                            void task(async () => {
+                                                await engine.undo(event.id);
+                                                const failure = await useStore.getState().load();
+                                                if (failure != null && failure !== "")
+                                                    throw new Error(failure);
+                                            })
+                                        }
+                                    >
+                                        Undo run
+                                    </button>
+                                )}
+                            </div>
+                        ))}
+                        {!history.length && <p>No rule activity yet.</p>}
+                    </>
+                ) : tab === "Coverage" ? (
                     <Coverage {...{ rows, review, show, category, busy }} />
                 ) : tab === "Suggestions" ? (
                     <Suggestions {...{ rows, review }} />

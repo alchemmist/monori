@@ -28,6 +28,9 @@ test("preview, save, open uncovered rows and confirm a history run", async ({ pa
     expect((await coffee())?.categoryId).toBeNull();
     await page.getByText("Apply 1 change").click();
     await expect.poll(async () => (await coffee())?.categoryId).toBe(categoryId);
+    await page.getByText("Activity", { exact: true }).click();
+    await page.getByText("Undo run").click();
+    await expect.poll(async () => (await coffee())?.categoryId).toBeNull();
 });
 
 test("create from a selection and recompute single-row coverage after pausing", async ({

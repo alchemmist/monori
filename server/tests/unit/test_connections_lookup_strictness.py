@@ -43,10 +43,10 @@ from monori.server.app.routers.connections import (
     LinkedAccount,
     SyncContext,
     _fail,
-    _load_user_rules,
     _route_rows,
     _sync_accounts,
 )
+from monori.server.app.rules import load_engine
 from monori.server.app.sync_runner import SyncRequest
 
 ColumnValue = int | str | float | bytes | None
@@ -346,11 +346,10 @@ def test_rules_are_built_from_the_columns_the_two_queries_project(
     """
     connection = _rule_database(tmp_path)
 
-    rules = _load_user_rules(_StrictConnection(connection), 1)
+    rules = load_engine(_StrictConnection(connection), 1)
 
-    assert [rule.name for rule in rules["OUT"]] == ["Groceries"]
-    assert [rule.name for rule in rules["IN"]] == ["Salary"]
-    assert rules["OUT"][0].keywords == ["lenta", "pyaterochka"]
+    assert rules.signs == {100: -1, 101: 1}
+    assert rules.keywords == [(100, ["lenta", "pyaterochka"]), (101, ["salary"])]
     connection.close()
 
 

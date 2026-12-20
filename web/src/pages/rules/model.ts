@@ -80,3 +80,18 @@ export function summary(g: Group): string {
         )
         .join(g.mode === "all" ? " AND " : " OR ");
 }
+
+export const activity = () =>
+    rulesRequest(
+        "/activity",
+        z.array(
+            z.object({
+                id: z.number(),
+                kind: z.enum(["rules.saved", "rules.applied", "rules.undone"]),
+                at: z.string(),
+                count: z.number(),
+            }),
+        ),
+    );
+export const undo = (id: number) =>
+    rulesRequest(`/activity/${id}/undo`, z.object({ updated: z.number() }), {});
