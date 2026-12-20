@@ -55,4 +55,4 @@ def test_refund_upgrade(pg_target, pg_source):
     assert workbook["DashData"].cell(row=2, column=3).value == 8
     activity = {row[0].value: row[2].value for row in workbook["2026"].iter_rows()}
     assert activity["Food"] == 7
-    assert activity["Books"] == 4
+    assert activity["Books"] == 1

@@ -399,7 +399,27 @@ describe("firstBudgetYear", () => {
 });
 
 describe("linked refunds and budgeting", () => {
-    it("restores available funds, not income or an envelope, after an overspent month", () => {
+    it("charges only the diner's share without carrying friends' repayments as extra cash", () => {
+        const ledger = buildSnapshot({
+            accounts: [{ id: 1, openingBalance: 100_000_00 }],
+            budgets: [{ year: 2026, month: 1, categoryId: 2, amount: 3_000_00 }],
+            transactions: [
+                { id: 1, date: "2026-01-31", amount: -50_000_00 },
+                { id: 2, date: "2026-02-01", amount: 27_000_00, refundOfId: 1 },
+                { id: 3, date: "2026-02-01", amount: 20_000_00, refundOfId: 1 },
+            ],
+        });
+        const year = computeRange(ledger, 2026, 2026).get(2026)!;
+        expect(year.byCategory.get(2)!.slice(0, 2)).toEqual([
+            { budgeted: 3_000_00, outflows: -3_000_00, balance: 0 },
+            { budgeted: 0, outflows: 0, balance: 0 },
+        ]);
+        expect(year.overspent[0]).toBe(0);
+        expect(year.cashDeficit[0]).toBe(-47_000_00);
+        expect(year.available.slice(1, 3)).toEqual([97_000_00, 97_000_00]);
+    });
+
+    it("restates spending but settles the original cash shortfall only once", () => {
         const ledger = buildSnapshot({
             accounts: [{ id: 1, openingBalance: 0 }],
             budgets: [11, 12].map((month) => ({
@@ -416,10 +436,11 @@ describe("linked refunds and budgeting", () => {
         });
         const year = computeRange(ledger, 2026, 2026).get(2026)!;
         expect(year.byCategory.get(2)!.slice(10)).toEqual([
-            { budgeted: 1000_00, outflows: -2000_00, balance: -1000_00 },
+            { budgeted: 1000_00, outflows: -1000_00, balance: 0 },
             { budgeted: 1000_00, outflows: 0, balance: 1000_00 },
         ]);
-        expect(year.overspent.slice(10)).toEqual([-1000_00, 0]);
+        expect(year.overspent.slice(10)).toEqual([0, 0]);
+        expect(year.cashDeficit.slice(10)).toEqual([-1000_00, 0]);
         expect(year.refunds.slice(10)).toEqual([0, 1000_00]);
         expect(year.income.slice(10)).toEqual([3000_00, 0]);
         expect(year.available.slice(10)).toEqual([2000_00, 1000_00]);
@@ -436,7 +457,8 @@ describe("linked refunds and budgeting", () => {
             ],
         });
         const years = computeRange(ledger, 2025, 2026);
-        expect(years.get(2025)!.byCategory.get(2)![11]!.outflows).toBe(-500);
+        expect(years.get(2025)!.byCategory.get(2)![11]!.outflows).toBe(0);
+        expect(years.get(2025)!.cashDeficit[11]).toBe(-500);
         expect(years.get(2025)!.refunds[11]).toBe(0);
         expect(years.get(2026)!.refunds[0]).toBe(500);
         expect(years.get(2026)!.byCategory.get(2)![0]!.balance).toBe(0);

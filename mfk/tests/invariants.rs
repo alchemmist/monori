@@ -584,3 +584,37 @@ proptest! {
         prop_assert_eq!(num(&e["ledger"]["accounts"]["2"]["accepted"]),i128::from(credit));
     }
 }
+
+#[test]
+fn later_reimbursement_restates_consumption_but_never_funds_earlier_months() {
+    for assigned in ["1000", "3000"] {
+        let mut req = fixture("SPLIT-001");
+        req["state"]["assignments"][1]["amount"] = json!(assigned);
+        req["state"]["facts"][2]["movement"]["date"] = json!("2026-07-01");
+        req["action"]["project"]["as_of"] = json!("2026-07-01");
+        let before = run(&req);
+        req["action"]["project"]["known_at"] = json!("2026-07-01");
+        let after = run(&req);
+        let old = &before["effects"]["budget"]["months"];
+        let new = &after["effects"]["budget"]["months"];
+        assert_eq!(old["2026-01"]["categories"]["home"]["outflow"], "-2000");
+        let jan = &new["2026-01"]["categories"]["home"];
+        assert_eq!(jan["outflow"], "-1000");
+        assert_eq!(num(&jan["balance"]), num(&jan["cash_balance"]) + 1000);
+        assert_eq!(new["2026-01"]["overspent"], "0");
+        for m in 1..=7 {
+            let key = format!("2026-{m:02}");
+            assert_eq!(
+                num(&new[&key]["available"]) - num(&old[&key]["available"]),
+                if m == 7 { 1000 } else { 0 }
+            );
+            assert_eq!(
+                new[&key]["categories"]["home"]["cash_balance"],
+                old[&key]["categories"]["home"]["balance"]
+            );
+            if m > 1 {
+                assert_eq!(new[&key]["categories"], old[&key]["categories"]);
+            }
+        }
+    }
+}

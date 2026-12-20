@@ -407,15 +407,10 @@ impl Utility {
                     if t.splits.is_empty()
                         && let Some(id) = t.category_id
                     {
-                        sheets.record(&CategoryId(id.to_string()), p, t.amount, t.amount);
+                        sheets.record(&CategoryId(id.to_string()), p, t.amount);
                     }
                     for part in &t.splits {
-                        sheets.record(
-                            &CategoryId(part.category_id.to_string()),
-                            p,
-                            part.amount,
-                            part.amount,
-                        );
+                        sheets.record(&CategoryId(part.category_id.to_string()), p, part.amount);
                     }
                 }
                 snapshot.book(Period::parse("0001-01")?)?.workbook(sheets)

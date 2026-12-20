@@ -490,23 +490,21 @@ def test_export_dashdata_refund_reduces_expense(api: Api, client: TestClient) ->
     assert row[2] == 100.0
 
 
-def test_export_later_refund_only_reduces_dashdata_purchase(api: Api, client: TestClient) -> None:
+def test_export_later_refund_restates_budget_and_dashdata(api: Api, client: TestClient) -> None:
     cat, acct = _setup(api, client)
     purchase = next(t for t in api.snapshot().transactions if t.category_id == cat)
     refund = api.tx("2026-02-20T10:00:00", 2550, TransactionOptions(account_id=acct))
     response = client.put(f"/api/transactions/{refund}/refund", json={"originalId": purchase.id})
     assert response.status_code == 200
     wb = _export(client)
-    assert wb["2026"]["C3"].value == 125.5
+    assert wb["2026"]["C3"].value == 100
     assert wb["2026"]["F3"].value == 0
     assert wb["DashData"]["C2"].value == 100
     assert wb["DashData"]["A3"].value is None
     assert wb["Transactions"].max_row == 4
 
 
-def test_split_refunds_have_distinct_budget_and_economic_dates(
-    api: Api, client: TestClient
-) -> None:
+def test_split_refunds_restate_only_the_targeted_parts(api: Api, client: TestClient) -> None:
     group = api.group("Shopping")
     food = api.category("Food", group)
     books = api.category("Books", group)
@@ -525,7 +523,7 @@ def test_split_refunds_have_distinct_budget_and_economic_dates(
         )
         assert link.status_code == 200
     workbook = _export(client)
-    assert workbook["2026"]["C3"].value == 85
+    assert workbook["2026"]["C3"].value == 60
     assert workbook["2026"]["F3"].value == 0
     assert workbook["DashData"]["C2"].value == 60
     totals = {row[0].value: row[1].value for row in workbook["DashData"].iter_rows(min_row=5)}

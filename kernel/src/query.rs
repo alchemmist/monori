@@ -8,7 +8,7 @@ struct Month {
     income: i128,
     opening: i128,
     late: i128,
-    out: Map<CategoryId, i128>,
+    cash_out: Map<CategoryId, i128>,
     spent: Map<CategoryId, i128>,
 }
 #[derive(Default)]
@@ -403,16 +403,11 @@ impl Book {
                 envelope = -envelope;
             }
             if let Some(sheet) = sheets.as_deref_mut() {
-                sheet.record(
-                    &row.category,
-                    p,
-                    if row.income { net } else { -envelope },
-                    if row.income { net } else { -net },
-                );
+                sheet.record(&row.category, p, if row.income { net } else { -net });
             }
             if !row.income {
                 let month = months.entry(p).or_default();
-                *month.out.entry(row.category.clone()).or_default() -= i128::from(envelope);
+                *month.cash_out.entry(row.category.clone()).or_default() -= i128::from(envelope);
                 *month.spent.entry(row.category.clone()).or_default() += i128::from(net);
             }
             if c.explain {
@@ -517,7 +512,7 @@ impl Book {
         }
         let first = months.keys().next().copied().unwrap_or(start).min(start);
         let mut carry = Map::<CategoryId, [i128; 2]>::new();
-        let (mut available, mut overspent) = (0i128, 0i128);
+        let (mut available, mut cash_deficit) = (0i128, 0i128);
         let mut history = Map::new();
         let (mut hits, mut active) = (0i64, 0i64);
         let mut overruns = Map::<_, i128>::new();
@@ -527,15 +522,16 @@ impl Book {
         let mut previous_period = first;
         for p in historical.chain((dense_start.0..=end.0).map(Period)) {
             if p.0 > previous_period.0 + 1 {
-                available += overspent;
+                available += cash_deficit;
                 money(available)?;
-                overspent = 0;
+                cash_deficit = 0;
             }
             previous_period = p;
             let m = months.remove(&p).unwrap_or_default();
             let previous = available;
-            let debt = overspent;
-            overspent = 0;
+            let debt = cash_deficit;
+            cash_deficit = 0;
+            let mut overspent = 0i128;
             let mut assigned = 0i128;
             let mut cells = Map::new();
             let mut groups = Map::<_, [i128; 3]>::new();
@@ -545,7 +541,7 @@ impl Book {
                 if kind == Group::Income {
                     continue;
                 }
-                let [balance, funded] = carry.entry(id.clone()).or_default();
+                let [cash_balance, funded] = carry.entry(id.clone()).or_default();
                 let allocation = i128::from(
                     assignments
                         .get(&(p, id.clone()))
@@ -554,21 +550,27 @@ impl Book {
                 );
                 assigned += allocation;
                 *funded += allocation;
-                let out = m.out.get(id).copied().unwrap_or_default();
-                let carried = (*balance).max(0);
+                let cash_out = m.cash_out.get(id).copied().unwrap_or_default();
+                let spent = m.spent.get(id).copied().unwrap_or_default();
+                let out = -spent;
+                let carried = (*cash_balance).max(0);
                 let funds = carried + allocation;
-                *balance = funds + out;
+                // Only cash left at month end can carry. Later credits restate the plan, not cash.
+                *cash_balance = funds + cash_out;
+                let balance = funds + out;
                 if kind == Group::Expense {
-                    overspent += (*balance).min(0);
+                    cash_deficit += (*cash_balance).min(0);
+                    overspent += balance.min(0);
                 }
-                money(*balance)?;
+                money(*cash_balance)?;
+                money(balance)?;
                 if let Some(v) = trace.as_deref_mut()
-                    && (carried != 0 || allocation != 0 || out != 0)
+                    && (carried != 0 || allocation != 0 || cash_out != 0)
                 {
                     v.push(json!({
                         "rule": "B2", "period": p.label(), "category": id,
                         "carry": money(carried)?, "assigned": money(allocation)?,
-                        "outflow": money(out)?, "balance": money(*balance)?,
+                        "outflow": money(out)?, "cash_balance": money(*cash_balance)?, "balance": money(balance)?,
                         "funded": cat.goal.as_ref().map(|_|money(*funded)).transpose()?
                     }));
                 }
@@ -578,8 +580,7 @@ impl Book {
                 let group = groups.entry(&cat.group).or_default();
                 group[0] += allocation;
                 group[1] += out;
-                group[2] += (*balance).max(0);
-                let spent = m.spent.get(id).copied().unwrap_or_default();
+                group[2] += balance.max(0);
                 let over = (spent - funds.max(0)).max(0);
                 if funds > 0 || spent > 0 {
                     active += 1;
@@ -589,8 +590,8 @@ impl Book {
                     }
                 }
                 let mut cell = json!({
-                    "assigned": money(allocation)?, "outflow": money(out)?,
-                    "balance": money(*balance)?, "funds": money(funds)?,
+                    "assigned": money(allocation)?, "outflow": money(out)?, "cash_outflow": money(cash_out)?,
+                    "cash_balance": money(*cash_balance)?, "balance": money(balance)?, "funds": money(funds)?,
                     "spent": money(spent)?, "overrun": money(over)?,
                     "unfunded": funds<=0&&spent>0, "ratio": ratio(spent,funds.max(0))?
                 });
@@ -618,7 +619,7 @@ impl Book {
             }
             available += debt + m.income + m.opening + m.late - assigned;
             money(available)?;
-            money(overspent)?;
+            money(cash_deficit)?;
             if let Some(v) = trace.as_deref_mut() {
                 v.push(json!({
                     "rule": "B1", "period": p.label(), "previous": money(previous)?,
@@ -640,7 +641,7 @@ impl Book {
                 history.insert(
                     p.label(),
                     json!({
-                        "available": money(available)?, "overspent": money(overspent)?,
+                        "available": money(available)?, "cash_deficit": money(cash_deficit)?, "overspent": money(overspent)?,
                         "assigned": money(assigned)?, "income": money(m.income)?,"inflow":money(m.income+m.opening)?,
                         "opening": money(m.opening)?, "refunds": money(m.late)?,
                         "categories": cells, "groups": groups

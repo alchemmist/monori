@@ -23,6 +23,7 @@ function renderGrid({
         year,
         available: Array.from({ length: 12 }, (): number => 0),
         refunds: Array.from({ length: 12 }, (): number => 0),
+        cashDeficit: Array.from({ length: 12 }, (): number => 0),
         overspent: Array.from({ length: 12 }, (): number => 0),
         income: Array.from({ length: 12 }, (): number => 0),
         budgetedTotal: Array.from({ length: 12 }, (): number => 0),
@@ -173,7 +174,7 @@ describe("YearGrid", () => {
         const { props, rerender } = renderGrid();
         props.res.available[0] = 1_100_00;
         props.res.available[1] = 2_200_00;
-        props.res.overspent[0] = -90_00;
+        props.res.cashDeficit[0] = -90_00;
         props.res.income[0] = 700_00;
         props.res.budgetedTotal[0] = 300_00;
         props.res.income[1] = 800_00;
@@ -183,18 +184,19 @@ describe("YearGrid", () => {
             year: year - 1,
             available: Array.from({ length: 12 }, (): number => 0),
             refunds: Array.from({ length: 12 }, (): number => 0),
+            cashDeficit: Array.from({ length: 12 }, (): number => 0),
             overspent: Array.from({ length: 12 }, (): number => 0),
             income: Array.from({ length: 12 }, (): number => 0),
             budgetedTotal: Array.from({ length: 12 }, (): number => 0),
             byCategory: new Map(),
         };
         prevRes.available[11] = 600_00;
-        prevRes.overspent[11] = -40_00;
+        prevRes.cashDeficit[11] = -40_00;
 
         rerender(<YearGrid {...props} prevRes={prevRes} />);
 
         expect(screen.getByText("Not budgeted in Dec").previousSibling).toHaveTextContent("600");
-        expect(screen.getByText("Overspent in Dec").previousSibling).toHaveTextContent("-40");
+        expect(screen.getByText("Cash shortfall in Dec").previousSibling).toHaveTextContent("-40");
         expect(screen.getByText("Not budgeted in Jan").previousSibling).toHaveTextContent("1 100");
         expect(screen.getByText("Prior purchase refunds in Feb").previousSibling).toHaveTextContent(
             "350",

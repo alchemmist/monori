@@ -28,7 +28,7 @@ Override `MFK_PYTHON` to select the same interpreter for wheel building and inst
 
 ## Local performance sample
 
-`make mfk-compare` compares the Rust projection with frozen TypeScript results captured at `891e021e` in `tests/scenarios/legacy.json`. Synthetic mixed data includes linked refunds, transfers, income, splits, goals and unclassified evidence. One local macOS arm64 run, Node 24, release WASM, milliseconds. WASM 930,937 bytes; initialization from bytes about 11 ms. Linear memory is the allocated high-water mark including a second full rebuild, not live object size. Results are not a production latency guarantee.
+`make mfk-compare` compares the Rust projection with frozen TypeScript results captured at `891e021e` in `tests/scenarios/legacy.json`. The frozen budget reference checks cash outflow, cash balance, cash deficit and availability. Snapshot scenarios check restated consumption separately. Synthetic mixed data includes linked refunds, transfers, income, splits, goals and unclassified evidence. One local macOS arm64 run, Node 24, release WASM, milliseconds. WASM 930,937 bytes; initialization from bytes about 11 ms. Linear memory is the allocated high-water mark including a second full rebuild, not live object size. Results are not a production latency guarantee.
 
 | Movements | Legacy selected views | Serialize state | WASM session load | First projection | Compact assignment preview | Full JSON rebuild | Linear MiB |
 | --------: | --------------------: | --------------: | ----------------: | ---------------: | -------------------------: | ----------------: | ---------: |

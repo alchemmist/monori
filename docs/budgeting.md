@@ -20,54 +20,41 @@ math is identical to the spreadsheet monori grew from.
 
 ## How the math works
 
-All budgeting math lives in `web/src/engine/budget.js` as pure functions and runs
-in the browser off the single snapshot. Three formulas describe everything.
-
-For each expense category, month by month:
-
-```text
-balance(cat, m) = max(balance(cat, m-1), 0) + budgeted(cat, m) + outflows(cat, m)
-```
-
-That is: carry the envelope's leftover from last month (but never carry a
-negative — an overspent envelope starts the next month at zero, not in the red),
-add what you assigned this month, then subtract what you spent (`outflows` are
-already negative).
-
-Across all expense categories in a month:
+The Rust finance kernel calculates two balances for each envelope. The budget
+shows **what you ultimately spent**. Only **cash left at month end** carries
+forward. Both use the same starting funds:
 
 ```text
-overspent(m) = sum over expense categories of min(balance(cat, m), 0)
+funds          = max(previous cash balance, 0) + assigned
+balance        = funds - purchases + all visible linked refunds on those purchases
+cash balance   = funds - purchases + same-month linked refunds on those purchases
 ```
 
-`overspent` is the total that went red this month — the money you spent that no
-envelope had covered.
-
-And the pool you have left to assign — "to be budgeted":
+A linked refund reduces spending on the original category or split part, even
+across years. **Overspent** sums negative expense balances after those refunds.
+The **cash shortfall** sums negative expense cash balances instead. It reduces
+next month's pool once. A later refund enters the pool once, when received:
 
 ```text
-available(m) = available(m-1) + overspent(m-1) + income(m) + refunds(m) - budgetedTotal(m)
+available = previous available + previous cash shortfall + opening balances
+          + income + refunds of earlier purchases - total assigned
 ```
 
-A linked refund received in the purchase month reduces that envelope's spending.
-`refunds(m)` includes only refunds of earlier purchases. They restore money to
-Available to Budget when received, without increasing income or changing a past
-budget. Spending analytics instead subtract each linked refund from the original
-purchase on its original date, including across years. Account balances use the
-actual transactions. Unlinked historical credits keep their original treatment.
+For example, assign 3,000 to dining, pay 50,000 on January 31 and link a
+47,000 reimbursement on February 1. January now shows 3,000 spent and zero
+overspending. February's breakdown still shows the January cash shortfall
+of −47,000 and the February credit of +47,000. They cancel. The credit is
+not income and does not also carry forward in the envelope.
 
-Each month starts with last month's leftover pool, is *reduced* by last month's
-overspending (you have to make it up), grows by this month's income, and shrinks
-by everything you assigned this month. This chains across month and year
-boundaries: December of one year feeds January of the next, so the whole history
-is one continuous ledger.
+If you assigned 60,000 instead, January shows 57,000 left against the plan,
+but only 10,000 carries into February. The other 47,000 becomes available to
+assign when received. No expected or unlinked payment reduces the purchase.
 
 A positive `available` means you still have money to hand out; a negative one
 means you have assigned more than you have.
 
-`income(m)` is not only income transactions: an account's **opening balance**
-counts as income of the month the account opened, because money that sits on an
-account before its first transaction is still money you have to budget. Without
+The budget grid includes **opening balances** in the income line, but they
+are not earned income in analytics. Without
 an opening date the balance falls back to the month of the account's earliest
 transaction; with neither (or a date that predates the grid) it contributes to
 the very first month of the range, so its money is never lost.

@@ -44,6 +44,7 @@ function result({
         year: YEAR,
         available: Array.from({ length: 12 }, (): number => 10_000_00),
         refunds: Array.from({ length: 12 }, (): number => 0),
+        cashDeficit: Array.from({ length: 12 }, (): number => -500_00),
         overspent: Array.from({ length: 12 }, (): number => -500_00),
         income: Array.from({ length: 12 }, (): number => 50_000_00),
         budgetedTotal: Array.from({ length: 12 }, (): number => 20_000_00),
@@ -161,7 +162,7 @@ describe("BudgetPage", () => {
             );
             expect(breakdown).toEqual([
                 n("0Not budgeted in Dec"),
-                n("0Overspent in Dec"),
+                n("0Cash shortfall in Dec"),
                 n("50 000Income for Jan"),
                 n("-20 000Budgeted in Jan"),
             ]);

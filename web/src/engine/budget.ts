@@ -23,6 +23,7 @@ export interface BudgetYearResult {
     refunds: number[];
     budgetedTotal: number[];
     overspent: number[];
+    cashDeficit: number[];
     available: number[];
 }
 
@@ -115,6 +116,7 @@ export function computeRange(snapshot: Snapshot, firstYear: number, lastYear: nu
             refunds: rows.map((m) => number(m.refunds)),
             available: rows.map((m) => number(m.available)),
             budgetedTotal: rows.map((m) => number(m.assigned)),
+            cashDeficit: rows.map((m) => number(m.cash_deficit)),
             overspent: rows.map((m) => number(m.overspent)),
         });
     }

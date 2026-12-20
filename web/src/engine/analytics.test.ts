@@ -25,6 +25,7 @@ const buildYearResult = (byCategory: Map<number, BudgetMonth[]>): BudgetYearResu
     income: Array.from({ length: 12 }, (): number => 0),
     budgetedTotal: Array.from({ length: 12 }, (): number => 0),
     refunds: Array.from({ length: 12 }, (): number => 0),
+    cashDeficit: Array.from({ length: 12 }, (): number => 0),
     overspent: Array.from({ length: 12 }, (): number => 0),
     available: Array.from({ length: 12 }, (): number => 0),
 });

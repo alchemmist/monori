@@ -56,6 +56,7 @@ const month = z.object({
     available: minor,
     refunds: minor,
     overspent: minor,
+    cash_deficit: minor,
     categories: z.record(z.string(), cell),
     groups: z.record(z.string(), z.object({ assigned: minor, outflow: minor, positive: minor })),
 });

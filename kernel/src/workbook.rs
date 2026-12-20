@@ -16,10 +16,10 @@ impl Sheets {
             .entry((CategoryId(category.to_string()), period))
             .or_default()[0] = n.into();
     }
-    pub fn record(&mut self, id: &CategoryId, p: Period, signed: i64, net: i64) {
+    pub fn record(&mut self, id: &CategoryId, p: Period, net: i64) {
         let year = p.0 / 12;
         self.years.insert(year);
-        self.cells.entry((id.clone(), p)).or_default()[1] += i128::from(signed);
+        self.cells.entry((id.clone(), p)).or_default()[1] += i128::from(net);
         *self
             .economic
             .entry(year)

@@ -17,6 +17,6 @@ export PATH="$(pg_config --bindir):$PATH"
 bash scripts/pgtests/run.sh -k 'test_refund_upgrade or test_financial_writes or test_refund_part or test_mcp_split'
 ```
 
-The tests use a disposable Unix-socket cluster, not a configured database. They import a populated 0036 ledger, apply `0037_refund_parts.sql` in place and link a later credit through the application. A second path imports a populated 0037 ledger with that link already present. Both must keep the original whole-purchase link and distinguish two equal allocations by UID. A January expense of 8.00 after economic netting coexists with January envelope activity of 7.00 for Food and 4.00 for Books: the February credit reduces the original purchase cost without restoring January's envelope.
+The tests use a disposable Unix-socket cluster, not a configured database. They import a populated 0036 ledger, apply `0037_refund_parts.sql` in place and link a later credit through the application. A second path imports a populated 0037 ledger with that link already present. Both must keep the original whole-purchase link and distinguish two equal allocations by UID. Both January budget activity and economic spending total 8.00: 7.00 for Food and 1.00 for Books. The February credit reduces only the targeted Books allocation.
 
 Back up the ledger before migration. SQLite downgrade to 0036 refuses to discard part links. For PostgreSQL, do not drop the column to roll back: restore a consistent pre-upgrade backup before accepting new writes or reconcile later writes separately.

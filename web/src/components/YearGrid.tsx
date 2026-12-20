@@ -166,7 +166,7 @@ export default function YearGrid({
                                     : normalized < 0
                                       ? "yg-num_neg"
                                       : "yg-num_zero";
-                            // the pieces that sum to Available: carry-in + last month's overspend
+                            // the pieces that sum to Available: carry-in + last month's cash shortfall
                             // + income + refunds from earlier purchases − this month's budgeted
                             const prevName = i > 0 ? MONTHS_SHORT[i - 1] : "Dec";
                             const prevAvail =
@@ -175,11 +175,11 @@ export default function YearGrid({
                                     : prevRes
                                       ? prevRes.available[11]!
                                       : 0;
-                            const prevOver =
+                            const prevDeficit =
                                 i > 0
-                                    ? res.overspent[i - 1]!
+                                    ? res.cashDeficit[i - 1]!
                                     : prevRes
-                                      ? prevRes.overspent[11]!
+                                      ? prevRes.cashDeficit[11]!
                                       : 0;
                             return (
                                 <th
@@ -197,8 +197,8 @@ export default function YearGrid({
                                             label={`Not budgeted in ${prevName}`}
                                         />
                                         <BreakLine
-                                            value={prevOver}
-                                            label={`Overspent in ${prevName}`}
+                                            value={prevDeficit}
+                                            label={`Cash shortfall in ${prevName}`}
                                         />
                                         <BreakLine
                                             value={res.income[i]!}

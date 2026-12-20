@@ -144,11 +144,12 @@ for (const n of [1000, 10000, 100000]) {
         );
         for (let i = 0; i < 12; i++) {
             const month = budget.months[`2026-${String(i + 1).padStart(2, "0")}`];
-            for (const key of ["available", "overspent", "refunds"])
+            for (const key of ["available", "refunds"])
                 equal(month[key], String(baseline.year[key][i]));
+            equal(month.cash_deficit, String(baseline.year.overspent[i]));
             for (const [key, cells] of baseline.year.byCategory) {
-                equal(month.categories[key].balance, String(cells[i].balance));
-                equal(month.categories[key].outflow, String(cells[i].outflows));
+                equal(month.categories[key].cash_balance, String(cells[i].balance));
+                equal(month.categories[key].cash_outflow, String(cells[i].outflows));
             }
             equal(month.categories.trip.goal.percent, baseline.percent[i]);
         }
