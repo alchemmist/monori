@@ -163,7 +163,10 @@ export default function App({
     }, [load, user]);
 
     useEffect(() => {
-        if (toast) showToast(toast);
+        if (toast && useStore.getState().toast === toast) {
+            useStore.setState({ toast: null });
+            showToast(toast);
+        }
     }, [toast]);
 
     const { firstYear, lastYear } = useMemo(

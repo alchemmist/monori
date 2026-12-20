@@ -1,4 +1,4 @@
-import { notifications } from "@mantine/notifications";
+import { notifications, notificationsStore } from "@mantine/notifications";
 import type { ToastMessage } from "../types.js";
 
 const COLORS = {
@@ -14,10 +14,25 @@ const isToastTheme = (theme: string): theme is ToastTheme => Object.hasOwn(COLOR
 /* Store toasts keep the gravity shape ({ title, content, theme }) so call
  * sites didn't have to change; this maps them onto Mantine notifications. */
 export function showToast({ title, content, theme }: ToastMessage) {
+    const { notifications: visible, limit } = notificationsStore.getState();
+    if (visible.length >= limit) {
+        const oldest = visible.find((item) => item.autoClose !== false);
+        if (oldest?.id != null) notifications.hide(oldest.id);
+    }
+    const color = theme != null && isToastTheme(theme) ? COLORS[theme] : "gray";
     notifications.show({
         title,
         message: content ?? "",
-        color: theme != null && theme !== "" && isToastTheme(theme) ? COLORS[theme] : "gray",
+        color,
+        classNames: { root: color === "gray" ? "glass" : "glass toast-tinted" },
+        closeButtonProps: { "aria-label": "Dismiss notification" },
+        onClick(event) {
+            if (event.target instanceof Element && event.target.closest("button")) return;
+            const id = event.currentTarget.id;
+            notifications.updateState(notificationsStore, (items) =>
+                items.map((item) => (item.id === id ? { ...item, autoClose: false } : item)),
+            );
+        },
         autoClose: 5000,
     });
 }

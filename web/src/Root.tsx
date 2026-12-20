@@ -1,7 +1,7 @@
 import { SsoCallback } from "./components/SsoButton.jsx";
 import { Suspense, lazy, useEffect, useLayoutEffect, useState } from "react";
 import { MantineProvider } from "@mantine/core";
-import { Notifications } from "@mantine/notifications";
+import { NotificationCenter } from "./ui/NotificationCenter.js";
 import { BrowserRouter, Routes, Route, Navigate, useMatch } from "react-router-dom";
 import { useColorScheme } from "@mantine/hooks";
 import PageLoader from "./components/PageLoader.jsx";
@@ -82,7 +82,12 @@ function ThemedSite() {
     }, [theme]);
 
     // MantineProvider drives its own dark styles via data-mantine-color-scheme
-    const app = <App theme={preference} onThemeChange={changeTheme} />;
+    const app = (
+        <>
+            <WorkspaceNotifications demo={demo} />
+            <App theme={preference} onThemeChange={changeTheme} />
+        </>
+    );
 
     return (
         <MantineProvider theme={mantineTheme} forceColorScheme={theme}>
@@ -115,7 +120,13 @@ function ThemedSite() {
                     <Route path="*" element={<NotFound />} />
                 </Routes>
             </Suspense>
-            <Notifications position="bottom-right" />
         </MantineProvider>
     );
+}
+
+function WorkspaceNotifications({ demo }: { demo: boolean }) {
+    const userId = useStore((s) => s.user?.id);
+    if (!demo && userId == null) return null;
+    const scope = demo ? "demo" : `user:${String(userId)}`;
+    return <NotificationCenter key={scope} scope={scope} />;
 }
