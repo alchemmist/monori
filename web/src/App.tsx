@@ -11,7 +11,7 @@ import {
     useState,
 } from "react";
 import { Navigate, NavLink, useLocation } from "react-router-dom";
-import PageLoader from "./components/PageLoader.jsx";
+import PageLoader, { LoaderOverlay } from "./components/PageLoader.jsx";
 import {
     ChartColumn,
     ListUl,
@@ -321,6 +321,7 @@ export default function App({
                         )}
                     </Suspense>
                 )}
+                <LoaderOverlay />
             </main>
             {!loading && !reloadView && <TabHost />}
         </div>
