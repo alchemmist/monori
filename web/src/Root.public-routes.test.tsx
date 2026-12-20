@@ -16,8 +16,8 @@ describe("Root public routes", () => {
         renderUI(<Root />);
 
         expect(await screen.findByRole("heading", { name: "404" })).toBeInTheDocument();
-        expect(screen.getByText("This page isn't in your ledger.")).toBeInTheDocument();
-        expect(screen.getByRole("link", { name: "Return to Budget" })).toHaveAttribute(
+        expect(screen.getByText("Page not found")).toBeInTheDocument();
+        expect(screen.getByRole("link", { name: "Back to budget" })).toHaveAttribute(
             "href",
             "/budget",
         );

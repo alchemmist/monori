@@ -100,10 +100,10 @@ test("activity and balance reflect seeded transactions", async ({ page, user }) 
     await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
     await gotoSection(page, "Budget");
     await expect(row.locator("td").nth(base + 2)).toHaveText("100");
-    expect(requests).toEqual(["/api/budgets/view"]);
+    expect(requests.sort()).toEqual(["/api/budgets/view", "/api/snapshot"]);
     await user.api.setBudget(cid, YEAR, MONTH, 45000);
     await expect(row.locator("td").nth(base + 2)).toHaveText("250", { timeout: 10000 });
-    expect(requests).toEqual(["/api/budgets/view", "/api/budgets/view"]);
+    expect(requests.sort()).toEqual(["/api/budgets/view", "/api/budgets/view", "/api/snapshot"]);
     await gotoSection(page, "Transactions");
     await expect(page.getByText("COFFEE SPOT", { exact: true }).first()).toBeVisible();
     expect(requests).toContain("/api/snapshot");

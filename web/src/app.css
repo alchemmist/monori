@@ -252,14 +252,14 @@ a {
     padding: 24px var(--pad-x) var(--pad-b);
 }
 
-.content:has(> .page-loader) {
+.content:has(> .loader-overlay) {
     position: relative;
 }
 
-.content > .page-loader {
+.content > .loader-overlay {
     position: absolute;
-    inset: 0 0 var(--tab-bar-height, 0);
-    height: auto;
+    inset: 0 0 auto;
+    height: calc(100dvh - var(--tab-bar-height, 0px));
 }
 
 .page-title {

@@ -11,7 +11,7 @@ import {
     useState,
 } from "react";
 import { Navigate, NavLink, useNavigate, useLocation } from "react-router-dom";
-import PageLoader from "./components/PageLoader.jsx";
+import PageLoader, { LoaderOverlay } from "./components/PageLoader.jsx";
 import {
     ChartColumn,
     ListUl,
@@ -166,17 +166,20 @@ export default function App({
         page === "settings" ||
         page === "categories" ||
         page === "admin";
-    const initialLoad = useEffectEvent(() =>
+    const initialLoad = useEffectEvent((entering = false) =>
         load(
             compactRoute && !hasTabs
-                ? { budgetFloor: DEFAULT_FIRST_YEAR }
+                ? {
+                      budgetFloor: DEFAULT_FIRST_YEAR,
+                      prefetch: entering && (page === "budget" || location.pathname === "/"),
+                  }
                 : page === "transactions"
                   ? { ledgerEntry: true }
                   : {},
         ),
     );
     useEffect(() => {
-        if (isDemo() || user) void initialLoad();
+        if (isDemo() || user) void initialLoad(true);
     }, [load, user]);
 
     useEffect(() => {
@@ -340,6 +343,7 @@ export default function App({
                         )}
                     </Suspense>
                 )}
+                <LoaderOverlay />
             </main>
             {!loading && !reloadView && <TabHost />}
         </div>
