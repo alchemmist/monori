@@ -1,3 +1,4 @@
+import { reportBudget } from "../loadTrace.js";
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { ActionIcon, Button, SegmentedControl } from "@mantine/core";
 import InlineSelect from "../ui/InlineSelect.jsx";
@@ -37,6 +38,7 @@ export default function BudgetPage({
     lastYear: number;
 }) {
     const snapshot = useStore((s) => s.snapshot);
+    useEffect(reportBudget, []);
     const setBudget = useStore((s) => s.setBudget);
     const setBudgets = useStore((s) => s.setBudgets);
     const copyBudgetYear = useStore((s) => s.copyBudgetYear);

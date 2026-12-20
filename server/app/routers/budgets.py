@@ -15,7 +15,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import ConfigDict, Field, TypeAdapter
 from pydantic.dataclasses import dataclass as pydantic_dataclass
 
-from monori.server.app import live
+from monori.server.app import live, load_trace
 from monori.server.app.auth import AuthenticatedUser, current_user
 from monori.server.app.db import DatabaseConnection, begin_write
 from monori.server.app.db_records import row_int, row_optional_str, row_str
@@ -250,7 +250,8 @@ def _read() -> Iterator[DatabaseConnection]:
 def _packet(data: bytes, floor: str) -> bytes:
     """Compile authenticated facts using the native binding."""
     try:
-        return monori_mfk.budget_basis(data, floor)
+        with load_trace.stage("mfk.budget_basis"):
+            return monori_mfk.budget_basis(data, floor)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
 
@@ -297,6 +298,7 @@ def _facts(c: DatabaseConnection, user_id: int) -> str:
 def _response(frame: bytes, cursor: str, started: float, read: float, *, hit: bool) -> Response:
     """Return timings without exposing financial facts or internal identifiers."""
     cache = "hit" if hit else "miss"
+    load_trace.budget_timing(cache, started, read)
     return Response(
         content=frame,
         media_type="application/vnd.monori.budget",
@@ -319,7 +321,7 @@ def budget_view(
     cursor = live.revision(user.id).cursor
     counts: Counter[int] = Counter()
     first = last = floor
-    with _read() as c:
+    with load_trace.stage("db.budget"), _read() as c:
         ledger = snapshot(c, user.id, tx_limit=0)
         parts: dict[int, list[dict[str, int | str | None]]] = {}
         for part in c.execute(
@@ -339,7 +341,8 @@ def budget_view(
                     "amount": row_int(part, "amount"),
                 }
             )
-        facts = _facts(c, user.id)
+        with load_trace.stage("db.budget.facts"):
+            facts = _facts(c, user.id)
     read = perf_counter()
     metadata = TypeAdapter(SnapshotResponse).dump_python(ledger, mode="json", by_alias=True)
     digest = hashlib.sha256(json.dumps([metadata, parts], separators=(",", ":")).encode())

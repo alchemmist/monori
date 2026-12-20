@@ -1,8 +1,11 @@
+import { durations } from "../loadTrace.js";
 import { z } from "zod";
 import init, { BudgetBasis, calculate, Session } from "../../mfk/mfk_wasm.js";
 import type { BudgetCell, BudgetView, Snapshot } from "../types.js";
 
+const initStart = performance.now();
 await init();
+durations.wasm = performance.now() - initStart;
 
 function canonicalMinor(value: string) {
     return /^(?:0|-?[1-9]\d*)$/.test(value);
@@ -200,12 +203,17 @@ export function project(...args: Parameters<typeof query>) {
 }
 const bases = new WeakMap<BudgetView, BudgetBasis>();
 function viewTable(view: BudgetView, budgets: BudgetCell[], through: string) {
+    const start = performance.now();
     let basis = bases.get(view);
     if (!basis) {
         basis = new BudgetBasis(view.packet);
         bases.set(view, basis);
     }
-    if (budgets === view.original.budgets) return basis.table(through, []);
+    if (budgets === view.original.budgets) {
+        const table = basis.table(through, []);
+        durations.grid ||= performance.now() - start;
+        return table;
+    }
     const key = (cell: BudgetCell) => `${cell.categoryId}/${cell.year}/${cell.month}`;
     const original = new Map(view.original.budgets.map((cell) => [key(cell), cell]));
     const changes: bigint[] = [];

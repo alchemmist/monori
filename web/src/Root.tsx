@@ -4,7 +4,7 @@ import { MantineProvider } from "@mantine/core";
 import { NotificationCenter } from "./ui/NotificationCenter.js";
 import { BrowserRouter, Routes, Route, Navigate, useMatch } from "react-router-dom";
 import { useColorScheme } from "@mantine/hooks";
-import PageLoader from "./components/PageLoader.jsx";
+import PageLoader, { LoaderOverlay } from "./components/PageLoader.jsx";
 import App from "./App.jsx";
 import LoginPage from "./pages/LoginPage.jsx";
 import LogoutPage from "./pages/LogoutPage.jsx";
@@ -116,6 +116,7 @@ function ThemedSite() {
                     <Route path="*" element={<NotFound />} />
                 </Routes>
             </Suspense>
+            <LoaderOverlay />
         </MantineProvider>
     );
 }
