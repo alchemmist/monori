@@ -279,13 +279,7 @@ export default function App({
                     <DerivedDataLoadscreen progress={txProgress} />
                 )}
                 {page === "dashboard" && !txProgress && results && (
-                    <Suspense
-                        fallback={
-                            <div style={{ display: "grid", placeItems: "center", height: "60vh" }}>
-                                <Loader size="lg" type="bars" />
-                            </div>
-                        }
-                    >
+                    <Suspense fallback={<PageLoader />}>
                         <DashboardPage firstYear={firstYear} lastYear={lastYear} />
                         <AnalyticsPage
                             results={results}
@@ -295,7 +289,7 @@ export default function App({
                     </Suspense>
                 )}
                 {page === "transactions" && (
-                    <Suspense fallback={<Loader size="lg" type="bars" />}>
+                    <Suspense fallback={<PageLoader />}>
                         <TransactionsPage key={location.key} />
                     </Suspense>
                 )}
@@ -304,23 +298,17 @@ export default function App({
                 )}
                 {page === "accounts" && !txProgress && !incomplete && <AccountsPage />}
                 {page === "categories" && (
-                    <Suspense fallback={<Loader size="lg" type="bars" />}>
+                    <Suspense fallback={<PageLoader />}>
                         <CategoriesPage />
                     </Suspense>
                 )}
                 {page === "admin" && user?.isAdmin === true && (
-                    <Suspense
-                        fallback={
-                            <div style={{ display: "grid", placeItems: "center", height: "60vh" }}>
-                                <Loader size="lg" type="bars" />
-                            </div>
-                        }
-                    >
+                    <Suspense fallback={<PageLoader />}>
                         <AdminPage />
                     </Suspense>
                 )}
                 {page === "settings" && (
-                    <Suspense fallback={<Loader size="lg" type="bars" />}>
+                    <Suspense fallback={<PageLoader />}>
                         <SettingsPage
                             theme={theme}
                             onThemeChange={onThemeChange}
@@ -334,11 +322,19 @@ export default function App({
     );
 }
 
+function PageLoader({ children }: { children?: React.ReactNode }) {
+    return (
+        <div className="page-loader">
+            <Loader size="lg" type="bars" />
+            {children != null && <div className="derived-loadscreen">{children}</div>}
+        </div>
+    );
+}
+
 function DerivedDataLoadscreen({ progress }: { progress: { loaded: number; total: number } }) {
     const percent = progress.total ? Math.round((progress.loaded / progress.total) * 100) : 0;
     return (
-        <div className="derived-loadscreen">
-            <Loader size="lg" type="bars" />
+        <PageLoader>
             <div className="derived-loadscreen__title">Calculating your budget…</div>
             <div
                 className="derived-loadscreen__progress"
@@ -350,7 +346,7 @@ function DerivedDataLoadscreen({ progress }: { progress: { loaded: number; total
             >
                 Loading transactions · {percent}%
             </div>
-        </div>
+        </PageLoader>
     );
 }
 
