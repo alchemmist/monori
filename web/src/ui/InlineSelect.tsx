@@ -1,9 +1,10 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { Combobox, useCombobox } from "@mantine/core";
 import { Check, ChevronDown } from "@gravity-ui/icons";
-import type { CSSProperties } from "react";
+import type { CSSProperties, ReactNode } from "react";
 
 export interface SelectOption {
+    disabled?: boolean;
     value: string;
     label: string;
 }
@@ -47,10 +48,11 @@ function searchRank(label: string, query: string) {
 
 type InlineSelectProps = (
     | { multiple?: false; value: string | null; onChange: (value: string) => void }
-    | { multiple: true; value: string[]; onChange: (value: string[]) => void; resetValue: string }
+    | { multiple: true; value: string[]; onChange: (value: string[]) => void; resetValue?: string }
 ) & {
     data: SelectDatum[];
     label?: string;
+    iconTrigger?: { label: string; icon: ReactNode };
     field?: boolean;
     searchable?: boolean;
     placeholder?: string;
@@ -72,6 +74,7 @@ type InlineSelectProps = (
 export default function InlineSelect(props: InlineSelectProps) {
     const { value, onChange, multiple } = props;
     const {
+        iconTrigger,
         data,
         label,
         field = false,
@@ -157,6 +160,7 @@ export default function InlineSelect(props: InlineSelectProps) {
             <Combobox.Option
                 key={option.value}
                 value={option.value}
+                disabled={option.disabled ?? false}
                 data-selected={selected || undefined}
                 aria-selected={selected}
                 className={multiple === true ? "gsel__multi-option" : undefined}
@@ -172,7 +176,7 @@ export default function InlineSelect(props: InlineSelectProps) {
     return (
         <Combobox
             store={combobox}
-            position="bottom-start"
+            position={iconTrigger ? "bottom-end" : "bottom-start"}
             shadow="md"
             offset={4}
             width={field ? "target" : 220}
@@ -191,6 +195,8 @@ export default function InlineSelect(props: InlineSelectProps) {
             <Combobox.Target targetType="button">
                 <button
                     type="button"
+                    aria-label={iconTrigger?.label}
+                    title={iconTrigger?.label}
                     disabled={disabled}
                     onKeyDown={(e) => {
                         if (e.key === "Enter") e.stopPropagation();
@@ -208,12 +214,20 @@ export default function InlineSelect(props: InlineSelectProps) {
                     style={style}
                     onClick={() => combobox.toggleDropdown()}
                 >
-                    {label != null && label !== "" && <span className="gsel__label">{label}</span>}
-                    <span className={`gsel__text${current ? "" : " gsel__text_empty"}`}>
-                        {current?.label ?? placeholder}
-                        {multiple === true && value.length > 1 && ` +${value.length - 1}`}
-                    </span>
-                    <ChevronDown width={14} height={14} className="gsel__chev" />
+                    {iconTrigger ? (
+                        iconTrigger.icon
+                    ) : (
+                        <>
+                            {label != null && label !== "" && (
+                                <span className="gsel__label">{label}</span>
+                            )}
+                            <span className={`gsel__text${current ? "" : " gsel__text_empty"}`}>
+                                {current?.label ?? placeholder}
+                                {multiple === true && value.length > 1 && ` +${value.length - 1}`}
+                            </span>
+                            <ChevronDown width={14} height={14} className="gsel__chev" />
+                        </>
+                    )}
                 </button>
             </Combobox.Target>
             <Combobox.Dropdown className="gsel__drop">

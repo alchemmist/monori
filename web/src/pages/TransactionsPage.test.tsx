@@ -1203,8 +1203,15 @@ describe("TransactionsPage", () => {
         });
         const { user, unmount } = renderUI(<TransactionsPage />);
         try {
-            await user.click(screen.getByRole("button", { name: "Choose columns" }));
-            await user.click(screen.getByRole("checkbox", { name: "Card" }));
+            const gear = screen.getByRole("button", { name: "Choose columns" });
+            expect(gear.querySelector(".tx-columns-dot")).toBeNull();
+            await user.click(gear);
+            const card = screen.getByRole("option", { name: "Card" });
+            await user.click(card);
+            expect(gear.querySelector(".tx-columns-dot")).not.toBeNull();
+            await user.click(card);
+            expect(gear.querySelector(".tx-columns-dot")).toBeNull();
+            await user.click(card);
             await user.keyboard("{Escape}");
             await user.click(screen.getByRole("button", { name: "All cards" }));
             await user.click(screen.getByRole("option", { name: "*0012" }));
