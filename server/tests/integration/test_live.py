@@ -22,6 +22,9 @@ def test_changes(client: TestClient) -> None:
     assert client.get(url, headers=tab).json()["refresh"] is False
     assert client.get(url).json()["refresh"] is True
     assert client.post("/api/accounts", headers=tab, json={"name": "Second wallet"}).is_success
+    assert client.get(url, headers=tab).json()["refresh"] is False
+    assert client.post("/api/accounts", json={"name": "External wallet"}).is_success
+    assert client.post("/api/accounts", headers=tab, json={"name": "Local wallet"}).is_success
     assert client.get(url, headers=tab).json()["refresh"] is True
 
 

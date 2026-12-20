@@ -14,10 +14,10 @@ from monori.server.app.auth import AuthenticatedUser, current_user
 
 @dataclass
 class Revision:
-    """Keep only the latest change and its predecessor for echo suppression."""
+    """Keep only the latest change and recent same-tab cursors for echo suppression."""
 
     cursor: str = field(default_factory=lambda: uuid4().hex)
-    previous: str = ""
+    previous: tuple[str, ...] = ()
     source: str = ""
     changed: asyncio.Event = field(default_factory=asyncio.Event)
 
@@ -33,7 +33,8 @@ def revision(user_id: int) -> Revision:
 def publish(user_id: int, source: str = "") -> None:
     """Wake every waiting tab after a successful write."""
     old = revision(user_id)
-    _revisions[user_id] = Revision(previous=old.cursor, source=source[:64])
+    previous = old.previous[-31:] if source and source == old.source else ()
+    _revisions[user_id] = Revision(previous=(*previous, old.cursor), source=source[:64])
     old.changed.set()
 
 
@@ -58,5 +59,5 @@ async def changes(
             await asyncio.wait_for(current.changed.wait(), timeout=20)
         current = revision(user.id)
     source = request.headers.get("x-monori-tab")
-    own = bool(source and current.previous == since and current.source == source)
+    own = bool(source and since in current.previous and current.source == source)
     return {"cursor": current.cursor, "refresh": current.cursor != since and not own}

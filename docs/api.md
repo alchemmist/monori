@@ -58,8 +58,8 @@ Use the opaque `X-Monori-Cursor` response header from a snapshot. This
 bearer-authenticated long poll returns `{cursor, refresh}` immediately on
 invalidation or after 20 seconds of inactivity. Repeat with the returned
 cursor. `refresh: true` means fetch a new snapshot. An optional `X-Monori-Tab`
-header shared by writes and polls suppresses a single matching echo. Multiple
-missed changes or a server restart cause a conservative refresh.
+header shared by writes and polls suppresses up to 32 consecutive same-tab echoes.
+Mixed-source changes or a server restart cause a conservative refresh.
 
 This targets a **single API worker**. Notifications are in memory, scoped to
 the authenticated user, and triggered by successful financial REST and MCP
