@@ -30,10 +30,12 @@ describe("showToast", () => {
     it("falls back to grey for an unknown or missing theme, and to an empty message", () => {
         const spy = vi.spyOn(notifications, "show").mockImplementation(() => "id");
         showToast({ title: "t", theme: "chartreuse" });
-        expect(spy).toHaveBeenLastCalledWith(expect.objectContaining({ color: "gray" }));
+        expect(spy).toHaveBeenLastCalledWith(
+            expect.objectContaining({ color: "var(--m-text-faint)" }),
+        );
         showToast({ title: "t" });
         expect(spy).toHaveBeenLastCalledWith(
-            expect.objectContaining({ color: "gray", message: "" }),
+            expect.objectContaining({ color: "var(--m-text-faint)", message: "" }),
         );
     });
 });

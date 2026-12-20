@@ -310,13 +310,17 @@ function UserRow({
             return;
         }
         setBusy(true);
+        const session = localStorage.getItem("monori_token");
         try {
             await api.adminDeleteUser(user.id);
+            if (session !== localStorage.getItem("monori_token")) return;
             useStore.getState().closeTabByKey(`admin-tx:${user.id}`);
             showToast({ title: "User deleted", content: user.email, theme: "success" });
             onDeleted();
         } catch (err) {
+            if (session !== localStorage.getItem("monori_token")) return;
             showToast({ title: "Delete failed", content: String(err), theme: "danger" });
+        } finally {
             setBusy(false);
             setArming(false);
         }

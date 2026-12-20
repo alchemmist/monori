@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { act } from "@testing-library/react";
+import { act, fireEvent } from "@testing-library/react";
 import type { ComponentProps } from "react";
 import type App from "./App.jsx";
 import Root from "./Root.jsx";
@@ -69,6 +69,34 @@ describe("Root", () => {
         resetStore();
         localStorage.clear();
         window.history.replaceState({}, "", "/");
+    });
+
+    it("unmounts an open inbox on logout without restoring focus to a detached tab", () => {
+        useStore.setState({ user: { id: 8, email: "member@example.com" } });
+        renderUI(<Root />);
+        const tab = screen.getByLabelText("Notifications, 0 unread");
+        fireEvent.click(tab);
+        expect(screen.getByRole("dialog")).toBeInTheDocument();
+        const focus = vi.spyOn(tab, "focus");
+        act(() => useStore.getState().logout());
+        fireEvent.keyDown(document.body, { key: "Escape", code: "Escape" });
+        expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+        expect(tab).not.toBeInTheDocument();
+        expect(focus).not.toHaveBeenCalled();
+    });
+
+    it("only exposes the inbox inside demo or authenticated workspaces", () => {
+        const view = renderUI(<Root />);
+        expect(screen.queryByLabelText(/Notifications,/)).not.toBeInTheDocument();
+        act(() => useStore.setState({ user: { id: 8, email: "member@example.com" } }));
+        expect(screen.getByLabelText("Notifications, 0 unread")).toBeInTheDocument();
+        expect(localStorage.getItem("monori:notifications:v1:user:8")).toBeNull();
+        view.unmount();
+        resetStore();
+        window.history.replaceState({}, "", "/demo/dashboard");
+        renderUI(<Root />);
+        expect(screen.getByLabelText("Notifications, 0 unread")).toBeInTheDocument();
+        expect(localStorage.getItem("monori:notifications:v1:demo")).toBeNull();
     });
 
     it("follows live device changes for a saved system preference", async () => {

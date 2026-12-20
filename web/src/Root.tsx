@@ -1,7 +1,7 @@
 import { SsoCallback } from "./components/SsoButton.jsx";
 import { Suspense, lazy, useEffect, useLayoutEffect, useState } from "react";
 import { MantineProvider } from "@mantine/core";
-import { Notifications } from "@mantine/notifications";
+import { NotificationCenter } from "./ui/NotificationCenter.js";
 import { BrowserRouter, Routes, Route, Navigate, useMatch } from "react-router-dom";
 import { useColorScheme } from "@mantine/hooks";
 import PageLoader, { LoaderOverlay } from "./components/PageLoader.jsx";
@@ -86,6 +86,7 @@ function ThemedSite() {
 
     return (
         <MantineProvider theme={mantineTheme} forceColorScheme={theme}>
+            <WorkspaceNotifications demo={demo} />
             <Suspense fallback={<PageLoader />}>
                 <Routes>
                     {/* marketing landing + documentation share the docs Shell */}
@@ -116,7 +117,13 @@ function ThemedSite() {
                 </Routes>
             </Suspense>
             <LoaderOverlay />
-            <Notifications position="bottom-right" />
         </MantineProvider>
     );
+}
+
+function WorkspaceNotifications({ demo }: { demo: boolean }) {
+    const userId = useStore((s) => s.user?.id);
+    if (!demo && userId == null) return null;
+    const scope = demo ? "demo" : `user:${String(userId)}`;
+    return <NotificationCenter key={scope} scope={scope} />;
 }
