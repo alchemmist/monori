@@ -19,7 +19,7 @@ import EditableCell from "../ui/EditableCell.jsx";
 import InlineSelect from "../ui/InlineSelect.jsx";
 import AppDialog from "../ui/AppDialog.jsx";
 import Tag from "../ui/Tag.jsx";
-import ProgressRing from "../ui/ProgressRing.jsx";
+import TransactionCount from "../components/TransactionCount.jsx";
 import {
     BranchesRight,
     ChevronDown,
@@ -1300,25 +1300,20 @@ export default function TransactionsPage() {
                         ))}
                     </Popover.Dropdown>
                 </Popover>
-                <div className="tx-count">
-                    <span aria-live={link !== null ? "polite" : undefined}>
-                        {linkFailed
-                            ? "Link unavailable"
-                            : loadingLink
-                              ? "Loading selection…"
-                              : `${filtered.length} transactions`}
-                    </span>
+                <TransactionCount
+                    count={filtered.length}
+                    rows={snapshot.transactions.length}
+                    progress={txProgress}
+                    live={link !== null}
+                    message={
+                        linkFailed ? "Link unavailable" : loadingLink ? "Loading selection…" : null
+                    }
+                >
                     {collection && linkedRows.ids.size < linkedRows.size && (
                         <span>· {linkedRows.size - linkedRows.ids.size} unavailable</span>
                     )}
                     {showHidden && hiddenCount > 0 && <span>· {hiddenCount} hidden</span>}
-                    {txProgress && (
-                        <ProgressRing
-                            value={txProgress.total ? txProgress.loaded / txProgress.total : 0}
-                            label={`Loading older transactions: ${txProgress.loaded} of ${txProgress.total}`}
-                        />
-                    )}
-                </div>
+                </TransactionCount>
             </div>
 
             <TransactionDock>
