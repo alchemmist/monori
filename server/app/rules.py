@@ -1,5 +1,7 @@
 # Copyright (c) 2026
-"""Ordered transaction rules shared by ingestion and ledger previews."""
+"""
+Ordered transaction rules shared by ingestion and ledger previews.
+"""
 
 from __future__ import annotations
 
@@ -26,7 +28,9 @@ CONFIG = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
 @validated(config=CONFIG, kw_only=True)
 class Condition:
-    """A typed comparison against the original row."""
+    """
+    A typed comparison against the original row.
+    """
 
     field: Literal[
         "description",
@@ -59,7 +63,9 @@ class Condition:
 
     @model_validator(mode="after")
     def compatible(self) -> Self:
-        """Reject invalid combinations before they can reach an import."""
+        """
+        Reject invalid combinations before they can reach an import.
+        """
         if self.field in ("amount", "account"):
             self._numeric()
         elif self.field == "date":
@@ -131,7 +137,9 @@ class Condition:
         }[self.op]
 
     def matches(self, row: Facts) -> bool:
-        """Compare integer magnitudes separately from direction."""
+        """
+        Compare integer magnitudes separately from direction.
+        """
         if self.field == "amount":
             return self._amount_matches(abs(row.amount))
         if self.field == "account":
@@ -155,19 +163,25 @@ class Condition:
 
 @validated(config=CONFIG, kw_only=True)
 class Group:
-    """Nested conjunction or disjunction."""
+    """
+    Nested conjunction or disjunction.
+    """
 
     mode: Literal["all", "any"]
     nodes: list[Condition | Group] = Field(min_length=1, max_length=32)
 
     def matches(self, row: Facts) -> bool:
-        """Short circuit nested tests."""
+        """
+        Short circuit nested tests.
+        """
         return (all if self.mode == "all" else any)(child.matches(row) for child in self.nodes)
 
 
 @validated(config=CONFIG, kw_only=True)
 class Rule:
-    """A single category action."""
+    """
+    A single category action.
+    """
 
     id: str = Field(min_length=1, max_length=64)
     name: str = Field(min_length=1, max_length=100)
@@ -179,7 +193,9 @@ class Rule:
 
 @validated(config=CONFIG, kw_only=True)
 class Rules:
-    """The order of this list is the order of application."""
+    """
+    The order of this list is the order of application.
+    """
 
     version: Literal[1] = 1
     revision: int = Field(ge=0)
@@ -187,7 +203,9 @@ class Rules:
 
     @model_validator(mode="after")
     def validate_tree(self) -> Self:
-        """Bound the cost of matching one row."""
+        """
+        Bound the cost of matching one row.
+        """
 
         def size(group: Group, depth: int) -> int:
             if depth > MAX_DEPTH:
@@ -205,7 +223,9 @@ class Rules:
 
 @dataclass(frozen=True)
 class Facts:
-    """Values available before categorization."""
+    """
+    Values available before categorization.
+    """
 
     description: str
     amount: int
@@ -219,14 +239,18 @@ class Facts:
 
 @dataclass
 class Engine:
-    """Resolve actions only against current categories owned by this user."""
+    """
+    Resolve actions only against current categories owned by this user.
+    """
 
     document: Rules
     signs: dict[int, int]
     keywords: list[tuple[int, list[str]]]
 
     def hits(self, row: Facts) -> list[Rule]:
-        """Return compatible matches in priority order."""
+        """
+        Return compatible matches in priority order.
+        """
         return [
             r
             for r in self.document.rules
@@ -234,14 +258,18 @@ class Engine:
         ]
 
     def category(self, row: Facts) -> int | None:
-        """Prefer custom rules over existing category keywords."""
+        """
+        Prefer custom rules over existing category keywords.
+        """
         matches = self.hits(row)
         if matches:
             return matches[0].category
         return self.fallback(row)
 
     def fallback(self, row: Facts) -> int | None:
-        """Preserve legacy keyword priority."""
+        """
+        Preserve legacy keyword priority.
+        """
         text = row.description.lower()
         return next(
             (
@@ -254,7 +282,9 @@ class Engine:
 
 
 def load_engine(c: DatabaseConnection, uid: int) -> Engine:
-    """Load once per batch, not per transaction."""
+    """
+    Load once per batch, not per transaction.
+    """
     record = c.execute("SELECT document FROM transaction_rules WHERE user_id=?", (uid,)).fetchone()
     document = (
         TypeAdapter(Rules).validate_json(row_str(record, "document"))

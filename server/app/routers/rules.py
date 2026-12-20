@@ -1,5 +1,7 @@
 # Copyright (c) 2026
-"""Private rule sets and explicitly confirmed history runs."""
+"""
+Private rule sets and explicitly confirmed history runs.
+"""
 
 import hashlib
 from datetime import UTC, datetime
@@ -31,7 +33,9 @@ User = Annotated[AuthenticatedUser, Depends(current_user)]
 
 @validated(config=CONFIG)
 class Prediction:
-    """One visible, unsplit, non-transfer, non-refund transaction."""
+    """
+    One visible, unsplit, non-transfer, non-refund transaction.
+    """
 
     id: int
     category: int | None
@@ -42,7 +46,9 @@ class Prediction:
 
 @validated(config=CONFIG)
 class Preview:
-    """Bind confirmation to the exact predictions and rule revision."""
+    """
+    Bind confirmation to the exact predictions and rule revision.
+    """
 
     rows: list[Prediction]
     token: str
@@ -50,7 +56,9 @@ class Preview:
 
 @validated(config=CONFIG)
 class Confirmation:
-    """A token returned by the saved rules preview."""
+    """
+    A token returned by the saved rules preview.
+    """
 
     token: str = Field(min_length=64, max_length=64)
     ids: list[int] | None = None
@@ -58,7 +66,9 @@ class Confirmation:
 
 @validated(config=CONFIG)
 class Event:
-    """Record only IDs and change flags, never descriptions or comment contents."""
+    """
+    Record only IDs and change flags, never descriptions or comment contents.
+    """
 
     count: int
     token: str = ""
@@ -67,7 +77,9 @@ class Event:
 
 @validated(config=CONFIG)
 class Activity:
-    """Display one rule edit, history run or reversal."""
+    """
+    Display one rule edit, history run or reversal.
+    """
 
     id: int
     kind: str
@@ -76,20 +88,26 @@ class Activity:
 
 
 def record(c: DatabaseConnection, uid: int, kind: str, event: Event) -> None:
-    """Commit the audit entry with the operation it describes."""
+    """
+    Commit the audit entry with the operation it describes.
+    """
     c.execute(
         "INSERT INTO activity_events(user_id,kind,created_at,detail) VALUES(?,?,?,?)",
         (uid, kind, datetime.now(UTC).isoformat(), TypeAdapter(Event).dump_json(event).decode()),
     )
 
 
-EVENTS = """SELECT id,kind,created_at,detail FROM activity_events WHERE user_id=?
-    AND kind IN ('rules.saved','rules.applied','rules.undone') ORDER BY id DESC"""
+EVENTS = """
+SELECT id,kind,created_at,detail FROM activity_events WHERE user_id=?
+    AND kind IN ('rules.saved','rules.applied','rules.undone') ORDER BY id DESC
+"""
 
 
 @router.get("/activity")
 def activity(user: User) -> list[Activity]:
-    """List the latest rule operations without exposing undo data."""
+    """
+    List the latest rule operations without exposing undo data.
+    """
     c = conn()
     try:
         return [
@@ -107,7 +125,9 @@ def activity(user: User) -> list[Activity]:
 
 @router.get("")
 def read_rules(user: User) -> Rules:
-    """Read the authenticated user's rule set."""
+    """
+    Read the authenticated user's rule set.
+    """
     c = conn()
     try:
         return load_engine(c, user.id).document
@@ -116,7 +136,9 @@ def read_rules(user: User) -> Rules:
 
 
 def check(engine: Engine, body: Rules) -> None:
-    """Reject stale edits and inaccessible category targets."""
+    """
+    Reject stale edits and inaccessible category targets.
+    """
     if body.revision != engine.document.revision:
         raise HTTPException(409, "Rules changed. Reload and try again.")
     existing = {(r.id, r.category) for r in engine.document.rules}
@@ -127,7 +149,9 @@ def check(engine: Engine, body: Rules) -> None:
 
 
 def store(c: DatabaseConnection, uid: int, body: Rules) -> None:
-    """Store a validated document and advance its revision inside the caller's lock."""
+    """
+    Store a validated document and advance its revision inside the caller's lock.
+    """
     body.revision += 1
     c.execute(
         "INSERT INTO transaction_rules(user_id,revision,document) VALUES(?,?,?)"
@@ -140,7 +164,9 @@ def store(c: DatabaseConnection, uid: int, body: Rules) -> None:
 
 @validated(config=CONFIG)
 class Conversion:
-    """The complete ordered keyword snapshot the caller agreed to move."""
+    """
+    The complete ordered keyword snapshot the caller agreed to move.
+    """
 
     revision: int
     entries: list[tuple[int, list[str]]] = Field(min_length=1, max_length=200)
@@ -148,7 +174,9 @@ class Conversion:
 
 @router.post("/convert")
 def convert(body: Conversion, user: User) -> Rules:
-    """Move legacy keywords atomically, retaining order and sign compatibility."""
+    """
+    Move legacy keywords atomically, retaining order and sign compatibility.
+    """
     c = conn()
     try:
         begin_write(c)
@@ -199,7 +227,9 @@ def convert(body: Conversion, user: User) -> Rules:
 
 @router.put("")
 def save_rules(body: Rules, user: User) -> Rules:
-    """Commit edits and priority changes atomically."""
+    """
+    Commit edits and priority changes atomically.
+    """
     c = conn()
     try:
         begin_write(c)
@@ -212,17 +242,21 @@ def save_rules(body: Rules, user: User) -> Rules:
 
 
 def predict(c: DatabaseConnection, uid: int, engine: Engine) -> Preview:
-    """Never include protected ledger structures in a category update."""
+    """
+    Never include protected ledger structures in a category update.
+    """
     rows = []
     digest = hashlib.sha256(TypeAdapter(Rules).dump_json(engine.document))
     for r in c.execute(
-        """SELECT t.id,t.description,t.amount,t.date,t.bank_category,t.mcc,
+        """
+SELECT t.id,t.description,t.amount,t.date,t.bank_category,t.mcc,
     t.account_id,t.source,t.comment,t.category_id,CAST(t.uid AS TEXT) AS uid
     FROM transactions t JOIN accounts a ON a.id=t.account_id
     WHERE a.user_id=? AND t.hidden=0 AND t.transfer_id IS NULL
     AND NOT EXISTS (SELECT 1 FROM splits s WHERE s.transaction_id=t.id)
     AND NOT EXISTS (SELECT 1 FROM refund_links f WHERE f.refund_tx_id=t.id OR f.original_tx_id=t.id)
-    ORDER BY t.id""",
+    ORDER BY t.id
+""",
         (uid,),
     ):
         facts = Facts(
@@ -251,7 +285,9 @@ def predict(c: DatabaseConnection, uid: int, engine: Engine) -> Preview:
 
 @router.post("/preview")
 def preview(body: Rules, user: User) -> Preview:
-    """Test a draft without persisting it."""
+    """
+    Test a draft without persisting it.
+    """
     c = conn()
     try:
         engine = load_engine(c, user.id)
@@ -264,7 +300,9 @@ def preview(body: Rules, user: User) -> Preview:
 
 @router.post("/apply")
 def apply_rules(body: Confirmation, user: User) -> dict[str, int]:
-    """Re-evaluate inside the write lock and preserve assigned categories."""
+    """
+    Re-evaluate inside the write lock and preserve assigned categories.
+    """
     c = conn()
     try:
         begin_write(c)
@@ -304,7 +342,9 @@ def apply_rules(body: Confirmation, user: User) -> dict[str, int]:
 
 @router.post("/activity/{event_id}/undo")
 def undo(event_id: int, user: User) -> dict[str, int]:
-    """Undo the latest run only if its complete post-apply snapshot is still current."""
+    """
+    Undo the latest run only if its complete post-apply snapshot is still current.
+    """
     c = conn()
     try:
         begin_write(c)

@@ -91,7 +91,9 @@ def _connection_row(**overrides: Cell) -> ConnectionRow:
 
 
 def _db(tmp_path: Path) -> dbmod.DatabaseConnection:
-    """Open a schema-current database holding one user, account and connection."""
+    """
+    Open a schema-current database holding one user, account and connection.
+    """
     c = dbmod.connect(str(tmp_path / "connections.db"))
     c.execute(
         "INSERT INTO users (email, email_canonical, password_hash, created_at)"
@@ -129,7 +131,9 @@ def _link_account(
 
 
 def _bind_tails(c: dbmod.DatabaseConnection, account_id: int, tails: str) -> None:
-    """Bind a comma-separated list of card tails to an account."""
+    """
+    Bind a comma-separated list of card tails to an account.
+    """
     c.execute("UPDATE accounts SET card_tails=? WHERE id=?", (tails, account_id))
     c.commit()
 
@@ -155,7 +159,9 @@ def _feed(*specs: tuple[str, int, str]) -> list[SyncRow]:
 
 
 def _row_on(card: str, date: str, amount: int, description: str) -> SyncRow:
-    """Build one synced operation on a given card, day and amount."""
+    """
+    Build one synced operation on a given card, day and amount.
+    """
     return SyncRow(
         date=date,
         amount=amount,
@@ -167,7 +173,9 @@ def _row_on(card: str, date: str, amount: int, description: str) -> SyncRow:
 
 
 def _sync_row(card: str) -> SyncRow:
-    """Build one synced operation on the given card."""
+    """
+    Build one synced operation on the given card.
+    """
     return SyncRow(
         date="2026-01-01",
         amount=-100,
@@ -179,7 +187,9 @@ def _sync_row(card: str) -> SyncRow:
 
 
 def _batch_rows(c: dbmod.DatabaseConnection) -> list[tuple[int, int, int, int]]:
-    """Return every import batch as ``(account_id, inserted, skipped, id)``."""
+    """
+    Return every import batch as ``(account_id, inserted, skipped, id)``.
+    """
     return [
         (int(row[0]), int(row[1]), int(row[2]), int(row[3]))
         for row in c.execute(
@@ -431,7 +441,9 @@ def test_finish_account_feeds_the_loaded_rules_to_the_categorizer(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Check the sign and normalized keyword list handed to the shared engine."""
+    """
+    Check the sign and normalized keyword list handed to the shared engine.
+    """
     seen: list[Engine] = []
     real = Engine.fallback
 
@@ -586,7 +598,9 @@ def _install_runner(
 
 
 def _context(c: dbmod.DatabaseConnection, **overrides: Cell) -> SyncContext:
-    """Build a sync context for connection 1 owned by user 1."""
+    """
+    Build a sync context for connection 1 owned by user 1.
+    """
     return SyncContext(
         connection=c,
         row=_connection_row(**overrides),

@@ -1,5 +1,7 @@
 # Copyright (c) 2026
-"""Rules API and history safety."""
+"""
+Rules API and history safety.
+"""
 
 import pytest
 from fastapi.testclient import TestClient
@@ -10,7 +12,9 @@ pytestmark = pytest.mark.integration
 
 
 def test_history(api: Api, client: TestClient) -> None:
-    """Evaluate nested conditions, protect assignments and reject stale runs."""
+    """
+    Evaluate nested conditions, protect assignments and reject stale runs.
+    """
     group = api.group("Rule expenses")
     cat = api.category("Coffee", group)
     other = api.category("Food", group)
@@ -59,7 +63,9 @@ def test_history(api: Api, client: TestClient) -> None:
 
 
 def test_import_rules(api: Api, client: TestClient) -> None:
-    """Use routed accounts, integer amounts, dates and keyword fallback in one batch."""
+    """
+    Use routed accounts, integer amounts, dates and keyword fallback in one batch.
+    """
     group = api.group("Rule expenses")
     first = api.category("First", group)
     second = api.category("Legacy", group, "lenta|okey")
@@ -93,7 +99,9 @@ def test_import_rules(api: Api, client: TestClient) -> None:
 
 
 def test_undo(api: Api, client: TestClient) -> None:
-    """Undo only the most recent unchanged history run, retaining the original comment."""
+    """
+    Undo only the most recent unchanged history run, retaining the original comment.
+    """
     api.category("Shop", api.group("Rule expenses"), "coffee")
     tx = api.tx("2026-01-02", -1234, TransactionOptions(description="Coffee", comment="Receipt"))
 
@@ -116,7 +124,9 @@ def test_undo(api: Api, client: TestClient) -> None:
 
 
 def test_convert(api: Api, client: TestClient) -> None:
-    """Reject stale keyword edits and preserve sign, priority and matches on conversion."""
+    """
+    Reject stale keyword edits and preserve sign, priority and matches on conversion.
+    """
     group = api.group("Rule expenses")
     cat = api.category("Food", group, "Lenta | Okey")
     api.tx("2026-01-03", -4000, TransactionOptions(description="Lenta"))
@@ -143,7 +153,9 @@ def test_convert(api: Api, client: TestClient) -> None:
     [("amount", "10000", "20000"), ("date", "2026-01-05", "2026-01-06")],
 )
 def test_ranges(api: Api, client: TestClient, field: str, lower: str, upper: str) -> None:
-    """Both endpoints are inclusive, and reversed ranges must never get persisted."""
+    """
+    Both endpoints are inclusive, and reversed ranges must never get persisted.
+    """
     cat = api.category("Food", api.group("Rule expenses"))
     node = {"field": field, "op": "between", "value": lower, "end": upper}
     rule = {
@@ -160,7 +172,9 @@ def test_ranges(api: Api, client: TestClient, field: str, lower: str, upper: str
 
 
 def test_scope(api: Api, client: TestClient) -> None:
-    """Apply precisely the eligible IDs checked by the user, or none on mismatch."""
+    """
+    Apply precisely the eligible IDs checked by the user, or none on mismatch.
+    """
     cat = api.category("Food", api.group("Rule expenses"), "coffee")
     first = api.tx("2026-01-03", -4000, TransactionOptions(description="Coffee"))
     second = api.tx("2026-01-04", -4000, TransactionOptions(description="Coffee"))
