@@ -57,3 +57,12 @@ it("uses horizontal displacement only during a resize gesture", () => {
     behavior.onResizeStop(layout, active, next, null, event, null);
     expect(behavior.compactor.compact(layout, 12)[1]).toMatchObject({ x: 3, y: 2 });
 });
+
+it("keeps every card in a completely blocked row when expanding across all columns", () => {
+    const row = [active, neighbor, { ...blocker, x: 6 }, { ...blocker, i: "d", x: 9 }];
+    const expanded = { ...active, w: 12 };
+    expect(resizeLayout(row, active, expanded, 12)).toMatchObject([
+        expanded,
+        ...row.slice(1).map((item) => ({ ...item, y: 2 })),
+    ]);
+});

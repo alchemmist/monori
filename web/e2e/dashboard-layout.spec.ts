@@ -46,3 +46,45 @@ test("dashboard saves both sections, cancels and resets without losing cards", a
     await expect(page.locator(".dash-grid-card")).toHaveCount(count);
     await expect(page.locator(".dash-grid-grip")).toHaveCount(0);
 });
+
+test("new cards clear saved positions and narrow views leave storage intact", async ({ page }) => {
+    const key = "monori.dashboard.layout.v1.demo";
+    const saved = JSON.stringify([
+        { i: "metric:net", x: 0, y: 0, w: 48, h: 2 },
+        { i: "removed", x: 0, y: 2, w: 12, h: 2 },
+    ]);
+    await page.goto("/demo/dashboard");
+    await page.evaluate(([key, value]) => localStorage.setItem(key, value), [key, saved] as const);
+    await page.reload();
+    const edit = page.getByRole("button", { name: "Edit layout" });
+    await expect(edit).toBeVisible();
+    const main = page.locator(".react-grid-layout").first();
+    await expect(main.locator(".balance-card").first()).toBeVisible();
+    await expect
+        .poll(() =>
+            main.locator(".dash-grid-card").evaluateAll((cards) => {
+                const boxes = cards.map((card) => card.getBoundingClientRect());
+                return boxes.some((a, i) =>
+                    boxes
+                        .slice(i + 1)
+                        .some(
+                            (b) =>
+                                a.left < b.right &&
+                                a.right > b.left &&
+                                a.top < b.bottom &&
+                                a.bottom > b.top,
+                        ),
+                );
+            }),
+        )
+        .toBe(false);
+    for (const width of [640, 390]) {
+        await page.setViewportSize({ width, height: 844 });
+        await expect(page.locator(".balance-row")).toBeVisible();
+        await expect(edit).toHaveCount(0);
+        await expect(page.getByRole("heading", { name: /Yearly analytics/ })).toBeVisible();
+    }
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await expect(edit).toBeVisible();
+    expect(await page.evaluate((key) => localStorage.getItem(key), key)).toBe(saved);
+});
