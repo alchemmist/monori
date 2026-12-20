@@ -36,6 +36,53 @@ describe("notification center", () => {
         view.unmount();
         expect(disconnect).toHaveBeenCalled();
     });
+    it("preserves optimistic arrivals during serialized writes and ignores unrelated events", () => {
+        const key = "monori:notifications:v1:demo";
+        const writes: (() => void)[] = [];
+        const locks = {
+            request: (name: string, write: () => void) => {
+                expect(name).toBe(key);
+                writes.push(write);
+                return Promise.resolve();
+            },
+        };
+        const original = Object.getOwnPropertyDescriptor(navigator, "locks");
+        Object.defineProperty(navigator, "locks", { value: locks, configurable: true });
+        try {
+            const subscribe = vi.spyOn(window, "addEventListener");
+            const cleanup = vi.spyOn(window, "removeEventListener");
+            const view = mount();
+            act(() => {
+                showToast({ title: "One" });
+                showToast({ title: "Two" });
+            });
+            expect(writes).toHaveLength(2);
+            expect(screen.getByText("All 2")).toBeInTheDocument();
+            act(() => {
+                writes[0]!();
+            });
+            expect(screen.getByText("All 2")).toBeInTheDocument();
+            act(() => {
+                window.dispatchEvent(new StorageEvent("storage", { key }));
+            });
+            expect(screen.getByText("All 2")).toBeInTheDocument();
+            act(() => {
+                writes[1]!();
+            });
+            localStorage.clear();
+            act(() => {
+                window.dispatchEvent(new StorageEvent("storage", { key: "other" }));
+            });
+            expect(screen.getByText("All 2")).toBeInTheDocument();
+            view.unmount();
+            for (const [name, listener] of subscribe.mock.calls) {
+                if (name === "storage") expect(cleanup).toHaveBeenCalledWith(name, listener);
+            }
+        } finally {
+            if (original) Object.defineProperty(navigator, "locks", original);
+            else Reflect.deleteProperty(navigator, "locks");
+        }
+    });
     it("rebases writes on remote deletions and follows storage changes", () => {
         const key = "monori:notifications:v1:demo";
         mount();
@@ -81,7 +128,8 @@ describe("notification center", () => {
         fireEvent.keyDown(card.querySelector("button")!, { key: "Enter" });
         fireEvent.keyDown(card, { key: "Tab" });
         expect(notificationsStore.getState().notifications[0]?.autoClose).toBe(5000);
-        fireEvent.keyDown(card, { key: "Enter" });
+        expect(fireEvent.keyDown(card, { key: " ", cancelable: true })).toBe(false);
+        expect(fireEvent.keyDown(card, { key: "Enter", cancelable: true })).toBe(false);
         expect(notificationsStore.getState().notifications[0]?.autoClose).toBe(false);
         const panel = openInbox();
         panel.getByText("All 1").focus();

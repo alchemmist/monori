@@ -81,6 +81,14 @@ afterEach(() => {
 });
 
 describe("App", () => {
+    it("does not consume pending messages before authentication", async () => {
+        useStore.getState().notify({ title: "Pending" });
+        renderRoute("/budget");
+        await screen.findByTestId("current-location");
+        expect(useStore.getState().toast?.title).toBe("Pending");
+        act(() => useStore.getState().logout());
+        expect(useStore.getState().toast).toBeNull();
+    });
     it("consumes each store notification once so it cannot replay in a later workspace", async () => {
         renderDemo();
         await screen.findByText("Demo");
@@ -185,7 +193,9 @@ describe("App", () => {
             user: { id: 1, email: "user@example.com", isAdmin: false },
         });
 
+        useStore.getState().notify({ title: "Authenticated" });
         renderRoute("/admin");
+        expect(useStore.getState().toast).toBeNull();
 
         expect(await screen.findByRole("heading", { name: "404" })).toBeInTheDocument();
         expect(screen.queryByTestId("admin-page")).not.toBeInTheDocument();

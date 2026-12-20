@@ -98,6 +98,14 @@ describe("AdminPage", () => {
             expect(show).not.toHaveBeenCalled();
         },
     );
+    it("reports a deletion failure to the original session and enables retry", async () => {
+        vi.spyOn(api, "adminDeleteUser").mockRejectedValue(new Error("expired"));
+        const { user } = renderUI(<AdminPage />);
+        await user.click(await screen.findByRole("button", { name: "Delete" }));
+        await user.click(screen.getByRole("button", { name: "Sure?" }));
+        expect(await screen.findByText("Delete failed")).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Delete" })).not.toHaveAttribute("data-loading");
+    });
     it("requires a second delete click and reloads the user table", async () => {
         vi.spyOn(api, "adminDeleteUser").mockResolvedValue({});
         const { user: events } = renderUI(<AdminPage />);
@@ -110,6 +118,7 @@ describe("AdminPage", () => {
         expect(api.adminDeleteUser).not.toHaveBeenCalled();
         await events.click(screen.getByRole("button", { name: "Sure?" }));
         await waitFor(() => expect(api.adminDeleteUser).toHaveBeenCalledExactlyOnceWith(7));
+        expect(await screen.findByText("User deleted")).toBeInTheDocument();
         expect(api.adminOverview).toHaveBeenCalledTimes(2);
     });
 

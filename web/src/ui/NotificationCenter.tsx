@@ -147,7 +147,7 @@ export function NotificationCenter({ scope }: { scope: string }) {
     const tab = useRef<HTMLButtonElement>(null);
     const [open, { toggle, close }] = useDisclosure(false, {
         onOpen: () => filter(false),
-        onClose: () => tab.current?.focus(),
+        onClose: () => tab.current!.focus(),
     });
     const [wasOpen] = useDebouncedValue(open, 420);
     useHotkeys(open ? [["Escape", close]] : []);
