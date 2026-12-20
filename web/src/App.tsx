@@ -26,8 +26,10 @@ import { computeRange, budgetYears } from "./engine/budget.js";
 import BudgetPage from "./pages/BudgetPage.jsx";
 
 // the whole d3/charts stack is only used here — keep it out of the entry chunk
-const DashboardPage = memo(lazy(() => import("./pages/DashboardPage.jsx")));
-const AnalyticsPage = memo(lazy(() => import("./pages/AnalyticsPage.jsx")));
+const loadDashboard = () => import("./pages/DashboardPage.jsx");
+const loadAnalytics = () => import("./pages/AnalyticsPage.jsx");
+const DashboardPage = memo(lazy(loadDashboard));
+const AnalyticsPage = memo(lazy(loadAnalytics));
 const AdminPage = lazy(() => import("./pages/AdminPage.jsx"));
 import TransactionsPage from "./pages/TransactionsPage.jsx";
 import AccountsPage from "./pages/AccountsPage.jsx";
@@ -119,6 +121,11 @@ export default function App({
     const [bannerHidden, setBannerHidden] = useState(false);
     const basePath = demo ? "/demo" : "";
     const page = pageFromPath(location.pathname);
+    useEffect(() => {
+        // Warm both chunks while the ledger loads. React.lazy handles render-time errors.
+        if (page === "dashboard") void Promise.allSettled([loadDashboard(), loadAnalytics()]);
+    }, [page]);
+
     useEffect(() => {
         void checkAuth();
     }, [checkAuth]);
