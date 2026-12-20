@@ -401,7 +401,10 @@ function ReconcileForm({ account, balance, onClose }: ReconcileTabProps) {
     const amount = useMemo(() => {
         const options = { style: "currency", currency: account.currency } as const;
         const whole = new Intl.NumberFormat(undefined, { ...options, minimumFractionDigits: 0 });
-        const fractional = new Intl.NumberFormat(undefined, { ...options, minimumFractionDigits: 2 });
+        const fractional = new Intl.NumberFormat(undefined, {
+            ...options,
+            minimumFractionDigits: 2,
+        });
         return (kop: number) => (kop % 100 === 0 ? whole : fractional).format(kop / 100);
     }, [account.currency]);
     const dateTime = useMemo(
