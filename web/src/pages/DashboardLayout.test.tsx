@@ -11,7 +11,7 @@ vi.mock("react-grid-layout", async (importOriginal) => ({
     ...(await importOriginal<typeof import("react-grid-layout")>()),
     useContainerWidth: () => viewport,
     default: ({ children, layout, onLayoutChange, dragConfig }: GridLayoutProps) => (
-        <div>
+        <div data-testid="grid" data-rows={JSON.stringify(layout)}>
             {dragConfig?.enabled === true && (
                 <button
                     onClick={() =>
@@ -141,4 +141,48 @@ it("uses a fluid donut inside the resizable dashboard", () => {
     );
     renderUI(<DashboardLayout firstYear={2025} lastYear={2026} results={results} owner="demo" />);
     expect(screen.getAllByTestId("donut")[0]).toHaveClass("dash-grid-ring");
+});
+
+it.each([1, 2, 3, 4, 5])(
+    "keeps integral spans and wraps %i accounts after four columns",
+    (count) => {
+        const accounts = Array.from({ length: count }, (_, i) => ({
+            id: i + 1,
+            name: `Account ${i + 1}`,
+        }));
+        const results = computeRange(seed({ accounts }), 2025, 2026);
+        renderUI(
+            <DashboardLayout firstYear={2025} lastYear={2026} results={results} owner="demo" />,
+        );
+        click("Edit layout");
+        click("Save");
+        const columns = Math.min(4, count);
+        const expected = accounts.map(({ id }, index) => ({
+            i: `account:${id}`,
+            x: (index % columns) * (48 / columns),
+            y: Math.floor(index / columns) * 2,
+            w: 48 / columns,
+            h: 2,
+        }));
+        expect(JSON.parse(localStorage.getItem(key)!)).toEqual(expect.arrayContaining(expected));
+    },
+);
+
+it("snaps saved heights to the new pitch without rewriting the saved dimensions", () => {
+    const saved = JSON.stringify([{ i: "metric:net", x: 0, y: 4, w: 12, h: 4 }]);
+    localStorage.setItem(key, saved);
+    const { rerender } = renderUI(dashboard());
+    const check = (rows: number) =>
+        expect(
+            JSON.parse(screen.getAllByTestId("grid")[0]!.getAttribute("data-rows")!),
+        ).toContainEqual(expect.objectContaining({ i: "metric:net", h: rows, y: rows }));
+    check(9);
+    viewport.width = 948;
+    rerender(dashboard());
+    check(11);
+    click("Edit layout");
+    fireEvent.click(screen.getAllByText("Resize section")[0]!);
+    check(11);
+    click("Cancel");
+    expect(localStorage.getItem(key)).toBe(saved);
 });
