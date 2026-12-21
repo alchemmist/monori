@@ -1,20 +1,34 @@
 import { useState } from "react";
 import { Bell } from "@gravity-ui/icons";
 import { Button, Group, Modal, Paper, Stack, Text, Textarea, TextInput } from "@mantine/core";
+import { z } from "zod";
+import { useStore } from "../store.js";
 import { api, readToken } from "../api.js";
 import { showToast } from "../ui/notify.js";
 
-type Draft = { id: string; title: string; message: string };
+const draftSchema = z.strictObject({ id: z.uuid(), title: z.string(), message: z.string() });
+type Draft = z.infer<typeof draftSchema>;
+
+function recover(key: string) {
+    try {
+        const saved = sessionStorage.getItem(key);
+        return saved == null ? null : draftSchema.parse(JSON.parse(saved));
+    } catch {
+        return null;
+    }
+}
 
 export function AnnouncementComposer({ users }: { users: number }) {
     const [session] = useState(readToken);
+    const owner = useStore((state) => state.user?.id);
+    const storageKey = `monori:pending-announcement:${String(owner)}`;
+    const [retry, setRetry] = useState<Draft | null>(() => recover(storageKey));
     const [opened, open] = useState(false);
-    const [title, setTitle] = useState("");
-    const [message, setMessage] = useState("");
-    const [draft, preview] = useState<Draft | null>(null);
+    const [title, setTitle] = useState(retry?.title ?? "");
+    const [message, setMessage] = useState(retry?.message ?? "");
+    const [draft, preview] = useState<Draft | null>(retry);
     const [busy, setBusy] = useState(false);
-    const [retry, setRetry] = useState<Draft | null>(null);
-    const failed = retry === draft;
+    const failed = retry?.id === draft?.id;
 
     async function send(payload: Draft) {
         if (session !== readToken()) {
@@ -22,10 +36,28 @@ export function AnnouncementComposer({ users }: { users: number }) {
             showToast({ title: "Session changed. Reload before sending.", theme: "danger" });
             return;
         }
+        if (
+            retry &&
+            retry.id !== payload.id &&
+            !window.confirm(
+                "The previous notification may already have been delivered. Send this edited version as a separate notification to everyone?",
+            )
+        )
+            return;
+        try {
+            sessionStorage.setItem(storageKey, JSON.stringify(payload));
+        } catch {
+            showToast({
+                title: "Enable tab storage before sending a notification.",
+                theme: "danger",
+            });
+            return;
+        }
         setBusy(true);
         setRetry(null);
         try {
             const { recipients } = await api.publishAnnouncement(payload, session);
+            sessionStorage.removeItem(storageKey);
             open(false);
             preview(null);
             setTitle("");

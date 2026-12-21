@@ -134,6 +134,7 @@ it("stops a batch and skips refresh after a token swap", async () => {
     await tick();
     await act(async () => result.current.change([item.id, other.id], null));
     expect(remove).toHaveBeenCalledExactlyOnceWith(item.id, null);
+    expect(result.current.items).toEqual([other]);
     expect(load).toHaveBeenCalledTimes(1);
 });
 it("does not toast a stale error after a token swap", async () => {
@@ -213,4 +214,64 @@ it("does not report a queue failure in a replacement session", async () => {
     await tick();
     await act(async () => result.current.change([item.id], true));
     expect(result.current.unavailable).toBe(false);
+});
+
+it("loads only once when mounted open, then refreshes on reopen", async () => {
+    const load = vi.spyOn(api, "announcements").mockResolvedValue(items);
+    const view = renderHook((open: boolean) => useAnnouncements("user:1", open), {
+        initialProps: true,
+    });
+    await tick();
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(view.result.current.items).toEqual(items);
+    view.rerender(false);
+    await tick();
+    expect(load).toHaveBeenCalledTimes(1);
+    view.rerender(true);
+    await tick();
+    expect(load).toHaveBeenCalledTimes(2);
+});
+it("rolls back only failed and unsent deletions when reconciliation is offline", async () => {
+    const load = vi
+        .spyOn(api, "announcements")
+        .mockResolvedValueOnce(items)
+        .mockRejectedValue(new Error("Offline"));
+    vi.spyOn(notify, "showToast").mockImplementation(() => {});
+    vi.spyOn(api, "dismissAnnouncement")
+        .mockResolvedValueOnce({ ok: true })
+        .mockRejectedValue(new Error("Offline"));
+    const { result } = renderHook(() => useAnnouncements("user:1", false));
+    await tick();
+    await act(async () => result.current.change([item.id, other.id], null));
+    expect(load).toHaveBeenCalledTimes(2);
+    expect(result.current.unavailable).toBe(true);
+    expect(result.current.items).toEqual([other]);
+});
+it("keeps completed batches and later edits while rolling back a failed mark offline", async () => {
+    const messages = Array.from({ length: 102 }, (_, i) => ({ ...item, id: String(i) }));
+    vi.spyOn(api, "announcements")
+        .mockResolvedValueOnce(messages)
+        .mockRejectedValue(new Error("Offline"));
+    vi.spyOn(notify, "showToast").mockImplementation(() => {});
+    const last = deferred<{ ok: boolean }>();
+    vi.spyOn(api, "markAnnouncements")
+        .mockResolvedValueOnce({ ok: true })
+        .mockRejectedValueOnce(new Error("Offline"))
+        .mockReturnValueOnce(last.promise);
+    const { result } = renderHook(() => useAnnouncements("user:1", false));
+    await tick();
+    act(() => {
+        result.current.change(
+            messages.map((row) => row.id),
+            true,
+        );
+        result.current.change(["101"], true);
+    });
+    await tick();
+    const expected = messages.map((row) => ({ ...row, read: row.id !== "100" }));
+    expect(result.current.items).toEqual(expected);
+    last.resolve({ ok: true });
+    await tick();
+    expect(result.current.items).toEqual(expected);
+    expect(result.current.unavailable).toBe(true);
 });
