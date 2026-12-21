@@ -229,6 +229,8 @@ export function rulesRequest<S extends z.ZodType>(
               },
     ).then(json(schema));
 }
+export class DashboardAccountChanged extends Error {}
+
 const layoutUrl = (owner: string) => `/api/dashboard/layout?owner_id=${encodeURIComponent(owner)}`;
 
 export const api = {
@@ -240,6 +242,7 @@ export const api = {
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(layout),
         });
+        if (response.status === 403) throw new DashboardAccountChanged();
         return response.status === 409 ? null : json(dashboardLayoutSchema)(response);
     },
     async budgetBasis(floor: string) {

@@ -320,3 +320,19 @@ it("blocks edits after a failed read and reloads the winning layout on cancel", 
     await waitFor(() => expect(edit()).toBeEnabled());
     expect(annualRows()).toContain('"i":"year:income","x":15,"y":0,"w":37');
 });
+
+it("asks for a reload instead of retrying a save under a different account", async () => {
+    vi.stubGlobal(
+        "fetch",
+        vi
+            .fn()
+            .mockResolvedValueOnce(Response.json(remote))
+            .mockResolvedValueOnce(new Response(null, { status: 403 })),
+    );
+    renderUI(dashboard("42"));
+    await waitFor(() => expect(edit()).toBeEnabled());
+    click("Edit layout");
+    click("Save");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Account changed. Reload");
+    expect(screen.getByText("Cancel")).toBeEnabled();
+});

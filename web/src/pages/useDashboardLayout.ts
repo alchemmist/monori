@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { z } from "zod";
-import { api } from "../api.js";
+import { api, DashboardAccountChanged } from "../api.js";
 import { dashboardLayoutSchema } from "../apiSchemas.js";
 
 type Saved = z.infer<typeof dashboardLayoutSchema>;
@@ -89,8 +89,12 @@ export function useDashboardLayout(owner: string) {
                 setSaved(next);
             }
             setDraft(null);
-        } catch {
-            setError("Could not save your dashboard layout. Please try again.");
+        } catch (reason) {
+            setError(
+                reason instanceof DashboardAccountChanged
+                    ? "Account changed. Reload the dashboard."
+                    : "Could not save your dashboard layout. Please try again.",
+            );
         } finally {
             setSaving(false);
         }
