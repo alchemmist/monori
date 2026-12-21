@@ -45,7 +45,7 @@ vi.mock("@mantine/charts", () => {
         ),
     };
 });
-const key = "monori.dashboard.layout.v1.demo";
+const key = "monori.dashboard.layout.v2.demo";
 function dashboard(owner = "demo") {
     const results = computeRange(seed(), 2025, 2026);
     return <DashboardLayout firstYear={2025} lastYear={2026} results={results} owner={owner} />;
@@ -286,6 +286,9 @@ it("prefers the account layout, retains failed edits and saves both sections on 
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(annualRows()).toContain('"i":"year:income","x":15,"y":0,"w":37');
     click("Edit layout");
+    click("Load browser layout");
+    expect(annualRows()).toContain('"i":"year:income","x":15,"y":0,"w":40');
+    expect(fetch).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getAllByText("Resize section")[1]!);
     click("Save");
     expect(await screen.findByRole("alert")).toHaveTextContent("Could not save");

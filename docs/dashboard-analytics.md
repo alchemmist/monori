@@ -22,8 +22,11 @@ the original positions, choose **Reset layout**, confirm, then **Save**. Narrow
 screens use the standard mobile layout without changing your saved positions.
 
 The first browser with an existing layout imports it only if the account
-has no saved layout. The demo and the two category chart selections remain
-browser-local.
+has no saved layout. To recover edits saved by an older tab, open Edit layout
+in the same browser, select Load browser layout, review the draft, then Save
+or Cancel. This never replaces the account layout automatically.
+The demo reads legacy layouts until its first save, then uses a separate
+v2 browser key for half steps. Both category chart selections remain local.
 
 ## KPIs
 

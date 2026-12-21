@@ -106,7 +106,7 @@ test("window resizing never rewrites an edited dashboard", async ({ page }) => {
     const edit = page.getByRole("button", { name: "Edit layout" });
     const save = page.getByRole("button", { name: "Save", exact: true });
     const saved = () =>
-        page.evaluate(() => localStorage.getItem("monori.dashboard.layout.v1.demo"));
+        page.evaluate(() => localStorage.getItem("monori.dashboard.layout.v2.demo"));
     await edit.click();
     await drag(page, page.locator(".react-resizable-handle-se").first(), -125, 70);
     await save.click();
@@ -269,6 +269,7 @@ test("two equal cards fit under three minimum-width cards after saving and reloa
     await drag(page, card("Month forecast").locator(".react-resizable-handle-sw"), step, 0);
     await drag(page, card("Runway").locator(".react-resizable-handle-se"), step, 0);
     await page.getByRole("button", { name: "Save", exact: true }).click();
+    await page.evaluate(() => localStorage.removeItem("monori.dashboard.layout.v1.demo"));
     await page.reload();
     await expect
         .poll(async () => {

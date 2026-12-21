@@ -6,10 +6,17 @@ import { dashboardLayoutSchema } from "../apiSchemas.js";
 type Saved = z.infer<typeof dashboardLayoutSchema>;
 export type Widget = Saved["items"][number];
 
+const demoKey = "monori.dashboard.layout.v2.demo";
+
 function localItems(key: string): Widget[] {
     try {
         return dashboardLayoutSchema.shape.items.parse(
-            JSON.parse(localStorage.getItem(key) ?? "[]"),
+            JSON.parse(
+                (key === demoKey
+                    ? (localStorage.getItem(key) ??
+                      localStorage.getItem("monori.dashboard.layout.v1.demo"))
+                    : localStorage.getItem(key)) ?? "[]",
+            ),
         );
     } catch {
         return [];
@@ -29,8 +36,8 @@ async function readAccount(owner: string, key: string, signal: AbortSignal): Pro
 }
 
 export function useDashboardLayout(owner: string) {
-    const key = `monori.dashboard.layout.v1.${owner}`;
     const demo = owner === "demo";
+    const key = demo ? demoKey : `monori.dashboard.layout.v1.${owner}`;
     const [saved, setSaved] = useState<Saved | null>(() =>
         demo ? { revision: 0, items: localItems(key) } : null,
     );
@@ -99,5 +106,6 @@ export function useDashboardLayout(owner: string) {
             setSaving(false);
         }
     }
-    return { saved, draft, setDraft, saving, save, cancel, error };
+    const browserLayout = !demo && draft ? localItems(key) : [];
+    return { browserLayout, saved, draft, setDraft, saving, save, cancel, error };
 }

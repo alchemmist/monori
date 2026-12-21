@@ -91,7 +91,8 @@ function dashboardLayout(cards: Dashboard, annual: ReturnType<typeof useAnalytic
 type Props = Parameters<typeof useAnalyticsCards>[0] & { owner: string };
 export default function DashboardLayout({ owner, ...props }: Props) {
     const { containerRef, width, mounted } = useContainerWidth();
-    const { saved, draft, setDraft, saving, save, cancel, error } = useDashboardLayout(owner);
+    const { browserLayout, saved, draft, setDraft, saving, save, cancel, error } =
+        useDashboardLayout(owner);
     const [confirmReset, setConfirmReset] = useState(false);
     const movable = draft !== null && !saving;
     const pitch = gridPitch(width);
@@ -241,6 +242,15 @@ export default function DashboardLayout({ owner, ...props }: Props) {
                     {cards.filter}
                     {draft ? (
                         <Group gap="xs">
+                            {browserLayout.length > 0 && (
+                                <Button
+                                    variant="subtle"
+                                    disabled={saving}
+                                    onClick={() => setDraft(browserLayout)}
+                                >
+                                    Load browser layout
+                                </Button>
+                            )}
                             <Button
                                 variant="subtle"
                                 c="var(--m-text-dim)"
