@@ -554,7 +554,18 @@ diff --git a/web/src/Added.test.tsx b/web/src/Added.test.tsx
     assert not executor.path.exists()
 
 
-def test_discover_repository_collects_each_runner() -> None:
+def test_discover_repository_collects_each_runner(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    unit = tmp_path / "server/tests/unit"
+    unit.mkdir(parents=True)
+    (unit / "test_deps.py").write_text(
+        "\n" * 6 + "def test_serialize_transactions_chunks_split_lookup() -> None: pass\n"
+    )
+    (unit / "test_emails.py").write_text(
+        "\n" * 37 + "def test_canonical_email_is_idempotent() -> None: pass\n"
+    )
     patch = """
 diff --git a/server/tests/unit/test_emails.py b/server/tests/unit/test_emails.py
 +++ b/server/tests/unit/test_emails.py
