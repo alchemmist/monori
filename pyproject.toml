@@ -24,7 +24,7 @@ quality-graph = [
   "quality-graph-github==0.2.7",
   "quality-graph-python==0.2.7",
 ]
-lint = ["monori-ci", "ruff==0.17.6"]
+lint = ["monori-ci", "ruff==0.17.8"]
 test = [
   "monori-ci",
   "monori-server[connectors]",
