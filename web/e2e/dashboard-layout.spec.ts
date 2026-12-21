@@ -35,11 +35,13 @@ test("dashboard saves both sections, cancels and resets without losing cards", a
     await expect.poll(left).toBeGreaterThan(origin + 200);
     await edit.click();
     await page.getByText("Reset layout").click();
+    await page.getByRole("button", { name: "Yes, reset" }).click();
     await expect.poll(width).toBe(initial);
     await page.getByText("Cancel", { exact: true }).click();
     await expect.poll(width).toBeLessThan(initial - 80);
     await edit.click();
     await page.getByText("Reset layout").click();
+    await page.getByRole("button", { name: "Yes, reset" }).click();
     await page.getByRole("button", { name: "Save", exact: true }).click();
     await expect.poll(width).toBe(initial);
     await expect.poll(left).toBe(origin);
@@ -82,6 +84,7 @@ test("new cards clear saved positions and narrow views leave storage intact", as
     await preset.click();
     await edit.click();
     await page.getByText("Reset layout").click();
+    await page.getByRole("button", { name: "Yes, reset" }).click();
     for (const width of [640, 390]) {
         await page.setViewportSize({ width, height: 844 });
         await expect(page.locator(".balance-row")).toBeVisible();
@@ -94,6 +97,40 @@ test("new cards clear saved positions and narrow views leave storage intact", as
     await page.getByText("Cancel", { exact: true }).click();
     await expect(edit).toBeVisible();
     expect(await page.evaluate((key) => localStorage.getItem(key), key)).toBe(saved);
+});
+
+test("window resizing never rewrites an edited dashboard", async ({ page }) => {
+    await page.goto("/demo/dashboard");
+    const edit = page.getByRole("button", { name: "Edit layout" });
+    const save = page.getByRole("button", { name: "Save", exact: true });
+    const saved = () =>
+        page.evaluate(() => localStorage.getItem("monori.dashboard.layout.v1.demo"));
+    await edit.click();
+    await drag(page, page.locator(".react-resizable-handle-se").first(), -125, 70);
+    await save.click();
+    const initial = await saved();
+    expect(initial).not.toBeNull();
+    await edit.click();
+    const grid = page.locator(".react-grid-layout").first();
+    const geometry = () =>
+        page
+            .locator(".dash-grid-card")
+            .evaluateAll((cards) => cards.map((card) => card.getAttribute("style")));
+    const before = await geometry();
+    for (const width of [1050, 1300, 960, 1800, 1600]) {
+        await page.setViewportSize({ width, height: 900 });
+        await expect
+            .poll(() =>
+                grid.evaluate((el) => {
+                    const full = el.querySelector<HTMLElement>(".dash-grid-card:last-child")!;
+                    return Math.abs(full.offsetWidth - el.clientWidth);
+                }),
+            )
+            .toBeLessThan(2);
+    }
+    await expect.poll(geometry).toEqual(before);
+    await save.click();
+    expect(await saved()).toBe(initial);
 });
 
 test("dragging against the right edge keeps the widget inside the grid", async ({ page }) => {

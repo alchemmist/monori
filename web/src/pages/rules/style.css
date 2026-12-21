@@ -903,3 +903,53 @@
         flex-wrap: wrap;
     }
 }
+
+.rule-page .keyword-list {
+    margin-top: 20px;
+    border: var(--line);
+    border-radius: 12px;
+    background: var(--m-card-bg);
+    overflow-wrap: anywhere;
+}
+
+.rule-page .keyword-intro {
+    padding: 18px 20px;
+}
+
+.rule-page .keyword-intro :is(h3, p) {
+    margin: 0;
+}
+
+.rule-page .keyword-intro p {
+    margin-top: 6px;
+}
+
+.rule-page .keyword-row {
+    display: grid;
+    grid-template-columns: minmax(140px, 24%) minmax(0, 1fr);
+    align-items: baseline;
+    gap: 16px;
+    border-top: var(--line);
+    padding: 14px 20px;
+}
+
+.rule-page .keyword-row span {
+    background: var(--soft);
+    border-radius: 6px;
+    font-size: 13px;
+    padding: 4px 9px;
+}
+
+@media (width <= 680px) {
+    .rule-page .keyword-row {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 8px;
+    }
+
+    .rule-page header .convert-keywords {
+        order: 1;
+        width: 100%;
+        justify-content: center;
+        margin-top: 8px;
+    }
+}

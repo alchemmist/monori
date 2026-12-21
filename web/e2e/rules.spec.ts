@@ -81,7 +81,16 @@ test("convert existing keywords and drag the winning rule below a conflicting ru
     await user.api.addTransaction({ accountId, amount: -12000, description: "Cafe" });
     await openApp(page, user);
     await gotoSection(page, "Rules");
-    await page.getByText("Convert keywords to rules").click();
+    const convert = page
+        .locator(".rule-page header")
+        .getByRole("button", { name: "Convert keywords to rules" });
+    await expect(convert).toBeInViewport();
+    await expect(page.locator(".keyword-row")).toHaveCount(2);
+    await expect(page.locator(".grid.headings")).toHaveCount(0);
+    await convert.hover();
+    await expect(page.getByRole("tooltip")).toContainText("Existing transactions stay unchanged");
+    await convert.click();
+    await expect(convert).toHaveCount(0);
     const handles = page.locator(".rule-page .handle");
     await expect(handles).toHaveCount(2);
     const start = await handles.first().boundingBox();

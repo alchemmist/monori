@@ -1,4 +1,4 @@
-import { act, fireEvent } from "@testing-library/react";
+import { act, fireEvent, within } from "@testing-library/react";
 import type { GridLayoutProps } from "react-grid-layout";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { computeRange } from "../engine/budget.js";
@@ -10,13 +10,21 @@ const viewport = vi.hoisted(() => ({ width: 1188, mounted: true }));
 vi.mock("react-grid-layout", async (importOriginal) => ({
     ...(await importOriginal<typeof import("react-grid-layout")>()),
     useContainerWidth: () => viewport,
-    default: ({ children, layout, onLayoutChange, dragConfig }: GridLayoutProps) => (
+    default: ({
+        children,
+        layout = [],
+        onResizeStart,
+        onResizeStop,
+        dragConfig,
+    }: GridLayoutProps) => (
         <div data-testid="grid" data-rows={JSON.stringify(layout)}>
             {dragConfig?.enabled === true && (
                 <button
-                    onClick={() =>
-                        onLayoutChange?.((layout ?? []).map((item) => ({ ...item, w: 16 })))
-                    }
+                    onClick={({ nativeEvent }) => {
+                        const next = layout.map((item) => ({ ...item, w: 16 }));
+                        onResizeStart?.(layout, null, null, null, nativeEvent, null);
+                        onResizeStop?.(next, null, null, null, nativeEvent, null);
+                    }}
                 >
                     Resize section
                 </button>
@@ -55,6 +63,18 @@ function click(name: string) {
     fireEvent.click(screen.getByRole("button", { name }));
 }
 
+it("keeps unsaved edits when the reset dialog is cancelled", () => {
+    renderUI(dashboard());
+    click("Edit layout");
+    fireEvent.click(screen.getAllByText("Resize section")[1]!);
+    click("Reset layout");
+    const dialog = screen.getByRole("dialog", { name: "Reset dashboard layout?" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    click("Save");
+    expect(localStorage.getItem(key)).toContain('"i":"year:income","x":0,"y":0,"w":16');
+});
+
 it("saves only built-in geometry, reconciles stale cards, and cancels a reset", () => {
     localStorage.setItem(key, JSON.stringify([{ i: "gone", x: 0, y: 0, w: 4, h: 2 }]));
     const { unmount } = renderUI(dashboard());
@@ -70,10 +90,12 @@ it("saves only built-in geometry, reconciles stale cards, and cancels a reset", 
     renderUI(dashboard());
     click("Edit layout");
     click("Reset layout");
+    click("Yes, reset");
     click("Cancel");
     expect(localStorage.getItem(key)).toBe(saved);
     click("Edit layout");
     click("Reset layout");
+    click("Yes, reset");
     click("Save");
     expect(localStorage.getItem(key)).toContain('"i":"year:income","x":0,"y":0,"w":12');
 });
