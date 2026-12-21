@@ -51,6 +51,6 @@ def test_dashboard_owner(anon: TestClient) -> None:
         [{**CARD, "html": "unexpected"}],
     ],
 )
-def test_invalid_dashboard(client: TestClient, items: list[dict[str, object]]) -> None:
+def test_invalid_dashboard(client: TestClient, items: list[dict[str, str | float]]) -> None:
     """Only unique, bounded geometry is accepted."""
     assert client.put(URL, json={"revision": 0, "items": items}).status_code == 422

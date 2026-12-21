@@ -32,7 +32,7 @@ class Widget:
 class Layout:
     """Revision zero represents an account without a saved layout."""
 
-    revision: int = Field(strict=True, ge=0, lt=2147483647)
+    revision: int = Field(strict=True, ge=0, lt=2**31 - 1)
     items: list[Widget] = Field(max_length=1000)
 
     @model_validator(mode="after")
