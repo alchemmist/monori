@@ -1,9 +1,11 @@
 import { StrictMode } from "react";
 import { MantineProvider } from "@mantine/core";
 import { notifications, notificationsStore } from "@mantine/notifications";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, renderHook, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NotificationCenter } from "./NotificationCenter.js";
+import { useAnnouncements } from "./useAnnouncements.js";
+import { api } from "../api.js";
 import { showToast } from "./notify.js";
 
 function mount(scope = "demo") {
@@ -20,6 +22,162 @@ function openInbox() {
 
 describe("notification center", () => {
     beforeEach(() => localStorage.clear());
+    it("refreshes only after the last queued change and restores failed changes", async () => {
+        const item = {
+            id: "release",
+            title: "New feature",
+            message: "Try rules",
+            read: false,
+            time: 123,
+        };
+        const load = vi.spyOn(api, "announcements").mockResolvedValue([item]);
+        const mark = vi.spyOn(api, "markAnnouncements").mockRejectedValue(new Error("Offline"));
+        try {
+            const { result } = renderHook(() => useAnnouncements("user:42", false));
+            await act(async () => {});
+            expect(result.current.items).toEqual([item]);
+            load.mockClear();
+            await act(async () => {
+                result.current.change([item.id], true);
+                result.current.change([item.id], false);
+                window.dispatchEvent(new Event("monori:announcements"));
+            });
+            expect(mark.mock.calls.map(([ids, read]) => [ids, read])).toEqual([
+                [[item.id], true],
+                [[item.id], false],
+            ]);
+            expect(load).toHaveBeenCalledTimes(1);
+            expect(result.current.items).toEqual([item]);
+        } finally {
+            load.mockRestore();
+            mark.mockRestore();
+        }
+    });
+
+    it("dismisses each selected delivery on the server", async () => {
+        const load = vi.spyOn(api, "announcements").mockResolvedValue([]);
+        const remove = vi.spyOn(api, "dismissAnnouncement").mockResolvedValue({ ok: true });
+        try {
+            const { result } = renderHook(() => useAnnouncements("user:42", false));
+            await act(async () => result.current.change(["first", "second"], null));
+            expect(remove.mock.calls.map(([id]) => [id])).toEqual([["first"], ["second"]]);
+        } finally {
+            load.mockRestore();
+            remove.mockRestore();
+        }
+    });
+
+    it("shows a refresh error instead of an empty inbox", async () => {
+        const load = vi.spyOn(api, "announcements").mockRejectedValue(new Error("Oops"));
+        try {
+            mount("user:42");
+            const panel = openInbox();
+            expect(await panel.findByText("Unable to refresh announcements.")).toBeVisible();
+            expect(panel.queryByText("No notifications yet")).toBeNull();
+        } finally {
+            load.mockRestore();
+        }
+    });
+    it("orders mixed notifications by time and routes individual reads and removals", async () => {
+        const item = {
+            id: "one",
+            title: "Remote",
+            message: "Hello",
+            time: Date.now() + 4000,
+            read: false,
+        };
+        const load = vi
+            .spyOn(api, "announcements")
+            .mockResolvedValue([
+                item,
+                { ...item, id: "two", title: "Earlier", read: true, time: 1 },
+            ]);
+        const mark = vi.spyOn(api, "markAnnouncements").mockResolvedValue({ ok: true });
+        const remove = vi.spyOn(api, "dismissAnnouncement").mockResolvedValue({ ok: true });
+        try {
+            mount("user:42");
+            act(() => showToast({ title: "Local" }));
+            const panel = openInbox();
+            await panel.findByText("Remote");
+            expect(panel.queryByText("Unable to refresh announcements.")).toBeNull();
+            expect(
+                panel.getAllByRole("article").map((a) => a.querySelector("strong")?.textContent),
+            ).toEqual(["Remote", "Local", "Earlier"]);
+            await act(async () => fireEvent.click(panel.getByText("Local")));
+            expect(mark).not.toHaveBeenCalled();
+            await act(async () => fireEvent.click(panel.getByText("Remote")));
+            expect(mark).toHaveBeenCalledExactlyOnceWith(["one"], true, null);
+            await act(async () => fireEvent.click(panel.getByText("Mark all as read")));
+            expect(mark).toHaveBeenLastCalledWith(["one"], true, null);
+            await act(async () =>
+                fireEvent.click(
+                    within(panel.getByText("Local").closest("article")!).getByLabelText(
+                        "Delete notification",
+                    ),
+                ),
+            );
+            expect(remove).not.toHaveBeenCalled();
+        } finally {
+            load.mockRestore();
+            mark.mockRestore();
+            remove.mockRestore();
+        }
+    });
+    it("marks an individual remote card without changing the newer local toast", async () => {
+        const item = { id: "one", title: "Server", message: "Details", read: false, time: 1 };
+        const load = vi.spyOn(api, "announcements").mockResolvedValue([item]);
+        const mark = vi.spyOn(api, "markAnnouncements").mockResolvedValue({ ok: true });
+        try {
+            mount("user:42");
+            act(() => showToast({ title: "Recent" }));
+            const panel = openInbox();
+            await panel.findByText("Server");
+            expect(panel.getAllByRole("article")[0]).toHaveTextContent("Recent");
+            await act(async () => fireEvent.click(panel.getByText("Server")));
+            expect(mark).toHaveBeenCalledExactlyOnceWith(["one"], true, null);
+        } finally {
+            load.mockRestore();
+            mark.mockRestore();
+        }
+    });
+    it("merges server announcements with local toasts and persists personal actions", async () => {
+        const item = {
+            id: "release",
+            title: "New feature",
+            message: "Try rules",
+            read: false,
+            time: Date.now(),
+        };
+        const load = vi.spyOn(api, "announcements").mockResolvedValue([item]);
+        const mark = vi.spyOn(api, "markAnnouncements").mockImplementation(async () => {
+            load.mockResolvedValue([{ ...item, read: true }]);
+            return { ok: true };
+        });
+        const remove = vi.spyOn(api, "dismissAnnouncement").mockImplementation(async () => {
+            load.mockResolvedValue([]);
+            return { ok: true };
+        });
+        try {
+            mount("user:42");
+            act(() => showToast({ title: "Local" }));
+            const panel = openInbox();
+            await panel.findByText("Try rules");
+            expect(panel.getByText("Unread 2")).toBeInTheDocument();
+            await act(async () => fireEvent.click(panel.getByText("Mark all as read")));
+            expect(mark).toHaveBeenCalledWith([item.id], true, null);
+            expect(panel.getByText("Unread 0")).toBeInTheDocument();
+            const card = panel.getByText("Try rules").closest("article")!;
+            await act(async () =>
+                fireEvent.click(within(card).getByLabelText("Delete notification")),
+            );
+            expect(remove).toHaveBeenCalledWith(item.id, null);
+            expect(panel.getByText("All 1")).toBeInTheDocument();
+        } finally {
+            load.mockRestore();
+            mark.mockRestore();
+            remove.mockRestore();
+        }
+    });
     it("releases subscriptions and motion observers across strict-mode remounts", () => {
         const disconnect = vi.spyOn(MutationObserver.prototype, "disconnect");
         const view = render(

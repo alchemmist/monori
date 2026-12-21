@@ -78,13 +78,20 @@ import {
     workbookResultSchema,
 } from "./apiSchemas.js";
 
-const tokenHeader = (): Record<string, string> => {
-    const token = localStorage.getItem("monori_token");
+export function readToken() {
+    try {
+        return localStorage.getItem("monori_token");
+    } catch {
+        return null;
+    }
+}
+
+const tokenHeader = (token: string | null): Record<string, string> => {
     return token == null || token === "" ? {} : { Authorization: `Bearer ${token}` };
 };
 
-const apiFetch = (url: string, opts: RequestInit = {}) => {
-    const headers = tokenHeader();
+const apiFetch = (url: string, opts: RequestInit = {}, session = readToken()) => {
+    const headers = tokenHeader(session);
     if (opts.headers instanceof Headers) {
         for (const [name, value] of opts.headers.entries()) headers[name] = value;
     } else if (Array.isArray(opts.headers)) {
@@ -98,14 +105,15 @@ const apiFetch = (url: string, opts: RequestInit = {}) => {
 };
 
 const json =
-    <Schema extends z.ZodType>(schema: Schema) =>
+    <Schema extends z.ZodType>(schema: Schema, session = readToken()) =>
     async (response: Response): Promise<z.output<Schema>> => {
         if (!response.ok) {
             if (
                 response.status === 401 &&
                 !response.url.includes("/api/auth/") &&
-                localStorage.getItem("monori_token") != null &&
-                localStorage.getItem("monori_token") !== ""
+                session != null &&
+                session !== "" &&
+                session === readToken()
             ) {
                 localStorage.removeItem("monori_token");
                 window.location.replace("/login");
@@ -704,6 +712,54 @@ export const api = {
         return apiFetch("/api/import/workbook/preview", { method: "POST", body: form }).then(
             json(workbookPreviewSchema),
         );
+    },
+    publishAnnouncement(
+        draft: { id: string; title: string; message: string },
+        session: string | null,
+    ) {
+        return apiFetch(
+            "/api/admin/announcements",
+            {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(draft),
+            },
+            session,
+        ).then(json(z.strictObject({ recipients: z.number() }), session));
+    },
+    announcements(session: string | null) {
+        return apiFetch("/api/announcements", {}, session).then(
+            json(
+                z.array(
+                    z.strictObject({
+                        id: z.string(),
+                        title: z.string(),
+                        message: z.string(),
+                        time: z.number(),
+                        read: z.boolean(),
+                    }),
+                ),
+                session,
+            ),
+        );
+    },
+    markAnnouncements(ids: string[], read: boolean, session: string | null) {
+        return apiFetch(
+            "/api/announcements",
+            {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ ids, read }),
+            },
+            session,
+        ).then(json(okResponseSchema, session));
+    },
+    dismissAnnouncement(id: string, session: string | null) {
+        return apiFetch(
+            `/api/announcements/${encodeURIComponent(id)}`,
+            { method: "DELETE" },
+            session,
+        ).then(json(okResponseSchema, session));
     },
     adminOverview: (): Promise<AdminOverview> =>
         apiFetch("/api/admin/overview").then(json(adminOverviewSchema)),

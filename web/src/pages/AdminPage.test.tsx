@@ -1,13 +1,10 @@
 import { notifications } from "@mantine/notifications";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("@mantine/charts", () => ({
-    AreaChart: () => <div data-testid="area-chart" />,
-    BarChart: () => <div data-testid="bar-chart" />,
-}));
-
+import { readPendingAnnouncement } from "./AnnouncementComposer.js";
 import AdminPage from "./AdminPage.jsx";
 import { api } from "../api.js";
+import { act } from "@testing-library/react";
 import { fireEvent, renderUI, resetStore, screen, waitFor, within } from "../test/render.jsx";
 import { useStore } from "../store.js";
 
@@ -52,6 +49,7 @@ const adminTx = (id: number) => ({ ...detail.recentTransactions[0]!, id });
 
 describe("AdminPage", () => {
     beforeEach(() => {
+        sessionStorage.clear();
         resetStore();
         useStore.setState({ adminTick: 0, tabs: [] });
         vi.spyOn(api, "adminOverview").mockResolvedValue(overview);
@@ -65,6 +63,269 @@ describe("AdminPage", () => {
     const findUserRow = async (email = "person@example.test") =>
         (await screen.findByRole("cell", { name: email })).closest<HTMLElement>("tr")!;
 
+    it("keeps a closed draft but refuses to send it under a replacement session", async () => {
+        const publish = vi.spyOn(api, "publishAnnouncement");
+        const notice = vi.spyOn(notifications, "show");
+        const { user: events } = renderUI(<AdminPage />);
+        const launch = await screen.findByRole("button", { name: "New notification" });
+        expect(screen.queryByRole("dialog")).toBeNull();
+        await events.click(launch);
+        const dialog = within(await screen.findByRole("dialog"));
+        await events.type(dialog.getByLabelText("Title"), "Update");
+        await events.type(dialog.getByLabelText("Message"), "Release details");
+        await events.click(dialog.getByRole("button", { name: "Preview" }));
+        await events.keyboard("{Escape}");
+        await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+        await events.click(launch);
+        const reopened = within(await screen.findByRole("dialog"));
+        expect(reopened.getByText("Release details")).toBeVisible();
+        try {
+            localStorage.setItem("monori_token", "replacement");
+            await events.click(reopened.getByRole("button", { name: "Send to everyone" }));
+            expect(publish).not.toHaveBeenCalled();
+            expect(notice).toHaveBeenCalledWith(
+                expect.objectContaining({ title: "Session changed. Reload before sending." }),
+            );
+            await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+        } finally {
+            localStorage.removeItem("monori_token");
+        }
+    });
+
+    it("previews a broadcast and retries the same delivery after a failed response", async () => {
+        const publish = vi
+            .spyOn(api, "publishAnnouncement")
+            .mockRejectedValueOnce(new Error("Offline"))
+            .mockResolvedValue({ recipients: 1 });
+        const { user: events } = renderUI(<AdminPage />);
+        await events.click(await screen.findByRole("button", { name: "New notification" }));
+        const dialog = within(await screen.findByRole("dialog", { name: "New notification" }));
+        const preview = dialog.getByRole("button", { name: "Preview" });
+        expect(preview).toBeDisabled();
+        await events.type(dialog.getByLabelText("Title"), " ");
+        await events.type(dialog.getByLabelText("Message"), " ");
+        expect(preview).toBeDisabled();
+        await events.type(dialog.getByLabelText("Message"), "test");
+        expect(preview).toBeDisabled();
+        await events.clear(dialog.getByLabelText("Message"));
+        await events.type(dialog.getByLabelText("Title"), " Release ");
+        await events.type(dialog.getByLabelText("Message"), " ");
+        expect(preview).toBeDisabled();
+        await events.type(dialog.getByLabelText("Message"), "Try rules ");
+        await events.click(preview);
+        expect(screen.getByRole("dialog", { name: "Review notification" })).toBeVisible();
+        expect(publish).not.toHaveBeenCalled();
+        await events.click(dialog.getByRole("button", { name: "Send to everyone" }));
+        await dialog.findByRole("button", { name: "Retry" });
+        expect(dialog.getByRole("alert")).toBeVisible();
+        await events.click(dialog.getByRole("button", { name: "Edit" }));
+        await events.click(dialog.getByRole("button", { name: "Preview" }));
+        await events.click(dialog.getByRole("button", { name: "Retry" }));
+        expect(publish).toHaveBeenCalledTimes(2);
+        expect(publish.mock.calls[0]?.[0]).toMatchObject({
+            title: "Release",
+            message: "Try rules",
+        });
+        expect(publish.mock.calls[0]?.[0].id).toBeTruthy();
+        expect(publish.mock.calls[1]).toEqual(publish.mock.calls[0]);
+        await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+        await events.click(screen.getByRole("button", { name: "New notification" }));
+        const next = within(await screen.findByRole("dialog"));
+        await events.type(next.getByLabelText("Title"), "Release");
+        await events.type(next.getByLabelText("Message"), "Try rules");
+        await events.click(next.getByText("Preview"));
+        expect(next.getByText("Send to everyone")).toBeVisible();
+    });
+
+    it("locks a pending send and clears a successful draft before the next broadcast", async () => {
+        let complete!: (v: { recipients: number }) => void;
+        const publish = vi.spyOn(api, "publishAnnouncement").mockReturnValue(
+            new Promise((resolve) => {
+                complete = resolve;
+            }),
+        );
+        const delivered = vi.fn();
+        window.addEventListener("monori:announcements", delivered);
+        const { user: events } = renderUI(<AdminPage />);
+        try {
+            const launch = await screen.findByRole("button", { name: "New notification" });
+            await events.click(launch);
+            const dialog = within(await screen.findByRole("dialog"));
+            await events.type(dialog.getByLabelText("Title"), "Feature");
+            await events.type(dialog.getByLabelText("Message"), "Text");
+            await events.click(dialog.getByRole("button", { name: "Preview" }));
+            expect(dialog.queryByRole("alert")).toBeNull();
+            await events.click(dialog.getByRole("button", { name: "Send to everyone" }));
+            expect(dialog.getByRole("button", { name: "Edit" })).toBeDisabled();
+            await events.keyboard("{Escape}");
+            expect(screen.getByRole("dialog")).toBeVisible();
+            await act(async () => complete({ recipients: 2 }));
+            await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+            expect(await screen.findByText("Delivered to 2 users.")).toBeVisible();
+            expect(delivered).toHaveBeenCalledOnce();
+            expect(publish).toHaveBeenCalledOnce();
+            await events.click(launch);
+            expect(await screen.findByLabelText("Title")).toHaveValue("");
+            expect(screen.getByLabelText("Message")).toHaveValue("");
+        } finally {
+            window.removeEventListener("monori:announcements", delivered);
+        }
+    });
+    it("treats a corrupt pending announcement as absent", () => {
+        sessionStorage.setItem("broken", "invalid");
+        expect(readPendingAnnouncement("broken")).toBeNull();
+    });
+
+    it("recovers an unconfirmed broadcast after a remount until delivery is confirmed", async () => {
+        const publish = vi
+            .spyOn(api, "publishAnnouncement")
+            .mockRejectedValueOnce(new Error("Lost response"))
+            .mockResolvedValue({ recipients: 2 });
+        useStore.setState({ user: { id: 42, email: "admin@example.com" } });
+        const first = renderUI(<AdminPage />);
+        await first.user.click(await screen.findByRole("button", { name: "New notification" }));
+        const editor = within(await screen.findByRole("dialog"));
+        await first.user.type(editor.getByLabelText("Title"), "Release");
+        await first.user.type(editor.getByLabelText("Message"), "New reports");
+        await first.user.click(editor.getByText("Preview"));
+        await first.user.click(editor.getByText("Send to everyone"));
+        await editor.findByRole("alert");
+        expect(readPendingAnnouncement("monori:pending-announcement:42")).toEqual(
+            publish.mock.calls[0]?.[0],
+        );
+        first.unmount();
+        const second = renderUI(<AdminPage />);
+        await second.user.click(await screen.findByRole("button", { name: "New notification" }));
+        const restored = within(await screen.findByRole("dialog"));
+        expect(restored.getByText("New reports")).toBeVisible();
+        await second.user.click(restored.getByText("Edit"));
+        expect(restored.getByLabelText("Title")).toHaveValue("Release");
+        expect(restored.getByLabelText("Message")).toHaveValue("New reports");
+        await second.user.click(restored.getByText("Preview"));
+        await second.user.click(restored.getByText("Retry"));
+        expect(publish.mock.calls[1]).toEqual(publish.mock.calls[0]);
+        expect(
+            Object.keys(sessionStorage).filter((key) =>
+                key.startsWith("monori:pending-announcement:"),
+            ),
+        ).toHaveLength(0);
+    });
+    it("does not send if the tab cannot retain an idempotency key", async () => {
+        const publish = vi.spyOn(api, "publishAnnouncement");
+        const notice = vi.spyOn(notifications, "show");
+        vi.spyOn(window, "sessionStorage", "get").mockImplementation(() => {
+            throw new Error("Unavailable");
+        });
+        const { user: events } = renderUI(<AdminPage />);
+        await events.click(await screen.findByRole("button", { name: "New notification" }));
+        const editor = within(await screen.findByRole("dialog"));
+        await events.type(editor.getByLabelText("Title"), "Title");
+        await events.type(editor.getByLabelText("Message"), "Text");
+        await events.click(editor.getByText("Preview"));
+        await events.click(editor.getByText("Send to everyone"));
+        expect(publish).not.toHaveBeenCalled();
+        expect(notice).toHaveBeenCalledWith(
+            expect.objectContaining({ title: "Enable tab storage before sending a notification." }),
+        );
+    });
+    it("creates a fresh id for a changed message and ignores late success after logout", async () => {
+        const confirm = vi
+            .spyOn(window, "confirm")
+            .mockReturnValueOnce(false)
+            .mockReturnValueOnce(true);
+        const publish = vi
+            .spyOn(api, "publishAnnouncement")
+            .mockRejectedValueOnce(new Error("Offline"))
+            .mockImplementationOnce(async () => {
+                localStorage.setItem("monori_token", "next");
+                return { recipients: 3 };
+            });
+        const { user: events } = renderUI(<AdminPage />);
+        try {
+            await events.click(await screen.findByRole("button", { name: "New notification" }));
+            const dialog = within(await screen.findByRole("dialog"));
+            await events.type(dialog.getByLabelText("Title"), "Release");
+            await events.type(dialog.getByLabelText("Message"), "Old");
+            await events.click(dialog.getByText("Preview"));
+            await events.click(dialog.getByText("Send to everyone"));
+            await dialog.findByRole("alert");
+            await events.click(dialog.getByText("Edit"));
+            await events.clear(dialog.getByLabelText("Message"));
+            await events.type(dialog.getByLabelText("Message"), "New");
+            await events.click(dialog.getByText("Preview"));
+            expect(dialog.queryByRole("alert")).toBeNull();
+            await events.click(dialog.getByText("Send to everyone"));
+            expect(confirm).toHaveBeenCalledOnce();
+            expect(publish).toHaveBeenCalledOnce();
+            await events.click(dialog.getByText("Send to everyone"));
+            expect(confirm).toHaveBeenCalledTimes(2);
+            expect(publish.mock.calls[1]?.[0].id).not.toEqual(publish.mock.calls[0]?.[0].id);
+            await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+            expect(screen.queryByText("Delivered to 3 users.")).toBeNull();
+        } finally {
+            localStorage.removeItem("monori_token");
+        }
+    });
+    it("orders recent nonempty periods first and labels empty usage", async () => {
+        vi.mocked(api.adminActivity).mockResolvedValue({
+            ...activity,
+            daily: [
+                { day: "Jan", count: 2 },
+                { day: "Feb", count: 3 },
+            ],
+            features: [{ feature: "unused", count: 0 }],
+        });
+        vi.mocked(api.adminOverview).mockResolvedValue({
+            ...overview,
+            registrations: [
+                { month: "March", count: 1 },
+                { month: "April", count: 4 },
+            ],
+        });
+        const { user: events } = renderUI(<AdminPage />);
+        const summary = await screen.findByText("Activity breakdown");
+        await events.click(summary);
+        const stats = within(summary.closest("details")!);
+        expect(stats.getAllByRole("listitem").map((el) => el.textContent)).toEqual([
+            "April4",
+            "March1",
+            "Feb3",
+            "Jan2",
+            "No activity yet",
+        ]);
+    });
+    it("highlights only the active user and hides filtered details", async () => {
+        vi.mocked(api.adminUsers).mockResolvedValue([
+            user,
+            { ...user, id: 8, email: "other@example.test" },
+        ]);
+        vi.spyOn(api, "adminUserDetail").mockResolvedValue(detail);
+        const { user: events } = renderUI(<AdminPage />);
+        const row = await findUserRow();
+        expect(row).not.toHaveClass("admin-row_open");
+        await events.click(row);
+        expect(await screen.findByText("Coffee")).toBeVisible();
+        expect(row).toHaveClass("admin-row_open");
+        expect(await findUserRow("other@example.test")).not.toHaveClass("admin-row_open");
+        await events.type(screen.getByRole("searchbox"), "other");
+        expect(screen.queryByText("Coffee")).toBeNull();
+    });
+    it("filters the users table without changing the overview or activity", async () => {
+        const { user: events } = renderUI(<AdminPage />);
+        const input = await screen.findByRole("searchbox", { name: "Search users by email" });
+        await events.type(input, "missing");
+        expect(screen.getByText("No matching users")).toBeVisible();
+        expect(screen.getByText("1.5 KB")).toBeVisible();
+        await events.clear(input);
+        await events.type(input, " PERSON ");
+        expect(screen.queryByText("No matching users")).toBeNull();
+        expect(await findUserRow()).toBeVisible();
+        const summary = screen.getByText("Activity breakdown");
+        expect(summary.closest("details")).not.toHaveAttribute("open");
+        await events.click(summary);
+        expect(within(summary.closest("details")!).getByText("2026-02-01")).toBeVisible();
+    });
+
     it("loads the dashboard, opens SQL and shows a user detail", async () => {
         vi.spyOn(api, "adminUserDetail").mockResolvedValue(detail);
         const { user: events } = renderUI(<AdminPage />);
@@ -73,7 +334,7 @@ describe("AdminPage", () => {
         expect(screen.getAllByText("person@example.test")).toHaveLength(2);
         await events.click(screen.getByRole("button", { name: "SQL console" }));
         expect(useStore.getState().tabs).toEqual([expect.objectContaining({ kind: "admin-sql" })]);
-        await events.click(screen.getAllByText("person@example.test")[1]!);
+        await events.click(await findUserRow());
         await screen.findByText("Recent transactions");
         expect(screen.getByText("Coffee")).toBeInTheDocument();
         await events.click(screen.getByRole("button", { name: "Manage" }));
@@ -110,8 +371,10 @@ describe("AdminPage", () => {
     });
     it("requires a second delete click and reloads the user table", async () => {
         vi.spyOn(api, "adminDeleteUser").mockResolvedValue({});
+        vi.spyOn(api, "adminUserDetail").mockResolvedValue(detail);
         const { user: events } = renderUI(<AdminPage />);
-        await screen.findByRole("heading", { name: "Admin" });
+        await events.click(await findUserRow());
+        await screen.findByText("Coffee");
         const remove = screen.getByRole("button", { name: "Delete" });
         // the button starts idle (busy=false): not in Mantine's loading state
         expect(remove).not.toHaveAttribute("data-loading");
@@ -122,6 +385,7 @@ describe("AdminPage", () => {
         await waitFor(() => expect(api.adminDeleteUser).toHaveBeenCalledExactlyOnceWith(7));
         expect(await screen.findByText("User deleted")).toBeInTheDocument();
         expect(api.adminOverview).toHaveBeenCalledTimes(2);
+        expect(screen.queryByText("Coffee")).toBeNull();
     });
 
     it("renders an API failure instead of an empty page", async () => {
@@ -476,7 +740,7 @@ describe("AdminPage", () => {
         });
         renderUI(<AdminPage />);
         const list = (await screen.findByText("Recent logins"))
-            .closest<HTMLElement>(".chart-card")!
+            .closest<HTMLElement>("details")!
             .querySelector<HTMLElement>(".admin-logins")!;
         expect(list.children).toHaveLength(12);
         expect(screen.getByText("u11@example.test")).toBeInTheDocument();

@@ -3,4 +3,4 @@ CREATE TABLE IF NOT EXISTS dashboard_layouts (
   revision INTEGER NOT NULL,
   document TEXT NOT NULL
 );
-UPDATE alembic_version SET version_num = '0040' WHERE version_num = '0039';
+UPDATE alembic_version SET version_num = '0041' WHERE version_num = '0040';
