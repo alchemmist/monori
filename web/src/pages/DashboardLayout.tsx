@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ActionIcon, Button, Group } from "@mantine/core";
 import { Grip, Pencil } from "@gravity-ui/icons";
 import Grid, { useContainerWidth, type Layout } from "react-grid-layout";
@@ -8,6 +8,7 @@ import { widgetCard, type WidgetCard } from "./widgetCard.js";
 import { StaticDashboard, useDashboardCards } from "./DashboardPage.jsx";
 import { StaticAnalytics, useAnalyticsCards } from "./AnalyticsPage.jsx";
 import { createResizeBehavior } from "./dashboardResize.js";
+import { createDashboardScroll } from "./dashboardScroll.js";
 import "./dashboardLayout.css";
 
 // Persist quarter columns and 55px vertical units independently of viewport size.
@@ -163,6 +164,17 @@ export default function DashboardLayout({ owner, ...props }: Props) {
     const main: Widget[] = [],
         annualItems: Widget[] = [];
     for (const item of items) (yearly(item) ? annualItems : main).push(item);
+    const [scroll] = useState(createDashboardScroll);
+    useEffect(() => {
+        const stop = scroll.onDragStop;
+        window.addEventListener("blur", stop);
+        window.addEventListener("touchcancel", stop);
+        return () => {
+            stop();
+            window.removeEventListener("blur", stop);
+            window.removeEventListener("touchcancel", stop);
+        };
+    }, [scroll, movable, width]);
     const [mainResize] = useState(createResizeBehavior);
     const [annualResize] = useState(createResizeBehavior);
     function renderGrid(section: Widget[], resize: ReturnType<typeof createResizeBehavior>) {
@@ -177,6 +189,7 @@ export default function DashboardLayout({ owner, ...props }: Props) {
                         containerPadding: [0, 0],
                     }}
                     dragConfig={{ enabled: movable, bounded: true, handle: ".dash-grid-grip" }}
+                    {...scroll}
                     {...resize}
                     resizeConfig={{ enabled: movable, handles: ["se", "sw"] }}
                     onLayoutChange={move}

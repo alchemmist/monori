@@ -69,6 +69,7 @@
 }
 
 .dash-grid-edit {
+    overflow-anchor: none;
     position: relative;
 }
 

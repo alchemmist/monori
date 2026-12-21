@@ -111,3 +111,29 @@ test("dragging against the right edge keeps the widget inside the grid", async (
     expect(Math.abs(edge - right)).toBeLessThanOrEqual(1);
     await page.mouse.up();
 });
+
+test("dragging near either edge scrolls at a bounded speed and stops on release", async ({
+    page,
+}) => {
+    await page.goto("/demo/dashboard");
+    await page.getByRole("button", { name: "Edit layout" }).click();
+    const grip = page.locator(".dash-section .dash-grid-grip").nth(8);
+    await grip.evaluate((el) => el.scrollIntoView({ block: "center" }));
+    await grip.hover();
+    const x = (await grip.boundingBox())!.x + 5;
+    const scroll = () => page.evaluate(() => window.scrollY);
+    const start = await scroll();
+    await page.mouse.down();
+    await page.mouse.move(x, 5, { steps: 6 });
+    await expect.poll(scroll).toBeLessThan(start - 40);
+    const top = await scroll();
+    expect(start - top).toBeLessThan(400);
+    await page.mouse.move(x, page.viewportSize()!.height - 5, { steps: 6 });
+    await expect.poll(scroll).toBeGreaterThan(top + 40);
+    await page.mouse.up();
+    const end = await scroll();
+    await page.evaluate(
+        () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+    );
+    expect(await scroll()).toBe(end);
+});
