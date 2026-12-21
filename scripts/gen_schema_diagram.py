@@ -119,13 +119,16 @@ def diagram(tables: Mapping[str, TableInfo]) -> str:
             )
         lines.append("    }")
     for name, table in tables.items():
+        primary = [column.name for column in table.columns if column.primary_key]
         required = {column.name for column in table.columns if column.required}
         for foreign_key in table.foreign_keys:
             parent = foreign_key.parent_table
             child_column = foreign_key.child_column
             # a mandatory child row must have a parent; an optional one may not
-            left = "||" if child_column in required else "|o"
-            lines.append(f'    {parent} {left}--o{{ {name} : "{child_column}"')
+            unique = primary == [child_column]
+            left = "||" if child_column in required or unique else "|o"
+            right = "o|" if unique else "o{"
+            lines.append(f'    {parent} {left}--{right} {name} : "{child_column}"')
     lines.append("```")
     return "\n".join(lines)
 

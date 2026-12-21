@@ -904,3 +904,19 @@ def test_0040_keeps_user_keys_and_never_reuses_deleted_ids(tmp_path: pathlib.Pat
         new = db.execute(insert, ("new@example.com", "new@example.com")).lastrowid
         assert new != old
         assert db.execute("SELECT uid FROM users WHERE id=?", (new,)).fetchone()[0]
+
+
+def test_0041_blocks_lossy_downgrade(tmp_path: pathlib.Path) -> None:
+    path = tmp_path / "dashboard.db"
+    cfg = _alembic_config(path)
+    command.upgrade(cfg, "0041")
+    with closing(sqlite3.connect(path)) as db:
+        db.execute("INSERT INTO dashboard_layouts VALUES (1, 3, '[]')")
+        db.commit()
+    with pytest.raises(RuntimeError, match="Archive and remove dashboard layouts"):
+        command.downgrade(cfg, "0040")
+    with closing(sqlite3.connect(path)) as db:
+        assert db.execute("SELECT revision FROM dashboard_layouts").fetchall() == [(3,)]
+        db.execute("DELETE FROM dashboard_layouts")
+        db.commit()
+    command.downgrade(cfg, "0040")

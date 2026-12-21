@@ -22,4 +22,7 @@ CREATE TABLE IF NOT EXISTS dashboard_layouts (
 
 def downgrade() -> None:
     """Remove saved dashboard layouts."""
+    if op.get_bind().exec_driver_sql("SELECT 1 FROM dashboard_layouts LIMIT 1").first():
+        msg = "Archive and remove dashboard layouts before downgrading to 0040"
+        raise RuntimeError(msg)
     op.execute("DROP TABLE dashboard_layouts")
