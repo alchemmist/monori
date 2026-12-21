@@ -278,6 +278,11 @@ erDiagram
         INTEGER revision "required"
         TEXT document "required"
     }
+    dashboard_layouts {
+        INTEGER user_id PK, FK "-> users.id"
+        INTEGER revision "required"
+        TEXT document "required"
+    }
     category_group_types ||--o{ category_groups : "type_id"
     users |o--o{ category_groups : "user_id"
     category_groups ||--o{ categories : "group_id"
@@ -333,6 +338,7 @@ erDiagram
     transactions ||--o{ transaction_selection_items : "transaction_uid"
     transaction_selections ||--o{ transaction_selection_items : "selection_id"
     users |o--o{ transaction_rules : "user_id"
+    users |o--o{ dashboard_layouts : "user_id"
 ```
 
 <!-- schema-diagram:end -->
