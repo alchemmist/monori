@@ -43,7 +43,7 @@ class Delivery:
 def publish(
     body: Announcement, admin: Annotated[AuthenticatedUser, Depends(admin_user)]
 ) -> dict[str, int]:
-    """Atomically snapshot recipients. Retries never restore deleted entries."""
+    """Snapshot recipients once. Retries must match the sender and trimmed payload."""
     key = str(body.id)
     c = conn()
     try:
@@ -111,7 +111,7 @@ def mark(body: InboxChange, user: User) -> dict[str, bool]:
     """Mark one or more personal entries read or unread."""
     c = conn()
     try:
-        for key in body.ids:
+        for key in dict.fromkeys(body.ids):
             c.execute(
                 "UPDATE announcement_inbox SET is_read=? WHERE user_id=? AND announcement_id=?",
                 (int(body.read), user.id, str(key)),

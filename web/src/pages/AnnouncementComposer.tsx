@@ -26,12 +26,12 @@ export function AnnouncementComposer({ users }: { users: number }) {
         setRetry(null);
         try {
             const { recipients } = await api.publishAnnouncement(payload, session);
-            if (session !== readToken()) return;
-            window.dispatchEvent(new Event("monori:announcements"));
             open(false);
             preview(null);
             setTitle("");
             setMessage("");
+            window.dispatchEvent(new Event("monori:announcements"));
+            if (session !== readToken()) return;
             showToast({
                 title: "Notification sent",
                 content: `Delivered to ${recipients} users.`,

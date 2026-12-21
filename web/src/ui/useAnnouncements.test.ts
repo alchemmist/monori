@@ -124,7 +124,7 @@ it("keeps optimistic changes while an older read completes, batches at 100 and r
     expect(remove).toHaveBeenCalledExactlyOnceWith(other.id, null);
     expect(load).toHaveBeenCalledTimes(3);
 });
-it("does not continue a batch or notify a new session", async () => {
+it("stops a batch and skips refresh after a token swap", async () => {
     const load = vi.spyOn(api, "announcements").mockResolvedValue(items);
     const remove = vi.spyOn(api, "dismissAnnouncement").mockImplementation(async () => {
         localStorage.setItem("monori_token", "next");
@@ -178,4 +178,39 @@ it("reports a failed write to its owner", async () => {
         theme: "danger",
     });
     expect(result.current.items).toEqual(items);
+});
+
+it("continues processing after error reporting fails", async () => {
+    const load = vi.spyOn(api, "announcements").mockResolvedValue(items);
+    const mark = vi
+        .spyOn(api, "markAnnouncements")
+        .mockRejectedValueOnce(new Error("Offline"))
+        .mockResolvedValue({ ok: true });
+    vi.spyOn(notify, "showToast").mockImplementation(() => {
+        throw new Error("Unavailable");
+    });
+    const { result } = renderHook(() => useAnnouncements("user:1", false));
+    await tick();
+    const stale = deferred<typeof items>();
+    load.mockReturnValueOnce(stale.promise);
+    await act(async () => result.current.change([item.id], true));
+    expect(result.current.unavailable).toBe(true);
+    await act(async () => result.current.change([other.id], true));
+    expect(mark).toHaveBeenCalledTimes(2);
+    expect(result.current.unavailable).toBe(false);
+    stale.resolve([]);
+    await tick();
+    expect(result.current.items).toEqual(items);
+});
+it("does not report a queue failure in a replacement session", async () => {
+    vi.spyOn(api, "announcements").mockResolvedValue(items);
+    vi.spyOn(api, "markAnnouncements").mockRejectedValue(new Error("Offline"));
+    vi.spyOn(notify, "showToast").mockImplementation(() => {
+        localStorage.setItem("monori_token", "next");
+        throw new Error("Unavailable");
+    });
+    const { result } = renderHook(() => useAnnouncements("user:1", false));
+    await tick();
+    await act(async () => result.current.change([item.id], true));
+    expect(result.current.unavailable).toBe(false);
 });

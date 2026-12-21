@@ -387,7 +387,9 @@ def test_announcement_delivery(anon: TestClient, monkeypatch: pytest.MonkeyPatch
     assert item["message"] == "New features"
     assert item["title"] == "Release"
     assert item["read"] is False
-    assert anon.patch(url, headers=user, json={"ids": [key], "read": True}).json() == {"ok": True}
+    assert anon.patch(url, headers=user, json={"ids": [key, key], "read": True}).json() == {
+        "ok": True
+    }
     assert anon.get(url, headers=user).json()[0]["read"] is True
     assert anon.get(url, headers=admin).json()[0]["read"] is False
     assert anon.patch(url, headers=user, json={"ids": [key], "read": False}).json() == {"ok": True}

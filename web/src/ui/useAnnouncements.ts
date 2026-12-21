@@ -55,26 +55,30 @@ export function useAnnouncements(scope: string, open: boolean) {
                 ? old.filter((item) => !ids.includes(item.id))
                 : old.map((item) => (ids.includes(item.id) ? { ...item, read } : item)),
         );
-        queue.current = queue.current.then(async () => {
-            try {
-                if (read == null) {
-                    for (const id of ids) {
-                        if (!current()) return;
-                        await api.dismissAnnouncement(id, session);
+        queue.current = queue.current
+            .then(async () => {
+                try {
+                    if (read == null) {
+                        for (const id of ids) {
+                            if (!current()) return;
+                            await api.dismissAnnouncement(id, session);
+                        }
+                    } else {
+                        for (let i = 0; i < ids.length && current(); i += 100) {
+                            await api.markAnnouncements(ids.slice(i, i + 100), read, session);
+                        }
                     }
-                } else {
-                    for (let i = 0; i < ids.length && current(); i += 100) {
-                        await api.markAnnouncements(ids.slice(i, i + 100), read, session);
-                    }
+                } catch {
+                    if (current())
+                        showToast({ title: "Could not update notification", theme: "danger" });
+                } finally {
+                    pending.current--;
+                    refresh();
                 }
-            } catch {
-                if (current())
-                    showToast({ title: "Could not update notification", theme: "danger" });
-            } finally {
-                pending.current--;
-                refresh();
-            }
-        });
+            })
+            .catch(() => {
+                if (current()) setUnavailable(true);
+            });
     }
     return { items, change, unavailable };
 }

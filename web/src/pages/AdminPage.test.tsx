@@ -193,6 +193,7 @@ describe("AdminPage", () => {
             expect(dialog.queryByRole("alert")).toBeNull();
             await events.click(dialog.getByText("Send to everyone"));
             expect(publish.mock.calls[1]?.[0].id).not.toEqual(publish.mock.calls[0]?.[0].id);
+            await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
             expect(screen.queryByText("Delivered to 3 users.")).toBeNull();
         } finally {
             localStorage.removeItem("monori_token");
