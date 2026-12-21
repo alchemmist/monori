@@ -30,7 +30,7 @@ RUN apk add --no-cache brotli=~1.2 && \
     for file in dist/assets/*.wasm; do gzip -9 -c "$file" > "$file.gz"; done
 
 # Install nginx and its Brotli modules from the same Alpine repository for ABI compatibility.
-FROM alpine:3.24
+FROM alpine:3.25
 RUN apk add --no-cache nginx-mod-http-brotli=~1.30 && \
     ln -sf /dev/stdout /var/log/nginx/access.log && ln -sf /dev/stderr /var/log/nginx/error.log
 COPY deploy/nginx.conf /etc/nginx/http.d/default.conf
