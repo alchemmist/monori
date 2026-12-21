@@ -860,3 +860,18 @@ def test_0037_preserves_whole_links_and_blocks_lossy_downgrade(tmp_path: pathlib
         assert db.execute("SELECT * FROM refund_links").fetchall() == [(2, 1)]
         assert db.execute("SELECT uid FROM splits WHERE id=6").fetchone() == (target,)
         assert db.execute("SELECT category_id FROM transactions WHERE id=2").fetchone() == (1,)
+
+
+def test_0040_blocks_lossy_downgrade(tmp_path: pathlib.Path) -> None:
+    path = tmp_path / "inbox.db"
+    cfg = _alembic_config(path)
+    command.upgrade(cfg, "0040")
+    with closing(sqlite3.connect(path)) as db:
+        db.execute(
+            "INSERT INTO announcements(id,title,message,sent_at) VALUES('a','title','message',1)"
+        )
+        db.commit()
+    with pytest.raises(RuntimeError, match="Archive and remove announcements"):
+        command.downgrade(cfg, "0039")
+    with closing(sqlite3.connect(path)) as db:
+        assert db.execute("SELECT id FROM announcements").fetchall() == [("a",)]

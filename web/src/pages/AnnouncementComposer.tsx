@@ -1,10 +1,12 @@
 import { useState } from "react";
 import { Bell } from "@gravity-ui/icons";
 import { Button, Group, Modal, Paper, Stack, Text, Textarea, TextInput } from "@mantine/core";
-import { api } from "../api.js";
+import { api, readToken } from "../api.js";
 import { showToast } from "../ui/notify.js";
 
 export function AnnouncementComposer({ users }: { users: number }) {
+    const [session] = useState(readToken);
+    const [editing, setEditing] = useState(true);
     const [opened, open] = useState(false);
     const [title, setTitle] = useState("");
     const [message, setMessage] = useState("");
@@ -14,15 +16,20 @@ export function AnnouncementComposer({ users }: { users: number }) {
 
     async function send() {
         if (draft == null || busy) return;
-        const session = localStorage.getItem("monori_token");
+        if (session !== readToken()) {
+            open(false);
+            showToast({ title: "Session changed. Reload before sending.", theme: "danger" });
+            return;
+        }
         setBusy(true);
         setFailed(false);
         try {
             const { recipients } = await api.publishAnnouncement(draft);
-            if (session !== localStorage.getItem("monori_token")) return;
+            if (session !== readToken()) return;
             window.dispatchEvent(new Event("monori:announcements"));
             open(false);
             preview(null);
+            setEditing(true);
             setTitle("");
             setMessage("");
             showToast({
@@ -47,7 +54,7 @@ export function AnnouncementComposer({ users }: { users: number }) {
                 onClose={() => {
                     if (!busy) open(false);
                 }}
-                title={draft == null ? "New notification" : "Review notification"}
+                title={editing ? "New notification" : "Review notification"}
                 centered
                 size="lg"
             >
@@ -56,7 +63,7 @@ export function AnnouncementComposer({ users }: { users: number }) {
                         All current users ({users}), including you. This will appear in their
                         notification center, not by email.
                     </Text>
-                    {draft == null ? (
+                    {editing || draft == null ? (
                         <>
                             <TextInput
                                 label="Title"
@@ -80,13 +87,20 @@ export function AnnouncementComposer({ users }: { users: number }) {
                             <Group justify="end">
                                 <Button
                                     disabled={!title.trim() || !message.trim()}
-                                    onClick={() =>
-                                        preview({
-                                            id: crypto.randomUUID(),
-                                            title: title.trim(),
-                                            message: message.trim(),
-                                        })
-                                    }
+                                    onClick={() => {
+                                        if (
+                                            draft?.title !== title.trim() ||
+                                            draft.message !== message.trim()
+                                        ) {
+                                            preview({
+                                                id: crypto.randomUUID(),
+                                                title: title.trim(),
+                                                message: message.trim(),
+                                            });
+                                            setFailed(false);
+                                        }
+                                        setEditing(false);
+                                    }}
                                 >
                                     Preview
                                 </Button>
@@ -107,7 +121,7 @@ export function AnnouncementComposer({ users }: { users: number }) {
                             </Paper>
                             <Text size="sm">Once sent, this notification cannot be recalled.</Text>
                             {failed && (
-                                <Text role="alert" c="red" size="sm">
+                                <Text role="alert" c="var(--m-expense)" size="sm">
                                     Delivery could not be confirmed. Retry without editing to avoid
                                     duplicates.
                                 </Text>
@@ -116,10 +130,7 @@ export function AnnouncementComposer({ users }: { users: number }) {
                                 <Button
                                     variant="subtle"
                                     disabled={busy}
-                                    onClick={() => {
-                                        preview(null);
-                                        setFailed(false);
-                                    }}
+                                    onClick={() => setEditing(true)}
                                 >
                                     Edit
                                 </Button>

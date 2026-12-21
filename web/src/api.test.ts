@@ -1167,6 +1167,16 @@ describe("api", () => {
             json: vi.fn().mockRejectedValue(new Error()),
         });
 
+        it("does not log out a replacement session after an old inbox request", async () => {
+            localStorage.setItem("monori_token", "old");
+            fetch.mockResolvedValueOnce(unauthorized("/api/announcements"));
+            const pending = api.announcements();
+            localStorage.setItem("monori_token", "new");
+            await expect(pending).rejects.toThrow("401 Unauthorized");
+            expect(localStorage.getItem("monori_token")).toBe("new");
+            expect(replace).not.toHaveBeenCalled();
+        });
+
         it("drops the token and sends the user to the login page", async () => {
             localStorage.setItem("monori_token", "secret");
             fetch.mockResolvedValueOnce(unauthorized("/api/snapshot"));

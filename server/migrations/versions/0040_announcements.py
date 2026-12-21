@@ -33,5 +33,8 @@ CREATE TABLE IF NOT EXISTS announcement_inbox (
 
 def downgrade() -> None:
     """Drop deliveries before their parent messages."""
+    if op.get_bind().exec_driver_sql("SELECT 1 FROM announcements LIMIT 1").first():
+        msg = "Archive and remove announcements before downgrading to 0039"
+        raise RuntimeError(msg)
     op.execute("DROP TABLE announcement_inbox")
     op.execute("DROP TABLE announcements")

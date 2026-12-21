@@ -75,7 +75,10 @@ describe("AdminPage", () => {
         await events.click(preview);
         expect(publish).not.toHaveBeenCalled();
         await events.click(dialog.getByRole("button", { name: "Send to everyone" }));
-        await events.click(await dialog.findByRole("button", { name: "Retry" }));
+        await dialog.findByRole("button", { name: "Retry" });
+        await events.click(dialog.getByRole("button", { name: "Edit" }));
+        await events.click(dialog.getByRole("button", { name: "Preview" }));
+        await events.click(dialog.getByRole("button", { name: "Retry" }));
         expect(publish).toHaveBeenCalledTimes(2);
         expect(publish.mock.calls[0]?.[0]).toMatchObject({
             title: "Release",

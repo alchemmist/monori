@@ -81,7 +81,7 @@ def inbox(user: User) -> list[Delivery]:
         rows = c.execute(
             "SELECT a.id,a.title,a.message,a.sent_at,i.is_read FROM announcement_inbox i"
             " JOIN announcements a ON a.id=i.announcement_id WHERE i.user_id=?"
-            " ORDER BY a.sent_at DESC,a.id LIMIT 100",
+            " ORDER BY a.sent_at DESC,a.id",
             (user.id,),
         ).fetchall()
         return [

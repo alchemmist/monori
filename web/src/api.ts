@@ -77,8 +77,16 @@ import {
     workbookResultSchema,
 } from "./apiSchemas.js";
 
+export function readToken() {
+    try {
+        return localStorage.getItem("monori_token");
+    } catch {
+        return null;
+    }
+}
+
 const tokenHeader = (): Record<string, string> => {
-    const token = localStorage.getItem("monori_token");
+    const token = readToken();
     return token == null || token === "" ? {} : { Authorization: `Bearer ${token}` };
 };
 
@@ -97,14 +105,15 @@ const apiFetch = (url: string, opts: RequestInit = {}) => {
 };
 
 const json =
-    <Schema extends z.ZodType>(schema: Schema) =>
+    <Schema extends z.ZodType>(schema: Schema, session = readToken()) =>
     async (response: Response): Promise<z.output<Schema>> => {
         if (!response.ok) {
             if (
                 response.status === 401 &&
                 !response.url.includes("/api/auth/") &&
-                localStorage.getItem("monori_token") != null &&
-                localStorage.getItem("monori_token") !== ""
+                session != null &&
+                session !== "" &&
+                session === readToken()
             ) {
                 localStorage.removeItem("monori_token");
                 window.location.replace("/login");

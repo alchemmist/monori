@@ -278,6 +278,19 @@ erDiagram
         INTEGER revision "required"
         TEXT document "required"
     }
+    announcements {
+        TEXT id PK
+        TEXT title "required"
+        TEXT message "required"
+        INTEGER sent_at "required"
+        INTEGER sender FK "-> users.id"
+        INTEGER recipients "required"
+    }
+    announcement_inbox {
+        INTEGER user_id PK, FK "-> users.id"
+        TEXT announcement_id PK, FK "-> announcements.id"
+        INTEGER is_read "required"
+    }
     category_group_types ||--o{ category_groups : "type_id"
     users |o--o{ category_groups : "user_id"
     category_groups ||--o{ categories : "group_id"
@@ -333,6 +346,9 @@ erDiagram
     transactions ||--o{ transaction_selection_items : "transaction_uid"
     transaction_selections ||--o{ transaction_selection_items : "selection_id"
     users |o--o{ transaction_rules : "user_id"
+    users |o--o{ announcements : "sender"
+    announcements ||--o{ announcement_inbox : "announcement_id"
+    users ||--o{ announcement_inbox : "user_id"
 ```
 
 <!-- schema-diagram:end -->
