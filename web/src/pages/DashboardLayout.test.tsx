@@ -13,6 +13,8 @@ vi.mock("react-grid-layout", async (importOriginal) => ({
     default: ({
         children,
         layout = [],
+        onDragStart,
+        onDragStop,
         onResizeStart,
         onResizeStop,
         dragConfig,
@@ -27,6 +29,17 @@ vi.mock("react-grid-layout", async (importOriginal) => ({
                     }}
                 >
                     Resize section
+                </button>
+            )}
+            {dragConfig?.enabled === true && (
+                <button
+                    onClick={({ nativeEvent }) => {
+                        const next = layout.map((item) => ({ ...item, y: item.y + 1 }));
+                        onDragStart?.(layout, null, null, null, nativeEvent, null);
+                        onDragStop?.(next, null, null, null, nativeEvent, null);
+                    }}
+                >
+                    Move down
                 </button>
             )}
             {children}
@@ -338,4 +351,13 @@ it("asks for a reload instead of retrying a save under a different account", asy
     click("Save");
     expect(await screen.findByRole("alert")).toHaveTextContent("Account changed. Reload");
     expect(screen.getByText("Cancel")).toBeEnabled();
+});
+
+it("preserves fractional horizontal geometry when dragging vertically", () => {
+    localStorage.setItem(key, JSON.stringify([card]));
+    renderUI(dashboard());
+    click("Edit layout");
+    fireEvent.click(screen.getAllByText("Move down")[1]!);
+    click("Save");
+    expect(JSON.parse(localStorage.getItem(key)!)).toContainEqual({ ...card, y: 25 / 55 });
 });
