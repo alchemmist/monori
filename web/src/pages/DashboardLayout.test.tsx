@@ -10,13 +10,21 @@ const viewport = vi.hoisted(() => ({ width: 1188, mounted: true }));
 vi.mock("react-grid-layout", async (importOriginal) => ({
     ...(await importOriginal<typeof import("react-grid-layout")>()),
     useContainerWidth: () => viewport,
-    default: ({ children, layout, onLayoutChange, dragConfig }: GridLayoutProps) => (
+    default: ({
+        children,
+        layout = [],
+        onResizeStart,
+        onResizeStop,
+        dragConfig,
+    }: GridLayoutProps) => (
         <div data-testid="grid" data-rows={JSON.stringify(layout)}>
             {dragConfig?.enabled === true && (
                 <button
-                    onClick={() =>
-                        onLayoutChange?.((layout ?? []).map((item) => ({ ...item, w: 16 })))
-                    }
+                    onClick={({ nativeEvent }) => {
+                        const next = layout.map((item) => ({ ...item, w: 16 }));
+                        onResizeStart?.(layout, null, null, null, nativeEvent, null);
+                        onResizeStop?.(next, null, null, null, nativeEvent, null);
+                    }}
                 >
                     Resize section
                 </button>
