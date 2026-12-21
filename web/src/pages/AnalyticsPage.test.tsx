@@ -1355,7 +1355,29 @@ describe("perRowColor", () => {
 });
 
 describe("category analysis", () => {
-    beforeEach(() => resetStore());
+    beforeEach(() => {
+        resetStore();
+        localStorage.clear();
+    });
+
+    it("restores the last category independently for each chart after remount", async () => {
+        const snapshot = seedKnownYear();
+        const { user, unmount } = render(snapshot);
+        const [history, merchants] = screen.getAllByRole("button", { name: "Category" });
+        await user.click(history!);
+        await user.click(screen.getByRole("option", { name: "Groceries · Living" }));
+        await user.click(merchants!);
+        await user.click(screen.getByRole("option", { name: "Groceries · Living" }));
+        const card = screen
+            .getByText(`Top merchants by category · ${YEAR}`)
+            .closest<HTMLElement>(".chart-card")!;
+        await user.click(within(card).getByRole("button", { name: "Groceries · Living" }));
+        await user.click(screen.getByRole("option", { name: "Rent · Living" }));
+        unmount();
+        render(snapshot);
+        expect(cardChart("Category spending").cols[0]!.label).toBe("Groceries · Living");
+        expect(chartSeries("Top merchants by category")).toEqual([{ name: "SHOP", Spent: 40000 }]);
+    });
     afterEach(() => vi.restoreAllMocks());
 
     it("switches category charts independently and preserves all-time history when the year changes", async () => {

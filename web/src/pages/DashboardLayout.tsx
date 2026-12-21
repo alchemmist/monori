@@ -114,7 +114,7 @@ export default function DashboardLayout({ owner, ...props }: Props) {
     const pitch = gridPitch(width);
     const scale = savedStride / pitch;
     const cards = useDashboardCards({ ...props, fluidDonuts: width >= 660 });
-    const annual = useAnalyticsCards(props);
+    const annual = useAnalyticsCards({ ...props, owner });
     const { nodes, layout: defaults } = dashboardLayout(cards, annual);
     function reconcile(source: Widget[]) {
         const positions = new Map(source.map((item) => [item.i, item]));

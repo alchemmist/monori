@@ -137,12 +137,33 @@ function MerchantTick({
     );
 }
 
+function useChartCategory(key: string) {
+    const [category, setCategory] = useState(() => {
+        try {
+            return localStorage.getItem(key) ?? "";
+        } catch {
+            return "";
+        }
+    });
+    function select(value: string) {
+        setCategory(value);
+        try {
+            localStorage.setItem(key, value);
+        } catch {
+            // Keep the selection in memory when storage is unavailable.
+        }
+    }
+    return [category, select] as const;
+}
+
 /** Annual report: planning discipline, year-over-year shape, spending patterns. */
 export function useAnalyticsCards({
+    owner = "default",
     results,
     firstYear,
     lastYear,
 }: {
+    owner?: string;
     results: Map<number, BudgetYearResult>;
     firstYear: number;
     lastYear: number;
@@ -164,8 +185,12 @@ export function useAnalyticsCards({
     const prefix = fullHistory ? "" : year;
     const [catShape, setCatShape] = useState("stacked");
     const [incomeShape, setIncomeShape] = useState("stacked");
-    const [merchantCategory, setMerchantCategory] = useState("");
-    const [historyCategory, setHistoryCategory] = useState("");
+    const [merchantCategory, setMerchantCategory] = useChartCategory(
+        `monori.dashboard.merchantCategory.${owner}`,
+    );
+    const [historyCategory, setHistoryCategory] = useChartCategory(
+        `monori.dashboard.historyCategory.${owner}`,
+    );
     const categoryOptions = useMemo(
         () =>
             snapshot.categories
