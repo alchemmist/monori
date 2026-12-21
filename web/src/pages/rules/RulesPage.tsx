@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { z } from "zod";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
-import { Grip, Plus, Play, Magnifier, TriangleExclamation } from "@gravity-ui/icons";
+import { Tooltip } from "@mantine/core";
+import { Sparkles, Grip, Plus, Play, Magnifier, TriangleExclamation } from "@gravity-ui/icons";
 import { api } from "../../api.js";
 import { useStore } from "../../store.js";
 import { money } from "../../format.js";
@@ -280,12 +281,36 @@ export default function RulesPage({ snapshot }: { snapshot: Snapshot }) {
                 <header>
                     <h1 className="page-title">Rules</h1>
                     <i />
+                    {legacy.length > 0 && (
+                        <Tooltip
+                            multiline
+                            w={290}
+                            withArrow
+                            events={{ hover: true, focus: true, touch: false }}
+                            label="Moves each category’s keywords into an editable rule, preserving their order. Clears the original keyword fields. Existing transactions stay unchanged."
+                        >
+                            <button
+                                className="primary convert-keywords"
+                                disabled={busy}
+                                onClick={() =>
+                                    void task(async () => {
+                                        await engine.convert(doc.revision, legacy);
+                                        const failure = await useStore.getState().load();
+                                        if (failure != null && failure !== "")
+                                            throw new Error(failure);
+                                    })
+                                }
+                            >
+                                <Sparkles /> Convert keywords to rules
+                            </button>
+                        </Tooltip>
+                    )}
                     <button disabled={busy} onClick={openRun}>
                         <Play />
                         Run rules
                     </button>
                     <button
-                        className="primary"
+                        className={legacy.length ? undefined : "primary"}
                         disabled={busy || !categories.length}
                         onClick={() => review()}
                     >
@@ -379,44 +404,49 @@ export default function RulesPage({ snapshot }: { snapshot: Snapshot }) {
                     <Suggestions {...{ rows, review }} />
                 ) : (
                     <>
-                        <div className="tools flex wrap">
-                            <FTextInput
-                                className="search"
-                                leftSection={<Magnifier />}
-                                placeholder="Search rules…"
-                                value={query}
-                                onChange={(e) => search(e.currentTarget.value)}
-                            />
-                            <InlineSelect
-                                data={["All statuses", "Active", "Paused"]}
-                                value={status}
-                                onChange={setStatus}
-                            />
-                            <InlineSelect
-                                data={[{ value: "", label: "All categories" }, ...options]}
-                                multiple
-                                resetValue=""
-                                value={targets}
-                                onChange={setTargets}
-                            />
-                            <button
-                                className="conflict-filter"
-                                aria-pressed={conflicts}
-                                onClick={() => filter(!conflicts)}
-                            >
-                                <TriangleExclamation />
-                                Conflicts
-                            </button>
-                            <i />
-                            <small>First matching rule wins</small>
-                        </div>
-                        <div className="grid headings">
-                            <span>#</span>
-                            <span>Rule</span>
-                            <span>Category</span>
-                            <span>Matches</span>
-                            <span>Status</span>
-                        </div>
+                        {(doc.rules.length > 0 || !legacy.length) && (
+                            <>
+                                {" "}
+                                <div className="tools flex wrap">
+                                    <FTextInput
+                                        className="search"
+                                        leftSection={<Magnifier />}
+                                        placeholder="Search rules…"
+                                        value={query}
+                                        onChange={(e) => search(e.currentTarget.value)}
+                                    />
+                                    <InlineSelect
+                                        data={["All statuses", "Active", "Paused"]}
+                                        value={status}
+                                        onChange={setStatus}
+                                    />
+                                    <InlineSelect
+                                        data={[{ value: "", label: "All categories" }, ...options]}
+                                        multiple
+                                        resetValue=""
+                                        value={targets}
+                                        onChange={setTargets}
+                                    />
+                                    <button
+                                        className="conflict-filter"
+                                        aria-pressed={conflicts}
+                                        onClick={() => filter(!conflicts)}
+                                    >
+                                        <TriangleExclamation />
+                                        Conflicts
+                                    </button>
+                                    <i />
+                                    <small>First matching rule wins</small>
+                                </div>
+                                <div className="grid headings">
+                                    <span>#</span>
+                                    <span>Rule</span>
+                                    <span>Category</span>
+                                    <span>Matches</span>
+                                    <span>Status</span>
+                                </div>
+                            </>
+                        )}
                         {visible.map((r) => {
                             const index = doc.rules.indexOf(r);
                             const start = () => edit({ ...r, when: engine.amounts(r.when, false) });
@@ -513,34 +543,25 @@ export default function RulesPage({ snapshot }: { snapshot: Snapshot }) {
                             );
                         })}
                         {legacy.length > 0 && (
-                            <section>
-                                <h3>Category keywords</h3>
-                                <p>
-                                    These matches run after your rules. Convert them to editable
-                                    rules in the same order. The original keyword fields will be
-                                    cleared. History stays unchanged.
-                                </p>
+                            <section className="keyword-list" aria-label="Category keywords">
+                                <div className="keyword-intro">
+                                    <h3>Category keywords</h3>
+                                    <p>
+                                        Keywords still categorize incoming transactions after rules
+                                        are checked. Converting moves them out of Categories without
+                                        changing past transactions.
+                                    </p>
+                                </div>
                                 {legacy.map(([id, words]) => (
-                                    <div key={id} className="flex wrap item">
-                                        <b>{category(id)}</b>
-                                        {words.map((word, index) => (
-                                            <em key={index}>{word}</em>
-                                        ))}
+                                    <div key={id} className="keyword-row">
+                                        <strong>{category(id)}</strong>
+                                        <div className="flex wrap">
+                                            {words.map((word, index) => (
+                                                <span key={index}>{word}</span>
+                                            ))}
+                                        </div>
                                     </div>
                                 ))}
-                                <button
-                                    disabled={busy}
-                                    onClick={() =>
-                                        void task(async () => {
-                                            await engine.convert(doc.revision, legacy);
-                                            const failure = await useStore.getState().load();
-                                            if (failure != null && failure !== "")
-                                                throw new Error(failure);
-                                        })
-                                    }
-                                >
-                                    Convert keywords to rules
-                                </button>
                             </section>
                         )}
                         {!visible.length && !legacy.length && (
