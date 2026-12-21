@@ -1,4 +1,6 @@
 # Copyright (c) 2026
+from uuid import uuid4
+
 import pytest
 from fastapi.testclient import TestClient
 from pydantic import TypeAdapter
@@ -370,19 +372,27 @@ def test_announcement_delivery(anon: TestClient, monkeypatch: pytest.MonkeyPatch
     user = login_as(anon, "reader@example.com")
     url = "/api/announcements"
     send = "/api/admin/announcements"
-    key = "a5916375-c64b-4183-ac9f-79673c12e116"
+    key = str(uuid4())
     body = {"id": key, "title": " Release ", "message": "New features"}
     assert anon.get(url).status_code == 401
     assert anon.post(send, headers=user, json=body).status_code == 403
     assert anon.post(send, headers=admin, json={**body, "title": " "}).status_code == 422
     assert anon.post(send, headers=admin, json=body).json() == {"recipients": 2}
+    conflict = anon.post(send, headers=admin, json={**body, "message": "Changed"})
+    assert conflict.status_code == 409
+    assert conflict.json()["detail"] == "Announcement ID already used"
     (item,) = anon.get(url, headers=user).json()
+    assert item["id"] == key
+    assert item["time"] > 2**31
+    assert item["message"] == "New features"
     assert item["title"] == "Release"
     assert item["read"] is False
-    assert anon.patch(url, headers=user, json={"ids": [key], "read": True}).is_success
+    assert anon.patch(url, headers=user, json={"ids": [key], "read": True}).json() == {"ok": True}
     assert anon.get(url, headers=user).json()[0]["read"] is True
     assert anon.get(url, headers=admin).json()[0]["read"] is False
-    assert anon.delete(f"{url}/{key}", headers=user).is_success
+    assert anon.patch(url, headers=user, json={"ids": [key], "read": False}).json() == {"ok": True}
+    assert anon.get(url, headers=user).json() == [item]
+    assert anon.delete(f"{url}/{key}", headers=user).json() == {"ok": True}
     late = login_as(anon, "later@example.com")
     assert anon.post(send, headers=admin, json=body).json() == {"recipients": 2}
     assert anon.get(url, headers=user).json() == []

@@ -24,7 +24,7 @@ export function AnnouncementComposer({ users }: { users: number }) {
         setBusy(true);
         setFailed(false);
         try {
-            const { recipients } = await api.publishAnnouncement(draft);
+            const { recipients } = await api.publishAnnouncement(draft, session);
             if (session !== readToken()) return;
             window.dispatchEvent(new Event("monori:announcements"));
             open(false);

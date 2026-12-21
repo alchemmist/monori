@@ -18,7 +18,7 @@ export function useAnnouncements(scope: string, open: boolean) {
         if (scope === "demo" || document.hidden || !current() || pending.current > 0) return;
         const request = invalidate();
         void api
-            .announcements()
+            .announcements(session)
             .then((result) => {
                 if (!current() || request !== version.current) return;
                 setItems(result);
@@ -27,7 +27,7 @@ export function useAnnouncements(scope: string, open: boolean) {
             .catch(() => {
                 if (current() && request === version.current) setUnavailable(true);
             });
-    }, [scope, current, invalidate]);
+    }, [scope, current, invalidate, session]);
     useEffect(() => {
         if (scope === "demo") return;
         mounted.current = true;
@@ -62,11 +62,11 @@ export function useAnnouncements(scope: string, open: boolean) {
                 if (read == null) {
                     for (const id of ids) {
                         if (!current()) return;
-                        await api.dismissAnnouncement(id);
+                        await api.dismissAnnouncement(id, session);
                     }
                 } else {
                     for (let i = 0; i < ids.length && current(); i += 100) {
-                        await api.markAnnouncements(ids.slice(i, i + 100), read);
+                        await api.markAnnouncements(ids.slice(i, i + 100), read, session);
                     }
                 }
             } catch {

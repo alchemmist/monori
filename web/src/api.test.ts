@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Mock } from "vitest";
 import { BudgetBasis } from "../mfk/mfk_wasm.js";
 import { cursors } from "./live.js";
-import { api } from "./api.js";
+import { api, readToken } from "./api.js";
 
 const ok = (body: unknown = {}) => ({
     ok: true,
@@ -1152,6 +1152,42 @@ describe("api", () => {
         await expect(api.snapshot()).rejects.toThrow("500 Server Error");
     });
 
+    it("publishes, reads and updates inbox entries", async () => {
+        localStorage.setItem("monori_token", "replacement");
+        const draft = { id: "a/b", title: "Release", message: "New features" };
+        const item = { ...draft, time: 123, read: false };
+        fetch
+            .mockResolvedValueOnce(ok({ recipients: 3 }))
+            .mockResolvedValueOnce(ok([item]))
+            .mockResolvedValueOnce(ok({ ok: true }))
+            .mockResolvedValueOnce(ok({ ok: true }));
+        expect(await api.publishAnnouncement(draft, "original")).toEqual({ recipients: 3 });
+        expect(await api.announcements(readToken())).toEqual([item]);
+        expect(await api.markAnnouncements([item.id], true, "original")).toEqual({ ok: true });
+        expect(await api.dismissAnnouncement(item.id, "original")).toEqual({ ok: true });
+        expect(fetch.mock.calls.map(([, opts]) => opts.headers)).toMatchObject(
+            ["original", "replacement", "original", "original"].map((value) => ({
+                Authorization: `Bearer ${value}`,
+            })),
+        );
+        expect(fetch.mock.calls.map(([url, opts]) => [url, opts.method, opts.body])).toEqual([
+            ["/api/admin/announcements", "POST", JSON.stringify(draft)],
+            ["/api/announcements", undefined, undefined],
+            ["/api/announcements", "PATCH", JSON.stringify({ ids: [item.id], read: true })],
+            ["/api/announcements/a%2Fb", "DELETE", undefined],
+        ]);
+    });
+
+    it("tolerates blocked storage when reading the inbox", async () => {
+        vi.stubGlobal("localStorage", {
+            getItem: () => {
+                throw new Error("Blocked");
+            },
+        });
+        fetch.mockResolvedValueOnce(ok([]));
+        expect(await api.announcements(readToken())).toEqual([]);
+    });
+
     describe("an expired session", () => {
         let replace: ReturnType<typeof vi.fn>;
         beforeEach(() => {
@@ -1170,7 +1206,7 @@ describe("api", () => {
         it("does not log out a replacement session after an old inbox request", async () => {
             localStorage.setItem("monori_token", "old");
             fetch.mockResolvedValueOnce(unauthorized("/api/announcements"));
-            const pending = api.announcements();
+            const pending = api.announcements(readToken());
             localStorage.setItem("monori_token", "new");
             await expect(pending).rejects.toThrow("401 Unauthorized");
             expect(localStorage.getItem("monori_token")).toBe("new");

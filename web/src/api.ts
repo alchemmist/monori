@@ -85,13 +85,12 @@ export function readToken() {
     }
 }
 
-const tokenHeader = (): Record<string, string> => {
-    const token = readToken();
+const tokenHeader = (token: string | null): Record<string, string> => {
     return token == null || token === "" ? {} : { Authorization: `Bearer ${token}` };
 };
 
-const apiFetch = (url: string, opts: RequestInit = {}) => {
-    const headers = tokenHeader();
+const apiFetch = (url: string, opts: RequestInit = {}, session = readToken()) => {
+    const headers = tokenHeader(session);
     if (opts.headers instanceof Headers) {
         for (const [name, value] of opts.headers.entries()) headers[name] = value;
     } else if (Array.isArray(opts.headers)) {
@@ -701,14 +700,21 @@ export const api = {
             json(workbookPreviewSchema),
         );
     },
-    publishAnnouncement: (draft: { id: string; title: string; message: string }) =>
-        apiFetch("/api/admin/announcements", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(draft),
-        }).then(json(z.strictObject({ recipients: z.number() }))),
-    announcements: () =>
-        apiFetch("/api/announcements").then(
+    publishAnnouncement: (
+        draft: { id: string; title: string; message: string },
+        session: string | null,
+    ) =>
+        apiFetch(
+            "/api/admin/announcements",
+            {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(draft),
+            },
+            session,
+        ).then(json(z.strictObject({ recipients: z.number() }), session)),
+    announcements: (session: string | null) =>
+        apiFetch("/api/announcements", {}, session).then(
             json(
                 z.array(
                     z.strictObject({
@@ -719,18 +725,25 @@ export const api = {
                         read: z.boolean(),
                     }),
                 ),
+                session,
             ),
         ),
-    markAnnouncements: (ids: string[], read: boolean) =>
-        apiFetch("/api/announcements", {
-            method: "PATCH",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ ids, read }),
-        }).then(json(okResponseSchema)),
-    dismissAnnouncement: (id: string) =>
-        apiFetch(`/api/announcements/${encodeURIComponent(id)}`, { method: "DELETE" }).then(
-            json(okResponseSchema),
-        ),
+    markAnnouncements: (ids: string[], read: boolean, session: string | null) =>
+        apiFetch(
+            "/api/announcements",
+            {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ ids, read }),
+            },
+            session,
+        ).then(json(okResponseSchema, session)),
+    dismissAnnouncement: (id: string, session: string | null) =>
+        apiFetch(
+            `/api/announcements/${encodeURIComponent(id)}`,
+            { method: "DELETE" },
+            session,
+        ).then(json(okResponseSchema, session)),
     adminOverview: (): Promise<AdminOverview> =>
         apiFetch("/api/admin/overview").then(json(adminOverviewSchema)),
     adminUsers: (): Promise<AdminUserSummary[]> =>
