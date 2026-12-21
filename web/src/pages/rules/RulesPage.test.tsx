@@ -42,6 +42,14 @@ beforeEach(() => {
     vi.spyOn(engine, "preview").mockResolvedValue(result);
     vi.spyOn(engine, "activity").mockResolvedValue([]);
 });
+it("uses the shared loader without visible text until rules are ready", async () => {
+    mount();
+    const loader = screen.getByRole("status", { name: "Loading" });
+    expect(loader).toHaveClass("page-loader");
+    expect(loader).toBeEmptyDOMElement();
+    await screen.findByText("Run rules");
+    expect(loader).not.toBeInTheDocument();
+});
 it("does not save or apply a dry run and sends only checked IDs", async () => {
     const apply = vi.spyOn(engine, "apply").mockResolvedValue({ updated: 1 });
     vi.spyOn(useStore.getState(), "load").mockResolvedValue(null);

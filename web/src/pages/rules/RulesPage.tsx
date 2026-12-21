@@ -6,6 +6,7 @@ import { api } from "../../api.js";
 import { useStore } from "../../store.js";
 import { money } from "../../format.js";
 import type { Snapshot } from "../../types.js";
+import PageLoader from "../../components/PageLoader.jsx";
 import TransactionDateFilter, { type DateRange } from "../../components/TransactionDateFilter.jsx";
 import Tab from "../../ui/Tab.jsx";
 import InlineSelect from "../../ui/InlineSelect.jsx";
@@ -139,7 +140,7 @@ export default function RulesPage({ snapshot }: { snapshot: Snapshot }) {
             active = false;
         };
     }, [tab, doc]);
-    if (!doc || !preview) return <p role="status">{error || "Loading rules…"}</p>;
+    if (!doc || !preview) return error !== "" ? <p role="status">{error}</p> : <PageLoader />;
     const rows = preview.rows.flatMap((x) => {
         const tx = transactions.get(x.id);
         return tx ? [{ ...x, tx }] : [];
