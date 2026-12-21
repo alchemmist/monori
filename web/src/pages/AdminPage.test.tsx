@@ -97,7 +97,7 @@ describe("AdminPage", () => {
             .mockResolvedValue({ recipients: 1 });
         const { user: events } = renderUI(<AdminPage />);
         await events.click(await screen.findByRole("button", { name: "New notification" }));
-        const dialog = within(await screen.findByRole("dialog"));
+        const dialog = within(await screen.findByRole("dialog", { name: "New notification" }));
         const preview = dialog.getByRole("button", { name: "Preview" });
         expect(preview).toBeDisabled();
         await events.type(dialog.getByLabelText("Title"), " ");
@@ -107,9 +107,11 @@ describe("AdminPage", () => {
         expect(preview).toBeDisabled();
         await events.clear(dialog.getByLabelText("Message"));
         await events.type(dialog.getByLabelText("Title"), " Release ");
+        await events.type(dialog.getByLabelText("Message"), " ");
         expect(preview).toBeDisabled();
-        await events.type(dialog.getByLabelText("Message"), "Try rules");
+        await events.type(dialog.getByLabelText("Message"), "Try rules ");
         await events.click(preview);
+        expect(screen.getByRole("dialog", { name: "Review notification" })).toBeVisible();
         expect(publish).not.toHaveBeenCalled();
         await events.click(dialog.getByRole("button", { name: "Send to everyone" }));
         await dialog.findByRole("button", { name: "Retry" });
