@@ -4,6 +4,7 @@ import { Grip, Pencil } from "@gravity-ui/icons";
 import Grid, { useContainerWidth, type Layout } from "react-grid-layout";
 import "react-grid-layout/css/styles.css";
 import { z } from "zod";
+import AppDialog from "../ui/AppDialog.jsx";
 import { widgetCard, type WidgetCard } from "./widgetCard.js";
 import { StaticDashboard, useDashboardCards } from "./DashboardPage.jsx";
 import { StaticAnalytics, useAnalyticsCards } from "./AnalyticsPage.jsx";
@@ -111,6 +112,7 @@ export default function DashboardLayout({ owner, ...props }: Props) {
     const [saved, setSaved] = useState(() => load(key));
     const [draft, setDraft] = useState<Widget[] | null>(null);
     const [error, setError] = useState("");
+    const [confirmReset, setConfirmReset] = useState(false);
     const movable = draft !== null;
     const pitch = gridPitch(width);
     const scale = savedStride / pitch;
@@ -243,7 +245,7 @@ export default function DashboardLayout({ owner, ...props }: Props) {
                             <Button
                                 variant="subtle"
                                 c="var(--m-text-dim)"
-                                onClick={() => setDraft(defaults)}
+                                onClick={() => setConfirmReset(true)}
                             >
                                 Reset layout
                             </Button>
@@ -271,6 +273,21 @@ export default function DashboardLayout({ owner, ...props }: Props) {
                     )}
                 </Group>
             </Group>
+            {confirmReset && (
+                <AppDialog
+                    title="Reset dashboard layout?"
+                    onClose={() => setConfirmReset(false)}
+                    applyText="Yes, reset"
+                    applyDanger
+                    onApply={() => {
+                        setDraft(defaults);
+                        setConfirmReset(false);
+                    }}
+                >
+                    Restore all cards to their default positions and sizes? This will discard your
+                    unsaved layout changes.
+                </AppDialog>
+            )}
             {error && <p role="alert">{error}</p>}
             {movable && <p>Drag a grip to move a card or either bottom corner to resize.</p>}
             {renderGrid(main, mainResize)}

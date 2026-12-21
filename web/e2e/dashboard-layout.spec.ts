@@ -35,11 +35,13 @@ test("dashboard saves both sections, cancels and resets without losing cards", a
     await expect.poll(left).toBeGreaterThan(origin + 200);
     await edit.click();
     await page.getByText("Reset layout").click();
+    await page.getByRole("button", { name: "Yes, reset" }).click();
     await expect.poll(width).toBe(initial);
     await page.getByText("Cancel", { exact: true }).click();
     await expect.poll(width).toBeLessThan(initial - 80);
     await edit.click();
     await page.getByText("Reset layout").click();
+    await page.getByRole("button", { name: "Yes, reset" }).click();
     await page.getByRole("button", { name: "Save", exact: true }).click();
     await expect.poll(width).toBe(initial);
     await expect.poll(left).toBe(origin);
@@ -82,6 +84,7 @@ test("new cards clear saved positions and narrow views leave storage intact", as
     await preset.click();
     await edit.click();
     await page.getByText("Reset layout").click();
+    await page.getByRole("button", { name: "Yes, reset" }).click();
     for (const width of [640, 390]) {
         await page.setViewportSize({ width, height: 844 });
         await expect(page.locator(".balance-row")).toBeVisible();
