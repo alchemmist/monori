@@ -176,7 +176,7 @@ export default function DashboardLayout({ owner, ...props }: Props) {
                         margin: [gap, gap],
                         containerPadding: [0, 0],
                     }}
-                    dragConfig={{ enabled: movable, handle: ".dash-grid-grip" }}
+                    dragConfig={{ enabled: movable, bounded: true, handle: ".dash-grid-grip" }}
                     {...resize}
                     resizeConfig={{ enabled: movable, handles: ["se", "sw"] }}
                     onLayoutChange={move}

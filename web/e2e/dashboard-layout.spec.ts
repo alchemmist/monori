@@ -95,3 +95,19 @@ test("new cards clear saved positions and narrow views leave storage intact", as
     await expect(edit).toBeVisible();
     expect(await page.evaluate((key) => localStorage.getItem(key), key)).toBe(saved);
 });
+
+test("dragging against the right edge keeps the widget inside the grid", async ({ page }) => {
+    await page.goto("/demo/dashboard");
+    await page.getByRole("button", { name: "Edit layout" }).click();
+    const grid = page.locator(".react-grid-layout").first();
+    const card = grid.locator(".dash-grid-card").first();
+    const grip = card.locator(".dash-grid-grip");
+    await grip.hover();
+    const box = (await grip.boundingBox())!;
+    const right = await grid.evaluate((el) => el.getBoundingClientRect().right);
+    await page.mouse.down();
+    await page.mouse.move(page.viewportSize()!.width - 1, box.y + box.height / 2, { steps: 12 });
+    const edge = await card.evaluate((el) => el.getBoundingClientRect().right);
+    expect(Math.abs(edge - right)).toBeLessThanOrEqual(1);
+    await page.mouse.up();
+});
