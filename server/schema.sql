@@ -169,7 +169,7 @@ CREATE TABLE IF NOT EXISTS budgets (
 );
 
 CREATE TABLE IF NOT EXISTS users (
-  id INTEGER PRIMARY KEY,
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
   email TEXT NOT NULL UNIQUE,
   email_canonical TEXT NOT NULL DEFAULT '',   -- aliasing-collapsed key, one per mailbox
   password_hash TEXT NOT NULL,

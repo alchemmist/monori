@@ -883,3 +883,24 @@ def test_0040_blocks_lossy_downgrade(tmp_path: pathlib.Path) -> None:
         assert not db.execute(
             "SELECT name FROM sqlite_master WHERE name IN ('announcements','announcement_inbox')"
         ).fetchall()
+
+
+def test_0040_keeps_user_keys_and_never_reuses_deleted_ids(tmp_path: pathlib.Path) -> None:
+    path = tmp_path / "existing.db"
+    cfg = _alembic_config(path)
+    seed_refund_history(path)
+    command.upgrade(cfg, "0039")
+    with closing(sqlite3.connect(path)) as db:
+        user = db.execute("SELECT id, uid, email FROM users WHERE id=1").fetchone()
+    command.upgrade(cfg, "0040")
+    with closing(sqlite3.connect(path)) as db:
+        assert db.execute("SELECT id, uid, email FROM users WHERE id=1").fetchone() == user
+        assert db.execute("PRAGMA foreign_key_check").fetchall() == []
+        insert = (
+            "INSERT INTO users(email,email_canonical,password_hash,created_at) VALUES(?,?,'h','t')"
+        )
+        old = db.execute(insert, ("old@example.com", "old@example.com")).lastrowid
+        db.execute("DELETE FROM users WHERE id=?", (old,))
+        new = db.execute(insert, ("new@example.com", "new@example.com")).lastrowid
+        assert new != old
+        assert db.execute("SELECT uid FROM users WHERE id=?", (new,)).fetchone()[0]

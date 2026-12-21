@@ -400,3 +400,22 @@ def test_announcement_delivery(anon: TestClient, monkeypatch: pytest.MonkeyPatch
     assert anon.get(url, headers=user).json() == []
     assert anon.get(url, headers=late).json() == []
     assert anon.get(url, headers=admin).json() == [item]
+
+
+def test_deleted_account_cannot_access_replacement_inbox(
+    anon: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    admin = _make_admin(anon, monkeypatch)
+    old = login_as(anon, "deleted@example.com")
+    uid = anon.get("/api/auth/me", headers=old).json()["id"]
+    assert anon.delete(f"/api/admin/users/{uid}", headers=admin).is_success
+    new = login_as(anon, "replacement@example.com")
+    assert anon.get("/api/auth/me", headers=new).json()["id"] != uid
+    key = str(uuid4())
+    body = {"id": key, "title": "Release", "message": "Details"}
+    assert anon.post("/api/admin/announcements", headers=admin, json=body).is_success
+    url = "/api/announcements"
+    assert anon.get(url, headers=old).status_code == 401
+    assert anon.patch(url, headers=old, json={"ids": [key], "read": True}).status_code == 401
+    assert anon.delete(f"{url}/{key}", headers=old).status_code == 401
+    assert anon.get(url, headers=new).json()[0]["read"] is False

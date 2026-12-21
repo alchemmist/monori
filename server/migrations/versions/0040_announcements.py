@@ -11,6 +11,24 @@ depends_on = None
 
 def upgrade() -> None:
     """Create empty inboxes without replaying older releases."""
+    db = op.get_bind()
+    definition = db.exec_driver_sql(
+        "SELECT sql FROM sqlite_master WHERE name='users' AND type='table'"
+    ).scalar_one()
+    if "AUTOINCREMENT" not in definition.upper():
+        triggers = (
+            db.exec_driver_sql(
+                "SELECT sql FROM sqlite_master WHERE tbl_name='users' AND type='trigger'"
+            )
+            .scalars()
+            .all()
+        )
+        with op.batch_alter_table(
+            "users", recreate="always", table_kwargs={"sqlite_autoincrement": True}
+        ):
+            pass
+        for trigger in triggers:
+            db.exec_driver_sql(trigger)
     op.execute("""
 CREATE TABLE IF NOT EXISTS announcements (
   id TEXT PRIMARY KEY NOT NULL,

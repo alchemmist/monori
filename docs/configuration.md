@@ -3,7 +3,7 @@
 monori is configured entirely through environment variables. There is no config
 file.
 
-Announcement delivery, read status and dismissal are scoped to the signed-in recipient in the API. SQLite administrators with SQL console access are trusted database operators: they can inspect or modify all deliveries. The PostgreSQL console does not allow access to the announcement tables. Before a SQLite downgrade below 0040, back up the database and explicitly remove any announcements and deliveries. The migration refuses to discard published messages.
+Announcement delivery, read status and dismissal are scoped to the signed-in recipient in the API. SQLite administrators with SQL console access are trusted database operators: they can inspect or modify all deliveries. The PostgreSQL console does not allow access to the announcement tables. Before a SQLite downgrade below 0040, back up the database and explicitly remove any announcements and deliveries. The migration refuses to discard published messages. To preserve active inboxes, roll forward on 0040 instead of starting a 0039 binary against the upgraded database. SQLite keeps its non-reusing user ID sequence on downgrade. If account IDs may already have been recycled before upgrading, rotate the instance signing secret to invalidate old sessions.
 
 ## Environment variables
 
