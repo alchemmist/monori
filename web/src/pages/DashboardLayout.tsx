@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ActionIcon, Button, Group } from "@mantine/core";
 import { Grip, Pencil } from "@gravity-ui/icons";
-import Grid, { useContainerWidth, type Layout } from "react-grid-layout";
+import Grid, { cloneLayout, useContainerWidth, type Layout } from "react-grid-layout";
 import "react-grid-layout/css/styles.css";
 import { z } from "zod";
 import AppDialog from "../ui/AppDialog.jsx";
@@ -131,17 +131,31 @@ export default function DashboardLayout({ owner, ...props }: Props) {
             minH: Math.ceil((minHeight + gap) / pitch),
         };
     }
+    const gesture = useRef<{ width: number; layout: Layout } | null>(null);
+    function beginMove(layout: Layout) {
+        gesture.current = { width, layout: cloneLayout(layout) };
+    }
     function move(layout: Layout) {
-        if (!movable) return;
+        const start = gesture.current;
+        gesture.current = null;
+        if (!movable || start?.width !== width) return;
+        const before = new Map(start.layout.map((box) => [box.i, box]));
         const boxes = new Map(layout.map((box) => [box.i, box]));
         setDraft(
             (current) =>
                 current &&
                 reconcile(current).map((item) => {
                     const box = boxes.get(item.i);
-                    if (!box) return item;
-                    const { x, y, w, h } = box;
-                    return { ...item, x, y: y / scale, w, h: h / scale };
+                    const old = before.get(item.i);
+                    if (!box || !old) return item;
+                    // Do not persist rounding or minimum sizes imposed by the viewport.
+                    return {
+                        i: item.i,
+                        x: box.x === old.x && box.w === old.w ? item.x : box.x,
+                        y: box.y === old.y ? item.y : box.y / scale,
+                        w: box.w === old.w ? item.w : box.w,
+                        h: box.h === old.h ? item.h : box.h / scale,
+                    };
                 }),
         );
     }
@@ -191,10 +205,23 @@ export default function DashboardLayout({ owner, ...props }: Props) {
                         containerPadding: [0, 0],
                     }}
                     dragConfig={{ enabled: movable, bounded: true, handle: ".dash-grid-grip" }}
-                    {...scroll}
-                    {...resize}
+                    onDragStart={beginMove}
+                    onDrag={scroll.onDrag}
+                    onDragStop={(layout) => {
+                        scroll.onDragStop();
+                        move(layout);
+                    }}
+                    compactor={resize.compactor}
+                    onResizeStart={(...args) => {
+                        beginMove(args[0]);
+                        resize.onResizeStart(...args);
+                    }}
+                    onResize={resize.onResize}
+                    onResizeStop={(...args) => {
+                        resize.onResizeStop(...args);
+                        move(args[0]);
+                    }}
                     resizeConfig={{ enabled: movable, handles: ["se", "sw"] }}
-                    onLayoutChange={move}
                     layout={section.map((item) => {
                         const { i, x, y, w, h } = item;
                         const { minW, minH } = limits(item);

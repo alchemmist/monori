@@ -84,6 +84,11 @@
     min-height: 180px;
 }
 
+.dash-grid-edit .react-grid-layout:not(:has(.react-grid-placeholder)),
+.dash-grid-edit .react-grid-layout:not(:has(.react-grid-placeholder)) > .dash-grid-card {
+    transition: none;
+}
+
 .dash-grid-grip {
     cursor: grab;
     flex-shrink: 0;
