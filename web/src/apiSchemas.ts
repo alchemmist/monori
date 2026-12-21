@@ -10,9 +10,9 @@ const widgetSchema = z
             .min(1)
             .max(128)
             .regex(/^[a-zA-Z0-9:_-]+$/),
-        x: z.int().min(0).max(47),
+        x: z.number().min(0).lt(48).multipleOf(0.5),
         y: z.number().min(0).max(100000),
-        w: z.int().min(1).max(48),
+        w: z.number().min(1).max(48).multipleOf(0.5),
         h: z.number().positive().max(10000),
     })
     .refine(({ x, w }) => x + w <= 48);

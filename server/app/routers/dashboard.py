@@ -19,12 +19,12 @@ COLUMNS = 48
 
 @validated(config=CONFIG)
 class Widget:
-    """Position in quarter-columns and fractional height units."""
+    """Position in half steps of the original 48-column grid and fractional height units."""
 
     i: str = Field(min_length=1, max_length=128, pattern=r"^[a-zA-Z0-9:_-]+$")
-    x: int = Field(strict=True, ge=0, lt=COLUMNS)
+    x: float = Field(strict=True, ge=0, lt=COLUMNS, multiple_of=0.5)
     y: float = Field(strict=True, ge=0, le=100000)
-    w: int = Field(strict=True, gt=0, le=COLUMNS)
+    w: float = Field(strict=True, ge=1, le=COLUMNS, multiple_of=0.5)
     h: float = Field(strict=True, gt=0, le=10000)
 
 

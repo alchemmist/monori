@@ -21,7 +21,7 @@ vi.mock("react-grid-layout", async (importOriginal) => ({
             {dragConfig?.enabled === true && (
                 <button
                     onClick={({ nativeEvent }) => {
-                        const next = layout.map((item) => ({ ...item, w: 16 }));
+                        const next = layout.map((item) => ({ ...item, w: 32 }));
                         onResizeStart?.(layout, null, null, null, nativeEvent, null);
                         onResizeStop?.(next, null, null, null, nativeEvent, null);
                     }}
@@ -247,7 +247,7 @@ it("edits accounts added mid-draft without losing annual changes", () => {
 
 const accountKey = "monori.dashboard.layout.v1.42";
 const url = "/api/dashboard/layout?owner_id=42";
-const card = { i: "year:income", x: 0, y: 0, w: 18, h: 2 };
+const card = { i: "year:income", x: 7.5, y: 0, w: 18.5, h: 2 };
 const empty = { revision: 0, items: [] };
 const remote = { revision: 3, items: [card] };
 const edit = () => screen.getByRole("button", { name: "Edit layout" });
@@ -270,7 +270,7 @@ it("imports browser geometry only for a new account and accepts a concurrent win
         url,
         expect.objectContaining({ method: "PUT", body: JSON.stringify({ revision: 0, items }) }),
     );
-    expect(annualRows()).toContain('"i":"year:income","x":0,"y":0,"w":18');
+    expect(annualRows()).toContain('"i":"year:income","x":15,"y":0,"w":37');
 });
 
 it("prefers the account layout, retains failed edits and saves both sections on retry", async () => {
@@ -284,7 +284,7 @@ it("prefers the account layout, retains failed edits and saves both sections on 
     renderUI(dashboard("42"));
     await waitFor(() => expect(edit()).toBeEnabled());
     expect(fetch).toHaveBeenCalledTimes(1);
-    expect(annualRows()).toContain('"i":"year:income","x":0,"y":0,"w":18');
+    expect(annualRows()).toContain('"i":"year:income","x":15,"y":0,"w":37');
     click("Edit layout");
     fireEvent.click(screen.getAllByText("Resize section")[1]!);
     click("Save");
@@ -296,7 +296,7 @@ it("prefers the account layout, retains failed edits and saves both sections on 
     expect(request?.method).toBe("PUT");
     expect(request?.body).toContain('"revision":3');
     expect(request?.body).toContain('"i":"metric:net"');
-    expect(request?.body).toContain('"i":"year:income","x":0,"y":0,"w":16');
+    expect(request?.body).toContain('"i":"year:income","x":7.5,"y":0,"w":16');
 });
 
 it("blocks edits after a failed read and reloads the winning layout on cancel", async () => {
@@ -318,5 +318,5 @@ it("blocks edits after a failed read and reloads the winning layout on cancel", 
     expect(await screen.findByRole("alert")).toHaveTextContent("another device");
     click("Cancel");
     await waitFor(() => expect(edit()).toBeEnabled());
-    expect(annualRows()).toContain('"i":"year:income","x":0,"y":0,"w":18');
+    expect(annualRows()).toContain('"i":"year:income","x":15,"y":0,"w":37');
 });

@@ -233,3 +233,59 @@ test("imports a browser layout, syncs a reset and protects a stale editor", asyn
         await other.close();
     }
 });
+
+test("two equal cards fit under three minimum-width cards after saving and reloading", async ({
+    page,
+}) => {
+    await page.goto("/demo/dashboard");
+    await page.evaluate(() => {
+        const card = (name: string, x: number, y: number, w: number) => ({
+            i: `metric:${name}`,
+            x,
+            y,
+            w,
+            h: 2,
+        });
+        localStorage.setItem(
+            "monori.dashboard.layout.v1.demo",
+            JSON.stringify([
+                card("saved", 0, 2, 5),
+                card("rate", 5, 2, 5),
+                card("daily", 10, 2, 5),
+                card("runway", 0, 4, 7),
+                card("forecast", 7, 4, 8),
+                card("net", 15, 2, 11),
+                card("average", 26, 2, 11),
+                card("spent", 37, 2, 11),
+            ]),
+        );
+    });
+    await page.reload();
+    const main = page.locator(".react-grid-layout").first();
+    const card = (name: string) =>
+        main.locator(".dash-grid-card").filter({ has: page.getByText(name, { exact: true }) });
+    await page.getByRole("button", { name: "Edit layout" }).click();
+    const step = await main.evaluate((el) => (el.clientWidth + 12) / 96);
+    await drag(page, card("Month forecast").locator(".react-resizable-handle-sw"), step, 0);
+    await drag(page, card("Runway").locator(".react-resizable-handle-se"), step, 0);
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await page.reload();
+    await expect
+        .poll(async () => {
+            const [left, right, first, last] = await Promise.all(
+                ["Runway", "Month forecast", "Saved", "Daily rate"].map((name) =>
+                    card(name).boundingBox(),
+                ),
+            );
+            if (!left || !right || !first || !last) return false;
+            return (
+                Math.abs(left.width - right.width) <= 1 &&
+                left.y === right.y &&
+                left.y > first.y &&
+                left.x === first.x &&
+                Math.abs(right.x + right.width - last.x - last.width) <= 1 &&
+                Math.abs(right.x - left.x - left.width - 12) <= 1
+            );
+        })
+        .toBe(true);
+});

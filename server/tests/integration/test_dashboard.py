@@ -8,7 +8,7 @@ from monori.server.tests.conftest import login_as
 
 pytestmark = pytest.mark.integration
 URL = "/api/dashboard/layout?owner_id=1"
-CARD = {"i": "year:income", "x": 1, "y": 2.5, "w": 12, "h": 3.75}
+CARD = {"i": "year:income", "x": 7.5, "y": 2.5, "w": 7.5, "h": 3.75}
 
 
 def test_dashboard_layout(client: TestClient) -> None:
@@ -45,9 +45,10 @@ def test_dashboard_owner(anon: TestClient) -> None:
     "items",
     [
         [CARD, CARD],
-        [{**CARD, "x": 40}],
+        [{**CARD, "x": 41}],
         [{**CARD, "h": 0}],
-        [{**CARD, "w": 1.5}],
+        [{**CARD, "x": 0.25}],
+        [{**CARD, "w": 1.25}],
         [{**CARD, "html": "unexpected"}],
     ],
 )

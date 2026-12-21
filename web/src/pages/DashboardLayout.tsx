@@ -13,16 +13,18 @@ import { createResizeBehavior } from "./dashboardResize.js";
 import { createDashboardScroll } from "./dashboardScroll.js";
 import "./dashboardLayout.css";
 
-// Persist quarter columns and 55px vertical units independently of viewport size.
+// Keep the 48-unit storage format and row pitch; each horizontal unit has two snap points.
 const steps = 4,
-    cols = 12 * steps,
+    subdivisions = 2,
+    cols = 12 * steps * subdivisions,
     gap = 12,
     savedStride = 55;
-const gridPitch = (width: number) => (width + gap) / cols;
+const gridPitch = (width: number) => (width + gap) / (12 * steps);
 const yearly = (item: Widget) => item.i.startsWith("year:");
 function guides(width: number) {
     const pitch = gridPitch(width);
-    const spacing = pitch / Math.round(pitch / gap);
+    const snap = pitch / subdivisions;
+    const spacing = snap / Math.max(1, Math.round(snap / gap));
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${width + gap}"><pattern id="dots" patternUnits="userSpaceOnUse" width="${spacing}" height="${spacing}"><circle cx="1" cy="1" r="1"/></pattern><rect width="100%" height="100%" fill="url(#dots)"/></svg>`;
     return `url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
 }
@@ -105,7 +107,7 @@ export default function DashboardLayout({ owner, ...props }: Props) {
     function limits(item: Widget) {
         const { minWidth, minHeight } = nodes.get(item.i)!;
         return {
-            minW: Math.ceil((minWidth + gap) / pitch),
+            minW: Math.ceil((minWidth + gap) / pitch) * subdivisions,
             minH: Math.ceil((minHeight + gap) / pitch),
         };
     }
@@ -129,9 +131,9 @@ export default function DashboardLayout({ owner, ...props }: Props) {
                     // Do not persist rounding or minimum sizes imposed by the viewport.
                     return {
                         i: item.i,
-                        x: box.x === old.x && box.w === old.w ? item.x : box.x,
+                        x: box.x === old.x && box.w === old.w ? item.x : box.x / subdivisions,
                         y: box.y === old.y ? item.y : box.y / scale,
-                        w: box.w === old.w ? item.w : box.w,
+                        w: box.w === old.w ? item.w : box.w / subdivisions,
                         h: box.h === old.h ? item.h : box.h / scale,
                     };
                 }),
@@ -189,10 +191,10 @@ export default function DashboardLayout({ owner, ...props }: Props) {
                     layout={section.map((item) => {
                         const { i, x, y, w, h } = item;
                         const { minW, minH } = limits(item);
-                        const span = Math.max(w, minW);
+                        const span = Math.max(w * subdivisions, minW);
                         return {
                             i,
-                            x: Math.min(x, cols - span),
+                            x: Math.min(x * subdivisions, cols - span),
                             y: Math.round(y * scale),
                             w: span,
                             h: Math.max(Math.round(h * scale), minH),

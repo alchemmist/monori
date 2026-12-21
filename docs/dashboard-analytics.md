@@ -12,6 +12,8 @@ On a wide screen, select the **pencil** next to the account filter. Drag a card 
 its grip, or drag either lower corner to resize it. The dashboard and yearly
 analytics have separate grids. Cards stay in their own section. When you widen
 a card, its neighbor slides sideways if there is room, then moves down.
+Horizontal edges snap to 96 positions across the grid, so two equal cards
+can span the same width as three minimum-width cards.
 
 **Save** stores both sections in your account. Open the dashboard on another
 device or reload it to see the saved layout. If another device saved changes
