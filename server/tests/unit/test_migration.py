@@ -20,7 +20,7 @@ from monori.server.tests.refund_history import add_part_link, seed_refund_histor
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-HEAD = "0039"
+HEAD = "0040"
 assert LEGACY_REVISIONS[-1] == "0006"
 
 OLD_SCHEMA = """
@@ -860,3 +860,47 @@ def test_0037_preserves_whole_links_and_blocks_lossy_downgrade(tmp_path: pathlib
         assert db.execute("SELECT * FROM refund_links").fetchall() == [(2, 1)]
         assert db.execute("SELECT uid FROM splits WHERE id=6").fetchone() == (target,)
         assert db.execute("SELECT category_id FROM transactions WHERE id=2").fetchone() == (1,)
+
+
+def test_0040_blocks_lossy_downgrade(tmp_path: pathlib.Path) -> None:
+    path = tmp_path / "inbox.db"
+    cfg = _alembic_config(path)
+    command.upgrade(cfg, "0040")
+    with closing(sqlite3.connect(path)) as db:
+        db.execute(
+            "INSERT INTO announcements(id,title,message,sent_at) VALUES('a','title','message',1)"
+        )
+        db.commit()
+    with pytest.raises(RuntimeError, match="Archive and remove announcements"):
+        command.downgrade(cfg, "0039")
+    with closing(sqlite3.connect(path)) as db:
+        assert db.execute("SELECT id FROM announcements").fetchall() == [("a",)]
+        db.execute("DELETE FROM announcements")
+        db.commit()
+    command.downgrade(cfg, "0039")
+    with closing(sqlite3.connect(path)) as db:
+        assert _revision(db) == "0039"
+        assert not db.execute(
+            "SELECT name FROM sqlite_master WHERE name IN ('announcements','announcement_inbox')"
+        ).fetchall()
+
+
+def test_0040_keeps_user_keys_and_never_reuses_deleted_ids(tmp_path: pathlib.Path) -> None:
+    path = tmp_path / "existing.db"
+    cfg = _alembic_config(path)
+    seed_refund_history(path)
+    command.upgrade(cfg, "0039")
+    with closing(sqlite3.connect(path)) as db:
+        user = db.execute("SELECT id, uid, email FROM users WHERE id=1").fetchone()
+    command.upgrade(cfg, "0040")
+    with closing(sqlite3.connect(path)) as db:
+        assert db.execute("SELECT id, uid, email FROM users WHERE id=1").fetchone() == user
+        assert db.execute("PRAGMA foreign_key_check").fetchall() == []
+        insert = (
+            "INSERT INTO users(email,email_canonical,password_hash,created_at) VALUES(?,?,'h','t')"
+        )
+        old = db.execute(insert, ("old@example.com", "old@example.com")).lastrowid
+        db.execute("DELETE FROM users WHERE id=?", (old,))
+        new = db.execute(insert, ("new@example.com", "new@example.com")).lastrowid
+        assert new != old
+        assert db.execute("SELECT uid FROM users WHERE id=?", (new,)).fetchone()[0]

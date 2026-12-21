@@ -1,4 +1,6 @@
 # Copyright (c) 2026
+from uuid import uuid4
+
 import pytest
 from fastapi.testclient import TestClient
 from pydantic import TypeAdapter
@@ -363,3 +365,57 @@ def test_admin_balance_counts_visible_split_parent_once(
     account = client.get(url, headers=admin).json()["accounts"][0]
     assert account["balance"] == 0
     assert account["transactions"] == 1
+
+
+def test_announcement_delivery(anon: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    admin = _make_admin(anon, monkeypatch)
+    user = login_as(anon, "reader@example.com")
+    url = "/api/announcements"
+    send = "/api/admin/announcements"
+    key = str(uuid4())
+    body = {"id": key, "title": " Release ", "message": "New features"}
+    assert anon.get(url).status_code == 401
+    assert anon.post(send, headers=user, json=body).status_code == 403
+    assert anon.post(send, headers=admin, json={**body, "title": " "}).status_code == 422
+    assert anon.post(send, headers=admin, json=body).json() == {"recipients": 2}
+    conflict = anon.post(send, headers=admin, json={**body, "message": "Changed"})
+    assert conflict.status_code == 409
+    assert conflict.json()["detail"] == "Announcement ID already used"
+    (item,) = anon.get(url, headers=user).json()
+    assert item["id"] == key
+    assert item["time"] > 2**31
+    assert item["message"] == "New features"
+    assert item["title"] == "Release"
+    assert item["read"] is False
+    assert anon.patch(url, headers=user, json={"ids": [key, key], "read": True}).json() == {
+        "ok": True
+    }
+    assert anon.get(url, headers=user).json()[0]["read"] is True
+    assert anon.get(url, headers=admin).json()[0]["read"] is False
+    assert anon.patch(url, headers=user, json={"ids": [key], "read": False}).json() == {"ok": True}
+    assert anon.get(url, headers=user).json() == [item]
+    assert anon.delete(f"{url}/{key}", headers=user).json() == {"ok": True}
+    late = login_as(anon, "later@example.com")
+    assert anon.post(send, headers=admin, json=body).json() == {"recipients": 2}
+    assert anon.get(url, headers=user).json() == []
+    assert anon.get(url, headers=late).json() == []
+    assert anon.get(url, headers=admin).json() == [item]
+
+
+def test_deleted_account_cannot_access_replacement_inbox(
+    anon: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    admin = _make_admin(anon, monkeypatch)
+    old = login_as(anon, "deleted@example.com")
+    uid = anon.get("/api/auth/me", headers=old).json()["id"]
+    assert anon.delete(f"/api/admin/users/{uid}", headers=admin).is_success
+    new = login_as(anon, "replacement@example.com")
+    assert anon.get("/api/auth/me", headers=new).json()["id"] != uid
+    key = str(uuid4())
+    body = {"id": key, "title": "Release", "message": "Details"}
+    assert anon.post("/api/admin/announcements", headers=admin, json=body).is_success
+    url = "/api/announcements"
+    assert anon.get(url, headers=old).status_code == 401
+    assert anon.patch(url, headers=old, json={"ids": [key], "read": True}).status_code == 401
+    assert anon.delete(f"{url}/{key}", headers=old).status_code == 401
+    assert anon.get(url, headers=new).json()[0]["read"] is False

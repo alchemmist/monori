@@ -4,6 +4,7 @@ import { FocusTrap } from "@mantine/core";
 import { Notifications, notifications } from "@mantine/notifications";
 import { Bell, Check, ChevronLeft, TrashBin } from "@gravity-ui/icons";
 import { listenToToasts, neutralToast } from "./notify.js";
+import { useAnnouncements } from "./useAnnouncements.js";
 import { z } from "zod";
 import "./notifications.css";
 
@@ -146,13 +147,34 @@ function AnimatedNotifications() {
 }
 
 export function NotificationCenter({ scope }: { scope: string }) {
-    const { feed, mark, remove, readAll, ready } = useInbox(scope);
+    const local = useInbox(scope);
+    const { ready } = local;
     const [onlyNew, filter] = useState(false);
     const tab = useRef<HTMLButtonElement>(null);
     const [open, { toggle, close }] = useDisclosure(false, {
         onOpen: () => filter(false),
         onClose: () => tab.current!.focus(),
     });
+    const remote = useAnnouncements(scope, open);
+    const feed = [
+        ...local.feed,
+        ...remote.items.map((item) => ({ ...item, color: "var(--m-chart-2)" })),
+    ].sort((a, b) => b.time - a.time);
+    function mark(id: string, read = true) {
+        if (remote.items.some((item) => item.id === id)) remote.change([id], read);
+        else local.mark(id, read);
+    }
+    function remove(id: string) {
+        if (remote.items.some((item) => item.id === id)) remote.change([id], null);
+        else local.remove(id);
+    }
+    function readAll() {
+        local.readAll();
+        remote.change(
+            remote.items.filter((item) => !item.read).map((item) => item.id),
+            true,
+        );
+    }
     const [wasOpen] = useDebouncedValue(open, 420);
     useHotkeys(open ? [["Escape", close]] : []);
     const unread = feed.filter((item) => !item.read);
@@ -199,7 +221,10 @@ export function NotificationCenter({ scope }: { scope: string }) {
                                     </button>
                                 </div>
                             </header>
-                            {items.length === 0 && (
+                            {remote.unavailable && (
+                                <p role="status">Unable to refresh announcements.</p>
+                            )}
+                            {items.length === 0 && !remote.unavailable && (
                                 <div className="inbox-empty">
                                     <Bell width={28} height={28} />
                                     <p>{onlyNew ? "All caught up" : "No notifications yet"}</p>

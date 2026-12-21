@@ -25,6 +25,7 @@ from monori.server.app.routers import (
     accounts,
     admin,
     admin_sql,
+    announcements,
     auth_router,
     budgets,
     categories,
@@ -75,6 +76,7 @@ app.include_router(oidc.router)
 
 app.include_router(admin.router)
 app.include_router(admin_sql.router)
+app.include_router(announcements.router)
 
 
 @app.middleware("http")
