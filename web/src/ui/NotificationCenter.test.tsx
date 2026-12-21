@@ -1,9 +1,10 @@
 import { StrictMode } from "react";
 import { MantineProvider } from "@mantine/core";
 import { notifications, notificationsStore } from "@mantine/notifications";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, renderHook, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NotificationCenter } from "./NotificationCenter.js";
+import { useAnnouncements } from "./useAnnouncements.js";
 import { api } from "../api.js";
 import { showToast } from "./notify.js";
 
@@ -21,6 +22,19 @@ function openInbox() {
 
 describe("notification center", () => {
     beforeEach(() => localStorage.clear());
+    it("dismisses each selected delivery on the server", async () => {
+        const load = vi.spyOn(api, "announcements").mockResolvedValue([]);
+        const remove = vi.spyOn(api, "dismissAnnouncement").mockResolvedValue({ ok: true });
+        try {
+            const { result } = renderHook(() => useAnnouncements("user:42", false));
+            await act(async () => result.current.change(["first", "second"], null));
+            expect(remove.mock.calls).toEqual([["first"], ["second"]]);
+        } finally {
+            load.mockRestore();
+            remove.mockRestore();
+        }
+    });
+
     it("merges server announcements with local toasts and persists personal actions", async () => {
         const item = {
             id: "release",

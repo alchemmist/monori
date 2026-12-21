@@ -875,3 +875,11 @@ def test_0040_blocks_lossy_downgrade(tmp_path: pathlib.Path) -> None:
         command.downgrade(cfg, "0039")
     with closing(sqlite3.connect(path)) as db:
         assert db.execute("SELECT id FROM announcements").fetchall() == [("a",)]
+        db.execute("DELETE FROM announcements")
+        db.commit()
+    command.downgrade(cfg, "0039")
+    with closing(sqlite3.connect(path)) as db:
+        assert _revision(db) == "0039"
+        assert not db.execute(
+            "SELECT name FROM sqlite_master WHERE name IN ('announcements','announcement_inbox')"
+        ).fetchall()

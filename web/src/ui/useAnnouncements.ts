@@ -59,11 +59,16 @@ export function useAnnouncements(scope: string, open: boolean) {
         queue.current = queue.current.then(async () => {
             try {
                 if (!current()) return;
-                if (read == null) await api.dismissAnnouncement(ids[0]!);
-                else
+                if (read == null) {
+                    for (const id of ids) {
+                        if (!current()) return;
+                        await api.dismissAnnouncement(id);
+                    }
+                } else {
                     for (let i = 0; i < ids.length && current(); i += 100) {
                         await api.markAnnouncements(ids.slice(i, i + 100), read);
                     }
+                }
             } catch {
                 if (current())
                     showToast({ title: "Could not update notification", theme: "danger" });
