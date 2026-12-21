@@ -49,6 +49,7 @@ import {
     budgetCellSchema,
     cancelledResponseSchema,
     connectionSchema,
+    dashboardLayoutSchema,
     deletedCountResponseSchema,
     deletedResponseSchema,
     deltaResponseSchema,
@@ -220,7 +221,19 @@ export function rulesRequest<S extends z.ZodType>(
               },
     ).then(json(schema));
 }
+const layoutUrl = (owner: string) => `/api/dashboard/layout?owner_id=${encodeURIComponent(owner)}`;
+
 export const api = {
+    dashboardLayout: (owner: string, signal: AbortSignal) =>
+        apiFetch(layoutUrl(owner), { signal }).then(json(dashboardLayoutSchema)),
+    saveDashboardLayout: async (owner: string, layout: z.infer<typeof dashboardLayoutSchema>) => {
+        const response = await apiFetch(layoutUrl(owner), {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(layout),
+        });
+        return response.status === 409 ? null : json(dashboardLayoutSchema)(response);
+    },
     async budgetBasis(floor: string) {
         const response = await apiFetch(`/api/budgets/basis?floor=${encodeURIComponent(floor)}`);
         if (!response.ok) return json(z.never())(response);

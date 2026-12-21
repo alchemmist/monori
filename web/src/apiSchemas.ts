@@ -3,6 +3,27 @@ import { z } from "zod";
 const id = z.number().int().positive();
 const nullableId = id.nullable();
 
+const widgetSchema = z
+    .object({
+        i: z
+            .string()
+            .min(1)
+            .max(128)
+            .regex(/^[a-zA-Z0-9:_-]+$/),
+        x: z.int().min(0).max(47),
+        y: z.number().min(0).max(100000),
+        w: z.int().min(1).max(48),
+        h: z.number().positive().max(10000),
+    })
+    .refine(({ x, w }) => x + w <= 48);
+export const dashboardLayoutSchema = z.object({
+    revision: z.int().nonnegative(),
+    items: widgetSchema
+        .array()
+        .max(1000)
+        .refine((items) => new Set(items.map(({ i }) => i)).size === items.length),
+});
+
 export const accountTypeSchema = z.enum(["card", "cash", "savings", "other"]);
 export const categoryGroupKindSchema = z.enum(["income", "expense", "goal"]);
 export const connectionStatusSchema = z.enum([

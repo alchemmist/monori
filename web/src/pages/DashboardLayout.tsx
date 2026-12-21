@@ -3,7 +3,7 @@ import { ActionIcon, Button, Group } from "@mantine/core";
 import { Grip, Pencil } from "@gravity-ui/icons";
 import Grid, { useContainerWidth, type Layout } from "react-grid-layout";
 import "react-grid-layout/css/styles.css";
-import { z } from "zod";
+import { useDashboardLayout, type Widget } from "./useDashboardLayout.js";
 import AppDialog from "../ui/AppDialog.jsx";
 import { widgetCard, type WidgetCard } from "./widgetCard.js";
 import { StaticDashboard, useDashboardCards } from "./DashboardPage.jsx";
@@ -25,26 +25,6 @@ function guides(width: number) {
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${width + gap}"><pattern id="dots" patternUnits="userSpaceOnUse" width="${spacing}" height="${spacing}"><circle cx="1" cy="1" r="1"/></pattern><rect width="100%" height="100%" fill="url(#dots)"/></svg>`;
     return `url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
 }
-const geometry = z.object({
-    i: z.string(),
-    x: z
-        .int()
-        .min(0)
-        .max(cols - 1),
-    y: z.number().min(0).max(100000),
-    w: z.int().min(1).max(cols),
-    h: z.number().positive().max(10000),
-});
-type Widget = z.infer<typeof geometry>;
-
-function load(key: string): Widget[] {
-    try {
-        return geometry.array().parse(JSON.parse(localStorage.getItem(key) ?? "[]"));
-    } catch {
-        return [];
-    }
-}
-
 type Dashboard = ReturnType<typeof useDashboardCards>;
 function dashboardLayout(cards: Dashboard, annual: ReturnType<typeof useAnalyticsCards>) {
     const nodes = new Map<string, WidgetCard>();
@@ -108,12 +88,9 @@ function dashboardLayout(cards: Dashboard, annual: ReturnType<typeof useAnalytic
 type Props = Parameters<typeof useAnalyticsCards>[0] & { owner: string };
 export default function DashboardLayout({ owner, ...props }: Props) {
     const { containerRef, width, mounted } = useContainerWidth();
-    const key = `monori.dashboard.layout.v1.${owner}`;
-    const [saved, setSaved] = useState(() => load(key));
-    const [draft, setDraft] = useState<Widget[] | null>(null);
-    const [error, setError] = useState("");
+    const { saved, draft, setDraft, saving, save, cancel, error } = useDashboardLayout(owner);
     const [confirmReset, setConfirmReset] = useState(false);
-    const movable = draft !== null;
+    const movable = draft !== null && !saving;
     const pitch = gridPitch(width);
     const scale = savedStride / pitch;
     const cards = useDashboardCards({ ...props, fluidDonuts: width >= 660 });
@@ -123,7 +100,7 @@ export default function DashboardLayout({ owner, ...props }: Props) {
         const positions = new Map(source.map((item) => [item.i, item]));
         return defaults.map((item) => positions.get(item.i) ?? item);
     }
-    const items = reconcile(draft ?? saved);
+    const items = reconcile(draft ?? saved?.items ?? []);
     function limits(item: Widget) {
         const { minWidth, minHeight } = nodes.get(item.i)!;
         return {
@@ -144,20 +121,6 @@ export default function DashboardLayout({ owner, ...props }: Props) {
                     return { ...item, x, y: y / scale, w, h: h / scale };
                 }),
         );
-    }
-    function save() {
-        try {
-            if (JSON.stringify(load(key)) !== JSON.stringify(saved)) {
-                setError("Layout changed in another tab. Cancel to load the latest layout.");
-                return;
-            }
-            localStorage.setItem(key, JSON.stringify(items));
-            setSaved(items);
-            setDraft(null);
-            setError("");
-        } catch {
-            setError("Could not save this layout in your browser.");
-        }
     }
     const guide = useMemo<(React.CSSProperties & { "--dash-grid-guides": string }) | undefined>(
         () => (movable && width >= 660 ? { "--dash-grid-guides": guides(width) } : undefined),
@@ -245,27 +208,24 @@ export default function DashboardLayout({ owner, ...props }: Props) {
                             <Button
                                 variant="subtle"
                                 c="var(--m-text-dim)"
+                                disabled={saving}
                                 onClick={() => setConfirmReset(true)}
                             >
                                 Reset layout
                             </Button>
-                            <Button
-                                variant="default"
-                                onClick={() => {
-                                    setSaved(load(key));
-                                    setDraft(null);
-                                    setError("");
-                                }}
-                            >
+                            <Button variant="default" disabled={saving} onClick={cancel}>
                                 Cancel
                             </Button>
-                            <Button onClick={save}>Save</Button>
+                            <Button loading={saving} onClick={() => void save(items)}>
+                                Save
+                            </Button>
                         </Group>
                     ) : (
                         <ActionIcon
                             variant="default"
                             aria-label="Edit layout"
                             title="Edit layout"
+                            disabled={!saved}
                             onClick={() => setDraft(items)}
                         >
                             <Pencil />
@@ -288,7 +248,16 @@ export default function DashboardLayout({ owner, ...props }: Props) {
                     unsaved layout changes.
                 </AppDialog>
             )}
-            {error && <p role="alert">{error}</p>}
+            {error && (
+                <div role="alert">
+                    {error}{" "}
+                    {!saved && (
+                        <Button variant="subtle" onClick={cancel}>
+                            Retry
+                        </Button>
+                    )}
+                </div>
+            )}
             {movable && <p>Drag a grip to move a card or either bottom corner to resize.</p>}
             {renderGrid(main, mainResize)}
             <div className="dash-section">

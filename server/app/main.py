@@ -29,6 +29,7 @@ from monori.server.app.routers import (
     budgets,
     categories,
     connections,
+    dashboard,
     export,
     groups,
     imports,
@@ -70,6 +71,7 @@ app = FastAPI(lifespan=lifespan, title="monori", docs_url="/api-docs", redoc_url
 
 
 app.include_router(auth_router.router)
+app.include_router(dashboard.router)
 app.include_router(oidc.router)
 
 

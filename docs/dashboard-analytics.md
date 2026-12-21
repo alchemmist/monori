@@ -13,10 +13,15 @@ its grip, or drag either lower corner to resize it. The dashboard and yearly
 analytics have separate grids. Cards stay in their own section. When you widen
 a card, its neighbor slides sideways if there is room, then moves down.
 
-**Save** stores both sections in this browser for the current user. **Cancel**
-discards changes. To restore the original positions, choose **Reset layout**
-and then **Save**. Narrow screens use the standard mobile layout without
-changing your saved positions.
+**Save** stores both sections in your account. Open the dashboard on another
+device or reload it to see the saved layout. If another device saved changes
+first, **Cancel** discards your draft and reloads the latest layout. To restore
+the original positions, choose **Reset layout**, confirm, then **Save**. Narrow
+screens use the standard mobile layout without changing your saved positions.
+
+The first browser with an existing layout imports it only if the account
+has no saved layout. The demo and the two category chart selections remain
+browser-local.
 
 ## KPIs
 

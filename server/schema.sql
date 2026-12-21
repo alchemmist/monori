@@ -714,3 +714,8 @@ CREATE TABLE IF NOT EXISTS transaction_rules (
   revision INTEGER NOT NULL,
   document TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS dashboard_layouts (
+  user_id INTEGER PRIMARY KEY REFERENCES users (id) ON DELETE CASCADE,
+  revision INTEGER NOT NULL,
+  document TEXT NOT NULL
+);
