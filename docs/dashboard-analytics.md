@@ -12,11 +12,21 @@ On a wide screen, select the **pencil** next to the account filter. Drag a card 
 its grip, or drag either lower corner to resize it. The dashboard and yearly
 analytics have separate grids. Cards stay in their own section. When you widen
 a card, its neighbor slides sideways if there is room, then moves down.
+Horizontal edges snap to 96 positions across the grid, so two equal cards
+can span the same width as three minimum-width cards.
 
-**Save** stores both sections in this browser for the current user. **Cancel**
-discards changes. To restore the original positions, choose **Reset layout**
-and then **Save**. Narrow screens use the standard mobile layout without
-changing your saved positions.
+**Save** stores both sections in your account. Open the dashboard on another
+device or reload it to see the saved layout. If another device saved changes
+first, **Cancel** discards your draft and reloads the latest layout. To restore
+the original positions, choose **Reset layout**, confirm, then **Save**. Narrow
+screens use the standard mobile layout without changing your saved positions.
+
+The first browser with an existing layout imports it only if the account
+has no saved layout. To recover edits saved by an older tab, open Edit layout
+in the same browser, select Load browser layout, review the draft, then Save
+or Cancel. This never replaces the account layout automatically.
+The demo reads legacy layouts until its first save, then uses a separate
+v2 browser key for half steps. Both category chart selections remain local.
 
 ## KPIs
 

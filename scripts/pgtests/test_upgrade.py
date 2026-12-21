@@ -16,7 +16,7 @@ from monori.server.app.workbook.export import build_workbook
 from monori.server.tests.refund_history import add_part_link, seed_refund_history
 
 
-@pytest.fixture(params=["0036", "0037", "0038", "0039", "0040"])
+@pytest.fixture(params=["0036", "0037", "0038", "0039", "0040", "0041"])
 def pg_source(tmp_path, request):
     path = tmp_path / "history.sqlite"
     target = seed_refund_history(path)
@@ -48,10 +48,12 @@ def test_refund_upgrade(pg_target, pg_source):
             db.execute((migrations / "0039_transaction_rules.sql").read_text())
         if version < "0040":
             db.execute((migrations / "0040_announcements.sql").read_text())
+        if version < "0041":
+            db.execute((migrations / "0041_dashboard_layouts.sql").read_text())
         db.commit()
         if version == "0036":
             link_refund(4, RefundBody(originalId=3, partUid=target), user_by_id(1))
-        assert db.execute("SELECT version_num FROM alembic_version").fetchone() == ("0040",)
+        assert db.execute("SELECT version_num FROM alembic_version").fetchone() == ("0041",)
         metadata = db.execute("SELECT currency,card FROM transactions WHERE id=3").fetchone()
         assert metadata == (("RUB", "1234") if version >= "0038" else ("", ""))
         assert db.execute(

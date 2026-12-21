@@ -711,6 +711,7 @@ it.each([true, false])(
             if (demo) atDemo("/demo/dashboard");
             else {
                 localStorage.setItem("monori_token", "session");
+                vi.mocked(api.dashboardLayout).mockResolvedValue({ revision: 0, items: [] });
                 const user = { id: 42, email: "owner@example.com" };
                 vi.mocked(api.authMe).mockResolvedValue(user);
                 useStore.setState({ user, authChecked: true });

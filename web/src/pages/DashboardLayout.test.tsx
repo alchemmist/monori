@@ -1,4 +1,4 @@
-import { act, fireEvent, within } from "@testing-library/react";
+import { act, fireEvent, waitFor, within } from "@testing-library/react";
 import type { GridLayoutProps } from "react-grid-layout";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { computeRange } from "../engine/budget.js";
@@ -13,6 +13,8 @@ vi.mock("react-grid-layout", async (importOriginal) => ({
     default: ({
         children,
         layout = [],
+        onDragStart,
+        onDragStop,
         onResizeStart,
         onResizeStop,
         dragConfig,
@@ -21,12 +23,23 @@ vi.mock("react-grid-layout", async (importOriginal) => ({
             {dragConfig?.enabled === true && (
                 <button
                     onClick={({ nativeEvent }) => {
-                        const next = layout.map((item) => ({ ...item, w: 16 }));
+                        const next = layout.map((item) => ({ ...item, w: 32 }));
                         onResizeStart?.(layout, null, null, null, nativeEvent, null);
                         onResizeStop?.(next, null, null, null, nativeEvent, null);
                     }}
                 >
                     Resize section
+                </button>
+            )}
+            {dragConfig?.enabled === true && (
+                <button
+                    onClick={({ nativeEvent }) => {
+                        const next = layout.map((item) => ({ ...item, y: item.y + 1 }));
+                        onDragStart?.(layout, null, null, null, nativeEvent, null);
+                        onDragStop?.(next, null, null, null, nativeEvent, null);
+                    }}
+                >
+                    Move down
                 </button>
             )}
             {children}
@@ -45,10 +58,10 @@ vi.mock("@mantine/charts", () => {
         ),
     };
 });
-const key = "monori.dashboard.layout.v1.demo";
-function dashboard() {
+const key = "monori.dashboard.layout.v2.demo";
+function dashboard(owner = "demo") {
     const results = computeRange(seed(), 2025, 2026);
-    return <DashboardLayout firstYear={2025} lastYear={2026} results={results} owner="demo" />;
+    return <DashboardLayout firstYear={2025} lastYear={2026} results={results} owner={owner} />;
 }
 beforeEach(() => {
     resetStore();
@@ -243,4 +256,108 @@ it("edits accounts added mid-draft without losing annual changes", () => {
             expect.objectContaining({ i: "year:income", w: 16 }),
         ]),
     );
+});
+
+const accountKey = "monori.dashboard.layout.v1.42";
+const url = "/api/dashboard/layout?owner_id=42";
+const card = { i: "year:income", x: 7.5, y: 0, w: 18.5, h: 2 };
+const empty = { revision: 0, items: [] };
+const remote = { revision: 3, items: [card] };
+const edit = () => screen.getByRole("button", { name: "Edit layout" });
+const annualRows = () => screen.getAllByTestId("grid")[1]!.getAttribute("data-rows");
+
+it("imports browser geometry only for a new account and accepts a concurrent winner", async () => {
+    const items = [{ ...card, w: 20 }];
+    localStorage.setItem(accountKey, JSON.stringify(items));
+    const fetch = vi
+        .fn()
+        .mockResolvedValueOnce(Response.json(empty))
+        .mockResolvedValueOnce(new Response(null, { status: 409 }))
+        .mockResolvedValueOnce(Response.json(remote));
+    vi.stubGlobal("fetch", fetch);
+    renderUI(dashboard("42"));
+    expect(screen.getByRole("status", { name: "Loading" })).toBeVisible();
+    await waitFor(() => expect(edit()).toBeEnabled());
+    expect(fetch).toHaveBeenNthCalledWith(
+        2,
+        url,
+        expect.objectContaining({ method: "PUT", body: JSON.stringify({ revision: 0, items }) }),
+    );
+    expect(annualRows()).toContain('"i":"year:income","x":15,"y":0,"w":37');
+});
+
+it("prefers the account layout, retains failed edits and saves both sections on retry", async () => {
+    localStorage.setItem(accountKey, JSON.stringify([{ ...card, w: 20 }]));
+    const fetch = vi
+        .fn<typeof globalThis.fetch>()
+        .mockResolvedValueOnce(Response.json(remote))
+        .mockRejectedValueOnce(new Error("offline"))
+        .mockResolvedValueOnce(Response.json({ revision: 4, items: [{ ...card, w: 16 }] }));
+    vi.stubGlobal("fetch", fetch);
+    renderUI(dashboard("42"));
+    await waitFor(() => expect(edit()).toBeEnabled());
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(annualRows()).toContain('"i":"year:income","x":15,"y":0,"w":37');
+    click("Edit layout");
+    click("Load browser layout");
+    expect(annualRows()).toContain('"i":"year:income","x":15,"y":0,"w":40');
+    expect(fetch).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getAllByText("Resize section")[1]!);
+    click("Save");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not save");
+    click("Save");
+    await waitFor(() => expect(edit()).toBeEnabled());
+    const [path, request] = fetch.mock.calls[2]!;
+    expect(path).toBe(url);
+    expect(request?.method).toBe("PUT");
+    expect(request?.body).toContain('"revision":3');
+    expect(request?.body).toContain('"i":"metric:net"');
+    expect(request?.body).toContain('"i":"year:income","x":7.5,"y":0,"w":16');
+});
+
+it("blocks edits after a failed read and reloads the winning layout on cancel", async () => {
+    const fetch = vi
+        .fn()
+        .mockRejectedValueOnce(new Error("offline"))
+        .mockResolvedValueOnce(Response.json(empty))
+        .mockResolvedValueOnce(new Response(null, { status: 409 }))
+        .mockResolvedValueOnce(Response.json(remote));
+    vi.stubGlobal("fetch", fetch);
+    localStorage.removeItem(accountKey);
+    renderUI(dashboard("42"));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not load");
+    expect(edit()).toBeDisabled();
+    click("Retry");
+    await waitFor(() => expect(edit()).toBeEnabled());
+    click("Edit layout");
+    click("Save");
+    expect(await screen.findByRole("alert")).toHaveTextContent("another device");
+    click("Cancel");
+    await waitFor(() => expect(edit()).toBeEnabled());
+    expect(annualRows()).toContain('"i":"year:income","x":15,"y":0,"w":37');
+});
+
+it("asks for a reload instead of retrying a save under a different account", async () => {
+    vi.stubGlobal(
+        "fetch",
+        vi
+            .fn()
+            .mockResolvedValueOnce(Response.json(remote))
+            .mockResolvedValueOnce(new Response(null, { status: 403 })),
+    );
+    renderUI(dashboard("42"));
+    await waitFor(() => expect(edit()).toBeEnabled());
+    click("Edit layout");
+    click("Save");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Account changed. Reload");
+    expect(screen.getByText("Cancel")).toBeEnabled();
+});
+
+it("preserves fractional horizontal geometry when dragging vertically", () => {
+    localStorage.setItem(key, JSON.stringify([card]));
+    renderUI(dashboard());
+    click("Edit layout");
+    fireEvent.click(screen.getAllByText("Move down")[1]!);
+    click("Save");
+    expect(JSON.parse(localStorage.getItem(key)!)).toContainEqual({ ...card, y: 25 / 55 });
 });

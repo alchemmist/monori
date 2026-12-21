@@ -729,3 +729,9 @@ CREATE TABLE IF NOT EXISTS announcement_inbox (
   is_read INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (user_id, announcement_id)
 );
+
+CREATE TABLE IF NOT EXISTS dashboard_layouts (
+  user_id INTEGER PRIMARY KEY REFERENCES users (id) ON DELETE CASCADE,
+  revision INTEGER NOT NULL,
+  document TEXT NOT NULL
+);

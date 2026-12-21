@@ -3,7 +3,8 @@ import { ActionIcon, Button, Group } from "@mantine/core";
 import { Grip, Pencil } from "@gravity-ui/icons";
 import Grid, { cloneLayout, useContainerWidth, type Layout } from "react-grid-layout";
 import "react-grid-layout/css/styles.css";
-import { z } from "zod";
+import { useDashboardLayout, type Widget } from "./useDashboardLayout.js";
+import PageLoader from "../components/PageLoader.jsx";
 import AppDialog from "../ui/AppDialog.jsx";
 import { widgetCard, type WidgetCard } from "./widgetCard.js";
 import { StaticDashboard, useDashboardCards } from "./DashboardPage.jsx";
@@ -12,39 +13,21 @@ import { createResizeBehavior } from "./dashboardResize.js";
 import { createDashboardScroll } from "./dashboardScroll.js";
 import "./dashboardLayout.css";
 
-// Persist quarter columns and 55px vertical units independently of viewport size.
+// Keep the 48-unit storage format and row pitch; each horizontal unit has two snap points.
 const steps = 4,
-    cols = 12 * steps,
+    subdivisions = 2,
+    cols = 12 * steps * subdivisions,
     gap = 12,
     savedStride = 55;
-const gridPitch = (width: number) => (width + gap) / cols;
+const gridPitch = (width: number) => (width + gap) / (12 * steps);
 const yearly = (item: Widget) => item.i.startsWith("year:");
 function guides(width: number) {
     const pitch = gridPitch(width);
-    const spacing = pitch / Math.round(pitch / gap);
+    const snap = pitch / subdivisions;
+    const spacing = snap / Math.max(1, Math.round(snap / gap));
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${width + gap}"><pattern id="dots" patternUnits="userSpaceOnUse" width="${spacing}" height="${spacing}"><circle cx="1" cy="1" r="1"/></pattern><rect width="100%" height="100%" fill="url(#dots)"/></svg>`;
     return `url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
 }
-const geometry = z.object({
-    i: z.string(),
-    x: z
-        .int()
-        .min(0)
-        .max(cols - 1),
-    y: z.number().min(0).max(100000),
-    w: z.int().min(1).max(cols),
-    h: z.number().positive().max(10000),
-});
-type Widget = z.infer<typeof geometry>;
-
-function load(key: string): Widget[] {
-    try {
-        return geometry.array().parse(JSON.parse(localStorage.getItem(key) ?? "[]"));
-    } catch {
-        return [];
-    }
-}
-
 type Dashboard = ReturnType<typeof useDashboardCards>;
 function dashboardLayout(cards: Dashboard, annual: ReturnType<typeof useAnalyticsCards>) {
     const nodes = new Map<string, WidgetCard>();
@@ -108,12 +91,10 @@ function dashboardLayout(cards: Dashboard, annual: ReturnType<typeof useAnalytic
 type Props = Parameters<typeof useAnalyticsCards>[0] & { owner: string };
 export default function DashboardLayout({ owner, ...props }: Props) {
     const { containerRef, width, mounted } = useContainerWidth();
-    const key = `monori.dashboard.layout.v1.${owner}`;
-    const [saved, setSaved] = useState(() => load(key));
-    const [draft, setDraft] = useState<Widget[] | null>(null);
-    const [error, setError] = useState("");
+    const { browserLayout, saved, draft, setDraft, saving, save, cancel, error } =
+        useDashboardLayout(owner);
     const [confirmReset, setConfirmReset] = useState(false);
-    const movable = draft !== null;
+    const movable = draft !== null && !saving;
     const pitch = gridPitch(width);
     const scale = savedStride / pitch;
     const cards = useDashboardCards({ ...props, fluidDonuts: width >= 660 });
@@ -123,11 +104,11 @@ export default function DashboardLayout({ owner, ...props }: Props) {
         const positions = new Map(source.map((item) => [item.i, item]));
         return defaults.map((item) => positions.get(item.i) ?? item);
     }
-    const items = reconcile(draft ?? saved);
+    const items = reconcile(draft ?? saved?.items ?? []);
     function limits(item: Widget) {
         const { minWidth, minHeight } = nodes.get(item.i)!;
         return {
-            minW: Math.ceil((minWidth + gap) / pitch),
+            minW: Math.ceil((minWidth + gap) / pitch) * subdivisions,
             minH: Math.ceil((minHeight + gap) / pitch),
         };
     }
@@ -151,27 +132,13 @@ export default function DashboardLayout({ owner, ...props }: Props) {
                     // Do not persist rounding or minimum sizes imposed by the viewport.
                     return {
                         i: item.i,
-                        x: box.x === old.x && box.w === old.w ? item.x : box.x,
+                        x: box.x === old.x && box.w === old.w ? item.x : box.x / subdivisions,
                         y: box.y === old.y ? item.y : box.y / scale,
-                        w: box.w === old.w ? item.w : box.w,
+                        w: box.w === old.w ? item.w : box.w / subdivisions,
                         h: box.h === old.h ? item.h : box.h / scale,
                     };
                 }),
         );
-    }
-    function save() {
-        try {
-            if (JSON.stringify(load(key)) !== JSON.stringify(saved)) {
-                setError("Layout changed in another tab. Cancel to load the latest layout.");
-                return;
-            }
-            localStorage.setItem(key, JSON.stringify(items));
-            setSaved(items);
-            setDraft(null);
-            setError("");
-        } catch {
-            setError("Could not save this layout in your browser.");
-        }
     }
     const guide = useMemo<(React.CSSProperties & { "--dash-grid-guides": string }) | undefined>(
         () => (movable && width >= 660 ? { "--dash-grid-guides": guides(width) } : undefined),
@@ -225,10 +192,10 @@ export default function DashboardLayout({ owner, ...props }: Props) {
                     layout={section.map((item) => {
                         const { i, x, y, w, h } = item;
                         const { minW, minH } = limits(item);
-                        const span = Math.max(w, minW);
+                        const span = Math.max(w * subdivisions, minW);
                         return {
                             i,
-                            x: Math.min(x, cols - span),
+                            x: Math.min(x * subdivisions, cols - span),
                             y: Math.round(y * scale),
                             w: span,
                             h: Math.max(Math.round(h * scale), minH),
@@ -259,6 +226,12 @@ export default function DashboardLayout({ owner, ...props }: Props) {
                 <StaticAnalytics cards={annual} />
             </section>
         );
+    if (!saved && !error)
+        return (
+            <section ref={containerRef}>
+                <PageLoader />
+            </section>
+        );
     return (
         <section className="dash-grid" ref={containerRef}>
             <Group className="dash-head" justify="space-between" mb="md">
@@ -269,30 +242,36 @@ export default function DashboardLayout({ owner, ...props }: Props) {
                     {cards.filter}
                     {draft ? (
                         <Group gap="xs">
+                            {browserLayout.length > 0 && (
+                                <Button
+                                    variant="subtle"
+                                    disabled={saving}
+                                    onClick={() => setDraft(browserLayout)}
+                                >
+                                    Load browser layout
+                                </Button>
+                            )}
                             <Button
                                 variant="subtle"
                                 c="var(--m-text-dim)"
+                                disabled={saving}
                                 onClick={() => setConfirmReset(true)}
                             >
                                 Reset layout
                             </Button>
-                            <Button
-                                variant="default"
-                                onClick={() => {
-                                    setSaved(load(key));
-                                    setDraft(null);
-                                    setError("");
-                                }}
-                            >
+                            <Button variant="default" disabled={saving} onClick={cancel}>
                                 Cancel
                             </Button>
-                            <Button onClick={save}>Save</Button>
+                            <Button loading={saving} onClick={() => void save(items)}>
+                                Save
+                            </Button>
                         </Group>
                     ) : (
                         <ActionIcon
                             variant="default"
                             aria-label="Edit layout"
                             title="Edit layout"
+                            disabled={!saved}
                             onClick={() => setDraft(items)}
                         >
                             <Pencil />
@@ -315,7 +294,16 @@ export default function DashboardLayout({ owner, ...props }: Props) {
                     unsaved layout changes.
                 </AppDialog>
             )}
-            {error && <p role="alert">{error}</p>}
+            {error && (
+                <div role="alert">
+                    {error}{" "}
+                    {!saved && (
+                        <Button variant="subtle" onClick={cancel}>
+                            Retry
+                        </Button>
+                    )}
+                </div>
+            )}
             {movable && <p>Drag a grip to move a card or either bottom corner to resize.</p>}
             {renderGrid(main, mainResize)}
             <div className="dash-section">

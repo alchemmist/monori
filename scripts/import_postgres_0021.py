@@ -1,5 +1,5 @@
 """
-Transfer Monori revisions 0021 through 0040 into an empty PostgreSQL database atomically.
+Transfer Monori revisions 0021 through 0041 into an empty PostgreSQL database atomically.
 
 Usage: DATABASE_URL (from secret) python scripts/import_postgres_0021.py /path/to/monori.db
 The source is opened read-only. Use a cold source for the final switch.
@@ -51,7 +51,7 @@ def transfer(src, dst):
     ):
         raise ValueError("Invalid SQLite source")
     versions = src.execute("SELECT version_num FROM alembic_version").fetchall()
-    if len(versions) != 1 or versions[0][0] not in {"0021", "0022", "0023", "0024", "0025", "0026", "0027", "0028", "0029", "0030", "0031", "0032", "0033", "0034", "0035", "0036", "0037", "0038", "0039", "0040"}:
+    if len(versions) != 1 or versions[0][0] not in {"0021", "0022", "0023", "0024", "0025", "0026", "0027", "0028", "0029", "0030", "0031", "0032", "0033", "0034", "0035", "0036", "0037", "0038", "0039", "0040", "0041"}:
         raise ValueError("Unsupported source revision")
     if dst.execute(
         "SELECT 1 FROM information_schema.tables WHERE table_schema='public' LIMIT 1"
@@ -77,6 +77,7 @@ def transfer(src, dst):
         "0038_transaction_metadata.sql",
         "0039_transaction_rules.sql",
         "0040_announcements.sql",
+        "0041_dashboard_layouts.sql",
     ):
         if migration[:4] <= versions[0][0]:
             dst.execute(SCHEMA.with_name(migration).read_text())
