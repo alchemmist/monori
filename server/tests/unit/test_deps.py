@@ -1,10 +1,11 @@
 # Copyright (c) 2026
+import json
 import sqlite3
 
 from monori.server.app.deps import serialize_transactions
 
 
-def test_serialize_transactions_chunks_split_lookup() -> None:
+def test_serialize_transactions_uses_one_split_lookup_for_the_entire_page() -> None:
     connection = sqlite3.connect(":memory:")
     connection.row_factory = sqlite3.Row
     connection.executescript(
@@ -52,8 +53,8 @@ def test_serialize_transactions_chunks_split_lookup() -> None:
     result = serialize_transactions(cursor, rows)
 
     split_queries = [statement for statement in statements if "FROM splits" in statement]
-    ids = [statement.partition(" IN (")[2].partition(") ORDER")[0] for statement in split_queries]
-    assert [chunk.count(",") + 1 for chunk in ids] == [500, 500, 1]
+    assert len(split_queries) == 1
+    assert json.dumps(list(range(1, 1002))) in split_queries[0]
     assert result[0].splits[0].category_id == 7
     assert result[0].refund_ids == [1001]
     assert result[0].refund_amounts == {1001: -1}
