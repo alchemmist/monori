@@ -554,16 +554,23 @@ diff --git a/web/src/Added.test.tsx b/web/src/Added.test.tsx
     assert not executor.path.exists()
 
 
-def test_discover_repository_collects_each_runner() -> None:
+def test_discover_repository_collects_each_runner(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    unit = tmp_path / "server/tests/unit"
+    unit.mkdir(parents=True)
+    (unit / "test_emails.py").write_text("def test_email() -> None:\n    pass\n")
+    (unit / "test_deps.py").write_text("def test_lookup() -> None:\n    pass\n")
     patch = """
 diff --git a/server/tests/unit/test_emails.py b/server/tests/unit/test_emails.py
 +++ b/server/tests/unit/test_emails.py
-@@ -37,0 +38 @@
-+def test_canonical_email_is_idempotent() -> None:
+@@ -0,0 +1 @@
++def test_email() -> None:
 diff --git a/server/tests/unit/test_deps.py b/server/tests/unit/test_deps.py
 +++ b/server/tests/unit/test_deps.py
-@@ -6,0 +7 @@
-+def test_serialize_transactions_chunks_split_lookup() -> None:
+@@ -0,0 +1 @@
++def test_lookup() -> None:
 diff --git a/web/src/b.test.tsx b/web/src/b.test.tsx
 +++ b/web/src/b.test.tsx
 @@ -10,0 +11 @@
@@ -595,8 +602,8 @@ diff --git a/web/e2e/theme.spec.ts b/web/e2e/theme.spec.ts
             if command[0] == "uv":
                 deps = "server/tests/unit/test_deps.py"
                 emails = "server/tests/unit/test_emails.py"
-                deps_test = "test_serialize_transactions_chunks_split_lookup"
-                emails_test = "test_canonical_email_is_idempotent"
+                deps_test = "test_lookup"
+                emails_test = "test_email"
                 output = f"{deps}::{deps_test}\n{emails}::{emails_test}"
                 return ProcessResult(0, output, 0.1)
             if "vitest" in command[0]:
