@@ -1,6 +1,7 @@
 import { notifications } from "@mantine/notifications";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { readPendingAnnouncement } from "./AnnouncementComposer.js";
 import AdminPage from "./AdminPage.jsx";
 import { api } from "../api.js";
 import { act } from "@testing-library/react";
@@ -170,11 +171,17 @@ describe("AdminPage", () => {
             window.removeEventListener("monori:announcements", delivered);
         }
     });
+    it("treats a corrupt pending announcement as absent", () => {
+        sessionStorage.setItem("broken", "invalid");
+        expect(readPendingAnnouncement("broken")).toBeNull();
+    });
+
     it("recovers an unconfirmed broadcast after a remount until delivery is confirmed", async () => {
         const publish = vi
             .spyOn(api, "publishAnnouncement")
             .mockRejectedValueOnce(new Error("Lost response"))
             .mockResolvedValue({ recipients: 2 });
+        useStore.setState({ user: { id: 42, email: "admin@example.com" } });
         const first = renderUI(<AdminPage />);
         await first.user.click(await screen.findByRole("button", { name: "New notification" }));
         const editor = within(await screen.findByRole("dialog"));
@@ -183,6 +190,9 @@ describe("AdminPage", () => {
         await first.user.click(editor.getByText("Preview"));
         await first.user.click(editor.getByText("Send to everyone"));
         await editor.findByRole("alert");
+        expect(readPendingAnnouncement("monori:pending-announcement:42")).toEqual(
+            publish.mock.calls[0]?.[0],
+        );
         first.unmount();
         const second = renderUI(<AdminPage />);
         await second.user.click(await screen.findByRole("button", { name: "New notification" }));

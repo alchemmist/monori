@@ -9,10 +9,9 @@ import { showToast } from "../ui/notify.js";
 const draftSchema = z.strictObject({ id: z.uuid(), title: z.string(), message: z.string() });
 type Draft = z.infer<typeof draftSchema>;
 
-function recover(key: string) {
+export function readPendingAnnouncement(key: string): Draft | null {
     try {
-        const saved = sessionStorage.getItem(key);
-        return saved == null ? null : draftSchema.parse(JSON.parse(saved));
+        return draftSchema.nullable().parse(JSON.parse(sessionStorage.getItem(key) ?? "null"));
     } catch {
         return null;
     }
@@ -22,7 +21,7 @@ export function AnnouncementComposer({ users }: { users: number }) {
     const [session] = useState(readToken);
     const owner = useStore((state) => state.user?.id);
     const storageKey = `monori:pending-announcement:${String(owner)}`;
-    const [retry, setRetry] = useState<Draft | null>(() => recover(storageKey));
+    const [retry, setRetry] = useState<Draft | null>(() => readPendingAnnouncement(storageKey));
     const [opened, open] = useState(false);
     const [title, setTitle] = useState(retry?.title ?? "");
     const [message, setMessage] = useState(retry?.message ?? "");
