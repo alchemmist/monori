@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useState, type MouseEvent } from "react";
-import { AreaChart, BarChart } from "@mantine/charts";
-import { Button } from "@mantine/core";
-import { ChartBoundary } from "../components/ChartCard.jsx";
+import { AnnouncementComposer } from "./AnnouncementComposer.js";
+import { Magnifier } from "@gravity-ui/icons";
+import { Button, Group, TextInput } from "@mantine/core";
 import { api } from "../api.js";
 import { money, normalizeKop } from "../format.js";
-import { SERIES, cartesian } from "./chartTheme.js";
 import { showToast } from "../ui/notify.js";
 import { useStore } from "../store.js";
 import "./dashboard.css";
@@ -33,6 +32,7 @@ const fmtBytes = (n: number | null | undefined) => {
 };
 
 export default function AdminPage() {
+    const [query, setQuery] = useState("");
     const [overview, setOverview] = useState<AdminOverview | null>(null);
     const [users, setUsers] = useState<AdminUserSummary[] | null>(null);
     const [activity, setActivity] = useState<AdminActivity | null>(null);
@@ -86,20 +86,26 @@ export default function AdminPage() {
         return <div className="admin-error">Failed to load admin data: {error}</div>;
     if (overview == null || users == null || activity == null) return null;
 
+    const matching = users.filter((user) =>
+        user.email.toLowerCase().includes(query.trim().toLowerCase()),
+    );
     return (
-        <div className="fade-in">
+        <div className="fade-in admin-page">
             <div className="admin-page__head">
                 <h1 className="page-title">Admin</h1>
-                <Button
-                    size="xs"
-                    variant="subtle"
-                    onClick={() => openTab("admin-sql", {}, "admin-sql")}
-                >
-                    SQL console
-                </Button>
+                <Group gap="xs">
+                    <AnnouncementComposer users={users.length} />
+                    <Button
+                        size="xs"
+                        variant="subtle"
+                        onClick={() => openTab("admin-sql", {}, "admin-sql")}
+                    >
+                        SQL console
+                    </Button>
+                </Group>
             </div>
 
-            <div className="kpi-row admin-kpis">
+            <div className="card admin-kpis">
                 <Kpi
                     label="Users"
                     value={overview.totals.users}
@@ -122,76 +128,82 @@ export default function AdminPage() {
                 <Kpi label="Database" value={fmtBytes(overview.dbSizeBytes)} sub="on disk" />
             </div>
 
-            <div className="charts-grid">
-                <div className="card chart-card">
-                    <div className="chart-card__head">
-                        <div className="chart-card__title">Registrations by month</div>
-                    </div>
-                    <div className="chart-card__body">
-                        <ChartBoundary>
-                            <BarChart
-                                h="100%"
-                                data={overview.registrations}
-                                dataKey="month"
-                                series={[
-                                    { name: "count", label: "Registrations", color: SERIES.accent },
-                                ]}
-                                {...cartesian}
-                            />
-                        </ChartBoundary>
-                    </div>
+            <div className="card admin-users">
+                <div className="chart-card__head">
+                    <div className="chart-card__title">Users</div>
+                    <TextInput
+                        size="xs"
+                        aria-label="Search users by email"
+                        placeholder="Search by email"
+                        leftSection={<Magnifier width={14} height={14} />}
+                        type="search"
+                        value={query}
+                        onChange={(event) => setQuery(event.currentTarget.value)}
+                    />
                 </div>
-                <div className="card chart-card">
-                    <div className="chart-card__head">
-                        <div className="chart-card__title">
-                            API activity
-                            <span className="chart-card__hint"> · requests per day, 30 days</span>
-                        </div>
-                    </div>
-                    <div className="chart-card__body">
-                        <ChartBoundary>
-                            <AreaChart
-                                h="100%"
-                                data={activity.daily}
-                                dataKey="day"
-                                series={[
-                                    { name: "count", label: "Requests", color: SERIES.income },
-                                ]}
-                                withDots={false}
-                                xAxisProps={{
-                                    tickFormatter: (d: string) => d.slice(5),
-                                    minTickGap: 24,
-                                }}
-                                {...cartesian}
-                            />
-                        </ChartBoundary>
-                    </div>
+                <div className="admin-table-wrap">
+                    <table className="admin-table">
+                        <thead>
+                            <tr>
+                                <th>Email</th>
+                                <th>Registered</th>
+                                <th>Last login</th>
+                                <th className="num">Accounts</th>
+                                <th className="num">Transactions</th>
+                                <th>Last transaction</th>
+                                <th className="num">Budgets</th>
+                                <th>Bank sync</th>
+                                <th />
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {matching.map((u) => (
+                                <UserRow
+                                    key={u.id}
+                                    user={u}
+                                    open={detail?.user.id === u.id}
+                                    onOpen={() => openDetail(u.id)}
+                                    onDeleted={() => {
+                                        setDetail(null);
+                                        reload();
+                                    }}
+                                />
+                            ))}
+                        </tbody>
+                    </table>
                 </div>
-                <div className="card chart-card">
-                    <div className="chart-card__head">
-                        <div className="chart-card__title">
-                            Feature usage
-                            <span className="chart-card__hint"> · last 30 days</span>
-                        </div>
+                {matching.length === 0 && <p className="admin-empty">No matching users</p>}
+                {detail && matching.some((u) => u.id === detail.user.id) && (
+                    <UserDetail detail={detail} />
+                )}
+            </div>
+            <div className="admin-activity">
+                <details className="card admin-stats">
+                    <summary>Activity breakdown</summary>
+                    <div className="admin-breakdown">
+                        <Counts
+                            title="Registrations by month"
+                            entries={overview.registrations
+                                .map((r) => ({ label: r.month, count: r.count }))
+                                .reverse()}
+                        />
+                        <Counts
+                            title="Daily API requests · 30 days"
+                            entries={activity.daily
+                                .map((r) => ({ label: r.day, count: r.count }))
+                                .reverse()}
+                        />
+                        <Counts
+                            title="Feature usage · 30 days"
+                            entries={activity.features.map((r) => ({
+                                label: r.feature,
+                                count: r.count,
+                            }))}
+                        />
                     </div>
-                    <div className="chart-card__body">
-                        <ChartBoundary>
-                            <BarChart
-                                h="100%"
-                                data={activity.features}
-                                dataKey="feature"
-                                series={[
-                                    { name: "count", label: "Requests", color: SERIES.warning },
-                                ]}
-                                {...cartesian}
-                            />
-                        </ChartBoundary>
-                    </div>
-                </div>
-                <div className="card chart-card">
-                    <div className="chart-card__head">
-                        <div className="chart-card__title">Recent logins</div>
-                    </div>
+                </details>
+                <details className="card admin-stats">
+                    <summary>Recent logins</summary>
                     <ul className="admin-logins">
                         {activity.recentLogins.slice(0, 12).map((l, i) => (
                             <li key={i}>
@@ -203,45 +215,33 @@ export default function AdminPage() {
                             <li className="admin-empty">No logins yet</li>
                         )}
                     </ul>
-                </div>
-            </div>
-
-            <div className="card admin-users">
-                <div className="chart-card__head">
-                    <div className="chart-card__title">Users</div>
-                </div>
-                <table className="admin-table">
-                    <thead>
-                        <tr>
-                            <th>Email</th>
-                            <th>Registered</th>
-                            <th>Last login</th>
-                            <th className="num">Accounts</th>
-                            <th className="num">Transactions</th>
-                            <th>Last transaction</th>
-                            <th className="num">Budgets</th>
-                            <th>Bank sync</th>
-                            <th />
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {users.map((u) => (
-                            <UserRow
-                                key={u.id}
-                                user={u}
-                                open={detail?.user.id === u.id}
-                                onOpen={() => openDetail(u.id)}
-                                onDeleted={() => {
-                                    setDetail(null);
-                                    reload();
-                                }}
-                            />
-                        ))}
-                    </tbody>
-                </table>
-                {detail && <UserDetail detail={detail} />}
+                </details>
             </div>
         </div>
+    );
+}
+
+function Counts({
+    title,
+    entries,
+}: {
+    title: string;
+    entries: { label: string; count: number }[];
+}) {
+    const rows = entries.filter((row) => row.count > 0);
+    return (
+        <section>
+            <h3>{title}</h3>
+            <ul className="admin-logins">
+                {rows.length === 0 && <li className="admin-empty">No activity yet</li>}
+                {rows.map((row) => (
+                    <li key={row.label}>
+                        <span>{row.label}</span>
+                        <strong>{row.count.toLocaleString("ru-RU")}</strong>
+                    </li>
+                ))}
+            </ul>
+        </section>
     );
 }
 
@@ -257,7 +257,7 @@ function Kpi({
     color?: string;
 }) {
     return (
-        <div className="card kpi">
+        <div className="kpi">
             <div className="kpi__label">{label}</div>
             <div
                 className="kpi__value"

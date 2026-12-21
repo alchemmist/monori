@@ -363,3 +363,28 @@ def test_admin_balance_counts_visible_split_parent_once(
     account = client.get(url, headers=admin).json()["accounts"][0]
     assert account["balance"] == 0
     assert account["transactions"] == 1
+
+
+def test_announcement_delivery(anon: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    admin = _make_admin(anon, monkeypatch)
+    user = login_as(anon, "reader@example.com")
+    url = "/api/announcements"
+    send = "/api/admin/announcements"
+    key = "a5916375-c64b-4183-ac9f-79673c12e116"
+    body = {"id": key, "title": " Release ", "message": "New features"}
+    assert anon.get(url).status_code == 401
+    assert anon.post(send, headers=user, json=body).status_code == 403
+    assert anon.post(send, headers=admin, json={**body, "title": " "}).status_code == 422
+    assert anon.post(send, headers=admin, json=body).json() == {"recipients": 2}
+    (item,) = anon.get(url, headers=user).json()
+    assert item["title"] == "Release"
+    assert item["read"] is False
+    assert anon.patch(url, headers=user, json={"ids": [key], "read": True}).is_success
+    assert anon.get(url, headers=user).json()[0]["read"] is True
+    assert anon.get(url, headers=admin).json()[0]["read"] is False
+    assert anon.delete(f"{url}/{key}", headers=user).is_success
+    late = login_as(anon, "later@example.com")
+    assert anon.post(send, headers=admin, json=body).json() == {"recipients": 2}
+    assert anon.get(url, headers=user).json() == []
+    assert anon.get(url, headers=late).json() == []
+    assert anon.get(url, headers=admin).json() == [item]

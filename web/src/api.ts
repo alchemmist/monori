@@ -692,6 +692,36 @@ export const api = {
             json(workbookPreviewSchema),
         );
     },
+    publishAnnouncement: (draft: { id: string; title: string; message: string }) =>
+        apiFetch("/api/admin/announcements", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(draft),
+        }).then(json(z.strictObject({ recipients: z.number() }))),
+    announcements: () =>
+        apiFetch("/api/announcements").then(
+            json(
+                z.array(
+                    z.strictObject({
+                        id: z.string(),
+                        title: z.string(),
+                        message: z.string(),
+                        time: z.number(),
+                        read: z.boolean(),
+                    }),
+                ),
+            ),
+        ),
+    markAnnouncements: (ids: string[], read: boolean) =>
+        apiFetch("/api/announcements", {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ ids, read }),
+        }).then(json(okResponseSchema)),
+    dismissAnnouncement: (id: string) =>
+        apiFetch(`/api/announcements/${encodeURIComponent(id)}`, { method: "DELETE" }).then(
+            json(okResponseSchema),
+        ),
     adminOverview: (): Promise<AdminOverview> =>
         apiFetch("/api/admin/overview").then(json(adminOverviewSchema)),
     adminUsers: (): Promise<AdminUserSummary[]> =>

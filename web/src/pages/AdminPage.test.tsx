@@ -1,11 +1,6 @@
 import { notifications } from "@mantine/notifications";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("@mantine/charts", () => ({
-    AreaChart: () => <div data-testid="area-chart" />,
-    BarChart: () => <div data-testid="bar-chart" />,
-}));
-
 import AdminPage from "./AdminPage.jsx";
 import { api } from "../api.js";
 import { fireEvent, renderUI, resetStore, screen, waitFor, within } from "../test/render.jsx";
@@ -65,6 +60,46 @@ describe("AdminPage", () => {
     const findUserRow = async (email = "person@example.test") =>
         (await screen.findByRole("cell", { name: email })).closest<HTMLElement>("tr")!;
 
+    it("previews a broadcast and retries the same delivery after a failed response", async () => {
+        const publish = vi
+            .spyOn(api, "publishAnnouncement")
+            .mockRejectedValueOnce(new Error("Offline"))
+            .mockResolvedValue({ recipients: 1 });
+        const { user: events } = renderUI(<AdminPage />);
+        await events.click(await screen.findByRole("button", { name: "New notification" }));
+        const dialog = within(await screen.findByRole("dialog"));
+        const preview = dialog.getByRole("button", { name: "Preview" });
+        expect(preview).toBeDisabled();
+        await events.type(dialog.getByLabelText("Title"), " Release ");
+        await events.type(dialog.getByLabelText("Message"), "Try rules");
+        await events.click(preview);
+        expect(publish).not.toHaveBeenCalled();
+        await events.click(dialog.getByRole("button", { name: "Send to everyone" }));
+        await events.click(await dialog.findByRole("button", { name: "Retry" }));
+        expect(publish).toHaveBeenCalledTimes(2);
+        expect(publish.mock.calls[0]?.[0]).toMatchObject({
+            title: "Release",
+            message: "Try rules",
+        });
+        expect(publish.mock.calls[0]?.[0].id).toBeTruthy();
+        expect(publish.mock.calls[1]).toEqual(publish.mock.calls[0]);
+    });
+
+    it("filters the users table without changing the overview or activity", async () => {
+        const { user: events } = renderUI(<AdminPage />);
+        const input = await screen.findByRole("searchbox", { name: "Search users by email" });
+        await events.type(input, "missing");
+        expect(screen.getByText("No matching users")).toBeVisible();
+        expect(screen.getByText("1.5 KB")).toBeVisible();
+        await events.clear(input);
+        await events.type(input, "PERSON");
+        expect(await findUserRow()).toBeVisible();
+        const summary = screen.getByText("Activity breakdown");
+        expect(summary.closest("details")).not.toHaveAttribute("open");
+        await events.click(summary);
+        expect(within(summary.closest("details")!).getByText("2026-02-01")).toBeVisible();
+    });
+
     it("loads the dashboard, opens SQL and shows a user detail", async () => {
         vi.spyOn(api, "adminUserDetail").mockResolvedValue(detail);
         const { user: events } = renderUI(<AdminPage />);
@@ -73,7 +108,7 @@ describe("AdminPage", () => {
         expect(screen.getAllByText("person@example.test")).toHaveLength(2);
         await events.click(screen.getByRole("button", { name: "SQL console" }));
         expect(useStore.getState().tabs).toEqual([expect.objectContaining({ kind: "admin-sql" })]);
-        await events.click(screen.getAllByText("person@example.test")[1]!);
+        await events.click(await findUserRow());
         await screen.findByText("Recent transactions");
         expect(screen.getByText("Coffee")).toBeInTheDocument();
         await events.click(screen.getByRole("button", { name: "Manage" }));
@@ -476,7 +511,7 @@ describe("AdminPage", () => {
         });
         renderUI(<AdminPage />);
         const list = (await screen.findByText("Recent logins"))
-            .closest<HTMLElement>(".chart-card")!
+            .closest<HTMLElement>("details")!
             .querySelector<HTMLElement>(".admin-logins")!;
         expect(list.children).toHaveLength(12);
         expect(screen.getByText("u11@example.test")).toBeInTheDocument();

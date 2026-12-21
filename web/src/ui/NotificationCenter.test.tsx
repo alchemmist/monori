@@ -4,6 +4,7 @@ import { notifications, notificationsStore } from "@mantine/notifications";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NotificationCenter } from "./NotificationCenter.js";
+import { api } from "../api.js";
 import { showToast } from "./notify.js";
 
 function mount(scope = "demo") {
@@ -20,6 +21,44 @@ function openInbox() {
 
 describe("notification center", () => {
     beforeEach(() => localStorage.clear());
+    it("merges server announcements with local toasts and persists personal actions", async () => {
+        const item = {
+            id: "release",
+            title: "New feature",
+            message: "Try rules",
+            read: false,
+            time: Date.now(),
+        };
+        const load = vi.spyOn(api, "announcements").mockResolvedValue([item]);
+        const mark = vi.spyOn(api, "markAnnouncements").mockImplementation(async () => {
+            load.mockResolvedValue([{ ...item, read: true }]);
+            return { ok: true };
+        });
+        const remove = vi.spyOn(api, "dismissAnnouncement").mockImplementation(async () => {
+            load.mockResolvedValue([]);
+            return { ok: true };
+        });
+        try {
+            mount("user:42");
+            act(() => showToast({ title: "Local" }));
+            const panel = openInbox();
+            await panel.findByText("Try rules");
+            expect(panel.getByText("Unread 2")).toBeInTheDocument();
+            await act(async () => fireEvent.click(panel.getByText("Mark all as read")));
+            expect(mark).toHaveBeenCalledWith([item.id], true);
+            expect(panel.getByText("Unread 0")).toBeInTheDocument();
+            const card = panel.getByText("Try rules").closest("article")!;
+            await act(async () =>
+                fireEvent.click(within(card).getByLabelText("Delete notification")),
+            );
+            expect(remove).toHaveBeenCalledWith(item.id);
+            expect(panel.getByText("All 1")).toBeInTheDocument();
+        } finally {
+            load.mockRestore();
+            mark.mockRestore();
+            remove.mockRestore();
+        }
+    });
     it("releases subscriptions and motion observers across strict-mode remounts", () => {
         const disconnect = vi.spyOn(MutationObserver.prototype, "disconnect");
         const view = render(
