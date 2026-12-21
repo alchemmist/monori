@@ -168,30 +168,33 @@ test("imports a browser layout, syncs a reset and protects a stale editor", asyn
     );
     await gotoSection(page, "Dashboard");
     const edit = (p: Page) => p.getByRole("button", { name: "Edit layout" });
-    const width = (p: Page) =>
+    const span = (p: Page) =>
         p
             .locator(".balance-card")
             .first()
-            .evaluate((el) => el.clientWidth);
+            .evaluate((el) => {
+                const grid = el.closest<HTMLElement>(".react-grid-layout")!;
+                return Math.round((el.clientWidth / grid.clientWidth) * 48);
+            });
     await expect(edit(page)).toBeEnabled();
-    const initial = await width(page);
+    await expect.poll(() => span(page)).toBe(24);
     const other = await browser.newPage({ viewport: page.viewportSize() });
     try {
         await openApp(other, user);
         await gotoSection(other, "Dashboard");
         await edit(other).click();
-        await expect.poll(() => width(other)).toBe(initial);
+        await expect.poll(() => span(other)).toBe(24);
         await edit(page).click();
         await page.getByText("Reset layout").click();
         await page.getByRole("button", { name: "Yes, reset" }).click();
         await page.getByRole("button", { name: "Save", exact: true }).click();
         await expect(edit(page)).toBeEnabled();
-        await expect.poll(() => width(page)).toBeGreaterThan(initial + 100);
+        await expect.poll(() => span(page)).toBe(48);
         await other.getByRole("button", { name: "Save", exact: true }).click();
         await expect(other.getByRole("alert")).toContainText("Layout changed");
         await other.getByRole("button", { name: "Cancel" }).click();
         await expect(edit(other)).toBeEnabled();
-        await expect.poll(() => width(other)).toBe(await width(page));
+        await expect.poll(() => span(other)).toBe(48);
     } finally {
         await other.close();
     }

@@ -255,7 +255,7 @@ it("imports browser geometry only for a new account and accepts a concurrent win
         .mockResolvedValueOnce(Response.json(remote));
     vi.stubGlobal("fetch", fetch);
     renderUI(dashboard("42"));
-    expect(edit()).toBeDisabled();
+    expect(screen.getByRole("status", { name: "Loading" })).toBeVisible();
     await waitFor(() => expect(edit()).toBeEnabled());
     expect(fetch).toHaveBeenNthCalledWith(
         2,

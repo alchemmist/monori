@@ -4,6 +4,7 @@ import { Grip, Pencil } from "@gravity-ui/icons";
 import Grid, { useContainerWidth, type Layout } from "react-grid-layout";
 import "react-grid-layout/css/styles.css";
 import { useDashboardLayout, type Widget } from "./useDashboardLayout.js";
+import PageLoader from "../components/PageLoader.jsx";
 import AppDialog from "../ui/AppDialog.jsx";
 import { widgetCard, type WidgetCard } from "./widgetCard.js";
 import { StaticDashboard, useDashboardCards } from "./DashboardPage.jsx";
@@ -193,6 +194,12 @@ export default function DashboardLayout({ owner, ...props }: Props) {
             <section ref={containerRef}>
                 <StaticDashboard cards={cards} />
                 <StaticAnalytics cards={annual} />
+            </section>
+        );
+    if (!saved && !error)
+        return (
+            <section ref={containerRef}>
+                <PageLoader />
             </section>
         );
     return (
