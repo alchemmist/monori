@@ -1,6 +1,6 @@
 # back: the API only — no static files, no Playwright. Bank syncs are
 # delegated to the sync service via MONORI_SYNC_URL.
-FROM rust:1.100.0-bookworm AS rust
+FROM rust:1.100.1-bookworm AS rust
 FROM python:3.15-trixie AS dependencies
 COPY --from=rust /usr/local/cargo/bin /usr/local/cargo/bin
 COPY --from=rust /usr/local/rustup /usr/local/rustup

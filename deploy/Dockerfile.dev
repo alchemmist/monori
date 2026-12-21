@@ -2,7 +2,7 @@
 # extra), Chromium, and its system libraries into cached build layers so
 # `make up` doesn't reinstall them on every start. Source is still bind-mounted
 # and the server runs with --reload for hot iteration.
-FROM rust:1.100.0-bookworm AS rust
+FROM rust:1.100.1-bookworm AS rust
 FROM python:3.12-bookworm AS dependencies
 COPY --from=rust /usr/local/cargo/bin /usr/local/cargo/bin
 COPY --from=rust /usr/local/rustup /usr/local/rustup

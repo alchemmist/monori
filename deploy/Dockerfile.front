@@ -1,7 +1,7 @@
 # front: builds the single web SPA (app + landing + docs) and serves it with
 # nginx, proxying /api to back. Listens on 8000 under the container name
 # "monori" so the outer reverse proxy config does not change.
-FROM rust:1.100.0-bookworm AS wasm
+FROM rust:1.100.1-bookworm AS wasm
 WORKDIR /build
 COPY scripts/install-wasm-bindgen.sh scripts/
 RUN rustup target add wasm32-unknown-unknown && scripts/install-wasm-bindgen.sh

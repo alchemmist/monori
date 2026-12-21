@@ -1,6 +1,6 @@
 # sync: the bank-sync service — connectors, Playwright, Chromium and Firefox live here,
 # isolated from the API. Internal network only; stores nothing on disk.
-FROM rust:1.100.0-bookworm AS rust
+FROM rust:1.100.1-bookworm AS rust
 FROM python:3.15-trixie AS dependencies
 COPY --from=rust /usr/local/cargo/bin /usr/local/cargo/bin
 COPY --from=rust /usr/local/rustup /usr/local/rustup
