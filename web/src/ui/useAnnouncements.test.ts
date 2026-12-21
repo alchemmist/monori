@@ -117,11 +117,11 @@ it("keeps optimistic changes while an older read completes, batches at 100 and r
     load.mockResolvedValue([{ ...item, read: true }]);
     save.resolve({ ok: true });
     await tick();
-    expect(mark.mock.calls.map(([ids,read])=>[ids,read])).toEqual([
+    expect(mark.mock.calls.map(([ids, read]) => [ids, read])).toEqual([
         [ids.slice(0, 100), true],
         [ids.slice(100), true],
     ]);
-    expect(remove).toHaveBeenCalledExactlyOnceWith(other.id,null);
+    expect(remove).toHaveBeenCalledExactlyOnceWith(other.id, null);
     expect(load).toHaveBeenCalledTimes(3);
 });
 it("does not continue a batch or notify a new session", async () => {
@@ -133,7 +133,7 @@ it("does not continue a batch or notify a new session", async () => {
     const { result } = renderHook(() => useAnnouncements("user:1", false));
     await tick();
     await act(async () => result.current.change([item.id, other.id], null));
-    expect(remove).toHaveBeenCalledExactlyOnceWith(item.id,null);
+    expect(remove).toHaveBeenCalledExactlyOnceWith(item.id, null);
     expect(load).toHaveBeenCalledTimes(1);
 });
 it("does not toast a stale error after a token swap", async () => {
