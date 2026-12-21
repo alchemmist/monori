@@ -83,7 +83,7 @@ describe("notification center", () => {
             id: "one",
             title: "Remote",
             message: "Hello",
-            time: Date.now() - 4000,
+            time: Date.now() + 4000,
             read: false,
         };
         const load = vi
@@ -102,7 +102,9 @@ describe("notification center", () => {
             expect(panel.queryByText("Unable to refresh announcements.")).toBeNull();
             expect(
                 panel.getAllByRole("article").map((a) => a.querySelector("strong")?.textContent),
-            ).toEqual(["Local", "Remote", "Earlier"]);
+            ).toEqual(["Remote", "Local", "Earlier"]);
+            await act(async () => fireEvent.click(panel.getByText("Local")));
+            expect(mark).not.toHaveBeenCalled();
             await act(async () => fireEvent.click(panel.getByText("Remote")));
             expect(mark).toHaveBeenCalledExactlyOnceWith(["one"], true, null);
             await act(async () => fireEvent.click(panel.getByText("Mark all as read")));
@@ -119,6 +121,23 @@ describe("notification center", () => {
             load.mockRestore();
             mark.mockRestore();
             remove.mockRestore();
+        }
+    });
+    it("marks an individual remote card without changing the newer local toast", async () => {
+        const item = { id: "one", title: "Server", message: "Details", read: false, time: 1 };
+        const load = vi.spyOn(api, "announcements").mockResolvedValue([item]);
+        const mark = vi.spyOn(api, "markAnnouncements").mockResolvedValue({ ok: true });
+        try {
+            mount("user:42");
+            act(() => showToast({ title: "Recent" }));
+            const panel = openInbox();
+            await panel.findByText("Server");
+            expect(panel.getAllByRole("article")[0]).toHaveTextContent("Recent");
+            await act(async () => fireEvent.click(panel.getByText("Server")));
+            expect(mark).toHaveBeenCalledExactlyOnceWith(["one"], true, null);
+        } finally {
+            load.mockRestore();
+            mark.mockRestore();
         }
     });
     it("merges server announcements with local toasts and persists personal actions", async () => {

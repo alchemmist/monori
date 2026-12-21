@@ -4,32 +4,32 @@ import { Button, Group, Modal, Paper, Stack, Text, Textarea, TextInput } from "@
 import { api, readToken } from "../api.js";
 import { showToast } from "../ui/notify.js";
 
+type Draft = { id: string; title: string; message: string };
+
 export function AnnouncementComposer({ users }: { users: number }) {
     const [session] = useState(readToken);
-    const [editing, setEditing] = useState(true);
     const [opened, open] = useState(false);
     const [title, setTitle] = useState("");
     const [message, setMessage] = useState("");
-    const [draft, preview] = useState<{ id: string; title: string; message: string } | null>(null);
+    const [draft, preview] = useState<Draft | null>(null);
     const [busy, setBusy] = useState(false);
-    const [failed, setFailed] = useState(false);
+    const [retry, setRetry] = useState<Draft | null>(null);
+    const failed = retry === draft;
 
-    async function send() {
-        if (draft == null || busy) return;
+    async function send(payload: Draft) {
         if (session !== readToken()) {
             open(false);
             showToast({ title: "Session changed. Reload before sending.", theme: "danger" });
             return;
         }
         setBusy(true);
-        setFailed(false);
+        setRetry(null);
         try {
-            const { recipients } = await api.publishAnnouncement(draft, session);
+            const { recipients } = await api.publishAnnouncement(payload, session);
             if (session !== readToken()) return;
             window.dispatchEvent(new Event("monori:announcements"));
             open(false);
             preview(null);
-            setEditing(true);
             setTitle("");
             setMessage("");
             showToast({
@@ -38,7 +38,7 @@ export function AnnouncementComposer({ users }: { users: number }) {
                 theme: "success",
             });
         } catch {
-            setFailed(true);
+            setRetry(payload);
         } finally {
             setBusy(false);
         }
@@ -54,7 +54,7 @@ export function AnnouncementComposer({ users }: { users: number }) {
                 onClose={() => {
                     if (!busy) open(false);
                 }}
-                title={editing ? "New notification" : "Review notification"}
+                title={draft == null ? "New notification" : "Review notification"}
                 centered
                 size="lg"
             >
@@ -63,7 +63,7 @@ export function AnnouncementComposer({ users }: { users: number }) {
                         All current users ({users}), including you. This will appear in their
                         notification center, not by email.
                     </Text>
-                    {editing || draft == null ? (
+                    {draft == null ? (
                         <>
                             <TextInput
                                 label="Title"
@@ -88,18 +88,16 @@ export function AnnouncementComposer({ users }: { users: number }) {
                                 <Button
                                     disabled={!title.trim() || !message.trim()}
                                     onClick={() => {
-                                        if (
-                                            draft?.title !== title.trim() ||
-                                            draft.message !== message.trim()
-                                        ) {
-                                            preview({
-                                                id: crypto.randomUUID(),
-                                                title: title.trim(),
-                                                message: message.trim(),
-                                            });
-                                            setFailed(false);
-                                        }
-                                        setEditing(false);
+                                        preview(
+                                            retry?.title === title.trim() &&
+                                                retry.message === message.trim()
+                                                ? retry
+                                                : {
+                                                      id: crypto.randomUUID(),
+                                                      title: title.trim(),
+                                                      message: message.trim(),
+                                                  },
+                                        );
                                     }}
                                 >
                                     Preview
@@ -130,11 +128,11 @@ export function AnnouncementComposer({ users }: { users: number }) {
                                 <Button
                                     variant="subtle"
                                     disabled={busy}
-                                    onClick={() => setEditing(true)}
+                                    onClick={() => preview(null)}
                                 >
                                     Edit
                                 </Button>
-                                <Button loading={busy} onClick={() => void send()}>
+                                <Button loading={busy} onClick={() => void send(draft)}>
                                     {failed ? "Retry" : "Send to everyone"}
                                 </Button>
                             </Group>

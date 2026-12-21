@@ -7,16 +7,16 @@ type Items = Awaited<ReturnType<typeof api.announcements>>;
 export function useAnnouncements(scope: string, open: boolean) {
     const [items, setItems] = useState<Items>([]);
     const [unavailable, setUnavailable] = useState(false);
-    const version = useRef(0);
+    const version = useRef<symbol | null>(null);
     const queue = useRef(Promise.resolve());
     const pending = useRef(0);
     const mounted = useRef(false);
     const [session] = useState(readToken);
     const current = useCallback(() => mounted.current && session === readToken(), [session]);
-    const invalidate = useCallback(() => ++version.current, []);
     const refresh = useCallback(() => {
-        if (scope === "demo" || document.hidden || !current() || pending.current > 0) return;
-        const request = invalidate();
+        if (document.hidden || !current() || pending.current > 0) return;
+        const request = Symbol();
+        version.current = request;
         void api
             .announcements(session)
             .then((result) => {
@@ -27,7 +27,7 @@ export function useAnnouncements(scope: string, open: boolean) {
             .catch(() => {
                 if (current() && request === version.current) setUnavailable(true);
             });
-    }, [scope, current, invalidate, session]);
+    }, [current, session]);
     useEffect(() => {
         if (scope === "demo") return;
         mounted.current = true;
@@ -37,19 +37,18 @@ export function useAnnouncements(scope: string, open: boolean) {
         window.addEventListener("monori:announcements", refresh);
         return () => {
             mounted.current = false;
-            invalidate();
             window.clearInterval(interval);
             document.removeEventListener("visibilitychange", refresh);
             window.removeEventListener("monori:announcements", refresh);
         };
-    }, [scope, refresh, invalidate]);
+    }, [scope, refresh]);
     useEffect(() => {
         if (open) refresh();
     }, [open, refresh]);
 
     function change(ids: string[], read: boolean | null) {
         if (!ids.length || !current()) return;
-        invalidate();
+        version.current = null;
         pending.current++;
         setItems((old) =>
             read == null
@@ -58,7 +57,6 @@ export function useAnnouncements(scope: string, open: boolean) {
         );
         queue.current = queue.current.then(async () => {
             try {
-                if (!current()) return;
                 if (read == null) {
                     for (const id of ids) {
                         if (!current()) return;
@@ -74,7 +72,7 @@ export function useAnnouncements(scope: string, open: boolean) {
                     showToast({ title: "Could not update notification", theme: "danger" });
             } finally {
                 pending.current--;
-                if (pending.current === 0) refresh();
+                refresh();
             }
         });
     }

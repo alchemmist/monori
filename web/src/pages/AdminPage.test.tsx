@@ -103,6 +103,9 @@ describe("AdminPage", () => {
         await events.type(dialog.getByLabelText("Title"), " ");
         await events.type(dialog.getByLabelText("Message"), " ");
         expect(preview).toBeDisabled();
+        await events.type(dialog.getByLabelText("Message"), "test");
+        expect(preview).toBeDisabled();
+        await events.clear(dialog.getByLabelText("Message"));
         await events.type(dialog.getByLabelText("Title"), " Release ");
         expect(preview).toBeDisabled();
         await events.type(dialog.getByLabelText("Message"), "Try rules");
@@ -121,6 +124,13 @@ describe("AdminPage", () => {
         });
         expect(publish.mock.calls[0]?.[0].id).toBeTruthy();
         expect(publish.mock.calls[1]).toEqual(publish.mock.calls[0]);
+        await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+        await events.click(screen.getByRole("button", { name: "New notification" }));
+        const next = within(await screen.findByRole("dialog"));
+        await events.type(next.getByLabelText("Title"), "Release");
+        await events.type(next.getByLabelText("Message"), "Try rules");
+        await events.click(next.getByText("Preview"));
+        expect(next.getByText("Send to everyone")).toBeVisible();
     });
 
     it("locks a pending send and clears a successful draft before the next broadcast", async () => {

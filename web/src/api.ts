@@ -700,11 +700,11 @@ export const api = {
             json(workbookPreviewSchema),
         );
     },
-    publishAnnouncement: (
+    publishAnnouncement(
         draft: { id: string; title: string; message: string },
         session: string | null,
-    ) =>
-        apiFetch(
+    ) {
+        return apiFetch(
             "/api/admin/announcements",
             {
                 method: "POST",
@@ -712,9 +712,10 @@ export const api = {
                 body: JSON.stringify(draft),
             },
             session,
-        ).then(json(z.strictObject({ recipients: z.number() }), session)),
-    announcements: (session: string | null) =>
-        apiFetch("/api/announcements", {}, session).then(
+        ).then(json(z.strictObject({ recipients: z.number() }), session));
+    },
+    announcements(session: string | null) {
+        return apiFetch("/api/announcements", {}, session).then(
             json(
                 z.array(
                     z.strictObject({
@@ -727,9 +728,10 @@ export const api = {
                 ),
                 session,
             ),
-        ),
-    markAnnouncements: (ids: string[], read: boolean, session: string | null) =>
-        apiFetch(
+        );
+    },
+    markAnnouncements(ids: string[], read: boolean, session: string | null) {
+        return apiFetch(
             "/api/announcements",
             {
                 method: "PATCH",
@@ -737,13 +739,15 @@ export const api = {
                 body: JSON.stringify({ ids, read }),
             },
             session,
-        ).then(json(okResponseSchema, session)),
-    dismissAnnouncement: (id: string, session: string | null) =>
-        apiFetch(
+        ).then(json(okResponseSchema, session));
+    },
+    dismissAnnouncement(id: string, session: string | null) {
+        return apiFetch(
             `/api/announcements/${encodeURIComponent(id)}`,
             { method: "DELETE" },
             session,
-        ).then(json(okResponseSchema, session)),
+        ).then(json(okResponseSchema, session));
+    },
     adminOverview: (): Promise<AdminOverview> =>
         apiFetch("/api/admin/overview").then(json(adminOverviewSchema)),
     adminUsers: (): Promise<AdminUserSummary[]> =>

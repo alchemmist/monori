@@ -1185,6 +1185,7 @@ describe("api", () => {
             },
         });
         fetch.mockResolvedValueOnce(ok([]));
+        expect(readToken()).toBeNull();
         expect(await api.announcements(readToken())).toEqual([]);
     });
 
@@ -1210,6 +1211,13 @@ describe("api", () => {
             localStorage.setItem("monori_token", "new");
             await expect(pending).rejects.toThrow("401 Unauthorized");
             expect(localStorage.getItem("monori_token")).toBe("new");
+            expect(replace).not.toHaveBeenCalled();
+        });
+
+        it("does not redirect for an empty token", async () => {
+            localStorage.setItem("monori_token", "");
+            fetch.mockResolvedValueOnce(unauthorized("/api/announcements"));
+            await expect(api.announcements("")).rejects.toThrow("401 Unauthorized");
             expect(replace).not.toHaveBeenCalled();
         });
 
