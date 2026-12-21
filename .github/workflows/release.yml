@@ -51,7 +51,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ job.status }}
-          graph-digest: 4778e59bfc97af64ca9a4a1c1723370f72e7c4d99c759f5e5c3030794267bbb4
+          graph-digest: e3ac1534935388f0b8cfd6cf1aa8682fb5f918fce740fdb382682ab49104d9fa
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -79,7 +79,7 @@ jobs:
       QG_OPERATION_ID: release-accept
       QG_NODE_ID: accept
       QG_NODE_TITLE: Release Accept (accept)
-      QG_GRAPH_DIGEST: 4778e59bfc97af64ca9a4a1c1723370f72e7c4d99c759f5e5c3030794267bbb4
+      QG_GRAPH_DIGEST: e3ac1534935388f0b8cfd6cf1aa8682fb5f918fce740fdb382682ab49104d9fa
   build:
     name: Release Build (build)
     runs-on: ubuntu-latest
@@ -108,7 +108,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ job.status }}
-          graph-digest: 4778e59bfc97af64ca9a4a1c1723370f72e7c4d99c759f5e5c3030794267bbb4
+          graph-digest: e3ac1534935388f0b8cfd6cf1aa8682fb5f918fce740fdb382682ab49104d9fa
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -138,7 +138,7 @@ jobs:
       QG_OPERATION_ID: release-build
       QG_NODE_ID: build
       QG_NODE_TITLE: Release Build (build)
-      QG_GRAPH_DIGEST: 4778e59bfc97af64ca9a4a1c1723370f72e7c4d99c759f5e5c3030794267bbb4
+      QG_GRAPH_DIGEST: e3ac1534935388f0b8cfd6cf1aa8682fb5f918fce740fdb382682ab49104d9fa
   publish:
     name: Release Publish (publish)
     runs-on: ubuntu-latest
@@ -182,7 +182,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ job.status }}
-          graph-digest: 4778e59bfc97af64ca9a4a1c1723370f72e7c4d99c759f5e5c3030794267bbb4
+          graph-digest: e3ac1534935388f0b8cfd6cf1aa8682fb5f918fce740fdb382682ab49104d9fa
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -212,7 +212,7 @@ jobs:
       QG_OPERATION_ID: release-publish
       QG_NODE_ID: publish
       QG_NODE_TITLE: Release Publish (publish)
-      QG_GRAPH_DIGEST: 4778e59bfc97af64ca9a4a1c1723370f72e7c4d99c759f5e5c3030794267bbb4
+      QG_GRAPH_DIGEST: e3ac1534935388f0b8cfd6cf1aa8682fb5f918fce740fdb382682ab49104d9fa
   promote:
     name: Release Promote (promote)
     runs-on: ubuntu-latest
@@ -243,7 +243,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ job.status }}
-          graph-digest: 4778e59bfc97af64ca9a4a1c1723370f72e7c4d99c759f5e5c3030794267bbb4
+          graph-digest: e3ac1534935388f0b8cfd6cf1aa8682fb5f918fce740fdb382682ab49104d9fa
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -273,4 +273,4 @@ jobs:
       QG_OPERATION_ID: release-promote
       QG_NODE_ID: promote
       QG_NODE_TITLE: Release Promote (promote)
-      QG_GRAPH_DIGEST: 4778e59bfc97af64ca9a4a1c1723370f72e7c4d99c759f5e5c3030794267bbb4
+      QG_GRAPH_DIGEST: e3ac1534935388f0b8cfd6cf1aa8682fb5f918fce740fdb382682ab49104d9fa

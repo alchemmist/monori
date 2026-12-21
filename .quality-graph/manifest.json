@@ -407,7 +407,7 @@
       "trigger": "pull-request"
     }
   },
-  "graphDigest": "4778e59bfc97af64ca9a4a1c1723370f72e7c4d99c759f5e5c3030794267bbb4",
+  "graphDigest": "e3ac1534935388f0b8cfd6cf1aa8682fb5f918fce740fdb382682ab49104d9fa",
   "graphVersion": 0,
   "labels": {
     "enabled": true,
@@ -598,7 +598,7 @@
         "adapter": "exit-code"
       },
       "step": {
-        "run": "set -euo pipefail\nuv run --isolated --no-project --python 3.15 --with z3-solver==4.15.4.0 make mfk-proofs\n(cd web && npx playwright install --with-deps chromium)\nmake MFK_PYTHON=\"$(uv python find 3.15)\" mfk-parity\nscripts/release/package-mfk.sh \"$RUNNER_TEMP/mfk\"\nmake mfk-compare\nexport PATH=\"$(pg_config --bindir):$PATH\"\nbash scripts/pgtests/run.sh -k 'test_refund_upgrade or test_financial_writes or test_refund_part or test_mcp_split'\n"
+        "run": "set -euo pipefail\nuv run --isolated --no-project --python 3.15 --with z3-solver==4.15.4.0 make mfk-proofs\n(cd web && npx playwright install --with-deps chromium)\nmake MFK_PYTHON=\"$(uv python find 3.15)\" mfk-parity\nscripts/release/package-mfk.sh \"$RUNNER_TEMP/mfk\"\nmake mfk-compare\nexport PATH=\"$(pg_config --bindir):$PATH\"\nbash scripts/pgtests/run.sh -k 'test_refund_upgrade or test_financial_writes or test_refund_part or test_mcp_split or test_load_trace'\n"
       },
       "title": "Finance kernel verification"
     },

@@ -70,3 +70,18 @@ byte. Compare `cache`, `read_ms`, `project_ms` and per-route `server_ms`; inspec
 the transaction count query, hydration, usage recording and native MFK spans
 before attributing delays to a specific layer. Never attach credentials, ledger
 contents, SQL text, descriptions or raw exceptions to telemetry.
+
+For PostgreSQL, the API lifespan opens a pool of 2–8 physical connections per
+process for the traced GET routes, including their authentication and usage
+accounting. A request leases each connection separately; close rolls back any
+unfinished transaction before returning it. SQLite, other routes, the console,
+standalone jobs and sync workers do not use this pool. A burst reuses a recent
+socket check for up to five seconds while still checking for peer disconnects.
+No financial statement is automatically replayed on connection loss.
+
+Compare `db.pool.acquire` (queue and connection validation), `db.connect`
+(direct connection), `db.sql`, `db.write_lock`, `db.commit` and `db.pool.release`.
+SQL spans contain no query text or parameters. One page uses one bound JSON ID
+list for all splits, regardless of page size, and reuses it for refund lookup.
+Run `bash scripts/pgtests/run.sh -k test_load_trace` against a disposable cluster
+to verify session reuse, rollback and trace propagation.

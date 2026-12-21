@@ -3,7 +3,6 @@
 
 import json
 from collections.abc import Iterable
-from itertools import batched
 
 from pydantic import ConfigDict, Field
 from pydantic.dataclasses import dataclass as pydantic_dataclass
@@ -32,9 +31,6 @@ from monori.server.app.domain_types import (
     TransactionSource,
 )
 from monori.server.app.transfer_service import TransferResponse, list_transfers
-
-SPLIT_FETCH_BATCH_SIZE = 500
-
 
 _DTO_CONFIG = ConfigDict(extra="forbid", populate_by_name=True)
 
@@ -327,15 +323,15 @@ def serialize_transactions(
     refund_of: dict[int, int] = {}
     targets: dict[int, str] = {}
     refunds: dict[int, dict[int, int]] = {}
-    for chunk in batched(ids, SPLIT_FETCH_BATCH_SIZE):
-        for split in cur.execute(
-            "SELECT id, transaction_id, category_id, amount, comment, CAST(uid AS TEXT) AS uid"
-            " FROM splits WHERE transaction_id IN (SELECT value FROM json_each(?))"
-            " ORDER BY transaction_id, sort, id",
-            (json.dumps(chunk),),
-        ):
-            record = SplitRecord.from_row(split)
-            by_tx.setdefault(record.transaction_id, []).append(record)
+    requested = json.dumps(ids)
+    for split in cur.execute(
+        "SELECT id, transaction_id, category_id, amount, comment, CAST(uid AS TEXT) AS uid"
+        " FROM splits WHERE transaction_id IN (SELECT value FROM json_each(?))"
+        " ORDER BY transaction_id, sort, id",
+        (requested,),
+    ):
+        record = SplitRecord.from_row(split)
+        by_tx.setdefault(record.transaction_id, []).append(record)
     for link in cur.execute(
         """
         WITH requested(id) AS (SELECT value FROM json_each(?)),
@@ -354,7 +350,7 @@ def serialize_transactions(
         JOIN accounts original_account ON original_account.id=original.account_id
         WHERE refund_account.user_id=original_account.user_id
         """,
-        (json.dumps(ids),),
+        (requested,),
     ):
         refund_id = row_int(link, "refund_tx_id")
         original_id = row_int(link, "original_tx_id")

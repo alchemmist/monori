@@ -23,7 +23,6 @@ _ROUTES = {
     "/api/budgets/view",
     "/api/snapshot",
     "/api/transactions",
-    "/api/performance/budget",
 }
 
 
@@ -46,13 +45,18 @@ def stage(name: str) -> AbstractContextManager[Span]:
     return tracer.start_as_current_span(name, record_exception=False, set_status_on_exception=False)
 
 
+def is_startup_read(request: Request) -> bool:
+    """Limit pooling and timing to the page-load API surface."""
+    return request.method == "GET" and request.url.path in _ROUTES
+
+
 async def trace_load(
     request: Request, call_next: Callable[[Request], Awaitable[Response]]
 ) -> Response:
     """Include auth, threadpool waits, serialization and usage accounting before headers."""
     route = request.url.path
-    if route not in _ROUTES or request.method != (
-        "POST" if route == "/api/performance/budget" else "GET"
+    if not is_startup_read(request) and not (
+        route == "/api/performance/budget" and request.method == "POST"
     ):
         return await call_next(request)
     started = perf_counter()

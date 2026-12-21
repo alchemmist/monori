@@ -17,7 +17,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
 from starlette.responses import Response
 
-from monori.server.app import live, load_trace, mcp_server, sync_schedule
+from monori.server.app import live, load_trace, mcp_server, pg_runtime, sync_schedule
 from monori.server.app.admin import record_api_usage
 from monori.server.app.auth import AuthenticatedUser, current_user
 from monori.server.app.deps import LIGHT_SNAPSHOT_TX_LIMIT, SnapshotResponse, conn, snapshot
@@ -42,7 +42,16 @@ from monori.server.app.routers import (
 
 
 @contextlib.asynccontextmanager
-async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+async def lifespan(_app: FastAPI) -> AsyncIterator[dict[str, pg_runtime.Pool | None]]:
+    """Open a bounded pool only inside an active PostgreSQL API process."""
+    url = os.environ.get("MONORI_DATABASE_URL")
+    with pg_runtime.api_pool(url) if url else contextlib.nullcontext(None) as pool:
+        async with _scheduler():
+            yield {"monori_pool": pool}
+
+
+@contextlib.asynccontextmanager
+async def _scheduler() -> AsyncIterator[None]:
     """Only explicitly configured API processes may poll for scheduled work."""
     if not sync_schedule.enabled():
         yield
@@ -73,7 +82,13 @@ async def count_feature_usage(
     request: Request,
     call_next: Callable[[Request], Awaitable[Response]],
 ) -> Response:
-    """Handle count feature usage."""
+    """Share the pool for startup reads, not background workers or arbitrary writes."""
+    pool = getattr(request.state, "monori_pool", None)
+    with pg_runtime.request_pool(pool if load_trace.is_startup_read(request) else None):
+        return await _usage(request, call_next)
+
+
+async def _usage(request: Request, call_next: Callable[[Request], Awaitable[Response]]) -> Response:
     response = await call_next(request)
 
     if request.url.path in {"/api/changes", "/api/performance/budget"}:

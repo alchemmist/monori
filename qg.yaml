@@ -79,7 +79,7 @@ operations:
             scripts/release/package-mfk.sh "$RUNNER_TEMP/mfk"
             make mfk-compare
             export PATH="$(pg_config --bindir):$PATH"
-            bash scripts/pgtests/run.sh -k 'test_refund_upgrade or test_financial_writes or test_refund_part or test_mcp_split'
+            bash scripts/pgtests/run.sh -k 'test_refund_upgrade or test_financial_writes or test_refund_part or test_mcp_split or test_load_trace'
     workflow-graph:
         title: Workflow graph validation
         run: uv run --locked --group quality-graph qg validate

@@ -18,6 +18,7 @@ dependencies = [
   "openpyxl>=3.1",
   "pglast>=7,<9",
   "psycopg[binary]==3.3.9",
+  "psycopg-pool>=3.3,<4",
   "pyjwt>=2.9",
   "python-multipart>=0.0.9",
   "urllib3>=2.6.3,<3",
