@@ -15,6 +15,7 @@ from monori.server.app.deps import conn
 router = APIRouter(prefix="/api/dashboard/layout", tags=["dashboard"])
 CONFIG = ConfigDict(extra="forbid", allow_inf_nan=False)
 COLUMNS = 48
+MAX_REVISION = 2**53 - 1
 
 
 @validated(config=CONFIG)
@@ -32,7 +33,7 @@ class Widget:
 class Layout:
     """Revision zero represents an account without a saved layout."""
 
-    revision: int = Field(strict=True, ge=0, lt=2**31 - 1)
+    revision: int = Field(strict=True, ge=0, le=MAX_REVISION)
     items: list[Widget] = Field(max_length=1000)
 
     @model_validator(mode="after")
@@ -74,6 +75,9 @@ def read_layout(uid: Owner, response: Response) -> Layout:
 @router.put("")
 def save_layout(uid: Owner, body: Layout) -> Layout:
     """Compare and swap in one statement, including concurrent first saves."""
+    if body.revision == MAX_REVISION:
+        raise HTTPException(409, "Dashboard revision limit reached.")
+    saved = Layout(body.revision + 1, body.items)
     document = widgets.dump_json(body.items).decode()
     with closing(conn()) as db:
         if body.revision == 0:
@@ -91,4 +95,4 @@ def save_layout(uid: Owner, body: Layout) -> Layout:
         if result.rowcount != 1:
             raise HTTPException(409, "Layout changed. Cancel to load the latest layout.")
         db.commit()
-    return Layout(body.revision + 1, body.items)
+    return saved
