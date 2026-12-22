@@ -104,6 +104,34 @@ impl Ledger {
     pub fn lookup(&self, id: i64) -> Option<&Row> {
         self.by_id.get(&id).map(|pos| &self.rows[*pos])
     }
+    pub fn window(&self, offset: u32, limit: u32) -> Vec<&Row> {
+        self.rows
+            .iter()
+            .rev()
+            .skip(offset as usize)
+            .take(limit as usize)
+            .collect()
+    }
+    pub fn balances(&self, metadata: &str) -> Result<String, String> {
+        let mut action: crate::monori::Utility =
+            serde_json::from_str(metadata).map_err(|_| "invalid_ledger_metadata")?;
+        let crate::monori::Utility::Balances { snapshot, .. } = &mut action else {
+            return Err("invalid_ledger_metadata".into());
+        };
+        snapshot.attach(&self.rows)?;
+        action
+            .run()
+            .map(|value| value.to_string())
+            .map_err(|e| serde_json::json!({"error":e}).to_string())
+    }
+    pub fn bounds(&self) -> Vec<String> {
+        self.rows
+            .last()
+            .into_iter()
+            .chain(self.rows.first())
+            .map(|r| r.date.clone())
+            .collect()
+    }
     pub fn session(&self, metadata: &str) -> Result<crate::Session, String> {
         let mut input: crate::monori::Input =
             serde_json::from_str(metadata).map_err(|_| "invalid_ledger_metadata")?;

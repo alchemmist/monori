@@ -1,4 +1,4 @@
-import { LedgerFill } from "./engine/ledger.js";
+import { LedgerFill, nativeSnapshot, packets, takeSeed } from "./engine/ledger.js";
 import { forgetLedger } from "./ledgerCache.js";
 import { endLoad } from "./loadTrace.js";
 import { cursors } from "./live.js";
@@ -77,7 +77,7 @@ interface StoreState {
         ledgerEntry?: boolean;
         prefetch?: boolean;
     }) => Promise<string | null>;
-    fillTransactions: (generation?: object, pages?: Pages) => Promise<void>;
+    fillTransactions: (generation?: object, pages?: Pages, native?: boolean) => Promise<void>;
     notify: (toast: ToastMessage) => void;
     setBudget: (categoryId: Id, year: number, month: number, amount: number) => Promise<void>;
     fillBudgetForward: (categoryId: Id, year: number, month: number) => Promise<number>;
@@ -587,7 +587,7 @@ export const useStore = create<StoreState>((set, get) => ({
                 set({ error, loading: false, txProgress: null });
             return error;
         }
-        void get().fillTransactions((fillGeneration = {}), pages);
+        void get().fillTransactions((fillGeneration = {}), pages, true);
         return null;
     },
 
@@ -597,7 +597,7 @@ export const useStore = create<StoreState>((set, get) => ({
      * recompute. Offsets count back from the newest row: a local insert during
      * the fill can shift them, and the id-dedupe in the merge absorbs that.
      */
-    async fillTransactions(generation = fillGeneration, pages) {
+    async fillTransactions(generation = fillGeneration, pages, native = false) {
         const snapshot = get().snapshot;
         if (!snapshot) return;
         let offset = snapshot.transactions.length;
@@ -609,6 +609,7 @@ export const useStore = create<StoreState>((set, get) => ({
         set({ txProgress: { loaded: offset, total } });
         // chunks wait here until a flush, so a fast link doesn't re-run the
         // derived math once per chunk
+        const direct = native ? takeSeed(snapshot.transactions) : undefined;
         const ledger = new LedgerFill(snapshot.transactions, total);
         let pending: Transaction[] = [];
         let flushedAt = now();
@@ -636,6 +637,26 @@ export const useStore = create<StoreState>((set, get) => ({
                 if (generation !== fillGeneration) return;
                 const page = cached ?? (await api.transactions({ limit: TX_CHUNK, offset }));
                 if (generation !== fillGeneration) return;
+                if (direct) {
+                    const packet = packets.get(page);
+                    if (!packet || get().snapshot !== snapshot || page.total !== total)
+                        return await get().fillTransactions(generation);
+                    const count = packet.count();
+                    if (count !== Math.min(TX_CHUNK, total - offset))
+                        throw new Error("Ledger changed during refresh");
+                    packets.delete(page);
+                    direct.append(packet);
+                    offset += count;
+                    if (offset === total) {
+                        set({
+                            snapshot: nativeSnapshot(snapshot, direct, total),
+                            txProgress: null,
+                        });
+                        return;
+                    }
+                    set({ txProgress: { loaded: offset, total } });
+                    continue;
+                }
                 const rows = page.rows;
                 ledger.append(page);
                 offset += rows.length;

@@ -1,3 +1,4 @@
+import { nativeSnapshots } from "./ledger.js";
 import { amounts, budgetTable, number, utility, period } from "./kernel.js";
 import type { Account, BudgetCell, Category, Id, Snapshot, Transaction } from "../types.js";
 
@@ -68,9 +69,15 @@ export function budgetYears(
     current: number,
 ) {
     if (!snapshot) return { firstYear: floor, lastYear: current };
-    const { transactions, budgets } = snapshot;
-    let bounds = snapshot.budgetView ?? historyYears.get(transactions);
+    const { budgets } = snapshot;
+    const dates = nativeSnapshots.get(snapshot)?.bounds();
+    let bounds =
+        snapshot.budgetView ??
+        (dates?.length === 2
+            ? { first: Number(dates[0]!.slice(0, 4)), last: Number(dates[1]!.slice(0, 4)) }
+            : historyYears.get(snapshot.transactions));
     if (!bounds) {
+        const transactions = snapshot.transactions;
         let first = Infinity;
         let last = -Infinity;
         for (const tx of transactions) {

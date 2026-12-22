@@ -1,4 +1,4 @@
-import { ledgers } from "./ledger.js";
+import { ledgers, nativeSnapshots } from "./ledger.js";
 import { durations } from "../loadTrace.js";
 import { z } from "zod";
 import init, { BudgetBasis, calculate, Session } from "../../mfk/mfk_wasm.js";
@@ -125,16 +125,30 @@ const books = new WeakMap<
     }
 >();
 export function historyIncomplete(snapshot: Snapshot) {
-    return (snapshot.transactionsTotal ?? 0) > snapshot.transactions.length;
+    return (
+        !nativeSnapshots.has(snapshot) &&
+        (snapshot.transactionsTotal ?? 0) > snapshot.transactions.length
+    );
 }
-function compile(
-    snapshot: Pick<Snapshot, "transactions"> & { transactionsTotal?: number | undefined },
-    floor: string,
-) {
-    const ledger = ledgers.get(snapshot.transactions);
-    if (ledger && snapshot.transactionsTotal === snapshot.transactions.length)
-        return ledger.session(encode({ snapshot: { ...snapshot, transactions: [] }, floor }));
-    return new Session(encode({ snapshot, floor }));
+function compile(snapshot: Snapshot, floor: string, grid = false) {
+    const { accounts, groups, categories, transactionsTotal, transfers } = snapshot;
+    const metadata = {
+        accounts,
+        groups,
+        categories,
+        transactionsTotal,
+        transfers,
+        ...(grid ? {} : { budgets: snapshot.budgets }),
+    };
+    const ledger =
+        nativeSnapshots.get(snapshot) ??
+        (transactionsTotal === snapshot.transactions.length
+            ? ledgers.get(snapshot.transactions)
+            : undefined);
+    if (ledger) return ledger.session(encode({ snapshot: metadata, floor }));
+    return new Session(
+        encode({ snapshot: { ...metadata, transactions: snapshot.transactions }, floor }),
+    );
 }
 function open(snapshot: Snapshot, floor: string) {
     let cached = books.get(snapshot);
@@ -188,7 +202,12 @@ function query(
     };
 }
 function ledgerBounds(snapshot: Snapshot, floor: string) {
-    const periods = snapshot.transactions.map((t) => t.date.slice(0, 7)).sort();
+    const periods =
+        nativeSnapshots
+            .get(snapshot)
+            ?.bounds()
+            .map((d) => d.slice(0, 7)) ??
+        snapshot.transactions.map((t) => t.date.slice(0, 7)).sort();
     return { first: periods[0] ?? floor, last: periods.at(-1) ?? floor };
 }
 export function economicReport(...args: Parameters<typeof query>) {
@@ -242,7 +261,7 @@ function viewTable(view: BudgetView, budgets: BudgetCell[], through: string) {
     return basis.table(through, changes);
 }
 const grids = new WeakMap<
-    Snapshot["transactions"],
+    object,
     {
         inputs: readonly unknown[];
         session: Session;
@@ -251,15 +270,14 @@ const grids = new WeakMap<
 >();
 export function budgetTable(snapshot: Snapshot, floor: string, through: string) {
     if (snapshot.budgetView) return viewTable(snapshot.budgetView, snapshot.budgets, through);
-    const { accounts, groups, categories, transactions, transactionsTotal, transfers, budgets } =
-        snapshot;
+    const { accounts, groups, categories, transactionsTotal, transfers, budgets } = snapshot;
+    const key = nativeSnapshots.get(snapshot) ?? snapshot.transactions;
     const inputs = [floor, accounts, groups, categories, transactionsTotal, transfers];
-    const cached = grids.get(transactions);
+    const cached = grids.get(key);
     let grid: NonNullable<typeof cached>;
     if (!cached || inputs.some((input, i) => input !== cached.inputs[i])) {
-        const ledger = { accounts, groups, categories, transactions, transactionsTotal, transfers };
-        grid = { inputs, session: compile(ledger, floor) };
-        grids.set(transactions, grid);
+        grid = { inputs, session: compile(snapshot, floor, true) };
+        grids.set(key, grid);
     } else grid = cached;
     const action = encode({ budget_grid: { context: context(floor, through), budgets } });
     if (grid.last?.action !== action) {
@@ -274,9 +292,27 @@ export function balances(
     },
     actual: Record<number, number> = {},
 ) {
-    return utility(z.record(z.string(), z.object({ accepted: minor, delta: minor.nullable() })), {
-        balances: { snapshot, actual },
-    });
+    const schema = z.record(z.string(), z.object({ accepted: minor, delta: minor.nullable() }));
+    const ledger = nativeSnapshots.get(snapshot) ?? ledgers.get(snapshot.transactions);
+    if (ledger) {
+        const transactionsTotal =
+            "transactionsTotal" in snapshot
+                ? snapshot.transactionsTotal
+                : snapshot.transactions.length;
+        return schema.parse(
+            read(
+                ledger.balances(
+                    encode({
+                        balances: {
+                            snapshot: { accounts: snapshot.accounts, transactionsTotal },
+                            actual,
+                        },
+                    }),
+                ),
+            ),
+        );
+    }
+    return utility(schema, { balances: { snapshot, actual } });
 }
 
 /** Preview against the already projected balance without replaying the ledger on each keystroke. */

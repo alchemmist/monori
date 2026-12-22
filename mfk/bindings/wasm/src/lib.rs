@@ -80,6 +80,19 @@ impl Ledger {
     pub fn append(&mut self, page: LedgerPage) -> Result<(), String> {
         self.0.append(page.0)
     }
+    pub fn window(&self, offset: u32, limit: u32) -> Result<JsValue, JsValue> {
+        use serde::Serialize;
+        self.0
+            .window(offset, limit)
+            .serialize(&serde_wasm_bindgen::Serializer::json_compatible())
+            .map_err(Into::into)
+    }
+    pub fn balances(&self, metadata: &str) -> Result<String, String> {
+        self.0.balances(metadata)
+    }
+    pub fn bounds(&self) -> Vec<String> {
+        self.0.bounds()
+    }
     pub fn session(&self, metadata: &str) -> Result<Session, String> {
         self.0.session(metadata).map(Session)
     }

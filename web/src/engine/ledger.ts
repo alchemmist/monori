@@ -1,5 +1,7 @@
+import { z } from "zod";
+import { transactionPageSchema } from "../apiSchemas.js";
 import { Ledger, type LedgerPage } from "../../mfk/mfk_wasm.js";
-import type { Transaction, TransactionPage } from "../types.js";
+import type { Snapshot, Transaction, TransactionPage } from "../types.js";
 
 export const ledgers = new WeakMap<Transaction[], Ledger>();
 const seeds = new WeakMap<Transaction[], Ledger>();
@@ -47,4 +49,80 @@ export class LedgerFill {
         if (done && this.valid && this.ledger && this.count === this.total)
             ledgers.set(next, this.ledger);
     }
+}
+
+export const ledgerRows = z.array(
+    transactionPageSchema.shape.rows.element
+        .extend({
+            bankUrl: z.string().nullable(),
+            card: z.string(),
+            currency: z.string(),
+            refundPartId: z.string().nullable(),
+        })
+        .transform(({ bankUrl, refundPartId, card, currency, ...row }) => ({
+            ...row,
+            ...(bankUrl == null ? {} : { bankUrl }),
+            ...(refundPartId == null ? {} : { refundPartId }),
+            ...(card ? { card } : {}),
+            ...(currency ? { currency } : {}),
+        })),
+);
+
+export const nativeSnapshots = new WeakMap<object, Ledger>();
+export function takeSeed(rows: Transaction[]) {
+    const seed = seeds.get(rows);
+    seeds.delete(rows);
+    return seed;
+}
+
+// A projection can consume the complete Rust ledger without first creating
+// thousands of JS objects. Only legacy row readers trigger this accessor.
+export function nativeSnapshot(seed: Snapshot, ledger: Ledger, total: number): Snapshot {
+    let rows: Transaction[] | undefined;
+    const result = {
+        ...seed,
+        transactionsTotal: total,
+        get transactions() {
+            if (!rows) {
+                rows = ledgerRows.parse(ledger.window(0, total));
+                ledgers.set(rows, ledger);
+            }
+            return rows;
+        },
+    };
+    nativeSnapshots.set(result, ledger);
+    return result;
+}
+
+export function scopedReport(
+    snapshot: Snapshot,
+    scope: { reportAccount?: number; reportAsOf?: string },
+) {
+    const ledger = nativeSnapshots.get(snapshot);
+    if (!ledger) return { ...snapshot, ...scope };
+    const { accounts, groups, categories, transfers, budgets, transactionsTotal } = snapshot;
+    const result = {
+        accounts,
+        groups,
+        categories,
+        transfers,
+        budgets,
+        ...scope,
+        transactionsTotal: transactionsTotal!,
+        get transactions() {
+            return snapshot.transactions;
+        },
+    };
+    nativeSnapshots.set(result, ledger);
+    return result;
+}
+
+export function transactionDate(snapshot: Snapshot, fact: string) {
+    const ledger = nativeSnapshots.get(snapshot);
+    if (!ledger) return snapshot.transactions.find((t) => t.id === Number(fact))?.date;
+    if (!/^\d+$/.test(fact)) return;
+    return z
+        .object({ date: z.string() })
+        .nullable()
+        .parse(ledger.lookup(BigInt(fact)))?.date;
 }

@@ -1,3 +1,4 @@
+import { scopedReport } from "../engine/ledger.js";
 import { fitNumber, widgetCard } from "./widgetCard.js";
 import { Fragment, useMemo, useState } from "react";
 import {
@@ -120,7 +121,10 @@ export function useDashboardCards({
     const balances = useMemo(() => accountBalances(snapshot), [snapshot]);
     // A refund on another account still reduces the original purchase's cost.
     const scopedSnapshot = useMemo(
-        () => (acctFilter === "all" ? snapshot : { ...snapshot, reportAccount: +acctFilter }),
+        () =>
+            acctFilter === "all"
+                ? snapshot
+                : scopedReport(snapshot, { reportAccount: +acctFilter }),
         [snapshot, acctFilter],
     );
     const incomeGroupIds = useMemo(

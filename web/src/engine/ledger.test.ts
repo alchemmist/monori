@@ -1,7 +1,16 @@
+import { useStore } from "../store.js";
+import { budgetYears } from "./budget.js";
 import { expect, it, vi } from "vitest";
 import { Ledger, LedgerPage } from "../../mfk/mfk_wasm.js";
-import { LedgerFill, ledgers, packets, registerSeed } from "./ledger.js";
-import { budgetTable, project } from "./kernel.js";
+import {
+    LedgerFill,
+    ledgers,
+    packets,
+    registerSeed,
+    scopedReport,
+    transactionDate,
+} from "./ledger.js";
+import { budgetTable, project, balances, historyIncomplete } from "./kernel.js";
 import { buildSnapshot } from "../test/render.js";
 import type { Transaction, TransactionPage } from "../types.js";
 
@@ -93,4 +102,106 @@ it("does not publish an initial partial page as complete", () => {
     const initial = all.slice(0, 2);
     registerSeed(initial, packets.get(page)!);
     expect(ledgers.has(initial)).toBe(false);
+});
+
+it("opens complete projections without materializing the ledger in JS", async () => {
+    const { seed, page, all } = fixture();
+    const base = buildSnapshot();
+    base.categories.push({ ...base.categories[1]!, id: 5 });
+    const state = { ...base, transactions: seed, transactionsTotal: 3 };
+    registerSeed(
+        seed,
+        new LedgerPage(
+            Uint8Array.from(
+                atob("TUZLTAEDAQYKMjAyNi0wMy0wMfUBBtCn0LDQuQAABm1hbnVhbAAAAQQCAAAAAAAAAAAA"),
+                (c) => c.charCodeAt(0),
+            ),
+        ),
+    );
+    const reference = { ...state, transactions: all };
+    useStore.setState({ snapshot: state });
+    const materialize = vi.spyOn(Ledger.prototype, "window");
+    await useStore
+        .getState()
+        .fillTransactions(undefined, new Map([[1, Promise.resolve(page)]]), true);
+    const complete = useStore.getState().snapshot!;
+    expect(historyIncomplete(complete)).toBe(false);
+    expect(budgetYears(complete, 2026, 2026)).toEqual(budgetYears(reference, 2026, 2026));
+    expect(project(complete)).toEqual(project(reference));
+    expect(balances(complete)).toEqual(balances(reference));
+    expect(budgetTable(complete, "2026-01", "2026-03")).toEqual(
+        budgetTable(reference, "2026-01", "2026-03"),
+    );
+    const scoped = scopedReport(complete, { reportAccount: 1 });
+    expect(project(scoped)).toEqual(project({ ...reference, reportAccount: 1 }));
+    expect(transactionDate(scoped, "3")).toBe("2026-03-01");
+    expect(transactionDate(scoped, "opening:1")).toBeUndefined();
+    expect(materialize).not.toHaveBeenCalled();
+    expect(scoped.transactions).toBe(complete.transactions);
+    expect(complete.transactions.map((t) => t.id)).toEqual([1, 2, 3]);
+    expect(complete.transactions).toBe(complete.transactions);
+    expect(materialize).toHaveBeenCalledTimes(1);
+    materialize.mockRestore();
+});
+
+it("falls back to fresh reads on mixed servers and rejects truncated native fills", async () => {
+    const { seed, page } = fixture();
+    const start = () => {
+        registerSeed(
+            seed,
+            new LedgerPage(
+                Uint8Array.from(
+                    atob("TUZLTAEDAQYKMjAyNi0wMy0wMfUBBtCn0LDQuQAABm1hbnVhbAAAAQQCAAAAAAAAAAAA"),
+                    (c) => c.charCodeAt(0),
+                ),
+            ),
+        );
+        useStore.setState({
+            snapshot: { ...buildSnapshot(), transactions: seed, transactionsTotal: 4 },
+        });
+    };
+    start();
+    page.total = 4;
+    await useStore
+        .getState()
+        .fillTransactions(undefined, new Map([[1, Promise.resolve(page)]]), true);
+    expect(useStore.getState().toast?.title).toBe("Failed to load older transactions");
+    start();
+    const { api } = await import("../api.js");
+    const read = vi.spyOn(api, "transactions").mockResolvedValueOnce({ rows: [], total: 1 });
+    await useStore
+        .getState()
+        .fillTransactions(undefined, new Map([[1, Promise.resolve({ rows: [], total: 1 })]]), true);
+    expect(read).toHaveBeenCalledOnce();
+    read.mockRestore();
+});
+
+it("keeps progressive native fills private until the last page", async () => {
+    const { seed, page } = fixture();
+    registerSeed(
+        seed,
+        new LedgerPage(
+            Uint8Array.from(
+                atob("TUZLTAEDAQYKMjAyNi0wMy0wMfUBBtCn0LDQuQAABm1hbnVhbAAAAQQCAAAAAAAAAAAA"),
+                (c) => c.charCodeAt(0),
+            ),
+        ),
+    );
+    const state = { ...buildSnapshot(), transactions: seed, transactionsTotal: 5002 };
+    useStore.setState({ snapshot: state });
+    page.total = 5002;
+    vi.spyOn(packets.get(page)!, "count").mockReturnValueOnce(5000);
+    const { api } = await import("../api.js");
+    const read = vi.spyOn(api, "transactions").mockImplementationOnce(async () => {
+        expect(useStore.getState().txProgress?.loaded).toBe(5001);
+        expect(useStore.getState().snapshot).toBe(state);
+        throw new Error("offline");
+    });
+    await useStore
+        .getState()
+        .fillTransactions(undefined, new Map([[1, Promise.resolve(page)]]), true);
+    expect(read).toHaveBeenCalledOnce();
+    expect(useStore.getState().toast?.content).toContain("offline");
+    expect(historyIncomplete(state)).toBe(true);
+    read.mockRestore();
 });

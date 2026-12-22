@@ -1,5 +1,5 @@
 import { reconstruct } from "./ledgerDelta.js";
-import { packets, registerSeed } from "./engine/ledger.js";
+import { packets, registerSeed, ledgerRows } from "./engine/ledger.js";
 import { ledgerCache, forgetLedger } from "./ledgerCache.js";
 import { LedgerPage } from "../mfk/mfk_wasm.js";
 import { beginLoad, durations, traceRead } from "./loadTrace.js";
@@ -175,23 +175,6 @@ async function readSnapshot(response: Response): Promise<Snapshot> {
 }
 
 const ledgerMedia = "application/vnd.monori.ledger";
-const ledgerRows = z.array(
-    transactionPageSchema.shape.rows.element
-        .extend({
-            bankUrl: z.string().nullable(),
-            card: z.string(),
-            currency: z.string(),
-            refundPartId: z.string().nullable(),
-        })
-        .transform(({ bankUrl, refundPartId, card, currency, ...row }) => ({
-            ...row,
-            ...(bankUrl == null ? {} : { bankUrl }),
-            ...(refundPartId == null ? {} : { refundPartId }),
-            ...(card ? { card } : {}),
-            ...(currency ? { currency } : {}),
-        })),
-);
-
 async function readLedgerPage(url: string, retry = false): Promise<TransactionPage> {
     const token = readToken();
     const cache = retry ? undefined : await ledgerCache(url, token);
