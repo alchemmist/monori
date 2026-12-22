@@ -18,7 +18,7 @@ from pydantic.dataclasses import dataclass as pydantic_dataclass
 from monori.server.app import live, load_trace
 from monori.server.app.auth import AuthenticatedUser, current_user
 from monori.server.app.db import DatabaseConnection, begin_write
-from monori.server.app.db_records import row_int, row_optional_str, row_str
+from monori.server.app.db_records import row_int, row_optional_int, row_optional_str, row_str
 from monori.server.app.deps import SnapshotResponse, conn, snapshot
 from monori.server.app.pg_runtime import Connection
 from monori.server.app.value_types import Money
@@ -325,20 +325,30 @@ def budget_view(
         ledger = snapshot(c, user.id, tx_limit=0)
         parts: dict[int, list[dict[str, int | str | None]]] = {}
         for part in c.execute(
-            """SELECT s.id, s.transaction_id, s.category_id, s.amount, CAST(s.uid AS TEXT) AS uid
-               FROM splits s JOIN transactions t ON t.id=s.transaction_id
+            """SELECT s.id, s.transaction_id, s.category_id, s.amount, CAST(s.uid AS TEXT) AS uid,
+               s.original_tx_id,CAST(s.part_uid AS TEXT) AS part_uid,s.refund_category
+               FROM ledger_splits s JOIN transactions t ON t.id=s.transaction_id
                JOIN accounts a ON a.id=t.account_id WHERE a.user_id=? AND t.hidden=0
                ORDER BY s.transaction_id, s.sort, s.id""",
             (user.id,),
         ):
             category = row_int(part, "category_id")
-            counts[category] += 1
+            effective = (
+                row_optional_int(part, "refund_category")
+                if part["original_tx_id"] is not None
+                else category
+            )
+            if effective is not None:
+                counts[effective] += 1
             parts.setdefault(row_int(part, "transaction_id"), []).append(
                 {
                     "id": row_int(part, "id"),
                     "uid": row_optional_str(part, "uid"),
                     "categoryId": category,
                     "amount": row_int(part, "amount"),
+                    "refundOfId": row_optional_int(part, "original_tx_id"),
+                    "refundPartId": row_optional_str(part, "part_uid"),
+                    "refundCategoryId": row_optional_int(part, "refund_category"),
                 }
             )
         with load_trace.stage("db.budget.facts"):

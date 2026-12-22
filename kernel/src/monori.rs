@@ -49,6 +49,9 @@ struct Pair {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Part {
+    refund_of_id: Option<i64>,
+    refund_part_id: Option<String>,
+    refund_category_id: Option<i64>,
     id: Value,
     uid: Option<String>,
     category_id: i64,
@@ -130,8 +133,49 @@ impl Snapshot {
         }
         first
     }
-    pub fn book(self, floor: Period) -> Result<Book> {
+    // A mixed credit is one bank movement but each allocation has its own
+    // operation. Expand it only for projections, never for account balances.
+    fn expand_credits(&mut self) -> Result<()> {
+        let mut credits = Vec::new();
+        for tx in &self.transactions {
+            if !tx.splits.iter().any(|p| p.refund_of_id.is_some()) {
+                continue;
+            }
+            if tx.amount <= 0
+                || tx.splits.iter().any(|p| p.amount <= 0)
+                || tx.splits.iter().map(|p| i128::from(p.amount)).sum::<i128>()
+                    != i128::from(tx.amount)
+            {
+                return Err(err("invalid_allocation", "credit"));
+            }
+            for p in &tx.splits {
+                credits.push(Transaction {
+                    account_id: tx.account_id,
+                    amount: p.amount,
+                    date: tx.date.clone(),
+                    category_id: if p.refund_of_id.is_some() {
+                        p.refund_category_id
+                    } else {
+                        Some(p.category_id)
+                    },
+                    refund_of_id: p.refund_of_id,
+                    refund_part_id: p.refund_part_id.clone(),
+                    description: tx.description.clone(),
+                    hidden: tx.hidden,
+                    ..Transaction::default()
+                });
+            }
+        }
+        if !credits.is_empty() {
+            self.transactions
+                .retain(|t| !t.splits.iter().any(|p| p.refund_of_id.is_some()));
+            self.transactions.extend(credits);
+        }
+        Ok(())
+    }
+    pub fn book(mut self, floor: Period) -> Result<Book> {
         self.require_complete()?;
+        self.expand_credits()?;
         let currency = self
             .accounts
             .iter()
@@ -677,8 +721,9 @@ impl Utility {
                 }
                 amounts(sums)
             }
-            Self::Activity(snapshot) => {
+            Self::Activity(mut snapshot) => {
                 snapshot.require_complete()?;
+                snapshot.expand_credits()?;
                 let mut sums = Map::<String, i128>::new();
                 let dates: Map<_, _> = snapshot
                     .transactions

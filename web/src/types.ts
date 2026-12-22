@@ -74,6 +74,9 @@ export interface Category {
 }
 
 export interface TransactionSplit {
+    refundOfId?: Id | null | undefined;
+    refundPartId?: string | null | undefined;
+    refundCategoryId?: Id | null | undefined;
     uid?: string | null | undefined;
     id: Id | string;
     categoryId: Id;

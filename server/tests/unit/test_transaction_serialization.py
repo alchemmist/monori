@@ -6,6 +6,7 @@ import sqlite3
 import pytest
 from pydantic import TypeAdapter
 
+from monori.server.app.db import SCHEMA_PATH
 from monori.server.app.db_records import SplitRecord, TransactionRecord
 from monori.server.app.deps import TransactionResponse, serialize_transactions, serialize_tx
 from monori.server.app.domain_types import TransactionSource
@@ -78,6 +79,8 @@ def test_transaction_batch_preserves_row_order_and_groups_ordered_splits() -> No
             CREATE TABLE refund_links (refund_tx_id INTEGER, original_tx_id INTEGER, part_uid TEXT);
             """,
         )
+        schema = SCHEMA_PATH.read_text()
+        connection.executescript(schema[schema.index("CREATE TABLE split_refunds") :])
         connection.executemany(
             "INSERT INTO transactions VALUES (?, '2026-01-01', -100, 'Receipt', '', '',"
             " NULL, 7, NULL, '', 'manual', 0)",

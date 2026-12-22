@@ -3,6 +3,7 @@
 
 import json
 import sqlite3
+from dataclasses import replace
 from typing import Annotated
 
 import monori_mfk
@@ -16,16 +17,19 @@ from monori.server.app.auth import AuthenticatedUser, current_user
 from monori.server.app.db import begin_write
 from monori.server.app.db_records import (
     CategorySignRecord,
+    SplitRecord,
     TransactionRecord,
     db_int,
     row_int,
     row_str,
 )
 from monori.server.app.deps import (
+    SPLITS_BY_TRANSACTION,
     IdResponse,
     SplitResponse,
     TransactionResponse,
     conn,
+    serialize_split,
     serialize_transactions,
 )
 from monori.server.app.importer import tx_hash
@@ -239,8 +243,9 @@ def _validate_links(c: dbmod.DatabaseConnection, purchase: int) -> None:
         """
         SELECT p.date AS purchased, COALESCE(s.amount,p.amount) AS debit,
         p.account_id AS bank, a.currency AS currency, CAST(r.part_uid AS TEXT) AS part,
-        t.id, t.date, t.amount, t.account_id, b.currency AS credit_currency,
-        s.id AS split_id FROM refund_links r
+        t.id, t.date, COALESCE(r.credit,t.amount) AS amount, t.account_id,
+        b.currency AS credit_currency,
+        CAST(r.source_uid AS TEXT) AS source_uid,s.id AS split_id FROM refund_credits r
         JOIN transactions p ON p.id=r.original_tx_id JOIN accounts a ON a.id=p.account_id
         JOIN transactions t ON t.id=r.refund_tx_id JOIN accounts b ON b.id=t.account_id
         LEFT JOIN splits s ON s.uid=r.part_uid AND s.transaction_id=p.id
@@ -264,7 +269,9 @@ def _validate_links(c: dbmod.DatabaseConnection, purchase: int) -> None:
         }
         linked_credits.setdefault(part, []).append(
             {
-                "id": str(row_int(row, "id")),
+                "id": row_str(row, "source_uid")
+                if row["source_uid"] is not None
+                else str(row_int(row, "id")),
                 "account": str(row_int(row, "account_id")),
                 "date": posted[:10],
                 "amount": str(row_int(row, "amount")),
@@ -503,7 +510,7 @@ def patch_transaction(
                 tx_id,
             ),
         )
-        _validate_links(c, tx_id if link is None else row_int(link, "original_tx_id"))
+        _validate_edited_links(c, tx_id)
         if not is_refund and category != transaction.category_id:
             c.execute(
                 "UPDATE transactions SET category_id=? WHERE id IN"
@@ -516,11 +523,36 @@ def patch_transaction(
         c.close()
 
 
+def _validate_edited_links(c: dbmod.DatabaseConnection, tx_id: int) -> None:
+    _validate_links(c, tx_id)
+    for target in c.execute(
+        "SELECT DISTINCT original_tx_id FROM refund_credits WHERE refund_tx_id=?", (tx_id,)
+    ):
+        _validate_links(c, row_int(target, "original_tx_id"))
+
+
+def _credit(
+    c: dbmod.DatabaseConnection, refund: TransactionRecord, source_uid: str | None
+) -> TransactionRecord:
+    if source_uid is None:
+        if c.execute("SELECT 1 FROM splits WHERE transaction_id=?", (refund.id,)).fetchone():
+            raise HTTPException(400, "split transactions cannot be refunds")
+        return refund
+    part = c.execute(
+        "SELECT amount FROM splits WHERE transaction_id=? AND CAST(uid AS TEXT)=?",
+        (refund.id, source_uid),
+    ).fetchone()
+    if part is None:
+        raise HTTPException(409, "refund source part no longer exists")
+    return replace(refund, amount=row_int(part, "amount"))
+
+
 def _eligible_parts(
     c: dbmod.DatabaseConnection,
     uid: int,
     refund: TransactionRecord,
     candidates: list[TransactionResponse],
+    source_uid: str | None,
 ) -> dict[str, list[str | None]]:
     purchases: list[tuple[int, str | None, int]] = []
     for t in candidates:
@@ -531,10 +563,11 @@ def _eligible_parts(
     linked = [
         (row_int(r, "original_tx_id"), r["part"], row_int(r, "amount"))
         for r in c.execute(
-            "SELECT r.original_tx_id,CAST(r.part_uid AS TEXT) AS part,t.amount FROM refund_links r"
+            "SELECT r.original_tx_id,CAST(r.part_uid AS TEXT) AS part,"
+            " COALESCE(r.credit,t.amount) AS amount FROM refund_credits r"
             " JOIN transactions t ON t.id=r.refund_tx_id JOIN accounts a ON a.id=t.account_id"
-            " WHERE a.user_id=? AND t.id<>?",
-            (uid, refund.id),
+            " WHERE a.user_id=? AND (t.id<>? OR COALESCE(CAST(r.source_uid AS TEXT),'')<>?)",
+            (uid, refund.id, source_uid or ""),
         )
     ]
     query = {"eligible": {"credit": refund.amount, "purchases": purchases, "linked": linked}}
@@ -550,6 +583,7 @@ def refund_suggestions(
     user: Annotated[AuthenticatedUser, Depends(current_user)],
     *,
     include_all: bool = False,
+    source_uid: str | None = None,
 ) -> RefundSuggestionsResponse:
     """
     Suggest purchases, or return every eligible purchase for manual selection.
@@ -564,14 +598,11 @@ def refund_suggestions(
             raise HTTPException(400, "only a positive transaction can be a refund")
         if refund.transfer_id is not None:
             raise HTTPException(400, "transfer transactions cannot be refunds")
-        if c.execute(
-            "SELECT 1 FROM splits WHERE transaction_id=? LIMIT 1",
-            (refund_tx_id,),
-        ).fetchone():
-            raise HTTPException(400, "split transactions cannot be refunds")
+        refund = _credit(c, refund, source_uid)
         current = c.execute(
-            "SELECT original_tx_id FROM refund_links WHERE refund_tx_id=?",
-            (refund_tx_id,),
+            "SELECT original_tx_id FROM refund_credits WHERE refund_tx_id=?"
+            " AND COALESCE(CAST(source_uid AS TEXT),'')=?",
+            (refund_tx_id, source_uid or ""),
         ).fetchone()
         current_id = row_int(current, "original_tx_id") if current is not None else None
         rows = c.execute(
@@ -601,7 +632,7 @@ def refund_suggestions(
                 others.append(row)
         suggestions = matches + others
         candidates = serialize_transactions(c.cursor(), suggestions)
-        eligible = _eligible_parts(c, uid, refund, candidates)
+        eligible = _eligible_parts(c, uid, refund, candidates, source_uid)
         selected = []
         for candidate in candidates:
             if str(candidate.id) not in eligible:
@@ -619,6 +650,7 @@ def link_refund(
     refund_tx_id: int,
     body: RefundBody,
     user: Annotated[AuthenticatedUser, Depends(current_user)],
+    source_uid: str | None = None,
 ) -> RefundLinkResponse:
     """
     Link a positive transaction to its original purchase.
@@ -635,8 +667,7 @@ def link_refund(
             raise HTTPException(400, "a refund must link a positive transaction to a purchase")
         if refund.transfer_id is not None or original.transfer_id is not None:
             raise HTTPException(400, "transfer transactions cannot be refunds")
-        if c.execute("SELECT 1 FROM splits WHERE transaction_id=?", (refund_tx_id,)).fetchone():
-            raise HTTPException(400, "split transactions cannot be refunds")
+        _credit(c, refund, source_uid)
         parts = {
             row_str(r, "uid"): (row_int(r, "category_id"), row_int(r, "amount"))
             for r in c.execute(
@@ -654,14 +685,22 @@ def link_refund(
             raise HTTPException(400, "select one split part for the refund")
         if category is not None:
             _resolve_category(c, category, uid, debit)
-        c.execute(
-            "INSERT INTO refund_links (refund_tx_id,original_tx_id,part_uid) VALUES (?,?,?)"
-            " ON CONFLICT(refund_tx_id) DO UPDATE SET original_tx_id=excluded.original_tx_id,"
-            " part_uid=excluded.part_uid",
-            (refund_tx_id, body.original_id, body.part_uid),
-        )
+        if source_uid is not None:
+            c.execute(
+                "INSERT INTO split_refunds(source_uid,original_tx_id,part_uid) VALUES (?,?,?)"
+                " ON CONFLICT(source_uid) DO UPDATE SET original_tx_id=excluded.original_tx_id,"
+                " part_uid=excluded.part_uid",
+                (source_uid, body.original_id, body.part_uid),
+            )
+        else:
+            c.execute(
+                "INSERT INTO refund_links (refund_tx_id,original_tx_id,part_uid) VALUES (?,?,?)"
+                " ON CONFLICT(refund_tx_id) DO UPDATE SET original_tx_id=excluded.original_tx_id,"
+                " part_uid=excluded.part_uid",
+                (refund_tx_id, body.original_id, body.part_uid),
+            )
         _validate_links(c, body.original_id)
-        if body.part_uid is not None:
+        if source_uid is None and body.part_uid is not None:
             c.execute("UPDATE transactions SET category_id=? WHERE id=?", (category, refund_tx_id))
         c.commit()
         return RefundLinkResponse(
@@ -678,6 +717,7 @@ def link_refund(
 def unlink_refund(
     refund_tx_id: int,
     user: Annotated[AuthenticatedUser, Depends(current_user)],
+    source_uid: str | None = None,
 ) -> RefundUnlinkResponse:
     """
     Remove a refund link and clear its inherited category.
@@ -689,10 +729,16 @@ def unlink_refund(
         refund = _owned_transaction(c, refund_tx_id, uid)
         if refund is None:
             raise HTTPException(404, "transaction not found")
-        deleted = c.execute(
-            "DELETE FROM refund_links WHERE refund_tx_id=?",
-            (refund_tx_id,),
-        ).rowcount
+        if source_uid is not None:
+            _credit(c, refund, source_uid)
+            deleted = c.execute(
+                "DELETE FROM split_refunds WHERE source_uid=?", (source_uid,)
+            ).rowcount
+        else:
+            deleted = c.execute(
+                "DELETE FROM refund_links WHERE refund_tx_id=?",
+                (refund_tx_id,),
+            ).rowcount
         if not deleted:
             raise HTTPException(404, "refund link not found")
         c.commit()
@@ -747,7 +793,7 @@ def _validate_split_parts(
         return
     if c.execute(
         """
-        SELECT 1 FROM refund_links WHERE refund_tx_id=? OR
+        SELECT 1 FROM refund_credits WHERE (refund_tx_id=? AND source_uid IS NULL) OR
         (original_tx_id=? AND part_uid IS NULL) LIMIT 1
         """,
         (transaction.id, transaction.id),
@@ -773,10 +819,22 @@ def _replace_split_rows(c: dbmod.DatabaseConnection, tx_id: int, parts: list[Spl
     retained = [part.uid for part in parts if part.uid is not None]
     if len(set(retained)) != len(retained) or not set(retained).issubset(existing):
         raise HTTPException(409, "split parts changed; reload the transaction")
+    for credit in c.execute(
+        "SELECT CAST(uid AS TEXT) AS uid, amount, category_id FROM ledger_splits"
+        " WHERE transaction_id=? AND original_tx_id IS NOT NULL",
+        (tx_id,),
+    ):
+        if not any(
+            p.uid == row_str(credit, "uid")
+            and p.amount == row_int(credit, "amount")
+            and p.category_id == row_int(credit, "category_id")
+            for p in parts
+        ):
+            raise HTTPException(409, "unlink the refund before changing its source part")
     for target in c.execute(
         """
         SELECT CAST(s.uid AS TEXT) AS uid,s.category_id FROM splits s
-        JOIN refund_links r ON r.part_uid=s.uid WHERE s.transaction_id=?
+        JOIN refund_credits r ON r.part_uid=s.uid WHERE s.transaction_id=?
         """,
         (tx_id,),
     ):
@@ -805,21 +863,8 @@ def _replace_split_rows(c: dbmod.DatabaseConnection, tx_id: int, parts: list[Spl
 
 
 def _serialized_splits(c: dbmod.DatabaseConnection, tx_id: int) -> list[SplitResponse]:
-    rows = c.execute(
-        "SELECT id, CAST(uid AS TEXT) AS uid, category_id, amount, comment FROM splits"
-        " WHERE transaction_id=? ORDER BY sort, id",
-        (tx_id,),
-    )
-    return [
-        SplitResponse(
-            uid=row_str(row, "uid"),
-            id=row_int(row, "id"),
-            category_id=row_int(row, "category_id"),
-            amount=row_int(row, "amount"),
-            comment=row_str(row, "comment"),
-        )
-        for row in rows
-    ]
+    rows = c.execute(SPLITS_BY_TRANSACTION, (json.dumps([tx_id]),))
+    return [serialize_split(SplitRecord.from_row(row)) for row in rows]
 
 
 @router.delete("/{tx_id}")

@@ -101,6 +101,9 @@ export const categorySchema = z.strictObject({
 });
 
 export const transactionSplitSchema = z.strictObject({
+    refundOfId: id.optional(),
+    refundPartId: z.string().optional(),
+    refundCategoryId: id.optional(),
     uid: z.string().nullable().optional(),
     id,
     categoryId: id,

@@ -280,7 +280,7 @@ def convert_transaction(
         ).fetchone():
             raise HTTPException(400, "unknown or archived account")
         if c.execute(
-            "SELECT 1 FROM refund_links WHERE refund_tx_id=? OR original_tx_id=?",
+            "SELECT 1 FROM refund_credits WHERE refund_tx_id=? OR original_tx_id=?",
             (transaction_id, transaction_id),
         ).fetchone():
             raise HTTPException(400, "unlink refunds before converting to a transfer")

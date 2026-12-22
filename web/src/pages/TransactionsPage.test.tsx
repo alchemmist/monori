@@ -1686,6 +1686,7 @@ describe("TransactionsPage", () => {
             transactions: [
                 tx(1, {
                     description: "Split purchase",
+                    amount: -800_00,
                     splits: [
                         { id: 10, categoryId: 2, amount: -500_00, comment: "" },
                         { id: 11, categoryId: 3, amount: -300_00, comment: "" },
@@ -1704,10 +1705,60 @@ describe("TransactionsPage", () => {
         const rows = screen.getAllByRole("row").filter((r) => r.classList.contains("cat-row"));
         const parts = rows.filter((r) => r.classList.contains("tx-row_leg"));
         expect(parts).toHaveLength(2);
-        const parentRow = parts[0];
-        expect(parentRow).toBeInTheDocument();
-        expect(parentRow).toHaveTextContent("Food");
-        expect(within(parentRow!).queryByRole("checkbox")).toBeNull();
+        const partRow = parts[0];
+        expect(partRow).toBeInTheDocument();
+        expect(partRow).toHaveTextContent("Food");
+        await user.click(within(partRow!).getByRole("checkbox"));
+        const summary = screen.getByLabelText("Transaction summary");
+        expect(summary).toHaveTextContent("Selected 1Sum -500,00 ₽");
+        expect(screen.getByRole("button", { name: "Edit split" })).toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: "Mark as refund" })).toBeNull();
+        await user.click(screen.getByRole("checkbox", { name: "Select transaction 1" }));
+        expect(summary).toHaveTextContent("Selected 1Sum -800,00 ₽");
+        expect(screen.queryByRole("button", { name: /Delete transaction/ })).toBeNull();
+        expect(screen.queryByRole("button", { name: /Hide transaction/ })).toBeNull();
+    });
+
+    it("links and unlinks just the checked income allocation", async () => {
+        const purchase = tx(1, { amount: -1000, categoryId: 2, description: "Groceries" });
+        const credit = tx(2, {
+            amount: 1200,
+            splits: [
+                { id: 10, uid: "credit", categoryId: 4, amount: 300, comment: "" },
+                { id: 11, uid: "income", categoryId: 4, amount: 900, comment: "" },
+            ],
+        });
+        seed({ accounts, groups, categories, transactions: [purchase, credit] });
+        vi.mocked(api.refundSuggestions).mockResolvedValueOnce({ rows: [purchase] });
+        vi.mocked(api.linkRefund).mockResolvedValueOnce({ refundOfId: 1, categoryId: 2 });
+        vi.mocked(api.unlinkRefund).mockResolvedValueOnce({ categoryId: null });
+        const { user } = renderUI(<TransactionsPage />);
+        await user.click(screen.getByRole("button", { name: /split · 2/i }));
+        const boxes = screen.getAllByRole("checkbox", { name: /Select split part/ });
+        await user.click(boxes[0]!);
+        expect(boxes[1]).not.toBeChecked();
+        for (const name of [
+            "Delete transaction",
+            "Hide transaction",
+            "Convert to transfer",
+            "Copy transaction link",
+        ])
+            expect(screen.queryByRole("button", { name })).toBeNull();
+        await user.click(screen.getByRole("button", { name: "Mark as refund" }));
+        expect(api.refundSuggestions).toHaveBeenCalledWith(2, false, "credit");
+        await user.click(screen.getByRole("button", { name: /original purchase/i }));
+        await user.click(await screen.findByRole("option", { name: /Groceries/ }));
+        await user.click(screen.getByRole("button", { name: "Link refund" }));
+        expect(api.linkRefund).toHaveBeenCalledWith(2, 1, undefined, "credit");
+        expect(
+            await screen.findByRole("button", { name: "refunded · 3,00 ₽" }),
+        ).toBeInTheDocument();
+        expect(
+            useStore.getState().snapshot?.transactions.find((t) => t.id === 2)?.splits?.[1],
+        ).toEqual(credit.splits![1]);
+        await user.click(screen.getByRole("button", { name: "Unlink refund" }));
+        expect(api.unlinkRefund).toHaveBeenCalledWith(2, "credit");
+        expect(await screen.findByRole("button", { name: "Mark as refund" })).toBeInTheDocument();
     });
 
     it("renders an uncategorized transaction and allows clearing the category", async () => {

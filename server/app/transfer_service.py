@@ -45,7 +45,7 @@ LINKABLE_COLUMNS = (
     " WHERE a.user_id=? AND t.transfer_id IS NULL"
     " AND t.source != 'adjustment'"
     " AND NOT EXISTS (SELECT 1 FROM splits WHERE transaction_id=t.id)"
-    " AND NOT EXISTS (SELECT 1 FROM refund_links WHERE refund_tx_id=t.id OR original_tx_id=t.id)"
+    " AND NOT EXISTS (SELECT 1 FROM refund_credits WHERE refund_tx_id=t.id OR original_tx_id=t.id)"
 )
 
 
@@ -196,7 +196,7 @@ def link(
     if (
         any(row.source == "adjustment" for row in (out_row, in_row))
         or c.execute(
-            "SELECT 1 FROM refund_links WHERE refund_tx_id IN (?, ?) OR original_tx_id IN (?, ?)",
+            "SELECT 1 FROM refund_credits WHERE refund_tx_id IN (?, ?) OR original_tx_id IN (?, ?)",
             (out_row.id, in_row.id, out_row.id, in_row.id),
         ).fetchone()
     ):

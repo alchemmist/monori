@@ -130,7 +130,7 @@ class _LinkCursor:
         """
         Route the refund-link query to the preset rows; empty for the rest.
         """
-        if "FROM splits" in sql:
+        if "FROM ledger_splits" in sql:
             return _Result([])
         return _Result(self._link_rows)
 

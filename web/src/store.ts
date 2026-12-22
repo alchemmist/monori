@@ -88,9 +88,13 @@ interface StoreState {
         txId: Id,
         parts: Array<Omit<TransactionSplit, "id">>,
     ) => Promise<TransactionSplit[] | undefined>;
-    refundSuggestions: (txId: Id, includeAll?: boolean) => Promise<Transaction[]>;
-    linkRefund: (txId: Id, originalId: Id, partUid?: string) => Promise<void>;
-    unlinkRefund: (txId: Id) => Promise<void>;
+    refundSuggestions: (
+        txId: Id,
+        includeAll?: boolean,
+        sourceUid?: string,
+    ) => Promise<Transaction[]>;
+    linkRefund: (txId: Id, originalId: Id, partUid?: string, sourceUid?: string) => Promise<void>;
+    unlinkRefund: (txId: Id, sourceUid?: string) => Promise<void>;
     bulkTransactions: (
         action: "hide" | "unhide" | "delete",
         ids: Id[],
@@ -209,6 +213,24 @@ function removeTransactions(snapshot: Snapshot, hiddenTx: Transaction[] | null, 
                         refundOfId: null,
                         refundPartId: null,
                         categoryId: null,
+                    };
+                if (
+                    transaction.splits?.some(
+                        (p) => p.refundOfId != null && ids.has(p.refundOfId),
+                    ) === true
+                )
+                    updated = {
+                        ...updated,
+                        splits: transaction.splits.map((p) =>
+                            p.refundOfId != null && ids.has(p.refundOfId)
+                                ? {
+                                      ...p,
+                                      refundOfId: null,
+                                      refundPartId: null,
+                                      refundCategoryId: null,
+                                  }
+                                : p,
+                        ),
                     };
                 if (transaction.refundIds?.some((id) => ids.has(id)) === true)
                     updated = {
@@ -897,7 +919,7 @@ export const useStore = create<StoreState>((set, get) => ({
             if (transaction.id === txId) return { ...transaction, ...patch };
             if (refundCategories.has(transaction.id))
                 return { ...transaction, categoryId: patch.categoryId ?? null };
-            return transaction;
+            return inheritPartCategory(transaction, txId, patch.categoryId);
         });
         rows.sort(compareTx);
         set({ snapshot: { ...snapshot, transactions: rows } });
@@ -926,7 +948,11 @@ export const useStore = create<StoreState>((set, get) => ({
                     if (transaction.id === txId) return { ...transaction, ...saved };
                     if ("categoryId" in saved && transaction.refundOfId === txId)
                         return { ...transaction, categoryId: patch.categoryId ?? null };
-                    return transaction;
+                    return inheritPartCategory(
+                        transaction,
+                        txId,
+                        "categoryId" in saved ? patch.categoryId : undefined,
+                    );
                 });
                 set({ snapshot: { ...current, transactions: transactions.sort(compareTx) } });
                 if (get().txProgress) void get().fillTransactions((fillGeneration = {}));
@@ -956,7 +982,11 @@ export const useStore = create<StoreState>((set, get) => ({
                         revisions.get("categoryId") !== revision ||
                         transaction.refundOfId !== txId
                     )
-                        return transaction;
+                        return inheritPartCategory(
+                            transaction,
+                            txId,
+                            "categoryId" in undo ? before.categoryId : undefined,
+                        );
                     return { ...transaction, categoryId };
                 })
                 .sort(compareTx);
@@ -975,7 +1005,15 @@ export const useStore = create<StoreState>((set, get) => ({
         const snapshot = requireSnapshot(get().snapshot);
         const before = snapshot.transactions.find((transaction) => transaction.id === txId);
         if (!before) return;
-        const optimistic = parts.map((part, index) => ({ id: `new-${index}`, ...part }));
+        const optimistic = parts.map((part, index) => {
+            const previous =
+                part.uid != null
+                    ? before.splits?.find((p) => p.uid === part.uid)
+                    : isDemo()
+                      ? before.splits?.[index]
+                      : undefined;
+            return { id: `new-${index}`, ...previous, ...part };
+        });
         const update = (splits: TransactionSplit[]) =>
             snapshot.transactions.map((transaction) =>
                 transaction.id === txId
@@ -1033,10 +1071,17 @@ export const useStore = create<StoreState>((set, get) => ({
         }
     },
 
-    async refundSuggestions(txId, includeAll = false) {
+    async refundSuggestions(txId, includeAll = false, sourceUid) {
         const snapshot = requireSnapshot(get().snapshot);
-        if (!isDemo()) return (await api.refundSuggestions(txId, includeAll)).rows;
-        const refund = snapshot.transactions.find((transaction) => transaction.id === txId);
+        if (!isDemo())
+            return (
+                await api.refundSuggestions(
+                    txId,
+                    includeAll,
+                    ...(sourceUid != null ? [sourceUid] : []),
+                )
+            ).rows;
+        const refund = refundSource(snapshot, txId, sourceUid);
         if (
             !refund ||
             refund.amount <= 0 ||
@@ -1044,7 +1089,7 @@ export const useStore = create<StoreState>((set, get) => ({
             (refund.splits?.length ?? 0) > 0
         )
             return [];
-        const eligible = refundTargets(snapshot, refund);
+        const eligible = refundTargets(snapshot, refund, sourceUid);
         const [merchant, ...keys] = refundMerchantKeys([
             refund.description,
             ...snapshot.transactions.map((t) => t.description),
@@ -1071,14 +1116,14 @@ export const useStore = create<StoreState>((set, get) => ({
             .reverse();
     },
 
-    async linkRefund(txId, originalId, partUid) {
+    async linkRefund(txId, originalId, partUid, sourceUid) {
         const stamp = sessionStamp();
         const replacementEpoch = snapshotReplacementEpoch;
         return chainedRefundMutation(txId, async () => {
             if (stamp.epoch !== sessionEpoch || replacementEpoch !== snapshotReplacementEpoch)
                 return;
             const before = requireSnapshot(get().snapshot);
-            const refund = before.transactions.find((transaction) => transaction.id === txId);
+            const refund = refundSource(before, txId, sourceUid);
             if (!refund) throw new Error("Refund transaction no longer exists");
             let refundOfId = originalId;
             let refundPartId = partUid ?? null;
@@ -1092,14 +1137,16 @@ export const useStore = create<StoreState>((set, get) => ({
                     if (!part) throw new Error("Split part no longer exists");
                     categoryId = part.categoryId;
                 }
-                const eligible = refundTargets(before, refund)[originalId];
+                const eligible = refundTargets(before, refund, sourceUid)[originalId];
                 if (eligible?.includes(refundPartId) !== true)
                     throw new Error("Purchase no longer eligible for this refund");
             } else {
                 const result =
-                    partUid === undefined
-                        ? await api.linkRefund(txId, originalId)
-                        : await api.linkRefund(txId, originalId, partUid);
+                    sourceUid != null
+                        ? await api.linkRefund(txId, originalId, partUid, sourceUid)
+                        : partUid === undefined
+                          ? await api.linkRefund(txId, originalId)
+                          : await api.linkRefund(txId, originalId, partUid);
                 categoryId = result.categoryId;
                 refundOfId = result.refundOfId;
                 refundPartId = result.refundPartId ?? null;
@@ -1108,6 +1155,16 @@ export const useStore = create<StoreState>((set, get) => ({
                 return;
             set((state) => {
                 const current = requireSnapshot(state.snapshot);
+                if (sourceUid != null)
+                    return updatePartRefund(
+                        current,
+                        state.hiddenTx,
+                        txId,
+                        sourceUid,
+                        refundOfId,
+                        refundPartId,
+                        categoryId,
+                    );
                 const updateRows = (rows: Transaction[]) =>
                     rows.map((transaction) => {
                         if (transaction.id === txId)
@@ -1137,17 +1194,29 @@ export const useStore = create<StoreState>((set, get) => ({
         });
     },
 
-    async unlinkRefund(txId) {
+    async unlinkRefund(txId, sourceUid) {
         const stamp = sessionStamp();
         const replacementEpoch = snapshotReplacementEpoch;
         return chainedRefundMutation(txId, async () => {
             if (stamp.epoch !== sessionEpoch || replacementEpoch !== snapshotReplacementEpoch)
                 return;
-            const result = isDemo() ? { categoryId: null } : await api.unlinkRefund(txId);
+            const result = isDemo()
+                ? { categoryId: null }
+                : await api.unlinkRefund(txId, ...(sourceUid != null ? [sourceUid] : []));
             if (stamp.epoch !== sessionEpoch || replacementEpoch !== snapshotReplacementEpoch)
                 return;
             set((state) => {
                 const current = requireSnapshot(state.snapshot);
+                if (sourceUid != null)
+                    return updatePartRefund(
+                        current,
+                        state.hiddenTx,
+                        txId,
+                        sourceUid,
+                        null,
+                        null,
+                        null,
+                    );
                 const updateRows = (rows: Transaction[]) =>
                     rows.map((transaction) =>
                         transaction.id === txId
@@ -2264,13 +2333,87 @@ export function resetStoreForTests() {
     );
 }
 
-function refundTargets(snapshot: Snapshot, refund: Transaction): Record<string, (string | null)[]> {
+function inheritPartCategory(
+    row: Transaction,
+    purchaseId: Id,
+    categoryId: Id | null | undefined,
+): Transaction {
+    if (categoryId === undefined || row.splits?.some((p) => p.refundOfId === purchaseId) !== true)
+        return row;
+    return {
+        ...row,
+        splits: row.splits.map((p) =>
+            p.refundOfId === purchaseId ? { ...p, refundCategoryId: categoryId } : p,
+        ),
+    };
+}
+
+function refundSource(snapshot: Snapshot, id: Id, sourceUid?: string): Transaction | undefined {
+    const parent = snapshot.transactions.find((t) => t.id === id);
+    if (sourceUid == null || !parent) return parent;
+    const part = parent.splits?.find((p) => (p.uid ?? String(p.id)) === sourceUid);
+    return (
+        part && { ...parent, amount: part.amount, splits: [], refundOfId: part.refundOfId ?? null }
+    );
+}
+
+function updatePartRefund(
+    snapshot: Snapshot,
+    hiddenTx: Transaction[] | null,
+    id: Id,
+    sourceUid: string,
+    refundOfId: Id | null,
+    refundPartId: string | null,
+    refundCategoryId: Id | null,
+) {
+    const parent = snapshot.transactions.find((t) => t.id === id);
+    const splits = parent?.splits?.map((p) =>
+        (p.uid ?? String(p.id)) === sourceUid
+            ? { ...p, refundOfId, refundPartId, refundCategoryId }
+            : p,
+    );
+    if (!splits) throw new Error("Refund split no longer exists");
+    const totals = new Map<Id, number>();
+    for (const p of splits)
+        if (p.refundOfId != null)
+            totals.set(p.refundOfId, (totals.get(p.refundOfId) ?? 0) + p.amount);
+    const update = (t: Transaction) => {
+        if (t.id === id) return { ...t, splits };
+        if (!totals.has(t.id) && t.refundIds?.includes(id) !== true) return t;
+        const refundIds = (t.refundIds ?? []).filter((i) => i !== id);
+        const refundAmounts = Object.fromEntries(
+            refundIds.map((i) => [i, t.refundAmounts?.[i] ?? 0]),
+        );
+        const total = totals.get(t.id);
+        if (total != null) {
+            refundIds.push(id);
+            refundAmounts[id] = total;
+        }
+        return { ...t, refundIds, refundAmounts };
+    };
+    return {
+        snapshot: { ...snapshot, transactions: snapshot.transactions.map(update) },
+        hiddenTx: hiddenTx?.map(update) ?? null,
+    };
+}
+
+function refundTargets(
+    snapshot: Snapshot,
+    refund: Transaction,
+    sourceUid?: string,
+): Record<string, (string | null)[]> {
     type Target = [Id, string | null, number];
     const purchases: Target[] = [],
         linked: Target[] = [];
     if (refund.transferId != null || (refund.splits?.length ?? 0) > 0) return {};
     const currencies = new Map(snapshot.accounts.map((a) => [a.id, a.currency]));
     for (const t of snapshot.transactions) {
+        for (const p of t.splits ?? [])
+            if (
+                p.refundOfId != null &&
+                !(t.id === refund.id && (p.uid ?? String(p.id)) === sourceUid)
+            )
+                linked.push([p.refundOfId, p.refundPartId ?? null, p.amount]);
         if (t.id === refund.id) continue;
         if (t.refundOfId != null) linked.push([t.refundOfId, t.refundPartId ?? null, t.amount]);
         if (

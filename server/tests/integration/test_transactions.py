@@ -888,3 +888,37 @@ def test_refund_part_survives_reorder_and_rejects_stale_or_excess_writes(
 def test_transaction_page_limit(client: TestClient) -> None:
     assert client.get("/api/transactions?limit=5000").status_code == 200
     assert client.get("/api/transactions?limit=5001").status_code == 422
+
+
+def test_split_credit_refunds_only_the_selected_amount(api: Api, client: TestClient) -> None:
+    salary = api.category("Salary", api.group("Income", "income"))
+    food = api.category("Food", api.group("Shopping"))
+    purchase = api.tx("2026-03-01", -500, TransactionOptions(category_id=food))
+    credit = api.tx("2026-03-02", 800)
+    url = f"/api/transactions/{credit}"
+    parts = client.put(
+        url + "/splits",
+        json={
+            "parts": [{"categoryId": salary, "amount": 300}, {"categoryId": salary, "amount": 500}]
+        },
+    ).json()["splits"]
+    query = "?source_uid=" + parts[0]["uid"]
+    choices = client.get(url + "/refund-suggestions" + query + "&include_all=true").json()["rows"]
+    assert purchase in [t["id"] for t in choices]
+    target = {"originalId": purchase}
+    assert client.put(url + "/refund" + query, json=target).status_code == 200
+    assert api.tx_by(purchase).refund_amounts == {credit: 300}
+    one, two = api.tx_by(credit).splits
+    assert one.refund_of_id == purchase
+    assert one.refund_category_id == food
+    assert two.refund_of_id is None
+    assert client.put(url + "/refund?source_uid=" + parts[1]["uid"], json=target).status_code == 400
+    assert client.put(url + "/splits", json={"parts": []}).status_code == 409
+    for part in parts:
+        del part["id"]
+    parts[1]["categoryId"] = api.category("Bonus", api.group("Extra", "income"))
+    saved = client.put(url + "/splits", json={"parts": parts[::-1]}).json()["splits"]
+    assert saved[1]["refundOfId"] == purchase
+    assert client.delete(url + "/refund" + query).status_code == 200
+    assert api.tx_by(credit).splits[1].category_id == salary
+    assert api.tx_by(purchase).refund_amounts == {}

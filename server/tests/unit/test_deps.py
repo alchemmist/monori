@@ -2,6 +2,7 @@
 import json
 import sqlite3
 
+from monori.server.app.db import SCHEMA_PATH
 from monori.server.app.deps import serialize_transactions
 
 
@@ -27,6 +28,8 @@ def test_serialize_transactions_uses_one_split_lookup_for_the_entire_page() -> N
         INSERT INTO accounts VALUES (1, 1), (2, 2);
         """,
     )
+    schema = SCHEMA_PATH.read_text()
+    connection.executescript(schema[schema.index("CREATE TABLE split_refunds") :])
     connection.executemany(
         "INSERT INTO transactions VALUES (?, '2026-01-01', -1, 'row', '', '',"
         " NULL, 1, NULL, '', 'sync', 0)",
@@ -52,7 +55,7 @@ def test_serialize_transactions_uses_one_split_lookup_for_the_entire_page() -> N
 
     result = serialize_transactions(cursor, rows)
 
-    split_queries = [statement for statement in statements if "FROM splits" in statement]
+    split_queries = [statement for statement in statements if "FROM ledger_splits" in statement]
     assert len(split_queries) == 1
     assert json.dumps(list(range(1, 1002))) in split_queries[0]
     assert result[0].splits[0].category_id == 7

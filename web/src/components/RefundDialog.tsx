@@ -11,7 +11,7 @@ export default function RefundDialog({
     transaction,
     onClose,
 }: {
-    transaction: Transaction;
+    transaction: Transaction & { sourceUid?: string };
     onClose: () => void;
 }) {
     const { refundSuggestions, linkRefund, notify } = useStore();
@@ -26,7 +26,11 @@ export default function RefundDialog({
 
     useEffect(() => {
         let active = true;
-        void refundSuggestions(transaction.id, includeAll)
+        void refundSuggestions(
+            transaction.id,
+            includeAll,
+            ...(transaction.sourceUid != null ? [transaction.sourceUid] : []),
+        )
             .then((suggestions) => {
                 if (active) setRows(suggestions);
             })
@@ -46,14 +50,17 @@ export default function RefundDialog({
         return () => {
             active = false;
         };
-    }, [includeAll, notify, refundSuggestions, transaction.id]);
+    }, [includeAll, notify, refundSuggestions, transaction.id, transaction.sourceUid]);
 
     const apply = async () => {
         if (originalId === "") return;
         setBusy(true);
         try {
             const [purchase, part] = originalId.split(":");
-            if (part !== undefined) await linkRefund(transaction.id, Number(purchase) as Id, part);
+            if (transaction.sourceUid != null)
+                await linkRefund(transaction.id, Number(purchase), part, transaction.sourceUid);
+            else if (part !== undefined)
+                await linkRefund(transaction.id, Number(purchase) as Id, part);
             else await linkRefund(transaction.id, Number(purchase) as Id);
             notify({ title: "Refund linked", theme: "success" });
             onClose();

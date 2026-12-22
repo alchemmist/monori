@@ -4,7 +4,12 @@ export type EffectiveTransaction = Omit<Transaction, "id"> & {
     id: number | string;
     parentId?: number;
     splitId?: number | string;
+    sourceUid?: string;
 };
+
+export function splitCategory(part: TransactionSplit) {
+    return part.refundOfId != null ? (part.refundCategoryId ?? null) : part.categoryId;
+}
 
 /** Replace split containers with their categorized parts for derived calculations. */
 export function splitPartTransaction(
@@ -16,7 +21,12 @@ export function splitPartTransaction(
         id: `${transaction.id}:${part.id}`,
         parentId: transaction.id,
         splitId: part.id,
-        categoryId: part.categoryId,
+        sourceUid: part.uid ?? String(part.id),
+        categoryId: splitCategory(part),
+        refundOfId: part.refundOfId ?? null,
+        refundPartId: part.refundPartId,
+        refundIds: [],
+        refundAmounts: {},
         amount: part.amount,
         comment: part.comment,
         splits: [],

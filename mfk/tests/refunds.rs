@@ -47,3 +47,16 @@ proptest! {
         }
     }
 }
+
+#[test]
+fn mixed_credit_only_offsets_the_linked_amount() {
+    let snapshot = json!({"accounts":[{"id":1}],"groups":[{"id":1,"kind":"expense"},{"id":2,"kind":"income"}],"categories":[{"id":1,"groupId":1},{"id":2,"groupId":2}],"transactions":[
+        {"id":1,"accountId":1,"date":"2026-03-01","categoryId":1,"amount":-500},
+        {"id":2,"accountId":1,"date":"2026-03-02","amount":800,"splits":[
+            {"id":10,"amount":300,"categoryId":2,"refundCategoryId":1,"refundOfId":1},
+            {"id":11,"amount":500,"categoryId":2}]}]});
+    let result: Value =
+        serde_json::from_str(&calculate(&json!({"activity":snapshot}).to_string())).unwrap();
+    assert_eq!(result["value"], json!({"2026-3-1":"-200","2026-3-2":"500"}));
+    mfk::BudgetBasis::export(snapshot.to_string().as_bytes(), "2026-03").unwrap();
+}

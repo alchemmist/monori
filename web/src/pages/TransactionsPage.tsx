@@ -66,7 +66,11 @@ import TransferDialog from "../components/TransferDialog.jsx";
 import TransferRow from "../components/TransferRow.jsx";
 import RefundDialog from "../components/RefundDialog.jsx";
 import { mergeTransferRows, type LedgerSort, type TransferTableItem } from "../engine/transfers.js";
-import { splitPartTransaction, type EffectiveTransaction } from "../engine/splits.js";
+import {
+    splitCategory,
+    splitPartTransaction,
+    type EffectiveTransaction,
+} from "../engine/splits.js";
 import "./budget.css";
 import "./transfers.css";
 import type { Id, Transaction } from "../types.js";
@@ -295,7 +299,7 @@ export default function TransactionsPage({ createRule }: { createRule?: (ids: nu
     const [deleting, setDeleting] = useState<Transaction[] | null>(null);
     const [bulkBusy, setBulkBusy] = useState(false);
     const [converting, setConverting] = useState<Transaction | null>(null);
-    const [refunding, setRefunding] = useState<Transaction | null>(null);
+    const [refunding, setRefunding] = useState<(Transaction & { sourceUid?: string }) | null>(null);
     const bodyRef = useRef<HTMLTableSectionElement>(null);
     const [rowH, setRowH] = useState(ROW_H_FALLBACK);
     const [showTop, setShowTop] = useState(false);
@@ -453,7 +457,8 @@ export default function TransactionsPage({ createRule }: { createRule?: (ids: nu
                 if (t.categoryId == null && (t.splits?.length ?? 0) === 0) return ids.has("none");
                 return (
                     ids.has(String(t.categoryId)) ||
-                    (t.splits?.some((part) => ids.has(String(part.categoryId))) ?? false)
+                    (t.splits?.some((part) => ids.has(String(splitCategory(part) ?? "none"))) ??
+                        false)
                 );
             });
         }
@@ -526,7 +531,7 @@ export default function TransactionsPage({ createRule }: { createRule?: (ids: nu
             result.push(
                 ...item.tx.splits.map((part): SplitTableItem => ({
                     kind: "split",
-                    key: `s${part.id}`,
+                    key: `split:${item.tx.id}:${part.uid ?? part.id}`,
                     tx: splitPartTransaction(item.tx, part),
                 })),
             );
@@ -534,13 +539,18 @@ export default function TransactionsPage({ createRule }: { createRule?: (ids: nu
         return result;
     }, [filtered, snapshot.transactions, expanded, sort]);
 
-    // Numeric keys select ordinary transactions; string keys select whole pairs.
-    const { selectionKeys, selectionMembers } = useMemo(() => {
+    // Select-all operates on top-level rows, even when splits are expanded.
+    const { selectionKeys, selectionMembers, partRows } = useMemo(() => {
         const selectionMembers = new Map<Id | string, Id | Id[]>();
+        const partRows = new Map<string, Transaction & { sourceUid?: string }>();
         const selectionKeys = items.map((item) => {
             if (item.kind === "transfer") {
                 selectionMembers.set(item.transferId, [item.out.id, item.in.id]);
                 return item.transferId;
+            }
+            if (item.kind === "split" && item.tx.parentId != null) {
+                partRows.set(item.key, { ...item.tx, id: item.tx.parentId });
+                return item.key;
             }
             if (item.kind === "tx" && item.tx.transferId == null) {
                 selectionMembers.set(item.tx.id, item.tx.id);
@@ -548,16 +558,25 @@ export default function TransactionsPage({ createRule }: { createRule?: (ids: nu
             }
             return null;
         });
-        return { selectionKeys, selectionMembers };
+        return { selectionKeys, selectionMembers, partRows };
     }, [items]);
     const selected = useMemo(() => {
-        const visible = new Set([...selection].filter((id) => selectionMembers.has(id)));
+        const visible = new Set(
+            [...selection].filter(
+                (id) => selectionMembers.has(id) || (typeof id === "string" && partRows.has(id)),
+            ),
+        );
         return visible.size === selection.size ? selection : visible;
-    }, [selection, selectionMembers]);
+    }, [selection, selectionMembers, partRows]);
     if (selected !== selection) setSelected(selected);
+    const selectedParts = [...selected].flatMap((id) =>
+        typeof id === "string" && partRows.has(id) ? [partRows.get(id)!] : [],
+    );
+    const hasParts = selectedParts.length > 0;
     const transferIds = useMemo(
-        () => [...selected].filter((id) => typeof id === "string"),
-        [selected],
+        () =>
+            [...selected].filter((id): id is string => typeof id === "string" && !partRows.has(id)),
+        [selected, partRows],
     );
     const chosen = useMemo(
         () =>
@@ -571,8 +590,14 @@ export default function TransactionsPage({ createRule }: { createRule?: (ids: nu
     const outgoing = chosen.find((t) => t.amount < 0);
     const incoming = chosen.find((t) => t.amount > 0);
     const single = selected.size === 1 && chosen[0]?.hidden !== true ? chosen[0] : undefined;
+    const credit: (Transaction & { sourceUid?: string }) | undefined =
+        single ??
+        (selected.size === 1 && selectedParts[0]?.hidden !== true ? selectedParts[0] : undefined);
     const hasOtherAccount = (id: Id) => activeAccounts.some((a) => a.id !== id);
-    const noRefund = (t: Transaction) => t.refundOfId == null && (t.refundIds?.length ?? 0) === 0;
+    const noRefund = (t: Transaction) =>
+        t.splits?.some((p) => p.refundOfId != null) !== true &&
+        t.refundOfId == null &&
+        (t.refundIds?.length ?? 0) === 0;
     const transferEligible = (t: Transaction) =>
         t.hidden !== true &&
         (t.splits?.length ?? 0) === 0 &&
@@ -588,7 +613,15 @@ export default function TransactionsPage({ createRule }: { createRule?: (ids: nu
         incoming !== undefined &&
         chosen.every(transferEligible) &&
         (outgoing.accountId !== incoming.accountId || hasOtherAccount(outgoing.accountId));
+    const selectedParents = new Set(selectedParts.map((p) => p.id));
+    const canEditParents =
+        hasParts &&
+        selectedParts.length === selected.size &&
+        snapshot.transactions.filter(
+            (t) => selectedParents.has(t.id) && t.hidden !== true && noRefund(t),
+        ).length === selectedParents.size;
     const canSplit =
+        !hasParts &&
         transferIds.length === 0 &&
         chosen.every((t) => t.hidden !== true && Math.abs(t.amount) >= 2 && noRefund(t));
     const runBulk = async (action: "hide" | "unhide" | "delete", rows: Transaction[]) => {
@@ -671,7 +704,7 @@ export default function TransactionsPage({ createRule }: { createRule?: (ids: nu
             <input
                 type="checkbox"
                 data-selection-index={index}
-                aria-label={`Select ${typeof id === "string" ? "transfer" : "transaction"} ${id}`}
+                aria-label={`Select ${typeof id === "string" ? (partRows.has(id) ? "split part" : "transfer") : "transaction"} ${id}`}
                 checked={selected.has(id)}
                 onChange={(event) => onCheckboxChange(id, event.nativeEvent)}
             />
@@ -760,15 +793,19 @@ export default function TransactionsPage({ createRule }: { createRule?: (ids: nu
     });
     const summaryRows = useMemo(() => {
         if (!selected.size) return filtered;
-        // Walk the full sorted ledger, never the mounted window or expanded child rows.
+        // Count an allocation only when its parent is not already counted.
         const rows: Transaction[] = [];
         for (const item of items) {
             if (item.kind === "transfer" && selected.has(item.transferId))
                 rows.push(item.out, item.in);
             if (item.kind === "tx" && selected.has(item.tx.id)) rows.push(item.tx);
+            if (item.kind === "split" && selected.has(item.key)) {
+                const part = partRows.get(item.key)!;
+                if (!selected.has(part.id)) rows.push(part);
+            }
         }
         return rows;
-    }, [filtered, items, selected]);
+    }, [filtered, items, selected, partRows]);
     const summaryAmount = useMemo(
         () => summaryRows.reduce((sum, tx) => sum + tx.amount, 0),
         [summaryRows],
@@ -831,6 +868,7 @@ export default function TransactionsPage({ createRule }: { createRule?: (ids: nu
             await replaceTransactionSplits(
                 parent.id,
                 (parent.splits ?? []).map((part) => ({
+                    uid: part.uid,
                     categoryId: part.id === t.splitId ? categoryId : part.categoryId,
                     amount: part.amount,
                     comment: part.comment,
@@ -948,7 +986,7 @@ export default function TransactionsPage({ createRule }: { createRule?: (ids: nu
                                     transfer
                                 </Tag>
                             )}
-                            {!leg && t.refundOfId != null && (
+                            {(!leg || splitPart) && t.refundOfId != null && (
                                 <Button
                                     variant="subtle"
                                     size="compact-xs"
@@ -1026,7 +1064,9 @@ export default function TransactionsPage({ createRule }: { createRule?: (ids: nu
                 )}
                 {visible.includes("Category") && (
                     <td className="tx-cell" style={{ textAlign: "left" }}>
-                        {splitPart ? (
+                        {splitPart && t.refundOfId != null ? (
+                            <span>{categoryLabel ?? "—"}</span>
+                        ) : splitPart ? (
                             <InlineSelect
                                 small
                                 borderless
@@ -1351,14 +1391,14 @@ export default function TransactionsPage({ createRule }: { createRule?: (ids: nu
                                 />
                             )}
                         {selected.size === 1 && <BankOperationLink url={chosen[0]?.bankUrl} />}
-                        {!isDemo() && (
+                        {!hasParts && !isDemo() && (
                             <DockAction
                                 label={copied ? "Transaction link copied" : "Copy transaction link"}
                                 icon={copied ? Check : Link}
                                 onClick={() => void copyLink()}
                             />
                         )}
-                        {transferIds.length === 0 && !mixedVisibility && (
+                        {!hasParts && transferIds.length === 0 && !mixedVisibility && (
                             <DockAction
                                 label={`${restore ? "Unhide" : "Hide"} transaction${selected.size === 1 ? "" : "s"}`}
                                 icon={restore ? Eye : EyeSlash}
@@ -1392,23 +1432,38 @@ export default function TransactionsPage({ createRule }: { createRule?: (ids: nu
                                 onClick={() => setConverting(single)}
                             />
                         )}
-                        {single && (single.splits?.length ?? 0) === 0 && single.amount > 0 && (
+                        {canEditParents && (
+                            <DockAction
+                                label="Edit split"
+                                icon={Scissors}
+                                onClick={() => {
+                                    openSplitTabs([...selectedParents]);
+                                    setSelected(new Set());
+                                }}
+                            />
+                        )}
+                        {credit && (credit.splits?.length ?? 0) === 0 && credit.amount > 0 && (
                             <>
                                 <DockAction
                                     label={
-                                        single.refundOfId != null
+                                        credit.refundOfId != null
                                             ? "Change refund link"
                                             : "Mark as refund"
                                     }
                                     icon={ArrowUturnCcwLeft}
-                                    onClick={() => setRefunding(single)}
+                                    onClick={() => setRefunding(credit)}
                                 />
-                                {single.refundOfId != null && (
+                                {credit.refundOfId != null && (
                                     <DockAction
                                         label="Unlink refund"
                                         icon={LinkSlash}
                                         onClick={() =>
-                                            void unlinkRefund(single.id).catch((error: unknown) =>
+                                            void unlinkRefund(
+                                                credit.id,
+                                                ...(credit.sourceUid != null
+                                                    ? [credit.sourceUid]
+                                                    : []),
+                                            ).catch((error: unknown) =>
                                                 notify({
                                                     title: "Failed to unlink refund",
                                                     theme: "danger",
@@ -1435,25 +1490,27 @@ export default function TransactionsPage({ createRule }: { createRule?: (ids: nu
                                 onClick={() => setMerging(true)}
                             />
                         )}
-                        <DockAction
-                            label={
-                                transferIds.length === 1 && !chosen.length
-                                    ? "Delete both transactions"
-                                    : selected.size === 1
-                                      ? "Delete transaction"
-                                      : "Delete transactions"
-                            }
-                            icon={TrashBin}
-                            danger
-                            onClick={() => {
-                                const legs = items.flatMap((item) =>
-                                    item.kind === "transfer" && selected.has(item.transferId)
-                                        ? [item.out, item.in]
-                                        : [],
-                                );
-                                setDeleting([...chosen, ...legs]);
-                            }}
-                        />
+                        {!hasParts && (
+                            <DockAction
+                                label={
+                                    transferIds.length === 1 && !chosen.length
+                                        ? "Delete both transactions"
+                                        : selected.size === 1
+                                          ? "Delete transaction"
+                                          : "Delete transactions"
+                                }
+                                icon={TrashBin}
+                                danger
+                                onClick={() => {
+                                    const legs = items.flatMap((item) =>
+                                        item.kind === "transfer" && selected.has(item.transferId)
+                                            ? [item.out, item.in]
+                                            : [],
+                                    );
+                                    setDeleting([...chosen, ...legs]);
+                                }}
+                            />
+                        )}
                     </div>
                 )}
             </TransactionDock>
@@ -1482,11 +1539,16 @@ export default function TransactionsPage({ createRule }: { createRule?: (ids: nu
                                         : "Select all transactions"
                                 }
                                 disabled={!selectionMembers.size}
-                                checked={hasSelection && selected.size === selectionMembers.size}
+                                checked={
+                                    hasSelection &&
+                                    !hasParts &&
+                                    selected.size === selectionMembers.size
+                                }
                                 ref={(node) => {
                                     if (node)
                                         node.indeterminate =
-                                            hasSelection && selected.size < selectionMembers.size;
+                                            hasSelection &&
+                                            (hasParts || selected.size < selectionMembers.size);
                                 }}
                                 onChange={() =>
                                     setSelected(

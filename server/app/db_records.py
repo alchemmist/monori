@@ -252,6 +252,10 @@ class SplitRecord:
     comment: str
     uid: str | None = None
 
+    refund_of_id: int | None = None
+    refund_part_id: str | None = None
+    refund_category_id: int | None = None
+
     @classmethod
     def from_row(cls, row: DatabaseRow) -> "SplitRecord":
         """Handle from row."""
@@ -259,6 +263,9 @@ class SplitRecord:
             id=row_int(row, "id"),
             transaction_id=row_int(row, "transaction_id"),
             uid=row_str(row, "uid"),
+            refund_of_id=row_optional_int(row, "original_tx_id"),
+            refund_part_id=row_optional_str(row, "part_uid"),
+            refund_category_id=row_optional_int(row, "refund_category"),
             category_id=row_int(row, "category_id"),
             amount=row_int(row, "amount"),
             comment=row_str(row, "comment"),

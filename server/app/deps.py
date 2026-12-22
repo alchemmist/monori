@@ -102,6 +102,15 @@ class SplitResponse:
 
     id: int
     uid: str | None = Field(default=None, kw_only=True)
+    refund_of_id: int | None = Field(
+        default=None, kw_only=True, alias="refundOfId", exclude_if=lambda v: v is None
+    )
+    refund_part_id: str | None = Field(
+        default=None, kw_only=True, alias="refundPartId", exclude_if=lambda v: v is None
+    )
+    refund_category_id: int | None = Field(
+        default=None, kw_only=True, alias="refundCategoryId", exclude_if=lambda v: v is None
+    )
     amount: int
     comment: str
     category_id: int = Field(..., serialization_alias="categoryId", validation_alias="categoryId")
@@ -297,17 +306,30 @@ def serialize_tx(
         refund_part_id=refund_part_id,
         refund_ids=sorted(refund_amounts or {}),
         refund_amounts=refund_amounts if refund_amounts is not None else {},
-        splits=[
-            SplitResponse(
-                id=split.id,
-                uid=split.uid,
-                category_id=split.category_id,
-                amount=split.amount,
-                comment=split.comment,
-            )
-            for split in splits
-        ],
+        splits=[serialize_split(split) for split in splits],
     )
+
+
+def serialize_split(split: SplitRecord) -> SplitResponse:
+    """Preserve both the income category and the optional refund target."""
+    return SplitResponse(
+        id=split.id,
+        uid=split.uid,
+        amount=split.amount,
+        comment=split.comment,
+        category_id=split.category_id,
+        refund_of_id=split.refund_of_id,
+        refund_part_id=split.refund_part_id,
+        refund_category_id=split.refund_category_id,
+    )
+
+
+SPLITS_BY_TRANSACTION = """
+    SELECT id,transaction_id,category_id,amount,comment,CAST(uid AS TEXT) AS uid,
+           original_tx_id,CAST(part_uid AS TEXT) AS part_uid,refund_category
+    FROM ledger_splits WHERE transaction_id IN (SELECT value FROM json_each(?))
+    ORDER BY transaction_id, sort, id
+"""
 
 
 def serialize_transactions(
@@ -324,24 +346,22 @@ def serialize_transactions(
     targets: dict[int, str] = {}
     refunds: dict[int, dict[int, int]] = {}
     requested = json.dumps(ids)
-    for split in cur.execute(
-        "SELECT id, transaction_id, category_id, amount, comment, CAST(uid AS TEXT) AS uid"
-        " FROM splits WHERE transaction_id IN (SELECT value FROM json_each(?))"
-        " ORDER BY transaction_id, sort, id",
-        (requested,),
-    ):
+    for split in cur.execute(SPLITS_BY_TRANSACTION, (requested,)):
         record = SplitRecord.from_row(split)
         by_tx.setdefault(record.transaction_id, []).append(record)
     for link in cur.execute(
         """
         WITH requested(id) AS (SELECT value FROM json_each(?)),
         matching AS (
-        SELECT r.refund_tx_id, r.original_tx_id, r.part_uid FROM refund_links r
+        SELECT r.refund_tx_id, r.original_tx_id, r.part_uid,r.source_uid,r.credit
+        FROM refund_credits r
         JOIN requested q ON q.id=r.refund_tx_id
         UNION
-        SELECT r.refund_tx_id, r.original_tx_id, r.part_uid FROM refund_links r
+        SELECT r.refund_tx_id, r.original_tx_id, r.part_uid,r.source_uid,r.credit
+        FROM refund_credits r
         JOIN requested q ON q.id=r.original_tx_id)
-        SELECT m.refund_tx_id, m.original_tx_id, refund.amount,
+        SELECT m.refund_tx_id, m.original_tx_id, m.source_uid,
+        COALESCE(m.credit,refund.amount) AS amount,
         CAST(m.part_uid AS TEXT) AS part_uid
         FROM matching m
         JOIN transactions refund ON refund.id=m.refund_tx_id
@@ -354,10 +374,13 @@ def serialize_transactions(
     ):
         refund_id = row_int(link, "refund_tx_id")
         original_id = row_int(link, "original_tx_id")
+        amounts = refunds.setdefault(original_id, {})
+        amounts[refund_id] = amounts.get(refund_id, 0) + row_int(link, "amount")
+        if link["source_uid"] is not None:
+            continue
         refund_of[refund_id] = original_id
         if link["part_uid"] is not None:
             targets[refund_id] = row_str(link, "part_uid")
-        refunds.setdefault(original_id, {})[refund_id] = row_int(link, "amount")
     return [
         serialize_tx(
             tx,

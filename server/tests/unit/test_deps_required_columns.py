@@ -32,7 +32,8 @@ _TX_VALUES: tuple[RowValue, ...] = (
     0,
 )
 _LINK_SHAPE = (
-    "CREATE TABLE r (refund_tx_id INTEGER, original_tx_id INTEGER, amount INTEGER, part_uid TEXT)"
+    "CREATE TABLE r (refund_tx_id INTEGER, original_tx_id INTEGER,"
+    " amount INTEGER, part_uid TEXT, source_uid TEXT)"
 )
 _LINK_INSERT = "INSERT INTO r VALUES (?, ?)"
 _LINK_BAD_SHAPE = "CREATE TABLE r (refund_tx_id INTEGER, WRONG_ORIG INTEGER)"
@@ -75,7 +76,9 @@ def _link_row_ok(refund_tx_id: int, original_tx_id: int) -> sqlite3.Row:
     """Return a joined refund row with the linked transaction amount."""
     connection = _new_conn()
     connection.execute(_LINK_SHAPE)
-    connection.execute("INSERT INTO r VALUES (?, ?, ?, NULL)", (refund_tx_id, original_tx_id, 750))
+    connection.execute(
+        "INSERT INTO r VALUES (?, ?, ?, NULL,NULL)", (refund_tx_id, original_tx_id, 750)
+    )
     return connection.execute("SELECT * FROM r").fetchone()
 
 
@@ -108,7 +111,7 @@ class _LinkCursor:
         self._link_rows = link_rows
 
     def execute(self, sql: str, _params: tuple) -> _Result:
-        if "FROM splits" in sql:
+        if "FROM ledger_splits" in sql:
             return _Result(self._split_rows)
         return _Result(self._link_rows)
 

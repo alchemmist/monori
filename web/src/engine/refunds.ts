@@ -7,7 +7,7 @@ export function refundMerchantKeys(descriptions: string[]) {
 }
 
 export function reserveRefunds(transactions: Transaction[], requests: [number, number[]][]) {
-    const amountsById = new Map(transactions.map((t) => [t.id, t.amount]));
+    const byId = new Map(transactions.map((t) => [t.id, t]));
     const links = new Map<Transaction["refundOfId"], Set<number>>();
     for (const t of transactions) links.set(t.id, new Set(t.refundIds));
     for (const t of transactions) links.get(t.refundOfId)?.add(t.id);
@@ -16,7 +16,11 @@ export function reserveRefunds(transactions: Transaction[], requests: [number, n
         .filter((t) => candidates.has(t.id) || links.get(t.id)!.size > 0)
         .map((t) => {
             const ids = links.get(t.id)!;
-            const linked = [...ids].map((id) => amountsById.get(id) ?? t.refundAmounts?.[id] ?? 0);
+            const linked = [...ids].map((id) =>
+                (byId.get(id)?.splits?.length ?? 0) > 0
+                    ? (t.refundAmounts?.[id] ?? 0)
+                    : (byId.get(id)?.amount ?? t.refundAmounts?.[id] ?? 0),
+            );
             return [t.id, t.amount, linked];
         });
     const plan = utility(

@@ -233,6 +233,13 @@ export class DashboardAccountChanged extends Error {}
 
 const layoutUrl = (owner: string) => `/api/dashboard/layout?owner_id=${encodeURIComponent(owner)}`;
 
+function refundQuery(sourceUid?: string, includeAll = false) {
+    const params = new URLSearchParams();
+    if (includeAll) params.set("include_all", "true");
+    if (sourceUid != null) params.set("source_uid", sourceUid);
+    return params.size > 0 ? `?${params}` : "";
+}
+
 export const api = {
     dashboardLayout: (owner: string, signal: AbortSignal) =>
         apiFetch(layoutUrl(owner), { signal }).then(json(dashboardLayoutSchema)),
@@ -335,28 +342,33 @@ export const api = {
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ parts }),
         }).then(json(splitsResponseSchema)),
-    refundSuggestions: (id: Id, includeAll = false): Promise<{ rows: Transaction[] }> =>
+    refundSuggestions: (
+        id: Id,
+        includeAll = false,
+        sourceUid?: string,
+    ): Promise<{ rows: Transaction[] }> =>
         apiFetch(
-            `/api/transactions/${id}/refund-suggestions${includeAll ? "?include_all=true" : ""}`,
+            `/api/transactions/${id}/refund-suggestions${refundQuery(sourceUid, includeAll)}`,
         ).then(json(refundSuggestionsResponseSchema)),
     linkRefund: (
         id: Id,
         originalId: Id,
         partUid?: string,
+        sourceUid?: string,
     ): Promise<{
         refundOfId: Id;
         refundPartId?: string | null | undefined;
         categoryId: Id | null;
     }> =>
-        apiFetch(`/api/transactions/${id}/refund`, {
+        apiFetch(`/api/transactions/${id}/refund${refundQuery(sourceUid)}`, {
             method: "PUT",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ originalId, partUid }),
         }).then(json(refundLinkResponseSchema)),
-    unlinkRefund: (id: Id): Promise<{ categoryId: Id | null }> =>
-        apiFetch(`/api/transactions/${id}/refund`, { method: "DELETE" }).then(
-            json(refundUnlinkResponseSchema),
-        ),
+    unlinkRefund: (id: Id, sourceUid?: string): Promise<{ categoryId: Id | null }> =>
+        apiFetch(`/api/transactions/${id}/refund${refundQuery(sourceUid)}`, {
+            method: "DELETE",
+        }).then(json(refundUnlinkResponseSchema)),
     bulkTransactions: (
         action: "hide" | "unhide" | "delete",
         ids: Id[],
