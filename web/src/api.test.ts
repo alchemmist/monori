@@ -1,3 +1,4 @@
+import { ledgers } from "./engine/ledger.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Mock } from "vitest";
 import { BudgetBasis, LedgerPage } from "../mfk/mfk_wasm.js";
@@ -1064,6 +1065,40 @@ describe("api", () => {
     it("sends no Authorization header when there is no token", async () => {
         await api.snapshot();
         expect(fetch.mock.calls[0]![1].headers).toEqual({});
+    });
+
+    it("decodes a binary snapshot seed and publishes only complete native ledgers", async () => {
+        const media = "application/vnd.monori.snapshot";
+        const frame = (total: number, magic = "MFKS") => {
+            const metadata = new TextEncoder().encode(
+                JSON.stringify({
+                    ...snapshotResponse,
+                    transactions: undefined,
+                    transactionsTotal: total,
+                }),
+            );
+            const buffer = new Uint8Array(8 + metadata.length + 7);
+            buffer.set(new TextEncoder().encode(magic));
+            new DataView(buffer.buffer).setUint32(4, metadata.length, true);
+            buffer.set(metadata, 8);
+            buffer.set([77, 70, 75, 76, 1, 0, 0], 8 + metadata.length);
+            return new Response(buffer, {
+                headers: { "Content-Type": media, "X-Monori-Cursor": "v1" },
+            });
+        };
+        fetch
+            .mockResolvedValueOnce(frame(0))
+            .mockResolvedValueOnce(frame(1))
+            .mockResolvedValueOnce(frame(0, "FAIL"));
+        const snapshot = await api.snapshot({ light: true, limit: 100 });
+        expect(snapshot).toEqual(snapshotResponse);
+        expect(cursors.get(snapshot)).toBe("v1");
+        expect(ledgers.has(snapshot.transactions)).toBe(true);
+        expect(new Headers(fetch.mock.calls[0]?.[1]?.headers).get("Accept")).toBe(media);
+        await expect(api.snapshot({ light: true })).rejects.toThrow(
+            "Inconsistent transaction count",
+        );
+        await expect(api.snapshot({ light: true })).rejects.toThrow("Invalid snapshot");
     });
 
     it("keeps prefetched ledger rows in WASM until the legacy consumer asks for them", async () => {

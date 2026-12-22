@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vitest";
 import { Ledger, LedgerPage } from "../../mfk/mfk_wasm.js";
-import { LedgerFill, ledgers, packets } from "./ledger.js";
+import { LedgerFill, ledgers, packets, registerSeed } from "./ledger.js";
 import { budgetTable, project } from "./kernel.js";
 import { buildSnapshot } from "../test/render.js";
 import type { Transaction, TransactionPage } from "../types.js";
@@ -86,4 +86,11 @@ it("does not bind stale pages, overlaps or mixed representations to an edited sn
     legacy.commit(seed, all, true);
     expect(ledgers.has(all)).toBe(false);
     expect(() => new Ledger(seed).append(packets.get(fixture().page)!)).not.toThrow();
+});
+
+it("does not publish an initial partial page as complete", () => {
+    const { page, all } = fixture();
+    const initial = all.slice(0, 2);
+    registerSeed(initial, packets.get(page)!);
+    expect(ledgers.has(initial)).toBe(false);
 });

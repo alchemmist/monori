@@ -2,6 +2,14 @@ import { Ledger, type LedgerPage } from "../../mfk/mfk_wasm.js";
 import type { Transaction, TransactionPage } from "../types.js";
 
 export const ledgers = new WeakMap<Transaction[], Ledger>();
+const seeds = new WeakMap<Transaction[], Ledger>();
+export function registerSeed(rows: Transaction[], page: LedgerPage) {
+    const total = page.total();
+    const ledger = new Ledger([]);
+    ledger.append(page);
+    if (total === rows.length) ledgers.set(rows, ledger);
+    else seeds.set(rows, ledger);
+}
 export const packets = new WeakMap<TransactionPage, LedgerPage>();
 
 // Only publish an index for an unmodified, complete generation. Optimistic
@@ -25,7 +33,8 @@ export class LedgerFill {
         }
         packets.delete(page);
         try {
-            this.ledger ??= new Ledger(this.expected);
+            this.ledger ??= seeds.get(this.expected) ?? new Ledger(this.expected);
+            seeds.delete(this.expected);
             this.count += packet.count();
             this.ledger.append(packet);
         } catch {

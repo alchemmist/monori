@@ -1,5 +1,5 @@
 import { reconstruct } from "./ledgerDelta.js";
-import { packets } from "./engine/ledger.js";
+import { packets, registerSeed } from "./engine/ledger.js";
 import { ledgerCache, forgetLedger } from "./ledgerCache.js";
 import { LedgerPage } from "../mfk/mfk_wasm.js";
 import { beginLoad, durations, traceRead } from "./loadTrace.js";
@@ -151,6 +151,28 @@ const json =
         }
         return schema.parse(await response.json());
     };
+
+const snapshotMedia = "application/vnd.monori.snapshot";
+const metadataSchema = snapshotSchema.omit({ transactions: true });
+async function readSnapshot(response: Response): Promise<Snapshot> {
+    if (!response.ok || response.headers.get("Content-Type") !== snapshotMedia)
+        return json(snapshotSchema)(response);
+    const buffer = await response.arrayBuffer();
+    const frame = new DataView(buffer);
+    if (frame.getUint32(0) !== 0x4d464b53) throw new Error("Invalid snapshot");
+    const size = frame.getUint32(4, true);
+    const metadata = metadataSchema.parse(
+        JSON.parse(
+            new TextDecoder("utf-8", { fatal: true }).decode(new Uint8Array(buffer, 8, size)),
+        ),
+    );
+    const page = new LedgerPage(new Uint8Array(buffer, 8 + size));
+    if (metadata.transactionsTotal !== page.total() || page.count() > page.total())
+        throw new Error("Inconsistent transaction count");
+    const transactions = ledgerRows.parse(page.window(0, page.count())).reverse();
+    registerSeed(transactions, page);
+    return { ...metadata, transactions };
+}
 
 const ledgerMedia = "application/vnd.monori.ledger";
 const ledgerRows = z.array(
@@ -354,8 +376,11 @@ export const api = {
         if (light) qs.set("light", "1");
         if (limit != null) qs.set("limit", String(limit));
         const q = qs.toString();
-        return apiFetch(`/api/snapshot${q === "" ? "" : `?${q}`}`).then(async (response) => {
-            const snapshot = await json(snapshotSchema)(response);
+        return apiFetch(
+            `/api/snapshot${q === "" ? "" : `?${q}`}`,
+            light ? { headers: { Accept: snapshotMedia } } : {},
+        ).then(async (response) => {
+            const snapshot = await readSnapshot(response);
             const cursor = response.headers.get("X-Monori-Cursor");
             if (cursor != null) cursors.set(snapshot, cursor);
             return snapshot;
