@@ -56,8 +56,9 @@ def test_authorization_transaction_expires_after_five_minutes(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _configure(monkeypatch)
+    issued_at = int(time.time())
+    monkeypatch.setattr(oidc, "time", SimpleNamespace(time=lambda: issued_at))
     transaction = anon.post(ROOT + "start").json()["transaction"]
-    issued_before = int(time.time())
     claims = jwt.decode(
         transaction,
         oidc.auth_secret(),
@@ -65,9 +66,7 @@ def test_authorization_transaction_expires_after_five_minutes(
         audience=oidc.FLOW_AUDIENCE,
         issuer=ISS,
     )
-    issued_after = int(time.time())
-    assert claims["exp"] - issued_after <= TRANSACTION_TTL_SECONDS
-    assert claims["exp"] - issued_before >= TRANSACTION_TTL_SECONDS
+    assert claims["exp"] == issued_at + TRANSACTION_TTL_SECONDS
 
 
 def test_new_sso_identity_is_committed_atomically_with_its_identity_row(

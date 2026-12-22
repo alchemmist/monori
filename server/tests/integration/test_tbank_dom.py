@@ -31,8 +31,6 @@ def test_dom_sync(client: TestClient, api: Api, monkeypatch: pytest.MonkeyPatch)
     for flag in (
         "MONORI_MANUAL_PERIODS",
         "MONORI_TBANK_RANGE_PILOT",
-        "MONORI_TBANK_DOM",
-        "MONORI_BANK_LINKS",
     ):
         monkeypatch.setenv(flag, "1")
     monkeypatch.delenv("MONORI_TBANK_FIREFOX_CERT_DB", raising=False)
@@ -83,7 +81,6 @@ def test_dom_sync(client: TestClient, api: Api, monkeypatch: pytest.MonkeyPatch)
         tx["bankUrl"]: tx["amount"] for tx in client.get("/api/transactions").json()["rows"]
     } == expected
 
-    monkeypatch.delenv("MONORI_TBANK_DOM")
     csv = (Path(__file__).parents[1] / "fixtures" / "tbank_period.csv").read_text()
     html = f"""
     <div data-qa-type="desktop-pumba-export-operations">
@@ -99,9 +96,7 @@ def test_dom_sync(client: TestClient, api: Api, monkeypatch: pytest.MonkeyPatch)
 
 @pytest.mark.skipif(os.getenv("MONORI_TEST_CHROMIUM") != "1", reason="Requires Playwright Chromium")
 def test_grouped_feed_without_links_or_initial_heading(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("MONORI_TBANK_DOM", "1")
     monkeypatch.setenv("MONORI_TBANK_RANGE_PILOT", "1")
-    monkeypatch.setenv("MONORI_BANK_LINKS", "1")
     caps = range_pilot_capabilities()
     assert caps is not None
     day = date(2024, 2, 29)

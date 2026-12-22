@@ -39,6 +39,7 @@ from monori.server.app.connectors.base import (
 from monori.server.app.connectors.fake import FIXTURE_ROWS, _rows
 from monori.server.app.connectors.periods import PullPlan, SyncCapabilities, SyncPeriod
 from monori.server.app.connectors.playwright import Locator
+from monori.server.app.connectors.tbank_feed import INITIAL_POLLS, POLL_MS
 from monori.server.app.connectors.tbank_playwright import TBankPlaywrightConnector as TBankConnector
 from monori.server.app.importer import tx_hash
 
@@ -218,6 +219,9 @@ class FakePage:
             self.url = TBankConnector.URL_LOGIN
         elif url.partition("?")[0] == TBankConnector.URL_OPERATIONS:
             self.stage, self.url = "ops", url
+
+    def evaluate(self, _script: str) -> list[dict[str, str]]:
+        return []
 
     def wait_for_timeout(self, ms: int) -> None:
         self.log.append(PageEvent("wait", ms))
@@ -1020,7 +1024,9 @@ def test_range_filters_by_operation_day_without_collapsing_ties(
     assert "T-Bank returned rows outside the requested period" in caplog.messages
     assert "private-ref" not in caplog.text
     assert "Cafe" not in caplog.text
-    assert not any(event.kind == "wait" for event in page.log)
+    assert [event.argument for event in page.log if event.kind == "wait"] == [POLL_MS] * (
+        INITIAL_POLLS - 1
+    )
 
 
 @pytest.mark.parametrize(

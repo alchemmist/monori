@@ -13,7 +13,15 @@ import MergeTransferDialog from "../components/MergeTransferDialog.jsx";
 import TransactionHeader from "../components/TransactionHeader.jsx";
 import { useEffectEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Dispatch, ReactNode, SetStateAction } from "react";
-import { ActionIcon, Button, CloseButton, Popover, Tooltip, UnstyledButton } from "@mantine/core";
+import {
+    ActionIcon,
+    Button,
+    CloseButton,
+    Menu,
+    Popover,
+    Tooltip,
+    UnstyledButton,
+} from "@mantine/core";
 import { FTextInput } from "../ui/fields.jsx";
 import EditableCell from "../ui/EditableCell.jsx";
 import InlineSelect from "../ui/InlineSelect.jsx";
@@ -658,16 +666,24 @@ export default function TransactionsPage({ createRule }: { createRule?: (ids: nu
     const hasSelection = selected.size > 0;
     if (merging && !canMerge) setMerging(false);
 
+    const [menuId, setMenuId] = useState<Id | string | null>(null);
+    if (
+        menuId !== null &&
+        (selected.size !== 1 || !selected.has(menuId) || bulkBusy || unmerging)
+    ) {
+        setMenuId(null);
+    }
     const { handlers, onCheckboxChange } = useLedgerSelection(
         selectionKeys,
         selected,
         setSelected,
         rowH,
+        setMenuId,
     );
     const selectionBox = (index: number) => {
         const id = selectionKeys[index];
         if (id == null) return null;
-        return (
+        const checkbox = (
             <input
                 type="checkbox"
                 data-selection-index={index}
@@ -675,6 +691,30 @@ export default function TransactionsPage({ createRule }: { createRule?: (ids: nu
                 checked={selected.has(id)}
                 onChange={(event) => onCheckboxChange(id, event.nativeEvent)}
             />
+        );
+        return (
+            <>
+                {checkbox}
+                {menuId === id && (
+                    <Menu
+                        opened
+                        onClose={() => setMenuId(null)}
+                        position="right-start"
+                        offset={8}
+                        radius="md"
+                    >
+                        <Menu.Target>
+                            <span aria-hidden="true" className="tx-menu-anchor" />
+                        </Menu.Target>
+                        <Menu.Dropdown
+                            className="glass tx-row-menu"
+                            aria-label="Selected transaction actions"
+                        >
+                            {selectionActions(true)}
+                        </Menu.Dropdown>
+                    </Menu>
+                )}
+            </>
         );
     };
 
@@ -1110,6 +1150,127 @@ export default function TransactionsPage({ createRule }: { createRule?: (ids: nu
             fn(value);
         };
 
+    function selectionActions(menu: boolean) {
+        const Action = menu ? RowAction : DockAction;
+        return (
+            <>
+                {createRule &&
+                    !isDemo() &&
+                    chosen.length === selected.size &&
+                    chosen.length <= 32 &&
+                    chosen.every(
+                        (t) => t.description.trim().length > 0 && t.description.length <= 256,
+                    ) && (
+                        <Action
+                            label="Create rule"
+                            icon={SlidersVertical}
+                            onClick={() => createRule(chosen.map((t) => t.id))}
+                        />
+                    )}
+                {selected.size === 1 && <BankOperationLink menu={menu} url={chosen[0]?.bankUrl} />}
+                {!isDemo() && (
+                    <Action
+                        label={copied ? "Transaction link copied" : "Copy transaction link"}
+                        icon={copied ? Check : Link}
+                        onClick={() => void copyLink()}
+                    />
+                )}
+                {transferIds.length === 0 && !mixedVisibility && (
+                    <Action
+                        label={`${restore ? "Unhide" : "Hide"} transaction${selected.size === 1 ? "" : "s"}`}
+                        icon={restore ? Eye : EyeSlash}
+                        onClick={changeVisibility}
+                    />
+                )}
+                {canSplit && (
+                    <Action
+                        label={
+                            single
+                                ? (single.splits?.length ?? 0) > 0
+                                    ? "Edit split"
+                                    : "Split transaction"
+                                : "Split transactions"
+                        }
+                        tooltip={single ? undefined : "Open a split tab for each transaction"}
+                        icon={Scissors}
+                        onClick={() => {
+                            openSplitTabs(chosen.map((t) => t.id));
+                            setSelected(new Set());
+                        }}
+                    />
+                )}
+                {canConvert && (
+                    <Action
+                        label="Convert to transfer"
+                        tooltip="Create a matching transfer entry"
+                        icon={Shuffle}
+                        onClick={() => setConverting(single)}
+                    />
+                )}
+                {single && (single.splits?.length ?? 0) === 0 && single.amount > 0 && (
+                    <>
+                        <Action
+                            label={
+                                single.refundOfId != null ? "Change refund link" : "Mark as refund"
+                            }
+                            icon={ArrowUturnCcwLeft}
+                            onClick={() => setRefunding(single)}
+                        />
+                        {single.refundOfId != null && (
+                            <Action
+                                label="Unlink refund"
+                                icon={LinkSlash}
+                                onClick={() =>
+                                    void unlinkRefund(single.id).catch((error: unknown) =>
+                                        notify({
+                                            title: "Failed to unlink refund",
+                                            theme: "danger",
+                                            content: String(error),
+                                        }),
+                                    )
+                                }
+                            />
+                        )}
+                    </>
+                )}
+                {transferIds.length === selected.size && (
+                    <Action
+                        label="Unmerge"
+                        tooltip="Separate transfers into individual transactions"
+                        icon={CodeFork}
+                        onClick={() => void unmerge()}
+                    />
+                )}
+                {canMerge && (
+                    <Action
+                        label="Merge as transfer"
+                        icon={CodeMerge}
+                        onClick={() => setMerging(true)}
+                    />
+                )}
+                <Action
+                    label={
+                        transferIds.length === 1 && !chosen.length
+                            ? "Delete both transactions"
+                            : selected.size === 1
+                              ? "Delete transaction"
+                              : "Delete transactions"
+                    }
+                    icon={TrashBin}
+                    danger
+                    onClick={() => {
+                        const legs = items.flatMap((item) =>
+                            item.kind === "transfer" && selected.has(item.transferId)
+                                ? [item.out, item.in]
+                                : [],
+                        );
+                        setDeleting([...chosen, ...legs]);
+                    }}
+                />
+            </>
+        );
+    }
+
     return (
         <div className="fade-in tx-ledger">
             <div className="budget-toolbar tx-toolbar">
@@ -1335,126 +1496,7 @@ export default function TransactionsPage({ createRule }: { createRule?: (ids: nu
                     onClick={() => openTab("statement-import", {}, "statement-import")}
                 />
                 {hasSelection && !bulkBusy && !unmerging && (
-                    <div className="tx-dock-context">
-                        {createRule &&
-                            !isDemo() &&
-                            chosen.length === selected.size &&
-                            chosen.length <= 32 &&
-                            chosen.every(
-                                (t) =>
-                                    t.description.trim().length > 0 && t.description.length <= 256,
-                            ) && (
-                                <DockAction
-                                    label="Create rule"
-                                    icon={SlidersVertical}
-                                    onClick={() => createRule(chosen.map((t) => t.id))}
-                                />
-                            )}
-                        {selected.size === 1 && <BankOperationLink url={chosen[0]?.bankUrl} />}
-                        {!isDemo() && (
-                            <DockAction
-                                label={copied ? "Transaction link copied" : "Copy transaction link"}
-                                icon={copied ? Check : Link}
-                                onClick={() => void copyLink()}
-                            />
-                        )}
-                        {transferIds.length === 0 && !mixedVisibility && (
-                            <DockAction
-                                label={`${restore ? "Unhide" : "Hide"} transaction${selected.size === 1 ? "" : "s"}`}
-                                icon={restore ? Eye : EyeSlash}
-                                onClick={changeVisibility}
-                            />
-                        )}
-                        {canSplit && (
-                            <DockAction
-                                label={
-                                    single
-                                        ? (single.splits?.length ?? 0) > 0
-                                            ? "Edit split"
-                                            : "Split transaction"
-                                        : "Split transactions"
-                                }
-                                tooltip={
-                                    single ? undefined : "Open a split tab for each transaction"
-                                }
-                                icon={Scissors}
-                                onClick={() => {
-                                    openSplitTabs(chosen.map((t) => t.id));
-                                    setSelected(new Set());
-                                }}
-                            />
-                        )}
-                        {canConvert && (
-                            <DockAction
-                                label="Convert to transfer"
-                                tooltip="Create a matching transfer entry"
-                                icon={Shuffle}
-                                onClick={() => setConverting(single)}
-                            />
-                        )}
-                        {single && (single.splits?.length ?? 0) === 0 && single.amount > 0 && (
-                            <>
-                                <DockAction
-                                    label={
-                                        single.refundOfId != null
-                                            ? "Change refund link"
-                                            : "Mark as refund"
-                                    }
-                                    icon={ArrowUturnCcwLeft}
-                                    onClick={() => setRefunding(single)}
-                                />
-                                {single.refundOfId != null && (
-                                    <DockAction
-                                        label="Unlink refund"
-                                        icon={LinkSlash}
-                                        onClick={() =>
-                                            void unlinkRefund(single.id).catch((error: unknown) =>
-                                                notify({
-                                                    title: "Failed to unlink refund",
-                                                    theme: "danger",
-                                                    content: String(error),
-                                                }),
-                                            )
-                                        }
-                                    />
-                                )}
-                            </>
-                        )}
-                        {transferIds.length === selected.size && (
-                            <DockAction
-                                label="Unmerge"
-                                tooltip="Separate transfers into individual transactions"
-                                icon={CodeFork}
-                                onClick={() => void unmerge()}
-                            />
-                        )}
-                        {canMerge && (
-                            <DockAction
-                                label="Merge as transfer"
-                                icon={CodeMerge}
-                                onClick={() => setMerging(true)}
-                            />
-                        )}
-                        <DockAction
-                            label={
-                                transferIds.length === 1 && !chosen.length
-                                    ? "Delete both transactions"
-                                    : selected.size === 1
-                                      ? "Delete transaction"
-                                      : "Delete transactions"
-                            }
-                            icon={TrashBin}
-                            danger
-                            onClick={() => {
-                                const legs = items.flatMap((item) =>
-                                    item.kind === "transfer" && selected.has(item.transferId)
-                                        ? [item.out, item.in]
-                                        : [],
-                                );
-                                setDeleting([...chosen, ...legs]);
-                            }}
-                        />
-                    </div>
+                    <div className="tx-dock-context">{selectionActions(false)}</div>
                 )}
             </TransactionDock>
 
@@ -1659,6 +1701,18 @@ function TransactionDock({ children }: { children: ReactNode }) {
                 {children}
             </div>
         </div>
+    );
+}
+
+function RowAction({ label, icon: Icon, danger, onClick }: Parameters<typeof DockAction>[0]) {
+    return (
+        <Menu.Item
+            leftSection={<Icon width={16} height={16} />}
+            style={danger === true ? { color: "var(--m-expense-text)" } : undefined}
+            onClick={onClick}
+        >
+            {label}
+        </Menu.Item>
     );
 }
 

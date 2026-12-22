@@ -106,6 +106,21 @@ describe("YearGrid", () => {
         }
     });
 
+    it("places Total after Category for both groups and categories when set to left", () => {
+        localStorage.setItem("monori.budget.totalPosition", JSON.stringify("left"));
+        try {
+            renderGrid();
+            expect(screen.getByText("Category").nextElementSibling).toHaveTextContent("Total");
+            for (const name of ["Home", "Groceries"]) {
+                const cells = screen.getByText(name).closest("tr")!.cells;
+                expect(cells[1]).toHaveClass("yg-total");
+                expect(cells[2]).toHaveClass("yg-cell_now");
+            }
+        } finally {
+            localStorage.removeItem("monori.budget.totalPosition");
+        }
+    });
+
     it("exposes the grid and its totals header to assistive technology", () => {
         const observe = vi.spyOn(ResizeObserver.prototype, "observe");
         renderGrid();

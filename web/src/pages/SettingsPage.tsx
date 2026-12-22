@@ -1,3 +1,4 @@
+import { useBudgetTotalPosition } from "../useBudgetTotalPosition.js";
 import SsoButton from "../components/SsoButton.jsx";
 import { Button, SegmentedControl, TextInput, Stack, Group, CopyButton } from "@mantine/core";
 import { useState, type ReactNode } from "react";
@@ -134,6 +135,7 @@ export default function SettingsPage({
     onThemeChange: (value: ThemePreference) => void;
     onMigrate: () => void;
 }) {
+    const [totalPosition, setTotalPosition] = useBudgetTotalPosition();
     const user = useStore((s) => s.user);
     const navigate = useNavigate();
     const snapshot = useStore((s) => s.snapshot);
@@ -239,6 +241,20 @@ export default function SettingsPage({
                                 { value: "light", label: "Light" },
                                 { value: "dark", label: "Dark" },
                                 { value: "system", label: "System" },
+                            ]}
+                        />
+                    </Row>
+                    <Row
+                        label="Budget Total column"
+                        hint="Left places Total immediately after Category in the year view"
+                    >
+                        <SegmentedControl<"left" | "right">
+                            className="seg-l"
+                            value={totalPosition}
+                            onChange={setTotalPosition}
+                            data={[
+                                { value: "left", label: "Left" },
+                                { value: "right", label: "Right" },
                             ]}
                         />
                     </Row>
