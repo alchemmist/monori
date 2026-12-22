@@ -132,6 +132,22 @@ describe("TransactionsPage", () => {
         expect(csv).not.toContain("tx 3");
     });
 
+    it("offers nearby actions only on the first checkbox click", async () => {
+        seed({ accounts, transactions: [tx(1), tx(2)] });
+        const { user } = renderUI(<TransactionsPage />);
+        const first = screen.getByLabelText("Select transaction 1");
+        const second = screen.getByLabelText("Select transaction 2");
+        await user.click(first);
+        const menu = within(screen.getByRole("menu"));
+        expect(menu.getByText("Split transaction")).toBeVisible();
+        expect(menu.getByText("Delete transaction")).toBeVisible();
+        await user.click(second);
+        expect(screen.queryByRole("menu")).toBeNull();
+        await user.click(second);
+        expect(screen.queryByRole("menu")).toBeNull();
+        expect(first).toBeChecked();
+    });
+
     it("shows a bank action in the dock only for a single linked transaction", async () => {
         const bankUrl = "https://bank.yandex.ru/my/transactions-history/123";
         seed({ accounts, transactions: [tx(1, { bankUrl }), tx(2), tx(3)] });

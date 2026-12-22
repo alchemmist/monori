@@ -120,20 +120,21 @@ See [operator setup](configuration.md#bank-sync-connectors), the
 ## Experimental interface sync and transaction links (#668)
 
 For a local test deployment with schema 0036, set `MONORI_MANUAL_PERIODS=1`
-and `MONORI_TBANK_RANGE_PILOT=1` on the API and worker. Set
-`MONORI_TBANK_DOM=1` on the browser worker to read T-Bank from the interface
-instead of downloading CSV. There is no CSV fallback in this mode. The reader
+and `MONORI_TBANK_RANGE_PILOT=1` on the API and worker.
+
+T-Bank sync reads the operation list in the browser by default. If no rows
+appear, it falls back to CSV without links. The reader
 checks account and dates and samples before scrolling. Rows missing a day
 are omitted. For anonymous rows the reader retains the largest number of
 identical occurrences seen together; repeats split across views can be missed.
 It stops after five reads without new rows or scroll progress, 200 views or a
 120-second budget. It never
-claims complete coverage. Disable the flag to return to the export reader.
+claims complete coverage.
 
-`MONORI_BANK_LINKS=1` on both services enables the link pilot. Select one linked transaction to see the round bank icon in the bottom dock.
-It opens the operation in a separate tab using your own bank session.
-Upgrade strict API consumers (including the web bundle and seeding tools) before
-publishing `bankUrl`. Disable publication before rolling those consumers back.
+T-Bank and Yandex Pay links are available automatically when the bank provides
+a recognized operation reference. Select one linked transaction to see the bank
+icon in the transaction actions. It opens the operation in a separate tab using
+your own bank session. Transactions without a reference show no bank icon.
 Only newly inserted rows receive references. Partial reads cannot prove that a
 historical row with matching ledger fields represents the same operation.
 The Pay history link allows only `filterId` and `modal`;

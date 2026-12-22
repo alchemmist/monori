@@ -3,7 +3,6 @@
 Bounded DOM reader for T-Bank. No export or network interception.
 """
 
-import os
 import re
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
@@ -178,7 +177,7 @@ class _Entry:
             self.mcc,
             self.card,
             currency="RUB",
-            bank_operation=ref if os.getenv("MONORI_BANK_LINKS") == "1" else None,
+            bank_operation=ref,
         )
 
 
@@ -258,7 +257,7 @@ def _read_view(page: Page, today: date, end: date) -> dict[str, SyncRow]:
 
 
 def _resolve_view(
-    page: Page, view: dict[str, SyncRow], plan: PullPlan, deadline: float
+    page: Page, view: dict[str, SyncRow], plan: PullPlan | None, deadline: float
 ) -> dict[str, SyncRow]:
     """
     Resolve each anonymous occurrence before merging across recycled views.
@@ -269,8 +268,8 @@ def _resolve_view(
             msg = "T-Bank detail time limit reached. Retry with a shorter period."
             raise PublicConnectorError(msg)
         identity = key
-        if key.startswith("anonymous:detail:") and plan.period.contains(
-            date.fromisoformat(row.date[:10])
+        if key.startswith("anonymous:detail:") and (
+            plan is None or plan.period.contains(date.fromisoformat(row.date[:10]))
         ):
             ref = _detail_ref(page, key)
             identity = ref.removeprefix("tbank:")
@@ -301,6 +300,10 @@ def _merge_view(view: dict[str, SyncRow], seen: dict[str, SyncRow], prior: set[s
     return prior
 
 
+class FeedUnavailableError(PublicConnectorError):
+    """No operations appeared; the statement export may still be available."""
+
+
 def read_feed(page: Page, plan: PullPlan | None, expected: str) -> list[SyncRow]:
     """
     Keep distinct operations, including identical payments, across recycled views.
@@ -321,9 +324,8 @@ def read_feed(page: Page, plan: PullPlan | None, expected: str) -> list[SyncRow]
             view = {}
         else:
             previous = view
-            if plan and os.getenv("MONORI_BANK_LINKS") == "1":
-                view = _resolve_view(page, view, plan, deadline)
-                check_location(page, expected)
+            view = _resolve_view(page, view, plan, deadline)
+            check_location(page, expected)
         prior = _merge_view(view, seen, prior)
         advanced = bool(prior) and page.evaluate(SCROLL) is True
         idle = idle + 1 if before == len(seen) and not advanced else 0
@@ -332,7 +334,7 @@ def read_feed(page: Page, plan: PullPlan | None, expected: str) -> list[SyncRow]
             break
         page.wait_for_timeout(POLL_MS)
     if not seen:
-        raise PublicConnectorError(NOT_READY)
+        raise FeedUnavailableError(NOT_READY)
     return [
         row
         for row in seen.values()

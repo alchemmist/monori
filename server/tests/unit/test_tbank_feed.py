@@ -53,10 +53,7 @@ def _page(*views: list[dict[str, str]]) -> MagicMock:
     return page
 
 
-def test_slow_initial_render_does_not_consume_scroll_budget(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setenv("MONORI_BANK_LINKS", "1")
+def test_slow_initial_render_does_not_consume_scroll_budget() -> None:
     page = _page(*([[]] * 12), [_item()], [_item(), _item("2")])
     assert [row.bank_operation for row in read_feed(page, None, URL)] == ["tbank:1", "tbank:2"]
     page.expect_download.assert_not_called()
@@ -69,8 +66,7 @@ def test_empty_view_times_out_without_claiming_coverage() -> None:
     assert page.wait_for_timeout.call_count == 38
 
 
-def test_amount_and_moscow_time(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("MONORI_BANK_LINKS", "1")
+def test_amount_and_moscow_time() -> None:
     page = _page([], [_item(), _item("2") | {"status": "declined"}])
     (row,) = read_feed(page, None, URL)
     assert (row.date, row.amount, row.description, row.bank_operation) == (
@@ -124,11 +120,9 @@ def test_reject_links(value: str) -> None:
     assert operation_ref("tbank", value) is None
 
 
-def test_disable_links(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("MONORI_BANK_LINKS", raising=False)
-    assert detail_url("tbank:1") is None
-    assert read_feed(_page([_item()]), None, URL)[0].bank_operation is None
-    monkeypatch.setenv("MONORI_BANK_LINKS", "1")
+def test_default_links() -> None:
+    assert detail_url("tbank:1") == "https://www.tbank.ru/mybank/operations/1"
+    assert read_feed(_page([_item()]), None, URL)[0].bank_operation == "tbank:1"
     assert detail_url("unknown:1") is None
     assert detail_url("tbank:1?session=secret") is None
 
@@ -152,8 +146,7 @@ def test_unrecognized_links_only_anchor_overlapping_views() -> None:
     assert row.bank_operation is None
 
 
-def test_pay_query_is_canonical(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("MONORI_BANK_LINKS", "1")
+def test_pay_query_is_canonical() -> None:
     ref = operation_ref("yandex_pay", "/my/history?filterId=test&modal=a:b%2fc%2b=")
     assert (
         detail_url(ref) == "https://bank.yandex.ru/my/history?filterId=test&modal=a%3Ab%2Fc%2B%3D"
@@ -161,10 +154,7 @@ def test_pay_query_is_canonical(monkeypatch: pytest.MonkeyPatch) -> None:
     assert operation_ref("yandex_pay", "/my/history?filterId=test&modal=detail%3A%2F%2Fx") is None
 
 
-def test_detail_waits_for_both_parameters_and_restores_scope(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setenv("MONORI_BANK_LINKS", "1")
+def test_detail_waits_for_both_parameters_and_restores_scope() -> None:
     page = MagicMock()
     page.url = URL
     page.evaluate.return_value = "anonymous:detail:0"
@@ -200,8 +190,7 @@ def test_missing_detail_does_not_bleed_into_next_click() -> None:
         "filterId=a&modal=%252F",
     ],
 )
-def test_invalid_pay_history(query: str, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("MONORI_BANK_LINKS", "1")
+def test_invalid_pay_history(query: str) -> None:
     assert operation_ref("yandex_pay", "/my/history?" + query) is None
 
 
@@ -233,8 +222,6 @@ def test_reject_changed_row_before_click() -> None:
 
 
 def test_dom_modes_never_download(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("MONORI_TBANK_DOM", "1")
-    monkeypatch.setenv("MONORI_BANK_LINKS", "1")
     monkeypatch.setenv("MONORI_TBANK_RANGE_PILOT", "1")
     caps = range_pilot_capabilities()
     assert caps is not None
@@ -253,6 +240,8 @@ def test_dom_modes_never_download(monkeypatch: pytest.MonkeyPatch) -> None:
     with pytest.raises(PublicConnectorError, match="time limit"):
         _resolve_view(page, view, plan, 0)
     monkeypatch.setattr(tbank_feed, "_detail_ref", lambda _page, _key: f"tbank:detail:99:{STAMP}")
+    page.url = URL
+    assert read_feed(_page([anon]), None, URL)[0].bank_operation == f"tbank:detail:99:{STAMP}"
     with pytest.raises(PublicConnectorError):
         _resolve_view(page, view, plan, float("inf"))
     resolved = _resolve_view(

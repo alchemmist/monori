@@ -1,5 +1,5 @@
 import { lazy, Suspense, useState } from "react";
-import { Button, Popover, TextInput } from "@mantine/core";
+import { Button, FocusTrap, Popover, TextInput } from "@mantine/core";
 import dayjs from "dayjs";
 import { Calendar } from "@gravity-ui/icons";
 import EditableCell from "../ui/EditableCell.jsx";
@@ -30,9 +30,11 @@ interface Props {
 
 export default function TransactionDateFilter({ value, onChange, latestDate }: Props) {
     const [opened, setOpened] = useState(false);
-    const [draft, setDraft] = useState<[string, string]>(value ?? ["", ""]);
+    const [draft, setDraft] = useState<[string, string]>(["", ""]);
+    const from = parseDateInput(draft[0]);
+    const to = parseDateInput(draft[1]);
     const [month, setMonth] = useState("");
-    const reversed = draft[1] !== "" && draft[0] > draft[1];
+    const reversed = to !== "" && from > to;
     return (
         <Popover
             position="bottom-start"
@@ -47,7 +49,7 @@ export default function TransactionDateFilter({ value, onChange, latestDate }: P
                     variant={value !== null ? "light" : "default"}
                     leftSection={<Calendar width={14} height={14} />}
                     onClick={() => {
-                        setDraft(value ?? ["", ""]);
+                        setDraft(value ? [fmtDate(value[0]), fmtDate(value[1])] : ["", ""]);
                         setMonth(value?.[0] ?? latestDate ?? dayjs().format("YYYY-MM-DD"));
                         setOpened(!opened);
                     }}
@@ -56,33 +58,32 @@ export default function TransactionDateFilter({ value, onChange, latestDate }: P
                 </Button>
             </Popover.Target>
             <Popover.Dropdown className="tx-date-filter">
+                <FocusTrap.InitialFocus />
                 <div className="tx-filter__fields">
-                    <TextInput
-                        type="date"
-                        label="From date"
-                        value={draft[0]}
-                        onChange={(event) => {
-                            const date = event.currentTarget.value;
-                            setDraft([date, draft[1]]);
-                            if (date !== "") setMonth(date);
-                        }}
-                    />
-                    <TextInput
-                        type="date"
-                        label="To date"
-                        value={draft[1]}
-                        onChange={(event) => {
-                            const date = event.currentTarget.value;
-                            setDraft([draft[0], date]);
-                            if (date !== "") setMonth(date);
-                        }}
-                    />
+                    {([0, 1] as const).map((index) => (
+                        <TextInput
+                            key={index}
+                            inputMode="numeric"
+                            autoComplete="off"
+                            placeholder="dd.mm.yyyy"
+                            label={index === 0 ? "From date" : "To date"}
+                            value={draft[index]}
+                            onChange={(event) => {
+                                const text = maskDate(event.currentTarget.value);
+                                setDraft(index === 0 ? [text, draft[1]] : [draft[0], text]);
+                                const date = parseDateInput(text);
+                                if (date) setMonth(date);
+                            }}
+                        />
+                    ))}
                 </div>
                 <Suspense fallback={<div role="status">Loading calendar…</div>}>
                     <TransactionCalendar
                         type="range"
-                        value={[draft[0] || null, draft[1] || null]}
-                        onChange={([start, end]) => setDraft([start ?? "", end ?? ""])}
+                        value={[from || null, to || null]}
+                        onChange={([start, end]) =>
+                            setDraft([start ? fmtDate(start) : "", end ? fmtDate(end) : ""])
+                        }
                         date={month}
                         onDateChange={setMonth}
                     />
@@ -105,9 +106,9 @@ export default function TransactionDateFilter({ value, onChange, latestDate }: P
                     </Button>
                     <Button
                         size="s"
-                        disabled={draft[0] === "" || draft[1] === "" || reversed}
+                        disabled={!from || !to || reversed}
                         onClick={() => {
-                            onChange(draft);
+                            onChange([from, to]);
                             setOpened(false);
                         }}
                     >

@@ -276,8 +276,8 @@ it("navigates months and selects calendar endpoints inclusively", async () => {
     await user.click(await screen.findByRole("button", { name: "31 December 2025" }));
     await user.click(await screen.findByRole("button", { name: "Next month" }));
     await user.click(await screen.findByRole("button", { name: "1 January 2026" }));
-    expect(screen.getByLabelText("From date")).toHaveValue("2025-12-31");
-    expect(screen.getByLabelText("To date")).toHaveValue("2026-01-01");
+    expect(screen.getByLabelText("From date")).toHaveValue("31.12.2025");
+    expect(screen.getByLabelText("To date")).toHaveValue("01.01.2026");
     expect(await screen.findByRole("button", { name: "1 January 2026" })).toHaveAttribute(
         "data-last-in-range",
     );

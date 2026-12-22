@@ -3,7 +3,6 @@
 Opt-in transaction detail routes. Never persist browser URLs or session data.
 """
 
-import os
 import re
 from urllib.parse import parse_qsl, urlencode
 
@@ -38,8 +37,6 @@ def operation_ref(bank: str, href: str) -> str | None:
     """
     Accept recognized operation links only on the bank's own path.
     """
-    if bank == "yandex_pay" and os.getenv("MONORI_BANK_LINKS") != "1":
-        return None
     origin, path = ROUTES[bank]
     local = href.removeprefix(origin)
     if bank == "yandex_pay" and local.startswith("/my/history?"):
@@ -61,7 +58,7 @@ def detail_url(ref: str | None) -> str | None:
     """
     Publish only explicitly enabled, validated routes.
     """
-    if not ref or os.getenv("MONORI_BANK_LINKS") != "1":
+    if not ref:
         return None
     bank, _, key = ref.partition(":")
     if bank not in ROUTES:

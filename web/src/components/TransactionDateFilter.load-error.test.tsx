@@ -13,7 +13,11 @@ it("keeps typed dates usable after a failed calendar download and offers reload"
     );
     await user.click(screen.getByRole("button", { name: "Date range" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Calendar could not load");
-    fireEvent.change(screen.getByLabelText("From date"), { target: { value: "2026-03-01" } });
+    const from = screen.getByLabelText("From date");
+    expect(from).not.toHaveFocus();
+    expect(from).toHaveAttribute("placeholder", "dd.mm.yyyy");
+    await user.type(from, "01032026");
+    expect(from).toHaveValue("01.03.2026");
     fireEvent.change(screen.getByLabelText("To date"), { target: { value: "2026-03-20" } });
     await user.click(screen.getByRole("button", { name: "Apply dates" }));
     expect(onChange).toHaveBeenCalledWith(["2026-03-01", "2026-03-20"]);
