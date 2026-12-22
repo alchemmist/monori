@@ -2,8 +2,8 @@
 """
 T-Bank connector that drives the real web cabinet with Playwright.
 
-This logs into ``www.tbank.ru`` **as you** and reads the operations list when
-MONORI_TBANK_DOM is enabled. Otherwise it downloads the operations export.
+This logs into ``www.tbank.ru`` **as you** and reads the operations list.
+If no rows appear, it downloads the operations export.
 Neither path uses undocumented JSON APIs.
 
 To avoid an SMS on every sync it uses a **persistent browser profile** (a
@@ -62,8 +62,8 @@ from monori.server.app.connectors.playwright import (
     PlaywrightError,
     PlaywrightTimeoutError,
 )
+from monori.server.app.connectors.tbank_feed import FeedUnavailableError, read_feed
 from monori.server.app.connectors.tbank_feed import check_location as _check_location
-from monori.server.app.connectors.tbank_feed import read_feed
 from monori.server.app.importer import (
     HEADER_ALIASES,
     HEADER_FIRST_CELLS,
@@ -624,7 +624,7 @@ class TBankPlaywrightConnector(PlaywrightConnector):
             page.goto(url, wait_until="domcontentloaded")
             self._raise_if_auth_error(page)
             self._raise_if_access_denied(page)
-            if os.getenv("MONORI_TBANK_DOM") == "1":
+            with contextlib.suppress(FeedUnavailableError):
                 return SyncBatch(window=plan.period, rows=tuple(read_feed(page, plan, url)))
             self._open_export(page, url)
         except PlaywrightError:
@@ -665,7 +665,7 @@ class TBankPlaywrightConnector(PlaywrightConnector):
     @override
     def download_and_parse(self, page: _Page, _since: str | None) -> list[SyncRow]:
         """
-        Read operations using the configured source.
+        Read operations from the feed with an export fallback.
         """
         url = self.operations_url()
         page.goto(url, wait_until="domcontentloaded")
@@ -673,7 +673,7 @@ class TBankPlaywrightConnector(PlaywrightConnector):
         with contextlib.suppress(Exception):
             page.wait_for_load_state("networkidle", timeout=self.LOGIN_TIMEOUT_MS)
         self.pause(page, 2_500)
-        if os.getenv("MONORI_TBANK_DOM") == "1":
+        with contextlib.suppress(FeedUnavailableError):
             return read_feed(page, None, url)
         self.shot(page, "08-operations")
 
