@@ -7,6 +7,7 @@ name: Quality Graph Publisher
       - Quality Graph
     types:
       - requested
+      - in_progress
       - completed
   issue_comment:
     types:
@@ -19,7 +20,11 @@ jobs:
       group: quality-graph-publish-${{ github.event.workflow_run.id }}
       cancel-in-progress: false
     name: Publish Quality Graph
-    if: github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request'
+    if: >-
+      github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request' &&
+      (github.event.action == 'completed' ||
+       (github.event.action == 'requested' && github.event.workflow_run.run_attempt == 1) ||
+       (github.event.action == 'in_progress' && github.event.workflow_run.run_attempt > 1))
     runs-on: ubuntu-latest
     permissions:
       actions: read  # Inspect run attempts, jobs and result artifacts.
@@ -29,7 +34,7 @@ jobs:
       pull-requests: write  # Create and update the dashboard and apply labels on PRs.
     steps:
       - name: Publish trusted Quality Graph state
-        uses: alchemmist/quality-graph@58ca63b00c07e55ae4c7de0aac4669327269b2be
+        uses: alchemmist/quality-graph@f761872f667fac80fdb189fdb2138b21fcf3aaa6
         with:
           operation: ${{ github.event.action == 'completed' && 'publish' || 'watch' }}
   command:
@@ -50,7 +55,7 @@ jobs:
     steps:
       - name: Handle trusted Quality Graph command
         id: command
-        uses: alchemmist/quality-graph@58ca63b00c07e55ae4c7de0aac4669327269b2be
+        uses: alchemmist/quality-graph@f761872f667fac80fdb189fdb2138b21fcf3aaa6
         with:
           operation: command
   recover:

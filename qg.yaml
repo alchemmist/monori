@@ -4,8 +4,8 @@ provider:
     configuration:
         default-branch: main
         runtime:
-            action: alchemmist/quality-graph@58ca63b00c07e55ae4c7de0aac4669327269b2be
-            publisher-action: alchemmist/quality-graph@58ca63b00c07e55ae4c7de0aac4669327269b2be
+            action: alchemmist/quality-graph@f761872f667fac80fdb189fdb2138b21fcf3aaa6
+            publisher-action: alchemmist/quality-graph@f761872f667fac80fdb189fdb2138b21fcf3aaa6
 administration:
     roles: [admin, maintain]
 labels:
