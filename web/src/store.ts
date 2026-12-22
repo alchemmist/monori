@@ -1,10 +1,9 @@
 import { endLoad } from "./loadTrace.js";
 import { cursors } from "./live.js";
 import { z } from "zod";
-import { utility, balances, number as minor } from "./engine/kernel.js";
+import { ensureKernelReady, utility, balances, number as minor } from "./engine/kernel.js";
 import { create } from "zustand";
 import { api } from "./api.js";
-import { createDemoView } from "./demo/demoData.js";
 import { mergeCategories } from "./mergeCategories.js";
 import { compareTx, mergeTransactions } from "./mergeTransactions.js";
 import { refundMerchantKeys } from "./engine/refunds.js";
@@ -508,19 +507,24 @@ export const useStore = create<StoreState>((set, get) => ({
             hiddenEpoch = {};
             set({ hiddenTx: null });
         }
-        if (isDemo()) {
-            fillGeneration = {};
-            const snapshot = createDemoView(import.meta.env.MODE);
-            snapshotReplacementEpoch = {};
-            set({
-                snapshot: { ...snapshot, transactionsTotal: snapshot.transactions.length },
-                loading: false,
-                error: null,
-                txProgress: null,
-            });
-            return null;
-        }
         try {
+            if (isDemo()) {
+                const [{ createDemoView }] = await Promise.all([
+                    import("./demo/demoData.js"),
+                    ensureKernelReady(),
+                ]);
+                if (request !== loadGeneration || !isDemo()) return null;
+                fillGeneration = {};
+                const snapshot = createDemoView(import.meta.env.MODE);
+                snapshotReplacementEpoch = {};
+                set({
+                    snapshot: { ...snapshot, transactionsTotal: snapshot.transactions.length },
+                    loading: false,
+                    error: null,
+                    txProgress: null,
+                });
+                return null;
+            }
             if (get().snapshot?.budgetView) await budgetOperationTail;
             const cached = warm && (await warm.first);
             let snapshot: Snapshot;
@@ -536,13 +540,16 @@ export const useStore = create<StoreState>((set, get) => ({
             } else {
                 if (request !== loadGeneration)
                     return "Transaction list changed during refresh. Please retry.";
-                snapshot = await api.snapshot(
-                    ledgerEntry
-                        ? firstRows
-                        : budgetFloor == null
-                          ? { light: true }
-                          : { light: true, budgetFloor },
-                );
+                [snapshot] = await Promise.all([
+                    api.snapshot(
+                        ledgerEntry
+                            ? firstRows
+                            : budgetFloor == null
+                              ? { light: true }
+                              : { light: true, budgetFloor },
+                    ),
+                    ensureKernelReady(),
+                ]);
             }
             if (
                 request !== loadGeneration ||

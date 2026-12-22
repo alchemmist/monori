@@ -45,3 +45,37 @@ test("logging out from settings leaves the app", async ({ page, user }) => {
     await expectPath(page, "/welcome");
     await expect(page.locator(".sidebar")).not.toBeVisible();
 });
+
+test("login skips WASM and a signed-in budget starts fetching before WASM finishes", async ({
+    page,
+    user,
+}) => {
+    const wasm = /\.wasm(?:\?|$)/;
+    const requests: string[] = [];
+    page.on("request", (request) => {
+        if (wasm.test(request.url())) requests.push(request.url());
+    });
+    await page.goto("/login");
+    await expect(page.locator(".login__submit")).toBeVisible();
+    expect(requests).toHaveLength(0);
+    await page.addInitScript((token) => localStorage.setItem("monori_token", token), user.token);
+    let resume!: () => void;
+    const gate = new Promise<void>((resolve) => {
+        resume = resolve;
+    });
+    await page.route(wasm, async (route) => {
+        await gate;
+        await route.continue();
+    });
+    try {
+        await Promise.all([
+            page.waitForRequest(wasm),
+            page.waitForResponse(/\/api\/budgets\/view\?/),
+            page.goto("/budget", { waitUntil: "domcontentloaded" }),
+        ]);
+        await expect(page.locator(".sidebar")).toHaveCount(0);
+    } finally {
+        resume();
+    }
+    await expect(page.locator(".sidebar")).toBeVisible();
+});
