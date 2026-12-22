@@ -1,3 +1,5 @@
+import { Ledger } from "../../mfk/mfk_wasm.js";
+import { ledgers } from "../engine/ledger.js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
     act,
@@ -42,6 +44,27 @@ describe("TransactionsPage", () => {
         window.history.replaceState({}, "", "/transactions");
         resetStore();
         vi.clearAllMocks();
+    });
+
+    it("uses the complete Rust ledger for category and text filters in canonical order", () => {
+        window.history.replaceState({}, "", "/transactions?category=2");
+        const rows = [
+            tx(1),
+            tx(2, { comment: "match" }),
+            tx(3, { categoryId: 3, comment: "match" }),
+        ].map((t) => ({ ...t, hidden: false, splits: [], refundIds: [], refundAmounts: {} }));
+        const state = seed({ transactions: rows });
+        const index = new Ledger(state.transactions);
+        const select = vi.spyOn(index, "select");
+        ledgers.set(state.transactions, index);
+        renderUI(<TransactionsPage />);
+        fireEvent.change(screen.getByPlaceholderText("Search description or comment"), {
+            target: { value: "match" },
+        });
+        expect(select).toHaveBeenCalled();
+        expect(screen.getByLabelText("Select transaction 2")).toBeInTheDocument();
+        expect(screen.queryByLabelText("Select transaction 1")).not.toBeInTheDocument();
+        expect(screen.queryByLabelText("Select transaction 3")).not.toBeInTheDocument();
     });
 
     it("summarizes filtered rows until a checkbox selection overrides them", () => {

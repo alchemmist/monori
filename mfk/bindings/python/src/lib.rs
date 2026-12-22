@@ -60,6 +60,11 @@ mod monori_mfk {
             .map_err(pyo3::exceptions::PyValueError::new_err)
     }
     #[pyfunction]
+    fn ledger_delta(py: Python<'_>, base: &[u8], target: &[u8]) -> PyResult<Vec<u8>> {
+        py.detach(|| Page::delta(base, target))
+            .map_err(pyo3::exceptions::PyValueError::new_err)
+    }
+    #[pyfunction]
     fn budget_basis(py: Python<'_>, snapshot: &[u8], floor: &str) -> PyResult<Vec<u8>> {
         py.detach(|| mfk::BudgetBasis::export(snapshot, floor))
             .map_err(pyo3::exceptions::PyValueError::new_err)

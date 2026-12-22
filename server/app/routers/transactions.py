@@ -4,6 +4,7 @@
 import hashlib
 import json
 import sqlite3
+from threading import Lock
 from typing import Annotated
 
 import monori_mfk
@@ -331,6 +332,37 @@ def _resolve_account(c: dbmod.DatabaseConnection, account_id: int, uid: int) -> 
 LEDGER_MEDIA = "application/vnd.monori.ledger"
 
 
+_BASES: dict[tuple[int, str], bytes] = {}
+_BASE_LOCK = Lock()
+_BASE_BYTES = 16 * 1024 * 1024
+
+
+def _ledger_response(request: Request, user_id: int, packet: bytes) -> Response:
+    tag = f'W/"{hashlib.sha256(packet).hexdigest()}"'
+    headers = {
+        "Vary": "Accept, X-Monori-Delta",
+        "Cache-Control": "private, no-store",
+        "ETag": tag,
+    }
+    previous = request.headers.get("if-none-match", "")
+    with _BASE_LOCK:
+        base = _BASES.get((user_id, previous))
+        if len(packet) <= _BASE_BYTES:
+            _BASES[user_id, tag] = packet
+            size = sum(map(len, _BASES.values()))
+            while size > _BASE_BYTES:
+                size -= len(_BASES.pop(next(iter(_BASES))))
+    if previous == tag:
+        return Response(status_code=304, headers=headers)
+    if base and request.headers.get("x-monori-delta") == "1":
+        with load_trace.stage("mfk.ledger_delta"):
+            delta = monori_mfk.ledger_delta(base, packet)
+        if len(delta) < len(packet):
+            headers["X-Monori-Target"] = tag
+            return Response(delta, media_type="application/vnd.monori.delta", headers=headers)
+    return Response(packet, media_type=LEDGER_MEDIA, headers=headers)
+
+
 @router.get("", response_model=TransactionListResponse)
 def list_transactions(
     request: Request,
@@ -344,10 +376,7 @@ def list_transactions(
     if request.headers.get("accept") == LEDGER_MEDIA:
         with load_trace.stage("mfk.ledger_page"):
             packet = monori_mfk.ledger_page(page.total, page.rows)
-        headers["ETag"] = f'W/"{hashlib.sha256(packet).hexdigest()}"'
-        if request.headers.get("if-none-match") == headers["ETag"]:
-            return Response(status_code=304, headers=headers)
-        return Response(packet, media_type=LEDGER_MEDIA, headers=headers)
+        return _ledger_response(request, user.id, packet)
     response.headers.update(headers)
     return page
 

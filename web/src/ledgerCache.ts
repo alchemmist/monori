@@ -1,3 +1,4 @@
+import { pageTag } from "./ledgerDelta.js";
 const name = "monori-ledger-v1";
 const encoder = new TextEncoder();
 let generation = 0;
@@ -47,8 +48,7 @@ export async function ledgerCache(url: string, token: string | null) {
                 .decrypt({ name: "AES-GCM", iv: payload.slice(0, 12) }, key, payload.slice(12))
                 .catch(() => null);
             if (data) {
-                const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", data));
-                const etag = `W/"${Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("")}"`;
+                const etag = await pageTag(data);
                 return { save, data, etag };
             }
         }

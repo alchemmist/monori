@@ -94,3 +94,8 @@ impl Ledger {
             .map_err(Into::into)
     }
 }
+
+#[wasm_bindgen]
+pub fn apply_ledger_delta(base: &[u8], delta: &[u8]) -> Result<Vec<u8>, String> {
+    mfk::ledger::Page::apply(base, delta)
+}

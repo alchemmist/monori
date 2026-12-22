@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 
 const MAGIC: &[u8] = b"MFKL\x01";
 const MAX_ROWS: usize = 5000;
-#[derive(Serialize, Deserialize)]
+#[derive(PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Split {
     pub id: i64,
@@ -12,7 +12,7 @@ pub struct Split {
     pub amount: i64,
     pub comment: String,
 }
-#[derive(Serialize, Deserialize)]
+#[derive(PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Row {
     pub id: i64,
@@ -196,5 +196,86 @@ impl Ledger {
             .filter(|(_, r)| filter.matches(r))
             .map(|(i, _)| position(i))
             .collect()
+    }
+}
+
+const PATCH: &[u8] = b"MFKD\x01";
+#[derive(Serialize, Deserialize)]
+enum Change {
+    Keep { start: u32, count: u32 },
+    Replace(Box<Row>),
+}
+#[derive(Serialize, Deserialize)]
+struct Delta {
+    total: u32,
+    changes: Vec<Change>,
+}
+impl Page {
+    pub fn delta(base: &[u8], target: &[u8]) -> Result<Vec<u8>, String> {
+        let before = Self::load(base)?;
+        let after = Self::load(target)?;
+        let index: BTreeMap<_, _> = before
+            .rows
+            .iter()
+            .enumerate()
+            .map(|(i, r)| (r.id, i))
+            .collect();
+        let mut changes = Vec::new();
+        for row in after.rows {
+            if let Some(&i) = index.get(&row.id)
+                && before.rows[i] == row
+            {
+                if let Some(Change::Keep { start, count }) = changes.last_mut()
+                    && *start + *count == i as u32
+                {
+                    *count += 1;
+                } else {
+                    changes.push(Change::Keep {
+                        start: i as u32,
+                        count: 1,
+                    });
+                }
+            } else {
+                changes.push(Change::Replace(Box::new(row)));
+            }
+        }
+        let mut bytes = PATCH.to_vec();
+        bytes.extend(
+            postcard::to_allocvec(&Delta {
+                total: after.total,
+                changes,
+            })
+            .map_err(|_| "invalid_delta")?,
+        );
+        Ok(bytes)
+    }
+    pub fn apply(base: &[u8], delta: &[u8]) -> Result<Vec<u8>, String> {
+        let body = delta.strip_prefix(PATCH).ok_or("unsupported_delta")?;
+        let (patch, rest) =
+            postcard::take_from_bytes::<Delta>(body).map_err(|_| "invalid_delta")?;
+        if !rest.is_empty() || patch.changes.len() > MAX_ROWS {
+            return Err("invalid_delta".into());
+        }
+        let mut old: Vec<_> = Self::load(base)?.rows.into_iter().map(Some).collect();
+        let mut rows = Vec::new();
+        for change in patch.changes {
+            match change {
+                Change::Keep { start, count } => {
+                    let end = start.checked_add(count).ok_or("invalid_delta")?;
+                    let slice = old
+                        .get_mut(start as usize..end as usize)
+                        .ok_or("invalid_delta")?;
+                    for entry in slice {
+                        rows.push(entry.take().ok_or("invalid_delta")?);
+                    }
+                }
+                Change::Replace(row) => rows.push(*row),
+            }
+        }
+        Self {
+            total: patch.total,
+            rows,
+        }
+        .encode()
     }
 }

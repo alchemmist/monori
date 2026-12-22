@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 from pydantic import TypeAdapter, ValidationError
 
 from monori.server.app.deps import conn
+from monori.server.app.routers import transactions
 from monori.server.app.value_types import Money
 from monori.server.tests.conftest import Api, TransactionOptions, login_as
 
@@ -911,3 +912,23 @@ def test_binary_ledger_page(api: Api, client: TestClient) -> None:
     assert changed.status_code == 200
     assert changed.headers["etag"] != response.headers["etag"]
     assert client.get(url).json()["total"] == 2
+
+
+def test_ledger_delta_requires_an_exact_retained_base(
+    api: Api, client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(transactions, "_BASES", {})
+    url = "/api/transactions?limit=100"
+    headers = {"Accept": "application/vnd.monori.ledger", "X-Monori-Delta": "1"}
+    api.tx("2026-01-01", -125)
+    base = client.get(url, headers=headers)
+    headers["If-None-Match"] = base.headers["etag"]
+    api.tx("2026-01-02", -126)
+    monkeypatch.setattr(transactions, "_BASE_BYTES", len(base.content) * 2)
+    patch = client.get(url, headers=headers)
+    assert patch.headers["content-type"] == "application/vnd.monori.delta"
+    assert patch.content.startswith(b"MFKD\x01")
+    full = client.get(url, headers=headers)
+    assert full.headers["content-type"] == headers["Accept"]
+    assert patch.headers["x-monori-target"] == full.headers["etag"]
+    assert len(patch.content) < len(full.content)

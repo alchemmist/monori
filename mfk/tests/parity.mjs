@@ -1,7 +1,12 @@
-import { deepStrictEqual } from "node:assert";
+import { deepStrictEqual, throws } from "node:assert";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import init, { calculate, LedgerPage, Session } from "../../target/mfk-web/mfk_wasm.js";
+import init, {
+    apply_ledger_delta,
+    calculate,
+    LedgerPage,
+    Session,
+} from "../../target/mfk-web/mfk_wasm.js";
 
 await init({ module_or_path: readFileSync("target/mfk-web/mfk_wasm_bg.wasm") });
 const catalog = ["refunds", "snapshots"].flatMap((name) =>
@@ -128,3 +133,23 @@ deepStrictEqual(entry.refundAmounts, { 2: 50 });
 deepStrictEqual(entry.splits[0].uid, "split-a");
 deepStrictEqual(ledger.window(0, 1, 6n), []);
 ledger.free();
+
+const [base, delta, target] = execFileSync("target/mfk-env/bin/python", [
+    "-c",
+    `import monori_mfk as m, base64
+from types import SimpleNamespace as Record
+def row(i, text):
+    return Record(id=i, date="2026-02-01", amount=-100, description=text, mcc="", comment="",
+        source="manual", hidden=False, bank_category="", category_id=None, account_id=1,
+        transfer_id=None, refund_of_id=None, refund_part_id=None, refund_ids=[], currency="RUB",
+        card="", bank_url=None, splits=[], refund_amounts={})
+a = m.ledger_page(3, [row(3, "keep"), row(2, "edit"), row(1, "delete")])
+b = m.ledger_page(3, [row(4, "insert"), row(3, "keep"), row(2, "edited")])
+for packet in (a, m.ledger_delta(a, b), b): print(base64.b64encode(packet).decode())`,
+])
+    .toString()
+    .trim()
+    .split("\n")
+    .map((line) => Buffer.from(line, "base64"));
+deepStrictEqual(Buffer.from(apply_ledger_delta(base, delta)), target);
+throws(() => apply_ledger_delta(base, delta.subarray(0, -1)));

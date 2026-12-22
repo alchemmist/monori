@@ -1,3 +1,4 @@
+import { reconstruct } from "./ledgerDelta.js";
 import { packets } from "./engine/ledger.js";
 import { ledgerCache, forgetLedger } from "./ledgerCache.js";
 import { LedgerPage } from "../mfk/mfk_wasm.js";
@@ -169,16 +170,35 @@ const ledgerRows = z.array(
         })),
 );
 
-async function readLedgerPage(url: string): Promise<TransactionPage> {
+async function readLedgerPage(url: string, retry = false): Promise<TransactionPage> {
     const token = readToken();
-    const cache = await ledgerCache(url, token);
+    const cache = retry ? undefined : await ledgerCache(url, token);
     const headers: Record<string, string> = { Accept: ledgerMedia };
     if (cache?.etag != null) headers["If-None-Match"] = cache.etag;
+    if (cache?.data && typeof Worker !== "undefined") headers["X-Monori-Delta"] = "1";
     const response = await apiFetch(url, { headers }, token);
     const cached = response.status === 304 ? cache?.data : undefined;
-    if (!cached && (!response.ok || response.headers.get("Content-Type") !== ledgerMedia))
-        return json(transactionPageSchema, token)(response);
-    const bytes = cached ?? (await response.arrayBuffer());
+    let bytes: ArrayBuffer;
+    if (
+        response.ok &&
+        response.headers.get("Content-Type") === "application/vnd.monori.delta" &&
+        cache?.data
+    ) {
+        try {
+            bytes = await reconstruct({
+                base: cache.data,
+                delta: await response.arrayBuffer(),
+                target: response.headers.get("X-Monori-Target"),
+            });
+        } catch (error) {
+            if (readToken() !== token) throw error;
+            return readLedgerPage(url, true);
+        }
+    } else {
+        if (!cached && (!response.ok || response.headers.get("Content-Type") !== ledgerMedia))
+            return json(transactionPageSchema, token)(response);
+        bytes = cached ?? (await response.arrayBuffer());
+    }
     const page = new LedgerPage(new Uint8Array(bytes));
     if (!cached && cache) void cache.save(bytes).catch(() => undefined);
     const rowCount = page.count();
