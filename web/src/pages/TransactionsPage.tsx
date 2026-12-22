@@ -1708,7 +1708,7 @@ function RowAction({ label, icon: Icon, danger, onClick }: Parameters<typeof Doc
     return (
         <Menu.Item
             leftSection={<Icon width={16} height={16} />}
-            style={danger ? { color: "var(--m-expense-text)" } : undefined}
+            style={danger === true ? { color: "var(--m-expense-text)" } : undefined}
             onClick={onClick}
         >
             {label}
@@ -1742,7 +1742,7 @@ function DockAction({
             <ActionIcon
                 variant="subtle"
                 size={30}
-                style={danger ? { color: "var(--m-expense-text)" } : undefined}
+                style={danger === true ? { color: "var(--m-expense-text)" } : undefined}
                 aria-label={label}
                 onClick={onClick}
             >

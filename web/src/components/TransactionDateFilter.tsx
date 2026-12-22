@@ -82,7 +82,10 @@ export default function TransactionDateFilter({ value, onChange, latestDate }: P
                         type="range"
                         value={[from || null, to || null]}
                         onChange={([start, end]) =>
-                            setDraft([start ? fmtDate(start) : "", end ? fmtDate(end) : ""])
+                            setDraft([
+                                start != null ? fmtDate(start) : "",
+                                end != null ? fmtDate(end) : "",
+                            ])
                         }
                         date={month}
                         onDateChange={setMonth}
