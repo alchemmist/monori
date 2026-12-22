@@ -1708,7 +1708,7 @@ function RowAction({ label, icon: Icon, danger, onClick }: Parameters<typeof Doc
     return (
         <Menu.Item
             leftSection={<Icon width={16} height={16} />}
-            style={danger ? { color: "var(--m-expense-text)" } : undefined}
+            style={danger === true ? { color: "var(--m-expense-text)" } : undefined}
             onClick={onClick}
         >
             {label}
