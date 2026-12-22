@@ -2,13 +2,28 @@
 <html lang="en">
     <head>
         <meta charset="UTF-8" />
-        <link
-            rel="preload"
-            href="/mfk/mfk_wasm_bg.wasm"
-            as="fetch"
-            type="application/wasm"
-            crossorigin
-        />
+        <template id="kernel-preload">
+            <link
+                rel="preload"
+                href="/mfk/mfk_wasm_bg.wasm"
+                as="fetch"
+                type="application/wasm"
+                crossorigin
+            />
+        </template>
+        <script>
+            try {
+                const path = location.pathname;
+                if (
+                    /^\/demo(?:\/|$)/.test(path) ||
+                    ((path === "/" || path === "/budget") && localStorage.getItem("monori_token"))
+                ) {
+                    document.head.append(document.getElementById("kernel-preload").content);
+                }
+            } catch {
+                /* The app can still fetch the kernel on demand. */
+            }
+        </script>
         <link
             rel="preload"
             href="/node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2"
