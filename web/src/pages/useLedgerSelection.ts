@@ -10,8 +10,10 @@ export function useLedgerSelection(
     selected: Set<Key>,
     setSelected: (next: Set<Key>) => void,
     rowHeight: number,
+    onSingleClick?: (id: Key) => void,
 ) {
     const drag = useRef<{
+        click: boolean;
         pointer: number;
         anchor: number;
         end: number;
@@ -49,6 +51,7 @@ export function useLedgerSelection(
         if (inFirstColumn) box.focus({ preventScroll: true });
         handled.current = true;
         drag.current = {
+            click: inFirstColumn && selected.size === 0,
             pointer: event.pointerId,
             anchor,
             end: anchor,
@@ -68,6 +71,7 @@ export function useLedgerSelection(
             const index = Math.floor((y - body.getBoundingClientRect().top) / rowHeight);
             const end = Math.max(0, Math.min(keys.length - 1, index));
             if (start.end !== end) {
+                start.click = false;
                 start.end = end;
                 const next = new Set(start.original);
                 const remove = start.original.has(keys[start.anchor]!);
@@ -105,13 +109,19 @@ export function useLedgerSelection(
             onPointerDownCapture,
             onPointerMove,
             onClickCapture,
-            onPointerUp: stop,
+            onPointerUp(event: PointerEvent<HTMLTableSectionElement>) {
+                const start = drag.current;
+                if (start?.pointer !== event.pointerId) return;
+                stop();
+                if (start.click) onSingleClick?.(keys[start.anchor]!);
+            },
             onPointerCancel: stop,
             onLostPointerCapture: stop,
         },
         onCheckboxChange: (id: Key, event: Event) => {
             if (event === suppressed.current) return;
             toggle(id);
+            if (!selected.size) onSingleClick?.(id);
         },
     };
 }
