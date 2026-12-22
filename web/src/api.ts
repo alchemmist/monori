@@ -1,3 +1,4 @@
+import { packets } from "./engine/ledger.js";
 import { ledgerCache, forgetLedger } from "./ledgerCache.js";
 import { LedgerPage } from "../mfk/mfk_wasm.js";
 import { beginLoad, durations, traceRead } from "./loadTrace.js";
@@ -182,17 +183,18 @@ async function readLedgerPage(url: string): Promise<TransactionPage> {
     if (!cached && cache) void cache.save(bytes).catch(() => undefined);
     const rowCount = page.count();
     let rows: Transaction[] | undefined;
-    return {
+    const result: TransactionPage = {
         total: page.total(),
         rowCount,
         get rows() {
             if (!rows) {
                 rows = ledgerRows.parse(page.window(0, rowCount));
-                page.free();
             }
             return rows;
         },
     };
+    packets.set(result, page);
+    return result;
 }
 
 async function foregroundResult(response: Response): Promise<SyncResult> {

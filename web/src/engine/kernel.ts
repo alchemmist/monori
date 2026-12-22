@@ -1,3 +1,4 @@
+import { ledgers } from "./ledger.js";
 import { durations } from "../loadTrace.js";
 import { z } from "zod";
 import init, { BudgetBasis, calculate, Session } from "../../mfk/mfk_wasm.js";
@@ -126,11 +127,20 @@ const books = new WeakMap<
 export function historyIncomplete(snapshot: Snapshot) {
     return (snapshot.transactionsTotal ?? 0) > snapshot.transactions.length;
 }
+function compile(
+    snapshot: Pick<Snapshot, "transactions"> & { transactionsTotal?: number | undefined },
+    floor: string,
+) {
+    const ledger = ledgers.get(snapshot.transactions);
+    if (ledger && snapshot.transactionsTotal === snapshot.transactions.length)
+        return ledger.session(encode({ snapshot: { ...snapshot, transactions: [] }, floor }));
+    return new Session(encode({ snapshot, floor }));
+}
 function open(snapshot: Snapshot, floor: string) {
     let cached = books.get(snapshot);
     if (!cached || cached.floor !== floor) {
         cached = {
-            session: new Session(encode({ snapshot, floor })),
+            session: compile(snapshot, floor),
             floor,
             results: new Map(),
             reports: new Map(),
@@ -248,7 +258,7 @@ export function budgetTable(snapshot: Snapshot, floor: string, through: string) 
     let grid: NonNullable<typeof cached>;
     if (!cached || inputs.some((input, i) => input !== cached.inputs[i])) {
         const ledger = { accounts, groups, categories, transactions, transactionsTotal, transfers };
-        grid = { inputs, session: new Session(encode({ snapshot: ledger, floor })) };
+        grid = { inputs, session: compile(ledger, floor) };
         grids.set(transactions, grid);
     } else grid = cached;
     const action = encode({ budget_grid: { context: context(floor, through), budgets } });

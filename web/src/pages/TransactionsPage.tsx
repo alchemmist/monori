@@ -1,3 +1,4 @@
+import { ledgers } from "../engine/ledger.js";
 import {
     allColumns,
     allLabels,
@@ -438,6 +439,28 @@ export default function TransactionsPage({ createRule }: { createRule?: (ids: nu
 
     const amountSourceRows = useMemo(() => {
         const q = query.trim().toLowerCase();
+        const ledger =
+            link === null &&
+            [...catFilter, ...acctFilter].every(
+                (id) =>
+                    id === "none" ||
+                    (Number.isSafeInteger(Number(id)) && String(Number(id)) === id),
+            )
+                ? ledgers.get(combined)
+                : undefined;
+        if (ledger) {
+            const hits = ledger.select({
+                query: q,
+                dates: dateRange,
+                accounts: acctFilter.map(Number),
+                cards: cardFilter,
+                currencies: currencyFilter,
+                accountCurrencies: accounts.map((a) => [a.id, a.currency]),
+                categories: catFilter.filter((id) => id !== "none").map(Number),
+                uncategorized: catFilter.includes("none"),
+            });
+            return Array.from(hits, (i) => combined[i]!);
+        }
         let rows =
             link !== null && linkedRows?.size !== 1
                 ? combined.filter((t) => linkedRows?.ids.has(t.id) === true)
@@ -479,6 +502,7 @@ export default function TransactionsPage({ createRule }: { createRule?: (ids: nu
         link,
         linkedRows,
         combined,
+        accounts,
         query,
         catFilter,
         dateRange,

@@ -113,6 +113,44 @@ fn identity(v: &Value) -> Result<String> {
     }
 }
 impl Snapshot {
+    pub(crate) fn attach(
+        &mut self,
+        rows: &[crate::ledger::Row],
+    ) -> std::result::Result<(), String> {
+        if !self.transactions.is_empty() || self.transactions_total != Some(rows.len()) {
+            return Err("incomplete_snapshot".into());
+        }
+        self.transactions = rows
+            .iter()
+            .rev()
+            .map(|row| Transaction {
+                id: Some(row.id),
+                account_id: row.account_id,
+                amount: row.amount,
+                date: row.date.clone(),
+                category_id: row.category_id,
+                source: Some(row.source.clone()),
+                description: row.description.clone(),
+                transfer_id: row.transfer_id.clone(),
+                refund_of_id: row.refund_of_id,
+                refund_part_id: row.refund_part_id.clone(),
+                splits: row
+                    .splits
+                    .iter()
+                    .map(|p| Part {
+                        id: p.id.into(),
+                        uid: p.uid.clone(),
+                        category_id: p.category_id,
+                        amount: p.amount,
+                    })
+                    .collect(),
+                hidden: row.hidden,
+                has_parts: false,
+            })
+            .collect();
+        Ok(())
+    }
+
     fn require_complete(&self) -> Result<()> {
         if self
             .transactions_total

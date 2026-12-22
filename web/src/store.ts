@@ -1,3 +1,4 @@
+import { LedgerFill } from "./engine/ledger.js";
 import { forgetLedger } from "./ledgerCache.js";
 import { endLoad } from "./loadTrace.js";
 import { cursors } from "./live.js";
@@ -608,11 +609,13 @@ export const useStore = create<StoreState>((set, get) => ({
         set({ txProgress: { loaded: offset, total } });
         // chunks wait here until a flush, so a fast link doesn't re-run the
         // derived math once per chunk
+        const ledger = new LedgerFill(snapshot.transactions, total);
         let pending: Transaction[] = [];
         let flushedAt = now();
         const flush = (done: boolean) => {
             const current = requireSnapshot(get().snapshot);
             const transactions = mergeTransactions(current.transactions, pending);
+            ledger.commit(current.transactions, transactions, done);
             const currentTotal = current.transactionsTotal ?? current.transactions.length;
             const nextTotal = Math.max(total, currentTotal, transactions.length);
             pending = [];
@@ -634,6 +637,7 @@ export const useStore = create<StoreState>((set, get) => ({
                 const page = cached ?? (await api.transactions({ limit: TX_CHUNK, offset }));
                 if (generation !== fillGeneration) return;
                 const rows = page.rows;
+                ledger.append(page);
                 offset += rows.length;
                 total = Math.max(page.total, offset);
                 pending = mergeTransactions(pending, [...rows].reverse());
