@@ -929,6 +929,10 @@
     cursor: pointer;
 }
 
+.tx-grid tr:not(:hover) .tx-date-button svg {
+    opacity: 0;
+}
+
 .tx-date-button:hover,
 .tx-date-button[aria-expanded="true"] {
     color: var(--m-accent);
