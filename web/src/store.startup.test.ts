@@ -28,3 +28,23 @@ it("shares kernel startup with the budget fetch, keeps failed loads private and 
     expect(init).toHaveBeenCalledTimes(2);
     expect(useStore.getState().snapshot).toBe(view);
 });
+
+it("discards a budget if another tab changes accounts before the response", async () => {
+    localStorage.setItem("monori_token", "first");
+    let finish!: () => void;
+    const fetch = vi.spyOn(api, "snapshot").mockImplementation(
+        () =>
+            new Promise((resolve) => {
+                finish = () => resolve(budgetFixture());
+            }),
+    );
+    fetch.mockClear();
+    const previous = useStore.getState().snapshot;
+    const opening = useStore.getState().load({ budgetFloor: 2020, prefetch: true });
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+    localStorage.setItem("monori_token", "second");
+    finish();
+    expect(await opening).not.toBeNull();
+    expect(useStore.getState().snapshot).toBe(previous);
+    expect(fetch).toHaveBeenCalledTimes(1);
+});

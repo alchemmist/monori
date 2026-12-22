@@ -161,8 +161,7 @@ type Pages = Map<number, Promise<TransactionPage | null>>;
 const firstRows = { light: true, limit: 100 };
 
 // Keep speculative reads outside Zustand: no progress events or budget rerenders.
-function warmLedger(owner: Snapshot) {
-    const token = localStorage.getItem("monori_token");
+function warmLedger(owner: Snapshot, token: string | null) {
     const first = api.snapshot(firstRows).catch(() => null);
     const pages: Pages = new Map();
     const job = { first, pages, token, owner };
@@ -490,10 +489,10 @@ export const useStore = create<StoreState>((set, get) => ({
         // remounts, a reload during a fill) leave only the last one filling
         const request = (loadGeneration = {});
         const previous = get().snapshot;
+        const token = localStorage.getItem("monori_token");
+        const sameSession = () => token === localStorage.getItem("monori_token");
         const warm =
-            budgetFloor == null &&
-            warming?.owner === previous &&
-            warming.token === localStorage.getItem("monori_token")
+            budgetFloor == null && warming?.owner === previous && warming.token === token
                 ? warming
                 : undefined;
         warming = undefined;
@@ -538,7 +537,7 @@ export const useStore = create<StoreState>((set, get) => ({
                 snapshot = cached;
                 pages = warm.pages;
             } else {
-                if (request !== loadGeneration)
+                if (request !== loadGeneration || !sameSession())
                     return "Transaction list changed during refresh. Please retry.";
                 [snapshot] = await Promise.all([
                     api.snapshot(
@@ -553,6 +552,7 @@ export const useStore = create<StoreState>((set, get) => ({
             }
             if (
                 request !== loadGeneration ||
+                !sameSession() ||
                 generation !== fillGeneration ||
                 (preserveView && mutationEpoch !== txMutationEpoch)
             )
@@ -575,8 +575,13 @@ export const useStore = create<StoreState>((set, get) => ({
             });
             if (snapshot.budgetView) {
                 // Give the budget request exclusive priority over speculative ledger reads.
-                if (prefetch && request === loadGeneration && get().snapshot === snapshot)
-                    warming = warmLedger(snapshot);
+                if (
+                    prefetch &&
+                    request === loadGeneration &&
+                    get().snapshot === snapshot &&
+                    sameSession()
+                )
+                    warming = warmLedger(snapshot, token);
                 return null;
             }
             warming = undefined;

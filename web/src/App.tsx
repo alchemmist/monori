@@ -43,8 +43,7 @@ const DashboardPage = memo(lazy(loadDashboard));
 const AdminPage = lazy(() => import("./pages/AdminPage.jsx"));
 const loadTransactions = () => import("./pages/TransactionsPage.jsx");
 const TransactionsPage = lazy(loadTransactions);
-const loadAccounts = () => import("./pages/AccountsPage.jsx");
-const AccountsPage = lazy(loadAccounts);
+import AccountsPage from "./pages/AccountsPage.jsx";
 const RulesPage = lazy(() => import("./pages/rules/RulesPage.jsx"));
 const CategoriesPage = lazy(() => import("./pages/CategoriesPage.jsx"));
 const SettingsPage = lazy(() => import("./pages/SettingsPage.jsx"));
@@ -151,7 +150,6 @@ export default function App({
     const page = pageFromPath(location.pathname);
     useEffect(() => {
         // Warm route chunks while the ledger loads. React.lazy handles render-time errors.
-        if (page === "accounts") void Promise.allSettled([loadAccounts()]);
         if (page === "dashboard") void Promise.allSettled([loadDashboard()]);
         if (page === "transactions") void Promise.allSettled([loadTransactions()]);
     }, [page]);
