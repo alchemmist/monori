@@ -14,7 +14,7 @@ import TimeNavigator from "../components/TimeNavigator.jsx";
 import { Button } from "@mantine/core";
 import InlineSelect from "../ui/InlineSelect.jsx";
 import { useStore } from "../store.js";
-import { dashboard, number } from "../engine/kernel.js";
+import { dashboard, number, reportScope } from "../engine/kernel.js";
 import {
     accountBalances,
     monthlySeries,
@@ -120,7 +120,8 @@ export function useDashboardCards({
     const balances = useMemo(() => accountBalances(snapshot), [snapshot]);
     // A refund on another account still reduces the original purchase's cost.
     const scopedSnapshot = useMemo(
-        () => (acctFilter === "all" ? snapshot : { ...snapshot, reportAccount: +acctFilter }),
+        () =>
+            acctFilter === "all" ? snapshot : reportScope(snapshot, { reportAccount: +acctFilter }),
         [snapshot, acctFilter],
     );
     const incomeGroupIds = useMemo(

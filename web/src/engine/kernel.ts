@@ -125,6 +125,15 @@ export function utility<T>(schema: z.ZodType<T>, input: unknown): T {
 export function ratio(pair: z.infer<typeof fraction>) {
     return pair ? number(pair[0]) / number(pair[1]) : null;
 }
+type ReportFilter = { reportAccount?: number; reportAsOf?: string };
+const reportSources = new WeakMap<Snapshot, Snapshot>();
+
+export function reportScope(snapshot: Snapshot, filter: ReportFilter) {
+    const scoped = { ...snapshot, ...filter };
+    reportSources.set(scoped, reportSources.get(snapshot) ?? snapshot);
+    return scoped;
+}
+
 const books = new WeakMap<
     Snapshot,
     {
@@ -132,6 +141,7 @@ const books = new WeakMap<
         session: Session;
         results: Map<string, Effects>;
         reports: Map<string, z.infer<typeof analytics>>;
+        dashboard?: { action: string; value: z.infer<typeof dashboardSchema> };
         bounds?: { first: string; last: string };
     }
 >();
@@ -139,10 +149,29 @@ export function historyIncomplete(snapshot: Snapshot) {
     return (snapshot.transactionsTotal ?? 0) > snapshot.transactions.length;
 }
 function open(snapshot: Snapshot, floor: string) {
+    snapshot = reportSources.get(snapshot) ?? snapshot;
     let cached = books.get(snapshot);
     if (!cached || cached.floor !== floor) {
+        const {
+            accounts,
+            groups,
+            categories,
+            transactions,
+            transactionsTotal,
+            budgets,
+            transfers,
+        } = snapshot;
+        const ledger = {
+            accounts,
+            groups,
+            categories,
+            transactions,
+            transactionsTotal,
+            budgets,
+            transfers,
+        };
         cached = {
-            session: new Session(encode({ snapshot, floor })),
+            session: new Session(encode({ snapshot: ledger, floor })),
             floor,
             results: new Map(),
             reports: new Map(),
@@ -155,7 +184,7 @@ function context(from: string, through: string) {
     return { from, through, as_of: "9999-12-31", known_at: "9999-12-31" };
 }
 function query(
-    snapshot: Snapshot & { reportAccount?: number; reportAsOf?: string },
+    snapshot: Snapshot & ReportFilter,
     options: {
         from?: string;
         through?: string;
@@ -323,9 +352,14 @@ export function dashboard(
     const action = encode({
         dashboard: { today, account: snapshot.reportAccount?.toString(), cumulative, stack },
     });
-    const { value } = z
-        .object({ value: dashboardSchema })
-        .parse(read(open(snapshot, "0001-01").session.execute(action)));
+    const book = open(snapshot, "0001-01");
+    if (book.dashboard?.action !== action) {
+        const value = z
+            .object({ value: dashboardSchema })
+            .parse(read(book.session.execute(action))).value;
+        book.dashboard = { action, value };
+    }
+    const { value } = book.dashboard;
     return {
         cumulative: value.cumulative,
         groups: value.groups,

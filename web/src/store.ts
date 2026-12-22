@@ -616,14 +616,17 @@ export const useStore = create<StoreState>((set, get) => ({
         set({ txProgress: { loaded: offset, total } });
         // chunks wait here until a flush, so a fast link doesn't re-run the
         // derived math once per chunk
-        let pending: Transaction[] = [];
+        const pending = new Map<Id, Transaction>();
         let flushedAt = now();
         const flush = (done: boolean) => {
             const current = requireSnapshot(get().snapshot);
-            const transactions = mergeTransactions(current.transactions, pending);
+            const transactions = mergeTransactions(
+                current.transactions,
+                Array.from(pending.values()).sort(compareTx),
+            );
             const currentTotal = current.transactionsTotal ?? current.transactions.length;
             const nextTotal = Math.max(total, currentTotal, transactions.length);
-            pending = [];
+            pending.clear();
             flushedAt = now();
             set({
                 snapshot: {
@@ -643,8 +646,10 @@ export const useStore = create<StoreState>((set, get) => ({
                 if (generation !== fillGeneration) return;
                 offset += page.rows.length;
                 total = Math.max(page.total, offset);
-                pending = mergeTransactions(pending, [...page.rows].reverse());
-                const loaded = requireSnapshot(get().snapshot).transactions.length + pending.length;
+                for (const row of page.rows) {
+                    if (!pending.has(row.id)) pending.set(row.id, row);
+                }
+                const loaded = requireSnapshot(get().snapshot).transactions.length + pending.size;
                 const done = page.rows.length < TX_CHUNK || loaded >= total;
                 if (done || now() - flushedAt >= TX_FLUSH_MS) flush(done);
                 else set({ txProgress: { loaded, total } });

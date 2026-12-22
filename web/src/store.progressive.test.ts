@@ -368,3 +368,19 @@ describe("fillTransactions", () => {
         expect(useStore.getState().txProgress).toBeNull();
     });
 });
+
+it("keeps the first pending version across overlapping pages and orders moved rows", async () => {
+    const first = ledger(TX_CHUNK);
+    const moved = { ...tx(0), date: "2026-01-02T00:00:00" };
+    const total = TX_CHUNK + 1;
+    useStore.setState({ snapshot: buildSnapshot({ transactions: [], transactionsTotal: total }) });
+    vi.spyOn(performance, "now").mockReturnValue(0);
+    vi.spyOn(api, "transactions")
+        .mockResolvedValueOnce({ rows: first, total })
+        .mockResolvedValueOnce({ rows: [moved, { ...tx(1), amount: 999 }], total });
+    await useStore.getState().fillTransactions();
+    const rows = useStore.getState().snapshot!.transactions;
+    expect(rows).toHaveLength(total);
+    expect(rows[0]).toBe(first.at(-1));
+    expect(rows.at(-1)).toBe(moved);
+});
