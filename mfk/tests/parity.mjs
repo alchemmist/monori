@@ -1,7 +1,7 @@
 import { deepStrictEqual } from "node:assert";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import init, { calculate, Session } from "../../target/mfk-web/mfk_wasm.js";
+import init, { calculate, LedgerPage, Session } from "../../target/mfk-web/mfk_wasm.js";
 
 await init({ module_or_path: readFileSync("target/mfk-web/mfk_wasm_bg.wasm") });
 const catalog = ["refunds", "snapshots"].flatMap((name) =>
@@ -105,3 +105,26 @@ for (const { id, facts, expected, checks } of catalog) {
     }
 }
 if (failures.length) throw new AggregateError(failures, "MFK parity failures");
+
+const ledger = new LedgerPage(
+    execFileSync("target/mfk-env/bin/python", [
+        "-c",
+        `import monori_mfk, sys
+from types import SimpleNamespace as Record
+part = Record(id=3, uid="split-a", category_id=5, amount=-123, comment="")
+row = Record(id=1, date="2026-02-01", amount=-123, description="Чай", mcc="", comment="",
+    source="manual", hidden=False, bank_category="", category_id=None, account_id=1,
+    transfer_id=None, refund_of_id=None, refund_part_id=None, refund_ids=[2], currency="RUB",
+    card="", bank_url=None, splits=[part], refund_amounts={2:50})
+sys.stdout.buffer.write(monori_mfk.ledger_page(100, [row]))`,
+    ]),
+);
+deepStrictEqual(ledger.total(), 100);
+deepStrictEqual(ledger.count(), 1);
+const [entry] = ledger.window(0, 1, 5n);
+deepStrictEqual(entry.description, "Чай");
+deepStrictEqual(entry.amount, -123);
+deepStrictEqual(entry.refundAmounts, { 2: 50 });
+deepStrictEqual(entry.splits[0].uid, "split-a");
+deepStrictEqual(ledger.window(0, 1, 6n), []);
+ledger.free();

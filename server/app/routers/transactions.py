@@ -6,7 +6,7 @@ import sqlite3
 from typing import Annotated
 
 import monori_mfk
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import ConfigDict, Field, TypeAdapter
 from pydantic.dataclasses import dataclass as pydantic_dataclass
 
@@ -327,12 +327,28 @@ def _resolve_account(c: dbmod.DatabaseConnection, account_id: int, uid: int) -> 
     return account_id
 
 
-@router.get("")
+LEDGER_MEDIA = "application/vnd.monori.ledger"
+
+
+@router.get("", response_model=TransactionListResponse)
 def list_transactions(
+    request: Request,
+    response: Response,
     user: Annotated[AuthenticatedUser, Depends(current_user)],
     filters: Annotated[TransactionListFilters, Depends()],
-) -> TransactionListResponse:
-    """Handle list transactions."""
+) -> TransactionListResponse | Response:
+    """Use the same ownership checks and hydration for both representations."""
+    page = _read_page(user, filters)
+    headers = {"Vary": "Accept", "Cache-Control": "private, no-store"}
+    if request.headers.get("accept") == LEDGER_MEDIA:
+        with load_trace.stage("mfk.ledger_page"):
+            packet = monori_mfk.ledger_page(page.total, page.rows)
+        return Response(packet, media_type=LEDGER_MEDIA, headers=headers)
+    response.headers.update(headers)
+    return page
+
+
+def _read_page(user: AuthenticatedUser, filters: TransactionListFilters) -> TransactionListResponse:
     uid = user.id
     params = {
         "uid": uid,

@@ -888,3 +888,18 @@ def test_refund_part_survives_reorder_and_rejects_stale_or_excess_writes(
 def test_transaction_page_limit(client: TestClient) -> None:
     assert client.get("/api/transactions?limit=5000").status_code == 200
     assert client.get("/api/transactions?limit=5001").status_code == 422
+
+
+def test_binary_ledger_page(api: Api, client: TestClient) -> None:
+    api.tx("2026-01-01", -125)
+    media = "application/vnd.monori.ledger"
+    url = "/api/transactions?limit=1"
+    response = client.get(url, headers={"Accept": media})
+    assert response.status_code == 200
+    assert response.headers["content-type"] == media
+    assert response.headers["cache-control"] == "private, no-store"
+    assert "Accept" in response.headers["vary"]
+    assert response.content.startswith(b"MFKL\x01\x01\x01")
+    empty = client.get(url + "&offset=1", headers={"Accept": media})
+    assert empty.content == b"MFKL\x01\x01\x00"
+    assert client.get(url).json()["total"] == 1

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Mock } from "vitest";
-import { BudgetBasis } from "../mfk/mfk_wasm.js";
+import { BudgetBasis, LedgerPage } from "../mfk/mfk_wasm.js";
 import { cursors } from "./live.js";
 import { api, readToken } from "./api.js";
 
@@ -1064,6 +1064,48 @@ describe("api", () => {
     it("sends no Authorization header when there is no token", async () => {
         await api.snapshot();
         expect(fetch.mock.calls[0]![1].headers).toEqual({});
+    });
+
+    it("keeps prefetched ledger rows in WASM until the legacy consumer asks for them", async () => {
+        const packet = Uint8Array.from(
+            atob(
+                "TUZLTAFkAgQKMjAyNi0wMi0wMWQG0KfQsNC5AAAGbWFudWFsAAABCgIAAQIBA2FiYwADUlVCBDEyMzQBE2h0dHBzOi8vZXhhbXBsZS5vcmcAAAIKMjAyNi0wMi0wMfUBBtCn0LDQuQAABm1hbnVhbAAAAAIAAAABBAAAAAEGAQNhYmMK9QEAAQEyZA==",
+            ),
+            (c) => c.charCodeAt(0),
+        );
+        const page = new LedgerPage(packet);
+        expect(page.window(1, 1, 5n)).toMatchObject([{ id: 1, amount: -123, description: "Чай" }]);
+        expect(page.window(0, 2, 6n)).toEqual([]);
+        expect(page.window(0, 1, 5n)).toMatchObject([{ id: 2 }]);
+        page.free();
+        expect(() => new LedgerPage(packet.slice(0, -1))).toThrow();
+        const window = vi.spyOn(LedgerPage.prototype, "window");
+        const media = "application/vnd.monori.ledger";
+        fetch.mockResolvedValueOnce(new Response(packet, { headers: { "Content-Type": media } }));
+        const result = await api.transactions();
+        expect(fetch.mock.calls[0]![1].headers).toMatchObject({ Accept: media });
+        expect(result.total).toBe(100);
+        expect(result.rowCount).toBe(2);
+        expect(window).not.toHaveBeenCalled();
+        expect(result.rows).toMatchObject([
+            {
+                id: 2,
+                refundOfId: 1,
+                refundPartId: "abc",
+                card: "1234",
+                currency: "RUB",
+                bankUrl: "https://example.org",
+            },
+            {
+                id: 1,
+                refundIds: [2],
+                refundAmounts: { "2": 50 },
+                splits: [{ uid: "abc", categoryId: 5, amount: -123 }],
+            },
+        ]);
+        expect(result.rows[1]).not.toHaveProperty("refundPartId");
+        expect(window).toHaveBeenCalledTimes(1);
+        window.mockRestore();
     });
 
     it("uses defaults, handles multipart payloads and downloads exports", async () => {

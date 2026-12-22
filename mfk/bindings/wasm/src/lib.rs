@@ -33,3 +33,31 @@ impl BudgetBasis {
         self.0.table(through, edits)
     }
 }
+
+#[wasm_bindgen]
+pub struct LedgerPage(mfk::ledger::Page);
+#[wasm_bindgen]
+impl LedgerPage {
+    #[wasm_bindgen(constructor)]
+    pub fn new(packet: &[u8]) -> Result<Self, String> {
+        mfk::ledger::Page::load(packet).map(Self)
+    }
+    pub fn total(&self) -> u32 {
+        self.0.total
+    }
+    pub fn count(&self) -> u32 {
+        self.0.rows.len() as u32
+    }
+    pub fn window(
+        &self,
+        offset: u32,
+        limit: u32,
+        category: Option<i64>,
+    ) -> Result<JsValue, JsValue> {
+        use serde::Serialize;
+        self.0
+            .window(offset, limit, category)
+            .serialize(&serde_wasm_bindgen::Serializer::json_compatible())
+            .map_err(Into::into)
+    }
+}

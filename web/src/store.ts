@@ -178,8 +178,10 @@ function warmLedger() {
             const pending = api.transactions({ limit: TX_CHUNK, offset }).catch(() => null);
             pages.set(offset, pending);
             const page = await pending;
-            if (!page || page.rows.length < TX_CHUNK) break;
-            offset += page.rows.length;
+            if (!page) break;
+            const count = page.rowCount ?? page.rows.length;
+            if (count < TX_CHUNK) break;
+            offset += count;
         }
     });
     return job;
@@ -629,11 +631,12 @@ export const useStore = create<StoreState>((set, get) => ({
                 if (generation !== fillGeneration) return;
                 const page = cached ?? (await api.transactions({ limit: TX_CHUNK, offset }));
                 if (generation !== fillGeneration) return;
-                offset += page.rows.length;
+                const rows = page.rows;
+                offset += rows.length;
                 total = Math.max(page.total, offset);
-                pending = mergeTransactions(pending, [...page.rows].reverse());
+                pending = mergeTransactions(pending, [...rows].reverse());
                 const loaded = requireSnapshot(get().snapshot).transactions.length + pending.length;
-                const done = page.rows.length < TX_CHUNK || loaded >= total;
+                const done = rows.length < TX_CHUNK || loaded >= total;
                 if (done || now() - flushedAt >= TX_FLUSH_MS) flush(done);
                 else set({ txProgress: { loaded, total } });
                 if (done) return;

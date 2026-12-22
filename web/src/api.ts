@@ -1,3 +1,4 @@
+import { LedgerPage } from "../mfk/mfk_wasm.js";
 import { beginLoad, durations, traceRead } from "./loadTrace.js";
 import { cursors, sendWrite } from "./live.js";
 import type {
@@ -147,6 +148,43 @@ const json =
         return schema.parse(await response.json());
     };
 
+const ledgerMedia = "application/vnd.monori.ledger";
+const ledgerRows = z.array(
+    transactionPageSchema.shape.rows.element
+        .extend({
+            bankUrl: z.string().nullable(),
+            card: z.string(),
+            currency: z.string(),
+            refundPartId: z.string().nullable(),
+        })
+        .transform(({ bankUrl, refundPartId, card, currency, ...row }) => ({
+            ...row,
+            ...(bankUrl == null ? {} : { bankUrl }),
+            ...(refundPartId == null ? {} : { refundPartId }),
+            ...(card ? { card } : {}),
+            ...(currency ? { currency } : {}),
+        })),
+);
+
+async function readLedgerPage(response: Response): Promise<TransactionPage> {
+    if (!response.ok || response.headers.get("Content-Type") !== ledgerMedia)
+        return json(transactionPageSchema)(response);
+    const page = new LedgerPage(new Uint8Array(await response.arrayBuffer()));
+    const rowCount = page.count();
+    let rows: Transaction[] | undefined;
+    return {
+        total: page.total(),
+        rowCount,
+        get rows() {
+            if (!rows) {
+                rows = ledgerRows.parse(page.window(0, rowCount));
+                page.free();
+            }
+            return rows;
+        },
+    };
+}
+
 async function foregroundResult(response: Response): Promise<SyncResult> {
     const result = await json(syncResultSchema)(response);
     const run = z.uuid().safeParse(response.headers.get("X-Sync-Run-Id"));
@@ -295,9 +333,9 @@ export const api = {
         limit = 1000,
         offset = 0,
     }: { limit?: number; offset?: number } = {}): Promise<TransactionPage> =>
-        apiFetch(`/api/transactions?limit=${limit}&offset=${offset}`).then(
-            json(transactionPageSchema),
-        ),
+        apiFetch(`/api/transactions?limit=${limit}&offset=${offset}`, {
+            headers: { Accept: ledgerMedia },
+        }).then(readLedgerPage),
     putBudget: (cell: BudgetCell & { expectedAmount?: number }): Promise<OkResponse> =>
         apiFetch("/api/budgets", {
             method: "PUT",

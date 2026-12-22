@@ -153,3 +153,11 @@ The browser passes normalized decimal text to MFK rather than multiplying a Java
 `server/tests/integration/test_financial_writes.py` races independent HTTP requests against the same ledger. Run it on SQLite with `uv run --group test pytest server/tests/integration/test_financial_writes.py`, or on a disposable local PostgreSQL cluster with `bash scripts/pgtests/run.sh -k test_financial_writes`. The checks cover batch rollback, contested refund capacity, replacement of linked identities and duplicate reconciliation attempts. They do not establish serializability for every application command.
 
 A Monori snapshot declaring more transactions than it contains returns `incomplete_snapshot` for sessions, workbook reports, balances, opening indexes and activity. A restored reconciliation tab waits for the remaining rows, and import previews withhold refund hints until that history is available. The all-time analytics view keeps the complete ledger and supplies the last day of the current month as an explicit cutoff instead of trimming the facts before projection.
+
+## Binary transaction pages (MFKL v1)
+
+`GET /api/transactions` accepts `Accept: application/vnd.monori.ledger` for a private binary page. Other clients still receive JSON. Both formats share authentication, predicates, ordering, pagination and split/refund hydration. The response is not a snapshot revision. The count is advisory across concurrent writes.
+
+The five-byte prefix `MFKL\x01` precedes a Postcard `ledger::Page` (`u32` total, then up to 5,000 rows). The positional layout of `Page`, `Row` and `Split` in `kernel/src/ledger.rs` is versioned; incompatible changes require a new version. Amounts are signed minor units. PyO3 extracts typed attributes directly from the authenticated response objects. No financial JSON is built for this transport.
+
+WASM owns each speculative page. `window(offset, limit, category)` selects rows in server order, filtering by parent or split category before applying the page-local offset. This is a read model, not an independent financial calculator. The initial snapshot still uses JSON. The existing full-history consumers materialize a page on first access, then release its Rust handle. No ledger is persisted on the device and no delta protocol is implied.
