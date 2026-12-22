@@ -162,11 +162,11 @@ type Pages = Map<number, Promise<TransactionPage | null>>;
 const firstRows = { light: true, limit: 100 };
 
 // Keep speculative reads outside Zustand: no progress events or budget rerenders.
-function warmLedger() {
+function warmLedger(owner: Snapshot) {
     const token = localStorage.getItem("monori_token");
     const first = api.snapshot(firstRows).catch(() => null);
     const pages: Pages = new Map();
-    const job = { first, pages, token, owner: null as Snapshot | null };
+    const job = { first, pages, token, owner };
     void first.then(async (snapshot) => {
         if (!snapshot) return;
         let offset = snapshot.transactions.length;
@@ -536,15 +536,13 @@ export const useStore = create<StoreState>((set, get) => ({
             } else {
                 if (request !== loadGeneration)
                     return "Transaction list changed during refresh. Please retry.";
-                const pending = api.snapshot(
+                snapshot = await api.snapshot(
                     ledgerEntry
                         ? firstRows
                         : budgetFloor == null
                           ? { light: true }
                           : { light: true, budgetFloor },
                 );
-                if (prefetch) warming = warmLedger();
-                snapshot = await pending;
             }
             if (
                 request !== loadGeneration ||
@@ -569,7 +567,9 @@ export const useStore = create<StoreState>((set, get) => ({
                 txProgress: staged ? { loaded, total, start } : null,
             });
             if (snapshot.budgetView) {
-                if (warming) warming.owner = snapshot;
+                // Give the budget request exclusive priority over speculative ledger reads.
+                if (prefetch && request === loadGeneration && get().snapshot === snapshot)
+                    warming = warmLedger(snapshot);
                 return null;
             }
             warming = undefined;
