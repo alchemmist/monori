@@ -902,4 +902,12 @@ def test_binary_ledger_page(api: Api, client: TestClient) -> None:
     assert response.content.startswith(b"MFKL\x01\x01\x01")
     empty = client.get(url + "&offset=1", headers={"Accept": media})
     assert empty.content == b"MFKL\x01\x01\x00"
-    assert client.get(url).json()["total"] == 1
+    conditional = {"Accept": media, "If-None-Match": response.headers["etag"]}
+    unchanged = client.get(url, headers=conditional)
+    assert unchanged.status_code == 304
+    assert unchanged.content == b""
+    api.tx("2026-01-02", -126)
+    changed = client.get(url, headers=conditional)
+    assert changed.status_code == 200
+    assert changed.headers["etag"] != response.headers["etag"]
+    assert client.get(url).json()["total"] == 2

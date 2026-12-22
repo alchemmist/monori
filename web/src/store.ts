@@ -1,3 +1,4 @@
+import { forgetLedger } from "./ledgerCache.js";
 import { endLoad } from "./loadTrace.js";
 import { cursors } from "./live.js";
 import { z } from "zod";
@@ -477,6 +478,7 @@ export const useStore = create<StoreState>((set, get) => ({
 
     logout() {
         endLoad();
+        forgetLedger();
         loadGeneration = {};
         fillGeneration = {};
         resetBudgetSession();

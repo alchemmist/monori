@@ -1742,7 +1742,7 @@ function DockAction({
             <ActionIcon
                 variant="subtle"
                 size={30}
-                style={danger === true ? { color: "var(--m-expense-text)" } : undefined}
+                style={danger ? { color: "var(--m-expense-text)" } : undefined}
                 aria-label={label}
                 onClick={onClick}
             >

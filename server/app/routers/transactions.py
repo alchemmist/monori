@@ -1,6 +1,7 @@
 # Copyright (c) 2026
 """Provide backend functionality."""
 
+import hashlib
 import json
 import sqlite3
 from typing import Annotated
@@ -343,6 +344,9 @@ def list_transactions(
     if request.headers.get("accept") == LEDGER_MEDIA:
         with load_trace.stage("mfk.ledger_page"):
             packet = monori_mfk.ledger_page(page.total, page.rows)
+        headers["ETag"] = f'W/"{hashlib.sha256(packet).hexdigest()}"'
+        if request.headers.get("if-none-match") == headers["ETag"]:
+            return Response(status_code=304, headers=headers)
         return Response(packet, media_type=LEDGER_MEDIA, headers=headers)
     response.headers.update(headers)
     return page

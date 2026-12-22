@@ -1,3 +1,4 @@
+import { ledgerCache, forgetLedger } from "./ledgerCache.js";
 import { LedgerPage } from "../mfk/mfk_wasm.js";
 import { beginLoad, durations, traceRead } from "./loadTrace.js";
 import { cursors, sendWrite } from "./live.js";
@@ -116,6 +117,7 @@ const json =
                 session !== "" &&
                 session === readToken()
             ) {
+                forgetLedger();
                 localStorage.removeItem("monori_token");
                 window.location.replace("/login");
             }
@@ -166,10 +168,18 @@ const ledgerRows = z.array(
         })),
 );
 
-async function readLedgerPage(response: Response): Promise<TransactionPage> {
-    if (!response.ok || response.headers.get("Content-Type") !== ledgerMedia)
-        return json(transactionPageSchema)(response);
-    const page = new LedgerPage(new Uint8Array(await response.arrayBuffer()));
+async function readLedgerPage(url: string): Promise<TransactionPage> {
+    const token = readToken();
+    const cache = await ledgerCache(url, token);
+    const headers: Record<string, string> = { Accept: ledgerMedia };
+    if (cache?.etag != null) headers["If-None-Match"] = cache.etag;
+    const response = await apiFetch(url, { headers }, token);
+    const cached = response.status === 304 ? cache?.data : undefined;
+    if (!cached && (!response.ok || response.headers.get("Content-Type") !== ledgerMedia))
+        return json(transactionPageSchema, token)(response);
+    const bytes = cached ?? (await response.arrayBuffer());
+    const page = new LedgerPage(new Uint8Array(bytes));
+    if (!cached && cache) void cache.save(bytes).catch(() => undefined);
     const rowCount = page.count();
     let rows: Transaction[] | undefined;
     return {
@@ -333,9 +343,7 @@ export const api = {
         limit = 1000,
         offset = 0,
     }: { limit?: number; offset?: number } = {}): Promise<TransactionPage> =>
-        apiFetch(`/api/transactions?limit=${limit}&offset=${offset}`, {
-            headers: { Accept: ledgerMedia },
-        }).then(readLedgerPage),
+        readLedgerPage(`/api/transactions?limit=${limit}&offset=${offset}`),
     putBudget: (cell: BudgetCell & { expectedAmount?: number }): Promise<OkResponse> =>
         apiFetch("/api/budgets", {
             method: "PUT",
