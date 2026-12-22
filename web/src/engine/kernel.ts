@@ -182,7 +182,9 @@ function ledgerBounds(snapshot: Snapshot, floor: string) {
     let last = first;
     for (const transaction of snapshot.transactions) {
         const period = transaction.date.slice(0, 7);
+        // Stryker disable next-line EqualityOperator: assigning an equal month leaves the bound unchanged.
         if (period < first) first = period;
+        // Stryker disable next-line EqualityOperator: assigning an equal month leaves the bound unchanged.
         if (period > last) last = period;
     }
     return { first, last };
