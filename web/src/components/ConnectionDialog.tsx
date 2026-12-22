@@ -144,6 +144,8 @@ export default function ConnectionDialog({
     const bank = connection?.bank ?? connector?.bank;
     const isYandexPay = bank === "yandex_pay" || bank === "split";
     const isPin = challenge?.kind === "pin";
+    const isPhrase = challenge?.kind === "phrase";
+    const masked = isPin || isPhrase;
     const canRememberPin =
         isYandexPay &&
         isPin &&
@@ -154,10 +156,10 @@ export default function ConnectionDialog({
     const yandexCodeLength = challenge?.codeLength ?? 6;
     const captchaUrl = challenge?.imageUrl ?? "";
     const numericCode = isYandexPay && !isCaptcha && !isChoice;
-    const submittedCode = numericCode ? code.replace(/\D/g, "") : code.trim();
+    const submittedCode = isPhrase ? code : numericCode ? code.replace(/\D/g, "") : code.trim();
     const codeComplete = numericCode
         ? submittedCode.length === yandexCodeLength
-        : submittedCode !== "";
+        : submittedCode.trim() !== "";
     const existingLogins =
         connector != null
             ? connections.filter((c) => c.bank === connector.bank && c.kind === connector.kind)
@@ -375,7 +377,7 @@ export default function ConnectionDialog({
         const value =
             overrideCode ??
             (canRememberPin && rememberPin ? `remember:${submittedCode}` : submittedCode);
-        if (isPin) setCode("");
+        if (masked) setCode("");
         if (parked) return dispatch(connectionId, { challengeId, code: value });
         setError("");
         setBusy(true);
@@ -755,7 +757,7 @@ export default function ConnectionDialog({
                 <Txt tone="secondary" caption>
                     {isCaptcha
                         ? "Enter the characters exactly as shown, including hyphens and punctuation."
-                        : isCodeChallenge || isPin
+                        : isCodeChallenge || masked
                           ? challenge.prompt
                           : "Enter the code the bank sent to your phone."}
                 </Txt>
@@ -773,16 +775,18 @@ export default function ConnectionDialog({
                     </Txt>
                 )}
                 <FTextInput
-                    type={isPin ? "password" : "text"}
-                    autoComplete={isPin ? "off" : undefined}
+                    type={masked ? "password" : "text"}
+                    autoComplete={masked ? "off" : undefined}
                     label={
-                        isPin
-                            ? "Yandex Pay PIN"
-                            : isCaptcha
-                              ? "CAPTCHA"
-                              : yandexCodeLength === 4
-                                ? "Yandex Pay code"
-                                : "SMS code"
+                        isPhrase
+                            ? "T-Bank security phrase"
+                            : isPin
+                              ? "Yandex Pay PIN"
+                              : isCaptcha
+                                ? "CAPTCHA"
+                                : yandexCodeLength === 4
+                                  ? "Yandex Pay code"
+                                  : "SMS code"
                     }
                     value={code}
                     onChange={(e) => {
@@ -857,7 +861,7 @@ export default function ConnectionDialog({
             </>
         );
         footer = {
-            apply: "Confirm",
+            apply: isPhrase ? "Continue" : "Confirm",
             onApply: () => confirmSms(signIn),
             applyProps: { loading: busy, disabled: !codeComplete },
         };

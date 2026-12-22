@@ -419,7 +419,7 @@ const syncStatusSchema = z.strictObject({
     message: z.string().nullable(),
     challenge: z
         .strictObject({
-            kind: z.enum(["code", "captcha", "account", "pin", "year"]),
+            kind: z.enum(["code", "captcha", "account", "pin", "year", "phrase"]),
             accounts: z.array(z.string()).default([]),
             prompt: z.string(),
             codeLength: z.number().int().positive().nullable(),

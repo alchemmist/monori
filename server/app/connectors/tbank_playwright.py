@@ -79,6 +79,7 @@ from monori.server.app.sync_protocol import MAX_BATCH_BYTES
 class _LoginState:
     quick_code: JsonValue | None
     tried_quick: bool = False
+    submitted_otp: bool = False
     otp_prompt: str = "enter the code sent by the bank"
 
 
@@ -270,6 +271,12 @@ class TBankPlaywrightConnector(PlaywrightConnector):
     SEL_PASSWORD = "[automation-id='password-input']"  # noqa: S105
 
     SEL_OTP = "[automation-id='otp-input']"
+    SEL_PHRASE_TITLE = ':text-matches("контрольн(ая|ую) +фраз(а|у)", "i"):visible'
+    SEL_PHRASE = (
+        f"body:has({SEL_PHRASE_TITLE}) "
+        'input:is([type="text"], [type="password"], :not([type])):visible:enabled'
+    )
+    SEL_CONTINUE = "button:text-is('Продолжить'):visible, [automation-id='button-submit']:visible"
     SEL_PIN = "[automation-id='pin-code-input-0']"
     SEL_SUBMIT = "[automation-id='button-submit']"
     SEL_FORM_TITLE = "[automation-id='form-title']"
@@ -312,6 +319,7 @@ class TBankPlaywrightConnector(PlaywrightConnector):
             or page.query_selector(self.SEL_PASSWORD)
             or page.query_selector(self.SEL_OTP)
             or page.query_selector(self.SEL_PIN)
+            or page.query_selector(self.SEL_PHRASE_TITLE)
         )
 
     def _access_denied(self, page: _Page) -> str:
@@ -473,8 +481,8 @@ class TBankPlaywrightConnector(PlaywrightConnector):
         """
         Walk the id.tbank.ru SSO one step at a time until we reach /mybank.
 
-        Each iteration reacts to whatever step is on screen — phone, password, or
-        the pin widget (set-a-code / enter-a-code) — so a slow render or a
+        Each iteration reacts to the visible step, including an optional security
+        phrase after SMS and the quick-login PIN, so a slow render or a
         reordered step just means another pass, never a skipped field.
         """
         state = _LoginState(self.credentials.get("code"))
@@ -485,11 +493,22 @@ class TBankPlaywrightConnector(PlaywrightConnector):
             self.pause(page, self.STEP_PAUSE_MS)
             self.shot(page, f"step-{step:02d}")
 
+    @classmethod
+    @override
+    def shot(cls, page: _Page, name: str) -> None:
+        """Never capture the security phrase form, including on login errors."""
+        if cls.debug_on():
+            with contextlib.suppress(PlaywrightError):
+                if not page.query_selector(cls.SEL_PHRASE_TITLE):
+                    super().shot(page, name)
+
     def _drive_sso_step(self, page: _Page, state: _LoginState) -> None:
         self._require_sign_in_origin(page)
         self._raise_if_auth_error(page)
         self._raise_if_access_denied(page)
-        if page.query_selector(self.SEL_PHONE):
+        if state.submitted_otp and page.locator(self.SEL_PHRASE).count() == 1:
+            self._submit_phrase(page)
+        elif page.query_selector(self.SEL_PHONE):
             self.journey.mark("phone")
             self._fill_credential(page, self.SEL_PHONE, "phone")
         elif page.query_selector(self.SEL_PASSWORD):
@@ -533,8 +552,22 @@ class TBankPlaywrightConnector(PlaywrightConnector):
         self._require_sign_in_origin(page)
         self._raise_if_auth_error(page)
         page.fill(self.SEL_OTP, code)
+        state.submitted_otp = True
         state.otp_prompt = "the bank rejected the code — check it and try again"
         self.submit(page)
+
+    def _submit_phrase(self, page: _Page) -> None:
+        phrase = self.ask_sms(
+            ConnectorChallenge(kind="phrase", prompt="Enter your T-Bank security phrase.")
+        )
+        self._require_sign_in_origin(page)
+        self._raise_if_auth_error(page)
+        field = page.locator(self.SEL_PHRASE)
+        if field.count() != 1:
+            raise PublicConnectorError(LOGIN_EXPIRED)
+        field.fill(phrase, timeout=5_000)
+        self._require_sign_in_origin(page)
+        page.locator(self.SEL_CONTINUE).click(timeout=5_000)
 
     def _submit_pin(self, page: _Page, state: _LoginState) -> None:
         if self.TITLE_SET_CODE in self.form_title(page):

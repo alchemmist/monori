@@ -446,7 +446,7 @@ export interface SyncResult {
 }
 
 export interface SyncChallenge {
-    kind: "code" | "captcha" | "account" | "pin" | "year";
+    kind: "code" | "captcha" | "account" | "pin" | "year" | "phrase";
     accounts: string[];
     prompt: string;
     codeLength: number | null;

@@ -12,6 +12,7 @@ from urllib.parse import quote
 import pytest
 from fastapi.testclient import TestClient
 
+from monori.server.app.connectors.base import ConnectorChallenge
 from monori.server.app.connectors.periods import PullPlan, SyncPeriod
 from monori.server.app.connectors.tbank_playwright import (
     TBankPlaywrightConnector,
@@ -120,3 +121,48 @@ def test_grouped_feed_without_links_or_initial_heading(monkeypatch: pytest.Monke
     assert [row.bank_operation for row in batch.rows[:-1]] == [
         f"tbank:detail:10000000000{n}:{stamp}" for n in (2, 3, 4, 5)
     ]
+
+
+@pytest.mark.skipif(os.getenv("MONORI_TEST_CHROMIUM") != "1", reason="Requires Playwright Chromium")
+def test_optional_phrase_after_sms(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("MONORI_CONNECTOR_DEBUG", "1")
+    monkeypatch.setattr(TBankPlaywrightConnector, "STEP_PAUSE_MS", 10)
+    html = """
+    <meta charset="utf-8">
+    <form onsubmit="event.preventDefault(); advance()">
+      <input automation-id="otp-input">
+      <button automation-id="button-submit">Продолжить</button>
+    </form>
+    <script>
+    function advance() {
+      const form = document.querySelector('form');
+      if (form.querySelector('input').value === '1234') {
+        form.innerHTML = `<h2>Введите контрольную фразу</h2>
+          <input type="text"><button>Продолжить</button>`;
+      } else if (form.querySelector('input').value === 'Мой ответ 42') {
+        form.remove(); history.pushState({}, '', '/mybank/');
+      }
+    }
+    </script>
+    """
+    with pytest.importorskip("playwright.sync_api").sync_playwright() as runtime:
+        browser = runtime.chromium.launch()
+        page = browser.new_page()
+        page.route("**/*", lambda route: route.fulfill(content_type="text/html", body=html))
+        connector = TBankPlaywrightConnector({})
+        connector.to_worker.put(("sms", "1234"))
+        connector.to_worker.put(("sms", "Wrong answer"))
+        connector.to_worker.put(("sms", "Мой ответ 42"))
+        connector.to_worker.put(("cancel", None))
+        connector.ensure_logged_in(page)
+        assert connector.is_logged_in(page)
+        browser.close()
+    captures = {file.stem for file in (tmp_path / "data").iterdir()}
+    assert "tbank-01-open" in captures
+    assert not {"tbank-step-00", "tbank-step-01"} & captures
+    for expected in ("code", "phrase", "phrase"):
+        kind, challenge = connector.from_worker.get_nowait()
+        assert kind == "sms_required"
+        assert isinstance(challenge, ConnectorChallenge)
+        assert challenge.kind == expected

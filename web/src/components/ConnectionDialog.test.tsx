@@ -1265,6 +1265,47 @@ describe("Manual sync", () => {
         expect(screen.getByText(/Transaction dates:/)).toBeVisible();
         expect(screen.getByText(/Source #1 · 2018/)).toBeVisible();
     });
+    it("asks for an optional masked T-Bank phrase after SMS", async () => {
+        const tbank = { ...connector, bank: "tbank", manualPeriods };
+        vi.spyOn(api, "connectionsAvailable").mockResolvedValue([tbank]);
+        vi.spyOn(useStore.getState(), "createConnection").mockResolvedValue({ id: 7 });
+        vi.spyOn(useStore.getState(), "patchAccount").mockResolvedValue();
+        vi.spyOn(useStore.getState(), "syncConnection").mockResolvedValue({
+            status: "awaiting_sms",
+            challengeId: "first",
+        });
+        const sms = vi
+            .spyOn(useStore.getState(), "submitConnectionSms")
+            .mockResolvedValueOnce({
+                status: "awaiting_sms",
+                challengeId: "second",
+                challenge: {
+                    ...smsChallenge,
+                    kind: "phrase",
+                    prompt: "Enter your T-Bank security phrase.",
+                    codeLength: null,
+                    canResend: false,
+                },
+            })
+            .mockResolvedValueOnce({ status: "awaiting_sms", challengeId: "retry" });
+        const { user } = renderUI(<ConnectionDialog account={account} onClose={vi.fn()} />);
+        await user.type(await screen.findByLabelText("Login"), "alice");
+        await user.clear(screen.getByLabelText("Bank account"));
+        await user.type(screen.getByLabelText("Bank account"), "40817");
+        await user.click(screen.getByRole("button", { name: "Connect & sync" }));
+        await user.type(await screen.findByLabelText("SMS code"), "123456");
+        await user.click(screen.getByRole("button", { name: "Confirm" }));
+        const phrase = await screen.findByLabelText("T-Bank security phrase");
+        expect(phrase).toHaveAttribute("type", "password");
+        expect(phrase).toHaveValue("");
+        expect(screen.queryByText(/Resend SMS/)).toBeNull();
+        const next = screen.getByRole("button", { name: "Continue" });
+        expect(next).toBeDisabled();
+        await user.type(phrase, "Мой ответ 42");
+        await user.click(next);
+        expect(sms).toHaveBeenLastCalledWith(7, "Мой ответ 42", "second");
+    });
+
     it.each([0, 1])(
         "freezes an initial T-Bank week through rotating questions (%i inserted)",
         async (inserted) => {
