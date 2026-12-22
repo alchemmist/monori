@@ -77,7 +77,6 @@ def test_week_replay_across_recycled_views(
     page.locator.return_value.count.return_value = 0
     page.evaluate.return_value = True
     fixtures = Path(__file__).parents[1] / "fixtures"
-    monkeypatch.setenv("MONORI_BANK_LINKS", "1")
     pages = [
         (fixtures / f"yandex_pay_week_{part}.html")
         .read_text()
