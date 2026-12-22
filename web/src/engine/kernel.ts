@@ -178,8 +178,14 @@ function query(
     };
 }
 function ledgerBounds(snapshot: Snapshot, floor: string) {
-    const periods = snapshot.transactions.map((t) => t.date.slice(0, 7)).sort();
-    return { first: periods[0] ?? floor, last: periods.at(-1) ?? floor };
+    let first = snapshot.transactions[0]?.date.slice(0, 7) ?? floor;
+    let last = first;
+    for (const transaction of snapshot.transactions) {
+        const period = transaction.date.slice(0, 7);
+        if (period < first) first = period;
+        if (period > last) last = period;
+    }
+    return { first, last };
 }
 export function economicReport(...args: Parameters<typeof query>) {
     const { book, parameters } = query(...args);

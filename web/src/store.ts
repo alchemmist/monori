@@ -536,15 +536,13 @@ export const useStore = create<StoreState>((set, get) => ({
             } else {
                 if (request !== loadGeneration)
                     return "Transaction list changed during refresh. Please retry.";
-                const pending = api.snapshot(
+                snapshot = await api.snapshot(
                     ledgerEntry
                         ? firstRows
                         : budgetFloor == null
                           ? { light: true }
                           : { light: true, budgetFloor },
                 );
-                if (prefetch) warming = warmLedger();
-                snapshot = await pending;
             }
             if (
                 request !== loadGeneration ||
@@ -569,7 +567,10 @@ export const useStore = create<StoreState>((set, get) => ({
                 txProgress: staged ? { loaded, total, start } : null,
             });
             if (snapshot.budgetView) {
-                if (warming) warming.owner = snapshot;
+                if (prefetch) {
+                    warming = warmLedger();
+                    warming.owner = snapshot;
+                }
                 return null;
             }
             warming = undefined;
