@@ -841,6 +841,15 @@ it("opens an exact description draft from a selected ledger row", async () => {
     await user.click(await screen.findByRole("button", { name: "Create rule" }));
     expect(await screen.findByPlaceholderText("Rule name")).toHaveValue("Corner Bakery");
     expect(screen.getByText("equals")).toBeVisible();
+    const input = screen.getByPlaceholderText("Rule name");
+    await user.type(input, " draft");
+    await user.click(screen.getByRole("link", { name: "Transactions" }));
+    await screen.findByLabelText("Select transaction 1");
+    expect(screen.queryByRole("heading", { name: "Rules" })).not.toBeInTheDocument();
+    expect(screen.getByPlaceholderText("Rule name")).toBe(input);
+    expect(input).toHaveValue("Corner Bakery draft");
+    await user.click(screen.getByLabelText("Close New rule"));
+    expect(screen.queryByPlaceholderText("Rule name")).not.toBeInTheDocument();
     read.mockRestore();
     preview.mockRestore();
 });

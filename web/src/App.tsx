@@ -157,7 +157,8 @@ export default function App({
         void checkAuth();
     }, [checkAuth]);
 
-    const hasTabs = useStore((s) => s.tabs.length !== 0);
+    const [ruleTabsOpen, setRuleTabsOpen] = useState(false);
+    const hasTabs = useStore((s) => s.tabs.length !== 0) || ruleTabsOpen;
     const compactRoute =
         page === "budget" ||
         location.pathname === "/" ||
@@ -332,9 +333,6 @@ export default function App({
                         )}
                         {page === "accounts" && !txProgress && !incomplete && <AccountsPage />}
                         {page === "categories" && <CategoriesPage />}
-                        {page === "rules" && !demo && !txProgress && !incomplete && snapshot && (
-                            <RulesPage snapshot={snapshot} />
-                        )}
                         {page === "admin" && user?.isAdmin === true && <AdminPage />}
                         {page === "settings" && (
                             <SettingsPage
@@ -345,6 +343,22 @@ export default function App({
                         )}
                     </Suspense>
                 )}
+                {/* Route chunks may suspend; keep open rule editors outside that boundary. */}
+                {(page === "rules" || ruleTabsOpen) &&
+                    !demo &&
+                    !loading &&
+                    !txProgress &&
+                    !incomplete &&
+                    snapshot && (
+                        <Suspense fallback={waiting}>
+                            <RulesPage
+                                key={user?.id}
+                                snapshot={snapshot}
+                                active={page === "rules"}
+                                onTabsChange={setRuleTabsOpen}
+                            />
+                        </Suspense>
+                    )}
                 <div className="loader-overlay" aria-hidden="true" />
             </main>
             {!loading && !reloadView && <TabHost />}

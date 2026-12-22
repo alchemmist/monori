@@ -24,7 +24,15 @@ const tone = (id: number): React.CSSProperties & { "--tone": string } => ({
     "--tone": `var(--m-chart-${(id % 12) + 1})`,
 });
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
-export default function RulesPage({ snapshot }: { snapshot: Snapshot }) {
+export default function RulesPage({
+    snapshot,
+    active: pageActive = true,
+    onTabsChange,
+}: {
+    snapshot: Snapshot;
+    active?: boolean;
+    onTabsChange?: (open: boolean) => void;
+}) {
     const [doc, setDoc] = useState<Document>();
     const [preview, setPreview] = useState<Preview>();
     const [history, setHistory] = useState<Awaited<ReturnType<typeof engine.activity>>>([]);
@@ -61,12 +69,16 @@ export default function RulesPage({ snapshot }: { snapshot: Snapshot }) {
         confirmation && confirmation.document === doc && confirmation.ledger === snapshot
             ? confirmation.preview
             : undefined;
+    const tabsOpen = Boolean(draft || run);
+    useEffect(() => {
+        onTabsChange?.(tabsOpen);
+    }, [onTabsChange, tabsOpen]);
     const [query, search] = useState("");
     const [conflicts, filter] = useState(false);
     const [targets, setTargets] = useState<string[]>([]);
     const [status, setStatus] = useState("All statuses");
     const [params, setParams] = useSearchParams();
-    const tab = params.get("tab") ?? "All rules";
+    const tab = pageActive ? (params.get("tab") ?? "All rules") : null;
     const navigate = useNavigate();
     const categories = snapshot.categories.filter((c) => !c.archived);
     const names = new Map(snapshot.categories.map((c) => [c.id, c.name]));
@@ -277,7 +289,7 @@ export default function RulesPage({ snapshot }: { snapshot: Snapshot }) {
     );
     return (
         <div className="rule-page">
-            <div className="rule-body">
+            <div className="rule-body" hidden={!pageActive}>
                 <header>
                     <h1 className="page-title">Rules</h1>
                     <i />
