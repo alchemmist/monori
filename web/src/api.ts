@@ -305,7 +305,7 @@ async function readView(response: Response, floor: number, year: number): Promis
     const { start, first, last, counts, year: tableYear, ...metadata } = viewSchema.parse(data);
     let initial;
     if (bootstrap) {
-        if (tableYear !== year) throw new Error("Invalid budget view year");
+        if (tableYear !== year || start > year) throw new Error("Invalid budget view year");
         const table = new BigInt64Array(tableSize / 8);
         for (let i = 0; i < table.length; i++)
             table[i] = frame.getBigInt64(header + size + i * 8, true);

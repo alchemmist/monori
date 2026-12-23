@@ -615,6 +615,19 @@ describe("api", () => {
         expect([...snapshot.budgetView!.initial!.results.keys()]).toEqual([year]);
     });
 
+    it("rejects a header-only initial table starting after the requested year", async () => {
+        const source = bootstrapFrame(new Date().getFullYear() + 1);
+        const metadataSize = new DataView(source.buffer).getUint32(4, true);
+        const frame = new Uint8Array(16 + metadataSize + 24 + 4);
+        frame.set(source.subarray(0, 16 + metadataSize + 24));
+        new DataView(frame.buffer).setUint32(8, 24, true);
+        frame.set(source.subarray(-4), frame.length - 4);
+        fetch.mockResolvedValueOnce(new Response(frame));
+        await expect(api.snapshot({ budgetFloor: 2020 })).rejects.toThrow(
+            "Invalid budget view year",
+        );
+    });
+
     it.each([
         "short",
         "header",
