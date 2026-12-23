@@ -14,6 +14,7 @@ from pydantic import TypeAdapter
 
 from monori.server.app.connectors.bank_links import ROUTES, operation_ref
 from monori.server.app.connectors.base import PublicConnectorError, SyncRow
+from monori.server.app.connectors.diagnostics import Stage
 from monori.server.app.connectors.periods import PullPlan
 from monori.server.app.connectors.playwright import Page
 from monori.server.app.value_types import bank_amount, card_from_metadata
@@ -191,18 +192,31 @@ class _Entry:
 _ENTRIES = TypeAdapter(list[_Entry])
 
 
-def check_location(page: Page, expected: str) -> None:
-    """
-    Reject unexpected redirects or changes in scope.
-    """
-    actual = urlsplit(page.url)
+def scope_issue(current: str, expected: str) -> Stage | None:
+    """Classify scope drift without exposing URLs, dates or account references."""
+    actual = urlsplit(current)
     target = urlsplit(expected)
+    if (actual.scheme, actual.netloc) != (target.scheme, target.netloc):
+        return "scope_origin"
     operations = target.path.removesuffix("/")
-    if (
-        (actual.scheme, actual.netloc) != (target.scheme, target.netloc)
-        or actual.path.removesuffix("/") not in (operations, f"{operations}/feed")
-        or parse_qs(actual.query, keep_blank_values=True) != parse_qs(target.query)
-    ):
+    path = actual.path.removesuffix("/")
+    if path == "/mybank" and not actual.query and not actual.fragment:
+        return "scope_home"
+    if path not in (operations, f"{operations}/feed"):
+        return "scope_path"
+    params = parse_qs(actual.query, keep_blank_values=True)
+    requested = parse_qs(target.query)
+    if params.keys() - requested.keys():
+        return "scope_extra"
+    for key, values in params.items():
+        if values != requested[key]:
+            return "scope_account" if key == "account" else "scope_dates"
+    return "scope_missing" if params != requested else None
+
+
+def check_location(page: Page, expected: str) -> None:
+    """Reject unexpected redirects or changes in scope."""
+    if scope_issue(page.url, expected):
         msg = "T-Bank did not retain the requested account and dates."
         raise PublicConnectorError(msg)
 
