@@ -44,3 +44,9 @@ def bank_amount(raw: str) -> int | None:
         return None
     amount = int(result["value"])
     return amount if -MAX_MONEY <= amount <= MAX_MONEY else None
+
+
+def card_from_metadata(text: str) -> str:
+    """Accept only an unambiguous masked suffix, never arbitrary four-digit numbers."""
+    tails = set(re.findall(r"(?:[*•●]|[·xX]{2,})\s*([0-9]{4})(?!\d)", text))
+    return "*" + tails.pop() if len(tails) == 1 else ""

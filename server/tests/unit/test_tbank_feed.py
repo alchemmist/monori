@@ -286,3 +286,8 @@ def test_feed_can_recover_the_operation_key_but_not_an_ambiguous_amount() -> Non
         with pytest.raises(PublicConnectorError) as error:
             _Entry(**(fields | patch)).parse(today, today)
         assert str(error.value) == tbank_feed.ERROR
+
+
+def test_masked_card_in_operation_subtitle() -> None:
+    page = _page([_item() | {"card": "", "category": "Visa •• 0012"}])
+    assert read_feed(page, None, URL)[0].card == "*0012"

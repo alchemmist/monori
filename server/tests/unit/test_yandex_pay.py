@@ -2032,3 +2032,10 @@ def test_pin_checkpoint_requires_the_requested_product(connector: type[YandexPay
 def test_rejects_amount_outside_native_integer_range() -> None:
     with pytest.raises(ConnectorError, match="amount is missing"):
         parse_amount("92233720368547758.08 ₽")
+
+
+def test_history_card_outside_paragraphs(week: PullPlan) -> None:
+    html = _view(("one", "March 5, 2024"), ("old", "February 28, 2024"))
+    page = FeedPage(html.replace("</a>", '<span aria-label="Visa ·· 0012"></span></a>'))
+    batch = YandexPayConnector({}).download_period(page, week)
+    assert batch.rows[0].card == "*0012"

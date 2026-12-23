@@ -234,6 +234,54 @@ def _existing_operations(
     return linked, exact, reserved
 
 
+def _fill_missing_cards(
+    c: DatabaseConnection, pending: _Routed, *, uid: int, cid: int, source_id: int
+) -> None:
+    """Only enrich unique exact replays from the same receipted source and destination."""
+    candidates: dict[tuple[int, str, int, str, str], SyncRow | None] = {}
+    for target, row in pending:
+        key = (target, row.date, row.amount, row.description, row.currency)
+        candidates[key] = None if key in candidates else row
+    days = [row.date[:10] for row in candidates.values() if row and masked_card(row.card)]
+    if not days:
+        return
+    records = c.execute(
+        """
+        SELECT MIN(t.id) AS id, t.account_id, t.date, t.amount, t.description, t.currency,
+               MIN(t.bank_operation) AS bank_operation
+        FROM transactions t
+        JOIN accounts a ON a.id=t.account_id
+        JOIN sync_receipt_batches b ON b.batch_id=t.batch_id
+        JOIN sync_receipts s ON s.attempt_id=b.attempt_id
+        WHERE a.user_id=? AND s.user_id=? AND s.connection_id=? AND s.account_id=?
+          AND t.source='sync' AND substr(t.date,1,10) BETWEEN ? AND ?
+        GROUP BY t.account_id, t.date, t.amount, t.description, t.currency
+        HAVING COUNT(*)=1 AND MIN(t.card)=''
+        """,
+        (uid, uid, cid, source_id, min(days), max(days)),
+    ).fetchall()
+    for record in records:
+        key = (
+            db_int(record["account_id"]),
+            db_str(record["date"]),
+            db_int(record["amount"]),
+            db_str(record["description"]),
+            db_str(record["currency"]),
+        )
+        candidate = candidates.get(key)
+        if not candidate:
+            continue
+        ref = db_optional_str(record["bank_operation"])
+        if ref and not ref.startswith("yandex_pay:history:") and ref != _bank_id(candidate):
+            continue
+        card = masked_card(candidate.card)
+        if card:
+            c.execute(
+                "UPDATE transactions SET card=? WHERE id=? AND card=''",
+                (card, db_int(record["id"])),
+            )
+
+
 def period_deltas(
     c: DatabaseConnection, routed: dict[int, list[SyncRow]], *, uid: int, cid: int, source_id: int
 ) -> dict[int, PeriodDelta]:
@@ -244,6 +292,7 @@ def period_deltas(
     deltas = {target: PeriodDelta([], len(rows)) for target, rows in routed.items()}
     if not pending:
         return deltas
+    _fill_missing_cards(c, pending, uid=uid, cid=cid, source_id=source_id)
     linked, exact, reserved = _existing_operations(
         c, pending, uid=uid, cid=cid, source_id=source_id
     )

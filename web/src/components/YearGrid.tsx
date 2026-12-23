@@ -44,7 +44,7 @@ interface YearGridProps {
  * The whole year on one screen — the Google Sheets year layout rebuilt as a
  * spreadsheet-style frozen grid. Rows are expense categories grouped by their
  * group; every month is a block of Budgeted / Activity / Balance columns, and
- * each row includes a movable Total and ends with Avg. The category column and the header are
+ * each row includes a movable Total / Avg pair. The category column and the header are
  * frozen; editing any Budgeted cell recomputes the whole grid in the same frame.
  *
  */
@@ -117,6 +117,23 @@ export default function YearGrid({
         [],
     );
 
+    const summaryCols = (
+        <>
+            <col style={{ width: 82 }} />
+            <col style={{ width: 82 }} />
+        </>
+    );
+    const summaryBand = (
+        <th className="yg-band__tail" colSpan={2} aria-label="Year totals">
+            <div className="yg-year">Total</div>
+        </th>
+    );
+    const summaryLabels = (
+        <>
+            <th className="yg-total-head">Total</th>
+            <th className="yg-total-head">Avg</th>
+        </>
+    );
     return (
         <div
             className="year-grid-wrap"
@@ -131,14 +148,13 @@ export default function YearGrid({
             >
                 <colgroup>
                     <col style={{ width: "var(--yg-name-width)" }} />
-                    {totalLeft && <col style={{ width: 82 }} />}
+                    {totalLeft && summaryCols}
                     {MONTHS_SHORT.flatMap((m) =>
                         cols.map((metric) => (
                             <col key={`${m}-${metric}`} style={{ width: metricWidth }} />
                         )),
                     )}
-                    {!totalLeft && <col style={{ width: 82 }} />}
-                    <col style={{ width: 82 }} />
+                    {!totalLeft && summaryCols}
                 </colgroup>
                 <thead>
                     {/* header band: the year, then the colored Available-to-budget hero per month */}
@@ -147,11 +163,7 @@ export default function YearGrid({
                             <div className="yg-year">{year}</div>
                             <div className="yg-year__cap">Available to budget</div>
                         </th>
-                        {totalLeft && (
-                            <th className="yg-band__tail" aria-label="Year totals">
-                                <div className="yg-year">Total</div>
-                            </th>
-                        )}
+                        {totalLeft && summaryBand}
                         {MONTHS_SHORT.map((m, i) => {
                             const a = res.available[i]!;
                             const normalized = normalizeKop(a);
@@ -213,18 +225,12 @@ export default function YearGrid({
                                 </th>
                             );
                         })}
-                        <th
-                            className="yg-band__tail"
-                            colSpan={totalLeft ? 1 : 2}
-                            aria-label={totalLeft ? "Year average" : "Year totals"}
-                        >
-                            <div className="yg-year">{totalLeft ? "Avg" : "Total"}</div>
-                        </th>
+                        {!totalLeft && summaryBand}
                     </tr>
                     {/* column labels */}
                     <tr className="yg-colhead">
                         <th className="yg-corner yg-corner_cat">Category</th>
-                        {totalLeft && <th className="yg-total-head">Total</th>}
+                        {totalLeft && summaryLabels}
                         {MONTHS_SHORT.map((m, i) =>
                             cols.map((metric) => (
                                 <th
@@ -237,8 +243,7 @@ export default function YearGrid({
                                 </th>
                             )),
                         )}
-                        {!totalLeft && <th className="yg-total-head">Total</th>}
-                        <th className="yg-total-head">Avg</th>
+                        {!totalLeft && summaryLabels}
                     </tr>
                 </thead>
 
@@ -300,9 +305,7 @@ export default function YearGrid({
                                         <Plus width={12} height={12} />
                                     </ActionIcon>
                                 </td>
-                                {totalLeft && (
-                                    <td className="yg-total yg-num_neg">{rub(groupYearSpent)}</td>
-                                )}
+                                {totalLeft && summaryCells(groupYearSpent)}
                                 {sub.map((s, m) =>
                                     cols.map((metric) => (
                                         <td
@@ -313,12 +316,7 @@ export default function YearGrid({
                                         </td>
                                     )),
                                 )}
-                                {!totalLeft && (
-                                    <td className="yg-total yg-num_neg">{rub(groupYearSpent)}</td>
-                                )}
-                                <td className="yg-total yg-num_dim">
-                                    {rub(Math.round(groupYearSpent / 12))}
-                                </td>
+                                {!totalLeft && summaryCells(groupYearSpent)}
                             </tr>,
                         ];
 
@@ -367,11 +365,7 @@ export default function YearGrid({
                                                 </span>
                                             </div>
                                         </td>
-                                        {totalLeft && (
-                                            <td className="yg-total yg-num_neg">
-                                                {rub(yearSpent)}
-                                            </td>
-                                        )}
+                                        {totalLeft && summaryCells(yearSpent)}
                                         {months.map((mm, m) => (
                                             <MonthCells
                                                 key={m}
@@ -384,14 +378,7 @@ export default function YearGrid({
                                                 select={select}
                                             />
                                         ))}
-                                        {!totalLeft && (
-                                            <td className="yg-total yg-num_neg">
-                                                {rub(yearSpent)}
-                                            </td>
-                                        )}
-                                        <td className="yg-total yg-num_dim">
-                                            {rub(Math.round(yearSpent / 12))}
-                                        </td>
+                                        {!totalLeft && summaryCells(yearSpent)}
                                     </tr>,
                                 );
                             }
@@ -461,3 +448,12 @@ const MonthCells = memo(function MonthCells({
         </>
     );
 });
+
+function summaryCells(total: number) {
+    return (
+        <>
+            <td className="yg-total yg-num_neg">{rub(total)}</td>
+            <td className="yg-total yg-num_dim">{rub(Math.round(total / 12))}</td>
+        </>
+    );
+}

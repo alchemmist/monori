@@ -106,15 +106,22 @@ describe("YearGrid", () => {
         }
     });
 
-    it("places Total after Category for both groups and categories when set to left", () => {
-        localStorage.setItem("monori.budget.totalPosition", JSON.stringify("left"));
+    it.each(["left", "right"])("keeps Total and Avg together on the %s", (side) => {
+        localStorage.setItem("monori.budget.totalPosition", JSON.stringify(side));
         try {
             renderGrid();
-            expect(screen.getByText("Category").nextElementSibling).toHaveTextContent("Total");
+            const labels = screen.getByText("Category").closest("tr")!.cells;
+            const index = side === "left" ? 1 : labels.length - 2;
+            expect(labels[index]).toHaveTextContent("Total");
+            expect(labels[index + 1]).toHaveTextContent("Avg");
+            const band = screen.getByRole("columnheader", { name: "Year totals" });
+            expect(band).toHaveAttribute("colspan", "2");
+            expect(band.nextElementSibling === null).toBe(side === "right");
             for (const name of ["Home", "Groceries"]) {
                 const cells = screen.getByText(name).closest("tr")!.cells;
-                expect(cells[1]).toHaveClass("yg-total");
-                expect(cells[2]).toHaveClass("yg-cell_now");
+                expect(cells[index]).toHaveClass("yg-total", "yg-num_neg");
+                expect(cells[index + 1]).toHaveClass("yg-total", "yg-num_dim");
+                expect(cells[side === "left" ? 3 : 1]).toHaveClass("yg-cell_now");
             }
         } finally {
             localStorage.removeItem("monori.budget.totalPosition");
