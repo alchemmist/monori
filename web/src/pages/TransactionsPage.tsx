@@ -1326,8 +1326,8 @@ export default function TransactionsPage({ createRule }: { createRule?: (ids: nu
                         tooltip={single ? undefined : "Open a split tab for each transaction"}
                         icon={Scissors}
                         onClick={() => {
-                            openSplitTabs(bulkSelection?.ids ?? chosen.map((t) => t.id));
-                            setSelected(new Set());
+                            if (openSplitTabs(bulkSelection?.ids ?? chosen.map((t) => t.id)))
+                                setSelected(new Set());
                         }}
                     />
                 )}

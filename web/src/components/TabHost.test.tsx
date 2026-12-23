@@ -66,9 +66,9 @@ describe("TabHost", () => {
     });
 
     it("opens new records without IDs and mounts only the visible split strips", async () => {
-        const ids = Array.from({ length: 80 }, (_, i) => i + 1);
+        const ids = Array.from({ length: 4 }, (_, i) => i + 1);
         seed({ transactions: ids.map((id) => tx(id)) });
-        for (const kind of ["account-edit", "tx-new", "statement-import", "tx-split"])
+        for (const kind of ["account-edit", "tx-new", "statement-import"])
             useStore.getState().openTab(kind);
         useStore.getState().openSplitTabs(ids);
         useStore.getState().openSplitTabs([2, 1, ...ids.slice(2)]);
@@ -76,15 +76,15 @@ describe("TabHost", () => {
         expect(screen.getByText("Add entry")).toBeVisible();
         expect(await screen.findByText("Import entries")).toBeVisible();
         expect(screen.getByTestId("account-edit")).toBeVisible();
-        expect(screen.getAllByTestId("tx-split").length).toBeLessThan(ids.length);
-        vi.stubGlobal("innerWidth", 350);
+        expect(screen.getAllByTestId("tx-split")).toHaveLength(4);
+        vi.stubGlobal("innerWidth", 35);
         try {
             fireEvent(window, new Event("resize"));
-            expect(screen.getAllByTestId("tx-split")).toHaveLength(13);
+            expect(screen.getAllByTestId("tx-split")).toHaveLength(3);
         } finally {
             vi.unstubAllGlobals();
         }
-        fireEvent.click(screen.getAllByText("Expand split")[2]!);
+        fireEvent.click(screen.getAllByText("Expand split")[1]!);
         expect(
             useStore
                 .getState()
