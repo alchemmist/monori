@@ -1,0 +1,88 @@
+name: Publish verified PR beta
+on:
+  workflow_run:
+    workflows: [Build PR beta image]
+    types: [completed]
+permissions: {}
+jobs:
+  publish:
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    environment: socrat-beta
+    timeout-minutes: 20
+    permissions: {actions: read, pull-requests: read, contents: read}
+    outputs:
+      pr: ${{ steps.source.outputs.pr }}
+      sha: ${{ steps.source.outputs.sha }}
+    steps:
+      - name: Validate source and current PR
+        id: source
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const run = context.payload.workflow_run;
+            if (run.path !== '.github/workflows/pr-beta-build.yml' || run.pull_requests.length !== 1) throw Error('Unexpected source workflow or PR association');
+            const number = run.pull_requests[0].number;
+            const {data: pr} = await github.rest.pulls.get({...context.repo, pull_number: number});
+            if (pr.draft || pr.state !== 'open' || pr.head.repo.full_name !== process.env.GITHUB_REPOSITORY || pr.head.sha !== run.head_sha) return;
+            if (!Number.isSafeInteger(number) || !/^[0-9a-f]{40}$/.test(run.head_sha)) throw Error('Invalid source');
+            core.setOutput('sha', run.head_sha); core.setOutput('pr', number);
+      - uses: actions/download-artifact@v4
+        if: steps.source.outputs.sha != ''
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ github.event.workflow_run.id }}
+          name: beta-image-${{ steps.source.outputs.sha }}
+          path: ${{ runner.temp }}/incoming
+      - name: Copy without running PR code
+        if: steps.source.outputs.sha != ''
+        env:
+          USERNAME: ${{ secrets.BETA_HARBOR_USER }}
+          PASSWORD: ${{ secrets.BETA_HARBOR_PASSWORD }}
+          PR: ${{ steps.source.outputs.pr }}
+          SHA: ${{ steps.source.outputs.sha }}
+        run: |
+          : "${USERNAME:?Missing beta robot username}" "${PASSWORD:?Missing beta robot password}"
+          umask 077
+          auth="$RUNNER_TEMP/registry.json"
+          trap 'rm -f "$auth"' EXIT
+          echo "$PASSWORD" | skopeo login --authfile "$auth" --username "$USERNAME" --password-stdin harbor.socrat.alchemmist.xyz
+          skopeo copy --dest-authfile "$auth" "docker-archive:$RUNNER_TEMP/incoming/beta.tar" "docker://harbor.socrat.alchemmist.xyz/monori-beta/monori-pr-$PR:$SHA"
+
+  verify:
+    needs: publish
+    if: needs.publish.outputs.sha != '' && needs.publish.outputs.pr != ''
+    concurrency:
+      group: monori-beta-link-${{ needs.publish.outputs.pr }}
+      cancel-in-progress: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions: {pull-requests: write}
+    env:
+      PR: ${{ needs.publish.outputs.pr }}
+      URL: https://monori-pr-${{ needs.publish.outputs.pr }}.kosm.socrat.alchemmist.xyz/
+      SHA: ${{ needs.publish.outputs.sha }}
+    steps:
+      - name: Wait for this exact revision over public HTTPS
+        run: |
+          for _ in {1..120}; do
+            if [[ "$(curl --max-time 8 -fsS "${URL}beta-revision.txt" || true)" == "$SHA" ]] && curl --max-time 8 -fsS "$URL" | grep -F '<title>monori</title>' >/dev/null; then exit 0; fi
+            sleep 12
+          done
+          exit 1
+      - name: Publish the verified link once
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const args = {...context.repo, pull_number: Number(process.env.PR)};
+            const {data: pr} = await github.rest.pulls.get(args);
+            if (pr.state !== 'open' || pr.draft || pr.head.sha !== process.env.SHA) return;
+            const link = `PR beta: ${process.env.URL}`;
+            const block = `<!-- monori-beta -->\n${link}\n<!-- /monori-beta -->`;
+            const body = pr.body || '';
+            const cleaned = body.replace(/(?:\n\n)?<!-- monori-beta -->[\s\S]*?<!-- \/monori-beta -->/g, '');
+            const updated = cleaned + (cleaned ? '\n\n' : '') + block;
+            if (updated !== body) await github.rest.pulls.update({...args, body: updated});
+            const issue = {...context.repo, issue_number: args.pull_number};
+            const comments = await github.paginate(github.rest.issues.listComments, issue);
+            if (!comments.some(c => c.user.login === 'github-actions[bot]' && c.body === link)) await github.rest.issues.createComment({...issue, body: link});
