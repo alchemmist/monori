@@ -18,6 +18,8 @@ pub(crate) struct Snapshot {
 #[serde(rename_all = "camelCase")]
 struct Bank {
     id: i64,
+    #[serde(rename = "type")]
+    kind: Option<String>,
     currency: Option<String>,
     opening_balance: Option<i64>,
     opening_date: Option<String>,
@@ -175,6 +177,12 @@ impl Snapshot {
             .iter()
             .find_map(|a| a.currency.clone())
             .unwrap_or_else(|| "RUB".into());
+        let tracking: BTreeSet<_> = self
+            .accounts
+            .iter()
+            .filter(|a| a.kind.as_deref() == Some("tracking"))
+            .map(|a| a.id)
+            .collect();
         let mut accounts = BTreeSet::new();
         let mut facts = Vec::new();
         let first = self.earliest();
@@ -230,9 +238,29 @@ impl Snapshot {
             });
         }
         let assignments = budget_assignments(self.budgets, |id| kinds.get(&id).copied());
+        let transaction_accounts: Map<_, _> = self
+            .transactions
+            .iter()
+            .filter_map(|t| t.id.map(|id| (id, (t.account_id, t.category_id))))
+            .collect();
+        let mut boundary_categories = Map::new();
         let mut pairs = Map::new();
         let mut manual_pairs = BTreeSet::new();
         for pair in self.transfers {
+            if let (Some(out), Some(incoming)) = (
+                transaction_accounts.get(&pair.out_tx_id),
+                transaction_accounts.get(&pair.in_tx_id),
+            ) && tracking.contains(&out.0) != tracking.contains(&incoming.0)
+            {
+                boundary_categories.insert(
+                    pair.out_tx_id,
+                    if tracking.contains(&out.0) {
+                        incoming.1
+                    } else {
+                        out.1
+                    },
+                );
+            }
             if pairs.insert(pair.out_tx_id, pair.in_tx_id).is_some() {
                 return Err(err("duplicate_transfer", &pair.out_tx_id.to_string()));
             }
@@ -264,6 +292,12 @@ impl Snapshot {
                 Some(Operation::Transfer {
                     credit: FactId(j.to_string()),
                     fee: None,
+                    category: t
+                        .id
+                        .and_then(|id| boundary_categories.get(&id))
+                        .copied()
+                        .flatten()
+                        .map(|id| CategoryId(id.to_string())),
                 })
             } else if t.id.is_some_and(|n| linked.contains(&n)) {
                 None
@@ -343,6 +377,7 @@ impl Snapshot {
                 facts,
                 currency,
                 accounts: accounts.into_iter().collect(),
+                tracking_accounts: tracking.into_iter().map(|id| id.to_string()).collect(),
                 groups,
                 categories,
                 assignments,
@@ -706,6 +741,9 @@ impl Utility {
                 let mut sums = Map::<String, i128>::new();
                 let p = Period::parse(&floor)?;
                 for a in &snapshot.accounts {
+                    if a.kind.as_deref() == Some("tracking") {
+                        continue;
+                    }
                     if let Some(v) = a.opening_balance.filter(|n| *n != 0) {
                         let period = opening(a, first.get(&a.id).copied(), p);
                         *sums

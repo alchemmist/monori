@@ -17,7 +17,7 @@ linking multiple accounts or rechecking a statement.
 Accounts live on the **Accounts** page in the sidebar. Each one has:
 
 - a **name** (unique),
-- a **type** — `card`, `cash`, `savings`, or `other`,
+- a **type** — `card`, `cash`, `savings`, `other`, or `tracking` (off budget),
 - an **icon and color** — a glyph from a small set plus a color; the glyph and
   its tile take the color (a saturated glyph over a translucent tint). Or **upload
   a custom image** (e.g. a bank logo), which replaces the glyph and color
@@ -27,8 +27,8 @@ Accounts live on the **Accounts** page in the sidebar. Each one has:
 - a **currency** — a label only for now; monori is single-currency and does no
   conversion (full multi-currency is tracked in issue #29),
 - an **opening balance** — what the account held before the first recorded
-  transaction. It is real money, so it also counts as income to hand out on the
-  [Budget](budgeting.md) page,
+  transaction. For budget accounts, it also counts as money to hand out on the
+  [Budget](budgeting.md) page. Tracking balances are excluded,
 - an **opening date** — when that balance was on the account, which decides the
   month it lands in on the Budget page. New accounts default to today; left
   empty, the balance follows the account's earliest transaction.
@@ -49,9 +49,38 @@ category moves both views together, never one without the other. Balances show
 as cards on the [Dashboard](dashboard-analytics.md), and the dashboard's
 account filter narrows every chart to a single account.
 
+## Tracking accounts
+
+Choose **Tracking (off budget)** for long-term savings or assets that must not
+appear in **Available to budget**. The existing **Savings (on budget)** type
+continues to contribute to the budget; upgrading does not change existing accounts.
+
+Tracking opening balances, income, expenses, refunds and reconciliation adjustments
+stay outside the envelope budget and budget income/expense analytics. Account
+balances still include them, so tracking assets remain visible alongside your other
+balances. A dedicated net-worth history chart remains tracked in issue #19.
+
+Transfers across the budget boundary need a category on the budget side:
+
+| Direction | Budget effect |
+| --- | --- |
+| Budget → tracking | Expense from the selected expense or goal category |
+| Tracking → budget | Income added to Available to budget |
+| Tracking → tracking | None; no category |
+
+A transfer preserves total account balances. For example, moving 500 from a
+budget account to a tracking account spends 500 from the selected savings category
+and adds 500 to the tracking balance; it does not destroy 500 of your assets.
+
+Budget participation cannot change once an account has transactions. Create a new
+account and transfer money instead. Account deletion cannot reassign transactions
+across the budget boundary. Categories used by budget transfers can be merged into
+another category of the same kind, but cannot be deleted or cleared. Refund links
+must stay on the same side of the boundary; use a transfer for cross-boundary moves.
+
 ## Transfers
 
-Moving money between two of your own accounts is a **transfer**, not spending.
+Moving money between two of your own **budget** accounts is a **transfer**, not spending.
 Use the **Transfer** button on the Transactions page: pick the source and
 destination accounts, an amount, and a date.
 
@@ -59,9 +88,9 @@ Under the hood a transfer is two rows — money out of the source, the same amou
 into the destination — merged into one transfer entity. **Both rows stay real
 transactions**, which is the point: the bank sends them itself, and keeping them
 means a re-sync recognizes them instead of importing them again. Both legs are
-uncategorized while merged, so a transfer never counts as income or expense —
-your budget and analytics stay honest by construction, not by remembering to
-exclude it. Net worth is unchanged, since the two legs cancel out.
+uncategorized when both accounts have the same budget participation. Transfers
+across the budget boundary retain a category on the budget side, as described above.
+Total account balances are unchanged, since the two legs cancel out.
 
 ### Transfers monori finds for you
 
@@ -70,7 +99,9 @@ pairs them up. After every import and every sync it looks for an outflow and an
 inflow of exactly the same amount on two different accounts. A pair a day or
 less apart is merged straight away; a looser match is offered under **Find
 transfers** on the Transactions page, where it can be confirmed or dismissed —
-and a dismissed pair is never offered again.
+and a dismissed pair is never offered again. Across the budget boundary, a matching
+category must already be assigned to the budget-side transaction before linking;
+automatic detection does not guess that category.
 
 A transfer with a fee (1000 out, 995 in) is never matched automatically, because
 guessing which difference is a fee and which is a coincidence is not something
@@ -92,7 +123,6 @@ bank. If the two already agree, nothing is posted.
 
 ## Budgets stay global
 
-Accounts do not change budgeting. Envelopes and the budget math span all accounts
-together — a budget is about *what* the money is for (its category and month),
+Envelopes and the budget math span all **on-budget** accounts together — a budget is about *what* the money is for (its category and month),
 not *where* it sits. Accounts answer "how much is in each place"; budgets answer
 "how much is allotted to each purpose".

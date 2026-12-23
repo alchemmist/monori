@@ -10,6 +10,7 @@ class AccountType(StrEnum):
     CARD = "card"
     CASH = "cash"
     SAVINGS = "savings"
+    TRACKING = "tracking"
     OTHER = "other"
 
 

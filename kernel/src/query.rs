@@ -349,10 +349,30 @@ impl Book {
             for post in self.postings(i)?.into_iter().flatten() {
                 balance[1] += post.bank;
                 match post.kind {
-                    Kind::Transfer => transit += post.offset(),
-                    Kind::OpeningBalance => months.entry(period).or_default().opening += post.bank,
-                    Kind::Income => months.entry(period).or_default().income += post.bank,
-                    Kind::Expense | Kind::Adjustment | Kind::Refund => (),
+                    Kind::Transfer => {
+                        transit += post.offset();
+                        if post.bank > 0
+                            && !self.state.tracking_accounts.contains(&m.account)
+                            && e.peer.is_some_and(|j| {
+                                self.state
+                                    .tracking_accounts
+                                    .contains(&facts[j].movement.account)
+                            })
+                        {
+                            months.entry(period).or_default().income += post.bank;
+                        }
+                    }
+                    Kind::OpeningBalance if !self.state.tracking_accounts.contains(&m.account) => {
+                        months.entry(period).or_default().opening += post.bank;
+                    }
+                    Kind::Income if !self.state.tracking_accounts.contains(&m.account) => {
+                        months.entry(period).or_default().income += post.bank;
+                    }
+                    Kind::OpeningBalance
+                    | Kind::Income
+                    | Kind::Expense
+                    | Kind::Adjustment
+                    | Kind::Refund => (),
                 }
                 if c.journal {
                     journal.push(json!({
@@ -387,6 +407,9 @@ impl Book {
                 continue;
             }
             let f = &facts[i];
+            if self.state.tracking_accounts.contains(&f.movement.account) {
+                continue;
+            }
             let p = Period::of(entry.date);
             let mut net = row.gross.get();
             let mut envelope = row.gross.get();
@@ -749,6 +772,7 @@ pub(crate) fn annual(series: Map<String, [i64; 2]>) -> Result<Value> {
     let state = State {
         currency: "RUB".into(),
         accounts: vec![],
+        tracking_accounts: Default::default(),
         groups: Map::new(),
         categories: vec![],
         facts: vec![],
@@ -851,6 +875,7 @@ impl BudgetBasis {
             categories,
             assignments,
             accounts: vec![],
+            tracking_accounts: Default::default(),
             facts: vec![],
         })?;
         for period in months.keys().chain([&floor]) {

@@ -73,6 +73,50 @@ describe("TransferDialog", () => {
         expect(screen.getByRole("button", { name: "Transfer" })).toBeDisabled();
     });
 
+    it.each([false, true])(
+        "requires the budget-side category when incoming=%s",
+        async (incoming) => {
+            const scoped = buildSnapshot({
+                accounts: [
+                    { id: 1, name: "From", type: incoming ? "tracking" : "card" },
+                    { id: 2, name: "To", type: incoming ? "card" : "tracking" },
+                ],
+                groups: [
+                    { id: 1, kind: "income" },
+                    { id: 2, kind: "expense" },
+                ],
+                categories: [
+                    { id: 1, name: "Withdrawal", groupId: 1 },
+                    { id: 2, name: "Savings", groupId: 2 },
+                ],
+            });
+            seed(scoped);
+            const create = vi
+                .spyOn(useStore.getState(), "createTransfer")
+                .mockResolvedValue("tracking");
+            const { user } = renderDialog({ accounts: scoped.accounts });
+            await fillAmount(user);
+            expect(screen.getByRole("button", { name: "Transfer" })).toBeDisabled();
+            await user.click(
+                screen.getByRole("button", {
+                    name: incoming ? /income category/i : /budget category/i,
+                }),
+            );
+            await user.click(
+                await screen.findByRole("option", {
+                    name: incoming ? "Withdrawal" : "Savings",
+                    hidden: true,
+                }),
+            );
+            await user.click(screen.getByRole("button", { name: "Transfer" }));
+            await waitFor(() =>
+                expect(create).toHaveBeenCalledWith(
+                    expect.objectContaining({ categoryId: incoming ? 1 : 2 }),
+                ),
+            );
+        },
+    );
+
     it("reports failures and leaves the dialog open", async () => {
         const error = new Error("offline");
         vi.spyOn(useStore.getState(), "createTransfer").mockRejectedValue(error);

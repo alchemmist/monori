@@ -1,0 +1,115 @@
+# Copyright (c) 2026
+import pytest
+from fastapi.testclient import TestClient
+
+from monori.server.tests.conftest import AccountOptions, Api, TransactionOptions
+
+pytestmark = pytest.mark.integration
+
+
+def test_tracking_account_round_trip_and_scope_change(api: Api, client: TestClient) -> None:
+    account = api.account(
+        "Long-term savings", AccountOptions(account_type="tracking", opening_balance=10000)
+    )
+    assert api.acct(account).type == "tracking"
+    assert api.acct(account).opening_balance == 10000
+    api.tx("2026-01-01", 100, TransactionOptions(account_id=account))
+    response = client.patch(f"/api/accounts/{account}", json={"type": "savings"})
+    assert response.status_code == 400
+    assert api.acct(account).type == "tracking"
+    assert client.patch(f"/api/accounts/{account}", json={"name": "Investments"}).status_code == 200
+    assert (
+        client.delete(f"/api/accounts/{account}?reassignTo={api.default_account()}").status_code
+        == 409
+    )
+
+
+@pytest.mark.parametrize("incoming", [False, True])
+def test_budget_transfer_requires_matching_owned_category(
+    api: Api, client: TestClient, *, incoming: bool
+) -> None:
+    tracking = api.account("Tracking", AccountOptions(account_type="tracking"))
+    budget = api.default_account()
+    expense = api.category("Savings", api.group("Expenses"))
+    income = api.category("Withdrawal", api.group("Income", "income"))
+    correct, wrong = (income, expense) if incoming else (expense, income)
+    body = {
+        "fromAccountId": tracking if incoming else budget,
+        "toAccountId": budget if incoming else tracking,
+        "amount": 500,
+        "date": "2026-01-01",
+    }
+    before = len(api.snapshot().transactions)
+    for category in (None, wrong, 999999):
+        response = client.post("/api/transfers", json={**body, "categoryId": category})
+        assert response.status_code == 400
+        assert len(api.snapshot().transactions) == before
+    response = client.post("/api/transfers", json={**body, "categoryId": correct})
+    assert response.status_code == 200, response.text
+    rows = [
+        t for t in api.snapshot().transactions if t.transfer_id == response.json()["transfer_id"]
+    ]
+    assert len(rows) == 2
+    assert sum(t.amount for t in rows) == 0
+    assert next(t for t in rows if t.account_id == budget).category_id == correct
+    assert next(t for t in rows if t.account_id == tracking).category_id is None
+    transaction = next(t for t in rows if t.account_id == budget)
+    assert (
+        client.patch(f"/api/transactions/{transaction.id}", json={"categoryId": 0}).status_code
+        == 400
+    )
+    assert client.delete(f"/api/categories/{correct}").status_code == 409
+    assert (
+        client.post(
+            "/api/transactions/bulk",
+            json={
+                "action": "categorize",
+                "ids": [transaction.id],
+                "categoryId": 0,
+            },
+        ).status_code
+        == 400
+    )
+    assert (
+        client.patch(
+            f"/api/transactions/{transaction.id}", json={"categoryId": correct}
+        ).status_code
+        == 200
+    )
+    assert (
+        client.post(f"/api/accounts/{tracking}/reconcile", json={"actualBalance": 900}).status_code
+        == 200
+    )
+
+
+def test_internal_tracking_transfer_needs_no_category(api: Api) -> None:
+    source = api.account("Broker", AccountOptions(account_type="tracking"))
+    target = api.account("Deposit", AccountOptions(account_type="tracking"))
+    transfer = api.transfer(source, target, 250)
+    rows = [t for t in api.snapshot().transactions if t.transfer_id == transfer]
+    assert len(rows) == 2
+    assert all(t.category_id is None for t in rows)
+
+
+def test_linking_bank_rows_preserves_budget_category(api: Api, client: TestClient) -> None:
+    tracking = api.account("Tracking", AccountOptions(account_type="tracking"))
+    category = api.category("Savings", api.group("Goals"))
+    outgoing = api.tx("2026-01-01", -300, TransactionOptions(category_id=category))
+    incoming = api.tx("2026-01-01", 300, TransactionOptions(account_id=tracking))
+    response = client.post("/api/transfers/link", json={"outTxId": outgoing, "inTxId": incoming})
+    assert response.status_code == 200, response.text
+    assert api.tx_by(outgoing).category_id == category
+    assert api.tx_by(incoming).category_id is None
+
+
+def test_refund_links_cannot_bypass_the_budget_boundary(api: Api, client: TestClient) -> None:
+    tracking = api.account("Tracking", AccountOptions(account_type="tracking"))
+    category = api.category("Purchase", api.group("Expenses"))
+    purchase = api.tx("2026-01-01", -300, TransactionOptions(category_id=category))
+    refund = api.tx("2026-01-02", 100, TransactionOptions(account_id=tracking))
+    response = client.put(f"/api/transactions/{refund}/refund", json={"originalId": purchase})
+    assert response.status_code == 400
+    assert "budget boundary" in response.json()["detail"]
+    suggestions = client.get(f"/api/transactions/{refund}/refund-suggestions?include_all=true")
+    assert suggestions.status_code == 200
+    assert suggestions.json()["rows"] == []

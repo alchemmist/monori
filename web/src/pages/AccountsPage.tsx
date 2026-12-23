@@ -22,6 +22,7 @@ const TYPE_LABEL: Record<string, string> = {
     card: "Card",
     cash: "Cash",
     savings: "Savings",
+    tracking: "Tracking · off budget",
     other: "Other",
 };
 
@@ -170,7 +171,9 @@ export default function AccountsPage() {
                             <AccountBadge account={a} size={32} />
                             <div className="account-row__main">
                                 <span className="account-row__name">{a.name}</span>
-                                <Tag theme="unknown">{TYPE_LABEL[a.type] ?? a.type}</Tag>
+                                <Tag theme={a.type === "tracking" ? "info" : "unknown"}>
+                                    {TYPE_LABEL[a.type] ?? a.type}
+                                </Tag>
                                 {a.archived && <Tag theme="warning">archived</Tag>}
                                 {connection && (
                                     <Tag

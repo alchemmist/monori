@@ -5,7 +5,7 @@ import type { Account, BudgetCell, Category, Id, Snapshot, Transaction } from ".
 type BudgetTransaction = Pick<Transaction, "date" | "amount" | "categoryId"> &
     Partial<Pick<Transaction, "id" | "refundOfId" | "transferId" | "splits">>;
 type OpeningAccount = Pick<Account, "id" | "openingBalance"> &
-    Partial<Pick<Account, "openingDate">>;
+    Partial<Pick<Account, "openingDate" | "type">>;
 type AccountTransaction = Pick<Transaction, "accountId" | "date">;
 type BudgetCategory = Pick<Category, "id" | "groupId">;
 

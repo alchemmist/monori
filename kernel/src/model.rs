@@ -101,6 +101,8 @@ pub(crate) enum Operation {
     Transfer {
         credit: FactId,
         fee: Option<Allocation>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        category: Option<CategoryId>,
     },
     Adjustment,
     OpeningBalance,
@@ -129,6 +131,8 @@ pub(crate) struct Assignment {
 pub(crate) struct State {
     pub currency: String,
     pub accounts: Vec<Account>,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub tracking_accounts: BTreeSet<String>,
     #[serde(deserialize_with = "groups")]
     pub groups: Map<GroupId, Group>,
     pub categories: Vec<Category>,
@@ -235,6 +239,13 @@ impl Book {
             return Err(err("invalid_currency", &state.currency));
         }
         state.accounts.sort();
+        if state
+            .tracking_accounts
+            .iter()
+            .any(|id| state.accounts.binary_search(&Account(id.clone())).is_err())
+        {
+            return Err(err("missing_account", "tracking_accounts"));
+        }
         state.categories.sort_by_key(|c| c.id.clone());
         state.facts.sort_by(|a, b| {
             (&a.movement.date, &a.movement.id).cmp(&(&b.movement.date, &b.movement.id))
@@ -366,7 +377,11 @@ impl Book {
                         _ => return Err(m.error("invalid_split")),
                     }
                 }
-                Operation::Transfer { credit, fee } => {
+                Operation::Transfer {
+                    credit,
+                    fee,
+                    category,
+                } => {
                     let j = *ids.get(&credit.0).ok_or_else(|| m.error("missing_leg"))?;
                     let peer = &state.facts[j];
                     if amount >= 0
@@ -377,6 +392,24 @@ impl Book {
                         || f.hidden != peer.hidden
                     {
                         return Err(m.error("invalid_transfer"));
+                    }
+                    let from_tracking = state.tracking_accounts.contains(&m.account);
+                    let to_tracking = state.tracking_accounts.contains(&peer.movement.account);
+                    if from_tracking != to_tracking {
+                        let category = category
+                            .as_ref()
+                            .ok_or_else(|| m.error("missing_transfer_category"))?;
+                        if fee.is_some() {
+                            return Err(m.error("invalid_transfer"));
+                        }
+                        let gross = if from_tracking {
+                            entries[j].amount.minor()
+                        } else {
+                            amount.checked_abs().ok_or_else(|| m.error("overflow"))?
+                        };
+                        add(category, None, from_tracking, gross)?;
+                    } else if category.is_some() {
+                        return Err(m.error("invalid_transfer_category"));
                     }
                     if let Some(part) = fee {
                         let value = minor(&part.amount, &m.id)?;
@@ -396,6 +429,9 @@ impl Book {
                     }
                     entries[i].peer = Some(j);
                     entries[j].peer = Some(i);
+                    if from_tracking && !to_tracking {
+                        rows.last_mut().expect("added transfer row").fact = j;
+                    }
                 }
                 Operation::OpeningBalance => {
                     if !openings.insert(&m.account) {
@@ -418,6 +454,13 @@ impl Book {
                 }
                 if row.income || row.reversed {
                     return Err(m.error("invalid_target"));
+                }
+                if state.tracking_accounts.contains(&m.account)
+                    != state
+                        .tracking_accounts
+                        .contains(&state.facts[row.fact].movement.account)
+                {
+                    return Err(m.error("refund_budget_boundary"));
                 }
                 let original = &entries[row.fact];
                 let credit = &entries[i];

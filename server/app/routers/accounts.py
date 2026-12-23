@@ -51,11 +51,13 @@ class AccountBody:
         if value is None:
             return None
         if not isinstance(value, str):
-            raise HTTPException(400, "type must be one of card, cash, savings, other")
+            raise HTTPException(400, "type must be one of card, cash, savings, other, tracking")
         try:
             return AccountType(value)
         except ValueError as error:
-            raise HTTPException(400, "type must be one of card, cash, savings, other") from error
+            raise HTTPException(
+                400, "type must be one of card, cash, savings, other, tracking"
+            ) from error
 
 
 @pydantic_dataclass(config=ConfigDict(extra="forbid", populate_by_name=True))
@@ -84,11 +86,13 @@ class AccountPatch:
         if value is None:
             return None
         if not isinstance(value, str):
-            raise HTTPException(400, "type must be one of card, cash, savings, other")
+            raise HTTPException(400, "type must be one of card, cash, savings, other, tracking")
         try:
             return AccountType(value)
         except ValueError as error:
-            raise HTTPException(400, "type must be one of card, cash, savings, other") from error
+            raise HTTPException(
+                400, "type must be one of card, cash, savings, other, tracking"
+            ) from error
 
 
 @pydantic_dataclass(config=ConfigDict(extra="forbid"))
@@ -244,6 +248,15 @@ def patch_account(
         begin_write(c)
         _require_account(c, account_id, uid)
         _validate_account_patch(patch)
+        if (
+            patch.type is not None
+            and c.execute(
+                "SELECT 1 FROM accounts WHERE id=? AND (type='tracking') != (?='tracking')"
+                " AND EXISTS (SELECT 1 FROM transactions WHERE account_id=?)",
+                (account_id, patch.type, account_id),
+            ).fetchone()
+        ):
+            raise HTTPException(400, "budget participation cannot change after transactions exist")
         _update_account_fields(c, account_id, uid, patch)
         _update_account_connection(c, account_id, uid, patch.connection_id)
         _update_account_tails(c, account_id, patch.card_tails)
@@ -387,7 +400,8 @@ def delete_account(
             if reassign_to is None:
                 raise HTTPException(400, "account has transactions; a reassign target is required")
             target = c.execute(
-                "SELECT a.currency AS source_currency, b.currency AS target_currency"
+                "SELECT a.currency AS source_currency, b.currency AS target_currency,"
+                " a.type AS source_type, b.type AS target_type"
                 " FROM accounts a JOIN accounts b ON b.user_id=a.user_id"
                 " WHERE a.id=? AND b.id=? AND a.id<>b.id AND a.user_id=?",
                 (account_id, reassign_to, uid),
@@ -396,6 +410,8 @@ def delete_account(
                 raise HTTPException(400, "unknown reassign target")
             if row_str(target, "source_currency") != row_str(target, "target_currency"):
                 raise HTTPException(409, "cannot reassign transactions across currencies")
+            if (target["source_type"] == "tracking") != (target["target_type"] == "tracking"):
+                raise HTTPException(409, "cannot reassign transactions across the budget boundary")
             if c.execute(
                 "SELECT 1 FROM transactions a JOIN transactions b ON a.transfer_id=b.transfer_id"
                 " WHERE a.account_id=? AND b.account_id=? LIMIT 1",

@@ -25,7 +25,8 @@ const swatchStyle = (color: string): SwatchStyle => ({ "--swatch": color });
 const ACCOUNT_TYPES = [
     { value: "card", label: "Card" },
     { value: "cash", label: "Cash" },
-    { value: "savings", label: "Savings" },
+    { value: "savings", label: "Savings (on budget)" },
+    { value: "tracking", label: "Tracking (off budget)" },
     { value: "other", label: "Other" },
 ];
 
@@ -162,6 +163,12 @@ export function AccountEditTab({
                     autoFocus
                 />
                 <FSelect label="Type" value={type} onChange={setType} data={ACCOUNT_TYPES} />
+                <Txt tone="secondary" caption>
+                    {type === "tracking"
+                        ? "This balance is tracked but is not available for budgeting. Transfers to or from budget accounts need a category."
+                        : "This balance is available for budgeting, including savings accounts."}
+                    {!isNew && " Budget participation cannot change after transactions exist."}
+                </Txt>
                 <div>
                     <div className="appearance-head">
                         <Txt tone="secondary" caption>

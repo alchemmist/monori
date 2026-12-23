@@ -24,7 +24,7 @@ export const dashboardLayoutSchema = z.object({
         .refine((items) => new Set(items.map(({ i }) => i)).size === items.length),
 });
 
-export const accountTypeSchema = z.enum(["card", "cash", "savings", "other"]);
+export const accountTypeSchema = z.enum(["card", "cash", "savings", "other", "tracking"]);
 export const categoryGroupKindSchema = z.enum(["income", "expense", "goal"]);
 export const connectionStatusSchema = z.enum([
     "disconnected",

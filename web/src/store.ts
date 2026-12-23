@@ -1783,6 +1783,15 @@ export const useStore = create<StoreState>((set, get) => ({
     async patchAccount(id, patch) {
         if (!isDemo()) await api.patchAccount(id, patch);
         const snapshot = requireSnapshot(get().snapshot);
+        if (
+            isDemo() &&
+            patch.type !== undefined &&
+            (snapshot.accounts.find((a) => a.id === id)?.type === "tracking") !==
+                (patch.type === "tracking") &&
+            snapshot.transactions.some((t) => t.accountId === id)
+        ) {
+            throw new Error("Budget participation cannot change after transactions exist");
+        }
         const accounts = snapshot.accounts.map((a) => (a.id === id ? { ...a, ...patch } : a));
         set({ snapshot: { ...snapshot, accounts } });
     },
@@ -1790,6 +1799,15 @@ export const useStore = create<StoreState>((set, get) => ({
     async deleteAccount(id, reassignTo) {
         if (!isDemo()) await api.deleteAccount(id, reassignTo);
         const snapshot = requireSnapshot(get().snapshot);
+        if (
+            isDemo() &&
+            reassignTo != null &&
+            (snapshot.accounts.find((a) => a.id === id)?.type === "tracking") !==
+                (snapshot.accounts.find((a) => a.id === reassignTo)?.type === "tracking") &&
+            snapshot.transactions.some((t) => t.accountId === id)
+        ) {
+            throw new Error("Cannot reassign transactions across the budget boundary");
+        }
         set({
             snapshot: {
                 ...snapshot,
@@ -1904,6 +1922,12 @@ export const useStore = create<StoreState>((set, get) => ({
                 ...(get().hiddenTx ?? []).map((t) => t.id),
             ) + 1;
         const transferId = `demo-convert-${id}`;
+        const budgetLeg = transferBudgetCategory(
+            snapshot,
+            original.amount < 0 ? original.accountId : accountId,
+            original.amount < 0 ? accountId : original.accountId,
+            original.categoryId,
+        );
         const paired: Transaction = {
             id,
             accountId,
@@ -1911,7 +1935,7 @@ export const useStore = create<StoreState>((set, get) => ({
             date: original.date,
             description: "Transfer",
             bankCategory: "",
-            categoryId: null,
+            categoryId: budgetLeg?.accountId === accountId ? budgetLeg.categoryId : null,
             transferId,
             comment: original.comment,
             source: "transfer",
@@ -1922,7 +1946,16 @@ export const useStore = create<StoreState>((set, get) => ({
                 transactionsTotal: (snapshot.transactionsTotal ?? snapshot.transactions.length) + 1,
                 transactions: [
                     ...snapshot.transactions.map((t) =>
-                        t.id === txId ? { ...t, transferId, categoryId: null } : t,
+                        t.id === txId
+                            ? {
+                                  ...t,
+                                  transferId,
+                                  categoryId:
+                                      budgetLeg?.accountId === t.accountId
+                                          ? budgetLeg.categoryId
+                                          : null,
+                              }
+                            : t,
                     ),
                     paired,
                 ].sort(compareTx),
@@ -1949,6 +1982,12 @@ export const useStore = create<StoreState>((set, get) => ({
             const snapshot = requireSnapshot(get().snapshot);
             const nextId = Math.max(0, ...snapshot.transactions.map((t) => t.id)) + 1;
             const transferId = `demo-${nextId}`;
+            const budgetLeg = transferBudgetCategory(
+                snapshot,
+                body.fromAccountId,
+                body.toAccountId,
+                body.categoryId,
+            );
             const rows = [
                 { accountId: body.fromAccountId, amount: -body.amount },
                 { accountId: body.toAccountId, amount: body.amount },
@@ -1959,7 +1998,7 @@ export const useStore = create<StoreState>((set, get) => ({
                 description: "Transfer",
                 bankCategory: "",
                 mcc: "",
-                categoryId: null,
+                categoryId: budgetLeg?.accountId === r.accountId ? budgetLeg.categoryId : null,
                 accountId: r.accountId,
                 transferId,
                 comment: body.comment ?? "",
@@ -1999,7 +2038,18 @@ export const useStore = create<StoreState>((set, get) => ({
         const { snapshot, txProgress } = get();
         const out = snapshot?.transactions.find((t) => t.id === outTxId);
         const incoming = snapshot?.transactions.find((t) => t.id === inTxId);
-        if (!demo && (accounts || txProgress || !out || !incoming)) {
+        if (
+            !demo &&
+            (accounts ||
+                txProgress ||
+                !out ||
+                !incoming ||
+                snapshot?.accounts.some(
+                    (a) =>
+                        a.type === "tracking" &&
+                        (a.id === out.accountId || a.id === incoming.accountId),
+                ) === true)
+        ) {
             await get().load();
             return transferId;
         }
@@ -2011,6 +2061,15 @@ export const useStore = create<StoreState>((set, get) => ({
                 (accounts?.toAccountId ?? incoming.accountId)
         )
             throw new Error("Choose two different accounts");
+        const source = accounts?.fromAccountId ?? out.accountId;
+        const target = accounts?.toAccountId ?? incoming.accountId;
+        const sourceTracking = snapshot.accounts.find((a) => a.id === source)?.type === "tracking";
+        const budgetLeg = transferBudgetCategory(
+            snapshot,
+            source,
+            target,
+            accounts?.categoryId ?? (sourceTracking ? incoming.categoryId : out.categoryId),
+        );
         set({
             snapshot: {
                 ...snapshot,
@@ -2023,7 +2082,10 @@ export const useStore = create<StoreState>((set, get) => ({
                                       ? accounts?.fromAccountId
                                       : accounts?.toAccountId) ?? t.accountId,
                               transferId,
-                              categoryId: null,
+                              categoryId:
+                                  budgetLeg?.accountId === (t.id === outTxId ? source : target)
+                                      ? budgetLeg.categoryId
+                                      : null,
                           }
                         : t,
                 ),
@@ -2407,6 +2469,25 @@ export function resetStoreForTests() {
         },
         true,
     );
+}
+
+function transferBudgetCategory(
+    snapshot: Snapshot,
+    from: Id,
+    to: Id,
+    categoryId: Id | null | undefined,
+) {
+    const fromTracking = snapshot.accounts.find((a) => a.id === from)?.type === "tracking";
+    const toTracking = snapshot.accounts.find((a) => a.id === to)?.type === "tracking";
+    if (fromTracking === toTracking) return null;
+    const category = snapshot.categories.find((c) => c.id === categoryId);
+    const kind = snapshot.groups.find((g) => g.id === category?.groupId)?.kind;
+    if (!category || (fromTracking ? kind !== "income" : kind !== "expense" && kind !== "goal")) {
+        throw new Error(
+            "Select a matching category on the budget side before linking this transfer",
+        );
+    }
+    return { accountId: fromTracking ? to : from, categoryId: category.id };
 }
 
 function refundTargets(snapshot: Snapshot, refund: Transaction): Record<string, (string | null)[]> {

@@ -243,6 +243,7 @@ def _validate_links(c: dbmod.DatabaseConnection, purchase: int) -> None:
         SELECT p.date AS purchased, COALESCE(s.amount,p.amount) AS debit,
         p.account_id AS bank, a.currency AS currency, CAST(r.part_uid AS TEXT) AS part,
         t.id, t.date, t.amount, t.account_id, b.currency AS credit_currency,
+        a.type AS purchase_type, b.type AS refund_type,
         s.id AS split_id FROM refund_links r
         JOIN transactions p ON p.id=r.original_tx_id JOIN accounts a ON a.id=p.account_id
         JOIN transactions t ON t.id=r.refund_tx_id JOIN accounts b ON b.id=t.account_id
@@ -251,6 +252,8 @@ def _validate_links(c: dbmod.DatabaseConnection, purchase: int) -> None:
         """,
         (purchase,),
     ):
+        if (row["purchase_type"] == "tracking") != (row["refund_type"] == "tracking"):
+            raise HTTPException(400, "refunds cannot cross the budget boundary; use a transfer")
         if row["part"] is not None and row["split_id"] is None:
             raise HTTPException(409, "linked split part no longer exists")
         part = row_str(row, "part") if row["part"] is not None else "whole"
@@ -565,8 +568,15 @@ def patch_transaction(
                 raise HTTPException(400, "split the transfer before changing its amount")
             if patch.account_id not in (None, transaction.account_id):
                 raise HTTPException(400, "split the transfer before changing its account")
-            if patch.category_id not in (None, 0):
-                raise HTTPException(400, "transfers must stay uncategorized")
+            if patch.category_id is not None and (
+                (transaction.category_id is None) != (patch.category_id == 0)
+            ):
+                raise HTTPException(
+                    400,
+                    "budget transfers require a category"
+                    if transaction.category_id is not None
+                    else "transfers must stay uncategorized",
+                )
         link = c.execute(
             "SELECT original_tx_id FROM refund_links WHERE refund_tx_id=?", (tx_id,)
         ).fetchone()
@@ -692,6 +702,7 @@ def refund_suggestions(
         rows = c.execute(
             "SELECT t.* FROM transactions t JOIN accounts a ON a.id=t.account_id"
             " JOIN accounts b ON b.id=? AND b.currency=a.currency"
+            " AND (a.type='tracking')=(b.type='tracking')"
             " WHERE a.user_id=? AND t.amount<0 AND t.date<=? AND t.transfer_id IS NULL"
             " AND (t.category_id IS NULL OR EXISTS (SELECT 1 FROM categories c"
             " JOIN category_groups g ON g.id=c.group_id"
@@ -961,6 +972,17 @@ def delete_transaction(
 
 
 def _check_selection(c: dbmod.DatabaseConnection, uid: int, body: BulkBody) -> None:
+    if (
+        body.action in ("categorize", "move")
+        and body.category_id in (None, 0)
+        and c.execute(
+            "SELECT 1 FROM transactions t JOIN accounts a ON a.id=t.account_id"
+            " WHERE a.user_id=? AND t.id IN (SELECT value FROM json_each(?))"
+            " AND t.transfer_id IS NOT NULL AND t.category_id IS NOT NULL LIMIT 1",
+            (uid, json.dumps(body.ids)),
+        ).fetchone()
+    ):
+        raise HTTPException(400, "budget transfers require a category")
     if body.expected is None:
         return
     if len(body.expected) != len(body.ids):

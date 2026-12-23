@@ -45,7 +45,7 @@ CREATE TABLE IF NOT EXISTS accounts (
   id INTEGER PRIMARY KEY,
   user_id INTEGER REFERENCES users (id),
   name TEXT NOT NULL,
-  type TEXT NOT NULL DEFAULT 'other' CHECK (type IN ('card', 'cash', 'savings', 'other')),
+  type TEXT NOT NULL DEFAULT 'other' CONSTRAINT ck_accounts_type CHECK (type IN ('card', 'cash', 'savings', 'other', 'tracking')),
   currency TEXT NOT NULL DEFAULT 'RUB',
   sort INTEGER NOT NULL DEFAULT 0,
   archived INTEGER NOT NULL DEFAULT 0,

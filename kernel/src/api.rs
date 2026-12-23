@@ -196,6 +196,7 @@ impl Book {
             State {
                 currency: self.state.currency.clone(),
                 accounts: vec![],
+                tracking_accounts: self.state.tracking_accounts.clone(),
                 facts: vec![],
                 categories: self.state.categories.clone(),
                 groups: self.state.groups.clone(),

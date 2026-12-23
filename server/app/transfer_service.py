@@ -24,6 +24,7 @@ from monori.server.app.db_records import (
     db_int,
     db_optional_str,
     db_str,
+    row_int,
 )
 from monori.server.app.db_types import DatabaseConnection
 from monori.server.app.importer import tx_hash
@@ -124,6 +125,43 @@ class LinkRequest:
     account_names: tuple[str, str] | None = None
     from_account_id: int | None = None
     to_account_id: int | None = None
+    category_id: int | None = None
+
+
+def _budget_category(
+    c: DatabaseConnection,
+    uid: int,
+    request: LinkRequest,
+    targets: tuple[int, int],
+    rows: tuple[TransactionRecord, TransactionRecord],
+) -> tuple[int, int] | None:
+    source, target = targets
+    out_row, in_row = rows
+    accounts = c.execute(
+        "SELECT id, type FROM accounts WHERE user_id=? AND id IN (?, ?)",
+        (uid, source, target),
+    ).fetchall()
+    tracking = {row_int(row, "id") for row in accounts if row["type"] == "tracking"}
+    if (source in tracking) == (target in tracking):
+        if request.category_id is not None:
+            msg = "only transfers across the budget boundary need a category"
+            raise LinkError(msg)
+        return None
+    budget_leg = in_row if source in tracking else out_row
+    category = request.category_id if request.category_id is not None else budget_leg.category_id
+    sign = 1 if source in tracking else -1
+    if (
+        category is None
+        or not c.execute(
+            "SELECT 1 FROM categories cat JOIN category_groups g ON g.id=cat.group_id"
+            " JOIN category_group_types t ON t.id=g.type_id"
+            " WHERE cat.id=? AND g.user_id=? AND t.transaction_sign=?",
+            (category, uid, sign),
+        ).fetchone()
+    ):
+        msg = "select a matching category on the budget side before linking this transfer"
+        raise LinkError(msg)
+    return budget_leg.id, category
 
 
 def _validate_review(
@@ -203,6 +241,7 @@ def link(
         msg = "adjustments and linked refunds cannot become transfers"
         raise LinkError(msg)
     _validate_review(c, uid, request, (out_row.account_id, in_row.account_id), (source, target))
+    budget_category = _budget_category(c, uid, request, (source, target), (out_row, in_row))
     _move_leg(c, out_row, source)
     _move_leg(c, in_row, target)
     transfer_id = uuid.uuid4().hex
@@ -232,6 +271,9 @@ def link(
         "UPDATE transactions SET transfer_id=?, category_id=NULL WHERE id IN (?, ?)",
         (transfer_id, request.out_tx_id, request.in_tx_id),
     )
+    if budget_category is not None:
+        transaction, category = budget_category
+        c.execute("UPDATE transactions SET category_id=? WHERE id=?", (category, transaction))
     c.execute(
         "DELETE FROM transfer_rejections WHERE out_tx_id=? AND in_tx_id=?",
         (request.out_tx_id, request.in_tx_id),

@@ -1,0 +1,85 @@
+import { afterEach, beforeEach, expect, it } from "vitest";
+import { useStore } from "./store.js";
+import { buildSnapshot } from "./test/render.js";
+import { computeRange } from "./engine/budget.js";
+
+beforeEach(() => {
+    window.history.replaceState({}, "", "/demo");
+    useStore.setState({
+        snapshot: buildSnapshot({
+            accounts: [
+                { id: 1, type: "savings", openingBalance: 5000, openingDate: "2026-01-01" },
+                { id: 2, type: "tracking", openingBalance: 10000, openingDate: "2026-01-01" },
+            ],
+            groups: [
+                { id: 1, kind: "income" },
+                { id: 2, kind: "expense" },
+            ],
+            categories: [
+                { id: 1, groupId: 1 },
+                { id: 2, groupId: 2 },
+            ],
+            budgets: [{ categoryId: 2, year: 2026, month: 1, amount: 500 }],
+            transactions: [],
+            transfers: [],
+        }),
+    });
+});
+afterEach(() => window.history.replaceState({}, "", "/"));
+const snapshot = () => useStore.getState().snapshot!;
+const budget = () => computeRange(snapshot(), 2026, 2026).get(2026)!;
+
+it("excludes tracking openings and applies both directions of demo transfers", async () => {
+    expect(budget().available[0]).toBe(4500);
+    await useStore.getState().createTransfer({
+        fromAccountId: 1,
+        toAccountId: 2,
+        categoryId: 2,
+        amount: 500,
+        date: "2026-01-02",
+    });
+    expect(budget().byCategory.get(2)![0]!.balance).toBe(0);
+    expect(budget().available[0]).toBe(4500);
+    await useStore.getState().createTransfer({
+        fromAccountId: 2,
+        toAccountId: 1,
+        categoryId: 1,
+        amount: 100,
+        date: "2026-02-01",
+    });
+    expect(budget().income[1]).toBe(100);
+    expect(budget().available[1]).toBe(4600);
+});
+
+it("rejects a missing or wrong category without creating demo rows", async () => {
+    const body = { fromAccountId: 1, toAccountId: 2, amount: 500, date: "2026-01-02" };
+    await expect(useStore.getState().createTransfer(body)).rejects.toThrow(/category/);
+    await expect(useStore.getState().createTransfer({ ...body, categoryId: 1 })).rejects.toThrow(
+        /category/,
+    );
+    expect(snapshot().transactions).toHaveLength(0);
+});
+
+it("preserves the budget category when converting and linking demo transactions", async () => {
+    useStore.setState({
+        snapshot: {
+            ...snapshot(),
+            transactions: buildSnapshot({
+                transactions: [
+                    { id: 1, accountId: 1, amount: -300, categoryId: 2, date: "2026-01-02" },
+                    { id: 2, accountId: 2, amount: 300, date: "2026-01-02" },
+                    { id: 3, accountId: 1, amount: -200, categoryId: 2, date: "2026-01-03" },
+                ],
+            }).transactions,
+        },
+    });
+    await useStore.getState().linkTransfer(1, 2);
+    await useStore.getState().convertToTransfer(3, 2);
+    expect(snapshot().transactions.find((t) => t.id === 1)?.categoryId).toBe(2);
+    expect(snapshot().transactions.find((t) => t.id === 3)?.categoryId).toBe(2);
+    expect(budget().byCategory.get(2)![0]!.balance).toBe(0);
+    await expect(useStore.getState().patchAccount(2, { type: "savings" })).rejects.toThrow(
+        /participation/,
+    );
+    await expect(useStore.getState().deleteAccount(2, 1)).rejects.toThrow(/boundary/);
+});
