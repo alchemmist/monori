@@ -393,10 +393,16 @@ load-sqlite:
 load-report:
 	python3 performance/report.py --input reports/perf --output reports/perf/summary.md
 
-# One at a time. Stryker mutates web/src in place, so a second run started while the first is
-# still going has the first run's mutants under its feet and neither result can be trusted.
+# One at a time, enforced below rather than only warned about: Stryker mutates web/src in place,
+# so a second run started while the first is still going has the first run's mutants under its
+# feet, and neither result can be trusted. The check costs one process scan.
 m-front:
 	@set +e; \
+	if ps -eo args | grep -q "[s]tryker run"; then \
+		echo "REFUSING to start: another stryker run is already mutating web/src in place."; \
+		echo "Watch it instead of starting a second one: tail -f <its log>."; \
+		exit 1; \
+	fi; \
 	thr=$(MUTATION_THRESHOLD); \
 	echo "── stryker: building the per-test coverage map; mutation progress begins after this phase ──"; \
 	( cd web && MUTATION_THRESHOLD=$$thr ./node_modules/.bin/stryker run stryker.conf.ts ); web=$$?; \
@@ -426,8 +432,15 @@ m-front-diff:
 	node scripts/mutation-diff-gate.mjs "$(BASE)" web/reports/stryker-incremental.json "$(MUTATION_DIFF_THRESHOLD)"; gate=$$?; \
 	if [ $$web -ne 0 ] || [ $$gate -ne 0 ]; then exit 1; fi
 
+# Same reason as m-front: mutmut runs every mutant in one shared /tmp sandbox, so a second
+# sweep on this machine reads and writes the first sweep's tree and both results are junk.
 m-back:
 	@set +e; \
+	if ps -eo args | grep -q "[m]utmut run"; then \
+		echo "REFUSING to start: a mutmut sweep is already running on this machine."; \
+		echo "Watch it instead of starting a second one: tail -f mutmut-stderr.log."; \
+		exit 1; \
+	fi; \
 	thr=$(MUTATION_THRESHOLD); \
 	( mkdir -p mutants && uv run --locked --group mutation scripts/mutmut.sh run --max-children $(MUTATION_JOBS) 2>mutmut-stderr.log ); mutmut=$$?; \
 	mv mutmut-stderr.log mutants/mutmut-stderr.log; \
