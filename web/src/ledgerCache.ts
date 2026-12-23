@@ -12,7 +12,7 @@ export function forgetLedger() {
 
 // Only the ciphertext and nonce are durable. Bind each entry to the exact
 // paging request. A cached page is never returned without server validation.
-export async function ledgerCache(url: string, token: string | null) {
+export async function ledgerCache(url: string, token: string | null, expected?: string) {
     if (token == null || token === "") return;
     const epoch = generation;
     try {
@@ -31,7 +31,7 @@ export async function ledgerCache(url: string, token: string | null) {
             {
                 name: "HKDF",
                 hash: "SHA-256",
-                salt: encoder.encode(sqlite ? "monori-sqlite-rows-v2" : name),
+                salt: encoder.encode(sqlite ? "monori-sqlite-rows-v3" : name),
                 info: encoder.encode(url),
             },
             material,
@@ -41,9 +41,16 @@ export async function ledgerCache(url: string, token: string | null) {
         );
         const address = `/__monori_cache__/ledger${url}`;
         let update = false;
-        const save = async (data: ArrayBuffer) => {
+        const save = async (data: ArrayBuffer, revision: string | null = null) => {
             if (!cache) {
-                await sqlitePage(address, current, key, new Uint8Array(data), update);
+                await sqlitePage(
+                    address,
+                    current,
+                    key,
+                    new Uint8Array(data.slice(0)),
+                    update,
+                    revision,
+                );
                 return;
             }
             const iv = crypto.getRandomValues(new Uint8Array(12));
@@ -51,7 +58,10 @@ export async function ledgerCache(url: string, token: string | null) {
             if (current()) await cache.put(address, new Response(new Blob([iv, encrypted])));
         };
         if (!cache) {
-            const data = await sqlitePage(address, current, key);
+            const stored = await sqlitePage(address, current, key);
+            if (stored && expected !== undefined && stored.revision === expected && current())
+                return { save, data: stored.data, verified: expected };
+            const data = stored?.data;
             update = data !== undefined;
             return data ? { save, data, etag: await pageTag(data) } : { save };
         }

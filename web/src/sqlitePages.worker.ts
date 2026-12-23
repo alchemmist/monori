@@ -7,7 +7,7 @@ async function open(directory: string) {
     return sqlite.installOpfsSAHPoolVfs({ directory, initialCapacity: 3 });
 }
 let pool: Awaited<ReturnType<typeof open>> | undefined;
-async function execute({ directory, address, key, bytes, update }: PageRequest) {
+async function execute({ directory, address, key, bytes, update, revision }: PageRequest) {
     if (pool) await pool.unpauseVfs();
     else pool = await open(directory);
     try {
@@ -25,7 +25,7 @@ async function execute({ directory, address, key, bytes, update }: PageRequest) 
             const manifest = header instanceof Uint8Array ? header : undefined;
             if (bytes) {
                 const previous = update ? manifest : undefined;
-                const batch = await sealRecords(key, bytes, previous);
+                const batch = await sealRecords(key, bytes, previous, revision);
                 db.transaction(() => {
                     if (!previous)
                         db.exec({ sql: "DELETE FROM records WHERE address=?", bind: [address] });
@@ -66,6 +66,6 @@ async function execute({ directory, address, key, bytes, update }: PageRequest) 
 }
 self.onmessage = (event: MessageEvent<PageRequest>) => {
     void execute(event.data)
-        .then((data) => self.postMessage(data, { transfer: data ? [data] : [] }))
+        .then((data) => self.postMessage(data, { transfer: data ? [data.data] : [] }))
         .catch(() => self.postMessage(null));
 };

@@ -5,6 +5,7 @@ export interface PageRequest {
     address: string;
     key: CryptoKey;
     update: boolean;
+    revision: string | null;
     bytes?: Uint8Array<ArrayBuffer>;
 }
 
@@ -16,6 +17,7 @@ export function sqlitePage(
     key: CryptoKey,
     bytes?: Uint8Array<ArrayBuffer>,
     update = false,
+    revision: string | null = null,
 ) {
     return navigator.locks.request(directory, async () => {
         if (!current()) return;
@@ -23,15 +25,16 @@ export function sqlitePage(
             type: "module",
         });
         const client = worker;
+        type Reply = { data: ArrayBuffer; revision: string | null };
         try {
-            return await new Promise<ArrayBuffer | undefined>((resolve, reject) => {
+            return await new Promise<Reply | undefined>((resolve, reject) => {
                 const fail = () => reject(new Error("Ledger storage unavailable"));
                 const timeout = setTimeout(fail, 5000);
                 client.onerror = client.onmessageerror = () => {
                     clearTimeout(timeout);
                     fail();
                 };
-                client.onmessage = (event: MessageEvent<ArrayBuffer | null | undefined>) => {
+                client.onmessage = (event: MessageEvent<Reply | null | undefined>) => {
                     clearTimeout(timeout);
                     if (event.data === null) fail();
                     else resolve(event.data);
@@ -41,6 +44,7 @@ export function sqlitePage(
                     address,
                     key,
                     update,
+                    revision,
                     ...(bytes ? { bytes } : {}),
                 };
                 client.postMessage(request);

@@ -33,7 +33,11 @@ test("validates SQLite pages after reload and drops the private directory on log
     );
     await page.reload();
     await expect(page.locator(".tx-count")).toHaveText("101 transactions");
-    expect(statuses).toEqual([200, 304]);
+    expect(statuses).toEqual([200]);
+    await user.api.addTransaction({ accountId, amount: -650, description: "New purchase" });
+    await page.reload();
+    await expect(page.locator(".tx-count")).toHaveText("102 transactions");
+    expect(statuses).toEqual([200, 200]);
     await gotoSection(page, "Settings");
     await page.getByRole("button", { name: "Log out" }).click();
     await expect.poll(exists).toBe(false);

@@ -1,3 +1,5 @@
+import { revisions } from "./engine/ledger.js";
+import { buildSnapshot } from "./test/render.js";
 import { openRecords, sealRecords } from "./sqliteRecords.js";
 import { webcrypto } from "node:crypto";
 import { Blob } from "node:buffer";
@@ -127,8 +129,8 @@ it("stores only encrypted pages in SQLite and invalidates queued writes on logou
         class {
             onmessage!: (e: { data: unknown }) => void;
             terminate = terminate;
-            async postMessage({ bytes, key }: import("./sqlitePages.js").PageRequest) {
-                if (bytes) payload = await sealRecords(key, bytes);
+            async postMessage({ bytes, key, revision }: import("./sqlitePages.js").PageRequest) {
+                if (bytes) payload = await sealRecords(key, bytes, undefined, revision);
                 const data = payload
                     ? await openRecords(key, payload.manifest, payload.changed)
                     : undefined;
@@ -137,7 +139,23 @@ it("stores only encrypted pages in SQLite and invalidates queued writes on logou
         },
     );
     const page = await ledgerCache(url, token);
-    await page?.save(packet.buffer);
+    await page?.save(packet.buffer, "0");
+    expect((await ledgerCache(url, token, "0"))?.verified).toBe("0");
+    expect((await ledgerCache(url, token, "1"))?.verified).toBeUndefined();
+    const snapshot = buildSnapshot();
+    revisions.set(snapshot, "0");
+    const fetch = vi
+        .fn<typeof globalThis.fetch>()
+        .mockResolvedValueOnce(
+            new Response(null, { status: 304, headers: { "X-Monori-Ledger": "1" } }),
+        );
+    vi.stubGlobal("fetch", fetch);
+    expect((await api.transactions({ snapshot })).total).toBe(0);
+    expect(fetch).not.toHaveBeenCalled();
+    revisions.set(snapshot, "1");
+    expect((await api.transactions({ snapshot })).total).toBe(0);
+    expect(fetch).toHaveBeenCalledOnce();
+    await vi.waitFor(async () => expect((await ledgerCache(url, token, "1"))?.verified).toBe("1"));
     expect(cache.put).not.toHaveBeenCalled();
     expect(payload?.changed.get(0)?.length).toBe(packet.length + 28);
     expect((await ledgerCache(url, token))?.data).toEqual(packet.buffer);
@@ -193,15 +211,19 @@ it("authenticates record identity and only rewrites changed slots", async () => 
     );
     const { manifest, changed } = await sealRecords(key, original);
     expect(changed.size).toBe(3);
-    expect(await openRecords(key, manifest, changed)).toEqual(original.buffer);
+    expect(await openRecords(key, manifest, changed)).toEqual({
+        data: original.buffer,
+        revision: null,
+    });
     const altered = original.slice();
     altered[altered.length - 1] = 102;
     const edit = await sealRecords(key, altered, manifest);
     expect([...edit.changed.keys()]).toEqual([2]);
     expect(await openRecords(key, edit.manifest, changed)).toBeUndefined();
-    expect(await openRecords(key, edit.manifest, new Map([...changed, ...edit.changed]))).toEqual(
-        altered.buffer,
-    );
+    expect(await openRecords(key, edit.manifest, new Map([...changed, ...edit.changed]))).toEqual({
+        data: altered.buffer,
+        revision: null,
+    });
     const swapped = new Map(changed);
     swapped.set(1, changed.get(2)!);
     expect(await openRecords(key, manifest, swapped)).toBeUndefined();
@@ -209,7 +231,13 @@ it("authenticates record identity and only rewrites changed slots", async () => 
     expect(await openRecords(key, manifest, swapped)).toBeUndefined();
     const empty = await sealRecords(key, packet, manifest);
     expect(empty.removed).toEqual([1, 2]);
-    expect(await openRecords(key, empty.manifest, empty.changed)).toEqual(packet.buffer);
+    expect(await openRecords(key, empty.manifest, empty.changed)).toEqual({
+        data: packet.buffer,
+        revision: null,
+    });
+    await expect(sealRecords(key, packet, undefined, "9223372036854775808")).rejects.toThrow(
+        "Invalid ledger revision",
+    );
     const duplicate = original.slice();
     duplicate[7] = 2;
     await expect(sealRecords(key, duplicate)).rejects.toThrow("Duplicate");

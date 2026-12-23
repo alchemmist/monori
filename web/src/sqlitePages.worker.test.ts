@@ -48,7 +48,13 @@ it("releases SQLite handles before returning a hit, miss, write or error", async
             "encrypt",
             "decrypt",
         ]);
-        const data = { address: "a", directory: "test", key, update: false };
+        const data = {
+            address: "a",
+            directory: "test",
+            key,
+            update: false,
+            revision: "9007199254740993",
+        };
         const bytes = new Uint8Array([77, 70, 75, 76, 1, 0, 0]);
         const initial = Uint8Array.from(
             atob(
@@ -82,7 +88,7 @@ it("releases SQLite handles before returning a hit, miss, write or error", async
             undefined,
             undefined,
             undefined,
-            bytes.buffer,
+            { data: bytes.buffer, revision: "9007199254740993" },
             null,
         ]);
     } finally {

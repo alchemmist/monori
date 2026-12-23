@@ -4,7 +4,7 @@ import init, { LedgerPage } from "../mfk/mfk_wasm.js";
 // Replace the transient end with the stable SQLite slot before sealing the
 // ordered directory. Neither transaction IDs nor fingerprints go to disk in clear.
 const stride = 44;
-const directoryContext = new TextEncoder().encode("monori-directory-v1");
+const directoryContext = new TextEncoder().encode("monori-directory-v2");
 type Bytes = Uint8Array<ArrayBuffer>;
 
 async function seal(key: CryptoKey, additionalData: Bytes, bytes: Bytes) {
@@ -30,22 +30,28 @@ function open(key: CryptoKey, additionalData: Bytes, bytes: Uint8Array) {
 export async function directory(key: CryptoKey, encrypted: Uint8Array) {
     const bytes = await open(key, directoryContext, encrypted);
     const view = new DataView(bytes);
+    const revision = view.getBigUint64(0, true);
     const index = new Map<bigint, { slot: number; context: Bytes }>();
-    for (let i = 0; i < bytes.byteLength; i += stride) {
+    for (let i = 8; i < bytes.byteLength; i += stride) {
         index.set(view.getBigInt64(i + 4, true), {
             slot: view.getUint32(i, true),
             context: new Uint8Array(bytes, i, stride),
         });
     }
-    return index;
+    return { index, revision: revision === 0n ? null : String(revision - 1n) };
 }
 
-export async function sealRecords(key: CryptoKey, packet: Bytes, previous?: Uint8Array) {
+export async function sealRecords(
+    key: CryptoKey,
+    packet: Bytes,
+    previous?: Uint8Array,
+    revision: string | null = null,
+) {
     await init();
     const layout = LedgerPage.record_layout(packet).slice();
     const view = new DataView(layout.buffer);
     const old = previous
-        ? await directory(key, previous)
+        ? (await directory(key, previous)).index
         : new Map<bigint, { slot: number; context: Bytes }>();
     const occupied = new Set(Array.from(old.values(), (v) => v.slot));
     const changed = new Map<number, Bytes>();
@@ -74,7 +80,15 @@ export async function sealRecords(key: CryptoKey, packet: Bytes, previous?: Uint
         start = end;
     }
     await Promise.all(changes);
-    const manifest = await seal(key, directoryContext, layout);
+    const packed = new Uint8Array(layout.length + 8);
+    // Zero denotes a legacy response without a durable revision. Avoid JS number conversion.
+    if (revision !== null) {
+        if (!/^(0|[1-9]\d{0,18})$/.test(revision) || BigInt(revision) > 0x7fffffffffffffffn)
+            throw new Error("Invalid ledger revision");
+        new DataView(packed.buffer).setBigUint64(0, BigInt(revision) + 1n, true);
+    }
+    packed.set(layout, 8);
+    const manifest = await seal(key, directoryContext, packed);
     return { manifest, changed, removed: Array.from(old.values(), (entry) => entry.slot) };
 }
 
@@ -84,7 +98,7 @@ export async function openRecords(
     records: Map<number, Uint8Array>,
 ) {
     try {
-        const order = await directory(key, manifest);
+        const { index: order, revision } = await directory(key, manifest);
         const chunks = await Promise.all(
             Array.from(order.values(), ({ slot, context }) =>
                 open(key, context, records.get(slot)!),
@@ -96,7 +110,7 @@ export async function openRecords(
             packet.set(new Uint8Array(chunk), offset);
             offset += chunk.byteLength;
         }
-        return packet.buffer;
+        return { data: packet.buffer, revision };
     } catch {
         return undefined;
     }

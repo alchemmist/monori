@@ -189,7 +189,13 @@ function warmLedger(owner: Snapshot, token: string | null) {
             token === localStorage.getItem("monori_token") &&
             offset < (snapshot.transactionsTotal ?? offset)
         ) {
-            const pending = api.transactions({ limit: TX_CHUNK, offset }).catch(() => null);
+            const pending = api
+                .transactions({
+                    limit: TX_CHUNK,
+                    offset,
+                    ...(revisions.has(snapshot) ? { snapshot } : {}),
+                })
+                .catch(() => null);
             pages.set(offset, pending);
             const page = await pending;
             if (!page) break;
@@ -694,7 +700,13 @@ export const useStore = create<StoreState>((set, get) => ({
                 const queued = pages?.get(offset);
                 const cached = queued && (await queued);
                 if (generation !== fillGeneration) return;
-                const page = cached ?? (await api.transactions({ limit: TX_CHUNK, offset }));
+                const page =
+                    cached ??
+                    (await api.transactions({
+                        limit: TX_CHUNK,
+                        offset,
+                        ...(revisions.has(snapshot) ? { snapshot } : {}),
+                    }));
                 if (generation !== fillGeneration) return;
                 if (ownerToken !== localStorage.getItem("monori_token"))
                     throw new Error("Ledger session changed");
