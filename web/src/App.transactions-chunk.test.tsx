@@ -27,7 +27,7 @@ it("waits for the transaction route chunk and commits its first rows before star
         expect(screen.getByTestId("loaded-transactions")).toBeInTheDocument();
     });
     const load = vi.fn(async (options?: { ledgerEntry?: boolean }) => {
-        if (options?.ledgerEntry)
+        if (options?.ledgerEntry === true)
             useStore.setState({
                 snapshot: { ...snapshot, transactionsTotal: 2 },
                 txProgress: { loaded: 1, total: 2, start },
