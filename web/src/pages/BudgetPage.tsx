@@ -65,7 +65,10 @@ export default function BudgetPage({
     const [creatingYear, setCreatingYear] = useState(false);
 
     const range = useMemo(
-        () => (results.has(year) ? results : computeRange(snapshot, firstYear, lastYear)),
+        () =>
+            results.has(year) && (year === firstYear || results.has(year - 1))
+                ? results
+                : computeRange(snapshot, firstYear, lastYear),
         [results, year, snapshot, firstYear, lastYear],
     );
     const res = range.get(year);

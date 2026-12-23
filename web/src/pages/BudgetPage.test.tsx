@@ -6,6 +6,7 @@ import {
     resetStore,
     screen,
     seed,
+    tx,
     waitFor,
     within,
     type SnapshotPatch,
@@ -13,6 +14,7 @@ import {
 import { useStore } from "../store.js";
 import BudgetPage from "./BudgetPage.jsx";
 import type { UserEvent } from "@testing-library/user-event";
+import { computeRange } from "../engine/budget.js";
 import type { BudgetMonth, BudgetYearResult } from "../engine/budget.js";
 
 const YEAR = 2026;
@@ -171,6 +173,30 @@ describe("BudgetPage", () => {
                     lastYear={YEAR}
                 />,
             );
+            expect(container.querySelector(".yg-msum__break .yg-break__val")?.textContent).toBe(
+                "777",
+            );
+        });
+
+        it("loads the missing predecessor when selecting the earlier bootstrap year", async () => {
+            pinSystemDate();
+            const snapshot = seed({
+                transactions: [
+                    tx(1, {
+                        date: `${YEAR - 2}-12-01`,
+                        categoryId: 1,
+                        amount: 77700,
+                    }),
+                ],
+            });
+            const partial = new Map(
+                [...computeRange(snapshot, YEAR - 2, YEAR)].filter(([year]) => year >= YEAR - 1),
+            );
+            const { user, container } = renderUI(
+                <BudgetPage results={partial} firstYear={YEAR - 2} lastYear={YEAR} />,
+            );
+            await user.click(screen.getByRole("button", { name: String(YEAR) }));
+            await user.click(screen.getByRole("option", { name: String(YEAR - 1) }));
             expect(container.querySelector(".yg-msum__break .yg-break__val")?.textContent).toBe(
                 "777",
             );
