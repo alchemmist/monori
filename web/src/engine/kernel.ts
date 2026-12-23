@@ -1,3 +1,4 @@
+import { reportTable, reports } from "./reportWorker.js";
 import { ledgers, nativeSnapshots, partialSnapshots } from "./ledger.js";
 import { durations } from "../loadTrace.js";
 import { z } from "zod";
@@ -154,8 +155,11 @@ function compile(snapshot: Snapshot, floor: string, grid = false) {
 function open(snapshot: Snapshot, floor: string) {
     let cached = books.get(snapshot);
     if (!cached || cached.floor !== floor) {
+        let session: Session | undefined;
         cached = {
-            session: compile(snapshot, floor),
+            get session() {
+                return (session ??= compile(snapshot, floor));
+            },
             floor,
             results: new Map(),
             reports: new Map(),
@@ -216,7 +220,15 @@ export function economicReport(...args: Parameters<typeof query>) {
     const key = encode({ analytics: parameters });
     let report = book.reports.get(key);
     if (!report) {
-        report = z.object({ value: analytics }).parse(read(book.session.execute(key))).value;
+        report = z
+            .object({ value: analytics })
+            .parse(
+                read(
+                    (book.floor === "0001-01"
+                        ? reports(nativeSnapshots.get(args[0]))?.execute(key)
+                        : undefined) ?? book.session.execute(key),
+                ),
+            ).value;
         book.reports.set(key, report);
     }
     return report;
@@ -226,7 +238,15 @@ export function project(...args: Parameters<typeof query>) {
     const key = encode({ project: parameters });
     let result = book.results.get(key);
     if (!result) {
-        result = z.object({ effects }).parse(read(book.session.execute(key))).effects;
+        result = z
+            .object({ effects })
+            .parse(
+                read(
+                    (book.floor === "0001-01"
+                        ? reports(nativeSnapshots.get(args[0]))?.execute(key)
+                        : undefined) ?? book.session.execute(key),
+                ),
+            ).effects;
         book.results.set(key, result);
     }
     return result;
@@ -272,7 +292,21 @@ const grids = new WeakMap<
 export function budgetTable(snapshot: Snapshot, floor: string, through: string) {
     if (snapshot.budgetView) return viewTable(snapshot.budgetView, snapshot.budgets, through);
     const { accounts, groups, categories, transactionsTotal, transfers, budgets } = snapshot;
-    const key = nativeSnapshots.get(snapshot) ?? snapshot.transactions;
+    const ledger = nativeSnapshots.get(snapshot);
+    const action = encode({ budget_grid: { context: context(floor, through), budgets } });
+    if (ledger) {
+        const metadata = { accounts, groups, categories, transactionsTotal, transfers };
+        const remote = reportTable(ledger, {
+            action,
+            grid: encode({ snapshot: metadata, floor }),
+            book: encode({ snapshot: { ...metadata, budgets }, floor: "0001-01" }),
+            balances: encode({
+                balances: { snapshot: { accounts, transactionsTotal }, actual: {} },
+            }),
+        });
+        if (remote) return remote;
+    }
+    const key = ledger ?? snapshot.transactions;
     const inputs = [floor, accounts, groups, categories, transactionsTotal, transfers];
     const cached = grids.get(key);
     let grid: NonNullable<typeof cached>;
@@ -280,7 +314,6 @@ export function budgetTable(snapshot: Snapshot, floor: string, through: string) 
         grid = { inputs, session: compile(snapshot, floor, true) };
         grids.set(key, grid);
     } else grid = cached;
-    const action = encode({ budget_grid: { context: context(floor, through), budgets } });
     if (grid.last?.action !== action) {
         grid.last = { action, table: grid.session.budget_table(action) };
     }
@@ -296,6 +329,10 @@ export function balances(
     const schema = z.record(z.string(), z.object({ accepted: minor, delta: minor.nullable() }));
     const ledger = nativeSnapshots.get(snapshot) ?? ledgers.get(snapshot.transactions);
     if (ledger) {
+        if (nativeSnapshots.has(snapshot) && !Object.keys(actual).length) {
+            const cached = reports(ledger)?.read()?.balances;
+            if (cached !== undefined) return schema.parse(read(cached));
+        }
         const transactionsTotal =
             "transactionsTotal" in snapshot
                 ? snapshot.transactionsTotal
@@ -352,7 +389,12 @@ export function dashboard(
     });
     const { value } = z
         .object({ value: dashboardSchema })
-        .parse(read(open(snapshot, "0001-01").session.execute(action)));
+        .parse(
+            read(
+                reports(nativeSnapshots.get(snapshot))?.execute(action) ??
+                    open(snapshot, "0001-01").session.execute(action),
+            ),
+        );
     return {
         cumulative: value.cumulative,
         groups: value.groups,

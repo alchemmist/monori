@@ -1,3 +1,4 @@
+import { addReportPage } from "./reportWorker.js";
 import { z } from "zod";
 import { transactionPageSchema } from "../apiSchemas.js";
 import { Ledger, type LedgerPage } from "../../mfk/mfk_wasm.js";
@@ -8,6 +9,7 @@ const seeds = new WeakMap<Transaction[], Ledger>();
 export function registerSeed(rows: Transaction[], page: LedgerPage) {
     const total = page.total();
     const ledger = new Ledger([]);
+    addReportPage(ledger, page, true);
     ledger.append(page);
     if (total === rows.length) ledgers.set(rows, ledger);
     else seeds.set(rows, ledger);

@@ -1,3 +1,4 @@
+import { stopReports, addReportPage } from "./engine/reportWorker.js";
 import { LedgerFill, nativeSnapshot, packets, takeSeed } from "./engine/ledger.js";
 import { forgetLedger } from "./ledgerCache.js";
 import { endLoad } from "./loadTrace.js";
@@ -482,6 +483,7 @@ export const useStore = create<StoreState>((set, get) => ({
     },
 
     logout() {
+        stopReports();
         endLoad();
         forgetLedger();
         loadGeneration = {};
@@ -489,7 +491,14 @@ export const useStore = create<StoreState>((set, get) => ({
         resetBudgetSession();
         localStorage.removeItem("monori_token");
         get().setTabs([]);
-        set({ user: null, hiddenTx: null, cursor: null, toast: null });
+        set({
+            user: null,
+            snapshot: null,
+            txProgress: null,
+            hiddenTx: null,
+            cursor: null,
+            toast: null,
+        });
     },
 
     /**
@@ -650,6 +659,7 @@ export const useStore = create<StoreState>((set, get) => ({
                     if (count !== Math.min(TX_CHUNK, total - offset))
                         throw new Error("Ledger changed during refresh");
                     packets.delete(page);
+                    addReportPage(direct, packet);
                     direct.append(packet);
                     offset += count;
                     if (offset === total) {
@@ -2271,6 +2281,10 @@ async function refreshBankView({ load, notify }: StoreState) {
         });
     }
 }
+
+useStore.subscribe((state, previous) => {
+    if (state.snapshot !== previous.snapshot || state.user?.id !== previous.user?.id) stopReports();
+});
 
 const initialStoreState = useStore.getState();
 const initialSnapshot = structuredClone(initialStoreState.snapshot);

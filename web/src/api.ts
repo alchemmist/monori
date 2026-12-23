@@ -1,3 +1,4 @@
+import { retainPage } from "./engine/reportWorker.js";
 import { reconstruct } from "./ledgerDelta.js";
 import { packets, registerSeed, ledgerRows } from "./engine/ledger.js";
 import { ledgerCache, forgetLedger } from "./ledgerCache.js";
@@ -170,6 +171,7 @@ async function readSnapshot(response: Response): Promise<Snapshot> {
     if (metadata.transactionsTotal !== page.total() || page.count() > page.total())
         throw new Error("Inconsistent transaction count");
     const transactions = ledgerRows.parse(page.window(0, page.count())).reverse();
+    retainPage(page, new Uint8Array(buffer, 8 + size));
     registerSeed(transactions, page);
     return { ...metadata, transactions };
 }
@@ -218,6 +220,7 @@ async function readLedgerPage(url: string, retry = false): Promise<TransactionPa
             return rows;
         },
     };
+    retainPage(page, new Uint8Array(bytes));
     packets.set(result, page);
     return result;
 }
