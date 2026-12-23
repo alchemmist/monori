@@ -41,7 +41,15 @@ DIRECTORY_COPIES = [
     (".github", ".github"),
     ("scripts", "scripts"),
 ]
-FILE_COPIES = ["ci/__init__.py", "server/__init__.py", "server/schema.sql", "Makefile", "pyproject.toml"]
+FILE_COPIES = [
+    ("ci/__init__.py", "ci/__init__.py"),
+    ("server/__init__.py", "server/__init__.py"),
+    ("server/schema.sql", "server/schema.sql"),
+    ("server/schema.sql", "monori/server/schema.sql"),
+    ("Makefile", "Makefile"),
+    ("pyproject.toml", "pyproject.toml"),
+    ("uv.lock", "uv.lock"),
+]
 # What a cache actually is. A finished sweep leaves test databases, pytest caches and the
 # mutated sources next to the metadata, and carrying those over only makes the next run
 # inherit files it did not generate.
@@ -80,9 +88,11 @@ def build_workspace(repository: Path, seed: Path) -> Path:
         origin = repository / source
         if origin.is_dir():
             shutil.copytree(origin, workspace / target, dirs_exist_ok=True)
-    for name in FILE_COPIES:
+    for name, target in FILE_COPIES:
         if (repository / name).is_file():
-            shutil.copy2(repository / name, workspace / name)
+            destination = workspace / target
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(repository / name, destination)
     copy_cache(seed, workspace / "mutants")
     return workspace
 
@@ -92,27 +102,42 @@ import json
 import os
 import sys
 
-from mutmut.__main__ import _run
+from mutmut.__main__ import (
+    config,
+    copy_also_copy_files,
+    copy_src_dir,
+    create_mutants,
+    get_mutants_dir,
+    setup_source_paths,
+    store_lines_covered_by_tests,
+)
 from mutmut.state import state
 
+# Run exactly the steps mutmut's _run takes to build the mutants, then stop: calling
+# create_mutants directly skips the stats, clean-test and mutant-loop phases that follow,
+# so preparation never measures anything. Reaching the last line is the completion signal.
 sys.argv = ["mutmut", "run"]
-try:
-    _run([], 1)
-except (SystemExit, KeyboardInterrupt):
-    pass
-finally:
-    with open(os.environ["MUTMUT_HASH_RECORD"], "w", encoding="utf-8") as recorded:
-        json.dump(state().current_function_hashes, recorded)
+config()
+os.makedirs(get_mutants_dir(), exist_ok=True)
+copy_src_dir()
+copy_also_copy_files()
+setup_source_paths()
+store_lines_covered_by_tests()
+create_mutants(1)
+with open(os.environ["MUTMUT_HASH_RECORD"], "w", encoding="utf-8") as recorded:
+    json.dump(state().current_function_hashes, recorded)
 """
 
 
 def generate(repository: Path, workspace: Path) -> dict:
     """Generate this tree's mutants in a child process and report its function hashes.
 
-    Generation is followed by a coverage pass; the seeded map is the one we want to keep,
-    so the child is stopped as soon as the mutants exist. It runs separately because mutmut
-    reads its config from the working directory, and the repository must not be touched by
-    the experiment.
+    The child stops at create_mutants, before mutmut would reach its test and mutant
+    phases, so preparation costs only the generation. It writes the hash record only once
+    generation has completed, so the record's presence is the success signal; if it is
+    missing the child died partway and its output is echoed before this gives up. It runs
+    separately because mutmut reads its config from the working directory, and the
+    repository must not be touched by the experiment.
     """
     script = workspace / "record-generation.py"
     script.write_text(GENERATION_CHILD, encoding="utf-8")
@@ -134,9 +159,9 @@ def generate(repository: Path, workspace: Path) -> dict:
         env=environment,
         check=False,
     )
-    if not hashes_path.is_file():
+    if result.returncode != 0 or not hashes_path.is_file():
         sys.stderr.write(result.stdout[-4000:] + "\n" + result.stderr[-2000:] + "\n")
-        raise SystemExit("mutant generation recorded no function hashes")
+        raise SystemExit(f"mutant generation failed (exit {result.returncode}); no cache published")
     return read_json(hashes_path)
 
 
@@ -195,6 +220,29 @@ def proof(seed: Path, workspace: Path, generated_hashes: dict) -> dict:
     return counters
 
 
+def publish(staging: Path, published: Path) -> None:
+    """Swap the generated cache in for the current one without ever losing the current one.
+
+    Everything is staged beside the destination so each step is a same-filesystem move.
+    The old cache is moved aside to a recoverable backup, the new one moved in, and the
+    backup removed only once the new cache is in place; a failure along the way puts the
+    original back before it is reported.
+    """
+    backup = published.parent / (published.name + ".seed-backup")
+    if backup.exists():
+        shutil.rmtree(backup)
+    try:
+        if published.is_dir():
+            shutil.move(str(published), str(backup))
+        shutil.move(str(staging), str(published))
+    except OSError:
+        if backup.is_dir() and not published.exists():
+            shutil.move(str(backup), str(published))
+        raise
+    if backup.is_dir():
+        shutil.rmtree(backup, ignore_errors=True)
+
+
 def main() -> int:
     """Publish a resumable cache under mutants/."""
     parser = argparse.ArgumentParser(description="seed mutants/ from a finished sweep")
@@ -221,9 +269,11 @@ def main() -> int:
         if published.is_symlink() or published.is_file():
             sys.stderr.write("seed: mutants/ is not a directory this tool can replace\n")
             return 2
-        if published.is_dir():
-            shutil.rmtree(published)
-        shutil.move(str(workspace / "mutants"), str(published))
+        staging = repository / "mutants.seed-staging"
+        if staging.is_dir():
+            shutil.rmtree(staging)
+        shutil.move(str(workspace / "mutants"), str(staging))
+        publish(staging, published)
         print(f"seed: published {published}")
     finally:
         shutil.rmtree(workspace, ignore_errors=True)

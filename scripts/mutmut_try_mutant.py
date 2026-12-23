@@ -147,36 +147,41 @@ def replacement_line(generated: list[str], mutant: str, source_line: str) -> str
     return mutant_body[offset]
 
 
+# The top-level packages this tool re-measures: each is a package directory at the
+# repository root (server, ci, common), so a source's first path part names its root.
+TOP_LEVEL_PACKAGES = ("server", "ci", "common")
+
+
 def resolve_module_file(source: Path) -> Path | None:
     """The file `source` actually resolves to when imported, or None if unresolvable.
 
-    The package is installed editable, so an import follows the install pointer
-    rather than the directory the tool happens to run from. Resolving the dotted
-    module name for this source tells whether the running interpreter would load
-    the very file about to be mutated.
+    The tests import these packages by their root name (server.app..., ci.lib..., common...)
+    with the repository root on the path, so the interpreter loads the file at
+    <root package __path__>/<rest of the source path>. Resolving that same file here says
+    whether this checkout is the one the tests would import, which is what makes the
+    mutation observable. The `monori.*` layout mutmut writes into its sandbox is not what
+    an import from a checkout loads, so resolution goes through the root package path.
     """
-    # A source under a `server/app/...` or `ci/...` tree maps to a `monori.*` package
-    # the editable install serves; ask the finder where that module resolves.
-    parts = source.parts
-    if "server" in parts:
-        tail = parts[parts.index("server") + 1 :]
-        prefix = "monori.server"
-    elif "ci" in parts:
-        tail = parts[parts.index("ci") + 1 :]
-        prefix = "monori.ci"
-    else:
+    if not source.parts or source.parts[0] not in TOP_LEVEL_PACKAGES:
         return None
-    name = prefix + "".join(f".{part}" for part in tail[:-1])
-    if tail and tail[-1].endswith(".py"):
-        stem = tail[-1][:-3]
-        if stem != "__init__":
-            name = f"{name}.{stem}"
     try:
-        spec = importlib.util.find_spec(name)
+        spec = importlib.util.find_spec(source.parts[0])
     except (ImportError, ValueError, ModuleNotFoundError):
         return None
-    file = getattr(spec, "origin", None) if spec else None
-    return Path(file).resolve() if file and file.endswith(".py") else None
+    if spec is None or not spec.submodule_search_locations:
+        return None
+    package_root = Path(list(spec.submodule_search_locations)[0]).resolve()
+    return package_root / source.relative_to(source.parts[0])
+
+
+def pyc_for(module_file: Path) -> Path:
+    """Where Python caches this module's bytecode, per PEP 3147 (never a __source__ suffix).
+
+    A bytecode file is reused when its recorded source size and mtime still match, so an
+    equal-length edit inside the same mtime second can leave the original bytecode served.
+    Removing this file before and after the swap forces Python to read the real source.
+    """
+    return Path(importlib.util.cache_from_source(str(module_file)))
 
 
 def main() -> int:
@@ -196,7 +201,7 @@ def main() -> int:
     if module_file is not None and module_file != source.resolve():
         print(
             f"{source} resolves for import to {module_file}, not this checkout;\n"
-            "the mutation would go unseen - run from the checkout that is installed"
+            "the mutation would go unseen - run from the checkout the tests import"
         )
         return 2
     meta = load_meta(root, source)
@@ -239,27 +244,57 @@ def main() -> int:
     print(f"    + {new_line.strip()}")
 
     backup = source.with_name(source.name + ".mutmut-try.bak")
-    shutil.copy2(source, backup)
-    try:
-        live_lines[start_row - 1] = new_line
-        source.write_text("\n".join(live_lines) + "\n")
-        proc = subprocess.run(
+    pyc = pyc_for(module_file) if module_file is not None else None
+
+    def run_tests() -> subprocess.CompletedProcess[str]:
+        # A stale bytecode file whose recorded size and mtime still match the source can
+        # be served in place of the real code, so clear it around every run that reads it.
+        if pyc is not None:
+            pyc.unlink(missing_ok=True)
+        return subprocess.run(
             [sys.executable, "-m", "pytest", "-q", *args.tests],
             capture_output=True,
             text=True,
             check=False,
         )
+
+    def tail(proc: subprocess.CompletedProcess[str]) -> str:
+        summary = [
+            line
+            for line in proc.stdout.splitlines()
+            if "passed" in line or "failed" in line or "error" in line
+        ]
+        return summary[-1] if summary else (proc.stdout or proc.stderr)[-300:]
+
+    shutil.copy2(source, backup)
+    try:
+        # The baseline has to pass before the mutant means anything: a test that already
+        # fails on the untouched source would fail identically with the mutant in place,
+        # and that failure says nothing about whether the mutation was caught.
+        baseline = run_tests()
+        if baseline.returncode != 0:
+            print(f"  baseline failing on the original source; no verdict ({tail(baseline)})")
+            return 2
+        live_lines[start_row - 1] = new_line
+        source.write_text("\n".join(live_lines) + "\n")
+        proc = run_tests()
     finally:
         shutil.move(backup, source)
+        if pyc is not None:
+            pyc.unlink(missing_ok=True)
 
-    summary = [
-        line
-        for line in proc.stdout.splitlines()
-        if "passed" in line or "failed" in line or "error" in line
-    ]
-    verdict = "KILLED" if proc.returncode else "SURVIVED"
-    print(f"  {verdict}   {summary[-1] if summary else proc.stdout[-300:]}")
-    return 0 if proc.returncode else 1
+    # Pytest reserves exit codes 2-5 for invocation errors (interrupt, no tests collected,
+    # internal or usage error) rather than test failures; those are not kills.
+    if proc.returncode == 0:
+        verdict, code = "SURVIVED", 1
+    elif proc.returncode == 1:
+        verdict, code = "KILLED", 0
+    else:
+        print(f"  measurement error (pytest exit {proc.returncode}): {tail(proc)}")
+        print(f"    {proc.stderr.strip()[-400:]}")
+        return 2
+    print(f"  {verdict}   {tail(proc)}")
+    return code
 
 
 if __name__ == "__main__":

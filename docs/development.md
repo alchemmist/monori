@@ -163,9 +163,10 @@ the cases where that wall clock is the problem:
   the sweep there, so the overnight work happens on a 20-core server instead of a closed laptop.
   `MUTMUT_HOST=user@host` selects the machine; the host needs only `uv`. It refuses to start a
   second sweep on a host that already has one, because mutmut uses a single shared sandbox.
-- `python scripts/mutmut_seed_cache.py` rebuilds `mutants/` for the current tree from an older
-  sweep's cache, carrying over only the verdicts whose functions hash identically. Use it when
-  files moved and mutmut would otherwise start from nothing.
+- `uv run python scripts/mutmut_seed_cache.py --from <older-sweep>/mutants` rebuilds
+  `mutants/` for the current tree from an older sweep's cache, carrying over only the verdicts
+  whose functions hash identically. Use it when files moved and mutmut would otherwise start
+  from nothing.
 
 Pull-request coverage uses the same portable `JobResult` protocol as every other Quality Graph
 check. Detailed metrics and uncovered source ranges are published in the Coverage job summary,
