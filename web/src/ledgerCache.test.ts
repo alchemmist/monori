@@ -109,3 +109,63 @@ it("runs the actual WASM delta worker and retries a bad target once as a full re
     expect(terminate).toHaveBeenCalledTimes(2);
     expect(new Headers(fetch.mock.calls[2]?.[1]?.headers).has("If-None-Match")).toBe(false);
 });
+
+it("stores only encrypted pages in SQLite and invalidates queued writes on logout", async () => {
+    const cache = install();
+    const removeEntry = vi.fn();
+    vi.stubGlobal("navigator", {
+        locks: { request: async (_: string, fn: () => Promise<unknown>) => fn() },
+        storage: { getDirectory: async () => ({ removeEntry }) },
+    });
+    localStorage.setItem("monori_ledger_storage", "sqlite");
+    let payload: Uint8Array | undefined;
+    let fail = false;
+    const terminate = vi.fn();
+    vi.stubGlobal(
+        "Worker",
+        class {
+            onmessage!: (e: { data: unknown }) => void;
+            terminate = terminate;
+            postMessage({ bytes }: { bytes?: Uint8Array }) {
+                if (bytes) payload = bytes;
+                this.onmessage({ data: fail ? null : payload?.buffer });
+            }
+        },
+    );
+    const page = await ledgerCache(url, token);
+    await page?.save(packet.buffer);
+    expect(cache.put).not.toHaveBeenCalled();
+    expect(payload?.length).toBe(packet.length + 28);
+    expect((await ledgerCache(url, token))?.data).toEqual(packet.buffer);
+    localStorage.setItem("monori_token", "other");
+    expect((await ledgerCache(url, "other"))?.data).toBeUndefined();
+    localStorage.setItem("monori_token", token);
+    fail = true;
+    expect(await ledgerCache(url, token)).toBeUndefined();
+    expect(terminate).toHaveBeenCalledOnce();
+    forgetLedger();
+    await vi.waitFor(() =>
+        expect(removeEntry).toHaveBeenCalledWith("monori-encrypted-ledger-v1", { recursive: true }),
+    );
+});
+
+it("skips stale queued requests and terminates failed storage workers", async () => {
+    const { sqlitePage } = await import("./sqlitePages.js");
+    vi.stubGlobal("navigator", {
+        locks: { request: async (_: string, fn: () => Promise<unknown>) => fn() },
+    });
+    const terminate = vi.fn();
+    vi.stubGlobal(
+        "Worker",
+        class {
+            onerror!: () => void;
+            terminate = terminate;
+            postMessage() {
+                this.onerror();
+            }
+        },
+    );
+    expect(await sqlitePage("page", () => false)).toBeUndefined();
+    await expect(sqlitePage("page", () => true)).rejects.toThrow("unavailable");
+    expect(terminate).toHaveBeenCalledOnce();
+});

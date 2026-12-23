@@ -1,0 +1,48 @@
+name: Build PR beta image
+on:
+    pull_request:
+        types: [opened, reopened, ready_for_review, synchronize]
+permissions:
+    contents: read
+concurrency:
+    group: monori-beta-build-${{ github.event.number }}
+    cancel-in-progress: true
+jobs:
+    build:
+        if: github.event.pull_request.head.repo.full_name == github.repository && !github.event.pull_request.draft
+        runs-on: ubuntu-latest
+        timeout-minutes: 45
+        env:
+            HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+            PR: ${{ github.event.number }}
+        steps:
+            - uses: actions/checkout@v4
+              with:
+                  ref: ${{ github.event.pull_request.head.sha }}
+                  persist-credentials: false
+            - name: Build and verify PostgreSQL preview
+              run: |
+                  docker build -f deploy/Dockerfile.front -t preview-front .
+                  docker build -f deploy/Dockerfile.back -t preview-back .
+                  docker build -f deploy/beta/Dockerfile --build-arg SOURCE_SHA="$HEAD_SHA" -t "beta:$HEAD_SHA" .
+                  docker network create --internal preview
+                  trap 'docker rm -f beta db >/dev/null 2>&1 || true; docker network rm preview >/dev/null' EXIT
+                  docker run -d --name db --network preview -e POSTGRES_HOST_AUTH_METHOD=trust postgres:16-bookworm
+                  for _ in {1..60}; do docker exec db pg_isready -U postgres && break; sleep 1; done
+                  docker exec db createuser -U postgres kosm_test
+                  docker exec db createdb -U postgres -O kosm_test kosm_test
+                  docker run -d --name beta --network preview -e KOSM_POSTGRES_DSN=postgresql://kosm_test@db/kosm_test "beta:$HEAD_SHA"
+                  for _ in {1..60}; do
+                    if docker exec beta .venv/bin/python -c 'from urllib.request import urlopen; print(urlopen("http://localhost:8000/beta-revision.txt").read().decode().strip())' | grep -Fx "$HEAD_SHA"; then break; fi
+                    sleep 2
+                  done
+                  test "$(docker exec beta .venv/bin/python -c 'from urllib.request import urlopen; print(urlopen("http://localhost:8000/beta-revision.txt").read().decode().strip())')" = "$HEAD_SHA"
+                  docker exec beta .venv/bin/python -c 'from urllib.request import urlopen; assert b"<title>monori</title>" in urlopen("http://localhost:8000/").read()'
+                  docker exec beta .venv/bin/python prepare.py
+                  test "$(docker exec db psql -U kosm_test -Atc "SELECT count(*) FROM accounts WHERE name='Synthetic cash'")" = 1
+                  docker save "beta:$HEAD_SHA" -o "$RUNNER_TEMP/beta.tar"
+            - uses: actions/upload-artifact@v4
+              with:
+                  name: beta-image-${{ github.event.pull_request.head.sha }}
+                  path: ${{ runner.temp }}/beta.tar
+                  retention-days: 1
