@@ -68,8 +68,8 @@ interface StoreState {
     tabs: TabDescriptor[];
     hiddenTx: Transaction[] | null;
     adminTick: number;
-    setTabs: (tabs: TabDescriptor[]) => void;
-    openSplitTabs: (ids: Id[]) => void;
+    setTabs: (tabs: TabDescriptor[]) => boolean;
+    openSplitTabs: (ids: Id[]) => boolean;
     openTab: (kind: string, props?: Record<string, unknown>, key?: string | null) => void;
     closeTab: (id: number) => void;
     closeTabByKey: (key: string) => void;
@@ -378,7 +378,8 @@ export const isDemo = () => {
     return p === "/demo" || p.startsWith("/demo/");
 };
 
-const restoredTabs = loadTabs();
+const MAX_OPEN_TABS = 7;
+const restoredTabs = loadTabs().slice(0, MAX_OPEN_TABS);
 
 // carries on past the restored ids, so a reopened tab never collides with one
 // that came back from storage
@@ -401,8 +402,17 @@ export const useStore = create<StoreState>((set, get) => ({
     // mirrored into localStorage here, so a reload brings them back too
     tabs: restoredTabs,
     setTabs(tabs) {
+        if (tabs.length > MAX_OPEN_TABS) {
+            get().notify({
+                title: "Tab limit reached",
+                content: `Close a tab first. You can have up to ${MAX_OPEN_TABS} open tabs.`,
+                theme: "danger",
+            });
+            return false;
+        }
         saveTabs(tabs);
         set({ tabs });
+        return true;
     },
     openTab(kind, props = {}, key = null) {
         const tabs = get().tabs;
@@ -430,7 +440,7 @@ export const useStore = create<StoreState>((set, get) => ({
                 },
             };
         });
-        get().setTabs([...tabs.filter((tab) => existing.has(tab.key)), ...batch]);
+        return get().setTabs([...tabs.filter((tab) => existing.has(tab.key)), ...batch]);
     },
     closeTab(id) {
         get().setTabs(get().tabs.filter((t) => t.id !== id));

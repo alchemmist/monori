@@ -1645,6 +1645,18 @@ describe("TransactionsPage", () => {
         expect(hide).toHaveBeenCalledWith(1);
     });
 
+    it("keeps transactions selected when the split batch exceeds the tab limit", async () => {
+        seed({ transactions: [tx(1), tx(2)] });
+        for (let i = 0; i < 6; i++) useStore.getState().openTab("tx-new");
+        const { user } = renderUI(<TransactionsPage />);
+        await user.click(screen.getByLabelText("Select transaction 1"));
+        await user.click(screen.getByLabelText("Select transaction 2"));
+        await user.click(screen.getByRole("button", { name: "Split transactions" }));
+        expect(useStore.getState().toast?.title).toBe("Tab limit reached");
+        expect(screen.getByLabelText("Select transaction 1")).toBeChecked();
+        expect(screen.getByLabelText("Select transaction 2")).toBeChecked();
+    });
+
     it("opens split tabs in table order, expanding only the first", async () => {
         seed({
             transactions: [
