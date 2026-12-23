@@ -14,7 +14,7 @@
     box-sizing: border-box;
     overflow: auto;
     height: calc(100dvh - var(--yg-top, 200px) - var(--yg-bottom-inset));
-    border-top: 1px solid var(--m-border-soft);
+    border-top: 1px solid var(--ledger-divider);
     margin: 0 calc(-1 * var(--pad-x, 28px)) calc(-1 * var(--pad-b, 48px));
 }
 
@@ -43,7 +43,7 @@
 /* ---- header band: the year + colored Available-to-budget hero per month ---- */
 .year-grid .yg-band th {
     vertical-align: bottom;
-    border-bottom: 1px solid var(--m-border-soft);
+    border-bottom: 1px solid var(--ledger-divider);
 }
 
 .yg-msum {
@@ -140,7 +140,7 @@
     letter-spacing: 0.5px;
     text-transform: uppercase;
     padding: 7px 8px 6px;
-    border-bottom: 1px solid var(--m-border-soft);
+    border-bottom: 1px solid var(--ledger-divider);
     text-align: right;
 }
 
@@ -163,7 +163,7 @@
     text-align: left;
     min-width: var(--yg-name-width);
     max-width: var(--yg-name-width);
-    box-shadow: 1px 0 0 var(--m-border-soft);
+    box-shadow: 1px 0 0 var(--ledger-divider);
 }
 
 .yg-corner {
@@ -208,7 +208,7 @@
     font-weight: 700;
     letter-spacing: 0.5px;
     text-transform: uppercase;
-    border-bottom: 1px solid var(--m-border-soft);
+    border-bottom: 1px solid var(--ledger-divider);
 }
 
 .yg-name {
@@ -227,7 +227,7 @@
     font-weight: 700;
     letter-spacing: 0.5px;
     text-transform: uppercase;
-    border-bottom: 1px solid var(--m-border-soft);
+    border-bottom: 1px solid var(--ledger-divider);
 }
 
 /* ---- body cells ---- */
@@ -235,7 +235,7 @@
     height: 30px;
     padding: 0 8px;
     text-align: right;
-    border-bottom: 1px solid var(--m-border-soft);
+    border-bottom: 1px solid var(--ledger-divider);
 }
 
 .year-grid tbody td.yg-name {
@@ -276,7 +276,7 @@
     height: 30px;
     background: var(--m-surface-raised);
     font-weight: 600;
-    border-bottom: 1px solid var(--m-border-soft);
+    border-bottom: 1px solid var(--ledger-divider);
     cursor: pointer;
     user-select: none;
 }

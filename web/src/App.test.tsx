@@ -837,6 +837,21 @@ it.each([true, false])(
     },
 );
 
+it("continues staged ledger paging on a route that does not need the transaction chunk", async () => {
+    const snapshot = seed({ transactions: [tx(2)] });
+    const start = vi.fn();
+    useStore.setState({
+        snapshot: { ...snapshot, transactionsTotal: 2 },
+        txProgress: { loaded: 1, total: 2, start },
+        user: { id: 1, email: "ledger@example.com" },
+        authChecked: true,
+        checkAuth: vi.fn(async () => {}),
+        load: vi.fn(async () => null),
+    });
+    renderRoute("/accounts");
+    await waitFor(() => expect(start).toHaveBeenCalledTimes(1));
+});
+
 it("prioritizes the budget response before warming older pages and reuses them on dashboard entry", async () => {
     localStorage.setItem("monori_token", "session");
     const view = { ...budgetFixture(), transactionsTotal: 5002 };

@@ -43,7 +43,6 @@ const loadDashboard = () => import("./pages/DashboardLayout.jsx");
 const DashboardPage = memo(lazy(loadDashboard));
 const AdminPage = lazy(() => import("./pages/AdminPage.jsx"));
 const loadTransactions = () => import("./pages/TransactionsPage.jsx");
-const TransactionsPage = lazy(loadTransactions);
 import AccountsPage from "./pages/AccountsPage.jsx";
 const RulesPage = lazy(() => import("./pages/rules/RulesPage.jsx"));
 const CategoriesPage = lazy(() => import("./pages/CategoriesPage.jsx"));
@@ -150,10 +149,18 @@ export default function App({
     const [bannerHidden, setBannerHidden] = useState(false);
     const basePath = demo ? "/demo" : "";
     const page = pageFromPath(location.pathname);
+    // The staged ledger must commit before paging; Suspense throttles that handoff.
+    const [transactionsRoute, setTransactionsRoute] = useState<
+        Awaited<ReturnType<typeof loadTransactions>> | { error: unknown } | null
+    >(null);
     useEffect(() => {
-        // Warm route chunks while the ledger loads. React.lazy handles render-time errors.
         if (page === "dashboard") void Promise.allSettled([loadDashboard()]);
-        if (page === "transactions") void Promise.allSettled([loadTransactions()]);
+        if (page === "transactions") {
+            void loadTransactions().then(
+                (module) => setTransactionsRoute(module),
+                (reason: unknown) => setTransactionsRoute({ error: reason }),
+            );
+        }
     }, [page]);
 
     useEffect(() => {
@@ -239,6 +246,8 @@ export default function App({
         }
     }, [snapshot, view, kernelPending, txProgress, incomplete, page, firstYear, lastYear]);
     const results = projection?.results;
+    const TransactionsPage =
+        transactionsRoute && "default" in transactionsRoute ? transactionsRoute.default : null;
 
     if (!isDemo() && !authChecked) {
         return <PageLoader />;
@@ -270,6 +279,8 @@ export default function App({
         );
     }
 
+    if (page === "transactions" && transactionsRoute && "error" in transactionsRoute)
+        throw transactionsRoute.error;
     const waiting =
         page === "transactions" ? (
             <div className="tx-ledger" aria-busy="true">
@@ -319,7 +330,9 @@ export default function App({
                     )
                 ) : (
                     <Suspense fallback={waiting}>
-                        {txProgress?.start && <BeginPaging start={txProgress.start} />}
+                        {txProgress?.start && (page !== "transactions" || TransactionsPage) && (
+                            <BeginPaging start={txProgress.start} />
+                        )}
                         {projection?.message != null && <p role="alert">{projection.message}</p>}
                         {needsHistory && txProgress && <PageLoader />}
                         {needsHistory && incomplete && !txProgress && (
@@ -343,14 +356,17 @@ export default function App({
                                 lastYear={lastYear}
                             />
                         )}
-                        {page === "transactions" && (
-                            <TransactionsPage
-                                key={location.key}
-                                createRule={(ids) =>
-                                    void navigate("/rules", { state: { ruleIds: ids } })
-                                }
-                            />
-                        )}
+                        {page === "transactions" &&
+                            (TransactionsPage ? (
+                                <TransactionsPage
+                                    key={location.key}
+                                    createRule={(ids) =>
+                                        void navigate("/rules", { state: { ruleIds: ids } })
+                                    }
+                                />
+                            ) : (
+                                waiting
+                            ))}
                         {page === "accounts" && !txProgress && !incomplete && <AccountsPage />}
                         {page === "categories" && <CategoriesPage />}
                         {page === "admin" && user?.isAdmin === true && <AdminPage />}
