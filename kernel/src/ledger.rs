@@ -61,6 +61,40 @@ impl Page {
         }
         Ok(page)
     }
+    /// Transaction IDs and exclusive wire offsets. ID zero identifies the header.
+    pub fn record_layout(bytes: &[u8]) -> Result<Vec<(i64, u32)>, String> {
+        let body = bytes.strip_prefix(MAGIC).ok_or("unsupported_ledger")?;
+        let ((_, count), mut tail) =
+            postcard::take_from_bytes::<(u32, u32)>(body).map_err(|_| "invalid_ledger")?;
+        if count as usize > MAX_ROWS || bytes.len() > u32::MAX as usize {
+            return Err("ledger_page_too_large".into());
+        }
+        let mut ends = Vec::with_capacity(count as usize + 1);
+        ends.push((0, (bytes.len() - tail.len()) as u32));
+        for _ in 0..count {
+            let (row, rest) =
+                postcard::take_from_bytes::<Row>(tail).map_err(|_| "invalid_ledger")?;
+            tail = rest;
+            if row.id <= 0 {
+                return Err("invalid_ledger".into());
+            }
+            ends.push((row.id, (bytes.len() - tail.len()) as u32));
+        }
+        if !tail.is_empty() {
+            return Err("invalid_ledger".into());
+        }
+        Ok(ends)
+    }
+    /// Reassemble just the requested, independently authenticated SQLite rows.
+    pub fn from_records(bytes: &[u8], count: u32) -> Result<Self, String> {
+        if count as usize > MAX_ROWS {
+            return Err("ledger_page_too_large".into());
+        }
+        let mut packet = MAGIC.to_vec();
+        packet.extend(postcard::to_allocvec(&(count, count)).map_err(|_| "invalid_ledger")?);
+        packet.extend(bytes);
+        Self::load(&packet)
+    }
     pub fn window(&self, offset: u32, limit: u32, category: Option<i64>) -> Vec<&Row> {
         self.rows
             .iter()
@@ -378,6 +412,20 @@ pub struct Facets<'a> {
     refunds: Vec<&'a Row>,
 }
 impl Ledger {
+    /// Physical positions in newest-first page order, including transfer legs
+    /// which the default table omits.
+    pub fn physical_positions(&self, keys: &[i64]) -> Result<Vec<u32>, String> {
+        keys.as_chunks::<2>()
+            .0
+            .iter()
+            .map(|key| {
+                self.by_id
+                    .get(&key[0])
+                    .map(|pos| *pos as u32)
+                    .ok_or_else(|| "unknown_ledger_row".into())
+            })
+            .collect()
+    }
     pub fn category_usage(&self) -> Vec<(i64, u32)> {
         let mut counts = BTreeMap::new();
         for row in &self.rows {

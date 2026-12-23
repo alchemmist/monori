@@ -2,7 +2,7 @@ import { ensureKernelReady } from "./engine/kernel.js";
 import { retainPage } from "./engine/reportWorker.js";
 import { reconstruct } from "./ledgerDelta.js";
 import { packets, registerSeed, ledgerRows, revisions } from "./engine/ledger.js";
-import { ledgerCache, forgetLedger } from "./ledgerCache.js";
+import { pageCache, forgetLedger } from "./ledgerCache.js";
 import { LedgerPage } from "../mfk/mfk_wasm.js";
 import { beginLoad, durations, traceRead } from "./loadTrace.js";
 import { readBudgetTable } from "./engine/budget.js";
@@ -183,9 +183,16 @@ async function readSnapshot(response: Response): Promise<Snapshot> {
 }
 
 const ledgerMedia = "application/vnd.monori.ledger";
-async function readLedgerPage(url: string, retry = false): Promise<TransactionPage> {
+async function readLedgerPage(
+    url: string,
+    retry = false,
+    snapshot?: Snapshot,
+    next?: string,
+): Promise<TransactionPage> {
     const token = readToken();
-    const cache = retry ? undefined : await ledgerCache(url, token);
+    const expected = snapshot && revisions.get(snapshot);
+    const cache = retry ? undefined : await pageCache(url, token, expected, snapshot, next);
+    if (cache?.verified !== undefined) return decodePage(cache.data, cache.verified);
     const headers: Record<string, string> = { Accept: ledgerMedia };
     if (cache?.etag != null) headers["If-None-Match"] = cache.etag;
     if (cache?.data && typeof Worker !== "undefined") headers["X-Monori-Delta"] = "1";
@@ -212,9 +219,22 @@ async function readLedgerPage(url: string, retry = false): Promise<TransactionPa
             return json(transactionPageSchema, token)(response);
         bytes = cached ?? (await response.arrayBuffer());
     }
+    const revision = response.headers.get("X-Monori-Ledger");
+    const page = await decodePage(bytes, revision);
+    if (
+        cache &&
+        (!cached ||
+            (expected !== undefined &&
+                revision === expected &&
+                localStorage.getItem("monori_ledger_storage") === "sqlite"))
+    )
+        void cache.save(bytes, revision).catch(() => undefined);
+    return page;
+}
+
+async function decodePage(bytes: ArrayBuffer, revision: string | null): Promise<TransactionPage> {
     await ensureKernelReady();
     const page = new LedgerPage(new Uint8Array(bytes));
-    if (!cached && cache) void cache.save(bytes).catch(() => undefined);
     const rowCount = page.count();
     let rows: Transaction[] | undefined;
     const result: TransactionPage = {
@@ -228,7 +248,6 @@ async function readLedgerPage(url: string, retry = false): Promise<TransactionPa
         },
     };
     retainPage(page, new Uint8Array(bytes));
-    const revision = response.headers.get("X-Monori-Ledger");
     if (revision !== null) revisions.set(result, revision);
     packets.set(result, page);
     return result;
@@ -421,8 +440,16 @@ export const api = {
     transactions: ({
         limit = 1000,
         offset = 0,
-    }: { limit?: number; offset?: number } = {}): Promise<TransactionPage> =>
-        readLedgerPage(`/api/transactions?limit=${limit}&offset=${offset}`),
+        snapshot,
+    }: { limit?: number; offset?: number; snapshot?: Snapshot } = {}): Promise<TransactionPage> =>
+        readLedgerPage(
+            `/api/transactions?limit=${limit}&offset=${offset}`,
+            false,
+            snapshot,
+            offset + limit < (snapshot?.transactionsTotal ?? 0)
+                ? `/api/transactions?limit=${limit}&offset=${offset + limit}`
+                : undefined,
+        ),
     putBudget: (cell: BudgetCell & { expectedAmount?: number }): Promise<OkResponse> =>
         apiFetch("/api/budgets", {
             method: "PUT",

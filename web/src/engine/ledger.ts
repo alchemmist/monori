@@ -72,9 +72,14 @@ export const ledgerRows = z.array(
 );
 
 export const nativeSnapshots = new WeakMap<object, Ledger>();
-export function takeSeed(rows: Transaction[]) {
+export function peekSeed(rows: Transaction[]) {
+    return seeds.get(rows);
+}
+export function takeSeed(rows: Transaction[], keepSeed = false) {
     const seed = seeds.get(rows);
-    seeds.delete(rows);
+    // The append target may be partially populated when a window hydration fails.
+    if (keepSeed && seed) seeds.set(rows, new Ledger(rows));
+    else seeds.delete(rows);
     return seed;
 }
 
