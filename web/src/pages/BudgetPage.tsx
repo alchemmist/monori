@@ -68,8 +68,8 @@ export default function BudgetPage({
         () =>
             results.has(year) && (year === firstYear || results.has(year - 1))
                 ? results
-                : computeRange(snapshot, firstYear, lastYear),
-        [results, year, snapshot, firstYear, lastYear],
+                : computeRange(snapshot, firstYear, year),
+        [results, year, snapshot, firstYear],
     );
     const res = range.get(year);
     if (!res) throw new Error(`budget result for ${year} is missing`);

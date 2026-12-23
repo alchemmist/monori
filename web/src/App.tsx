@@ -405,7 +405,7 @@ function Projection({
             const view = snapshot.budgetView;
             if (view?.initial && snapshot.budgets === view.original.budgets)
                 return { results: view.initial.results };
-            return { results: computeRange(snapshot, firstYear, lastYear) };
+            return { results: computeRange(snapshot, firstYear, view?.initial?.year ?? lastYear) };
         } catch (reason) {
             if (reason instanceof PendingReport) throw reason;
             if (String(reason).includes("currency_mismatch")) {
