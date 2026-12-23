@@ -1092,6 +1092,7 @@ def test_changed_scope_aborts_before_download(
         )
     assert not page.download_triggered
     assert "private-ref" not in str(error.value)
+    assert sum(event.kind == "goto" for event in page.log) == 1
 
 
 def test_period_rejects_debug_capture_and_changed_plan(
@@ -1705,3 +1706,43 @@ def test_stuck_timeout_recovery_releases_caller_and_never_submits(
         release.set()
         connector.close()
     assert not any(event.kind == "fill" for event in page.log)
+
+
+@pytest.mark.parametrize(
+    "landing",
+    [
+        TBankConnector.URL_HOME,
+        TBankConnector.URL_OPERATIONS,
+        TBankConnector.URL_OPERATIONS + "feed/?account=test",
+    ],
+)
+def test_period_reopens_missing_scope_once(pilot: SyncCapabilities, landing: str) -> None:
+    class Redirect(FakePage):
+        @override
+        def goto(self, url: str, wait_until: str | None = None) -> None:
+            super().goto(url, wait_until)
+            if len(self.log) == 1:
+                self.url = landing
+
+    page = Redirect(scenario="logged_in", csv=RANGE_HEADER + DEBIT)
+    connector = TBankConnector(CREDS, account_ref="test")
+    plan = PullPlan.resolve(LEAP_DAY, SNAPSHOT, pilot)
+    assert len(connector.download_period(page, plan).rows) == 1
+    assert [event.argument for event in page.log if event.kind == "goto"] == [
+        connector.operations_url(plan)
+    ] * 2
+
+
+def test_period_stops_after_second_missing_scope(pilot: SyncCapabilities) -> None:
+    class Redirect(FakePage):
+        @override
+        def goto(self, url: str, wait_until: str | None = None) -> None:
+            super().goto(url, wait_until)
+            self.url = TBankConnector.URL_OPERATIONS
+
+    page = Redirect(scenario="logged_in", csv=RANGE_HEADER + DEBIT)
+    connector = TBankConnector(CREDS, account_ref="test")
+    with pytest.raises(PublicConnectorError, match="did not retain"):
+        connector.download_period(page, PullPlan.resolve(LEAP_DAY, SNAPSHOT, pilot))
+    assert sum(event.kind == "goto" for event in page.log) == 2
+    assert not page.download_triggered

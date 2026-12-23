@@ -63,7 +63,7 @@ from monori.server.app.connectors.playwright import (
     PlaywrightError,
     PlaywrightTimeoutError,
 )
-from monori.server.app.connectors.tbank_feed import FeedUnavailableError, read_feed
+from monori.server.app.connectors.tbank_feed import FeedUnavailableError, read_feed, scope_issue
 from monori.server.app.connectors.tbank_feed import check_location as _check_location
 from monori.server.app.importer import (
     HEADER_ALIASES,
@@ -624,6 +624,27 @@ class TBankPlaywrightConnector(PlaywrightConnector):
             return f"{self.URL_OPERATIONS}?account={quote(account, safe='')}"
         return self.URL_OPERATIONS
 
+    def _open_period(self, page: _Page, url: str) -> None:
+        """Retry only a same-bank landing with missing filters, before reading any rows."""
+        page.goto(url, wait_until="domcontentloaded")
+        self._raise_if_auth_error(page)
+        self._raise_if_access_denied(page)
+        issue = scope_issue(page.url, url)
+        recoverable = ("scope_home", "scope_missing")
+        if issue is not None and issue in recoverable:
+            self.journey.mark(issue)
+            self.pause(page, 1000)
+            self._raise_if_auth_error(page)
+            self._raise_if_access_denied(page)
+            if scope_issue(page.url, url) in recoverable:
+                self.journey.mark("scope_reopen")
+                page.goto(url, wait_until="domcontentloaded")
+                self._raise_if_auth_error(page)
+                self._raise_if_access_denied(page)
+        if failure := scope_issue(page.url, url):
+            self.journey.mark(failure)
+            _check_location(page, url)
+
     @override
     def download_period(self, page: _Page, plan: PullPlan) -> SyncBatch:
         """
@@ -631,9 +652,7 @@ class TBankPlaywrightConnector(PlaywrightConnector):
         """
         url = self.operations_url(plan)
         try:
-            page.goto(url, wait_until="domcontentloaded")
-            self._raise_if_auth_error(page)
-            self._raise_if_access_denied(page)
+            self._open_period(page, url)
             with contextlib.suppress(FeedUnavailableError):
                 return SyncBatch(window=plan.period, rows=tuple(read_feed(page, plan, url)))
             self._open_export(page, url)
