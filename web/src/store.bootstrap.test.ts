@@ -218,6 +218,58 @@ it("discards live refresh superseded by a load before that load replaces the sna
     expect(useStore.getState().snapshot).toBe(replacement);
 });
 
+it.each(["pending kernel", "settled first load"])(
+    "preserves the replacement load when live refresh arrives with a %s",
+    async (stage) => {
+        const view = budgetBootstrapFixture();
+        const ledger = { ...view.budgetView!.original, transactionsTotal: 0 };
+        const gate = stalledKernel();
+        let reply!: () => void;
+        const fetch = vi
+            .spyOn(api, "snapshot")
+            .mockResolvedValueOnce(view)
+            .mockImplementationOnce(
+                () =>
+                    new Promise((resolve) => {
+                        reply = () => resolve(ledger);
+                    }),
+            )
+            .mockResolvedValue(budgetBootstrapFixture());
+        const first = useStore.getState().load({ budgetFloor: 2020 });
+        await vi.waitFor(() => expect(useStore.getState().kernelPending).toBe(true));
+        const replacement = useStore.getState().load({ ledgerEntry: true });
+        await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+        if (stage === "settled first load") {
+            gate.resume();
+            await first;
+        }
+        const refreshed = await refreshLive(() => true);
+        gate.resume();
+        reply();
+        await first;
+        const result = await replacement;
+        expect(useStore.getState().kernelPending).toBe(false);
+        expect(useStore.getState().snapshot).toBe(ledger);
+        expect(result).toBeNull();
+        expect(refreshed).toBe(false);
+        expect(fetch).toHaveBeenCalledTimes(2);
+    },
+);
+
+it("permits live recovery after the replacement snapshot fails", async () => {
+    const view = budgetBootstrapFixture();
+    const updated = budgetBootstrapFixture();
+    vi.spyOn(kernel, "ensureKernelReady").mockResolvedValue();
+    vi.spyOn(api, "snapshot")
+        .mockRejectedValueOnce(new Error("snapshot offline"))
+        .mockResolvedValue(updated);
+    useStore.setState({ snapshot: view, loading: false });
+    expect(await useStore.getState().load({ ledgerEntry: true })).toContain("snapshot offline");
+    expect(await refreshLive(() => true)).toBe(true);
+    expect(useStore.getState().snapshot).toBe(updated);
+    expect(useStore.getState().error).toBeNull();
+});
+
 it("clears the pending flag when the snapshot fails before a bootstrap can be published", async () => {
     const gate = stalledKernel();
     const fetch = vi.spyOn(api, "snapshot").mockRejectedValue(new Error("snapshot offline"));
