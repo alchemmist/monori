@@ -5,6 +5,7 @@ import { packets, registerSeed, ledgerRows, revisions } from "./engine/ledger.js
 import { ledgerCache, forgetLedger } from "./ledgerCache.js";
 import { LedgerPage } from "../mfk/mfk_wasm.js";
 import { beginLoad, durations, traceRead } from "./loadTrace.js";
+import { readBudgetTable } from "./engine/budget.js";
 import { cursors, sendWrite } from "./live.js";
 import type {
     AccountCreate,
@@ -278,20 +279,52 @@ const viewSchema = snapshotSchema.omit({ transactions: true, transfers: true }).
     first: z.number().int(),
     last: z.number().int(),
     counts: z.record(z.string(), z.number().int().positive()),
+    year: z.number().int().optional(),
 });
-async function readView(response: Response, floor: number): Promise<Snapshot> {
+async function readView(response: Response, floor: number, year: number): Promise<Snapshot> {
     if (!response.ok) return json(z.never())(response);
     const buffer = await response.arrayBuffer();
     const frame = new DataView(buffer);
-    if (frame.getUint32(0) !== 0x4d425631) throw new Error("Invalid budget view");
+    const version = frame.getUint32(0);
+    if (version !== 0x4d425631 && version !== 0x4d425632) throw new Error("Invalid budget view");
+    const bootstrap = version === 0x4d425632;
+    const header = bootstrap ? 16 : 8;
     const size = frame.getUint32(4, true);
-    const text = new TextDecoder("utf-8", { fatal: true }).decode(new Uint8Array(buffer, 8, size));
-    const { start, first, last, counts, ...metadata } = viewSchema.parse(JSON.parse(text));
+    const tableSize = bootstrap ? frame.getUint32(8, true) : 0;
+    const packetSize = bootstrap ? frame.getUint32(12, true) : buffer.byteLength - header - size;
+    if (
+        packetSize === 0 ||
+        tableSize % 8 !== 0 ||
+        header + size + tableSize + packetSize !== buffer.byteLength
+    )
+        throw new Error("Invalid budget view");
+    const text = new TextDecoder("utf-8", { fatal: true }).decode(
+        new Uint8Array(buffer, header, size),
+    );
+    const data: unknown = JSON.parse(text);
+    const { start, first, last, counts, year: tableYear, ...metadata } = viewSchema.parse(data);
+    let initial;
+    if (bootstrap) {
+        if (tableYear !== year || start > year) throw new Error("Invalid budget view year");
+        const table = new BigInt64Array(tableSize / 8);
+        for (let i = 0; i < table.length; i++)
+            table[i] = frame.getBigInt64(header + size + i * 8, true);
+        initial = { year, results: readBudgetTable(table, Math.max(start, year - 1), year) };
+    }
     const original: Snapshot = { ...metadata, transactions: [], transfers: [] };
-    const packet = new Uint8Array(buffer, 8 + size);
-    const snapshot = {
+    const packet = new Uint8Array(buffer, header + size + tableSize, packetSize);
+    const snapshot: Snapshot = {
         ...original,
-        budgetView: { original, start, first, last, counts, packet, floor },
+        budgetView: {
+            original,
+            start,
+            first,
+            last,
+            counts,
+            packet,
+            floor,
+            ...(initial && { initial }),
+        },
     };
     const cursor = response.headers.get("X-Monori-Cursor");
     if (cursor != null) cursors.set(snapshot, cursor);
@@ -356,12 +389,17 @@ export const api = {
         light = false,
         limit,
         budgetFloor,
-    }: { light?: boolean; limit?: number; budgetFloor?: number } = {}): Promise<Snapshot> => {
+    }: {
+        light?: boolean;
+        limit?: number;
+        budgetFloor?: number | undefined;
+    } = {}): Promise<Snapshot> => {
         if (budgetFloor != null) {
             const started = performance.now();
-            const response = await apiFetch(`/api/budgets/view?floor=${budgetFloor}`);
+            const year = new Date().getFullYear();
+            const response = await apiFetch(`/api/budgets/view?floor=${budgetFloor}&year=${year}`);
             if (response.status !== 404 && response.status !== 422) {
-                const view = await readView(response, budgetFloor);
+                const view = await readView(response, budgetFloor, year);
                 durations.fetch = performance.now() - started;
                 return view;
             }

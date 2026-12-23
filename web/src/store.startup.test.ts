@@ -4,6 +4,7 @@ import { api } from "./api.js";
 import { ensureKernelReady } from "./engine/kernel.js";
 import { useStore } from "./store.js";
 import { budgetFixture } from "./test/budgetView.js";
+import { durations } from "./loadTrace.js";
 
 it("shares kernel startup with the budget fetch, keeps failed loads private and retries", async () => {
     const view = budgetFixture();
@@ -24,7 +25,12 @@ it("shares kernel startup with the budget fetch, keeps failed loads private and 
     expect(await opening).toContain("kernel offline");
     expect(useStore.getState().snapshot).toBeNull();
     expect(fetch).toHaveBeenCalledTimes(1);
-    expect(await useStore.getState().load({ budgetFloor: 2020 })).toBeNull();
+    const clock = vi.spyOn(performance, "now").mockReturnValue(200);
+    const retry = useStore.getState().load({ budgetFloor: 2020 });
+    clock.mockReturnValue(237);
+    expect(await retry).toBeNull();
+    expect(durations.wasm).toBe(37);
+    clock.mockRestore();
     expect(init).toHaveBeenCalledTimes(2);
     expect(useStore.getState().snapshot).toBe(view);
 });

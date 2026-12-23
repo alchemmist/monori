@@ -18,8 +18,15 @@ import GoalCategoryLabel from "../components/GoalCategoryLabel.jsx";
 import "../components/yeargrid.css";
 import "./budget.css";
 import { categoryUsage } from "../engine/splits.js";
-import type { BudgetYearResult } from "../engine/budget.js";
-import type { BudgetCell as BudgetCellModel, Category, Id, ToastMessage } from "../types.js";
+import { computeRange, type BudgetYearResult } from "../engine/budget.js";
+import { PendingReport } from "../engine/reportWorker.js";
+import type {
+    BudgetCell as BudgetCellModel,
+    Category,
+    Id,
+    Snapshot,
+    ToastMessage,
+} from "../types.js";
 import type { RowMenuItem } from "../ui/RowMenu.js";
 
 type BudgetDialog =
@@ -38,6 +45,63 @@ export default function BudgetPage({
     lastYear: number;
 }) {
     const snapshot = useStore((s) => s.snapshot);
+    const [year, setYear] = useState(new Date().getFullYear());
+    if (!snapshot) throw new Error("budget page requires a loaded snapshot");
+    const range = useMemo(() => {
+        try {
+            return results.has(year) && (year === firstYear || results.has(year - 1))
+                ? results
+                : computeRange(snapshot, firstYear, year);
+        } catch (reason) {
+            if (reason instanceof PendingReport) throw reason;
+            return null;
+        }
+    }, [results, year, snapshot, firstYear]);
+    const years: number[] = [];
+    for (let y = firstYear; y <= lastYear; y++) years.push(y);
+    if (!range)
+        return (
+            <div className="fade-in">
+                <div className="budget-toolbar">
+                    <h1 className="page-title" style={{ margin: 0 }}>
+                        Budget
+                    </h1>
+                    <InlineSelect
+                        value={String(year)}
+                        onChange={(v) => setYear(+v)}
+                        data={years.map(String)}
+                    />
+                </div>
+                <p role="alert">Cannot calculate budget for {year}. Try another year.</p>
+            </div>
+        );
+    return (
+        <BudgetContent
+            snapshot={snapshot}
+            range={range}
+            years={years}
+            year={year}
+            setYear={setYear}
+            lastYear={lastYear}
+        />
+    );
+}
+
+function BudgetContent({
+    snapshot,
+    range,
+    years,
+    year,
+    setYear,
+    lastYear,
+}: {
+    snapshot: Snapshot;
+    range: Map<number, BudgetYearResult>;
+    years: number[];
+    year: number;
+    setYear: (year: number) => void;
+    lastYear: number;
+}) {
     useEffect(reportBudget, []);
     const setBudget = useStore((s) => s.setBudget);
     const setBudgets = useStore((s) => s.setBudgets);
@@ -46,11 +110,9 @@ export default function BudgetPage({
     const archiveGoal = useStore((s) => s.archiveGoal);
     const patchCategory = useStore((s) => s.patchCategory);
     const notify = useStore((s) => s.notify);
-    if (!snapshot) throw new Error("budget page requires a loaded snapshot");
     const now = new Date();
     const todayYear = now.getFullYear();
     const todayMonth = now.getMonth() + 1;
-    const [year, setYear] = useState(now.getFullYear());
     const [month, setMonth] = useState(now.getMonth()); // 0-based
     const [mode, setMode] = useState<"year" | "month">("year");
     const [collapsed, setCollapsed] = useState<Record<number, boolean>>({});
@@ -64,7 +126,7 @@ export default function BudgetPage({
     const celebrateTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
     const [creatingYear, setCreatingYear] = useState(false);
 
-    const res = results.get(year);
+    const res = range.get(year);
     if (!res) throw new Error(`budget result for ${year} is missing`);
     const groups = useMemo(
         () => [
@@ -117,9 +179,6 @@ export default function BudgetPage({
 
     const txCountByCat = useMemo(() => categoryUsage(snapshot), [snapshot]);
 
-    const years: number[] = [];
-    for (let y = firstYear; y <= lastYear; y++) years.push(y);
-
     const available = res.available[month]!;
     const overspent = res.overspent[month]!;
     const income = res.income[month]!;
@@ -145,7 +204,7 @@ export default function BudgetPage({
         targetMonth: number,
         amount: number,
     ) => {
-        const target = results.get(targetYear);
+        const target = range.get(targetYear);
         const previous = normalizeKop(
             target?.byCategory.get(categoryId)?.[targetMonth - 1]?.budgeted ?? 0,
         );
@@ -571,7 +630,7 @@ export default function BudgetPage({
             {mode === "year" && (
                 <YearGrid
                     res={res}
-                    prevRes={results.get(year - 1) ?? null}
+                    prevRes={range.get(year - 1) ?? null}
                     groups={groups}
                     catsByGroup={catsByGroup}
                     year={year}
