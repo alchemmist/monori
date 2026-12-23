@@ -2,7 +2,7 @@ import { ensureKernelReady } from "./engine/kernel.js";
 import { retainPage } from "./engine/reportWorker.js";
 import { reconstruct } from "./ledgerDelta.js";
 import { packets, registerSeed, ledgerRows, revisions } from "./engine/ledger.js";
-import { ledgerCache, forgetLedger } from "./ledgerCache.js";
+import { pageCache, forgetLedger } from "./ledgerCache.js";
 import { LedgerPage } from "../mfk/mfk_wasm.js";
 import { beginLoad, durations, traceRead } from "./loadTrace.js";
 import { cursors, sendWrite } from "./live.js";
@@ -185,10 +185,12 @@ const ledgerMedia = "application/vnd.monori.ledger";
 async function readLedgerPage(
     url: string,
     retry = false,
-    expected?: string,
+    snapshot?: Snapshot,
+    next?: string,
 ): Promise<TransactionPage> {
     const token = readToken();
-    const cache = retry ? undefined : await ledgerCache(url, token, expected);
+    const expected = snapshot && revisions.get(snapshot);
+    const cache = retry ? undefined : await pageCache(url, token, expected, snapshot, next);
     if (cache?.verified !== undefined) return decodePage(cache.data, cache.verified);
     const headers: Record<string, string> = { Accept: ledgerMedia };
     if (cache?.etag != null) headers["If-None-Match"] = cache.etag;
@@ -405,7 +407,10 @@ export const api = {
         readLedgerPage(
             `/api/transactions?limit=${limit}&offset=${offset}`,
             false,
-            snapshot && revisions.get(snapshot),
+            snapshot,
+            offset + limit < (snapshot?.transactionsTotal ?? 0)
+                ? `/api/transactions?limit=${limit}&offset=${offset + limit}`
+                : undefined,
         ),
     putBudget: (cell: BudgetCell & { expectedAmount?: number }): Promise<OkResponse> =>
         apiFetch("/api/budgets", {

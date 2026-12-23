@@ -5,7 +5,7 @@ import { webcrypto } from "node:crypto";
 import { Blob } from "node:buffer";
 import { afterEach, expect, it, vi } from "vitest";
 import { api } from "./api.js";
-import { localWindow, forgetLedger, ledgerCache } from "./ledgerCache.js";
+import { pageCache, localWindow, forgetLedger, ledgerCache } from "./ledgerCache.js";
 
 const token = "one";
 const url = "/api/transactions?limit=1000&offset=0";
@@ -116,8 +116,14 @@ it("runs the actual WASM delta worker and retries a bad target once as a full re
 it("stores only encrypted pages in SQLite and invalidates queued writes on logout", async () => {
     const cache = install();
     const removeEntry = vi.fn();
+    let tail: Promise<unknown> = Promise.resolve();
     vi.stubGlobal("navigator", {
-        locks: { request: async (_: string, fn: () => Promise<unknown>) => fn() },
+        locks: {
+            request: (_: string, fn: () => Promise<unknown>) => {
+                tail = tail.then(fn, fn);
+                return tail;
+            },
+        },
         storage: { getDirectory: async () => ({ removeEntry }) },
     });
     localStorage.setItem("monori_ledger_storage", "sqlite");
@@ -138,11 +144,14 @@ it("stores only encrypted pages in SQLite and invalidates queued writes on logou
             }
         },
     );
+    const owner = {};
+    await pageCache(url, token, "1", owner, url + "1");
+    await pageCache(url + "1", token, "1", owner);
     const page = await ledgerCache(url, token);
     await page?.save(packet.buffer, "0");
     expect((await ledgerCache(url, token, "0"))?.verified).toBe("0");
     expect((await ledgerCache(url, token, "1"))?.verified).toBeUndefined();
-    const snapshot = buildSnapshot();
+    const snapshot = buildSnapshot({ transactionsTotal: 2000 });
     revisions.set(snapshot, "0");
     const fetch = vi
         .fn<typeof globalThis.fetch>()

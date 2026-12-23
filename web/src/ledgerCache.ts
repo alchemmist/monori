@@ -91,3 +91,48 @@ export async function localWindow(
     const reply = await sqlitePage(address, current, key, bytes, false, revision, window);
     return current() ? reply?.data : undefined;
 }
+
+// Probe at most one subsequent SQLite address while the current network
+// request is in flight. Otherwise each read waits behind the previous write.
+const ahead = new WeakMap<
+    object,
+    {
+        url: string;
+        token: string | null;
+        revision: string;
+        epoch: number;
+        read: ReturnType<typeof ledgerCache>;
+    }
+>();
+export function pageCache(
+    url: string,
+    token: string | null,
+    revision?: string,
+    owner?: object,
+    next?: string,
+) {
+    if (
+        !owner ||
+        revision === undefined ||
+        localStorage.getItem("monori_ledger_storage") !== "sqlite"
+    )
+        return ledgerCache(url, token, revision);
+    const queued = ahead.get(owner);
+    ahead.delete(owner);
+    const read =
+        queued?.url === url &&
+        queued.token === token &&
+        queued.revision === revision &&
+        queued.epoch === generation
+            ? queued.read
+            : ledgerCache(url, token, revision);
+    if (next !== undefined)
+        ahead.set(owner, {
+            url: next,
+            token,
+            revision,
+            epoch: generation,
+            read: ledgerCache(next, token, revision),
+        });
+    return read;
+}
