@@ -34,6 +34,7 @@ mutated code.
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import re
 import shutil
@@ -146,6 +147,38 @@ def replacement_line(generated: list[str], mutant: str, source_line: str) -> str
     return mutant_body[offset]
 
 
+def resolve_module_file(source: Path) -> Path | None:
+    """The file `source` actually resolves to when imported, or None if unresolvable.
+
+    The package is installed editable, so an import follows the install pointer
+    rather than the directory the tool happens to run from. Resolving the dotted
+    module name for this source tells whether the running interpreter would load
+    the very file about to be mutated.
+    """
+    # A source under a `server/app/...` or `ci/...` tree maps to a `monori.*` package
+    # the editable install serves; ask the finder where that module resolves.
+    parts = source.parts
+    if "server" in parts:
+        tail = parts[parts.index("server") + 1 :]
+        prefix = "monori.server"
+    elif "ci" in parts:
+        tail = parts[parts.index("ci") + 1 :]
+        prefix = "monori.ci"
+    else:
+        return None
+    name = prefix + "".join(f".{part}" for part in tail[:-1])
+    if tail and tail[-1].endswith(".py"):
+        stem = tail[-1][:-3]
+        if stem != "__init__":
+            name = f"{name}.{stem}"
+    try:
+        spec = importlib.util.find_spec(name)
+    except (ImportError, ValueError, ModuleNotFoundError):
+        return None
+    file = getattr(spec, "origin", None) if spec else None
+    return Path(file).resolve() if file and file.endswith(".py") else None
+
+
 def main() -> int:
     """Apply one cached mutant to the live tree, re-measure it, and restore the file."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -159,6 +192,13 @@ def main() -> int:
 
     root = repo_root()
     source = Path(args.source)
+    module_file = resolve_module_file(source)
+    if module_file is not None and module_file != source.resolve():
+        print(
+            f"{source} resolves for import to {module_file}, not this checkout;\n"
+            "the mutation would go unseen - run from the checkout that is installed"
+        )
+        return 2
     meta = load_meta(root, source)
     if not meta:
         print(f"no cached sweep for {source}; seed mutants/ first (scripts/mutmut_seed_cache.py)")
