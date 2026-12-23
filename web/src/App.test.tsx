@@ -731,7 +731,7 @@ it.each([true, false])(
     },
 );
 
-it("warms every older page while the budget response is pending and reuses them on dashboard entry", async () => {
+it("warms older pages only after the budget loads and reuses them on dashboard entry", async () => {
     localStorage.setItem("monori_token", "session");
     const view = { ...budgetFixture(), transactionsTotal: 5002 };
     const first = {
@@ -754,11 +754,13 @@ it("warms every older page while the budget response is pending and reuses them 
         })
         .mockResolvedValueOnce({ total: 5002, rows: [tx(1)] });
     const opening = useStore.getState().load({ budgetFloor: 2020, prefetch: true });
+    expect(api.snapshot).toHaveBeenCalledTimes(1);
+    expect(api.transactions).not.toHaveBeenCalled();
+    show();
+    await opening;
     await waitFor(() =>
         expect(api.transactions).toHaveBeenCalledWith({ limit: 5000, offset: 5001 }),
     );
-    show();
-    await opening;
     expect(useStore.getState().snapshot).toBe(view);
     expect(useStore.getState().txProgress).toBeNull();
     await useStore.getState().load();
@@ -782,6 +784,7 @@ it.each(["first", "page", "changed"])(
         await useStore.getState().load({ budgetFloor: 2020, prefetch: true });
         expect(useStore.getState().snapshot).toBe(view);
         expect(useStore.getState().toast).toBeNull();
+        if (mode !== "first") await waitFor(() => expect(api.transactions).toHaveBeenCalled());
         if (mode === "changed") useStore.setState({ snapshot: { ...view, budgets: [] } });
         if (mode === "first")
             vi.mocked(api.transactions)

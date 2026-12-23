@@ -11,10 +11,9 @@ import { forgetLedger } from "./ledgerCache.js";
 import { endLoad } from "./loadTrace.js";
 import { cursors } from "./live.js";
 import { z } from "zod";
-import { utility, balances, number as minor } from "./engine/kernel.js";
+import { ensureKernelReady, utility, balances, number as minor } from "./engine/kernel.js";
 import { create } from "zustand";
 import { api } from "./api.js";
-import { createDemoView } from "./demo/demoData.js";
 import { mergeCategories } from "./mergeCategories.js";
 import { compareTx, mergeTransactions } from "./mergeTransactions.js";
 import { refundMerchantKeys } from "./engine/refunds.js";
@@ -178,11 +177,10 @@ type Pages = Map<number, Promise<TransactionPage | null>>;
 const firstRows = { light: true, limit: 100 };
 
 // Keep speculative reads outside Zustand: no progress events or budget rerenders.
-function warmLedger() {
-    const token = localStorage.getItem("monori_token");
+function warmLedger(owner: Snapshot, token: string | null) {
     const first = api.snapshot(firstRows).catch(() => null);
     const pages: Pages = new Map();
-    const job = { first, pages, token, owner: null as Snapshot | null };
+    const job = { first, pages, token, owner };
     void first.then(async (snapshot) => {
         if (!snapshot) return;
         let offset = snapshot.transactions.length;
@@ -525,10 +523,12 @@ export const useStore = create<StoreState>((set, get) => ({
         const request = (loadGeneration = {});
         const ownerToken = localStorage.getItem("monori_token");
         const previous = get().snapshot;
+        const sameSession = () => ownerToken === localStorage.getItem("monori_token");
+        const checkSession = () => {
+            if (!sameSession()) throw new SessionChangedError("Session changed. Reload the page.");
+        };
         const warm =
-            budgetFloor == null &&
-            warming?.owner === previous &&
-            warming.token === localStorage.getItem("monori_token")
+            budgetFloor == null && warming?.owner === previous && warming.token === ownerToken
                 ? warming
                 : undefined;
         warming = undefined;
@@ -542,19 +542,24 @@ export const useStore = create<StoreState>((set, get) => ({
             hiddenEpoch = {};
             set({ hiddenTx: null });
         }
-        if (isDemo()) {
-            fillGeneration = {};
-            const snapshot = createDemoView(import.meta.env.MODE);
-            snapshotReplacementEpoch = {};
-            set({
-                snapshot: { ...snapshot, transactionsTotal: snapshot.transactions.length },
-                loading: false,
-                error: null,
-                txProgress: null,
-            });
-            return null;
-        }
         try {
+            if (isDemo()) {
+                const [{ createDemoView }] = await Promise.all([
+                    import("./demo/demoData.js"),
+                    ensureKernelReady(),
+                ]);
+                if (request !== loadGeneration || !isDemo()) return null;
+                fillGeneration = {};
+                const snapshot = createDemoView(import.meta.env.MODE);
+                snapshotReplacementEpoch = {};
+                set({
+                    snapshot: { ...snapshot, transactionsTotal: snapshot.transactions.length },
+                    loading: false,
+                    error: null,
+                    txProgress: null,
+                });
+                return null;
+            }
             if (get().snapshot?.budgetView) await budgetOperationTail;
             const cached = warm && (await warm.first);
             let snapshot: Snapshot;
@@ -570,32 +575,31 @@ export const useStore = create<StoreState>((set, get) => ({
             } else {
                 if (request !== loadGeneration)
                     return "Transaction list changed during refresh. Please retry.";
-                const pending = api.snapshot(
-                    ledgerEntry
-                        ? firstRows
-                        : budgetFloor == null
-                          ? { light: true }
-                          : { light: true, budgetFloor },
-                );
-                if (prefetch) warming = warmLedger();
-                snapshot = await pending;
+                checkSession();
+                [snapshot] = await Promise.all([
+                    api.snapshot(
+                        ledgerEntry
+                            ? firstRows
+                            : budgetFloor == null
+                              ? { light: true }
+                              : { light: true, budgetFloor },
+                    ),
+                    ensureKernelReady(),
+                ]);
             }
             if (
                 request !== loadGeneration ||
-                ownerToken !== localStorage.getItem("monori_token") ||
                 generation !== fillGeneration ||
                 (preserveView && mutationEpoch !== txMutationEpoch)
             )
                 return "Transaction list changed during refresh. Please retry.";
+            checkSession();
             snapshotReplacementEpoch = {};
             const loaded = snapshot.transactions.length;
             const total = snapshot.transactionsTotal ?? loaded;
             // Commit the first rows before paging, even on a cold lazy route.
             const start = () => {
-                if (
-                    generation === fillGeneration &&
-                    ownerToken === localStorage.getItem("monori_token")
-                )
+                if (generation === fillGeneration && sameSession())
                     void get().fillTransactions(
                         (fillGeneration = {}),
                         pages,
@@ -612,7 +616,14 @@ export const useStore = create<StoreState>((set, get) => ({
                 txProgress: staged ? { loaded, total, start } : null,
             });
             if (snapshot.budgetView) {
-                if (warming) warming.owner = snapshot;
+                // Give the budget request exclusive priority over speculative ledger reads.
+                if (
+                    prefetch &&
+                    request === loadGeneration &&
+                    get().snapshot === snapshot &&
+                    sameSession()
+                )
+                    warming = warmLedger(snapshot, ownerToken);
                 return null;
             }
             warming = undefined;

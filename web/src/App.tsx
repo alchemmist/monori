@@ -1,5 +1,6 @@
 import { PendingReport } from "./engine/reportWorker.js";
-import { historyIncomplete } from "./engine/kernel.js";
+import { readToken } from "./api.js";
+import { ensureKernelReady, historyIncomplete } from "./engine/kernel.js";
 import {
     Suspense,
     lazy,
@@ -46,7 +47,8 @@ const TransactionsPage = lazy(loadTransactions);
 import AccountsPage from "./pages/AccountsPage.jsx";
 const RulesPage = lazy(() => import("./pages/rules/RulesPage.jsx"));
 const CategoriesPage = lazy(() => import("./pages/CategoriesPage.jsx"));
-const SettingsPage = lazy(() => import("./pages/SettingsPage.jsx"));
+const loadSettings = () => import("./pages/SettingsPage.jsx");
+const SettingsPage = lazy(loadSettings);
 import TabHost from "./components/TabHost.jsx";
 import NotFound from "./components/NotFound.jsx";
 import type { Snapshot, ThemePreference } from "./types.js";
@@ -150,11 +152,15 @@ export default function App({
     const page = pageFromPath(location.pathname);
     useEffect(() => {
         // Warm route chunks while the ledger loads. React.lazy handles render-time errors.
+        if (page === "settings") void Promise.allSettled([loadSettings()]);
         if (page === "dashboard") void Promise.allSettled([loadDashboard()]);
         if (page === "transactions") void Promise.allSettled([loadTransactions()]);
     }, [page]);
 
     useEffect(() => {
+        // The snapshot load also awaits the kernel and handles initialization errors.
+        const token = readToken();
+        if (!isDemo() && token != null && token !== "") void ensureKernelReady();
         void checkAuth();
     }, [checkAuth]);
 

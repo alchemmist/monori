@@ -220,7 +220,7 @@ class FakePage:
         elif url.partition("?")[0] == TBankConnector.URL_OPERATIONS:
             self.stage, self.url = "ops", url
 
-    def evaluate(self, _script: str) -> list[object]:
+    def evaluate(self, _script: str) -> list[dict[str, str]]:
         return []
 
     def wait_for_timeout(self, ms: int) -> None:

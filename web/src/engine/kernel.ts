@@ -5,9 +5,21 @@ import { z } from "zod";
 import init, { BudgetBasis, calculate, Session } from "../../mfk/mfk_wasm.js";
 import type { BudgetCell, BudgetView, Snapshot } from "../types.js";
 
-const initStart = performance.now();
-await init();
-durations.wasm = performance.now() - initStart;
+let ready: Promise<void> | undefined;
+
+// Keep synchronous financial operations behind the store's snapshot commit.
+export function ensureKernelReady() {
+    if (!ready) {
+        const start = performance.now();
+        ready = init().then(() => {
+            durations.wasm = performance.now() - start;
+        });
+        void ready.catch(() => {
+            ready = undefined;
+        });
+    }
+    return ready;
+}
 
 function canonicalMinor(value: string) {
     return /^(?:0|-?[1-9]\d*)$/.test(value);
