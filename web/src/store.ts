@@ -575,7 +575,14 @@ export const useStore = create<StoreState>((set, get) => ({
                 kernelPending: bootstrap,
             });
             if (bootstrap) {
-                await kernel;
+                try {
+                    await kernel;
+                } catch (e) {
+                    const error = String(e);
+                    if (request === loadGeneration && sameSession())
+                        set({ error, loading: false, txProgress: null, kernelPending: false });
+                    return error;
+                }
                 if (request !== loadGeneration || !sameSession())
                     return "Transaction list changed during refresh. Please retry.";
                 set({ kernelPending: false });
@@ -2323,9 +2330,17 @@ export async function refreshLive(current: () => boolean) {
     const generation = loadGeneration;
     const view = before.snapshot.budgetView;
     const snapshot = view ? await api.snapshot({ budgetFloor: view.floor }) : await api.snapshot();
+    const ownsSnapshot = () =>
+        current() &&
+        useStore.getState().snapshot === before.snapshot &&
+        generation === loadGeneration;
+    if (!ownsSnapshot()) return false;
+    // A successful refresh must not clear an initialization failure without a ready kernel.
+    if (!useStore.getState().kernelPending) {
+        await ensureKernelReady();
+        if (!ownsSnapshot()) return false;
+    }
     const state = useStore.getState();
-    if (!current() || state.snapshot !== before.snapshot || generation !== loadGeneration)
-        return false;
     warming = undefined;
     snapshotReplacementEpoch = {};
     fillGeneration = {};

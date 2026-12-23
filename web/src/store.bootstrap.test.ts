@@ -71,6 +71,123 @@ it("enables the latest live projection when startup completes without warming th
     expect(fetch).toHaveBeenCalledTimes(2);
 });
 
+it("reports a bootstrap kernel failure after live refresh replaces the fill generation", async () => {
+    const view = budgetBootstrapFixture();
+    const updated = budgetBootstrapFixture();
+    const gate = stalledKernel();
+    const fetch = vi.spyOn(api, "snapshot").mockResolvedValueOnce(view).mockResolvedValue(updated);
+    const opening = useStore.getState().load({ budgetFloor: 2020, prefetch: true });
+    await vi.waitFor(() => expect(useStore.getState().kernelPending).toBe(true));
+    expect(await refreshLive(() => true)).toBe(true);
+    gate.fail(new Error("kernel offline"));
+    expect(await opening).toContain("kernel offline");
+    expect(useStore.getState()).toMatchObject({
+        error: "Error: kernel offline",
+        loading: false,
+        kernelPending: false,
+    });
+    expect(useStore.getState().snapshot).toBe(updated);
+    expect(fetch).toHaveBeenCalledTimes(2);
+});
+
+it("does not clear a kernel failure through live refresh until a retry succeeds", async () => {
+    const view = budgetBootstrapFixture();
+    const updated = budgetBootstrapFixture();
+    const gate = stalledKernel();
+    vi.spyOn(api, "snapshot").mockResolvedValueOnce(view).mockResolvedValue(updated);
+    const opening = useStore.getState().load({ budgetFloor: 2020 });
+    await vi.waitFor(() => expect(useStore.getState().kernelPending).toBe(true));
+    gate.fail(new Error("kernel offline"));
+    await opening;
+    await expect(refreshLive(() => true)).rejects.toThrow("kernel offline");
+    expect(useStore.getState()).toMatchObject({
+        error: "Error: kernel offline",
+        kernelPending: false,
+    });
+    expect(useStore.getState().snapshot).toBe(view);
+    vi.mocked(kernel.ensureKernelReady).mockResolvedValue();
+    expect(await refreshLive(() => true)).toBe(true);
+    expect(useStore.getState()).toMatchObject({ error: null, kernelPending: false });
+    expect(useStore.getState().snapshot).toBe(updated);
+});
+
+it("rechecks kernel readiness after initialization fails during a live snapshot fetch", async () => {
+    const view = budgetBootstrapFixture();
+    const updated = budgetBootstrapFixture();
+    const gate = stalledKernel();
+    let reply!: () => void;
+    vi.spyOn(api, "snapshot")
+        .mockResolvedValueOnce(view)
+        .mockImplementationOnce(
+            () =>
+                new Promise((resolve) => {
+                    reply = () => resolve(updated);
+                }),
+        );
+    const opening = useStore.getState().load({ budgetFloor: 2020 });
+    await vi.waitFor(() => expect(useStore.getState().kernelPending).toBe(true));
+    const refreshing = refreshLive(() => true);
+    gate.fail(new Error("kernel offline"));
+    await opening;
+    const retry = stalledKernel();
+    reply();
+    await vi.waitFor(() => expect(kernel.ensureKernelReady).toHaveBeenCalledTimes(2));
+    expect(useStore.getState().error).toBe("Error: kernel offline");
+    expect(useStore.getState().snapshot).toBe(view);
+    retry.resume();
+    expect(await refreshing).toBe(true);
+    expect(useStore.getState()).toMatchObject({ error: null, kernelPending: false });
+    expect(useStore.getState().snapshot).toBe(updated);
+});
+
+it.each(["request", "session"])(
+    "does not publish a stale bootstrap failure after a new %s",
+    async (reason) => {
+        const view = budgetBootstrapFixture();
+        const updated = budgetBootstrapFixture();
+        const gate = stalledKernel();
+        vi.spyOn(api, "snapshot").mockResolvedValueOnce(view).mockResolvedValue(updated);
+        const opening = useStore.getState().load({ budgetFloor: 2020 });
+        await vi.waitFor(() => expect(useStore.getState().kernelPending).toBe(true));
+        if (reason === "request") {
+            vi.mocked(kernel.ensureKernelReady).mockResolvedValue();
+            await useStore.getState().load({ budgetFloor: 2020 });
+        } else localStorage.setItem("monori_token", "next-session");
+        gate.fail(new Error("old kernel failure"));
+        await opening;
+        expect(useStore.getState().error).toBeNull();
+        expect(useStore.getState().snapshot).toBe(reason === "request" ? updated : view);
+        expect(useStore.getState().kernelPending).toBe(reason === "session");
+    },
+);
+
+it.each(["logout", "snapshot", "callback"])(
+    "discards live refresh after %s changes during kernel retry",
+    async (reason) => {
+        const view = budgetBootstrapFixture();
+        const updated = budgetBootstrapFixture();
+        const replacement = budgetBootstrapFixture();
+        const gate = stalledKernel();
+        vi.spyOn(api, "snapshot").mockResolvedValue(updated);
+        useStore.setState({
+            snapshot: view,
+            loading: false,
+            error: "Error: kernel offline",
+            kernelPending: false,
+        });
+        let current = true;
+        const refreshing = refreshLive(() => current);
+        await vi.waitFor(() => expect(kernel.ensureKernelReady).toHaveBeenCalledTimes(1));
+        if (reason === "logout") useStore.getState().logout();
+        else if (reason === "snapshot") useStore.setState({ snapshot: replacement });
+        else current = false;
+        gate.resume();
+        expect(await refreshing).toBe(false);
+        expect(useStore.getState().snapshot).toBe(reason === "snapshot" ? replacement : view);
+        expect(useStore.getState().error).toBe("Error: kernel offline");
+    },
+);
+
 it("retains the light ledger request for routes without a budget floor", async () => {
     const snapshot = { ...budgetBootstrapFixture().budgetView!.original, transactionsTotal: 0 };
     vi.spyOn(kernel, "ensureKernelReady").mockResolvedValue();
