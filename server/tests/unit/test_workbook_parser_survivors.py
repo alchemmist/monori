@@ -29,6 +29,8 @@ from monori.server.app.workbook.parser import (
     _category_kinds,
     _CategoryCatalog,
     _find_keyword_block,
+    _layout_bases,
+    _layout_offsets,
     _parse_categories,
     _parse_keywords,
     _transaction_totals,
@@ -325,3 +327,33 @@ def test_add_category_applies_keyword_group_kind_and_sort_defaults() -> None:
         ("Daily", None, 0, "Other", "coffee|bar"),
         ("Savings", "income", 7, "Groc", "lenta|okey"),
     ]
+
+
+def test_layout_bases_reads_the_first_and_the_last_column_of_the_header_row() -> None:
+    """
+    Every offset downstream is measured from the first base, so both window ends are pinned.
+
+    The base columns come from scanning the header row for the budget glyph, and the outflow
+    offset, the balance offset, the label column and where the month cells start are all
+    measured from the first hit. A window that opens one column late misses a budget header
+    sitting in column 1 and silently re-anchors the whole sheet on the next one; a window that
+    closes one column early loses a header that sits last. The cases already here keep their
+    budget header in the middle, where shrinking either end changes nothing.
+    """
+    assert _layout_bases(_sheet_raw([["Категория", "Бюджет", "Расход", "Баланс"]]), 1) == [2]
+    assert _layout_bases(_sheet_raw([["Бюджет", "Расход", "Баланс"]]), 1) == [1]
+    assert _layout_bases(_sheet_raw([["Категория", "Расход", "Баланс", "Бюджет"]]), 1) == [4]
+    assert _layout_bases(_sheet_raw([["Бюджет", "", "", "Бюджет"]]), 1) == [1, 4]
+
+
+def test_layout_offsets_reads_a_balance_header_sitting_in_the_last_column() -> None:
+    """
+    The offset scan is inclusive at both ends, so the last populated column is read.
+
+    With the budget header first and the balance header last, an off-by-one on the closing end
+    loses the balance header and the layout is rejected outright rather than mis-read - a
+    different enough failure to pin the boundary directly rather than infer it from a sheet
+    that happens to end in a blank column.
+    """
+    assert _layout_offsets(_sheet_raw([["Бюджет", "Расход", "", "Баланс"]]), 1, 1) == (1, 3)
+    assert _layout_offsets(_sheet_raw([["Бюджет", "Расход", "Баланс"]]), 1, 1) == (1, 2)
