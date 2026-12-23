@@ -1,11 +1,13 @@
 # Copyright (c) 2026
 import sqlite3
+from unittest.mock import Mock
 
 import pytest
 from fastapi.testclient import TestClient
 from pydantic import TypeAdapter, ValidationError
 
 from monori.server.app.deps import conn
+from monori.server.app.routers import transactions
 from monori.server.app.value_types import Money
 from monori.server.tests.conftest import Api, TransactionOptions, login_as
 
@@ -888,3 +890,163 @@ def test_refund_part_survives_reorder_and_rejects_stale_or_excess_writes(
 def test_transaction_page_limit(client: TestClient) -> None:
     assert client.get("/api/transactions?limit=5000").status_code == 200
     assert client.get("/api/transactions?limit=5001").status_code == 422
+
+
+def test_binary_ledger_page(api: Api, client: TestClient) -> None:
+    api.tx("2026-01-01", -125)
+    media = "application/vnd.monori.ledger"
+    url = "/api/transactions?limit=1"
+    response = client.get(url, headers={"Accept": media})
+    assert response.status_code == 200
+    assert response.headers["content-type"] == media
+    assert response.headers["cache-control"] == "private, no-store"
+    assert "Accept" in response.headers["vary"]
+    assert response.content.startswith(b"MFKL\x01\x01\x01")
+    empty = client.get(url + "&offset=1", headers={"Accept": media})
+    assert empty.content == b"MFKL\x01\x01\x00"
+    conditional = {"Accept": media, "If-None-Match": response.headers["etag"]}
+    unchanged = client.get(url, headers=conditional)
+    assert unchanged.status_code == 304
+    assert unchanged.content == b""
+    api.tx("2026-01-02", -126)
+    changed = client.get(url, headers=conditional)
+    assert changed.status_code == 200
+    assert changed.headers["etag"] != response.headers["etag"]
+    assert client.get(url).json()["total"] == 2
+
+
+def test_ledger_delta_requires_an_exact_retained_base(
+    api: Api, client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(transactions, "_BASES", {})
+    url = "/api/transactions?limit=100"
+    headers = {"Accept": "application/vnd.monori.ledger", "X-Monori-Delta": "1"}
+    api.tx("2026-01-01", -125)
+    base = client.get(url, headers=headers)
+    headers["If-None-Match"] = base.headers["etag"]
+    api.tx("2026-01-02", -126)
+    monkeypatch.setattr(transactions, "_BASE_BYTES", len(base.content) * 2)
+    patch = client.get(url, headers=headers)
+    assert patch.headers["content-type"] == "application/vnd.monori.delta"
+    assert patch.content.startswith(b"MFKD\x01")
+    full = client.get(url, headers=headers)
+    assert full.headers["content-type"] == headers["Accept"]
+    assert patch.headers["x-monori-target"] == full.headers["etag"]
+    assert len(patch.content) < len(full.content)
+
+
+def test_ledger_revision_fences_same_count_writes(api: Api, client: TestClient) -> None:
+    tx_id = api.tx("2026-03-01", -125)
+    seed = {"Accept": "application/vnd.monori.snapshot"}
+    page = {"Accept": "application/vnd.monori.ledger"}
+    url = "/api/transactions?limit=1"
+    header = "X-Monori-Ledger"
+    original = client.get("/api/snapshot?light=1&limit=1", headers=seed).headers[header]
+    first = client.get(url, headers=page)
+    assert first.headers[header] == original
+    db = conn()
+    try:
+        db.execute("UPDATE transactions SET comment='temporary' WHERE id=?", (tx_id,))
+        db.rollback()
+        assert client.get(url, headers=page).headers[header] == original
+        db.execute("UPDATE transactions SET comment='committed' WHERE id=?", (tx_id,))
+        db.commit()
+        changed = client.get(url, headers=page)
+        assert changed.headers[header] != original
+        assert changed.content != first.content
+        db.execute("UPDATE accounts SET name='Updated' WHERE id=?", (api.default_account(),))
+        db.commit()
+        unchanged = client.get(url, headers={**page, "If-None-Match": changed.headers["etag"]})
+        assert unchanged.status_code == 304
+        assert unchanged.headers[header] != changed.headers[header]
+    finally:
+        db.close()
+
+
+def test_ledger_tag_skips_hydration_only_for_the_exact_revision_and_window(
+    api: Api, client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(transactions, "_PAGE_TAGS", {})
+    monkeypatch.setattr(transactions, "_TAG_LIMIT", 1)
+    tx_id = api.tx("2026-03-01", -125)
+    url = "/api/transactions?limit=1"
+    media = {"Accept": "application/vnd.monori.ledger"}
+    first = client.get(url, headers=media)
+    conditional = {**media, "If-None-Match": first.headers["etag"]}
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            transactions, "serialize_transactions", lambda *_: pytest.fail("rehydrated page")
+        )
+        cached = client.get(url, headers=conditional)
+        assert cached.status_code == 304
+        assert cached.headers["x-monori-ledger"] == first.headers["x-monori-ledger"]
+    assert client.get(url + "&hidden=true", headers=conditional).status_code == 200
+    assert client.get(url + "&offset=1", headers=conditional).status_code == 200
+    assert client.get(url, headers=conditional).status_code == 304
+    db = conn()
+    try:
+        db.execute("UPDATE transactions SET amount=-126 WHERE id=?", (tx_id,))
+        db.commit()
+    finally:
+        db.close()
+    assert client.get(url, headers=conditional).status_code == 200
+
+
+def test_ledger_seek_preserves_tied_dates_and_invalidates_after_edit(
+    api: Api, client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(transactions, "_PAGE_TAGS", {})
+    for i in range(5):
+        api.tx("2026-03-01", -125 - i)
+    media = {"Accept": "application/vnd.monori.ledger"}
+    url = "/api/transactions?limit=2&offset="
+    expected = client.get(url + "2", headers=media)
+    client.get(url + "0", headers=media)
+    with monkeypatch.context() as patch:
+        patch.setattr(transactions, "_read_page", lambda *_: pytest.fail("repeated deep offset"))
+        assert client.get(url + "2", headers=media).content == expected.content
+        assert client.get(url + "4", headers=media).content.startswith(b"MFKL\x01\x05\x01")
+    api.tx("2026-03-02", -500)
+    assert client.get(url + "2", headers=media).content != expected.content
+
+
+def test_ledger_revision_is_private_and_tracks_both_sides_of_reassignment(
+    api: Api, client: TestClient
+) -> None:
+    tx_id = api.tx("2026-03-01", -125)
+    headers = {"Accept": "application/vnd.monori.ledger"}
+    owner = dict(client.headers)
+    first = client.get("/api/transactions", headers=headers)
+    other = login_as(client, "another@example.com")
+    client.headers.update(other)
+    account = api.default_account()
+    api.tx("2026-03-02", -126)
+    second = client.get(
+        "/api/transactions", headers={**headers, "If-None-Match": first.headers["etag"]}
+    )
+    assert second.status_code == 200
+    client.headers.update(owner)
+    header = "X-Monori-Ledger"
+    assert client.get("/api/transactions", headers=headers).headers[header] == first.headers[header]
+    db = conn()
+    try:
+        db.execute("UPDATE transactions SET account_id=? WHERE id=?", (account, tx_id))
+        db.commit()
+    finally:
+        db.close()
+    assert client.get("/api/transactions", headers=headers).headers[header] != first.headers[header]
+    client.headers.update(other)
+    assert (
+        client.get("/api/transactions", headers=headers).headers[header] != second.headers[header]
+    )
+
+
+def test_missing_transaction_count_is_not_an_empty_ledger(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    connection = Mock()
+    connection.execute.return_value.fetchone.return_value = None
+    monkeypatch.setattr(transactions, "conn", lambda: connection)
+    with pytest.raises(RuntimeError, match="transaction count query returned no row"):
+        client.get("/api/transactions")
+    connection.close.assert_called_once_with()

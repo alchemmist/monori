@@ -1,3 +1,4 @@
+import { scopedReport } from "../engine/ledger.js";
 import { fitNumber, widgetCard } from "./widgetCard.js";
 import { Fragment, useMemo, useState } from "react";
 import { Tooltip } from "@mantine/core";
@@ -23,7 +24,7 @@ import {
 import { PALETTE, SERIES, buildCategoryColors, cartesian } from "./chartTheme.js";
 import "./dashboard.css";
 import "./analytics.css";
-import { project, number, ratio, reportScope } from "../engine/kernel.js";
+import { project, number, ratio } from "../engine/kernel.js";
 import { type BudgetYearResult } from "../engine/budget.js";
 import type { Id, Snapshot } from "../types.js";
 
@@ -179,7 +180,7 @@ export function useAnalyticsCards({
         const year = now.getFullYear();
         const month = now.getMonth() + 1;
         const lastDay = new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10);
-        return reportScope(ledger, { reportAsOf: lastDay });
+        return scopedReport(ledger, { reportAsOf: lastDay });
     }, [ledger, fullHistory, now]);
     // Profile and merchant queries match ISO date prefixes.
     const prefix = fullHistory ? "" : year;

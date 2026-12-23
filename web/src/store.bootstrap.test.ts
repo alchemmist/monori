@@ -183,10 +183,40 @@ it.each(["logout", "snapshot", "callback"])(
         else current = false;
         gate.resume();
         expect(await refreshing).toBe(false);
-        expect(useStore.getState().snapshot).toBe(reason === "snapshot" ? replacement : view);
+        expect(useStore.getState().snapshot).toBe(
+            reason === "logout" ? null : reason === "snapshot" ? replacement : view,
+        );
         expect(useStore.getState().error).toBe("Error: kernel offline");
     },
 );
+
+it("discards live refresh superseded by a load before that load replaces the snapshot", async () => {
+    const view = budgetBootstrapFixture();
+    const updated = budgetBootstrapFixture();
+    const replacement = budgetBootstrapFixture();
+    const gate = stalledKernel();
+    let reply!: () => void;
+    const fetch = vi
+        .spyOn(api, "snapshot")
+        .mockResolvedValueOnce(updated)
+        .mockImplementationOnce(
+            () =>
+                new Promise((resolve) => {
+                    reply = () => resolve(replacement);
+                }),
+        );
+    useStore.setState({ snapshot: view, loading: false, error: "Error: kernel offline" });
+    const refreshing = refreshLive(() => true);
+    await vi.waitFor(() => expect(kernel.ensureKernelReady).toHaveBeenCalledTimes(1));
+    const opening = useStore.getState().load({ budgetFloor: 2020 });
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+    gate.resume();
+    expect(await refreshing).toBe(false);
+    expect(useStore.getState().snapshot).toBe(view);
+    reply();
+    expect(await opening).toBeNull();
+    expect(useStore.getState().snapshot).toBe(replacement);
+});
 
 it("clears the pending flag when the snapshot fails before a bootstrap can be published", async () => {
     const gate = stalledKernel();
@@ -216,7 +246,7 @@ it("does not start a kernel retry for a live snapshot received after logout", as
     reply();
     expect(await refreshing).toBe(false);
     expect(ready).not.toHaveBeenCalled();
-    expect(useStore.getState().snapshot).toBe(view);
+    expect(useStore.getState().snapshot).toBeNull();
 });
 
 it("retains the light ledger request for routes without a budget floor", async () => {

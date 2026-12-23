@@ -7,6 +7,7 @@ use time::Date;
 mod api;
 mod dashboard;
 mod journal;
+pub mod ledger;
 mod model;
 mod monori;
 mod query;

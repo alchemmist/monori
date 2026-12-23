@@ -6,7 +6,7 @@ type Key = Id | string;
 
 // Keep the initial selection so reversing a drag restores rows outside the range.
 export function useLedgerSelection(
-    keys: (Key | null)[],
+    keys: Pick<(Key | null)[], "length" | "at">,
     selected: Set<Key>,
     setSelected: (next: Set<Key>) => void,
     rowHeight: number,
@@ -58,7 +58,7 @@ export function useLedgerSelection(
             original: selected,
             frame: 0,
         };
-        toggle(keys[anchor]!);
+        toggle(keys.at(anchor)!);
     }
 
     function onPointerMove(event: PointerEvent<HTMLTableSectionElement>) {
@@ -74,9 +74,9 @@ export function useLedgerSelection(
                 start.click = false;
                 start.end = end;
                 const next = new Set(start.original);
-                const remove = start.original.has(keys[start.anchor]!);
+                const remove = start.original.has(keys.at(start.anchor)!);
                 for (let i = Math.min(start.anchor, end); i <= Math.max(start.anchor, end); i++) {
-                    const id = keys[i];
+                    const id = keys.at(i);
                     if (id == null) continue;
                     if (remove) next.delete(id);
                     else next.add(id);
@@ -113,7 +113,7 @@ export function useLedgerSelection(
                 const start = drag.current;
                 if (start?.pointer !== event.pointerId) return;
                 stop();
-                if (start.click) onSingleClick?.(keys[start.anchor]!);
+                if (start.click) onSingleClick?.(keys.at(start.anchor)!);
             },
             onPointerCancel: stop,
             onLostPointerCapture: stop,

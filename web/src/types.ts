@@ -253,6 +253,7 @@ export interface ToastMessage {
 }
 
 export interface TransactionPage {
+    rowCount?: number;
     total: number;
     rows: Transaction[];
 }

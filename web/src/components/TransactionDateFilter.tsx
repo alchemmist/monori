@@ -81,12 +81,11 @@ export default function TransactionDateFilter({ value, onChange, latestDate }: P
                     <TransactionCalendar
                         type="range"
                         value={[from || null, to || null]}
-                        onChange={([start, end]) =>
-                            setDraft([
-                                start == null || start === "" ? "" : fmtDate(start),
-                                end == null || end === "" ? "" : fmtDate(end),
-                            ])
-                        }
+                        onChange={([start, end]) => {
+                            const first = start != null && start !== "" ? fmtDate(start) : "";
+                            const second = end != null && end !== "" ? fmtDate(end) : "";
+                            setDraft([first, second]);
+                        }}
                         date={month}
                         onDateChange={setMonth}
                     />
