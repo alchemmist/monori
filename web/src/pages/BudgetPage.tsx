@@ -18,7 +18,7 @@ import GoalCategoryLabel from "../components/GoalCategoryLabel.jsx";
 import "../components/yeargrid.css";
 import "./budget.css";
 import { categoryUsage } from "../engine/splits.js";
-import type { BudgetYearResult } from "../engine/budget.js";
+import { computeRange, type BudgetYearResult } from "../engine/budget.js";
 import type { BudgetCell as BudgetCellModel, Category, Id, ToastMessage } from "../types.js";
 import type { RowMenuItem } from "../ui/RowMenu.js";
 
@@ -64,7 +64,11 @@ export default function BudgetPage({
     const celebrateTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
     const [creatingYear, setCreatingYear] = useState(false);
 
-    const res = results.get(year);
+    const range = useMemo(
+        () => (results.has(year) ? results : computeRange(snapshot, firstYear, lastYear)),
+        [results, year, snapshot, firstYear, lastYear],
+    );
+    const res = range.get(year);
     if (!res) throw new Error(`budget result for ${year} is missing`);
     const groups = useMemo(
         () => [
@@ -148,7 +152,7 @@ export default function BudgetPage({
         targetMonth: number,
         amount: number,
     ) => {
-        const target = results.get(targetYear);
+        const target = range.get(targetYear);
         const previous = normalizeKop(
             target?.byCategory.get(categoryId)?.[targetMonth - 1]?.budgeted ?? 0,
         );
@@ -574,7 +578,7 @@ export default function BudgetPage({
             {mode === "year" && (
                 <YearGrid
                     res={res}
-                    prevRes={results.get(year - 1) ?? null}
+                    prevRes={range.get(year - 1) ?? null}
                     groups={groups}
                     catsByGroup={catsByGroup}
                     year={year}

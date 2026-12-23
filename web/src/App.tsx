@@ -36,6 +36,7 @@ import { useStore, isDemo, refreshLive } from "./store.js";
 import { showToast } from "./ui/notify.js";
 import { computeRange, budgetYears } from "./engine/budget.js";
 import BudgetPage from "./pages/BudgetPage.jsx";
+import BudgetBootstrap from "./components/BudgetBootstrap.js";
 
 // the whole d3/charts stack is only used here — keep it out of the entry chunk
 const loadDashboard = () => import("./pages/DashboardLayout.jsx");
@@ -141,6 +142,7 @@ export default function App({
     const openTab = useStore((s) => s.openTab);
     const demo = isDemo();
     const cursor = useStore((s) => s.cursor);
+    const kernelPending = useStore((s) => s.kernelPending);
     useEffect(() => {
         if (!demo && user && cursor != null) return watchChanges(cursor, refreshLive);
         return undefined;
@@ -217,9 +219,17 @@ export default function App({
     }, [reloadView, needsLedger, user, load, error]);
     const incomplete = snapshot != null && (reloadView || (!view && historyIncomplete(snapshot)));
     const projection = useMemo(() => {
-        if (!snapshot || txProgress || incomplete || (page !== "budget" && page !== "dashboard"))
+        if (
+            !snapshot ||
+            kernelPending ||
+            txProgress ||
+            incomplete ||
+            (page !== "budget" && page !== "dashboard")
+        )
             return null;
         try {
+            if (page === "budget" && view?.initial && snapshot.budgets === view.original.budgets)
+                return { results: view.initial.results };
             return { results: computeRange(snapshot, firstYear, lastYear) };
         } catch (reason) {
             const message = String(reason).includes("currency_mismatch")
@@ -227,7 +237,7 @@ export default function App({
                 : "Cannot calculate this ledger. Check the transactions and reload.";
             return { message };
         }
-    }, [snapshot, txProgress, incomplete, page, firstYear, lastYear]);
+    }, [snapshot, view, kernelPending, txProgress, incomplete, page, firstYear, lastYear]);
     const results = projection?.results;
 
     if (!isDemo() && !authChecked) {
@@ -301,6 +311,12 @@ export default function App({
                 )}
                 {loading || reloadView ? (
                     waiting
+                ) : kernelPending ? (
+                    page === "budget" && snapshot && view?.initial ? (
+                        <BudgetBootstrap snapshot={snapshot} initial={view.initial} />
+                    ) : (
+                        waiting
+                    )
                 ) : (
                     <Suspense fallback={waiting}>
                         {txProgress?.start && <BeginPaging start={txProgress.start} />}
@@ -351,6 +367,7 @@ export default function App({
                 {(page === "rules" || ruleTabsOpen) &&
                     !demo &&
                     !loading &&
+                    !kernelPending &&
                     !txProgress &&
                     !incomplete &&
                     snapshot && (
@@ -365,7 +382,7 @@ export default function App({
                     )}
                 <div className="loader-overlay" aria-hidden="true" />
             </main>
-            {!loading && !reloadView && <TabHost />}
+            {!loading && !kernelPending && !reloadView && <TabHost />}
         </div>
     );
 }

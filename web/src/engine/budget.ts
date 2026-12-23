@@ -91,6 +91,9 @@ export function budgetYears(
 }
 export function computeRange(snapshot: Snapshot, firstYear: number, lastYear: number) {
     const table = budgetTable(snapshot, period(firstYear, 1), period(lastYear, 12));
+    return readBudgetTable(table, firstYear, lastYear);
+}
+export function readBudgetTable(table: BigInt64Array, firstYear: number, lastYear: number) {
     let offset = 0;
     const next = () => number(table[offset++]!);
     const version = next();

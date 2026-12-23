@@ -49,6 +49,7 @@ interface StoreState {
     cursor: string | null;
     snapshot: Snapshot | null;
     loading: boolean;
+    kernelPending: boolean;
     txProgress: { loaded: number; total: number; start?: () => void } | null;
     error: string | null;
     toast: ToastMessage | null;
@@ -369,6 +370,7 @@ export const useStore = create<StoreState>((set, get) => ({
     cursor: null,
     snapshot: null,
     loading: true,
+    kernelPending: false,
     /** `{loaded, total}` while the background fill runs, null when it's done. */
     txProgress: null,
     error: null,
@@ -518,6 +520,7 @@ export const useStore = create<StoreState>((set, get) => ({
                 snapshotReplacementEpoch = {};
                 set({
                     snapshot: { ...snapshot, transactionsTotal: snapshot.transactions.length },
+                    kernelPending: false,
                     loading: false,
                     error: null,
                     txProgress: null,
@@ -525,6 +528,8 @@ export const useStore = create<StoreState>((set, get) => ({
                 return null;
             }
             if (get().snapshot?.budgetView) await budgetOperationTail;
+            const kernel = ensureKernelReady();
+            void kernel.catch(() => {});
             const cached = warm && (await warm.first);
             let snapshot: Snapshot;
             if (
@@ -539,17 +544,16 @@ export const useStore = create<StoreState>((set, get) => ({
             } else {
                 if (request !== loadGeneration || !sameSession())
                     return "Transaction list changed during refresh. Please retry.";
-                [snapshot] = await Promise.all([
-                    api.snapshot(
-                        ledgerEntry
-                            ? firstRows
-                            : budgetFloor == null
-                              ? { light: true }
-                              : { light: true, budgetFloor },
-                    ),
-                    ensureKernelReady(),
-                ]);
+                snapshot = await api.snapshot(
+                    ledgerEntry
+                        ? firstRows
+                        : budgetFloor == null
+                          ? { light: true }
+                          : { light: true, budgetFloor },
+                );
             }
+            const bootstrap = snapshot.budgetView?.initial != null;
+            if (!bootstrap) await kernel;
             if (
                 request !== loadGeneration ||
                 !sameSession() ||
@@ -572,7 +576,19 @@ export const useStore = create<StoreState>((set, get) => ({
                 loading: false,
                 error: null,
                 txProgress: staged ? { loaded, total, start } : null,
+                kernelPending: bootstrap,
             });
+            if (bootstrap) {
+                await kernel;
+                if (
+                    request !== loadGeneration ||
+                    !sameSession() ||
+                    generation !== fillGeneration ||
+                    get().snapshot !== snapshot
+                )
+                    return "Transaction list changed during refresh. Please retry.";
+                set({ kernelPending: false });
+            }
             if (snapshot.budgetView) {
                 // Give the budget request exclusive priority over speculative ledger reads.
                 if (
@@ -590,8 +606,13 @@ export const useStore = create<StoreState>((set, get) => ({
         } catch (e) {
             const error = String(e);
             if (request === loadGeneration) warming = undefined;
-            if (request === loadGeneration && generation === fillGeneration && !preserveView)
-                set({ error, loading: false, txProgress: null });
+            if (
+                request === loadGeneration &&
+                generation === fillGeneration &&
+                sameSession() &&
+                !preserveView
+            )
+                set({ error, loading: false, txProgress: null, kernelPending: false });
             return error;
         }
         void get().fillTransactions((fillGeneration = {}), pages);

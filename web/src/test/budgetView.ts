@@ -1,5 +1,14 @@
 import { buildSnapshot } from "./render.js";
+import { computeRange } from "../engine/budget.js";
 import type { Snapshot } from "../types.js";
+
+export function budgetBootstrapFixture(year = new Date().getFullYear()): Snapshot {
+    const snapshot = budgetFixture();
+    const view = snapshot.budgetView!;
+    const results = computeRange(snapshot, view.start, year);
+    view.initial = { year, results: new Map([...results].filter(([key]) => key >= year - 1)) };
+    return snapshot;
+}
 
 export function budgetFixture(): Snapshot {
     const original = buildSnapshot({

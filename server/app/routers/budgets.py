@@ -271,7 +271,7 @@ def budget_basis(
     )
 
 
-_VIEWS: dict[tuple[int, int, bytes], bytes] = {}
+_VIEWS: dict[tuple[int, int, int | None, bytes], bytes] = {}
 _VIEW_LOCK = Lock()
 _VIEW_LIMIT = 32
 _MAX_FRAME = 1024 * 1024
@@ -311,10 +311,33 @@ def _response(frame: bytes, cursor: str, started: float, read: float, *, hit: bo
     )
 
 
+def _view_frame(payload: bytes, packet: bytes, year: int | None) -> bytes:
+    """
+    Frame one projection, optionally including its initial budget table.
+    """
+    if year is None:
+        return b"MBV1" + len(payload).to_bytes(4, "little") + payload + packet
+    try:
+        with load_trace.stage("mfk.budget_table"):
+            table = monori_mfk.budget_table(packet, year)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    return (
+        b"MBV2"
+        + len(payload).to_bytes(4, "little")
+        + len(table).to_bytes(4, "little")
+        + len(packet).to_bytes(4, "little")
+        + payload
+        + table
+        + packet
+    )
+
+
 @router.get("/view", response_class=Response)
 def budget_view(
     user: Annotated[AuthenticatedUser, Depends(current_user)],
     floor: Annotated[int, Query(ge=1000, le=9999)],
+    year: Annotated[int | None, Query(ge=1000, le=9999)] = None,
 ) -> Response:
     """Frame the editor metadata and native packet without shipping ledger rows."""
     started = perf_counter()
@@ -347,7 +370,7 @@ def budget_view(
     metadata = TypeAdapter(SnapshotResponse).dump_python(ledger, mode="json", by_alias=True)
     digest = hashlib.sha256(json.dumps([metadata, parts], separators=(",", ":")).encode())
     digest.update(facts.encode())
-    key = (user.id, floor, digest.digest())
+    key = (user.id, floor, year, digest.digest())
     with _VIEW_LOCK:
         cached = _VIEWS.get(key)
     if cached is not None:
@@ -369,9 +392,9 @@ def budget_view(
         date = timestamp[:10]
         if not date[:4].isascii() or not date[:4].isdigit():
             raise HTTPException(422, "invalid_date")
-        year = int(date[:4])
-        first = min(first, year)
-        last = max(last, year)
+        movement_year = int(date[:4])
+        first = min(first, movement_year)
+        last = max(last, movement_year)
         rows.append(
             {
                 "id": tx_id,
@@ -391,8 +414,10 @@ def budget_view(
     packet = _packet(json.dumps(metadata, separators=(",", ":")).encode(), f"{start:04d}-01")
     del metadata["transactions"], metadata["transfers"]
     metadata.update(first=first, last=last, start=start, counts=counts)
+    if year is not None:
+        metadata["year"] = year
     payload = json.dumps(metadata, ensure_ascii=False, separators=(",", ":")).encode()
-    frame = b"MBV1" + len(payload).to_bytes(4, "little") + payload + packet
+    frame = _view_frame(payload, packet, year)
     if len(frame) <= _MAX_FRAME:
         with _VIEW_LOCK:
             if len(_VIEWS) >= _VIEW_LIMIT:

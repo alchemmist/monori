@@ -1,0 +1,78 @@
+# Copyright (c) 2026
+import json
+import struct
+
+import monori_mfk
+import pytest
+from fastapi.testclient import TestClient
+
+from monori.server.tests.conftest import Api, TransactionOptions
+
+pytestmark = pytest.mark.integration
+
+
+@pytest.mark.parametrize("floor", [2020, 2026])
+def test_bootstrap_table_and_basis_share_the_snapshot(
+    api: Api, client: TestClient, floor: int
+) -> None:
+    group = api.group("Living")
+    category = api.category("Food", group)
+    api.tx("2026-01-03", -250, TransactionOptions(category_id=category))
+    client.put(
+        "/api/budgets", json={"categoryId": category, "year": 2026, "month": 1, "amount": 800}
+    )
+    url = f"/api/budgets/view?floor={floor}&year=2026"
+    response = client.get(url)
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "private, no-store"
+    assert (
+        response.headers["x-monori-cursor"]
+        == client.get("/api/snapshot").headers["x-monori-cursor"]
+    )
+    data = response.content
+    assert data[:4] == b"MBV2"
+    meta_size, table_size, packet_size = struct.unpack_from("<III", data, 4)
+    assert len(data) == 16 + meta_size + table_size + packet_size
+    metadata = json.loads(data[16 : 16 + meta_size])
+    assert metadata["year"] == 2026
+    assert "transactions" not in metadata
+    assert "transfers" not in metadata
+    table_bytes = data[16 + meta_size : 16 + meta_size + table_size]
+    packet = data[16 + meta_size + table_size :]
+    assert packet == client.get(f"/api/budgets/basis?floor={floor}-01").content
+    assert table_bytes == monori_mfk.budget_table(packet, 2026)
+    table = [item[0] for item in struct.iter_unpack("<q", table_bytes)]
+    assert table[:5] == [1, 1, 1, category, group]
+    months = 12 if floor == 2026 else 24
+    assert len(table) == 5 + months * 13
+    january = 5 + (months - 12) * 13
+    assert table[january : january + 4] == [800, -250, 550, 250]
+    assert client.get(url).content == data
+    assert "cache;desc=hit" in client.get(url).headers["server-timing"]
+    alternate = client.get(f"/api/budgets/view?floor={floor}&year=2027")
+    assert alternate.status_code == 200
+    assert alternate.content != data
+    assert client.get(f"/api/budgets/view?floor={floor}").content.startswith(b"MBV1")
+    client.put(
+        "/api/budgets", json={"categoryId": category, "year": 2026, "month": 1, "amount": 900}
+    )
+    assert client.get(url).content != data
+    client.headers.clear()
+    assert client.get(url).status_code == 401
+
+
+def test_bootstrap_rejects_year_before_basis(client: TestClient) -> None:
+    response = client.get("/api/budgets/view?floor=2026&year=2025")
+    assert response.status_code == 422
+    assert response.json() == {"detail": "invalid_range"}
+
+
+def test_native_bootstrap_rejects_partial_year_and_invalid_packet() -> None:
+    with pytest.raises(ValueError, match="invalid_basis"):
+        monori_mfk.budget_table(b"invalid", 2026)
+    packet = monori_mfk.budget_basis(
+        b'{"accounts":[],"groups":[],"categories":[],"transactions":[],"transfers":[],"budgets":[]}',
+        "2026-02",
+    )
+    with pytest.raises(ValueError, match="invalid_range"):
+        monori_mfk.budget_table(packet, 2026)

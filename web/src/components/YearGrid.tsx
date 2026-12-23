@@ -24,6 +24,7 @@ type GoalProgress = ReturnType<typeof goalProgress>;
 type GoalStyle = CSSProperties & { "--goal-progress"?: string };
 
 interface YearGridProps {
+    readOnly?: boolean;
     res: BudgetYearResult;
     prevRes: BudgetYearResult | null;
     groups: CategoryGroup[];
@@ -49,6 +50,7 @@ interface YearGridProps {
  *
  */
 export default function YearGrid({
+    readOnly = false,
     res,
     prevRes,
     groups,
@@ -290,6 +292,7 @@ export default function YearGrid({
                                     <ActionIcon
                                         size={20}
                                         variant="subtle"
+                                        disabled={readOnly}
                                         className="yg-add"
                                         aria-label="Add category"
                                         onClick={(e) => {
@@ -354,16 +357,18 @@ export default function YearGrid({
                                                     className="yg-row-menu"
                                                     onClick={(e) => e.stopPropagation()}
                                                 >
-                                                    <RowMenu
-                                                        size="xs"
-                                                        icon={
-                                                            <EllipsisVertical
-                                                                width={13}
-                                                                height={13}
-                                                            />
-                                                        }
-                                                        items={onCategoryMenu(c)}
-                                                    />
+                                                    {!readOnly && (
+                                                        <RowMenu
+                                                            size="xs"
+                                                            icon={
+                                                                <EllipsisVertical
+                                                                    width={13}
+                                                                    height={13}
+                                                                />
+                                                            }
+                                                            items={onCategoryMenu(c)}
+                                                        />
+                                                    )}
                                                 </span>
                                             </div>
                                         </td>
@@ -380,6 +385,7 @@ export default function YearGrid({
                                                 year={year}
                                                 month={m + 1}
                                                 current={m === currentMonth}
+                                                readOnly={readOnly}
                                                 edit={edit}
                                                 select={select}
                                             />
@@ -435,6 +441,7 @@ const MonthCells = memo(function MonthCells({
     year,
     month,
     current,
+    readOnly,
     edit,
     select,
     ...values
@@ -443,6 +450,7 @@ const MonthCells = memo(function MonthCells({
     year: number;
     month: number;
     current: boolean;
+    readOnly: boolean;
     edit: YearGridProps["setBudget"];
     select: NonNullable<YearGridProps["onSelectBudget"]>;
 }) {
@@ -450,11 +458,15 @@ const MonthCells = memo(function MonthCells({
     return (
         <>
             <td className={`budget-editable ${cls}`}>
-                <BudgetCell
-                    value={values.budgeted}
-                    onChange={(v) => edit(categoryId, year, month, v)}
-                    onSelect={() => select({ categoryId, year, month })}
-                />
+                {readOnly ? (
+                    metricCell("budgeted", values)
+                ) : (
+                    <BudgetCell
+                        value={values.budgeted}
+                        onChange={(v) => edit(categoryId, year, month, v)}
+                        onSelect={() => select({ categoryId, year, month })}
+                    />
+                )}
             </td>
             <td className={cls}>{metricCell("activity", values)}</td>
             <td className={cls}>{metricCell("balance", values)}</td>

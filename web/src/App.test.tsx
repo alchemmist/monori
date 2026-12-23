@@ -1,4 +1,6 @@
-import { budgetFixture } from "./test/budgetView.js";
+import { budgetFixture, budgetBootstrapFixture } from "./test/budgetView.js";
+import * as kernel from "./engine/kernel.js";
+import * as budget from "./engine/budget.js";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { act } from "react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
@@ -601,6 +603,37 @@ it.each(["accounts", "transactions", "categories", "budget", "dashboard"])(
         expect(screen.queryByText(/history is incomplete/)).not.toBeInTheDocument();
     },
 );
+
+it("shows the native table while WASM is stalled and reuses it when editing becomes ready", async () => {
+    localStorage.setItem("monori_token", "session");
+    vi.mocked(api.authMe).mockResolvedValue({ id: 1, email: "test@example.com" });
+    const view = budgetBootstrapFixture();
+    vi.mocked(api.snapshot)
+        .mockResolvedValueOnce(view)
+        .mockResolvedValue({ ...view.budgetView!.original, transactions: [tx(1)] });
+    let resume!: () => void;
+    const ready = vi.spyOn(kernel, "ensureKernelReady").mockReturnValue(
+        new Promise<void>((resolve) => {
+            resume = resolve;
+        }),
+    );
+    const compute = vi.spyOn(budget, "computeRange");
+    const { user, container } = renderRoute("/budget");
+    await screen.findByText("Preparing editing and goals…");
+    expect(screen.getByRole("region", { name: "Year budget grid" })).toBeVisible();
+    expect(screen.getByText("Groceries")).toBeVisible();
+    expect(container.querySelector(".budget-cell[role=button]")).toBeNull();
+    expect(screen.getByRole("button", { name: "Add category" })).toBeDisabled();
+    expect(compute).not.toHaveBeenCalled();
+    await act(async () => resume());
+    await screen.findByRole("heading", { name: "Budget" });
+    expect(container.querySelector(".budget-cell[role=button]")).not.toBeNull();
+    expect(compute).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("link", { name: "Settings" }));
+    await screen.findByRole("heading", { name: "Settings" });
+    ready.mockRestore();
+    compute.mockRestore();
+});
 
 it("warms the ledger privately while showing the budget", async () => {
     localStorage.setItem("monori_token", "session");
