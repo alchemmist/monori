@@ -44,13 +44,18 @@ def _db(tmp_path: pathlib.Path) -> tuple[sqlite3.Connection, int, int]:
 def test_grouped_budget_targets_the_category_in_its_own_group(
     tmp_path: pathlib.Path,
 ) -> None:
-    # mutmut_14 / mutmut_15: category_ids.get((_norm(cell.group), name)) became
-    #   get(None)  and  get((_norm(None), name))  respectively.
-    #
-    # "Other" is defined in both Home and Travel. A budget cell names "Other"
-    # with group="Travel": the group-aware lookup resolves it to Travel's
-    # category and writes the budget; a group-blind lookup (None key) misses,
-    # so the cell is skipped instead of written. budgets_written tells them apart.
+    """
+    ``category_ids.get((group, name))`` (mutmut_14/15) must stay group-aware.
+
+    ``_import_budgets`` resolves a budget cell to a category id with the
+    group-aware lookup ``category_ids.get((group, name)) if cell.group else
+    None``; the overnight mutmut sweep reported the ``if cell.group`` ternary
+    as a survivor. ``"Other"`` is defined in both Home and Travel. A budget
+    cell names ``"Other"`` with ``group="Travel"``: the group-aware lookup
+    resolves it to Travel's category and writes the budget, while a
+    group-blind lookup (``get((None, name))``) misses and skips the cell -- so
+    ``budgets_written`` tells the two apart.
+    """
     c, uid, acct = _db(tmp_path)
     parsed = ParsedWorkbook(
         groups=[WorkbookGroup("Home", 1, "expense"), WorkbookGroup("Travel", 2, "expense")],

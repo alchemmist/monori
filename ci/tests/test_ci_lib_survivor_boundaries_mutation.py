@@ -1,6 +1,6 @@
 # Copyright (c) 2026
 """
-Pin a genuine surviving mutant in the CI coverage-diff grouping helper.
+Pin two genuine survivors in the CI coverage-diff grouping helper.
 
 ``coverage_diff.group_findings`` reads two optional keys out of the raw
 diff-cover report with an empty-mapping / empty-list default. The overnight
@@ -20,25 +20,22 @@ deliberately not pinned here.
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from monori.ci.lib.coverage_diff import group_findings
+
+if TYPE_CHECKING:
+    from monori.common import JsonValue
 
 
 def test_group_findings_defaults_absent_src_stats_to_an_empty_mapping() -> None:
-    # mutmut_7: raw.get("src_stats", {}) -> raw.get("src_stats", None)
-    #
-    # A diff-cover report with no uncovered files may omit "src_stats"
-    # entirely; the {} default keeps object_value on a mapping and yields no
-    # findings, while a None default raises.
+    """``raw.get("src_stats", {})`` (mutmut_7) must not default to ``None``."""
     assert group_findings({}) == []
     assert group_findings({"src_stats": {}}) == []
 
 
 def test_group_findings_defaults_absent_violation_lines_to_an_empty_list() -> None:
-    # mutmut_28: stats.get("violation_lines", []) -> stats.get(..., None)
-    #
-    # A file entry that carries stats but no "violation_lines" key must be
-    # skipped as clean; the [] default feeds array_value an empty list, while
-    # a None default raises. The file path must still end in .py so the
-    # function-name resolver is never consulted.
-    entry = {"percent_covered": 100.0, "covered_lines": [1, 2, 3]}
-    assert group_findings({"src_stats": {"server/app/clean.py": entry}}) == []
+    """``stats.get("violation_lines", [])`` (mutmut_28) must not default to ``None``."""
+    entry: dict[str, JsonValue] = {"percent_covered": 100.0, "covered_lines": [1, 2, 3]}
+    raw: dict[str, JsonValue] = {"src_stats": {"server/app/clean.py": entry}}
+    assert group_findings(raw) == []
