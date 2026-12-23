@@ -13,6 +13,7 @@ and skips the cell -- so budgets_written distinguishes the two.
 """
 
 import pathlib
+import sqlite3
 
 import monori.server.app.db as dbmod
 from monori.server.app.workbook.apply import apply_workbook
@@ -24,7 +25,7 @@ from monori.server.app.workbook.models import (
 )
 
 
-def _db(tmp_path: pathlib.Path) -> tuple[object, int, int]:
+def _db(tmp_path: pathlib.Path) -> tuple[sqlite3.Connection, int, int]:
     c = dbmod.connect(str(tmp_path / "t.db"))
     c.execute(
         "INSERT INTO users (email, email_canonical, password_hash, created_at)"
