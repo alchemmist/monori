@@ -491,6 +491,9 @@ export const useStore = create<StoreState>((set, get) => ({
         const previous = get().snapshot;
         const token = localStorage.getItem("monori_token");
         const sameSession = () => token === localStorage.getItem("monori_token");
+        const checkSession = () => {
+            if (!sameSession()) throw new SessionChangedError("Session changed. Reload the page.");
+        };
         const warm =
             budgetFloor == null && warming?.owner === previous && warming.token === token
                 ? warming
@@ -537,8 +540,9 @@ export const useStore = create<StoreState>((set, get) => ({
                 snapshot = cached;
                 pages = warm.pages;
             } else {
-                if (request !== loadGeneration || !sameSession())
+                if (request !== loadGeneration)
                     return "Transaction list changed during refresh. Please retry.";
+                checkSession();
                 [snapshot] = await Promise.all([
                     api.snapshot(
                         ledgerEntry
@@ -552,11 +556,11 @@ export const useStore = create<StoreState>((set, get) => ({
             }
             if (
                 request !== loadGeneration ||
-                !sameSession() ||
                 generation !== fillGeneration ||
                 (preserveView && mutationEpoch !== txMutationEpoch)
             )
                 return "Transaction list changed during refresh. Please retry.";
+            checkSession();
             snapshotReplacementEpoch = {};
             const loaded = snapshot.transactions.length;
             const total = snapshot.transactionsTotal ?? loaded;
