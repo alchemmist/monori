@@ -16,7 +16,7 @@ from monori.server.app.connectors.bank_links import ROUTES, operation_ref
 from monori.server.app.connectors.base import PublicConnectorError, SyncRow
 from monori.server.app.connectors.periods import PullPlan
 from monori.server.app.connectors.playwright import Page
-from monori.server.app.value_types import bank_amount
+from monori.server.app.value_types import bank_amount, card_from_metadata
 
 ERROR = "T-Bank operation list could not be read safely. Check the account and period."
 MAX_VIEWS = 200
@@ -81,7 +81,11 @@ READ = (
    }
    result.push({href, key, stamp, title, amount,
      category: text('category') || text('subtitle'), mcc: text('mcc'),
-     card: text('card').slice(-4), status: r.dataset.status || ''});
+     card: text('card'), status: r.dataset.status || '',
+     metadata: [text('payment-method'), text('subtitle'),
+       ...Array.from(r.querySelectorAll('[aria-label],[alt],[title]'),
+         el => [el.getAttribute('aria-label'), el.getAttribute('alt'), el.title].join(' '))
+     ].join(' ')});
  }
  return target == null ? result : null;
 }
@@ -154,6 +158,7 @@ class _Entry:
     mcc: str
     card: str
     status: str
+    metadata: str = ""
 
     def parse(self, today: date, end: date) -> tuple[str, SyncRow]:
         ref = operation_ref("tbank", self.href)
@@ -175,7 +180,9 @@ class _Entry:
             self.title,
             self.category,
             self.mcc,
-            self.card,
+            self.card
+            if re.fullmatch(r"[0-9]{4}", self.card)
+            else card_from_metadata(self.card or f"{self.metadata} {self.category}"),
             currency="RUB",
             bank_operation=ref,
         )

@@ -1,3 +1,4 @@
+import { transactionDate } from "./ledger.js";
 import { z } from "zod";
 import {
     balances,
@@ -167,7 +168,7 @@ function stats(snapshot: Snapshot, year: string, kind: "expense" | "income") {
     const { count, median, largest } = report(snapshot, year)[kind];
     const item: LargestTransaction | null = largest
         ? {
-              date: snapshot.transactions.find((t) => t.id === +largest.fact)?.date ?? largest.date,
+              date: transactionDate(snapshot, largest.fact) ?? largest.date,
               description: largest.description,
               amount: number(largest.amount),
           }

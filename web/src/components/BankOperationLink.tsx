@@ -56,7 +56,7 @@ export default function BankOperationLink({
             )}
         </svg>
     );
-    if (menu)
+    if (menu === true)
         return (
             <Menu.Item
                 component="a"

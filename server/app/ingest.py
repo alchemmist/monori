@@ -234,6 +234,74 @@ def _existing_operations(
     return linked, exact, reserved
 
 
+def _compatible_card_ref(row: SyncRow, ref: str | None, linked: set[str]) -> bool:
+    """Prefer a stable bank identity over a day-level fingerprint."""
+    incoming = _bank_id(row)
+    if incoming in linked:
+        return incoming == ref
+    return not incoming or not ref or ref.startswith("yandex_pay:history:") or incoming == ref
+
+
+def _fill_missing_cards(
+    c: DatabaseConnection, pending: _Routed, linked: set[str], *, source: tuple[int, int, int]
+) -> None:
+    """Use the period dedup fingerprint, but never infer cards across accounts or ties."""
+    uid, cid, source_id = source
+    candidates: dict[tuple[int, str, int, str], SyncRow | None] = {}
+    for target, row in pending:
+        key = (target, row.date[:10], row.amount, dedup_text(row.description))
+        candidates[key] = None if key in candidates else row
+    days = [row.date[:10] for row in candidates.values() if row and masked_card(row.card)]
+    if not days:
+        return
+    matches: dict[tuple[int, str, int, str], int | None] = {}
+    for record in c.execute(
+        """
+        SELECT t.id, t.account_id, t.date, t.amount, t.description, t.card, t.bank_operation,
+               t.currency, a.currency AS account_currency
+        FROM transactions t
+        JOIN accounts a ON a.id=t.account_id
+        LEFT JOIN import_batches i ON i.id=t.batch_id
+        LEFT JOIN sync_receipt_batches b ON b.batch_id=t.batch_id
+        LEFT JOIN sync_receipts s ON s.attempt_id=b.attempt_id
+        WHERE a.user_id=? AND substr(t.date,1,10) BETWEEN ? AND ?
+          AND t.source IN ('sync','import','workbook','sheets')
+          AND (i.connection_id IS NULL OR i.connection_id=?)
+          AND (s.attempt_id IS NULL OR (s.user_id=? AND s.connection_id=? AND s.account_id=?))
+        """,
+        (uid, min(days), max(days), cid, uid, cid, source_id),
+    ):
+        key = (
+            db_int(record["account_id"]),
+            db_str(record["date"])[:10],
+            db_int(record["amount"]),
+            dedup_text(db_str(record["description"])),
+        )
+        candidate = candidates.get(key)
+        if not candidate:
+            continue
+        if key in matches or record["card"]:
+            matches[key] = None
+            continue
+        matches[key] = None
+        default = record["account_currency"]
+        same_currency = (candidate.currency or default) == (record["currency"] or default)
+        ref = db_optional_str(record["bank_operation"])
+        if same_currency and _compatible_card_ref(candidate, ref, linked):
+            matches[key] = db_int(record["id"])
+    updates: dict[str, list[int]] = {}
+    for key, identity in matches.items():
+        candidate = candidates[key]
+        if identity is not None and candidate and (card := masked_card(candidate.card)):
+            updates.setdefault(card, []).append(identity)
+    for card, ids in updates.items():
+        c.execute(
+            "UPDATE transactions SET card=? WHERE card='' "
+            "AND id IN (SELECT value FROM json_each(?))",
+            (card, json.dumps(ids)),
+        )
+
+
 def period_deltas(
     c: DatabaseConnection, routed: dict[int, list[SyncRow]], *, uid: int, cid: int, source_id: int
 ) -> dict[int, PeriodDelta]:
@@ -247,6 +315,7 @@ def period_deltas(
     linked, exact, reserved = _existing_operations(
         c, pending, uid=uid, cid=cid, source_id=source_id
     )
+    _fill_missing_cards(c, pending, linked, source=(uid, cid, source_id))
     explicit = [(t, r) for t, r in pending if _bank_id(r) and _bank_id(r) not in linked]
     anonymous = [(t, r) for t, r in pending if not _bank_id(r)]
     unmatched = _discount(anonymous, reserved)

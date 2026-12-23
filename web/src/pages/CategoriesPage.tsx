@@ -170,10 +170,7 @@ export default function CategoriesPage() {
         [snapshot.categories, groups],
     );
 
-    const txCountByCat = useMemo(
-        () => categoryUsage(snapshot.transactions, snapshot.budgetView),
-        [snapshot.transactions, snapshot.budgetView],
-    );
+    const txCountByCat = useMemo(() => categoryUsage(snapshot), [snapshot]);
 
     // live previews: the dragged card/column is spliced, as a dashed ghost slot,
     // into the hovered position — it acts as its own placeholder, parting the

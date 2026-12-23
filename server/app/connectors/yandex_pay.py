@@ -38,7 +38,7 @@ from monori.server.app.connectors.playwright import (
     PlaywrightTimeoutError,
 )
 from monori.server.app.sync_protocol import MAX_BATCH_ROWS
-from monori.server.app.value_types import bank_amount
+from monori.server.app.value_types import bank_amount, card_from_metadata
 
 if TYPE_CHECKING:
     from monori.common import JsonValue
@@ -161,6 +161,7 @@ class _HistoryHtmlParser(HTMLParser):
         self.times: list[str] = []
         self.text = ""
         self.paragraphs: list[str] = []
+        self.metadata: list[str] = []
         self.items: list[dict[str, JsonValue]] = []
         self.anchors: list[str] = []
         self.anchor = ""
@@ -180,9 +181,15 @@ class _HistoryHtmlParser(HTMLParser):
             self.in_item = True
             self.anchor = attributes.get("href") or ""
             self.paragraphs = []
+            self.metadata = []
         elif self.in_item and tag == "p":
             self.in_paragraph = True
             self.text = ""
+
+        if self.in_item and (not self.in_paragraph or self.paragraphs):
+            self.metadata.extend(
+                attributes.get(key) or "" for key in ("aria-label", "alt", "title")
+            )
 
     @override
     def handle_endtag(self, tag: str) -> None:
@@ -194,13 +201,15 @@ class _HistoryHtmlParser(HTMLParser):
             self.in_paragraph = False
         elif tag == "a" and self.in_item:
             amount = next((value for value in self.paragraphs[1:] if AMOUNT_RE.search(value)), "")
-            card = re.search(r"[*•]\s*([0-9]{4})(?!\d)", " ".join(self.paragraphs[1:]))
+            card = card_from_metadata(
+                " ".join([p for p in self.paragraphs[1:] if p != amount] + self.metadata)
+            )
             self.times.append(self.heading_time)
             self.anchors.append(self.anchor)
             self.items.append(
                 {
                     "titles": cast("list[JsonValue]", self.paragraphs[:1]),
-                    **({"card": "*" + card[1]} if card else {}),
+                    **({"card": card} if card else {}),
                     "amount": amount,
                     "date": self.heading,
                 }
@@ -213,6 +222,8 @@ class _HistoryHtmlParser(HTMLParser):
     def handle_data(self, data: str) -> None:
         if self.in_heading or self.in_paragraph:
             self.text += data
+        elif self.in_item:
+            self.metadata.append(data)
 
 
 def parse_history_html(value: str) -> list[dict[str, JsonValue]]:

@@ -731,7 +731,7 @@ it.each([true, false])(
     },
 );
 
-it("warms every older page while the budget response is pending and reuses them on dashboard entry", async () => {
+it("prioritizes the budget response before warming older pages and reuses them on dashboard entry", async () => {
     localStorage.setItem("monori_token", "session");
     const view = { ...budgetFixture(), transactionsTotal: 5002 };
     const first = {
@@ -754,18 +754,49 @@ it("warms every older page while the budget response is pending and reuses them 
         })
         .mockResolvedValueOnce({ total: 5002, rows: [tx(1)] });
     const opening = useStore.getState().load({ budgetFloor: 2020, prefetch: true });
-    await waitFor(() =>
-        expect(api.transactions).toHaveBeenCalledWith({ limit: 5000, offset: 5001 }),
-    );
+    expect(api.snapshot).toHaveBeenCalledTimes(1);
+    expect(api.transactions).not.toHaveBeenCalled();
     show();
     await opening;
     expect(useStore.getState().snapshot).toBe(view);
     expect(useStore.getState().txProgress).toBeNull();
+    await waitFor(() =>
+        expect(api.transactions).toHaveBeenCalledWith({ limit: 5000, offset: 5001 }),
+    );
     await useStore.getState().load();
     await waitFor(() => expect(useStore.getState().snapshot?.transactions).toHaveLength(5002));
     expect(api.snapshot).toHaveBeenCalledTimes(2);
     expect(api.transactions).toHaveBeenCalledTimes(2);
 });
+
+it.each(["failed", "fallback", "superseded"])(
+    "does not warm a %s compact budget request",
+    async (mode) => {
+        localStorage.setItem("monori_token", "session");
+        const view = budgetFixture();
+        const ledger = { ...view.budgetView!.original, transactions: [], transactionsTotal: 0 };
+        let finish!: () => void;
+        vi.mocked(api.snapshot)
+            .mockImplementationOnce(
+                () =>
+                    new Promise((resolve, reject) => {
+                        finish = () => {
+                            if (mode === "failed") reject(new Error("offline"));
+                            else resolve(mode === "fallback" ? ledger : view);
+                        };
+                    }),
+            )
+            .mockResolvedValue(ledger);
+        const opening = useStore.getState().load({ budgetFloor: 2020, prefetch: true });
+        if (mode === "superseded") await useStore.getState().load();
+        finish();
+        const result = await opening;
+        expect(api.snapshot).toHaveBeenCalledTimes(mode === "superseded" ? 2 : 1);
+        expect(api.transactions).not.toHaveBeenCalled();
+        if (mode === "failed") expect(result).toBe("Error: offline");
+        else expect(useStore.getState().snapshot).toBe(ledger);
+    },
+);
 
 it.each(["first", "page", "changed"])(
     "keeps speculative %s failures out of budget and retries on demand",
@@ -782,6 +813,7 @@ it.each(["first", "page", "changed"])(
         await useStore.getState().load({ budgetFloor: 2020, prefetch: true });
         expect(useStore.getState().snapshot).toBe(view);
         expect(useStore.getState().toast).toBeNull();
+        if (mode !== "first") await waitFor(() => expect(api.transactions).toHaveBeenCalled());
         if (mode === "changed") useStore.setState({ snapshot: { ...view, budgets: [] } });
         if (mode === "first")
             vi.mocked(api.transactions)

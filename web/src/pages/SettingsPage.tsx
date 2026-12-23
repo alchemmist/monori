@@ -244,8 +244,8 @@ export default function SettingsPage({
                         />
                     </Row>
                     <Row
-                        label="Budget Total column"
-                        hint="Left places Total immediately after Category in the year view"
+                        label="Budget Total and Avg columns"
+                        hint="Left places Total and Avg immediately after Category in the year view"
                     >
                         <SegmentedControl<"left" | "right">
                             className="seg-l"

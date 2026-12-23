@@ -26,7 +26,7 @@ from monori.server.app.sync_coverage import covered
 from monori.server.app.sync_lease import _pulse
 from monori.server.app.sync_protocol import PeriodResult, Scope
 from monori.server.app.sync_runner import LocalRunner, SyncRequest
-from monori.server.tests.conftest import AccountOptions, Api, login_as
+from monori.server.tests.conftest import AccountOptions, Api, TransactionOptions, login_as
 from monori.server.tests.sync_worker import remote_runner
 
 CUSTOM = {"period": {"kind": "custom", "start": "2024-02-29", "end": "2024-03-01"}}
@@ -2026,3 +2026,61 @@ def test_other_connectors_reject_account_scope(cid: int, client: TestClient, api
     )
     assert response.status_code == 422
     assert not Source.calls
+
+
+def test_period_replay_fills_only_missing_unambiguous_cards(
+    cid: int, client: TestClient, api: Api, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cards = iter(["", "*0012", "*9999"])
+
+    class Runner:
+        def start(self, request: SyncRequest) -> PeriodResult:
+            assert request.scope is not None
+            card = next(cards)
+            window = request.scope.plan.period
+            rows = tuple(
+                SyncRow(window.end.isoformat(), -100, name, "", "", card)
+                for name in ("Shop", "Cafe", "Cafe")
+            )
+            return PeriodResult(SyncBatch(window=window, rows=rows, evidence="export"), None)
+
+    monkeypatch.setattr(connections, "get_runner", Runner)
+    for inserted in (3, 0, 0):
+        body = client.post(f"/api/connections/{cid}/sync", json=CUSTOM).json()
+        assert body["inserted"] == inserted
+    assert sorted(tx.card for tx in api.snapshot().transactions) == ["", "", "*0012"]
+
+
+@pytest.mark.parametrize("source", ["sheets", "workbook", "import", "sync"])
+def test_period_replay_enriches_legacy_rows_only_on_the_same_account(
+    cid: int, client: TestClient, api: Api, monkeypatch: pytest.MonkeyPatch, source: str
+) -> None:
+    other = api.account("Other")
+    for account in (api.default_account(), other):
+        for name in ("Cafe!", "Foreign", "Same!", "Same."):
+            api.tx("2024-03-01", -100, TransactionOptions(account_id=account, description=name))
+    with closing(db.connect()) as c:
+        c.execute(
+            "UPDATE transactions SET source=?, currency=CASE "
+            "WHEN description='Foreign' THEN 'USD' ELSE '' END",
+            (source,),
+        )
+        c.commit()
+
+    class Runner:
+        def start(self, request: SyncRequest) -> PeriodResult:
+            assert request.scope is not None
+            rows = tuple(
+                SyncRow("2024-03-01T10:00:00", -100, name, "", "", "*0012", currency="RUB")
+                for name in ("CAFE", "Foreign", "Same")
+            )
+            return PeriodResult(
+                SyncBatch(window=request.scope.plan.period, rows=rows, evidence="export"), None
+            )
+
+    monkeypatch.setattr(connections, "get_runner", Runner)
+    body = client.post(f"/api/connections/{cid}/sync", json=CUSTOM).json()
+    assert (body["inserted"], body["skipped"]) == (0, 3)
+    assert [
+        (tx.account_id, tx.description, tx.card) for tx in api.snapshot().transactions if tx.card
+    ] == [(api.default_account(), "Cafe!", "*0012")]

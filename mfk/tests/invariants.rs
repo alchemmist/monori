@@ -682,3 +682,41 @@ fn portable_basis_replays_late_refunds_and_rejects_malformed_input() {
     assert!(basis.table("2026-03", &[1, 2026, 13, 1]).is_err());
     assert!(basis.table("2026-03", &[2, 2026, 1, 1]).is_err());
 }
+
+#[test]
+fn ledger_delta_preserves_order_identity_and_exact_amounts() {
+    use mfk::ledger::{Page, Row};
+    let page = |ids: &[i64]| {
+        Page {
+            total: ids.len() as u32,
+            rows: ids
+                .iter()
+                .map(|&id| {
+                    serde_json::from_value::<Row>(json!({
+                        "id":id,"date":"2026-03-01","amount":-id,"description":"Чай", "comment":"",
+                        "mcc":"","source":"sync","hidden":false,"bankCategory":"Food","accountId":1,
+                        "refundIds":[],"refundAmounts":{},"splits":[]
+                    }))
+                    .unwrap()
+                })
+                .collect(),
+        }
+        .encode()
+        .unwrap()
+    };
+    let before = page(&[6, 5, 4, 3, 2, 1]);
+    for after in [
+        page(&[7, 6, 5, 4, 2, 1]),
+        page(&[2, 1, 6, 5]),
+        page(&[]),
+        page(&[i64::MAX]),
+    ] {
+        let patch = Page::delta(&before, &after).unwrap();
+        assert_eq!(Page::apply(&before, &patch).unwrap(), after);
+        assert!(Page::apply(&before, &patch[..patch.len() - 1]).is_err());
+        assert!(Page::apply(&before, &[patch.as_slice(), &[0]].concat()).is_err());
+    }
+    let unchanged = Page::delta(&before, &before).unwrap();
+    assert!(Page::apply(&page(&[1]), &unchanged).is_err());
+    assert!(Page::apply(&before, &before).is_err());
+}

@@ -1,3 +1,4 @@
+import { scopedReport } from "./ledger.js";
 import { budgetFixture } from "../test/budgetView.js";
 import { expect, it, vi } from "vitest";
 import { Session } from "../../mfk/mfk_wasm.js";
@@ -6,6 +7,7 @@ import { computeRange } from "./budget.js";
 import { buildSnapshot } from "../test/render.js";
 import { reserveRefunds } from "./refunds.js";
 import {
+    dashboard,
     budgetTable,
     amounts,
     number,
@@ -240,4 +242,29 @@ it("previews portable assignments, deletions and rollbacks without a partial led
     expect(() =>
         computeRange({ ...snapshot, budgets: [{ ...cell, amount: 2 ** 53 }] }, 2020, 2027),
     ).toThrow("safe integers");
+});
+
+it("shares the ledger across report filters but isolates projections and replacement data", () => {
+    const ledger = buildSnapshot();
+    const all = economicReport(ledger);
+    const account = scopedReport(ledger, { reportAccount: 1 });
+    expect(economicReport(account)).toBe(economicReport(ledger, { account: 1 }));
+    expect(economicReport(account)).not.toBe(all);
+    const dated = scopedReport(account, { reportAsOf: "2026-02-28" });
+    expect(economicReport(dated)).toBe(
+        economicReport(scopedReport(ledger, { reportAccount: 1, reportAsOf: "2026-02-28" })),
+    );
+    expect(economicReport(dated)).not.toBe(economicReport(account));
+    expect(economicReport({ ...account, transactions: [] })).not.toBe(economicReport(account));
+    const execute = vi.spyOn(Session.prototype, "execute");
+    try {
+        const now = new Date(2026, 1, 1);
+        dashboard(ledger, now, [], []);
+        dashboard(ledger, now, [], []);
+        expect(execute).toHaveBeenCalledTimes(1);
+        dashboard(account, now, [], []);
+        expect(execute).toHaveBeenCalledTimes(2);
+    } finally {
+        execute.mockRestore();
+    }
 });

@@ -27,6 +27,26 @@ describe("tab ids across a reload", () => {
         expect(useStore.getState().tabs).toEqual(restored);
     });
 
+    it("caps restored tabs and rejects additions without evicting open work", async () => {
+        const restored = Array.from({ length: 8 }, (_, id) => ({
+            id,
+            key: `note-${id}`,
+            kind: "note",
+            props: {},
+        }));
+        const store = await storeWith(restored);
+        const state = store.getState();
+        expect(state.tabs).toEqual(restored.slice(0, 7));
+        state.openTab("note");
+        expect(store.getState().tabs).toEqual(state.tabs);
+        expect(store.getState().toast?.title).toBe("Tab limit reached");
+        state.closeTab(0);
+        state.openSplitTabs([10, 11]);
+        expect(store.getState().tabs).toHaveLength(6);
+        state.openSplitTabs([10]);
+        expect(store.getState().tabs).toHaveLength(7);
+    });
+
     it("issues ids past the highest restored one, not past the last one", async () => {
         // the highest id sits in the middle: a reducer that tracked the minimum
         // or the last element would reissue 8 and collide

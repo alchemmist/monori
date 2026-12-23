@@ -1,6 +1,7 @@
+import { ledgers, revisions } from "./engine/ledger.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Mock } from "vitest";
-import { BudgetBasis } from "../mfk/mfk_wasm.js";
+import { BudgetBasis, LedgerPage } from "../mfk/mfk_wasm.js";
 import { cursors } from "./live.js";
 import { api, readToken } from "./api.js";
 
@@ -1064,6 +1065,90 @@ describe("api", () => {
     it("sends no Authorization header when there is no token", async () => {
         await api.snapshot();
         expect(fetch.mock.calls[0]![1].headers).toEqual({});
+    });
+
+    it("decodes a binary snapshot seed and publishes only complete native ledgers", async () => {
+        const media = "application/vnd.monori.snapshot";
+        const frame = (total: number, magic = "MFKS") => {
+            const metadata = new TextEncoder().encode(
+                JSON.stringify({
+                    ...snapshotResponse,
+                    transactions: undefined,
+                    transactionsTotal: total,
+                }),
+            );
+            const buffer = new Uint8Array(8 + metadata.length + 7);
+            buffer.set(new TextEncoder().encode(magic));
+            new DataView(buffer.buffer).setUint32(4, metadata.length, true);
+            buffer.set(metadata, 8);
+            buffer.set([77, 70, 75, 76, 1, 0, 0], 8 + metadata.length);
+            return new Response(buffer, {
+                headers: {
+                    "Content-Type": media,
+                    "X-Monori-Cursor": "v1",
+                    "X-Monori-Ledger": "9007199254740993",
+                },
+            });
+        };
+        fetch
+            .mockResolvedValueOnce(frame(0))
+            .mockResolvedValueOnce(frame(1))
+            .mockResolvedValueOnce(frame(0, "FAIL"));
+        const snapshot = await api.snapshot({ light: true, limit: 100 });
+        expect(snapshot).toEqual(snapshotResponse);
+        expect(cursors.get(snapshot)).toBe("v1");
+        expect(ledgers.has(snapshot.transactions)).toBe(true);
+        expect(revisions.get(snapshot)).toBe("9007199254740993");
+        expect(new Headers(fetch.mock.calls[0]?.[1]?.headers).get("Accept")).toBe(media);
+        await expect(api.snapshot({ light: true })).rejects.toThrow(
+            "Inconsistent transaction count",
+        );
+        await expect(api.snapshot({ light: true })).rejects.toThrow("Invalid snapshot");
+    });
+
+    it("keeps prefetched ledger rows in WASM until the legacy consumer asks for them", async () => {
+        const packet = Uint8Array.from(
+            atob(
+                "TUZLTAFkAgQKMjAyNi0wMi0wMWQG0KfQsNC5AAAGbWFudWFsAAABCgIAAQIBA2FiYwADUlVCBDEyMzQBE2h0dHBzOi8vZXhhbXBsZS5vcmcAAAIKMjAyNi0wMi0wMfUBBtCn0LDQuQAABm1hbnVhbAAAAAIAAAABBAAAAAEGAQNhYmMK9QEAAQEyZA==",
+            ),
+            (c) => c.charCodeAt(0),
+        );
+        const page = new LedgerPage(packet);
+        expect(page.window(1, 1, 5n)).toMatchObject([{ id: 1, amount: -123, description: "Чай" }]);
+        expect(page.window(0, 2, 6n)).toEqual([]);
+        expect(page.window(0, 1, 5n)).toMatchObject([{ id: 2 }]);
+        page.free();
+        expect(() => new LedgerPage(packet.slice(0, -1))).toThrow();
+        const window = vi.spyOn(LedgerPage.prototype, "window");
+        const media = "application/vnd.monori.ledger";
+        fetch.mockResolvedValueOnce(
+            new Response(packet, { headers: { "Content-Type": media, "X-Monori-Ledger": "12" } }),
+        );
+        const result = await api.transactions();
+        expect(fetch.mock.calls[0]![1].headers).toMatchObject({ Accept: media });
+        expect(revisions.get(result)).toBe("12");
+        expect(result.total).toBe(100);
+        expect(result.rowCount).toBe(2);
+        expect(window).not.toHaveBeenCalled();
+        expect(result.rows).toMatchObject([
+            {
+                id: 2,
+                refundOfId: 1,
+                refundPartId: "abc",
+                card: "1234",
+                currency: "RUB",
+                bankUrl: "https://example.org",
+            },
+            {
+                id: 1,
+                refundIds: [2],
+                refundAmounts: { "2": 50 },
+                splits: [{ uid: "abc", categoryId: 5, amount: -123 }],
+            },
+        ]);
+        expect(result.rows[1]).not.toHaveProperty("refundPartId");
+        expect(window).toHaveBeenCalledTimes(1);
+        window.mockRestore();
     });
 
     it("uses defaults, handles multipart payloads and downloads exports", async () => {

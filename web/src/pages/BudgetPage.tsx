@@ -115,10 +115,7 @@ export default function BudgetPage({
     const canCreateYear = year === lastYear && year > 2000 && year <= 2100;
     const hasUnused = unusedCount > 0;
 
-    const txCountByCat = useMemo(
-        () => categoryUsage(snapshot.transactions, snapshot.budgetView),
-        [snapshot.transactions, snapshot.budgetView],
-    );
+    const txCountByCat = useMemo(() => categoryUsage(snapshot), [snapshot]);
 
     const years: number[] = [];
     for (let y = firstYear; y <= lastYear; y++) years.push(y);

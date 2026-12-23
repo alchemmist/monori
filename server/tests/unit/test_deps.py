@@ -1,8 +1,13 @@
 # Copyright (c) 2026
 import json
 import sqlite3
+from unittest.mock import Mock, call
 
-from monori.server.app.deps import serialize_transactions
+import pytest
+from fastapi import HTTPException
+
+from monori.server.app.deps import begin_ledger_read, serialize_transactions
+from monori.server.app.pg_runtime import Connection
 
 
 def test_serialize_transactions_uses_one_split_lookup_for_the_entire_page() -> None:
@@ -63,3 +68,24 @@ def test_serialize_transactions_uses_one_split_lookup_for_the_entire_page() -> N
     assert result[-1].refund_of_id == 1
     refund_queries = [statement for statement in statements if "matching AS" in statement]
     assert len(refund_queries) == 1
+
+
+def test_ledger_read_rejects_a_deleted_owner() -> None:
+    db = sqlite3.connect(":memory:")
+    try:
+        db.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, ledger_revision INTEGER)")
+        with pytest.raises(HTTPException) as error:
+            begin_ledger_read(db, 1)
+        assert error.value.status_code == 401
+    finally:
+        db.close()
+
+
+def test_ledger_revision_is_the_first_read_after_isolation() -> None:
+    db = Mock(spec=Connection)
+    db.execute.return_value.fetchone.return_value = (2**53 + 1,)
+    assert begin_ledger_read(db, 3) == "9007199254740993"
+    assert db.execute.call_args_list == [
+        call("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY"),
+        call("SELECT ledger_revision FROM users WHERE id=?", (3,)),
+    ]

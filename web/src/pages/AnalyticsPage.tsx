@@ -1,3 +1,4 @@
+import { scopedReport } from "../engine/ledger.js";
 import { fitNumber, widgetCard } from "./widgetCard.js";
 import { Fragment, useMemo, useState } from "react";
 import { Tooltip } from "@mantine/core";
@@ -179,7 +180,7 @@ export function useAnalyticsCards({
         const year = now.getFullYear();
         const month = now.getMonth() + 1;
         const lastDay = new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10);
-        return { ...ledger, reportAsOf: lastDay };
+        return scopedReport(ledger, { reportAsOf: lastDay });
     }, [ledger, fullHistory, now]);
     // Profile and merchant queries match ISO date prefixes.
     const prefix = fullHistory ? "" : year;
@@ -750,7 +751,6 @@ export function useAnalyticsCards({
                                             color: SERIES.accent,
                                         },
                                     ]}
-                                    curveType="linear"
                                     withDots={categoryHistory.length === 1}
                                     {...cartesian}
                                     tooltipProps={{ content: MoneyChartTooltip }}
