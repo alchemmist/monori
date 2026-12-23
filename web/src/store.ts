@@ -667,15 +667,18 @@ export const useStore = create<StoreState>((set, get) => ({
         let published = snapshot;
         const direct = native !== false ? takeSeed(snapshot.transactions) : undefined;
         const ledger = new LedgerFill(snapshot.transactions, total);
-        let pending: Transaction[] = [];
+        const pending = new Map<Id, Transaction>();
         let flushedAt = now();
         const flush = (done: boolean) => {
             const current = requireSnapshot(get().snapshot);
-            const transactions = mergeTransactions(current.transactions, pending);
+            const transactions = mergeTransactions(
+                current.transactions,
+                Array.from(pending.values()).sort(compareTx),
+            );
             ledger.commit(current.transactions, transactions, done);
             const currentTotal = current.transactionsTotal ?? current.transactions.length;
             const nextTotal = Math.max(total, currentTotal, transactions.length);
-            pending = [];
+            pending.clear();
             flushedAt = now();
             set({
                 snapshot: {
@@ -740,8 +743,10 @@ export const useStore = create<StoreState>((set, get) => ({
                 ledger.append(page);
                 offset += rows.length;
                 total = Math.max(page.total, offset);
-                pending = mergeTransactions(pending, [...rows].reverse());
-                const loaded = requireSnapshot(get().snapshot).transactions.length + pending.length;
+                for (const row of rows) {
+                    if (!pending.has(row.id)) pending.set(row.id, row);
+                }
+                const loaded = requireSnapshot(get().snapshot).transactions.length + pending.size;
                 const done = rows.length < TX_CHUNK || loaded >= total;
                 if (done || now() - flushedAt >= TX_FLUSH_MS) flush(done);
                 else set({ txProgress: { loaded, total } });

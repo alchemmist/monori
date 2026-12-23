@@ -1,5 +1,5 @@
 import { reportBasis, reports } from "./reportWorker.js";
-import { ledgers, nativeSnapshots, partialSnapshots } from "./ledger.js";
+import { reportSources, ledgers, nativeSnapshots, partialSnapshots } from "./ledger.js";
 import { durations } from "../loadTrace.js";
 import { z } from "zod";
 import init, { BudgetBasis, calculate, Session } from "../../mfk/mfk_wasm.js";
@@ -127,6 +127,7 @@ export function utility<T>(schema: z.ZodType<T>, input: unknown): T {
 export function ratio(pair: z.infer<typeof fraction>) {
     return pair ? number(pair[0]) / number(pair[1]) : null;
 }
+type ReportFilter = { reportAccount?: number; reportAsOf?: string };
 const books = new WeakMap<
     Snapshot,
     {
@@ -134,6 +135,7 @@ const books = new WeakMap<
         session: Session;
         results: Map<string, Effects>;
         reports: Map<string, z.infer<typeof analytics>>;
+        dashboard?: { action: string; value: z.infer<typeof dashboardSchema> };
         bounds?: { first: string; last: string };
     }
 >();
@@ -165,6 +167,7 @@ function compile(snapshot: Snapshot, floor: string, grid = false) {
     );
 }
 function open(snapshot: Snapshot, floor: string) {
+    snapshot = reportSources.get(snapshot) ?? snapshot;
     let cached = books.get(snapshot);
     if (!cached || cached.floor !== floor) {
         let session: Session | undefined;
@@ -184,7 +187,7 @@ function context(from: string, through: string) {
     return { from, through, as_of: "9999-12-31", known_at: "9999-12-31" };
 }
 function query(
-    snapshot: Snapshot & { reportAccount?: number; reportAsOf?: string },
+    snapshot: Snapshot & ReportFilter,
     options: {
         from?: string;
         through?: string;
@@ -219,13 +222,22 @@ function query(
     };
 }
 function ledgerBounds(snapshot: Snapshot, floor: string) {
-    const periods =
-        nativeSnapshots
-            .get(snapshot)
-            ?.bounds()
-            .map((d) => d.slice(0, 7)) ??
-        snapshot.transactions.map((t) => t.date.slice(0, 7)).sort();
-    return { first: periods[0] ?? floor, last: periods.at(-1) ?? floor };
+    const bounds = nativeSnapshots.get(snapshot)?.bounds();
+    if (bounds)
+        return {
+            first: bounds[0]?.slice(0, 7) ?? floor,
+            last: bounds.at(-1)?.slice(0, 7) ?? floor,
+        };
+    let first = snapshot.transactions[0]?.date.slice(0, 7) ?? floor;
+    let last = first;
+    for (const transaction of snapshot.transactions) {
+        const period = transaction.date.slice(0, 7);
+        // Stryker disable next-line EqualityOperator: assigning an equal month leaves the bound unchanged.
+        if (period < first) first = period;
+        // Stryker disable next-line EqualityOperator: assigning an equal month leaves the bound unchanged.
+        if (period > last) last = period;
+    }
+    return { first, last };
 }
 function nativeResult(snapshot: object, floor: string, key: string): string | undefined {
     if (floor !== "0001-01") return undefined;
@@ -399,14 +411,16 @@ export function dashboard(
     const action = encode({
         dashboard: { today, account: snapshot.reportAccount?.toString(), cumulative, stack },
     });
-    const { value } = z
-        .object({ value: dashboardSchema })
-        .parse(
-            read(
-                reports(nativeSnapshots.get(snapshot))?.execute(action) ??
-                    open(snapshot, "0001-01").session.execute(action),
-            ),
-        );
+    const book = open(snapshot, "0001-01");
+    if (book.dashboard?.action !== action) {
+        const value = z
+            .object({ value: dashboardSchema })
+            .parse(
+                read(nativeResult(snapshot, book.floor, action) ?? book.session.execute(action)),
+            ).value;
+        book.dashboard = { action, value };
+    }
+    const { value } = book.dashboard;
     return {
         cumulative: value.cumulative,
         groups: value.groups,

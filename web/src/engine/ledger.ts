@@ -124,7 +124,17 @@ export function withBudgets(snapshot: Snapshot, budgets: Snapshot["budgets"]): S
     return nativeSnapshot(base, ledger, transactionsTotal!);
 }
 
+export const reportSources = new WeakMap<Snapshot, Snapshot>();
+
 export function scopedReport(
+    snapshot: Snapshot,
+    scope: { reportAccount?: number; reportAsOf?: string },
+) {
+    const result = createReportScope(snapshot, scope);
+    reportSources.set(result, reportSources.get(snapshot) ?? snapshot);
+    return result;
+}
+function createReportScope(
     snapshot: Snapshot,
     scope: { reportAccount?: number; reportAsOf?: string },
 ) {
