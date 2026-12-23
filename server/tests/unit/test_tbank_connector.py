@@ -275,7 +275,9 @@ class FakePage:
     def locator(self, selector: str) -> FakeLocator:
         present = False
         on_click = None
-        if selector == TBankConnector.SEL_PIN and self.stage in self.PIN_STAGES:
+        if (selector == TBankConnector.SEL_PHONE and self.stage == "phone") or (
+            selector == TBankConnector.SEL_PIN and self.stage in self.PIN_STAGES
+        ):
             present = True
         elif selector == TBankConnector.SEL_SUBMIT and self.stage in (
             *self.PIN_STAGES,
@@ -1656,3 +1658,50 @@ def test_direct_button_remount_does_not_wait_for_missing_menu(pilot: SyncCapabil
     batch = TBankConnector(CREDS, account_ref="fixture").download_period(page, plan)
     assert [row.amount for row in batch.rows] == [-200]
     assert page.download_triggered
+
+
+def test_entry_timeout_does_not_query_a_stalled_document() -> None:
+    class StalledPage(FakePage):
+        @override
+        def goto(self, url: str, wait_until: str | None = None) -> None:
+            self.url = url
+            raise tbank_mod.PlaywrightTimeoutError(url)
+
+        @override
+        def query_selector(self, selector: str) -> FakeElement | None:
+            pytest.fail("A timed-out document must pass a bounded readiness check first")
+
+    page = StalledPage()
+    with pytest.raises(PublicConnectorError, match="could not be opened"):
+        _connector().ensure_logged_in(page)
+    assert PageEvent("ready", 3000, "visible") in page.log
+
+
+def test_stuck_timeout_recovery_releases_caller_and_never_submits(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    release = threading.Event()
+
+    class FrozenPage(FakePage):
+        @override
+        def goto(self, url: str, wait_until: str | None = None) -> None:
+            super().goto(url, wait_until)
+            raise tbank_mod.PlaywrightTimeoutError(url)
+
+        @override
+        def query_selector(self, selector: str) -> FakeElement | None:
+            release.wait(timeout=2)
+            return super().query_selector(selector)
+
+    page = FrozenPage()
+    _install_fake_playwright(monkeypatch, page)
+    connector = _connector()
+    monkeypatch.setattr(playwright_mod, "monotonic", lambda: float("inf"))
+    try:
+        with pytest.raises(PublicConnectorError, match="sign-in timed out"):
+            connector.sync()
+        assert connector.cancelled.is_set()
+    finally:
+        release.set()
+        connector.close()
+    assert not any(event.kind == "fill" for event in page.log)

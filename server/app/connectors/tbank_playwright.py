@@ -38,6 +38,7 @@ import tempfile
 from collections import Counter
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
+from time import monotonic
 from typing import ClassVar, Never, override
 from urllib.parse import quote, urlencode
 from zoneinfo import ZoneInfo
@@ -419,14 +420,23 @@ class TBankPlaywrightConnector(PlaywrightConnector):
         try:
             page.goto(self.URL_HOME, wait_until="domcontentloaded")
         except PlaywrightTimeoutError:
+            # Firefox can stall even on a DOM query after a navigation timeout.
+            # Bound recovery from the caller thread as well as inside Playwright.
+            self._recovery_deadline = monotonic() + 10
             self.journey.mark("navigation_timeout")
             self._raise_if_auth_error(page)
+            if not page.url.startswith((self.URL_HOME, "https://id.tbank.ru/", self.URL_LOGIN)):
+                raise PublicConnectorError(ENTRY_FAILED) from None
+            try:
+                page.locator(self.SEL_PHONE).first.wait_for(state="visible", timeout=3_000)
+            except PlaywrightTimeoutError:
+                raise PublicConnectorError(ENTRY_FAILED) from None
+            self._require_sign_in_origin(page)
+            self._raise_if_auth_error(page)
             self._raise_if_access_denied(page)
-            if not (
-                page.url.startswith((self.URL_HOME, "https://id.tbank.ru/", self.URL_LOGIN))
-                and page.query_selector(self.SEL_PHONE)
-            ):
-                raise
+            if self.cancelled.is_set() or monotonic() >= self._recovery_deadline:
+                raise PublicConnectorError(ENTRY_FAILED) from None
+            self._recovery_deadline = None
 
     def _open_home(self, page: _Page) -> None:
         try:

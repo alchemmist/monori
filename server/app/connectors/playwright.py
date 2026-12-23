@@ -17,6 +17,7 @@ import shutil
 import tarfile
 import tempfile
 import threading
+from time import monotonic
 from types import TracebackType
 from typing import Literal, Protocol, Self, override, runtime_checkable
 
@@ -352,6 +353,7 @@ class PlaywrightConnector(Connector):
         self._worker: threading.Thread | None = None
         self._plan: PullPlan | None = None
         self.cancelled = threading.Event()
+        self._recovery_deadline: float | None = None
         self.to_worker: queue.Queue[ToWorkerMessage] = queue.Queue()
         self.from_worker: queue.Queue[FromWorkerMessage] = queue.Queue()
 
@@ -435,6 +437,11 @@ class PlaywrightConnector(Connector):
                 if not self._worker.is_alive():
                     msg = "connector worker stopped without a result"
                     raise ConnectorError(msg) from None
+                deadline = self._recovery_deadline
+                if deadline is not None and monotonic() >= deadline:
+                    self.cancelled.set()
+                    msg = "Bank sign-in timed out. Please try again later."
+                    raise PublicConnectorError(msg) from None
                 self._worker.join(timeout=0.1)
 
     @staticmethod
