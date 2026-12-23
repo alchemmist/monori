@@ -24,8 +24,8 @@ repository=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
 # mutmut keeps one global sandbox in /tmp and every run enters it, so two concurrent sweeps
 # on one machine corrupt each other. Refuse rather than produce numbers that look real.
 if [ -n "$(ssh "$host" 'pgrep -f "[b]in/mutmut"' 2>/dev/null)" ]; then
-    echo "a mutmut sweep is already running on $host - wait for it, or use a different host" >&2
-    exit 1
+  echo "a mutmut sweep is already running on $host - wait for it, or use a different host" >&2
+  exit 1
 fi
 
 echo "-- shipping $repository to $host:~/$directory"
@@ -33,13 +33,13 @@ echo "-- shipping $repository to $host:~/$directory"
 # for the host platform from uv.lock. mutants/ travels too: it holds the verdict cache, and
 # without it the host would re-measure every mutant from scratch.
 tar -cf - \
-    --exclude=.venv --exclude=web/node_modules --exclude=target \
-    --exclude=web/dist --exclude=__pycache__ --exclude=.mypy_cache \
-    --exclude=.ruff_cache --exclude=web/reports --exclude=web/test-results \
-    --exclude=web/.stryker-tmp --exclude=mutants/data . |
-    # The remote paths are single-quoted so $directory is resolved by the remote shell
-    # against $HOME, which keeps a name with a space or a dollar sign in one directory.
-    ssh "$host" 'mkdir -p "$HOME/'"$directory"'" && tar -xf - -C "$HOME/'"$directory"'"'
+  --exclude=.venv --exclude=web/node_modules --exclude=target \
+  --exclude=web/dist --exclude=__pycache__ --exclude=.mypy_cache \
+  --exclude=.ruff_cache --exclude=web/reports --exclude=web/test-results \
+  --exclude=web/.stryker-tmp --exclude=mutants/data . |
+  # The remote paths are single-quoted so $directory is resolved by the remote shell
+  # against $HOME, which keeps a name with a space or a dollar sign in one directory.
+  ssh "$host" 'mkdir -p "$HOME/'"$directory"'" && tar -xf - -C "$HOME/'"$directory"'"'
 
 echo "-- building the Linux environment on $host"
 ssh "$host" 'cd "$HOME/'"$directory"'" && uv sync --locked --group mutation'
