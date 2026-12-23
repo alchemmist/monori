@@ -1,3 +1,8 @@
+import { retainPage } from "./engine/reportWorker.js";
+import { reconstruct } from "./ledgerDelta.js";
+import { packets, registerSeed, ledgerRows, revisions } from "./engine/ledger.js";
+import { ledgerCache, forgetLedger } from "./ledgerCache.js";
+import { LedgerPage } from "../mfk/mfk_wasm.js";
 import { beginLoad, durations, traceRead } from "./loadTrace.js";
 import { cursors, sendWrite } from "./live.js";
 import type {
@@ -115,6 +120,7 @@ const json =
                 session !== "" &&
                 session === readToken()
             ) {
+                forgetLedger();
                 localStorage.removeItem("monori_token");
                 window.location.replace("/login");
             }
@@ -146,6 +152,83 @@ const json =
         }
         return schema.parse(await response.json());
     };
+
+const snapshotMedia = "application/vnd.monori.snapshot";
+const metadataSchema = snapshotSchema.omit({ transactions: true });
+async function readSnapshot(response: Response): Promise<Snapshot> {
+    if (!response.ok || response.headers.get("Content-Type") !== snapshotMedia)
+        return json(snapshotSchema)(response);
+    const buffer = await response.arrayBuffer();
+    const frame = new DataView(buffer);
+    if (frame.getUint32(0) !== 0x4d464b53) throw new Error("Invalid snapshot");
+    const size = frame.getUint32(4, true);
+    const metadata = metadataSchema.parse(
+        JSON.parse(
+            new TextDecoder("utf-8", { fatal: true }).decode(new Uint8Array(buffer, 8, size)),
+        ),
+    );
+    const page = new LedgerPage(new Uint8Array(buffer, 8 + size));
+    if (metadata.transactionsTotal !== page.total() || page.count() > page.total())
+        throw new Error("Inconsistent transaction count");
+    const transactions = ledgerRows.parse(page.window(0, page.count())).reverse();
+    retainPage(page, new Uint8Array(buffer, 8 + size));
+    registerSeed(transactions, page);
+    const seed = { ...metadata, transactions };
+    const revision = response.headers.get("X-Monori-Ledger");
+    if (revision !== null) revisions.set(seed, revision);
+    return seed;
+}
+
+const ledgerMedia = "application/vnd.monori.ledger";
+async function readLedgerPage(url: string, retry = false): Promise<TransactionPage> {
+    const token = readToken();
+    const cache = retry ? undefined : await ledgerCache(url, token);
+    const headers: Record<string, string> = { Accept: ledgerMedia };
+    if (cache?.etag != null) headers["If-None-Match"] = cache.etag;
+    if (cache?.data && typeof Worker !== "undefined") headers["X-Monori-Delta"] = "1";
+    const response = await apiFetch(url, { headers }, token);
+    const cached = response.status === 304 ? cache?.data : undefined;
+    let bytes: ArrayBuffer;
+    if (
+        response.ok &&
+        response.headers.get("Content-Type") === "application/vnd.monori.delta" &&
+        cache?.data
+    ) {
+        try {
+            bytes = await reconstruct({
+                base: cache.data,
+                delta: await response.arrayBuffer(),
+                target: response.headers.get("X-Monori-Target"),
+            });
+        } catch (error) {
+            if (readToken() !== token) throw error;
+            return readLedgerPage(url, true);
+        }
+    } else {
+        if (!cached && (!response.ok || response.headers.get("Content-Type") !== ledgerMedia))
+            return json(transactionPageSchema, token)(response);
+        bytes = cached ?? (await response.arrayBuffer());
+    }
+    const page = new LedgerPage(new Uint8Array(bytes));
+    if (!cached && cache) void cache.save(bytes).catch(() => undefined);
+    const rowCount = page.count();
+    let rows: Transaction[] | undefined;
+    const result: TransactionPage = {
+        total: page.total(),
+        rowCount,
+        get rows() {
+            if (!rows) {
+                rows = ledgerRows.parse(page.window(0, rowCount));
+            }
+            return rows;
+        },
+    };
+    retainPage(page, new Uint8Array(bytes));
+    const revision = response.headers.get("X-Monori-Ledger");
+    if (revision !== null) revisions.set(result, revision);
+    packets.set(result, page);
+    return result;
+}
 
 async function foregroundResult(response: Response): Promise<SyncResult> {
     const result = await json(syncResultSchema)(response);
@@ -284,8 +367,11 @@ export const api = {
         if (light) qs.set("light", "1");
         if (limit != null) qs.set("limit", String(limit));
         const q = qs.toString();
-        return apiFetch(`/api/snapshot${q === "" ? "" : `?${q}`}`).then(async (response) => {
-            const snapshot = await json(snapshotSchema)(response);
+        return apiFetch(
+            `/api/snapshot${q === "" ? "" : `?${q}`}`,
+            light ? { headers: { Accept: snapshotMedia } } : {},
+        ).then(async (response) => {
+            const snapshot = await readSnapshot(response);
             const cursor = response.headers.get("X-Monori-Cursor");
             if (cursor != null) cursors.set(snapshot, cursor);
             return snapshot;
@@ -295,9 +381,7 @@ export const api = {
         limit = 1000,
         offset = 0,
     }: { limit?: number; offset?: number } = {}): Promise<TransactionPage> =>
-        apiFetch(`/api/transactions?limit=${limit}&offset=${offset}`).then(
-            json(transactionPageSchema),
-        ),
+        readLedgerPage(`/api/transactions?limit=${limit}&offset=${offset}`),
     putBudget: (cell: BudgetCell & { expectedAmount?: number }): Promise<OkResponse> =>
         apiFetch("/api/budgets", {
             method: "PUT",

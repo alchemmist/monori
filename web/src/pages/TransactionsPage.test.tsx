@@ -1,3 +1,5 @@
+import { Ledger } from "../../mfk/mfk_wasm.js";
+import { ledgers, nativeSnapshot } from "../engine/ledger.js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
     act,
@@ -42,6 +44,27 @@ describe("TransactionsPage", () => {
         window.history.replaceState({}, "", "/transactions");
         resetStore();
         vi.clearAllMocks();
+    });
+
+    it("uses the complete Rust ledger for category and text filters in canonical order", () => {
+        window.history.replaceState({}, "", "/transactions?category=2");
+        const rows = [
+            tx(1),
+            tx(2, { comment: "match" }),
+            tx(3, { categoryId: 3, comment: "match" }),
+        ].map((t) => ({ ...t, hidden: false, splits: [], refundIds: [], refundAmounts: {} }));
+        const state = seed({ transactions: rows });
+        const index = new Ledger(state.transactions);
+        const select = vi.spyOn(index, "select");
+        ledgers.set(state.transactions, index);
+        renderUI(<TransactionsPage />);
+        fireEvent.change(screen.getByPlaceholderText("Search description or comment"), {
+            target: { value: "match" },
+        });
+        expect(select).toHaveBeenCalled();
+        expect(screen.getByLabelText("Select transaction 2")).toBeInTheDocument();
+        expect(screen.queryByLabelText("Select transaction 1")).not.toBeInTheDocument();
+        expect(screen.queryByLabelText("Select transaction 3")).not.toBeInTheDocument();
     });
 
     it("summarizes filtered rows until a checkbox selection overrides them", () => {
@@ -1208,6 +1231,33 @@ describe("TransactionsPage", () => {
         expect(screen.queryByText("Old food")).not.toBeInTheDocument();
     });
 
+    it("disables hiding the last visible column", async () => {
+        seed({ transactions: [tx(1, { accountId: 1, categoryId: 2 })] });
+        const { user } = renderUI(<TransactionsPage />);
+        try {
+            await user.click(screen.getByRole("button", { name: "Choose columns" }));
+            for (const name of [
+                "Description",
+                "Amount",
+                "Currency",
+                "Card",
+                "Bank category",
+                "Account",
+                "Category",
+                "Comment",
+            ]) {
+                await user.click(screen.getByRole("option", { name }));
+            }
+            expect(screen.getByRole("columnheader", { name: "Date" })).toBeInTheDocument();
+            expect(screen.getByRole("option", { name: "Date" })).toHaveAttribute(
+                "aria-disabled",
+                "true",
+            );
+        } finally {
+            localStorage.removeItem("monori.transactions.hiddenColumns.v1");
+        }
+    });
+
     it("filters by masked card and effective currency even with hidden columns", async () => {
         seed({
             accounts: [{ ...accounts[0]!, currency: "USD" }],
@@ -2064,4 +2114,62 @@ describe("TransactionsPage", () => {
         await user.keyboard("{Escape}");
         await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     });
+});
+
+it("renders and selects a native window without requesting the history", async () => {
+    resetStore();
+    window.history.replaceState({}, "", "/transactions?sort=Amount&direction=ascending&category=2");
+    const rows = Array.from({ length: 500 }, (_, i) => ({
+        ...tx(i + 1),
+        amount: -(i + 1),
+        currency: i === 0 ? "" : "RUB",
+        card: "Visa",
+        hidden: false,
+        splits: [],
+        refundIds: [],
+        refundAmounts: {},
+    }));
+    const ledger = new Ledger(rows);
+    const state = seed({ accounts: [{ ...accounts[0]!, currency: "RUB" }], transactions: [] });
+    useStore.setState({ snapshot: nativeSnapshot(state, ledger, 500) });
+    const full = vi.spyOn(ledger, "window");
+    const lookup = vi.spyOn(ledger, "lookup");
+    renderUI(<TransactionsPage />);
+    fireEvent.click(screen.getByLabelText("Select transaction 500"));
+    expect(screen.getByLabelText("Select transaction 500")).toBeChecked();
+    const before = lookup.mock.calls.length;
+    fireEvent.keyDown(document, { key: "a", ctrlKey: true });
+    expect(screen.getByLabelText("Deselect all transactions")).toBeChecked();
+    expect(lookup.mock.calls.length).toBe(before);
+    expect(lookup.mock.calls.length).toBeLessThan(150);
+    expect(full).not.toHaveBeenCalled();
+    vi.mocked(api.bulkTransactions).mockRejectedValueOnce(new Error("offline"));
+    await act(async () =>
+        fireEvent.click(screen.getByRole("button", { name: "Hide transactions" })),
+    );
+    expect(api.bulkTransactions).toHaveBeenCalled();
+});
+
+it("focuses a private link in a native window without materializing other transactions", async () => {
+    resetStore();
+    const id = "0195a72c-8e42-7b31-a5f0-92c8e71d460a";
+    window.history.replaceState({}, "", `/transactions?selection=${id}`);
+    vi.mocked(api.resolveTransactionLink).mockResolvedValueOnce({ ids: [1], size: 1 });
+    const row = { ...tx(1), hidden: false, splits: [], refundIds: [], refundAmounts: {} };
+    const ledger = new Ledger([row]);
+    const state = seed({ transactions: [] });
+    useStore.setState({
+        snapshot: nativeSnapshot(state, ledger, 1),
+        hiddenTx: [{ ...row, id: 2, hidden: true }],
+        loadHiddenTx: vi.fn(),
+    });
+    const full = vi.spyOn(ledger, "window");
+    const { container } = renderUI(<TransactionsPage />);
+    await waitFor(() =>
+        expect(container.querySelector('[data-transaction-id="1"]')).toHaveAttribute(
+            "data-transfer-focus",
+        ),
+    );
+    expect(screen.getByLabelText("Select transaction 2")).toBeInTheDocument();
+    expect(full).not.toHaveBeenCalled();
 });

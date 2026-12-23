@@ -1,3 +1,13 @@
+import { stopReports, addReportPage } from "./engine/reportWorker.js";
+import {
+    LedgerFill,
+    nativeSnapshot,
+    packets,
+    takeSeed,
+    revisions,
+    withBudgets,
+} from "./engine/ledger.js";
+import { forgetLedger } from "./ledgerCache.js";
 import { endLoad } from "./loadTrace.js";
 import { cursors } from "./live.js";
 import { z } from "zod";
@@ -74,8 +84,14 @@ interface StoreState {
         budgetFloor?: number;
         ledgerEntry?: boolean;
         prefetch?: boolean;
+        retryRevision?: boolean;
     }) => Promise<string | null>;
-    fillTransactions: (generation?: object, pages?: Pages) => Promise<void>;
+    fillTransactions: (
+        generation?: object,
+        pages?: Pages,
+        native?: boolean | "staged",
+        retryRevision?: boolean,
+    ) => Promise<void>;
     notify: (toast: ToastMessage) => void;
     setBudget: (categoryId: Id, year: number, month: number, amount: number) => Promise<void>;
     fillBudgetForward: (categoryId: Id, year: number, month: number) => Promise<number>;
@@ -178,8 +194,10 @@ function warmLedger() {
             const pending = api.transactions({ limit: TX_CHUNK, offset }).catch(() => null);
             pages.set(offset, pending);
             const page = await pending;
-            if (!page || page.rows.length < TX_CHUNK) break;
-            offset += page.rows.length;
+            if (!page) break;
+            const count = page.rowCount ?? page.rows.length;
+            if (count < TX_CHUNK) break;
+            offset += count;
         }
     });
     return job;
@@ -474,22 +492,38 @@ export const useStore = create<StoreState>((set, get) => ({
     },
 
     logout() {
+        stopReports();
         endLoad();
+        forgetLedger();
         loadGeneration = {};
         fillGeneration = {};
         resetBudgetSession();
         localStorage.removeItem("monori_token");
         get().setTabs([]);
-        set({ user: null, hiddenTx: null, cursor: null, toast: null });
+        set({
+            user: null,
+            snapshot: null,
+            txProgress: null,
+            hiddenTx: null,
+            cursor: null,
+            toast: null,
+        });
     },
 
     /**
      * Budget-only clients receive one complete projection. Other routes page the ledger.
      */
-    async load({ preserveView = false, budgetFloor, ledgerEntry = false, prefetch = false } = {}) {
+    async load({
+        preserveView = false,
+        budgetFloor,
+        ledgerEntry = false,
+        prefetch = false,
+        retryRevision = true,
+    } = {}) {
         // claimed before the await, so two overlapping loads (React StrictMode
         // remounts, a reload during a fill) leave only the last one filling
         const request = (loadGeneration = {});
+        const ownerToken = localStorage.getItem("monori_token");
         const previous = get().snapshot;
         const warm =
             budgetFloor == null &&
@@ -548,6 +582,7 @@ export const useStore = create<StoreState>((set, get) => ({
             }
             if (
                 request !== loadGeneration ||
+                ownerToken !== localStorage.getItem("monori_token") ||
                 generation !== fillGeneration ||
                 (preserveView && mutationEpoch !== txMutationEpoch)
             )
@@ -557,8 +592,16 @@ export const useStore = create<StoreState>((set, get) => ({
             const total = snapshot.transactionsTotal ?? loaded;
             // Commit the first rows before paging, even on a cold lazy route.
             const start = () => {
-                if (generation === fillGeneration)
-                    void get().fillTransactions((fillGeneration = {}), pages);
+                if (
+                    generation === fillGeneration &&
+                    ownerToken === localStorage.getItem("monori_token")
+                )
+                    void get().fillTransactions(
+                        (fillGeneration = {}),
+                        pages,
+                        "staged",
+                        retryRevision,
+                    );
             };
             const staged = ledgerEntry && loaded < total;
             set({
@@ -582,7 +625,7 @@ export const useStore = create<StoreState>((set, get) => ({
                 set({ error, loading: false, txProgress: null });
             return error;
         }
-        void get().fillTransactions((fillGeneration = {}), pages);
+        void get().fillTransactions((fillGeneration = {}), pages, true, retryRevision);
         return null;
     },
 
@@ -592,7 +635,12 @@ export const useStore = create<StoreState>((set, get) => ({
      * recompute. Offsets count back from the newest row: a local insert during
      * the fill can shift them, and the id-dedupe in the merge absorbs that.
      */
-    async fillTransactions(generation = fillGeneration, pages) {
+    async fillTransactions(
+        generation = fillGeneration,
+        pages,
+        native = false,
+        retryRevision = true,
+    ) {
         const snapshot = get().snapshot;
         if (!snapshot) return;
         let offset = snapshot.transactions.length;
@@ -604,11 +652,16 @@ export const useStore = create<StoreState>((set, get) => ({
         set({ txProgress: { loaded: offset, total } });
         // chunks wait here until a flush, so a fast link doesn't re-run the
         // derived math once per chunk
+        const ownerToken = localStorage.getItem("monori_token");
+        let published = snapshot;
+        const direct = native !== false ? takeSeed(snapshot.transactions) : undefined;
+        const ledger = new LedgerFill(snapshot.transactions, total);
         let pending: Transaction[] = [];
         let flushedAt = now();
         const flush = (done: boolean) => {
             const current = requireSnapshot(get().snapshot);
             const transactions = mergeTransactions(current.transactions, pending);
+            ledger.commit(current.transactions, transactions, done);
             const currentTotal = current.transactionsTotal ?? current.transactions.length;
             const nextTotal = Math.max(total, currentTotal, transactions.length);
             pending = [];
@@ -629,11 +682,56 @@ export const useStore = create<StoreState>((set, get) => ({
                 if (generation !== fillGeneration) return;
                 const page = cached ?? (await api.transactions({ limit: TX_CHUNK, offset }));
                 if (generation !== fillGeneration) return;
-                offset += page.rows.length;
+                if (ownerToken !== localStorage.getItem("monori_token"))
+                    throw new Error("Ledger session changed");
+                if (
+                    direct &&
+                    get().snapshot === published &&
+                    revisions.get(snapshot) !== revisions.get(page)
+                ) {
+                    if (!retryRevision) throw new Error("Ledger changed during refresh");
+                    const error = await get().load({
+                        preserveView: true,
+                        ledgerEntry: native === "staged",
+                        retryRevision: false,
+                    });
+                    if (error !== null) throw new Error(error);
+                    return;
+                }
+                if (direct) {
+                    const packet = packets.get(page);
+                    if (!packet || get().snapshot !== published || page.total !== total)
+                        return await get().fillTransactions(generation);
+                    const count = packet.count();
+                    if (count !== Math.min(TX_CHUNK, total - offset))
+                        throw new Error("Ledger changed during refresh");
+                    packets.delete(page);
+                    addReportPage(direct, packet);
+                    direct.append(packet);
+                    offset += count;
+                    if (offset === total) {
+                        set({
+                            snapshot: nativeSnapshot(snapshot, direct, total),
+                            txProgress: null,
+                        });
+                        return;
+                    }
+                    if (native === "staged") {
+                        published = nativeSnapshot(snapshot, direct, total, {
+                            loaded: offset,
+                            current: () => offset,
+                        });
+                        set({ snapshot: published, txProgress: { loaded: offset, total } });
+                    } else set({ txProgress: { loaded: offset, total } });
+                    continue;
+                }
+                const rows = page.rows;
+                ledger.append(page);
+                offset += rows.length;
                 total = Math.max(page.total, offset);
-                pending = mergeTransactions(pending, [...page.rows].reverse());
+                pending = mergeTransactions(pending, [...rows].reverse());
                 const loaded = requireSnapshot(get().snapshot).transactions.length + pending.length;
-                const done = page.rows.length < TX_CHUNK || loaded >= total;
+                const done = rows.length < TX_CHUNK || loaded >= total;
                 if (done || now() - flushedAt >= TX_FLUSH_MS) flush(done);
                 else set({ txProgress: { loaded, total } });
                 if (done) return;
@@ -668,7 +766,7 @@ export const useStore = create<StoreState>((set, get) => ({
             (b) => !(b.categoryId === categoryId && b.year === year && b.month === month),
         );
         if (amount !== 0) budgets.push({ categoryId, year, month, amount });
-        set({ snapshot: { ...snapshot, budgets } });
+        set({ snapshot: withBudgets(snapshot, budgets) });
         if (isDemo()) return Promise.resolve();
         const write = chainedBudgetOperation(stamp, async () => {
             try {
@@ -700,7 +798,7 @@ export const useStore = create<StoreState>((set, get) => ({
                         );
                         const baseline = budgetBaselines.get(key);
                         if (baseline) restored.push(baseline);
-                        set({ snapshot: { ...current, budgets: restored } });
+                        set({ snapshot: withBudgets(current, restored) });
                     }
                 }
                 throw error;
@@ -770,7 +868,7 @@ export const useStore = create<StoreState>((set, get) => ({
                     budgetBaselines.set(key(cell), cell.amount === 0 ? undefined : cell);
                 } else if (cell.amount !== 0) budgets.push(cell);
             }
-            set({ snapshot: { ...snapshot, budgets } });
+            set({ snapshot: withBudgets(snapshot, budgets) });
         };
         if (isDemo()) return apply();
         await chainedBudgetOperation(stamp, async () => {
@@ -807,7 +905,7 @@ export const useStore = create<StoreState>((set, get) => ({
                 (b) => b.year !== toYear || changedAfterRequest(b),
             );
             budgets.push(...targetBudgets.filter((b) => !changedAfterRequest(b)));
-            set({ snapshot: { ...snapshot, budgets } });
+            set({ snapshot: withBudgets(snapshot, budgets) });
             return copied;
         });
     },
@@ -2230,6 +2328,10 @@ async function refreshBankView({ load, notify }: StoreState) {
         });
     }
 }
+
+useStore.subscribe((state, previous) => {
+    if (state.snapshot !== previous.snapshot || state.user?.id !== previous.user?.id) stopReports();
+});
 
 const initialStoreState = useStore.getState();
 const initialSnapshot = structuredClone(initialStoreState.snapshot);

@@ -249,13 +249,14 @@ describe("updateTransaction", () => {
         );
 
         const updating = useStore.getState().updateTransaction(1, { amount: -5000 });
+        expect(useStore.getState().snapshot!.transactions.find((t) => t.id === 1)!.amount).toBe(
+            -5000,
+        );
         useStore.getState().logout();
         rejectPatch!(new Error("old session"));
         await updating;
 
-        expect(useStore.getState().snapshot!.transactions.find((t) => t.id === 1)!.amount).toBe(
-            -5000,
-        );
+        expect(useStore.getState().snapshot).toBeNull();
         expect(useStore.getState().toast).toBeNull();
     });
 

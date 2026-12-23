@@ -6,13 +6,13 @@ const timing = { duration: 150, easing: "cubic-bezier(.25,.7,.3,1)" };
 // must always see the final, fixed-height layout.
 export function useLedgerMotion(
     bodyRef: RefObject<HTMLTableSectionElement | null>,
-    items: readonly unknown[],
+    items: { readonly length: number },
     start: number,
     end: number,
     height: number,
 ) {
     const previous = useRef<{
-        items: readonly unknown[];
+        items: { readonly length: number };
         start: number;
         rows: HTMLTableRowElement[];
     } | null>(null);

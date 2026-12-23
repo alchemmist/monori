@@ -389,17 +389,18 @@ describe("copyBudgetYear", () => {
 
         const write = useStore.getState().setBudget(7, 2027, 3, 30_000);
         await vi.waitFor(() => expect(api.putBudget).toHaveBeenCalledOnce());
-        useStore.getState().logout();
-        localStorage.setItem("monori_token", "same-token");
-        rejectWrite?.(new Error("old write failed"));
-
-        await expect(write).rejects.toThrow("old write failed");
         expect(useStore.getState().snapshot!.budgets).toContainEqual({
             categoryId: 7,
             year: 2027,
             month: 3,
             amount: 30_000,
         });
+        useStore.getState().logout();
+        localStorage.setItem("monori_token", "same-token");
+        rejectWrite?.(new Error("old write failed"));
+
+        await expect(write).rejects.toThrow("old write failed");
+        expect(useStore.getState().snapshot).toBeNull();
         expect(useStore.getState().toast).toBeNull();
     });
 
@@ -489,6 +490,7 @@ describe("copyBudgetYear", () => {
         const queued = useStore.getState().setBudget(7, 2027, 4, 20_000);
         useStore.getState().logout();
         localStorage.setItem("monori_token", "user-b");
+        useStore.setState({ snapshot: buildSnapshot() });
         finishWrite?.({ ok: true });
 
         await expect(running).rejects.toThrow("session changed");
