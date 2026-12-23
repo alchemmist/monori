@@ -151,6 +151,8 @@ export function NotificationCenter({ scope }: { scope: string }) {
     const { ready } = local;
     const [onlyNew, filter] = useState(false);
     const tab = useRef<HTMLButtonElement>(null);
+    const drag = useRef<{ id: number; y: number; offset: number } | null>(null);
+    const dragged = useRef(false);
     const [open, { toggle, close }] = useDisclosure(false, {
         onOpen: () => filter(false),
         onClose: () => tab.current!.focus(),
@@ -198,7 +200,30 @@ export function NotificationCenter({ scope }: { scope: string }) {
                             open ? "Close notifications" : `Notifications, ${unread.length} unread`
                         }
                         aria-expanded={open}
-                        onClick={toggle}
+                        onPointerDown={(event) => {
+                            if (event.button !== 0 || drag.current) return;
+                            const button = event.currentTarget;
+                            button.setPointerCapture(event.pointerId);
+                            dragged.current = false;
+                            drag.current = {
+                                id: event.pointerId,
+                                y: event.clientY,
+                                offset: event.clientY - button.getBoundingClientRect().top,
+                            };
+                        }}
+                        onPointerMove={(event) => {
+                            const start = drag.current;
+                            if (!start || start.id !== event.pointerId) return;
+                            if (!dragged.current && Math.abs(event.clientY - start.y) < 5) return;
+                            dragged.current = true;
+                            event.currentTarget.style.top = `clamp(0px, ${event.clientY - start.offset}px, 100% - 42px)`;
+                        }}
+                        onLostPointerCapture={(event) => {
+                            if (drag.current?.id === event.pointerId) drag.current = null;
+                        }}
+                        onClick={(event) => {
+                            if (!dragged.current || event.detail === 0) toggle();
+                        }}
                     >
                         <ChevronLeft className="inbox-arrow" width={14} height={14} />
                         <Bell width={19} height={19} />
