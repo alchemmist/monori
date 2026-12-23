@@ -4,6 +4,11 @@
 #
 #   MUTMUT_HOST=socrat-0 bash scripts/mutmut-remote.sh
 #
+# Start a sweep once and leave it alone: both halves mutate the tree they run in, mutmut in a
+# shared /tmp sandbox and Stryker in place, so a second copy launched to check on the first does
+# not sit beside it, it corrupts it. Mutants interleave, verdicts stop meaning anything, and the
+# tree is left holding mutated source. Watch progress with the tail command printed at the end.
+#
 # A sweep re-measures roughly 1200 mutants an hour on 8 workers, so the wall clock is set
 # by cores rather than by the laptop. The repository and the mutants/ cache travel together:
 # the cache is what keeps the run incremental, and shipping it costs far less than letting a

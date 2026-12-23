@@ -393,6 +393,8 @@ load-sqlite:
 load-report:
 	python3 performance/report.py --input reports/perf --output reports/perf/summary.md
 
+# One at a time. Stryker mutates web/src in place, so a second run started while the first is
+# still going has the first run's mutants under its feet and neither result can be trusted.
 m-front:
 	@set +e; \
 	thr=$(MUTATION_THRESHOLD); \
