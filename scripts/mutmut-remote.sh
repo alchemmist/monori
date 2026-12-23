@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# Copyright (c) 2026
+# Run the Python mutation sweep on a machine with more cores than a laptop.
+#
+#   MUTMUT_HOST=socrat-0 bash scripts/mutmut-remote.sh
+#
+# A sweep re-measures roughly 1200 mutants an hour on 8 workers, so the wall clock is set
+# by cores rather than by the laptop. The repository and the mutants/ cache travel together:
+# the cache is what keeps the run incremental, and shipping it costs far less than letting a
+# fresh machine rediscover thousands of verdicts. The host needs only uv - the venv is built
+# there from uv.lock.
+set -euo pipefail
+
+host=${MUTMUT_HOST:?set MUTMUT_HOST=user@host}
+directory=${MUTMUT_DIR:-mutmutation}
+jobs=${MUTMUT_JOBS:-}
+repository=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
+
+# mutmut keeps one global sandbox in /tmp and every run enters it, so two concurrent sweeps
+# on one machine corrupt each other. Refuse rather than produce numbers that look real.
+if [ -n "$(ssh "$host" 'pgrep -f "[b]in/mutmut"' 2>/dev/null)" ]; then
+    echo "a mutmut sweep is already running on $host - wait for it, or use a different host" >&2
+    exit 1
+fi
+
+echo "-- shipping $repository to $host:~/$directory"
+# Git history travels because the diff gate reads it; the venv does not, since it is built
+# for the host platform from uv.lock. mutants/ travels too: it holds the verdict cache, and
+# without it the host would re-measure every mutant from scratch.
+tar -cf - \
+    --exclude=.venv --exclude=web/node_modules --exclude=target \
+    --exclude=web/dist --exclude=__pycache__ --exclude=.mypy_cache \
+    --exclude=.ruff_cache --exclude=web/reports --exclude=web/test-results \
+    --exclude=web/.stryker-tmp --exclude=mutants/data . |
+    # The remote paths are single-quoted so $directory is resolved by the remote shell
+    # against $HOME, which keeps a name with a space or a dollar sign in one directory.
+    ssh "$host" 'mkdir -p "$HOME/'"$directory"'" && tar -xf - -C "$HOME/'"$directory"'"'
+
+echo "-- building the Linux environment on $host"
+ssh "$host" 'cd "$HOME/'"$directory"'" && uv sync --locked --group mutation'
+
+echo "-- starting the sweep on $host"
+ssh -n "$host" 'cd "$HOME/'"$directory"'" && setsid nohup env MUTATION_JOBS='"${jobs:-0}"' make m-back >mutback.log 2>&1 </dev/null & echo started'
+echo "  progress: ssh $host 'tail -f ~/$directory/mutback.log'"

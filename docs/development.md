@@ -153,6 +153,20 @@ dependencies (a real temp SQLite database, the real FastAPI app), not mocks.
 | `make mutation` | Full local mutation sweep: Stryker on `web/src`, then mutmut on `server/app`. CI runs the two cached halves in parallel nightly at 05:00 Moscow time and on manual dispatch. |
 | `make mutation-diff` | Diff-scoped gate for changed frontend lines and backend functions. Needs full git history. Example: `BASE=origin/main`, threshold 90%. |
 
+`m-front` and `m-back` are the two halves, and each is incremental: Stryker reuses the verdicts
+of its previous run and mutmut reuses `mutants/`, so a re-run costs the changed code rather than
+the whole sweep. mutmut re-measures roughly 1200 mutants an hour on 8 workers, which puts a full
+backend sweep at 20+ hours on a laptop; `MUTATION_JOBS` scales that with cores. Two helpers cover
+the cases where that wall clock is the problem:
+
+- `bash scripts/mutmut-remote.sh` ships the checkout plus `mutants/` to another machine and runs
+  the sweep there, so the overnight work happens on a 20-core server instead of a closed laptop.
+  `MUTMUT_HOST=user@host` selects the machine; the host needs only `uv`. It refuses to start a
+  second sweep on a host that already has one, because mutmut uses a single shared sandbox.
+- `python scripts/mutmut_seed_cache.py` rebuilds `mutants/` for the current tree from an older
+  sweep's cache, carrying over only the verdicts whose functions hash identically. Use it when
+  files moved and mutmut would otherwise start from nothing.
+
 Pull-request coverage uses the same portable `JobResult` protocol as every other Quality Graph
 check. Detailed metrics and uncovered source ranges are published in the Coverage job summary,
 while the single Quality Graph comment carries its compact status and links. Main-branch coverage
