@@ -377,7 +377,8 @@ export const isDemo = () => {
     return p === "/demo" || p.startsWith("/demo/");
 };
 
-const restoredTabs = loadTabs();
+const MAX_OPEN_TABS = 7;
+const restoredTabs = loadTabs().slice(0, MAX_OPEN_TABS);
 
 // carries on past the restored ids, so a reopened tab never collides with one
 // that came back from storage
@@ -399,6 +400,14 @@ export const useStore = create<StoreState>((set, get) => ({
     // mirrored into localStorage here, so a reload brings them back too
     tabs: restoredTabs,
     setTabs(tabs) {
+        if (tabs.length > MAX_OPEN_TABS) {
+            get().notify({
+                title: "Tab limit reached",
+                content: `Close a tab first. You can have up to ${MAX_OPEN_TABS} open tabs.`,
+                theme: "danger",
+            });
+            return;
+        }
         saveTabs(tabs);
         set({ tabs });
     },
