@@ -1,5 +1,6 @@
 # Copyright (c) 2026
 import sqlite3
+from unittest.mock import Mock
 
 import pytest
 from fastapi.testclient import TestClient
@@ -1038,3 +1039,14 @@ def test_ledger_revision_is_private_and_tracks_both_sides_of_reassignment(
     assert (
         client.get("/api/transactions", headers=headers).headers[header] != second.headers[header]
     )
+
+
+def test_missing_transaction_count_is_not_an_empty_ledger(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    connection = Mock()
+    connection.execute.return_value.fetchone.return_value = None
+    monkeypatch.setattr(transactions, "conn", lambda: connection)
+    with pytest.raises(RuntimeError, match="transaction count query returned no row"):
+        client.get("/api/transactions")
+    connection.close.assert_called_once_with()
