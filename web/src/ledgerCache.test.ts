@@ -130,7 +130,7 @@ it("stores only encrypted pages in SQLite and invalidates queued writes on logou
             async postMessage({ bytes, key }: import("./sqlitePages.js").PageRequest) {
                 if (bytes) payload = await sealRecords(key, bytes);
                 const data = payload
-                    ? await openRecords(key, payload.generation, payload.records)
+                    ? await openRecords(key, payload.manifest, payload.changed)
                     : undefined;
                 this.onmessage({ data: fail ? null : data });
             }
@@ -139,7 +139,7 @@ it("stores only encrypted pages in SQLite and invalidates queued writes on logou
     const page = await ledgerCache(url, token);
     await page?.save(packet.buffer);
     expect(cache.put).not.toHaveBeenCalled();
-    expect(payload?.records[0]?.length).toBe(packet.length + 28);
+    expect(payload?.changed.get(0)?.length).toBe(packet.length + 28);
     expect((await ledgerCache(url, token))?.data).toEqual(packet.buffer);
     localStorage.setItem("monori_token", "other");
     expect((await ledgerCache(url, "other"))?.data).toBeUndefined();
@@ -179,7 +179,7 @@ it("skips stale queued requests and terminates failed storage workers", async ()
     expect(terminate).toHaveBeenCalledOnce();
 });
 
-it("rejects reordered, incomplete and spliced SQLite records", async () => {
+it("authenticates record identity and only rewrites changed slots", async () => {
     install();
     const key = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, [
         "encrypt",
@@ -191,15 +191,26 @@ it("rejects reordered, incomplete and spliced SQLite records", async () => {
         ),
         (c) => c.charCodeAt(0),
     );
-    const { generation, records } = await sealRecords(key, original);
-    expect(records).toHaveLength(3);
-    expect(await openRecords(key, generation, records)).toEqual(original.buffer);
-    const other = await sealRecords(key, original);
-    for (const invalid of [
-        records.slice(1),
-        [...records].reverse(),
-        [records[0]!, records[1]!, other.records[2]!],
-    ]) {
-        expect(await openRecords(key, generation, invalid)).toBeUndefined();
-    }
+    const { manifest, changed } = await sealRecords(key, original);
+    expect(changed.size).toBe(3);
+    expect(await openRecords(key, manifest, changed)).toEqual(original.buffer);
+    const altered = original.slice();
+    altered[altered.length - 1] = 102;
+    const edit = await sealRecords(key, altered, manifest);
+    expect([...edit.changed.keys()]).toEqual([2]);
+    expect(await openRecords(key, edit.manifest, changed)).toBeUndefined();
+    expect(await openRecords(key, edit.manifest, new Map([...changed, ...edit.changed]))).toEqual(
+        altered.buffer,
+    );
+    const swapped = new Map(changed);
+    swapped.set(1, changed.get(2)!);
+    expect(await openRecords(key, manifest, swapped)).toBeUndefined();
+    swapped.delete(1);
+    expect(await openRecords(key, manifest, swapped)).toBeUndefined();
+    const empty = await sealRecords(key, packet, manifest);
+    expect(empty.removed).toEqual([1, 2]);
+    expect(await openRecords(key, empty.manifest, empty.changed)).toEqual(packet.buffer);
+    const duplicate = original.slice();
+    duplicate[7] = 2;
+    await expect(sealRecords(key, duplicate)).rejects.toThrow("Duplicate");
 });

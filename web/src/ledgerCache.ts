@@ -31,7 +31,7 @@ export async function ledgerCache(url: string, token: string | null) {
             {
                 name: "HKDF",
                 hash: "SHA-256",
-                salt: encoder.encode(sqlite ? "monori-sqlite-rows-v1" : name),
+                salt: encoder.encode(sqlite ? "monori-sqlite-rows-v2" : name),
                 info: encoder.encode(url),
             },
             material,
@@ -40,9 +40,10 @@ export async function ledgerCache(url: string, token: string | null) {
             ["encrypt", "decrypt"],
         );
         const address = `/__monori_cache__/ledger${url}`;
+        let update = false;
         const save = async (data: ArrayBuffer) => {
             if (!cache) {
-                await sqlitePage(address, current, key, new Uint8Array(data));
+                await sqlitePage(address, current, key, new Uint8Array(data), update);
                 return;
             }
             const iv = crypto.getRandomValues(new Uint8Array(12));
@@ -51,6 +52,7 @@ export async function ledgerCache(url: string, token: string | null) {
         };
         if (!cache) {
             const data = await sqlitePage(address, current, key);
+            update = data !== undefined;
             return data ? { save, data, etag: await pageTag(data) } : { save };
         }
         const payload = await (await cache.match(address))?.arrayBuffer();

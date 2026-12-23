@@ -7,8 +7,7 @@ async function open(directory: string) {
     return sqlite.installOpfsSAHPoolVfs({ directory, initialCapacity: 3 });
 }
 let pool: Awaited<ReturnType<typeof open>> | undefined;
-async function execute({ directory, address, key, bytes }: PageRequest) {
-    const batch = bytes ? await sealRecords(key, bytes) : undefined;
+async function execute({ directory, address, key, bytes, update }: PageRequest) {
     if (pool) await pool.unpauseVfs();
     else pool = await open(directory);
     try {
@@ -19,37 +18,45 @@ async function execute({ directory, address, key, bytes }: PageRequest) {
                   address TEXT NOT NULL, slot INTEGER NOT NULL,
                   ciphertext BLOB NOT NULL, PRIMARY KEY(address,slot)
                 ) WITHOUT ROWID`);
-            if (batch) {
+            const header = db.selectValue(
+                "SELECT ciphertext FROM records WHERE address=? AND slot=-1",
+                [address],
+            );
+            const manifest = header instanceof Uint8Array ? header : undefined;
+            if (bytes) {
+                const previous = update ? manifest : undefined;
+                const batch = await sealRecords(key, bytes, previous);
                 db.transaction(() => {
-                    db.exec({ sql: "DELETE FROM records WHERE address=?", bind: [address] });
-                    const stmt = db.prepare("INSERT INTO records VALUES (?,?,?)");
+                    if (!previous)
+                        db.exec({ sql: "DELETE FROM records WHERE address=?", bind: [address] });
+                    for (const slot of batch.removed)
+                        db.exec({
+                            sql: "DELETE FROM records WHERE address=? AND slot=?",
+                            bind: [address, slot],
+                        });
+                    const stmt = db.prepare("INSERT OR REPLACE INTO records VALUES (?,?,?)");
                     try {
-                        stmt.bind([address, -1, batch.generation]).stepReset();
-                        for (const [slot, record] of batch.records.entries())
+                        for (const [slot, record] of batch.changed)
                             stmt.bind([address, slot, record]).stepReset();
+                        stmt.bind([address, -1, batch.manifest]).stepReset();
                     } finally {
                         stmt.finalize();
                     }
                 });
                 return;
             }
+            if (!manifest) return;
             const rows = db.selectArrays(
-                "SELECT ciphertext FROM records WHERE address=? ORDER BY slot LIMIT 5003",
+                "SELECT slot,ciphertext FROM records WHERE address=? AND slot>=0 LIMIT 5002",
                 [address],
             );
-            const generation = rows.shift()?.[0];
-            if (
-                !(generation instanceof Uint8Array) ||
-                generation.length !== 16 ||
-                !rows.length ||
-                rows.length > 5001
-            )
-                return;
-            const records = rows.map(([value]) => {
-                if (!(value instanceof Uint8Array)) throw new Error("Invalid SQLite ledger record");
-                return value;
-            });
-            return await openRecords(key, generation, records);
+            const records = new Map<number, Uint8Array>();
+            for (const [slot, value] of rows) {
+                if (typeof slot !== "number" || !(value instanceof Uint8Array))
+                    throw new Error("Invalid SQLite ledger record");
+                records.set(slot, value);
+            }
+            return await openRecords(key, manifest, records);
         } finally {
             db.close();
         }

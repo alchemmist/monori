@@ -38,8 +38,19 @@ impl BudgetBasis {
 pub struct LedgerPage(mfk::ledger::Page);
 #[wasm_bindgen]
 impl LedgerPage {
-    pub fn record_ends(packet: &[u8]) -> Result<Vec<u32>, String> {
-        mfk::ledger::Page::record_ends(packet)
+    /// Fixed-width storage directory: end offset, transaction ID, content digest.
+    pub fn record_layout(packet: &[u8]) -> Result<Vec<u8>, String> {
+        use sha2::{Digest, Sha256};
+        let rows = mfk::ledger::Page::record_layout(packet)?;
+        let mut layout = Vec::with_capacity(rows.len() * 44);
+        let mut start = 0;
+        for (id, end) in rows {
+            layout.extend(end.to_le_bytes());
+            layout.extend(id.to_le_bytes());
+            layout.extend(Sha256::digest(&packet[start..end as usize]));
+            start = end as usize;
+        }
+        Ok(layout)
     }
     #[wasm_bindgen(constructor)]
     pub fn new(packet: &[u8]) -> Result<Self, String> {

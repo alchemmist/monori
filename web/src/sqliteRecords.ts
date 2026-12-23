@@ -1,50 +1,94 @@
 import init, { LedgerPage } from "../mfk/mfk_wasm.js";
 
-// The random generation, record count and position are authenticated together.
-// A different snapshot cannot supply an otherwise valid row at the same slot.
-function context(generation: Uint8Array, count: number, slot: number) {
-    const aad = new Uint8Array(24);
-    aad.set(generation);
-    const view = new DataView(aad.buffer);
-    view.setUint32(16, count);
-    view.setUint32(20, slot);
-    return aad;
-}
+// Rust emits [wire end: u32, id: i64, SHA-256: 32 bytes] for each record.
+// Replace the transient end with the stable SQLite slot before sealing the
+// ordered directory. Neither transaction IDs nor fingerprints go to disk in clear.
+const stride = 44;
+const directoryContext = new TextEncoder().encode("monori-directory-v1");
+type Bytes = Uint8Array<ArrayBuffer>;
 
-export async function sealRecords(key: CryptoKey, packet: Uint8Array<ArrayBuffer>) {
-    await init();
-    const ends = LedgerPage.record_ends(packet);
-    const generation = crypto.getRandomValues(new Uint8Array(16));
-    const records = await Promise.all(
-        Array.from(ends, async (end, slot) => {
-            const iv = crypto.getRandomValues(new Uint8Array(12));
-            const additionalData = context(generation, ends.length, slot);
-            const bytes = packet.subarray(ends[slot - 1] ?? 0, end);
-            const sealed = await crypto.subtle.encrypt(
-                { name: "AES-GCM", iv, additionalData },
-                key,
-                bytes,
-            );
-            const record = new Uint8Array(12 + sealed.byteLength);
-            record.set(iv);
-            record.set(new Uint8Array(sealed), 12);
-            return record;
-        }),
+async function seal(key: CryptoKey, additionalData: Bytes, bytes: Bytes) {
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const ciphertext = await crypto.subtle.encrypt(
+        { name: "AES-GCM", iv, additionalData },
+        key,
+        bytes,
     );
-    return { generation, records };
+    const record = new Uint8Array(12 + ciphertext.byteLength);
+    record.set(iv);
+    record.set(new Uint8Array(ciphertext), 12);
+    return record;
+}
+function open(key: CryptoKey, additionalData: Bytes, bytes: Uint8Array) {
+    return crypto.subtle.decrypt(
+        { name: "AES-GCM", iv: bytes.slice(0, 12), additionalData },
+        key,
+        bytes.slice(12),
+    );
 }
 
-export async function openRecords(key: CryptoKey, generation: Uint8Array, records: Uint8Array[]) {
+export async function directory(key: CryptoKey, encrypted: Uint8Array) {
+    const bytes = await open(key, directoryContext, encrypted);
+    const view = new DataView(bytes);
+    const index = new Map<bigint, { slot: number; context: Bytes }>();
+    for (let i = 0; i < bytes.byteLength; i += stride) {
+        index.set(view.getBigInt64(i + 4, true), {
+            slot: view.getUint32(i, true),
+            context: new Uint8Array(bytes, i, stride),
+        });
+    }
+    return index;
+}
+
+export async function sealRecords(key: CryptoKey, packet: Bytes, previous?: Uint8Array) {
+    await init();
+    const layout = LedgerPage.record_layout(packet).slice();
+    const view = new DataView(layout.buffer);
+    const old = previous
+        ? await directory(key, previous)
+        : new Map<bigint, { slot: number; context: Bytes }>();
+    const occupied = new Set(Array.from(old.values(), (v) => v.slot));
+    const changed = new Map<number, Bytes>();
+    const changes: Promise<void>[] = [];
+    const seen = new Set<bigint>();
+    let next = 0,
+        start = 0;
+    for (let i = 0; i < layout.length; i += stride) {
+        const end = view.getUint32(i, true);
+        const id = view.getBigInt64(i + 4, true);
+        if (seen.has(id)) throw new Error("Duplicate ledger identity");
+        seen.add(id);
+        const prior = old.get(id);
+        old.delete(id);
+        while (occupied.has(next)) next++;
+        const slot = prior?.slot ?? next++;
+        view.setUint32(i, slot, true);
+        const context = layout.subarray(i, i + stride);
+        if (!prior || !context.every((value, n) => prior.context[n] === value)) {
+            changes.push(
+                seal(key, context, packet.subarray(start, end)).then((record) => {
+                    changed.set(slot, record);
+                }),
+            );
+        }
+        start = end;
+    }
+    await Promise.all(changes);
+    const manifest = await seal(key, directoryContext, layout);
+    return { manifest, changed, removed: Array.from(old.values(), (entry) => entry.slot) };
+}
+
+export async function openRecords(
+    key: CryptoKey,
+    manifest: Uint8Array,
+    records: Map<number, Uint8Array>,
+) {
     try {
+        const order = await directory(key, manifest);
         const chunks = await Promise.all(
-            records.map((record, slot) => {
-                const additionalData = context(generation, records.length, slot);
-                return crypto.subtle.decrypt(
-                    { name: "AES-GCM", iv: record.slice(0, 12), additionalData },
-                    key,
-                    record.slice(12),
-                );
-            }),
+            Array.from(order.values(), ({ slot, context }) =>
+                open(key, context, records.get(slot)!),
+            ),
         );
         const packet = new Uint8Array(chunks.reduce((n, chunk) => n + chunk.byteLength, 0));
         let offset = 0;

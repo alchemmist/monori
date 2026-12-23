@@ -19,6 +19,9 @@ vi.mock("@sqlite.org/sqlite-wasm", () => ({
                 close = close;
                 exec = exec;
                 selectArrays = selectArrays;
+                selectValue() {
+                    return stored.get(-1);
+                }
                 transaction(fn: () => void) {
                     fn();
                 }
@@ -45,22 +48,38 @@ it("releases SQLite handles before returning a hit, miss, write or error", async
             "encrypt",
             "decrypt",
         ]);
-        const data = { address: "a", directory: "test", key };
+        const data = { address: "a", directory: "test", key, update: false };
         const bytes = new Uint8Array([77, 70, 75, 76, 1, 0, 0]);
+        const initial = Uint8Array.from(
+            atob(
+                "TUZLTAFkAgQKMjAyNi0wMi0wMWQG0KfQsNC5AAAGbWFudWFsAAABCgIAAQIBA2FiYwADUlVCBDEyMzQBE2h0dHBzOi8vZXhhbXBsZS5vcmcAAAIKMjAyNi0wMi0wMfUBBtCn0LDQuQAABm1hbnVhbAAAAAIAAAABBAAAAAEGAQNhYmMK9QEAAQEyZA==",
+            ),
+            (c) => c.charCodeAt(0),
+        );
         selectArrays
-            .mockReturnValueOnce([])
-            .mockImplementationOnce(() => Array.from(stored.values(), (v) => [v]))
+            .mockImplementationOnce(() => Array.from(stored.entries()))
             .mockImplementationOnce(() => [[new Uint8Array(16)], [null]]);
-        for (const [i, request] of [data, { ...data, bytes }, data, data].entries()) {
+        for (const [i, request] of [
+            data,
+            { ...data, bytes: initial },
+            { ...data, bytes, update: true },
+            data,
+            data,
+        ].entries()) {
             scope.onmessage({ data: request });
             await vi.waitFor(() => expect(postMessage).toHaveBeenCalledTimes(i + 1));
             expect(close).toHaveBeenCalledTimes(i + 1);
             expect(pauseVfs).toHaveBeenCalledTimes(i + 1);
         }
-        expect(finalize).toHaveBeenCalledOnce();
+        expect(finalize).toHaveBeenCalledTimes(2);
+        expect(exec).toHaveBeenCalledWith({
+            sql: "DELETE FROM records WHERE address=? AND slot=?",
+            bind: ["a", 2],
+        });
         expect(stored.get(0)).not.toEqual(bytes);
-        expect(unpauseVfs).toHaveBeenCalledTimes(3);
+        expect(unpauseVfs).toHaveBeenCalledTimes(4);
         expect(postMessage.mock.calls.map((args) => args[0])).toEqual([
+            undefined,
             undefined,
             undefined,
             bytes.buffer,

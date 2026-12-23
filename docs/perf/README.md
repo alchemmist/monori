@@ -96,16 +96,18 @@ page, a validated reload and logout cleanup. This setting contains no ledger dat
 
 The opt-in worker opens SQLite's synchronous access handle pool in a private
 OPFS directory under an origin-wide Web Lock. Each operation closes SQLite and
-pauses the pool before releasing the lock. Rust locates the MFKL header and record
-boundaries. The worker receives a non-extractable, session- and address-bound
-key, not a token. It seals each record separately with AES-GCM before passing
-it to SQLite. Request addresses, positions, lengths and record counts are
-visible to the storage layer; dates, amounts and descriptions are not. The
-record count, slot and random generation are authenticated to reject spliced,
-reordered or incomplete pages. Replacing an address is a single transaction.
-The old whole-page table is disposable and dropped on first access. A failed storage read becomes a network read. Logout
-requests removal of the directory, not secure erasure of the underlying disk.
+pauses the pool before releasing the lock. Rust identifies records by transaction ID
+and fingerprints the exact MFKL bytes. The worker receives a non-extractable,
+session- and address-bound key, not a token. An authenticated encrypted
+directory maps ordered IDs and SHA-256 fingerprints to SQLite slots. Each
+record is independently sealed with AES-GCM using its directory entry as
+associated data. Reordering an unchanged record only changes the directory.
+A changed record replaces its slot; removed slots are deleted in the same
+transaction. The header has a reserved identity. Moving between request
+addresses requires re-encryption. Addresses, slots, lengths, counts and write
+patterns remain observable. IDs, fingerprints, dates, amounts and descriptions
+are not stored in clear. Old page caches are disposable.
 
-The persistent index is by request and position, not transaction ID. It still validates each older
-page with the server and rebuilds the Rust ledger on reload. It does not
-provide offline authorization or persistent SQL indexes over financial fields.
+A failed storage read becomes a network read. Logout requests removal of the
+directory, not secure erasure of the underlying disk. This does not provide
+offline authorization.

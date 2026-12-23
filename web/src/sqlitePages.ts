@@ -4,6 +4,7 @@ export interface PageRequest {
     directory: string;
     address: string;
     key: CryptoKey;
+    update: boolean;
     bytes?: Uint8Array<ArrayBuffer>;
 }
 
@@ -14,6 +15,7 @@ export function sqlitePage(
     current: () => boolean,
     key: CryptoKey,
     bytes?: Uint8Array<ArrayBuffer>,
+    update = false,
 ) {
     return navigator.locks.request(directory, async () => {
         if (!current()) return;
@@ -38,6 +40,7 @@ export function sqlitePage(
                     directory,
                     address,
                     key,
+                    update,
                     ...(bytes ? { bytes } : {}),
                 };
                 client.postMessage(request);

@@ -8,6 +8,7 @@ publish.workspace = true
 mfk.workspace = true
 serde = "1"
 serde-wasm-bindgen = "0.6"
+sha2 = "0.10.9"
 wasm-bindgen = "=0.2.130"
 
 [lib]
