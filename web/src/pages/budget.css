@@ -495,6 +495,8 @@
 }
 
 .budget-grid {
+    --grid-divider: var(--m-border-soft);
+
     width: 100%;
     border-collapse: separate;
     border-spacing: 0;
@@ -509,7 +511,7 @@
     text-transform: uppercase;
     color: var(--m-text-faint);
     padding: 10px 14px;
-    border-bottom: 1px solid var(--m-border-soft);
+    border-bottom: 1px solid var(--grid-divider);
     background: var(--m-surface);
     position: sticky;
     top: 0;
@@ -524,7 +526,7 @@
     padding: 0 14px;
     height: 38px;
     text-align: right;
-    border-bottom: 1px solid var(--m-border-soft);
+    border-bottom: 1px solid var(--grid-divider);
     white-space: nowrap;
 }
 
@@ -585,13 +587,17 @@
     padding-inline: 10px;
 }
 
+.budget-grid.ledger-grid {
+    --grid-divider: var(--ledger-divider);
+}
+
 .ledger-grid thead th {
     background: var(--m-surface-raised);
 }
 
 .ledger-grid th + th,
 .ledger-grid td + td {
-    border-left: 1px solid var(--m-border-soft);
+    border-left: 1px solid var(--ledger-divider);
 }
 
 .tx-sort {
@@ -697,7 +703,7 @@
 .card.budget-month-card,
 .theme-dark .card.tx-table,
 .theme-dark .card.budget-month-card {
-    border-block-color: var(--m-border-soft);
+    border-color: var(--ledger-divider);
     border-radius: 0;
     box-shadow: none;
 }
@@ -1082,7 +1088,7 @@
 
 .theme-dark .card.tx-table,
 .theme-dark .card.budget-month-card {
-    border-block-color: var(--m-border-soft);
+    border-color: var(--ledger-divider);
     background: var(--m-canvas);
     backdrop-filter: none;
 }
