@@ -19,6 +19,9 @@ import {
 import { useStore } from "./store.js";
 
 vi.mock("./api.js");
+vi.mock("./components/TabHost.jsx", () => ({
+    default: () => <div data-testid="tab-host" />,
+}));
 
 // the admin page has a data load of its own; App's guard is what is under test
 vi.mock("./pages/AdminPage.jsx", () => ({
@@ -624,11 +627,35 @@ it("shows the native table while WASM is stalled and reuses it when editing beco
     expect(screen.getByText("Groceries")).toBeVisible();
     expect(container.querySelector(".budget-cell[role=button]")).toBeNull();
     expect(screen.getByRole("button", { name: "Add category" })).toBeDisabled();
+    expect(container.querySelector(".yg-row-menu button")).toBeNull();
+    expect(screen.queryByTestId("tab-host")).toBeNull();
     expect(compute).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("link", { name: "Settings" }));
+    expect(screen.queryByRole("region", { name: "Year budget grid" })).toBeNull();
+    expect(screen.queryByTestId("tab-host")).toBeNull();
+    await user.click(screen.getByRole("link", { name: "Budget" }));
+    await screen.findByText("Preparing editing and goals…");
     await act(async () => resume());
     await screen.findByRole("heading", { name: "Budget" });
     expect(container.querySelector(".budget-cell[role=button]")).not.toBeNull();
+    expect(container.querySelector(".yg-row-menu button")).not.toBeNull();
+    expect(screen.getByTestId("tab-host")).toBeInTheDocument();
     expect(compute).not.toHaveBeenCalled();
+    act(() =>
+        useStore.setState({
+            snapshot: {
+                ...view,
+                budgets: [
+                    ...view.budgets,
+                    { categoryId: 2, year: CURRENT_YEAR, month: 2, amount: 60000 },
+                ],
+            },
+        }),
+    );
+    await waitFor(() => expect(compute).toHaveBeenCalled());
+    expect(
+        [...container.querySelectorAll(".budget-cell")].some((cell) => cell.textContent === "600"),
+    ).toBe(true);
     await user.click(screen.getByRole("link", { name: "Settings" }));
     await screen.findByRole("heading", { name: "Settings" });
     ready.mockRestore();

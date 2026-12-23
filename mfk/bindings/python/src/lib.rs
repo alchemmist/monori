@@ -17,7 +17,8 @@ mod monori_mfk {
             let groups = table[2] as usize;
             let header = 3 + categories + groups;
             let year_size = 12 * (4 * categories + 3 * groups + 6);
-            if table.len() < header + year_size || !(table.len() - header).is_multiple_of(year_size) {
+            if table.len() < header + year_size || !(table.len() - header).is_multiple_of(year_size)
+            {
                 return Err("invalid_range".to_string());
             }
             let size = (table.len() - header).min(2 * year_size);

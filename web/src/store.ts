@@ -580,12 +580,7 @@ export const useStore = create<StoreState>((set, get) => ({
             });
             if (bootstrap) {
                 await kernel;
-                if (
-                    request !== loadGeneration ||
-                    !sameSession() ||
-                    generation !== fillGeneration ||
-                    get().snapshot !== snapshot
-                )
+                if (request !== loadGeneration || !sameSession())
                     return "Transaction list changed during refresh. Please retry.";
                 set({ kernelPending: false });
             }

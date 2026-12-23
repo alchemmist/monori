@@ -199,17 +199,15 @@ async function readView(response: Response, floor: number, year: number): Promis
     if (!response.ok) return json(z.never())(response);
     const buffer = await response.arrayBuffer();
     const frame = new DataView(buffer);
-    if (buffer.byteLength < 8) throw new Error("Invalid budget view");
     const version = frame.getUint32(0);
     if (version !== 0x4d425631 && version !== 0x4d425632) throw new Error("Invalid budget view");
     const bootstrap = version === 0x4d425632;
     const header = bootstrap ? 16 : 8;
-    if (buffer.byteLength < header) throw new Error("Invalid budget view");
     const size = frame.getUint32(4, true);
     const tableSize = bootstrap ? frame.getUint32(8, true) : 0;
     const packetSize = bootstrap ? frame.getUint32(12, true) : buffer.byteLength - header - size;
     if (
-        packetSize <= 0 ||
+        packetSize === 0 ||
         tableSize % 8 !== 0 ||
         header + size + tableSize + packetSize !== buffer.byteLength
     )

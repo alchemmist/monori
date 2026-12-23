@@ -562,7 +562,7 @@ describe("api", () => {
         vi.unstubAllGlobals();
     });
 
-    function bootstrapFrame() {
+    function bootstrapFrame(start = new Date().getFullYear() - 1) {
         const year = new Date().getFullYear();
         const metadata = new TextEncoder().encode(
             JSON.stringify({
@@ -574,14 +574,15 @@ describe("api", () => {
                 transactionsTotal: 12,
                 first: year - 1,
                 last: year,
-                start: year - 1,
-                counts: {},
+                start,
+                counts: { usage: 1 },
                 year,
             }),
         );
-        const table = [1n, 0n, 0n, ...Array<bigint>(24 * 6).fill(0n)];
+        const months = start === year ? 12 : 24;
+        const table = [1n, 0n, 0n, ...Array<bigint>(months * 6).fill(0n)];
         table[3] = -901n;
-        table[3 + 12 * 6] = 123456789012345n;
+        table[3 + (months - 12) * 6] = 123456789012345n;
         const frame = new Uint8Array(16 + metadata.length + table.length * 8 + 4);
         frame.set(new TextEncoder().encode("MBV2"));
         const bytes = new DataView(frame.buffer);
@@ -606,6 +607,13 @@ describe("api", () => {
         expect(snapshot.budgetView?.packet).toEqual(Uint8Array.of(0, 255, 42, 128));
     });
 
+    it("decodes a first year without inventing a preceding year", async () => {
+        const year = new Date().getFullYear();
+        fetch.mockResolvedValueOnce(new Response(bootstrapFrame(year)));
+        const snapshot = await api.snapshot({ budgetFloor: year });
+        expect([...snapshot.budgetView!.initial!.results.keys()]).toEqual([year]);
+    });
+
     it.each([
         "short",
         "header",
@@ -616,6 +624,8 @@ describe("api", () => {
         "unsafe",
         "shape",
         "year",
+        "utf8",
+        "trailing",
     ])("rejects malformed bootstrap %s before publishing a snapshot", async (fault) => {
         let frame = bootstrapFrame();
         const bytes = new DataView(frame.buffer);
@@ -623,8 +633,23 @@ describe("api", () => {
         if (fault === "short") frame = frame.slice(0, 7);
         if (fault === "header") frame = frame.slice(0, 12);
         if (fault === "metadata") bytes.setUint32(4, frame.length, true);
-        if (fault === "table") bytes.setUint32(8, 1, true);
-        if (fault === "packet") bytes.setUint32(12, 0, true);
+        if (fault === "table") {
+            bytes.setUint32(8, bytes.getUint32(8, true) + 1, true);
+            bytes.setUint32(12, 3, true);
+        }
+        if (fault === "packet") {
+            bytes.setUint32(12, 0, true);
+            frame = frame.slice(0, -4);
+        }
+        if (fault === "trailing") {
+            const longer = new Uint8Array(frame.length + 1);
+            longer.set(frame);
+            frame = longer;
+        }
+        if (fault === "utf8") {
+            const text = new TextDecoder().decode(frame.subarray(16, start));
+            frame[16 + text.indexOf('"usage"') + 1] = 255;
+        }
         if (fault === "version") bytes.setUint32(0, 0);
         if (fault === "unsafe") bytes.setBigInt64(start + 24, 9007199254740992n, true);
         if (fault === "shape") bytes.setBigInt64(start + 8, 1n, true);
