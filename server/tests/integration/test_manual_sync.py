@@ -2026,3 +2026,26 @@ def test_other_connectors_reject_account_scope(cid: int, client: TestClient, api
     )
     assert response.status_code == 422
     assert not Source.calls
+
+
+def test_period_replay_fills_only_missing_unambiguous_cards(
+    cid: int, client: TestClient, api: Api, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cards = iter(["", "*0012", "*9999"])
+
+    class Runner:
+        def start(self, request: SyncRequest) -> PeriodResult:
+            assert request.scope is not None
+            card = next(cards)
+            window = request.scope.plan.period
+            rows = tuple(
+                SyncRow(window.end.isoformat(), -100, name, "", "", card)
+                for name in ("Shop", "Cafe", "Cafe")
+            )
+            return PeriodResult(SyncBatch(window=window, rows=rows, evidence="export"), None)
+
+    monkeypatch.setattr(connections, "get_runner", Runner)
+    for inserted in (3, 0, 0):
+        body = client.post(f"/api/connections/{cid}/sync", json=CUSTOM).json()
+        assert body["inserted"] == inserted
+    assert sorted(tx.card for tx in api.snapshot().transactions) == ["", "", "*0012"]
