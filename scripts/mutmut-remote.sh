@@ -21,20 +21,38 @@ directory=${MUTMUT_DIR:-mutmutation}
 jobs=${MUTMUT_JOBS:-}
 repository=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
 
+# Quote a value for the remote shell as a single-quoted literal: each embedded quote is
+# closed, one literal quote inserted, and the run reopened, so a directory such as cache$USER
+# reaches the host verbatim instead of being expanded or word-split by the remote shell.
+q() {
+  local out="" rest=$1
+  while [ -n "$rest" ]; do
+    if [ "${rest:0:1}" = "'" ]; then
+      out="${out}'\''"
+    else
+      out="${out}${rest:0:1}"
+    fi
+    rest=${rest:1}
+  done
+  printf "'%s'" "$out"
+}
+
 # mutmut keeps one global sandbox in /tmp and every run enters it, so two concurrent sweeps
 # on one machine corrupt each other. Refuse rather than produce numbers that look real.
 # pgrep exits 1 when nothing matches (idle, expected) and >=2 on its own error; only those
 # two outcomes plus a successful match are accepted, so a broken SSH connection aborts here
 # rather than being mistaken for an idle host and shipping over an in-progress sweep.
-if ! probe=$(ssh "$host" 'pgrep -f "[b]in/mutmut"' </dev/null 2>/dev/null); then
-  case $? in
-  1) ;; # pgrep found no running sweep: the host is idle.
-  *)
-    echo "cannot check for a running sweep on $host (ssh or pgrep failed) - aborting before it could be overwritten" >&2
-    exit 1
-    ;;
-  esac
-elif [ -n "$probe" ]; then
+# The status is captured in the branch itself: inside `if !` the $? is the negated status
+# (always 0), so `case $?` would read success and abort every idle host.
+if probe=$(ssh "$host" 'pgrep -f "[b]in/mutmut"' </dev/null 2>/dev/null); then
+  : # the probe connected; a non-empty result below means a sweep is live.
+elif [ $? -eq 1 ]; then
+  probe='' # pgrep found no running sweep: the host is idle.
+else
+  echo "cannot check for a running sweep on $host (ssh or pgrep failed) - aborting before it could be overwritten" >&2
+  exit 1
+fi
+if [ -n "$probe" ]; then
   echo "a mutmut sweep is already running on $host - wait for it, or use a different host" >&2
   exit 1
 fi
@@ -48,17 +66,18 @@ tar -cf - \
   --exclude=web/dist --exclude=__pycache__ --exclude=.mypy_cache \
   --exclude=.ruff_cache --exclude=web/reports --exclude=web/test-results \
   --exclude=web/.stryker-tmp --exclude=mutants/data . |
-  # The remote paths are single-quoted so $directory is resolved by the remote shell
-  # against $HOME, which keeps a name with a space or a dollar sign in one directory.
-  ssh "$host" 'mkdir -p "$HOME/'"$directory"'" && tar -xf - -C "$HOME/'"$directory"'"'
+  # The directory is single-quoted for the remote shell (q) and placed beside the remote
+  # $HOME as adjacent words, so $HOME still expands there while a name holding a dollar sign,
+  # a space or a quote stays one literal directory instead of being expanded or split.
+  ssh "$host" "mkdir -p \"\$HOME/\"$(q "$directory") && tar -xf - -C \"\$HOME/\"$(q "$directory")"
 
 echo "-- building the Linux environment on $host"
-ssh "$host" 'cd "$HOME/'"$directory"'" && uv sync --locked --group mutation'
+ssh "$host" "cd \"\$HOME/\"$(q "$directory") && uv sync --locked --group mutation"
 
 echo "-- starting the sweep on $host"
 # The remote Makefile already scales workers to the host's core count; only override it when
 # the caller names a count, so an unset MUTMUT_JOBS never reaches mutmut as --max-children 0.
 jobs_assignment=''
 if [ -n "$jobs" ]; then jobs_assignment="MUTATION_JOBS=$jobs "; fi
-ssh -n "$host" "cd \"\$HOME/$directory\" && setsid nohup env ${jobs_assignment}make m-back >mutback.log 2>&1 </dev/null & echo started"
+ssh -n "$host" "cd \"\$HOME/\"$(q "$directory") && setsid nohup env ${jobs_assignment}make m-back >mutback.log 2>&1 </dev/null & echo started"
 echo "  progress: ssh $host 'tail -f ~/$directory/mutback.log'"
