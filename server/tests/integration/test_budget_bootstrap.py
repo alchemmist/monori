@@ -1,11 +1,13 @@
 # Copyright (c) 2026
 import json
 import struct
+from unittest.mock import Mock
 
 import monori_mfk
 import pytest
 from fastapi.testclient import TestClient
 
+from monori.server.app.routers import budgets
 from monori.server.tests.conftest import Api, TransactionOptions
 
 pytestmark = pytest.mark.integration
@@ -61,10 +63,39 @@ def test_bootstrap_table_and_basis_share_the_snapshot(
     assert client.get(url).status_code == 401
 
 
-def test_bootstrap_rejects_year_before_basis(client: TestClient) -> None:
+def test_bootstrap_rejects_year_before_basis(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(budgets, "_VIEWS", {})
     response = client.get("/api/budgets/view?floor=2026&year=2025")
     assert response.status_code == 422
     assert response.json() == {"detail": "invalid_range"}
+    assert client.get("/api/budgets/view?floor=2026&year=2026").content.startswith(b"MBV2")
+
+
+def test_busy_bootstrap_falls_back_without_caching_or_releasing_another_projection(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(budgets, "_VIEWS", {})
+    slot = Mock()
+    slot.acquire.return_value = False
+    url = "/api/budgets/view?floor=2026&year=2026"
+    with monkeypatch.context() as busy:
+        busy.setattr(budgets, "_TABLE_LOCK", slot)
+        response = client.get(url)
+        assert response.status_code == 200
+        assert response.content.startswith(b"MBV1")
+        size = int.from_bytes(response.content[4:8], "little")
+        assert (
+            response.content[8 + size :] == client.get("/api/budgets/basis?floor=2026-01").content
+        )
+        assert client.get("/api/budgets/view?floor=2026").content.startswith(b"MBV1")
+        slot.acquire.assert_called_once_with(blocking=False)
+        slot.release.assert_not_called()
+    retry = client.get(url)
+    assert retry.content.startswith(b"MBV2")
+    assert "cache;desc=miss" in retry.headers["server-timing"]
+    assert "cache;desc=hit" in client.get(url).headers["server-timing"]
 
 
 def test_native_bootstrap_rejects_partial_year_and_invalid_packet() -> None:

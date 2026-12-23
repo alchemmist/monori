@@ -273,6 +273,7 @@ def budget_basis(
 
 _VIEWS: dict[tuple[int, int, int | None, bytes], bytes] = {}
 _VIEW_LOCK = Lock()
+_TABLE_LOCK = Lock()
 _VIEW_LIMIT = 32
 _MAX_FRAME = 1024 * 1024
 
@@ -315,13 +316,15 @@ def _view_frame(payload: bytes, packet: bytes, year: int | None) -> bytes:
     """
     Frame one projection, optionally including its initial budget table.
     """
-    if year is None:
+    if year is None or not _TABLE_LOCK.acquire(blocking=False):
         return b"MBV1" + len(payload).to_bytes(4, "little") + payload + packet
     try:
         with load_trace.stage("mfk.budget_table"):
             table = monori_mfk.budget_table(packet, year)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
+    finally:
+        _TABLE_LOCK.release()
     return (
         b"MBV2"
         + len(payload).to_bytes(4, "little")
@@ -418,7 +421,7 @@ def budget_view(
         metadata["year"] = year
     payload = json.dumps(metadata, ensure_ascii=False, separators=(",", ":")).encode()
     frame = _view_frame(payload, packet, year)
-    if len(frame) <= _MAX_FRAME:
+    if len(frame) <= _MAX_FRAME and (year is None or frame.startswith(b"MBV2")):
         with _VIEW_LOCK:
             if len(_VIEWS) >= _VIEW_LIMIT:
                 _VIEWS.pop(next(iter(_VIEWS)))
