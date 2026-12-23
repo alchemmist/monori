@@ -4,6 +4,15 @@ import { computeRange } from "../engine/budget.js";
 import * as trace from "../loadTrace.js";
 import BudgetBootstrap from "./BudgetBootstrap.js";
 
+it("shows zero carry when the initial year is the opening year", () => {
+    const snapshot = buildSnapshot({ transactions: [], budgets: [] });
+    const results = computeRange(snapshot, 2026, 2026);
+    const { container } = renderUI(
+        <BudgetBootstrap snapshot={snapshot} initial={{ year: 2026, results }} />,
+    );
+    expect(container.querySelector(".yg-msum__break .yg-break__val")?.textContent).toBe("0");
+});
+
 it("shows expense and goal rows in order, hides archived and income rows, and retains January carry", async () => {
     const snapshot = buildSnapshot({
         accounts: [{ id: 1, openingBalance: 100000, openingDate: "2025-01-01" }],
