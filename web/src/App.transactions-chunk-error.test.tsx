@@ -30,9 +30,9 @@ class Boundary extends Component<{ children: ReactNode }, { failed: boolean }> {
     }
 }
 
-function renderRoute() {
+function renderRoute(path = "/budget") {
     return renderUI(
-        <MemoryRouter initialEntries={["/transactions"]}>
+        <MemoryRouter initialEntries={[path]}>
             <Boundary>
                 <App theme="light" onThemeChange={() => {}} />
             </Boundary>
@@ -43,7 +43,7 @@ function renderRoute() {
 beforeEach(() => {
     resetStore();
     localStorage.clear();
-    setPath("/transactions");
+    setPath("/budget");
     seed();
     caught.mockClear();
     vi.spyOn(console, "error").mockImplementation(() => {});
@@ -61,6 +61,7 @@ afterEach(() => {
 
 it("forwards a chunk failure only on its authenticated route, including after remount", async () => {
     const { user, unmount } = renderRoute();
+    await user.click(screen.getByRole("link", { name: "Transactions" }));
     await user.click(screen.getByRole("link", { name: "Budget" }));
     await waitFor(() => expect(document.querySelector(".year-grid")).not.toBeNull());
     await act(async () => {
@@ -75,7 +76,8 @@ it("forwards a chunk failure only on its authenticated route, including after re
     unmount();
     caught.mockClear();
     useStore.setState({ user: null, authChecked: false });
-    renderRoute();
+    setPath("/transactions");
+    renderRoute("/transactions");
     await act(async () => {
         await vi.dynamicImportSettled();
     });

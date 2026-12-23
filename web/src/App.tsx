@@ -43,6 +43,7 @@ const loadDashboard = () => import("./pages/DashboardLayout.jsx");
 const DashboardPage = memo(lazy(loadDashboard));
 const AdminPage = lazy(() => import("./pages/AdminPage.jsx"));
 const loadTransactions = () => import("./pages/TransactionsPage.jsx");
+const ColdTransactionsPage = lazy(loadTransactions);
 import AccountsPage from "./pages/AccountsPage.jsx";
 const RulesPage = lazy(() => import("./pages/rules/RulesPage.jsx"));
 const CategoriesPage = lazy(() => import("./pages/CategoriesPage.jsx"));
@@ -149,19 +150,25 @@ export default function App({
     const [bannerHidden, setBannerHidden] = useState(false);
     const basePath = demo ? "/demo" : "";
     const page = pageFromPath(location.pathname);
-    // The staged ledger must commit before paging; Suspense throttles that handoff.
+    // Keep cold-entry staging; warm navigation must not pay its Suspense throttle.
     const [transactionsRoute, setTransactionsRoute] = useState<
-        Awaited<ReturnType<typeof loadTransactions>> | { error: unknown } | null
-    >(null);
+        | Awaited<ReturnType<typeof loadTransactions>>
+        | { default: typeof ColdTransactionsPage }
+        | { error: unknown }
+        | null
+    >(() => (page === "transactions" ? { default: ColdTransactionsPage } : null));
     useEffect(() => {
         if (page === "dashboard") void Promise.allSettled([loadDashboard()]);
         if (page === "transactions") {
-            void loadTransactions().then(
-                (module) => setTransactionsRoute(module),
-                (reason: unknown) => setTransactionsRoute({ error: reason }),
-            );
+            const pending = loadTransactions();
+            if (transactionsRoute === null) {
+                void pending.then(
+                    (module) => setTransactionsRoute(module),
+                    (reason: unknown) => setTransactionsRoute({ error: reason }),
+                );
+            } else void Promise.allSettled([pending]);
         }
-    }, [page]);
+    }, [page, transactionsRoute]);
 
     useEffect(() => {
         // The snapshot load also awaits the kernel and handles initialization errors.
