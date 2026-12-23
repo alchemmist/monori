@@ -38,13 +38,14 @@ import { useStore, isDemo, refreshLive } from "./store.js";
 import { showToast } from "./ui/notify.js";
 import { computeRange, budgetYears } from "./engine/budget.js";
 import BudgetPage from "./pages/BudgetPage.jsx";
+import BudgetBootstrap from "./components/BudgetBootstrap.js";
 
 // the whole d3/charts stack is only used here — keep it out of the entry chunk
 const loadDashboard = () => import("./pages/DashboardLayout.jsx");
 const DashboardPage = memo(lazy(loadDashboard));
 const AdminPage = lazy(() => import("./pages/AdminPage.jsx"));
 const loadTransactions = () => import("./pages/TransactionsPage.jsx");
-const TransactionsPage = lazy(loadTransactions);
+const ColdTransactionsPage = lazy(loadTransactions);
 import AccountsPage from "./pages/AccountsPage.jsx";
 const RulesPage = lazy(() => import("./pages/rules/RulesPage.jsx"));
 const CategoriesPage = lazy(() => import("./pages/CategoriesPage.jsx"));
@@ -144,6 +145,7 @@ export default function App({
     const openTab = useStore((s) => s.openTab);
     const demo = isDemo();
     const cursor = useStore((s) => s.cursor);
+    const kernelPending = useStore((s) => s.kernelPending);
     useEffect(() => {
         if (!demo && user && cursor != null) return watchChanges(cursor, refreshLive);
         return undefined;
@@ -151,12 +153,27 @@ export default function App({
     const [bannerHidden, setBannerHidden] = useState(false);
     const basePath = demo ? "/demo" : "";
     const page = pageFromPath(location.pathname);
+    // Keep cold-entry staging; warm navigation must not pay its Suspense throttle.
+    const [transactionsRoute, setTransactionsRoute] = useState<
+        | Awaited<ReturnType<typeof loadTransactions>>
+        | { default: typeof ColdTransactionsPage }
+        | { error: unknown }
+        | null
+    >(() => (page === "transactions" ? { default: ColdTransactionsPage } : null));
     useEffect(() => {
         // Warm route chunks while the ledger loads. React.lazy handles render-time errors.
         if (page === "settings") void Promise.allSettled([loadSettings()]);
         if (page === "dashboard") void Promise.allSettled([loadDashboard()]);
-        if (page === "transactions") void Promise.allSettled([loadTransactions()]);
-    }, [page]);
+        if (page === "transactions") {
+            const pending = loadTransactions();
+            if (transactionsRoute === null) {
+                void pending.then(
+                    (module) => setTransactionsRoute(module),
+                    (reason: unknown) => setTransactionsRoute({ error: reason }),
+                );
+            } else void Promise.allSettled([pending]);
+        }
+    }, [page, transactionsRoute]);
 
     useEffect(() => {
         // The snapshot load also awaits the kernel and handles initialization errors.
@@ -230,6 +247,9 @@ export default function App({
         if (user && reloadView && error == null) void initialLoad();
     }, [reloadView, needsLedger, user, load, error]);
     const incomplete = snapshot != null && (reloadView || (!view && historyIncomplete(snapshot)));
+    const TransactionsPage =
+        transactionsRoute && "default" in transactionsRoute ? transactionsRoute.default : null;
+
     if (!isDemo() && !authChecked) {
         return <PageLoader />;
     }
@@ -260,6 +280,8 @@ export default function App({
         );
     }
 
+    if (page === "transactions" && transactionsRoute && "error" in transactionsRoute)
+        throw transactionsRoute.error;
     const waiting =
         page === "transactions" ? (
             <div className="tx-ledger" aria-busy="true">
@@ -301,9 +323,17 @@ export default function App({
                     <button onClick={() => void resume.resume()}>Retry loading history</button>
                 ) : loading || reloadView || blockPage || !snapshot ? (
                     waiting
+                ) : kernelPending ? (
+                    page === "budget" && view?.initial ? (
+                        <BudgetBootstrap snapshot={snapshot} initial={view.initial} />
+                    ) : (
+                        waiting
+                    )
                 ) : (
                     <Suspense fallback={waiting}>
-                        {txProgress?.start && <BeginPaging start={txProgress.start} />}
+                        {txProgress?.start && (page !== "transactions" || TransactionsPage) && (
+                            <BeginPaging start={txProgress.start} />
+                        )}
                         {needsHistory && txProgress && <PageLoader />}
                         {needsHistory && incomplete && !txProgress && (
                             <p role="alert">
@@ -321,14 +351,17 @@ export default function App({
                                     lastYear={lastYear}
                                 />
                             )}
-                        {page === "transactions" && (
-                            <TransactionsPage
-                                key={location.key}
-                                createRule={(ids) =>
-                                    void navigate("/rules", { state: { ruleIds: ids } })
-                                }
-                            />
-                        )}
+                        {page === "transactions" &&
+                            (TransactionsPage ? (
+                                <TransactionsPage
+                                    key={location.key}
+                                    createRule={(ids) =>
+                                        void navigate("/rules", { state: { ruleIds: ids } })
+                                    }
+                                />
+                            ) : (
+                                waiting
+                            ))}
                         {page === "accounts" && !txProgress && !incomplete && <AccountsPage />}
                         {page === "categories" && <CategoriesPage />}
                         {page === "admin" && user?.isAdmin === true && <AdminPage />}
@@ -345,6 +378,7 @@ export default function App({
                 {(page === "rules" || ruleTabsOpen) &&
                     !demo &&
                     !loading &&
+                    !kernelPending &&
                     !txProgress &&
                     !incomplete &&
                     snapshot && (
@@ -359,7 +393,7 @@ export default function App({
                     )}
                 <div className="loader-overlay" aria-hidden="true" />
             </main>
-            {!loading && !reloadView && !leaveWindow && <TabHost />}
+            {!loading && !kernelPending && !reloadView && !leaveWindow && <TabHost />}
         </div>
     );
 }
@@ -379,7 +413,10 @@ function Projection({
 }) {
     const projection = useMemo(() => {
         try {
-            return { results: computeRange(snapshot, firstYear, lastYear) };
+            const view = snapshot.budgetView;
+            if (view?.initial && snapshot.budgets === view.original.budgets)
+                return { results: view.initial.results };
+            return { results: computeRange(snapshot, firstYear, view?.initial?.year ?? lastYear) };
         } catch (reason) {
             if (reason instanceof PendingReport) throw reason;
             if (String(reason).includes("currency_mismatch")) {

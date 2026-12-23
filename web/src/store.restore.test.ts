@@ -20,11 +20,37 @@ afterEach(() => {
     vi.resetModules();
 });
 
+it("starts without a pending kernel before the first load", async () => {
+    const useStore = await storeWith([]);
+    expect(useStore.getState().kernelPending).toBe(false);
+    expect(useStore.getState().snapshot).toBeNull();
+});
+
 describe("tab ids across a reload", () => {
     it("adopts the restored tabs as the starting state", async () => {
         const restored = [{ id: 4, key: "a", kind: "note", props: {} }];
         const useStore = await storeWith(restored);
         expect(useStore.getState().tabs).toEqual(restored);
+    });
+
+    it("caps restored tabs and rejects additions without evicting open work", async () => {
+        const restored = Array.from({ length: 8 }, (_, id) => ({
+            id,
+            key: `note-${id}`,
+            kind: "note",
+            props: {},
+        }));
+        const store = await storeWith(restored);
+        const state = store.getState();
+        expect(state.tabs).toEqual(restored.slice(0, 7));
+        state.openTab("note");
+        expect(store.getState().tabs).toEqual(state.tabs);
+        expect(store.getState().toast?.title).toBe("Tab limit reached");
+        state.closeTab(0);
+        state.openSplitTabs([10, 11]);
+        expect(store.getState().tabs).toHaveLength(6);
+        state.openSplitTabs([10]);
+        expect(store.getState().tabs).toHaveLength(7);
     });
 
     it("issues ids past the highest restored one, not past the last one", async () => {

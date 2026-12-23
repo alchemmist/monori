@@ -1,9 +1,11 @@
-import { budgetFixture } from "./test/budgetView.js";
+import { budgetFixture, budgetBootstrapFixture } from "./test/budgetView.js";
+import * as kernel from "./engine/kernel.js";
+import * as budget from "./engine/budget.js";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { act } from "react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import App from "./App.jsx";
-import { api } from "./api.js";
+import { api, readToken } from "./api.js";
 import {
     renderUI,
     screen,
@@ -14,9 +16,12 @@ import {
     seed,
     tx,
 } from "./test/render.jsx";
-import { useStore } from "./store.js";
+import { useStore, refreshLive } from "./store.js";
 
 vi.mock("./api.js");
+vi.mock("./components/TabHost.jsx", () => ({
+    default: () => <div data-testid="tab-host" />,
+}));
 
 // the admin page has a data load of its own; App's guard is what is under test
 vi.mock("./pages/AdminPage.jsx", () => ({
@@ -78,6 +83,27 @@ beforeEach(() => {
 
 afterEach(() => {
     setPath("/");
+});
+
+it.each([
+    ["/budget", null, 0],
+    ["/budget", "", 0],
+    ["/budget", "session", 1],
+    ["/demo/budget", null, 0],
+    ["/demo/budget", "", 0],
+    ["/demo/budget", "session", 0],
+] as const)("warms WASM only for a signed-in entry (%s, %s)", (path, token, calls) => {
+    setPath(path);
+    vi.mocked(readToken).mockReturnValue(token);
+    useStore.setState({ load: vi.fn(async () => null), checkAuth: vi.fn(async () => {}) });
+    const ready = vi.spyOn(kernel, "ensureKernelReady").mockResolvedValue();
+    renderUI(
+        <MemoryRouter initialEntries={[path]}>
+            <App theme="light" onThemeChange={() => {}} />
+        </MemoryRouter>,
+    );
+    expect(ready).toHaveBeenCalledTimes(calls);
+    ready.mockRestore();
 });
 
 describe("App", () => {
@@ -602,6 +628,86 @@ it.each(["accounts", "transactions", "categories", "budget", "dashboard"])(
     },
 );
 
+it("shows the native table while WASM is stalled and reuses it when editing becomes ready", async () => {
+    localStorage.setItem("monori_token", "session");
+    vi.mocked(api.authMe).mockResolvedValue({ id: 1, email: "test@example.com" });
+    const view = budgetBootstrapFixture();
+    vi.mocked(api.snapshot)
+        .mockResolvedValueOnce(view)
+        .mockResolvedValue({ ...view.budgetView!.original, transactions: [tx(1)] });
+    let resume!: () => void;
+    const ready = vi.spyOn(kernel, "ensureKernelReady").mockReturnValue(
+        new Promise<void>((resolve) => {
+            resume = resolve;
+        }),
+    );
+    const compute = vi.spyOn(budget, "computeRange");
+    const { user, container } = renderRoute("/budget");
+    await screen.findByText("Preparing editing and goals…");
+    expect(screen.getByRole("region", { name: "Year budget grid" })).toBeVisible();
+    expect(screen.getByText("Groceries")).toBeVisible();
+    expect(container.querySelector(".budget-cell[role=button]")).toBeNull();
+    expect(screen.getByRole("button", { name: "Add category" })).toBeDisabled();
+    expect(container.querySelector(".yg-row-menu button")).toBeNull();
+    expect(screen.queryByTestId("tab-host")).toBeNull();
+    expect(compute).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("link", { name: "Settings" }));
+    expect(screen.queryByRole("region", { name: "Year budget grid" })).toBeNull();
+    expect(screen.queryByTestId("tab-host")).toBeNull();
+    await user.click(screen.getByRole("link", { name: "Budget" }));
+    await screen.findByText("Preparing editing and goals…");
+    await act(async () => resume());
+    await screen.findByRole("heading", { name: "Budget" });
+    expect(container.querySelector(".budget-cell[role=button]")).not.toBeNull();
+    expect(container.querySelector(".yg-row-menu button")).not.toBeNull();
+    expect(screen.getByTestId("tab-host")).toBeInTheDocument();
+    expect(compute).not.toHaveBeenCalled();
+    act(() =>
+        useStore.setState({
+            snapshot: {
+                ...view,
+                budgets: [
+                    ...view.budgets,
+                    { categoryId: 2, year: CURRENT_YEAR, month: 2, amount: 60000 },
+                ],
+            },
+        }),
+    );
+    await waitFor(() => expect(compute).toHaveBeenCalled());
+    expect(
+        [...container.querySelectorAll(".budget-cell")].some((cell) => cell.textContent === "600"),
+    ).toBe(true);
+    await user.click(screen.getByRole("link", { name: "Settings" }));
+    await screen.findByRole("heading", { name: "Settings" });
+    ready.mockRestore();
+    compute.mockRestore();
+});
+
+it("keeps a live ledger fallback gated until the pending kernel is ready", async () => {
+    localStorage.setItem("monori_token", "session");
+    vi.mocked(api.authMe).mockResolvedValue({ id: 1, email: "test@example.com" });
+    const view = budgetBootstrapFixture();
+    const fallback = { ...view.budgetView!.original, transactionsTotal: 0 };
+    vi.mocked(api.snapshot).mockResolvedValueOnce(view).mockResolvedValue(fallback);
+    let resume!: () => void;
+    const ready = vi.spyOn(kernel, "ensureKernelReady").mockReturnValue(
+        new Promise<void>((resolve) => {
+            resume = resolve;
+        }),
+    );
+    renderRoute("/budget");
+    await screen.findByText("Preparing editing and goals…");
+    await act(async () => {
+        expect(await refreshLive(() => true)).toBe(true);
+    });
+    expect(screen.queryByRole("region", { name: "Year budget grid" })).toBeNull();
+    expect(screen.queryByTestId("tab-host")).toBeNull();
+    await act(async () => resume());
+    await screen.findByRole("heading", { name: "Budget" });
+    expect(useStore.getState().snapshot).toBe(fallback);
+    ready.mockRestore();
+});
+
 it("warms the ledger privately while showing the budget", async () => {
     localStorage.setItem("monori_token", "session");
     vi.mocked(api.authMe).mockResolvedValue({ id: 1, email: "test@example.com" });
@@ -730,6 +836,21 @@ it.each([true, false])(
         }
     },
 );
+
+it("continues staged ledger paging on a route that does not need the transaction chunk", async () => {
+    const snapshot = seed({ transactions: [tx(2)] });
+    const start = vi.fn();
+    useStore.setState({
+        snapshot: { ...snapshot, transactionsTotal: 2 },
+        txProgress: { loaded: 1, total: 2, start },
+        user: { id: 1, email: "ledger@example.com" },
+        authChecked: true,
+        checkAuth: vi.fn(async () => {}),
+        load: vi.fn(async () => null),
+    });
+    renderRoute("/accounts");
+    await waitFor(() => expect(start).toHaveBeenCalledTimes(1));
+});
 
 it("prioritizes the budget response before warming older pages and reuses them on dashboard entry", async () => {
     localStorage.setItem("monori_token", "session");

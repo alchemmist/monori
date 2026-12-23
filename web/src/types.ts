@@ -1,4 +1,5 @@
 import type { z } from "zod";
+import type { BudgetYearResult } from "./engine/budget.js";
 import type {
     accountSchema,
     budgetCellSchema,
@@ -145,6 +146,7 @@ export interface ReconcileEvent {
 }
 
 export interface BudgetView {
+    initial?: { year: number; results: Map<number, BudgetYearResult> };
     original: Snapshot;
     packet: Uint8Array;
     start: number;

@@ -22,6 +22,19 @@ function openInbox() {
 
 describe("notification center", () => {
     beforeEach(() => localStorage.clear());
+    it("moves the tab without opening the inbox and still accepts a tap", () => {
+        mount();
+        const tab = screen.getByRole("button", { name: /Notifications,/ });
+        fireEvent.pointerDown(tab, { pointerId: 1, clientY: 10 });
+        fireEvent.pointerMove(tab, { pointerId: 1, clientY: 110 });
+        fireEvent.lostPointerCapture(tab, { pointerId: 1 });
+        fireEvent.click(tab, { detail: 1 });
+        expect(tab.style.top).toContain("100px");
+        expect(screen.queryByRole("dialog")).toBeNull();
+        fireEvent.pointerDown(tab, { pointerId: 2, clientY: 110 });
+        fireEvent.click(tab, { detail: 1 });
+        expect(screen.getByRole("dialog")).toBeTruthy();
+    });
     it("refreshes only after the last queued change and restores failed changes", async () => {
         const item = {
             id: "release",

@@ -61,6 +61,7 @@ interface StoreState {
     cursor: string | null;
     snapshot: Snapshot | null;
     loading: boolean;
+    kernelPending: boolean;
     txProgress: { loaded: number; total: number; start?: () => void } | null;
     error: string | null;
     toast: ToastMessage | null;
@@ -69,8 +70,8 @@ interface StoreState {
     tabs: TabDescriptor[];
     hiddenTx: Transaction[] | null;
     adminTick: number;
-    setTabs: (tabs: TabDescriptor[]) => void;
-    openSplitTabs: (ids: Id[]) => void;
+    setTabs: (tabs: TabDescriptor[]) => boolean;
+    openSplitTabs: (ids: Id[]) => boolean;
     openTab: (kind: string, props?: Record<string, unknown>, key?: string | null) => void;
     closeTab: (id: number) => void;
     closeTabByKey: (key: string) => void;
@@ -173,7 +174,7 @@ export const TX_FLUSH_MS = 250;
 
 /** Generation of the active older-page loader. */
 let fillGeneration = {};
-let loadGeneration = {};
+let loadGeneration: { pendingSnapshot?: boolean } = {};
 
 type Pages = Map<number, Promise<TransactionPage | null>>;
 const firstRows = { light: true, limit: 100 };
@@ -390,7 +391,8 @@ export const isDemo = () => {
     return p === "/demo" || p.startsWith("/demo/");
 };
 
-const restoredTabs = loadTabs();
+const MAX_OPEN_TABS = 7;
+const restoredTabs = loadTabs().slice(0, MAX_OPEN_TABS);
 
 // carries on past the restored ids, so a reopened tab never collides with one
 // that came back from storage
@@ -400,6 +402,7 @@ export const useStore = create<StoreState>((set, get) => ({
     cursor: null,
     snapshot: null,
     loading: true,
+    kernelPending: false,
     /** `{loaded, total}` while the background fill runs, null when it's done. */
     txProgress: null,
     error: null,
@@ -412,8 +415,17 @@ export const useStore = create<StoreState>((set, get) => ({
     // mirrored into localStorage here, so a reload brings them back too
     tabs: restoredTabs,
     setTabs(tabs) {
+        if (tabs.length > MAX_OPEN_TABS) {
+            get().notify({
+                title: "Tab limit reached",
+                content: `Close a tab first. You can have up to ${MAX_OPEN_TABS} open tabs.`,
+                theme: "danger",
+            });
+            return false;
+        }
         saveTabs(tabs);
         set({ tabs });
+        return true;
     },
     openTab(kind, props = {}, key = null) {
         const tabs = get().tabs;
@@ -441,7 +453,7 @@ export const useStore = create<StoreState>((set, get) => ({
                 },
             };
         });
-        get().setTabs([...tabs.filter((tab) => existing.has(tab.key)), ...batch]);
+        return get().setTabs([...tabs.filter((tab) => existing.has(tab.key)), ...batch]);
     },
     closeTab(id) {
         get().setTabs(get().tabs.filter((t) => t.id !== id));
@@ -533,7 +545,7 @@ export const useStore = create<StoreState>((set, get) => ({
     } = {}) {
         // claimed before the await, so two overlapping loads (React StrictMode
         // remounts, a reload during a fill) leave only the last one filling
-        const request = (loadGeneration = {});
+        const request: typeof loadGeneration = (loadGeneration = { pendingSnapshot: true });
         const ownerToken = localStorage.getItem("monori_token");
         const previous = get().snapshot;
         const sameSession = () => ownerToken === localStorage.getItem("monori_token");
@@ -567,6 +579,7 @@ export const useStore = create<StoreState>((set, get) => ({
                 snapshotReplacementEpoch = {};
                 set({
                     snapshot: { ...snapshot, transactionsTotal: snapshot.transactions.length },
+                    kernelPending: false,
                     loading: false,
                     error: null,
                     txProgress: null,
@@ -574,6 +587,8 @@ export const useStore = create<StoreState>((set, get) => ({
                 return null;
             }
             if (get().snapshot?.budgetView) await budgetOperationTail;
+            const kernel = ensureKernelReady();
+            void kernel.catch(() => {});
             const cached = warm && (await warm.first);
             let snapshot: Snapshot;
             if (
@@ -589,17 +604,12 @@ export const useStore = create<StoreState>((set, get) => ({
                 if (request !== loadGeneration)
                     return "Transaction list changed during refresh. Please retry.";
                 checkSession();
-                [snapshot] = await Promise.all([
-                    api.snapshot(
-                        ledgerEntry
-                            ? firstRows
-                            : budgetFloor == null
-                              ? { light: true }
-                              : { light: true, budgetFloor },
-                    ),
-                    ensureKernelReady(),
-                ]);
+                snapshot = await api.snapshot(
+                    ledgerEntry ? firstRows : { light: true, budgetFloor },
+                );
             }
+            const bootstrap = snapshot.budgetView?.initial != null;
+            if (!bootstrap) await kernel;
             if (
                 request !== loadGeneration ||
                 generation !== fillGeneration ||
@@ -621,13 +631,28 @@ export const useStore = create<StoreState>((set, get) => ({
                     );
             };
             const staged = ledgerEntry && loaded < total;
+            request.pendingSnapshot = false;
             set({
                 snapshot,
                 cursor: cursors.get(snapshot) ?? null,
                 loading: false,
                 error: null,
                 txProgress: staged ? { loaded, total, start } : null,
+                kernelPending: bootstrap,
             });
+            if (bootstrap) {
+                try {
+                    await kernel;
+                } catch (e) {
+                    const error = String(e);
+                    if (request === loadGeneration && sameSession())
+                        set({ error, loading: false, txProgress: null, kernelPending: false });
+                    return error;
+                }
+                if (request !== loadGeneration || !sameSession())
+                    return "Transaction list changed during refresh. Please retry.";
+                set({ kernelPending: false });
+            }
             if (snapshot.budgetView) {
                 // Give the budget request exclusive priority over speculative ledger reads.
                 if (
@@ -646,8 +671,10 @@ export const useStore = create<StoreState>((set, get) => ({
             const error = String(e);
             if (request === loadGeneration) warming = undefined;
             if (request === loadGeneration && generation === fillGeneration && !preserveView)
-                set({ error, loading: false, txProgress: null });
+                set({ error, loading: false, txProgress: null, kernelPending: false });
             return error;
+        } finally {
+            request.pendingSnapshot = false;
         }
         const fill = get().fillTransactions((fillGeneration = {}), pages, true, retryRevision);
         // A revision retry is part of the original fill, including any edit awaiting it.
@@ -2482,13 +2509,27 @@ function refundTargets(snapshot: Snapshot, refund: Transaction): Record<string, 
 
 export async function refreshLive(current: () => boolean) {
     const before = useStore.getState();
-    if (!before.snapshot || before.txProgress || before.loading) return false;
+    if (
+        loadGeneration.pendingSnapshot === true ||
+        !before.snapshot ||
+        before.txProgress ||
+        before.loading
+    )
+        return false;
     const generation = loadGeneration;
     const view = before.snapshot.budgetView;
     const snapshot = view ? await api.snapshot({ budgetFloor: view.floor }) : await api.snapshot();
+    const ownsSnapshot = () =>
+        current() &&
+        useStore.getState().snapshot === before.snapshot &&
+        generation === loadGeneration;
+    if (!ownsSnapshot()) return false;
+    // A successful refresh must not clear an initialization failure without a ready kernel.
+    if (!useStore.getState().kernelPending) {
+        await ensureKernelReady();
+        if (!ownsSnapshot()) return false;
+    }
     const state = useStore.getState();
-    if (!current() || state.snapshot !== before.snapshot || generation !== loadGeneration)
-        return false;
     warming = undefined;
     snapshotReplacementEpoch = {};
     fillGeneration = {};

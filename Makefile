@@ -393,8 +393,27 @@ load-sqlite:
 load-report:
 	python3 performance/report.py --input reports/perf --output reports/perf/summary.md
 
+# One sweep at a time, enforced with a worktree-scoped lock rather than a process scan: a
+# scan of the process table matches the very recipe shell running it (its arguments carry
+# "stryker run"), so it would refuse an empty machine. Stryker mutates web/src in place, so
+# two concurrent runs trample each other's files and neither verdict can be trusted.
 m-front:
 	@set +e; \
+	lock=".mutation-front.lock"; \
+	mkdir -p "$$lock" 2>/dev/null; \
+	trap 'rmdir "$$lock" 2>/dev/null' EXIT; \
+	if ! rmdir "$$lock" 2>/dev/null; then \
+		holder=$$(cat "$$lock/pid" 2>/dev/null); \
+		if [ -n "$$holder" ] && kill -0 "$$holder" 2>/dev/null; then \
+			echo "REFUSING to start: a frontend mutation sweep (pid $$holder) already holds $$lock."; \
+			echo "Watch it instead of starting a second one: tail -f <its log>."; \
+			exit 1; \
+		fi; \
+		echo "clearing a stale frontend mutation lock (pid $${holder:-?} is gone)"; \
+		rm -rf "$$lock"; \
+	fi; \
+	mkdir "$$lock" || { echo "REFUSING to start: cannot take $$lock"; exit 1; }; \
+	echo $$PPID > "$$lock/pid"; \
 	thr=$(MUTATION_THRESHOLD); \
 	echo "── stryker: building the per-test coverage map; mutation progress begins after this phase ──"; \
 	( cd web && MUTATION_THRESHOLD=$$thr ./node_modules/.bin/stryker run stryker.conf.ts ); web=$$?; \
@@ -424,8 +443,26 @@ m-front-diff:
 	node scripts/mutation-diff-gate.mjs "$(BASE)" web/reports/stryker-incremental.json "$(MUTATION_DIFF_THRESHOLD)"; gate=$$?; \
 	if [ $$web -ne 0 ] || [ $$gate -ne 0 ]; then exit 1; fi
 
+# Same reason as m-front, and the same worktree-scoped lock rather than a process scan: mutmut
+# runs every mutant in one shared /tmp sandbox, so a second sweep on this tree reads and writes
+# the first sweep's files and both results are junk.
 m-back:
 	@set +e; \
+	lock=".mutation-back.lock"; \
+	mkdir -p "$$lock" 2>/dev/null; \
+	trap 'rmdir "$$lock" 2>/dev/null' EXIT; \
+	if ! rmdir "$$lock" 2>/dev/null; then \
+		holder=$$(cat "$$lock/pid" 2>/dev/null); \
+		if [ -n "$$holder" ] && kill -0 "$$holder" 2>/dev/null; then \
+			echo "REFUSING to start: a Python mutation sweep (pid $$holder) already holds $$lock."; \
+			echo "Watch it instead of starting a second one: tail -f mutmut-stderr.log."; \
+			exit 1; \
+		fi; \
+		echo "clearing a stale Python mutation lock (pid $${holder:-?} is gone)"; \
+		rm -rf "$$lock"; \
+	fi; \
+	mkdir "$$lock" || { echo "REFUSING to start: cannot take $$lock"; exit 1; }; \
+	echo $$PPID > "$$lock/pid"; \
 	thr=$(MUTATION_THRESHOLD); \
 	( mkdir -p mutants && uv run --locked --group mutation scripts/mutmut.sh run --max-children $(MUTATION_JOBS) 2>mutmut-stderr.log ); mutmut=$$?; \
 	mv mutmut-stderr.log mutants/mutmut-stderr.log; \

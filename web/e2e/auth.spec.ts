@@ -46,10 +46,7 @@ test("logging out from settings leaves the app", async ({ page, user }) => {
     await expect(page.locator(".sidebar")).not.toBeVisible();
 });
 
-test("login skips WASM and a signed-in budget starts fetching before WASM finishes", async ({
-    page,
-    user,
-}) => {
+test("a cold budget displays its read-only table before WASM finishes", async ({ page, user }) => {
     const wasm = /\.wasm(?:\?|$)/;
     const requests: string[] = [];
     page.on("request", (request) => {
@@ -73,9 +70,13 @@ test("login skips WASM and a signed-in budget starts fetching before WASM finish
             page.waitForResponse(/\/api\/budgets\/view\?/),
             page.goto("/budget", { waitUntil: "domcontentloaded" }),
         ]);
-        await expect(page.locator(".sidebar")).toHaveCount(0);
+        await expect(page.locator(".sidebar")).toBeVisible();
+        await expect(page.getByRole("region", { name: "Year budget grid" })).toBeVisible();
+        await expect(page.getByRole("status")).toHaveText("Preparing editing and goals…");
+        await expect(page.locator(".budget-cell[role=button]")).toHaveCount(0);
     } finally {
         resume();
     }
-    await expect(page.locator(".sidebar")).toBeVisible();
+    await expect(page.locator(".page-title").first()).toHaveText("Budget");
+    await expect(page.getByText("Preparing editing and goals…")).toHaveCount(0);
 });
