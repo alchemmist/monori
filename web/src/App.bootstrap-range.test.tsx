@@ -1,12 +1,23 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { MemoryRouter } from "react-router-dom";
+import { Suspense } from "react";
 import { Ledger } from "../mfk/mfk_wasm.js";
 import App from "./App.jsx";
 import BudgetPage from "./pages/BudgetPage.jsx";
 import { api } from "./api.js";
 import { computeRange } from "./engine/budget.js";
+import * as budget from "./engine/budget.js";
+import { PendingReport } from "./engine/reportWorker.js";
 import { useStore } from "./store.js";
-import { buildSnapshot, renderUI, resetStore, screen, setPath, waitFor } from "./test/render.jsx";
+import {
+    act,
+    buildSnapshot,
+    renderUI,
+    resetStore,
+    screen,
+    setPath,
+    waitFor,
+} from "./test/render.jsx";
 import type { Snapshot } from "./types.js";
 
 vi.mock("./api.js");
@@ -59,8 +70,15 @@ beforeEach(() => {
     setPath("/budget");
 });
 afterEach(() => {
+    vi.restoreAllMocks();
     vi.useRealTimers();
     setPath("/");
+});
+
+it("requires a loaded snapshot before rendering year controls", () => {
+    expect(() =>
+        renderUI(<BudgetPage results={new Map()} firstYear={2020} lastYear={2027} />),
+    ).toThrow("budget page requires a loaded snapshot");
 });
 
 it("keeps a saved assignment visible when an unrelated future year exceeds the range limit", async () => {
@@ -99,6 +117,52 @@ it("keeps a saved assignment visible when an unrelated future year exceeds the r
         ).toBe(true),
     );
     expect(screen.queryByText(/Cannot calculate this ledger/)).not.toBeInTheDocument();
+});
+
+it("keeps the year picker available after an unsupported year and recovers without reloading", async () => {
+    const snapshot = wideBootstrap();
+    useStore.setState({ snapshot, loading: false });
+    const { user } = renderUI(
+        <BudgetPage
+            results={snapshot.budgetView!.initial!.results}
+            firstYear={2020}
+            lastYear={9001}
+        />,
+    );
+    await user.click(screen.getByRole("button", { name: String(YEAR) }));
+    await user.type(screen.getByRole("textbox", { name: "Search" }), "9000");
+    await user.click(screen.getByRole("option", { name: "9000" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("9000");
+    expect(screen.queryByRole("region", { name: "Year budget grid" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "9000" }));
+    await user.type(screen.getByRole("textbox", { name: "Search" }), String(YEAR));
+    await user.click(screen.getByRole("option", { name: String(YEAR) }));
+    expect(screen.getByRole("region", { name: "Year budget grid" })).toBeVisible();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(api.putBudget).not.toHaveBeenCalled();
+});
+
+it("suspends on a pending year report rather than showing a calculation error", async () => {
+    const snapshot = wideBootstrap();
+    useStore.setState({ snapshot, loading: false });
+    const pending = new PendingReport();
+    let ready = false;
+    vi.spyOn(budget, "computeRange").mockImplementation(() => {
+        if (!ready) throw pending;
+        return snapshot.budgetView!.initial!.results;
+    });
+    renderUI(
+        <Suspense fallback={<p>Loading budget year</p>}>
+            <BudgetPage results={new Map()} firstYear={2020} lastYear={9001} />
+        </Suspense>,
+    );
+    expect(screen.getByText("Loading budget year")).toBeVisible();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    await act(async () => {
+        ready = true;
+        pending.finish();
+    });
+    expect(screen.getByRole("region", { name: "Year budget grid" })).toBeVisible();
 });
 
 it("calculates only the selected year when the supplied partial map does not contain it", () => {
