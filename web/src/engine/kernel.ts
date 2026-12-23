@@ -215,20 +215,18 @@ function ledgerBounds(snapshot: Snapshot, floor: string) {
         snapshot.transactions.map((t) => t.date.slice(0, 7)).sort();
     return { first: periods[0] ?? floor, last: periods.at(-1) ?? floor };
 }
+function nativeResult(snapshot: object, floor: string, key: string): string | undefined {
+    if (floor !== "0001-01") return undefined;
+    return reports(nativeSnapshots.get(snapshot))?.execute(key);
+}
 export function economicReport(...args: Parameters<typeof query>) {
     const { book, parameters } = query(...args);
     const key = encode({ analytics: parameters });
     let report = book.reports.get(key);
     if (!report) {
-        report = z
-            .object({ value: analytics })
-            .parse(
-                read(
-                    (book.floor === "0001-01"
-                        ? reports(nativeSnapshots.get(args[0]))?.execute(key)
-                        : undefined) ?? book.session.execute(key),
-                ),
-            ).value;
+        const native = nativeResult(args[0], book.floor, key);
+        const raw = read(native ?? book.session.execute(key));
+        report = z.object({ value: analytics }).parse(raw).value;
         book.reports.set(key, report);
     }
     return report;
@@ -238,15 +236,9 @@ export function project(...args: Parameters<typeof query>) {
     const key = encode({ project: parameters });
     let result = book.results.get(key);
     if (!result) {
-        result = z
-            .object({ effects })
-            .parse(
-                read(
-                    (book.floor === "0001-01"
-                        ? reports(nativeSnapshots.get(args[0]))?.execute(key)
-                        : undefined) ?? book.session.execute(key),
-                ),
-            ).effects;
+        const native = nativeResult(args[0], book.floor, key);
+        const raw = read(native ?? book.session.execute(key));
+        result = z.object({ effects }).parse(raw).effects;
         book.results.set(key, result);
     }
     return result;

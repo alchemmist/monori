@@ -365,11 +365,10 @@ function Projection({
             return { results: computeRange(snapshot, firstYear, lastYear) };
         } catch (reason) {
             if (reason instanceof PendingReport) throw reason;
-            return {
-                message: String(reason).includes("currency_mismatch")
-                    ? "Budget and analytics require accounts in one currency."
-                    : "Cannot calculate this ledger. Check the transactions and reload.",
-            };
+            if (String(reason).includes("currency_mismatch")) {
+                return { message: "Budget and analytics require accounts in one currency." };
+            }
+            return { message: "Cannot calculate this ledger. Check the transactions and reload." };
         }
     }, [snapshot, firstYear, lastYear]);
     if (!projection.results) return <p role="alert">{projection.message}</p>;

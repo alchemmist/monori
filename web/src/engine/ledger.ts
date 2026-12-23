@@ -112,19 +112,16 @@ export function withBudgets(snapshot: Snapshot, budgets: Snapshot["budgets"]): S
     const ledger = nativeSnapshots.get(snapshot);
     if (!ledger) return { ...snapshot, budgets };
     const { accounts, groups, categories, transfers, connections, transactionsTotal } = snapshot;
-    return nativeSnapshot(
-        {
-            accounts,
-            groups,
-            categories,
-            transfers,
-            ...(connections ? { connections } : {}),
-            budgets,
-            transactions: [],
-        },
-        ledger,
-        transactionsTotal!,
-    );
+    const base: Snapshot = {
+        accounts,
+        groups,
+        categories,
+        transfers,
+        budgets,
+        transactions: [],
+    };
+    if (connections) base.connections = connections;
+    return nativeSnapshot(base, ledger, transactionsTotal!);
 }
 
 export function scopedReport(
