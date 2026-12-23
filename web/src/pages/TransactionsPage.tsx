@@ -1,5 +1,12 @@
+import { localTables } from "../engine/localTable.js";
 import { facets, ledgerTable } from "../engine/ledgerTable.js";
-import { ledgers, nativeSnapshots, partialSnapshots, transactionDate } from "../engine/ledger.js";
+import {
+    peekSeed,
+    ledgers,
+    nativeSnapshots,
+    partialSnapshots,
+    transactionDate,
+} from "../engine/ledger.js";
 import {
     allColumns,
     allLabels,
@@ -13,7 +20,15 @@ import BankOperationLink from "../components/BankOperationLink.jsx";
 import { useTimeout } from "@mantine/hooks";
 import MergeTransferDialog from "../components/MergeTransferDialog.jsx";
 import TransactionHeader from "../components/TransactionHeader.jsx";
-import { useEffectEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+    useDeferredValue,
+    useEffectEvent,
+    useEffect,
+    useLayoutEffect,
+    useMemo,
+    useRef,
+    useState,
+} from "react";
 import type { Dispatch, ReactNode, SetStateAction } from "react";
 import {
     ActionIcon,
@@ -412,17 +427,38 @@ export default function TransactionsPage({ createRule }: { createRule?: (ids: nu
         return [uncategorized, ...clone];
     };
 
+    const local = localTables.get(snapshot);
+    if (
+        local &&
+        (query !== "" ||
+            link !== null ||
+            dateRange ||
+            sort ||
+            acctFilter.length ||
+            catFilter.length ||
+            cardFilter.length ||
+            currencyFilter.length ||
+            amountRange.some((n) => n !== null) ||
+            showTransfers ||
+            showHidden ||
+            expanded.size ||
+            selection.size)
+    )
+        throw local.resume();
     const partial = partialSnapshots.get(snapshot);
     const source = useMemo(() => {
-        const ledger = nativeSnapshots.get(snapshot);
+        const ledger = local ? peekSeed(snapshot.transactions) : nativeSnapshots.get(snapshot);
         return partial ?? (ledger ? { ledger } : undefined);
-    }, [partial, snapshot]);
+    }, [partial, snapshot, local]);
     const native = [...catFilter, ...acctFilter].every(
         (id) => id === "none" || (Number.isSafeInteger(Number(id)) && String(Number(id)) === id),
     )
         ? source
         : undefined;
-    const info = useMemo(() => (native ? facets.parse(native.ledger.facets()) : null), [native]);
+    const info = useMemo(
+        () => (native ? facets.parse(local ? local.header.facets : native.ledger.facets()) : null),
+        [native, local],
+    );
     const combined = useMemo(
         () =>
             native ? (hiddenTx ?? []) : mergeTransactions(snapshot.transactions, hiddenTx ?? []),
@@ -456,10 +492,12 @@ export default function TransactionsPage({ createRule }: { createRule?: (ids: nu
                           sort,
                       },
                       combined,
+                      local,
                   )
                 : null,
         [
             native,
+            local,
             link,
             linkedRows,
             showHidden,
@@ -485,7 +523,9 @@ export default function TransactionsPage({ createRule }: { createRule?: (ids: nu
     const metadata = useMemo(() => {
         const cards = new Set(cardFilter);
         const currencies = new Set(currencyFilter);
-        let latestDate: string | undefined = native?.ledger.bounds().at(-1)?.slice(0, 10);
+        let latestDate: string | undefined = (local?.header.bounds ?? native?.ledger.bounds())
+            ?.at(-1)
+            ?.slice(0, 10);
         if (info) {
             for (const card of info.cards) cards.add(card);
             for (const code of info.currencies) currencies.add(code);
@@ -502,7 +542,7 @@ export default function TransactionsPage({ createRule }: { createRule?: (ids: nu
             if (currency) currencies.add(currency);
         }
         return { cards: [...cards].sort(), currencies: [...currencies].sort(), latestDate };
-    }, [combined, currencyOf, cardFilter, currencyFilter, native, info, acctById]);
+    }, [combined, currencyOf, cardFilter, currencyFilter, native, local, info, acctById]);
 
     const refundTotals = useMemo(
         () => reserveRefunds(info ? [...info.refunds, ...combined] : combined, []).totals,
@@ -1262,11 +1302,24 @@ export default function TransactionsPage({ createRule }: { createRule?: (ids: nu
         if (h != null && h !== 0 && Math.abs(h - rowH) > 0.5) setRowH(h);
     }, [selectionKeys.length, rowH]);
 
-    const { start, end, padTop, padBottom } = useWindowedRows({
+    const range = useWindowedRows({
         count: selectionKeys.length,
         rowHeight: rowH,
         anchorRef: bodyRef,
     });
+    // Keep the mounted spacers while the next encrypted window suspends.
+    // Hiding the entire table for a read would reset the document scroll.
+    const stable = useMemo(
+        () => ({
+            start: range.start,
+            end: range.end,
+            padTop: range.padTop,
+            padBottom: range.padBottom,
+        }),
+        [range.start, range.end, range.padTop, range.padBottom],
+    );
+    const deferred = useDeferredValue(stable);
+    const { start, end, padTop, padBottom } = local ? deferred : stable;
     useLedgerMotion(bodyRef, selectionKeys, start, end, rowH);
     const visibleRows = useMemo(
         () => view?.slice(start, end) ?? items.slice(start, end),

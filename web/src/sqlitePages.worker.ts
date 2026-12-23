@@ -1,13 +1,13 @@
 import init from "@sqlite.org/sqlite-wasm";
 import type { PageRequest } from "./sqlitePages.js";
-import { sealRecords, openRecords } from "./sqliteRecords.js";
+import { sealRecords, openRecords, openWindow, seal, open as decrypt } from "./sqliteRecords.js";
 
 async function open(directory: string) {
     const sqlite = await init();
     return sqlite.installOpfsSAHPoolVfs({ directory, initialCapacity: 3 });
 }
 let pool: Awaited<ReturnType<typeof open>> | undefined;
-async function execute({ directory, address, key, bytes, update, revision }: PageRequest) {
+async function execute({ directory, address, key, bytes, update, revision, window }: PageRequest) {
     if (pool) await pool.unpauseVfs();
     else pool = await open(directory);
     try {
@@ -23,6 +23,27 @@ async function execute({ directory, address, key, bytes, update, revision }: Pag
                 [address],
             );
             const manifest = header instanceof Uint8Array ? header : undefined;
+            if (window === "table") {
+                const context = new TextEncoder().encode(`table-v1:${revision}`);
+                if (bytes) {
+                    const payload = await seal(key, context, bytes);
+                    db.exec({
+                        sql: "INSERT OR REPLACE INTO records VALUES (?,-1,?)",
+                        bind: [address, payload],
+                    });
+                    return;
+                }
+                if (!manifest) return;
+                const data = await decrypt(key, context, manifest).catch(() => undefined);
+                return data ? { data, revision } : undefined;
+            }
+            if (window && manifest)
+                return await openWindow(key, manifest, revision, window, (slot) =>
+                    db.selectValue("SELECT ciphertext FROM records WHERE address=? AND slot=?", [
+                        address,
+                        slot,
+                    ]),
+                );
             if (bytes) {
                 const previous = update ? manifest : undefined;
                 const batch = await sealRecords(key, bytes, previous, revision);

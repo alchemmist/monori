@@ -1,3 +1,4 @@
+import { localTables } from "./engine/localTable.js";
 import { PendingReport } from "./engine/reportWorker.js";
 import { readToken } from "./api.js";
 import { ensureKernelReady, historyIncomplete } from "./engine/kernel.js";
@@ -214,6 +215,11 @@ export default function App({
             view.original.accounts !== snapshot.accounts ||
             view.original.transactions !== snapshot.transactions ||
             view.original.transfers !== snapshot.transfers);
+    const resume = snapshot && localTables.get(snapshot);
+    const leaveWindow = !!resume && (page !== "transactions" || hasTabs);
+    useEffect(() => {
+        if (leaveWindow) void resume.resume();
+    }, [resume, leaveWindow]);
     const reloadView = needsLedger || invalidView;
     useEffect(() => {
         if (user && reloadView && error == null) void initialLoad();
@@ -288,7 +294,7 @@ export default function App({
                         </a>
                     </div>
                 )}
-                {loading || reloadView || !snapshot ? (
+                {loading || reloadView || leaveWindow || !snapshot ? (
                     waiting
                 ) : (
                     <Suspense fallback={waiting}>
@@ -348,7 +354,7 @@ export default function App({
                     )}
                 <div className="loader-overlay" aria-hidden="true" />
             </main>
-            {!loading && !reloadView && <TabHost />}
+            {!loading && !reloadView && !leaveWindow && <TabHost />}
         </div>
     );
 }

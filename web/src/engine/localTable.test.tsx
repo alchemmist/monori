@@ -1,0 +1,162 @@
+import { expect, vi, it, afterEach } from "vitest";
+import { Ledger, LedgerPage } from "../../mfk/mfk_wasm.js";
+import { Suspense } from "react";
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import TransactionsPage from "../pages/TransactionsPage.js";
+import { buildSnapshot, resetStore, renderUI } from "../test/render.js";
+import { useStore } from "../store.js";
+import { packets, ledgerRows, revisions, registerSeed, nativeSnapshots } from "./ledger.js";
+import { localTables, saveTable, restoreTable } from "./localTable.js";
+import { ledgerTable } from "./ledgerTable.js";
+import { PendingReport } from "./reportWorker.js";
+import { localWindow } from "../ledgerCache.js";
+import { api } from "../api.js";
+
+vi.mock(import("../ledgerCache.js"), async (load) => ({ ...(await load()), localWindow: vi.fn() }));
+const packet = Uint8Array.from(
+    atob(
+        "TUZLTAFkAgQKMjAyNi0wMi0wMWQG0KfQsNC5AAAGbWFudWFsAAABCgIAAQIBA2FiYwADUlVCBDEyMzQBE2h0dHBzOi8vZXhhbXBsZS5vcmcAAAIKMjAyNi0wMi0wMfUBBtCn0LDQuQAABm1hbnVhbAAAAAIAAAABBAAAAAEGAQNhYmMK9QEAAQEyZA==",
+    ),
+    (c) => c.charCodeAt(0),
+);
+const rows = ledgerRows.parse(new LedgerPage(packet).window(0, 2));
+const index = new Ledger([...rows].reverse());
+const storage = vi.mocked(localWindow);
+async function wait(read: () => unknown) {
+    try {
+        read();
+        throw new Error("Expected Suspense");
+    } catch (error) {
+        if (!(error instanceof PendingReport)) throw error;
+        await error;
+    }
+}
+afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+    storage.mockReset();
+    localStorage.clear();
+    resetStore();
+});
+it("rehydrates a bounded window, reuses it and falls back once on eviction", async () => {
+    const seed = buildSnapshot({ transactions: [rows[0]!], transactionsTotal: 2 });
+    const hydrate = vi.fn<() => Promise<void>>().mockResolvedValue();
+    expect(await restoreTable("token", "1", seed, 5000, hydrate)).toBeUndefined();
+    await saveTable("token", "1", index, 2);
+    const bytes = storage.mock.calls.at(-1)![4]!.buffer;
+    storage.mockResolvedValue(bytes);
+    expect(
+        await restoreTable("token", "1", { ...seed, transactionsTotal: 3 }, 5000, hydrate),
+    ).toBeUndefined();
+    const local = (await restoreTable("token", "1", seed, 5000, hydrate))!;
+    const view = ledgerTable(index, {}, [], local);
+    expect(view.slice(0, 1)[0]?.key).toBe("t2");
+    const start = new DataView(LedgerPage.record_layout(packet).buffer).getUint32(44, true);
+    storage.mockResolvedValueOnce(packet.slice(start).buffer);
+    await wait(() => view.slice(0, 2));
+    expect(view.slice(0, 2).map((row) => row.key)).toEqual(["t2", "t1"]);
+    expect(storage).toHaveBeenLastCalledWith(
+        "token",
+        "1",
+        "/api/transactions?limit=5000&offset=1",
+        [1],
+    );
+    const evicted = (await restoreTable("token", "1", seed, 5000, hydrate))!;
+    storage.mockResolvedValueOnce(undefined);
+    await wait(() => evicted.window(1, 2));
+    await evicted.resume();
+    expect(hydrate).toHaveBeenCalledOnce();
+});
+
+function stage() {
+    resetStore();
+    window.history.replaceState({}, "", "/transactions");
+    localStorage.setItem("monori_ledger_storage", "sqlite");
+    localStorage.setItem("monori_token", "token");
+    const layout = new DataView(LedgerPage.record_layout(packet).buffer);
+    const template = packet.slice(8, layout.getUint32(44, true));
+    const bytes = Uint8Array.from([
+        ...packet.slice(0, 5),
+        102,
+        100,
+        ...Array.from({ length: 100 }, (_, i) => {
+            const value = (102 - i) * 2;
+            return [...(value < 128 ? [value] : [(value % 128) + 128, 1]), ...template];
+        }).flat(),
+    ]);
+    const page = new LedgerPage(bytes);
+    const seed = ledgerRows.parse(page.window(0, 100)).reverse();
+    const snapshot = buildSnapshot({ transactions: seed, transactionsTotal: 102 });
+    registerSeed(snapshot.transactions, page);
+    revisions.set(snapshot, "42");
+    useStore.setState({ snapshot, hiddenTx: null, tabs: [] });
+    return snapshot;
+}
+
+it("reuses the default table and completes older history before an edit", async () => {
+    const snapshot = stage();
+    const older = packet.slice();
+    older[5] = 102;
+    const page = { total: 102, rows };
+    packets.set(page, new LedgerPage(older));
+    revisions.set(page, "42");
+    const fetch = vi.spyOn(api, "transactions").mockResolvedValue(page);
+    await useStore.getState().fillTransactions(undefined, undefined, "staged");
+    expect(nativeSnapshots.has(useStore.getState().snapshot!)).toBe(true);
+    const saved = storage.mock.calls.at(-1)![4]!.buffer;
+    storage.mockResolvedValue(saved);
+    const warm = stage();
+    await useStore.getState().fillTransactions(undefined, undefined, "staged");
+    expect(localTables.has(warm)).toBe(true);
+    expect(fetch).toHaveBeenCalledOnce();
+    packets.set(page, new LedgerPage(older));
+    vi.spyOn(api, "patchTx").mockResolvedValue({ ok: true });
+    await useStore.getState().updateTransaction(1, { comment: "changed" });
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(useStore.getState().snapshot?.transactions[0]?.comment).toBe("changed");
+    expect(snapshot.transactions).toHaveLength(100);
+});
+
+it("resumes history when the user filters a restored table, including an unavailable page", async () => {
+    const seed = stage();
+    await saveTable(
+        "token",
+        "42",
+        new Ledger([...rows.slice().reverse(), ...seed.transactions]),
+        102,
+    );
+    storage.mockResolvedValue(storage.mock.calls.at(-1)![4]!.buffer);
+    const fetch = vi.spyOn(api, "transactions").mockRejectedValue(new Error("offline"));
+    await useStore.getState().fillTransactions(undefined, undefined, "staged");
+    renderUI(
+        <Suspense fallback={null}>
+            <TransactionsPage />
+        </Suspense>,
+    );
+    fireEvent.change(screen.getByPlaceholderText("Search description or comment"), {
+        target: { value: "tea" },
+    });
+    await waitFor(() => expect(fetch).toHaveBeenCalledOnce());
+    expect(localTables.has(seed)).toBe(false);
+    expect(useStore.getState().toast?.title).toBe("Failed to load older transactions");
+});
+it("ignores a rejected index and a session change while a cached projection opens", async () => {
+    const snapshot = stage();
+    storage.mockRejectedValue(new Error("storage disabled"));
+    const older = packet.slice();
+    older[5] = 102;
+    const page = { total: 102, rows };
+    packets.set(page, new LedgerPage(older));
+    revisions.set(page, "42");
+    const fetch = vi.spyOn(api, "transactions").mockResolvedValue(page);
+    await useStore.getState().fillTransactions(undefined, undefined, "staged");
+    expect(localTables.has(snapshot)).toBe(false);
+    expect(nativeSnapshots.has(useStore.getState().snapshot!)).toBe(true);
+    stage();
+    storage.mockImplementationOnce(async () => {
+        localStorage.clear();
+        return undefined;
+    });
+    await useStore.getState().fillTransactions(undefined, undefined, "staged");
+    expect(fetch).toHaveBeenCalledOnce();
+});

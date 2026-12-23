@@ -19,8 +19,8 @@ vi.mock("@sqlite.org/sqlite-wasm", () => ({
                 close = close;
                 exec = exec;
                 selectArrays = selectArrays;
-                selectValue() {
-                    return stored.get(-1);
+                selectValue(_sql: string, [, slot]: [string, number?]) {
+                    return stored.get(slot ?? -1);
                 }
                 transaction(fn: () => void) {
                     fn();
@@ -65,6 +65,12 @@ it("releases SQLite handles before returning a hit, miss, write or error", async
         selectArrays
             .mockImplementationOnce(() => Array.from(stored.entries()))
             .mockImplementationOnce(() => [[new Uint8Array(16)], [null]]);
+        async function send(data: PageRequest) {
+            const count = postMessage.mock.calls.length;
+            scope.onmessage({ data });
+            await vi.waitFor(() => expect(postMessage).toHaveBeenCalledTimes(count + 1));
+            return postMessage.mock.calls[count]![0];
+        }
         for (const [i, request] of [
             data,
             { ...data, bytes: initial },
@@ -72,8 +78,7 @@ it("releases SQLite handles before returning a hit, miss, write or error", async
             data,
             data,
         ].entries()) {
-            scope.onmessage({ data: request });
-            await vi.waitFor(() => expect(postMessage).toHaveBeenCalledTimes(i + 1));
+            await send(request);
             expect(close).toHaveBeenCalledTimes(i + 1);
             expect(pauseVfs).toHaveBeenCalledTimes(i + 1);
         }
@@ -91,6 +96,22 @@ it("releases SQLite handles before returning a hit, miss, write or error", async
             { data: bytes.buffer, revision: "9007199254740993" },
             null,
         ]);
+        await send({ ...data, bytes: initial });
+        const window = { ...data, window: [1] };
+        expect(await send(window)).toMatchObject({ revision: data.revision });
+        expect(await send({ ...window, revision: "1" })).toBeUndefined();
+        expect(await send({ ...window, window: [3] })).toBeNull();
+        stored.delete(2);
+        expect(await send(window)).toBeNull();
+        stored.clear();
+        const table = { ...data, window: "table" as const };
+        expect(await send(table)).toBeUndefined();
+        exec.mockImplementationOnce(() => undefined).mockImplementationOnce(
+            ({ bind: [, bytes] }: { bind: [string, Uint8Array] }) => stored.set(-1, bytes),
+        );
+        await send({ ...table, bytes });
+        expect(await send(table)).toEqual({ data: bytes.buffer, revision: data.revision });
+        expect(await send({ ...table, revision: "3" })).toBeUndefined();
     } finally {
         vi.unstubAllGlobals();
     }

@@ -5,7 +5,7 @@ import { webcrypto } from "node:crypto";
 import { Blob } from "node:buffer";
 import { afterEach, expect, it, vi } from "vitest";
 import { api } from "./api.js";
-import { forgetLedger, ledgerCache } from "./ledgerCache.js";
+import { localWindow, forgetLedger, ledgerCache } from "./ledgerCache.js";
 
 const token = "one";
 const url = "/api/transactions?limit=1000&offset=0";
@@ -162,6 +162,7 @@ it("stores only encrypted pages in SQLite and invalidates queued writes on logou
     localStorage.setItem("monori_token", "other");
     expect((await ledgerCache(url, "other"))?.data).toBeUndefined();
     localStorage.setItem("monori_token", token);
+    expect(await localWindow(token, "1", url, [1])).toEqual(packet.buffer);
     fail = true;
     expect(await ledgerCache(url, token)).toBeUndefined();
     expect(terminate).toHaveBeenCalledOnce();

@@ -7,6 +7,7 @@ export interface PageRequest {
     update: boolean;
     revision: string | null;
     bytes?: Uint8Array<ArrayBuffer>;
+    window?: "table" | number[];
 }
 
 // One outstanding operation across tabs. The worker closes the database and
@@ -18,6 +19,7 @@ export function sqlitePage(
     bytes?: Uint8Array<ArrayBuffer>,
     update = false,
     revision: string | null = null,
+    window?: PageRequest["window"],
 ) {
     return navigator.locks.request(directory, async () => {
         if (!current()) return;
@@ -46,6 +48,7 @@ export function sqlitePage(
                     update,
                     revision,
                     ...(bytes ? { bytes } : {}),
+                    ...(window !== undefined ? { window } : {}),
                 };
                 client.postMessage(request);
             });

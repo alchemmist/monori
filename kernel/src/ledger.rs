@@ -85,6 +85,16 @@ impl Page {
         }
         Ok(ends)
     }
+    /// Reassemble just the requested, independently authenticated SQLite rows.
+    pub fn from_records(bytes: &[u8], count: u32) -> Result<Self, String> {
+        if count as usize > MAX_ROWS {
+            return Err("ledger_page_too_large".into());
+        }
+        let mut packet = MAGIC.to_vec();
+        packet.extend(postcard::to_allocvec(&(count, count)).map_err(|_| "invalid_ledger")?);
+        packet.extend(bytes);
+        Self::load(&packet)
+    }
     pub fn window(&self, offset: u32, limit: u32, category: Option<i64>) -> Vec<&Row> {
         self.rows
             .iter()
@@ -402,6 +412,20 @@ pub struct Facets<'a> {
     refunds: Vec<&'a Row>,
 }
 impl Ledger {
+    /// Physical positions in newest-first page order, including transfer legs
+    /// which the default table omits.
+    pub fn physical_positions(&self, keys: &[i64]) -> Result<Vec<u32>, String> {
+        keys.as_chunks::<2>()
+            .0
+            .iter()
+            .map(|key| {
+                self.by_id
+                    .get(&key[0])
+                    .map(|pos| *pos as u32)
+                    .ok_or_else(|| "unknown_ledger_row".into())
+            })
+            .collect()
+    }
     pub fn category_usage(&self) -> Vec<(i64, u32)> {
         let mut counts = BTreeMap::new();
         for row in &self.rows {

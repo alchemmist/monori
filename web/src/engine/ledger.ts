@@ -72,6 +72,9 @@ export const ledgerRows = z.array(
 );
 
 export const nativeSnapshots = new WeakMap<object, Ledger>();
+export function peekSeed(rows: Transaction[]) {
+    return seeds.get(rows);
+}
 export function takeSeed(rows: Transaction[]) {
     const seed = seeds.get(rows);
     seeds.delete(rows);

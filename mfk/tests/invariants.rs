@@ -708,6 +708,14 @@ fn ledger_delta_preserves_order_identity_and_exact_amounts() {
     let ends = Page::record_layout(&before).unwrap();
     assert_eq!(ends.len(), 7);
     assert_eq!(ends[1].0, 6);
+    let records = &before[ends[1].1 as usize..ends[3].1 as usize];
+    let mut ledger = mfk::ledger::Ledger::default();
+    ledger
+        .append(Page::from_records(records, 2).unwrap())
+        .unwrap();
+    assert_eq!(ledger.physical_positions(&[4, 0, 5, 0]).unwrap(), [1, 0]);
+    assert!(Page::from_records(records, 1).is_err());
+    assert!(Page::from_records(records, 5001).is_err());
     assert!(Page::record_layout(&page(&[0])).is_err());
     for (id, pair) in (1..=6).rev().zip(ends.windows(2)) {
         assert_eq!(

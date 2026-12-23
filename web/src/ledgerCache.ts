@@ -18,28 +18,7 @@ export async function ledgerCache(url: string, token: string | null, expected?: 
     try {
         const sqlite = localStorage.getItem("monori_ledger_storage") === "sqlite";
         const cache = sqlite ? undefined : await caches.open(name);
-        const current = () =>
-            generation === epoch && localStorage.getItem("monori_token") === token;
-        const material = await crypto.subtle.importKey(
-            "raw",
-            encoder.encode(token),
-            "HKDF",
-            false,
-            ["deriveKey"],
-        );
-        const key = await crypto.subtle.deriveKey(
-            {
-                name: "HKDF",
-                hash: "SHA-256",
-                salt: encoder.encode(sqlite ? "monori-sqlite-rows-v3" : name),
-                info: encoder.encode(url),
-            },
-            material,
-            { name: "AES-GCM", length: 256 },
-            false,
-            ["encrypt", "decrypt"],
-        );
-        const address = `/__monori_cache__/ledger${url}`;
+        const { current, key, address } = await credentials(url, token, epoch, sqlite);
         let update = false;
         const save = async (data: ArrayBuffer, revision: string | null = null) => {
             if (!cache) {
@@ -79,4 +58,36 @@ export async function ledgerCache(url: string, token: string | null, expected?: 
     } catch {
         return;
     }
+}
+
+async function credentials(url: string, token: string, epoch: number, sqlite: boolean) {
+    const current = () => generation === epoch && localStorage.getItem("monori_token") === token;
+    const material = await crypto.subtle.importKey("raw", encoder.encode(token), "HKDF", false, [
+        "deriveKey",
+    ]);
+    const key = await crypto.subtle.deriveKey(
+        {
+            name: "HKDF",
+            hash: "SHA-256",
+            salt: encoder.encode(sqlite ? "monori-sqlite-rows-v3" : name),
+            info: encoder.encode(url),
+        },
+        material,
+        { name: "AES-GCM", length: 256 },
+        false,
+        ["encrypt", "decrypt"],
+    );
+    const address = `/__monori_cache__/ledger${url}`;
+    return { current, key, address };
+}
+export async function localWindow(
+    token: string,
+    revision: string,
+    url: string,
+    window: "table" | number[],
+    bytes?: Uint8Array<ArrayBuffer>,
+) {
+    const { current, key, address } = await credentials(url, token, generation, true);
+    const reply = await sqlitePage(address, current, key, bytes, false, revision, window);
+    return current() ? reply?.data : undefined;
 }

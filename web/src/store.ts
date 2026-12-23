@@ -1,9 +1,11 @@
+import { localTables, saveTable, restoreTable } from "./engine/localTable.js";
 import { stopReports, addReportPage } from "./engine/reportWorker.js";
 import {
     LedgerFill,
     nativeSnapshot,
     packets,
     takeSeed,
+    peekSeed,
     revisions,
     withBudgets,
 } from "./engine/ledger.js";
@@ -182,7 +184,9 @@ function warmLedger(owner: Snapshot, token: string | null) {
     const pages: Pages = new Map();
     const job = { first, pages, token, owner };
     void first.then(async (snapshot) => {
-        if (!snapshot) return;
+        // On SQLite, prefetch only the seed. A verified table can service
+        // navigation without reading or retaining any older pages.
+        if (!snapshot || localStorage.getItem("monori_ledger_storage") === "sqlite") return;
         let offset = snapshot.transactions.length;
         while (
             warming === job &&
@@ -670,6 +674,40 @@ export const useStore = create<StoreState>((set, get) => ({
         // chunks wait here until a flush, so a fast link doesn't re-run the
         // derived math once per chunk
         const ownerToken = localStorage.getItem("monori_token");
+        const revision = revisions.get(snapshot);
+        const local =
+            ownerToken !== null &&
+            ownerToken !== "" &&
+            revision !== undefined &&
+            snapshot.transactions.length === firstRows.limit &&
+            peekSeed(snapshot.transactions) !== undefined &&
+            localStorage.getItem("monori_ledger_storage") === "sqlite";
+        if (
+            local &&
+            native === "staged" &&
+            !location.search &&
+            !get().tabs.length &&
+            !get().hiddenTx
+        ) {
+            const index = await restoreTable(ownerToken, revision, snapshot, TX_CHUNK, async () => {
+                if (generation !== fillGeneration || get().snapshot !== snapshot) return;
+                await get().fillTransactions(generation, pages, true, retryRevision);
+                if (get().snapshot === snapshot && generation === fillGeneration) {
+                    localTables.delete(snapshot);
+                    set({ snapshot: { ...snapshot } });
+                }
+            }).catch(() => undefined);
+            if (
+                generation !== fillGeneration ||
+                ownerToken !== localStorage.getItem("monori_token")
+            )
+                return;
+            if (index && get().snapshot === snapshot) {
+                localTables.set(snapshot, index);
+                set({ txProgress: null });
+                return;
+            }
+        }
         let published = snapshot;
         const direct = native !== false ? takeSeed(snapshot.transactions) : undefined;
         const ledger = new LedgerFill(snapshot.transactions, total);
@@ -736,6 +774,10 @@ export const useStore = create<StoreState>((set, get) => ({
                     direct.append(packet);
                     offset += count;
                     if (offset === total) {
+                        if (local)
+                            void saveTable(ownerToken, revision, direct, total).catch(
+                                () => undefined,
+                            );
                         set({
                             snapshot: nativeSnapshot(snapshot, direct, total),
                             txProgress: null,
@@ -991,6 +1033,13 @@ export const useStore = create<StoreState>((set, get) => ({
      * budget on the page lying until the next reload. A changed date moves the
      * row, so the ledger is re-sorted into canonical order. */
     async updateTransaction(txId, patch) {
+        const local = get().snapshot && localTables.get(get().snapshot!);
+        if (local) {
+            const stamp = sessionStamp();
+            await local.resume();
+            assertCurrentSession(stamp);
+        }
+
         const stamp = sessionStamp();
         const replacementEpoch = snapshotReplacementEpoch;
         const snapshot = requireSnapshot(get().snapshot);

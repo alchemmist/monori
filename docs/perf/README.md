@@ -111,3 +111,21 @@ are not stored in clear. Old page caches are disposable.
 A failed storage read becomes a network read. Logout requests removal of the
 directory, not secure erasure of the underlying disk. This does not provide
 offline authorization.
+
+On an unfiltered Transactions reload, the authenticated MFKS seed supplies
+100 recent rows and a database revision. Only a matching revision can open
+the encrypted default projection. It contains Rust's summary, facets and
+packed row keys plus physical positions, not a financial session. Scrolling
+beyond the seed requests only missing IDs in the virtual window. SQLite reads
+their indexed slots and the worker checks the page revision and authenticates
+the records before returning the requested bytes. The table keeps its existing
+spacers while the next window is pending. Budget entry prefetches just the seed
+in this mode. Cache Storage behavior is unchanged.
+
+The index is still linear in row count. The first non-default query, selection,
+edit, report or unavailable window resumes a complete ledger fill. A matching
+page revision skips the HTTP page request; other revisions use server validation
+and MFKD or full replacement. This is not a server-side change log. In
+particular a changed revision can still require checking every older page.
+Compare time to first row, final counter and first uncached query separately:
+the final counter on a warm default view no longer means all records are in RAM.

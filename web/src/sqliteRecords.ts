@@ -7,7 +7,7 @@ const stride = 44;
 const directoryContext = new TextEncoder().encode("monori-directory-v2");
 type Bytes = Uint8Array<ArrayBuffer>;
 
-async function seal(key: CryptoKey, additionalData: Bytes, bytes: Bytes) {
+export async function seal(key: CryptoKey, additionalData: Bytes, bytes: Bytes) {
     const iv = crypto.getRandomValues(new Uint8Array(12));
     const ciphertext = await crypto.subtle.encrypt(
         { name: "AES-GCM", iv, additionalData },
@@ -19,7 +19,7 @@ async function seal(key: CryptoKey, additionalData: Bytes, bytes: Bytes) {
     record.set(new Uint8Array(ciphertext), 12);
     return record;
 }
-function open(key: CryptoKey, additionalData: Bytes, bytes: Uint8Array) {
+export function open(key: CryptoKey, additionalData: Bytes, bytes: Uint8Array) {
     return crypto.subtle.decrypt(
         { name: "AES-GCM", iv: bytes.slice(0, 12), additionalData },
         key,
@@ -114,4 +114,25 @@ export async function openRecords(
     } catch {
         return undefined;
     }
+}
+
+export async function openWindow(
+    key: CryptoKey,
+    manifest: Uint8Array,
+    revision: string | null,
+    ids: number[],
+    fetch: (slot: number) => unknown,
+) {
+    const view = await directory(key, manifest);
+    if (view.revision !== revision) return;
+    const chunks = await Promise.all(
+        ids.map((id) => {
+            const entry = view.index.get(BigInt(id));
+            if (!entry) throw new Error("Ledger row not indexed");
+            const value = fetch(entry.slot);
+            if (!(value instanceof Uint8Array)) throw new Error("Ledger row missing");
+            return open(key, entry.context, value);
+        }),
+    );
+    return { revision, data: await new Blob(chunks).arrayBuffer() };
 }
