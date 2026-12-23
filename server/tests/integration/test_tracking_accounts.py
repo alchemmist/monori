@@ -82,9 +82,38 @@ def test_budget_transfer_requires_matching_owned_category(
     )
 
 
-def test_internal_tracking_transfer_needs_no_category(api: Api) -> None:
+@pytest.mark.parametrize("invalid", [42, "investment"])
+def test_invalid_account_type_lists_tracking(
+    api: Api, client: TestClient, invalid: int | str
+) -> None:
+    responses = [
+        client.post("/api/accounts", json={"name": "Vault", "type": invalid}),
+        client.patch(f"/api/accounts/{api.default_account()}", json={"type": invalid}),
+    ]
+    for response in responses:
+        assert response.status_code == 400
+        assert (
+            response.json()["detail"] == "type must be one of card, cash, savings, other, tracking"
+        )
+
+
+def test_internal_tracking_transfer_needs_no_category(api: Api, client: TestClient) -> None:
     source = api.account("Broker", AccountOptions(account_type="tracking"))
     target = api.account("Deposit", AccountOptions(account_type="tracking"))
+    category = api.category("Investment", api.group("Expenses"))
+    response = client.post(
+        "/api/transfers",
+        json={
+            "fromAccountId": source,
+            "toAccountId": target,
+            "date": "2026-01-01",
+            "amount": 250,
+            "categoryId": category,
+        },
+    )
+    assert response.status_code == 400
+    assert response.json()["detail"] == "only transfers across the budget boundary need a category"
+    assert not api.snapshot().transactions
     transfer = api.transfer(source, target, 250)
     rows = [t for t in api.snapshot().transactions if t.transfer_id == transfer]
     assert len(rows) == 2

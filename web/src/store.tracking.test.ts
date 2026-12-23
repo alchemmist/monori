@@ -51,6 +51,26 @@ it("excludes tracking openings and applies both directions of demo transfers", a
     expect(budget().available[1]).toBe(4600);
 });
 
+it("uses only the incoming budget category for a transfer from tracking", async () => {
+    useStore.setState({
+        snapshot: {
+            ...snapshot(),
+            transactions: buildSnapshot({
+                transactions: [
+                    { id: 1, accountId: 2, amount: -300, categoryId: 2, date: "2026-01-02" },
+                    { id: 2, accountId: 1, amount: 300, categoryId: 1, date: "2026-01-02" },
+                ],
+            }).transactions,
+        },
+    });
+    await expect(useStore.getState().convertToTransfer(1, 1)).rejects.toThrow(/category/);
+    await useStore.getState().linkTransfer(1, 2);
+    expect(snapshot().transactions.find((t) => t.id === 1)?.categoryId).toBeNull();
+    expect(snapshot().transactions.find((t) => t.id === 2)?.categoryId).toBe(1);
+    expect(budget().income[0]).toBe(5300);
+    expect(budget().available[0]).toBe(4800);
+});
+
 it("rejects a missing or wrong category without creating demo rows", async () => {
     const body = { fromAccountId: 1, toAccountId: 2, amount: 500, date: "2026-01-02" };
     await expect(useStore.getState().createTransfer(body)).rejects.toThrow(/category/);

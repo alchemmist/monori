@@ -88,6 +88,8 @@ describe("TransferDialog", () => {
                 categories: [
                     { id: 1, name: "Withdrawal", groupId: 1 },
                     { id: 2, name: "Savings", groupId: 2 },
+                    { id: 3, name: "Missing group", groupId: 99 },
+                    { id: 4, name: "Archived", groupId: 2, archived: true },
                 ],
             });
             seed(scoped);
@@ -102,6 +104,9 @@ describe("TransferDialog", () => {
                     name: incoming ? /income category/i : /budget category/i,
                 }),
             );
+            expect(
+                screen.queryByRole("option", { name: /Missing group|Archived/, hidden: true }),
+            ).not.toBeInTheDocument();
             await user.click(
                 await screen.findByRole("option", {
                     name: incoming ? "Withdrawal" : "Savings",

@@ -1926,7 +1926,9 @@ export const useStore = create<StoreState>((set, get) => ({
             snapshot,
             original.amount < 0 ? original.accountId : accountId,
             original.amount < 0 ? accountId : original.accountId,
-            original.categoryId,
+            snapshot.accounts.find((a) => a.id === original.accountId)?.type === "tracking"
+                ? null
+                : original.categoryId,
         );
         const paired: Transaction = {
             id,
@@ -1935,7 +1937,7 @@ export const useStore = create<StoreState>((set, get) => ({
             date: original.date,
             description: "Transfer",
             bankCategory: "",
-            categoryId: budgetLeg?.accountId === accountId ? budgetLeg.categoryId : null,
+            categoryId: null,
             transferId,
             comment: original.comment,
             source: "transfer",

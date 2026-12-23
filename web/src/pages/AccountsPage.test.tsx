@@ -83,6 +83,20 @@ describe("AccountsPage", () => {
         );
     });
 
+    it("identifies tracking balances in the list and explains them in the editor", async () => {
+        seed({ accounts: [account(1, { name: "Vault", type: "tracking" })] });
+        const { user } = renderUI(
+            <>
+                <AccountsPage />
+                <TabHost />
+            </>,
+        );
+        expect(row("Vault")).toHaveTextContent("Tracking · off budget");
+        await openMenu(user, "Vault");
+        await user.click(await screen.findByRole("menuitem", { name: "Edit" }));
+        expect(await screen.findByText(/not available for budgeting/)).toBeInTheDocument();
+    });
+
     describe("balances", () => {
         it("adds each account's transactions to its opening balance", () => {
             seed({
