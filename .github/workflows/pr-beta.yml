@@ -10,7 +10,10 @@ jobs:
         runs-on: ubuntu-latest
         environment: socrat-beta
         timeout-minutes: 20
-        permissions: { actions: read, pull-requests: read, contents: read }
+        permissions:
+            actions: read
+            pull-requests: read
+            contents: read
         outputs:
             pr: ${{ steps.source.outputs.pr }}
             sha: ${{ steps.source.outputs.sha }}
@@ -57,7 +60,8 @@ jobs:
             cancel-in-progress: true
         runs-on: ubuntu-latest
         timeout-minutes: 40
-        permissions: { pull-requests: write }
+        permissions:
+            pull-requests: write
         env:
             PR: ${{ needs.publish.outputs.pr }}
             URL: https://monori-pr-${{ needs.publish.outputs.pr }}.kosm.socrat.alchemmist.xyz/
