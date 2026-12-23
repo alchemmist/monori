@@ -55,7 +55,7 @@ analyze = [
 audit = ["monori-ci", "pip-audit>=2.10.1"]
 mutation = [
   { include-group = "test" },
-  "mutmut>=3.6.0",
+  "mutmut>=3.10.0",
 ]
 runtime = ["monori-server"]
 sync-runtime = ["monori-server[connectors]"]
