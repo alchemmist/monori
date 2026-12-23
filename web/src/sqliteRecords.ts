@@ -27,7 +27,7 @@ export function open(key: CryptoKey, additionalData: Bytes, bytes: Uint8Array) {
     );
 }
 
-export async function directory(key: CryptoKey, encrypted: Uint8Array) {
+async function directory(key: CryptoKey, encrypted: Uint8Array) {
     const bytes = await open(key, directoryContext, encrypted);
     const view = new DataView(bytes);
     const revision = view.getBigUint64(0, true);
