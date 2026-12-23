@@ -337,8 +337,11 @@ function sessionStamp() {
     return { epoch: sessionEpoch, token };
 }
 
+function currentSession(stamp: ReturnType<typeof sessionStamp>) {
+    return stamp.epoch === sessionEpoch && stamp.token === localStorage.getItem("monori_token");
+}
 function assertCurrentSession(stamp: ReturnType<typeof sessionStamp>) {
-    if (stamp.epoch !== sessionEpoch || stamp.token !== localStorage.getItem("monori_token")) {
+    if (!currentSession(stamp)) {
         throw new SessionChangedError("session changed before budget operation completed");
     }
 }
@@ -1039,7 +1042,7 @@ export const useStore = create<StoreState>((set, get) => ({
         if (local) {
             const stamp = sessionStamp();
             await local.resume();
-            assertCurrentSession(stamp);
+            if (!currentSession(stamp)) return;
         }
 
         const stamp = sessionStamp();

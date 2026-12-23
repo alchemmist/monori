@@ -194,6 +194,28 @@ it("returns to the cached table after a failed filter and retries hydration", as
     expect(fetch).toHaveBeenCalledTimes(3);
 });
 
+it("cancels a pending edit without rejecting on logout", async () => {
+    const seed = stage();
+    await saveTable(
+        "token",
+        "42",
+        new Ledger([...rows.slice().reverse(), ...seed.transactions]),
+        102,
+    );
+    storage.mockResolvedValue(storage.mock.calls.at(-1)![4]!.buffer);
+    await useStore.getState().fillTransactions(undefined, undefined, "staged");
+    const patch = vi.spyOn(api, "patchTx");
+    vi.spyOn(api, "transactions").mockImplementationOnce(async () => {
+        useStore.getState().logout();
+        throw new Error("cancelled");
+    });
+    await expect(
+        useStore.getState().updateTransaction(1, { comment: "changed" }),
+    ).resolves.toBeUndefined();
+    expect(patch).not.toHaveBeenCalled();
+    expect(useStore.getState().snapshot).toBeNull();
+});
+
 it("reports failed edits and allows the next route to retry the ledger", async () => {
     const seed = stage();
     await saveTable(
