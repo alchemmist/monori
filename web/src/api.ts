@@ -303,7 +303,11 @@ export const api = {
         light = false,
         limit,
         budgetFloor,
-    }: { light?: boolean; limit?: number; budgetFloor?: number } = {}): Promise<Snapshot> => {
+    }: {
+        light?: boolean;
+        limit?: number;
+        budgetFloor?: number | undefined;
+    } = {}): Promise<Snapshot> => {
         if (budgetFloor != null) {
             const started = performance.now();
             const year = new Date().getFullYear();

@@ -228,7 +228,7 @@ export default function App({
         )
             return null;
         try {
-            if (page === "budget" && view?.initial && snapshot.budgets === view.original.budgets)
+            if (view?.initial && snapshot.budgets === view.original.budgets)
                 return { results: view.initial.results };
             return { results: computeRange(snapshot, firstYear, lastYear) };
         } catch (reason) {

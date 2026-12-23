@@ -16,7 +16,7 @@ import {
     seed,
     tx,
 } from "./test/render.jsx";
-import { useStore } from "./store.js";
+import { useStore, refreshLive } from "./store.js";
 
 vi.mock("./api.js");
 vi.mock("./components/TabHost.jsx", () => ({
@@ -660,6 +660,31 @@ it("shows the native table while WASM is stalled and reuses it when editing beco
     await screen.findByRole("heading", { name: "Settings" });
     ready.mockRestore();
     compute.mockRestore();
+});
+
+it("keeps a live ledger fallback gated until the pending kernel is ready", async () => {
+    localStorage.setItem("monori_token", "session");
+    vi.mocked(api.authMe).mockResolvedValue({ id: 1, email: "test@example.com" });
+    const view = budgetBootstrapFixture();
+    const fallback = { ...view.budgetView!.original, transactionsTotal: 0 };
+    vi.mocked(api.snapshot).mockResolvedValueOnce(view).mockResolvedValue(fallback);
+    let resume!: () => void;
+    const ready = vi.spyOn(kernel, "ensureKernelReady").mockReturnValue(
+        new Promise<void>((resolve) => {
+            resume = resolve;
+        }),
+    );
+    renderRoute("/budget");
+    await screen.findByText("Preparing editing and goals…");
+    await act(async () => {
+        expect(await refreshLive(() => true)).toBe(true);
+    });
+    expect(screen.queryByRole("region", { name: "Year budget grid" })).toBeNull();
+    expect(screen.queryByTestId("tab-host")).toBeNull();
+    await act(async () => resume());
+    await screen.findByRole("heading", { name: "Budget" });
+    expect(useStore.getState().snapshot).toBe(fallback);
+    ready.mockRestore();
 });
 
 it("warms the ledger privately while showing the budget", async () => {

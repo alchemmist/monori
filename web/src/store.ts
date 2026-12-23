@@ -545,11 +545,7 @@ export const useStore = create<StoreState>((set, get) => ({
                 if (request !== loadGeneration || !sameSession())
                     return "Transaction list changed during refresh. Please retry.";
                 snapshot = await api.snapshot(
-                    ledgerEntry
-                        ? firstRows
-                        : budgetFloor == null
-                          ? { light: true }
-                          : { light: true, budgetFloor },
+                    ledgerEntry ? firstRows : { light: true, budgetFloor },
                 );
             }
             const bootstrap = snapshot.budgetView?.initial != null;

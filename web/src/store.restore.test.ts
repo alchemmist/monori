@@ -20,6 +20,12 @@ afterEach(() => {
     vi.resetModules();
 });
 
+it("starts without a pending kernel before the first load", async () => {
+    const useStore = await storeWith([]);
+    expect(useStore.getState().kernelPending).toBe(false);
+    expect(useStore.getState().snapshot).toBeNull();
+});
+
 describe("tab ids across a reload", () => {
     it("adopts the restored tabs as the starting state", async () => {
         const restored = [{ id: 4, key: "a", kind: "note", props: {} }];

@@ -152,6 +152,30 @@ describe("BudgetPage", () => {
             expect(unused).toHaveClass("budget-toolbar__action_hidden");
         });
 
+        it("uses the preceding year's carry in the initial January explanation", () => {
+            pinSystemDate();
+            const previous = {
+                ...result(),
+                year: YEAR - 1,
+                available: Array<number>(12).fill(77700),
+            };
+            const { container } = renderUI(
+                <BudgetPage
+                    results={
+                        new Map([
+                            [YEAR - 1, previous],
+                            [YEAR, result()],
+                        ])
+                    }
+                    firstYear={YEAR - 1}
+                    lastYear={YEAR}
+                />,
+            );
+            expect(container.querySelector(".yg-msum__break .yg-break__val")?.textContent).toBe(
+                "777",
+            );
+        });
+
         it("heads each month with its available-to-budget breakdown", () => {
             render();
 
