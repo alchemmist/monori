@@ -188,6 +188,37 @@ it.each(["logout", "snapshot", "callback"])(
     },
 );
 
+it("clears the pending flag when the snapshot fails before a bootstrap can be published", async () => {
+    const gate = stalledKernel();
+    const fetch = vi.spyOn(api, "snapshot").mockRejectedValue(new Error("snapshot offline"));
+    expect(await useStore.getState().load({ budgetFloor: 2020, prefetch: true })).toContain(
+        "snapshot offline",
+    );
+    expect(useStore.getState().kernelPending).toBe(false);
+    expect(useStore.getState().loading).toBe(false);
+    gate.resume();
+    expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+it("does not start a kernel retry for a live snapshot received after logout", async () => {
+    const view = budgetBootstrapFixture();
+    const ready = vi.spyOn(kernel, "ensureKernelReady").mockResolvedValue();
+    let reply!: () => void;
+    vi.spyOn(api, "snapshot").mockImplementation(
+        () =>
+            new Promise((resolve) => {
+                reply = () => resolve(budgetBootstrapFixture());
+            }),
+    );
+    useStore.setState({ snapshot: view, loading: false, error: "Error: kernel offline" });
+    const refreshing = refreshLive(() => true);
+    useStore.getState().logout();
+    reply();
+    expect(await refreshing).toBe(false);
+    expect(ready).not.toHaveBeenCalled();
+    expect(useStore.getState().snapshot).toBe(view);
+});
+
 it("retains the light ledger request for routes without a budget floor", async () => {
     const snapshot = { ...budgetBootstrapFixture().budgetView!.original, transactionsTotal: 0 };
     vi.spyOn(kernel, "ensureKernelReady").mockResolvedValue();
