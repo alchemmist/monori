@@ -36,19 +36,20 @@ function LoginRoute() {
     return <LoginPage />;
 }
 
-// The demo follows the device without modifying the saved site preference.
-function readTheme(): ThemePreference {
+function readTheme(demo: boolean): ThemePreference {
+    const fallback = demo ? "system" : "light";
     try {
-        const saved = localStorage.getItem("theme");
-        return saved === "dark" || saved === "system" ? saved : "light";
+        const saved = demo ? sessionStorage.getItem("demo-theme") : localStorage.getItem("theme");
+        return saved === "dark" || saved === "system" || saved === "light" ? saved : fallback;
     } catch {
-        return "light";
+        return fallback;
     }
 }
 
-function storeTheme(value: ThemePreference) {
+function storeTheme(value: ThemePreference, demo: boolean) {
     try {
-        localStorage.setItem("theme", value);
+        if (demo) sessionStorage.setItem("demo-theme", value);
+        else localStorage.setItem("theme", value);
     } catch {
         /* storage unavailable (private mode, sandboxed) — theme just won't persist */
     }
@@ -64,14 +65,15 @@ export default function Root() {
 
 function ThemedSite() {
     const demo = useMatch({ path: "/demo/*", caseSensitive: true }) !== null;
-    const [saved, setPreference] = useState(readTheme);
-    const preference = demo ? "system" : saved;
+    const [saved, setSaved] = useState(() => readTheme(false));
+    const [demoTheme, setDemoTheme] = useState(() => readTheme(true));
+    const preference = demo ? demoTheme : saved;
     const systemTheme = useColorScheme(undefined, { getInitialValueInEffect: false });
     const theme = preference === "system" ? systemTheme : preference;
     function changeTheme(value: ThemePreference) {
-        if (demo) return;
-        setPreference(value);
-        storeTheme(value);
+        if (demo) setDemoTheme(value);
+        else setSaved(value);
+        storeTheme(value, demo);
     }
     const toggleTheme = () => changeTheme(theme === "light" ? "dark" : "light");
 
