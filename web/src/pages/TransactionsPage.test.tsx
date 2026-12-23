@@ -1231,6 +1231,33 @@ describe("TransactionsPage", () => {
         expect(screen.queryByText("Old food")).not.toBeInTheDocument();
     });
 
+    it("disables hiding the last visible column", async () => {
+        seed({ transactions: [tx(1, { accountId: 1, categoryId: 2 })] });
+        const { user } = renderUI(<TransactionsPage />);
+        try {
+            await user.click(screen.getByRole("button", { name: "Choose columns" }));
+            for (const name of [
+                "Description",
+                "Amount",
+                "Currency",
+                "Card",
+                "Bank category",
+                "Account",
+                "Category",
+                "Comment",
+            ]) {
+                await user.click(screen.getByRole("option", { name }));
+            }
+            expect(screen.getByRole("columnheader", { name: "Date" })).toBeInTheDocument();
+            expect(screen.getByRole("option", { name: "Date" })).toHaveAttribute(
+                "aria-disabled",
+                "true",
+            );
+        } finally {
+            localStorage.removeItem("monori.transactions.hiddenColumns.v1");
+        }
+    });
+
     it("filters by masked card and effective currency even with hidden columns", async () => {
         seed({
             accounts: [{ ...accounts[0]!, currency: "USD" }],

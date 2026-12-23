@@ -46,9 +46,9 @@ it("surfaces the recovery hint when a projection fails for a non-currency reason
     vi.mocked(api.snapshot).mockResolvedValue({ ...snapshot, transactionsTotal: 0 });
     renderBudget();
     expect(
-        await screen.findByText(/Cannot calculate this ledger\. Check the transactions and reload\./),
+        await screen.findByText(
+            /Cannot calculate this ledger\. Check the transactions and reload\./,
+        ),
     ).toBeInTheDocument();
-    expect(
-        screen.queryByText(/require accounts in one currency/),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByText(/require accounts in one currency/)).not.toBeInTheDocument();
 });
