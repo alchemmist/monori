@@ -1,3 +1,4 @@
+import { scopedReport } from "../engine/ledger.js";
 import { fitNumber, widgetCard } from "./widgetCard.js";
 import { Fragment, useMemo, useState } from "react";
 import {
@@ -14,7 +15,7 @@ import TimeNavigator from "../components/TimeNavigator.jsx";
 import { Button } from "@mantine/core";
 import InlineSelect from "../ui/InlineSelect.jsx";
 import { useStore } from "../store.js";
-import { dashboard, number, reportScope } from "../engine/kernel.js";
+import { dashboard, number } from "../engine/kernel.js";
 import {
     accountBalances,
     monthlySeries,
@@ -121,7 +122,9 @@ export function useDashboardCards({
     // A refund on another account still reduces the original purchase's cost.
     const scopedSnapshot = useMemo(
         () =>
-            acctFilter === "all" ? snapshot : reportScope(snapshot, { reportAccount: +acctFilter }),
+            acctFilter === "all"
+                ? snapshot
+                : scopedReport(snapshot, { reportAccount: +acctFilter }),
         [snapshot, acctFilter],
     );
     const incomeGroupIds = useMemo(

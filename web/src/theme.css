@@ -29,6 +29,8 @@
     --m-surface-raised: #f5f5f4;
     --m-border: #e7e6e3;
     --m-border-soft: #efefed;
+    --ledger-divider-opacity: 13.5%;
+    --ledger-divider: color-mix(in srgb, var(--m-text) var(--ledger-divider-opacity), transparent);
     --m-text: #0a0a0a;
     --m-text-dim: #5c5c58;
     --m-text-faint: #6b6a66;
@@ -119,6 +121,7 @@
     --m-surface-raised: #2a242a;
     --m-border: #403840;
     --m-border-soft: #2c252c;
+    --ledger-divider-opacity: 16%;
     --m-text: #f2f1f6;
     --m-text-dim: #a3a0b0;
     --m-text-faint: #aaa7b8;

@@ -9,10 +9,12 @@ import threading
 from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Annotated
 
+import monori_mfk
 from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from opentelemetry.trace import get_current_span
+from pydantic import TypeAdapter
 from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
 from starlette.responses import Response
@@ -20,7 +22,13 @@ from starlette.responses import Response
 from monori.server.app import live, load_trace, mcp_server, pg_runtime, sync_schedule
 from monori.server.app.admin import record_api_usage
 from monori.server.app.auth import AuthenticatedUser, current_user
-from monori.server.app.deps import LIGHT_SNAPSHOT_TX_LIMIT, SnapshotResponse, conn, snapshot
+from monori.server.app.deps import (
+    LIGHT_SNAPSHOT_TX_LIMIT,
+    SnapshotResponse,
+    begin_ledger_read,
+    conn,
+    snapshot,
+)
 from monori.server.app.routers import (
     accounts,
     admin,
@@ -179,14 +187,18 @@ for _router in (
 app.get("/api/changes")(live.changes)
 
 
-@app.get("/api/snapshot")
+SNAPSHOT_MEDIA = "application/vnd.monori.snapshot"
+
+
+@app.get("/api/snapshot", response_model=SnapshotResponse)
 def get_snapshot(
+    request: Request,
     response: Response,
     user: Annotated[AuthenticatedUser, Depends(current_user)],
     *,
     light: bool = False,
     limit: Annotated[int, Query(ge=1, le=5000)] = LIGHT_SNAPSHOT_TX_LIMIT,
-) -> SnapshotResponse:
+) -> SnapshotResponse | Response:
     """
     Everything the app needs to render. ``light=1`` caps the transactions at the.
 
@@ -195,19 +207,35 @@ def get_snapshot(
     ``transactionsTotal`` always reports the full count. ``limit`` is bounds-
     checked whenever it is present, but only takes effect together with ``light``.
     """
-    response.headers["X-Monori-Cursor"] = live.revision(user.id).cursor
+    headers = {
+        "X-Monori-Cursor": live.revision(user.id).cursor,
+        "Cache-Control": "private, no-store",
+        "Vary": "Accept",
+    }
+    binary = light and request.headers.get("accept") == SNAPSHOT_MEDIA
     c = conn()
     try:
         with load_trace.stage("db.snapshot"):
-            return snapshot(c, user.id, tx_limit=limit if light else None)
+            if binary:
+                headers["X-Monori-Ledger"] = begin_ledger_read(c, user.id)
+            state = snapshot(c, user.id, tx_limit=limit if light else None)
     finally:
         c.close()
+    if binary:
+        metadata = TypeAdapter(SnapshotResponse).dump_json(
+            state, by_alias=True, exclude={"transactions"}
+        )
+        page = monori_mfk.ledger_page(state.transactions_total, state.transactions[::-1])
+        frame = b"MFKS" + len(metadata).to_bytes(4, "little") + metadata + page
+        return Response(frame, media_type=SNAPSHOT_MEDIA, headers=headers)
+    response.headers.update(headers)
+    return state
 
 
 app.include_router(mcp_access.router)
 for _financial in (accounts, groups, categories, transactions, transfers, budgets, imports):
     mcp_server.finance.include_router(_financial.router)
-mcp_server.finance.get("/api/snapshot")(get_snapshot)
+mcp_server.finance.get("/api/snapshot", response_model=SnapshotResponse)(get_snapshot)
 app.add_api_route("/api/mcp", mcp_server.endpoint, methods=["POST"], include_in_schema=False)
 
 

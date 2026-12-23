@@ -1,3 +1,4 @@
+import { scopedReport } from "./ledger.js";
 import { budgetFixture } from "../test/budgetView.js";
 import { expect, it, vi } from "vitest";
 import { Session } from "../../mfk/mfk_wasm.js";
@@ -6,7 +7,6 @@ import { computeRange } from "./budget.js";
 import { buildSnapshot } from "../test/render.js";
 import { reserveRefunds } from "./refunds.js";
 import {
-    reportScope,
     dashboard,
     budgetTable,
     amounts,
@@ -247,12 +247,12 @@ it("previews portable assignments, deletions and rollbacks without a partial led
 it("shares the ledger across report filters but isolates projections and replacement data", () => {
     const ledger = buildSnapshot();
     const all = economicReport(ledger);
-    const account = reportScope(ledger, { reportAccount: 1 });
+    const account = scopedReport(ledger, { reportAccount: 1 });
     expect(economicReport(account)).toBe(economicReport(ledger, { account: 1 }));
     expect(economicReport(account)).not.toBe(all);
-    const dated = reportScope(account, { reportAsOf: "2026-02-28" });
+    const dated = scopedReport(account, { reportAsOf: "2026-02-28" });
     expect(economicReport(dated)).toBe(
-        economicReport(reportScope(ledger, { reportAccount: 1, reportAsOf: "2026-02-28" })),
+        economicReport(scopedReport(ledger, { reportAccount: 1, reportAsOf: "2026-02-28" })),
     );
     expect(economicReport(dated)).not.toBe(economicReport(account));
     expect(economicReport({ ...account, transactions: [] })).not.toBe(economicReport(account));

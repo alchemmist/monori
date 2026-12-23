@@ -1,3 +1,5 @@
+import { reportBasis, reports } from "./reportWorker.js";
+import { reportSources, ledgers, nativeSnapshots, partialSnapshots } from "./ledger.js";
 import { durations } from "../loadTrace.js";
 import { z } from "zod";
 import init, { BudgetBasis, calculate, Session } from "../../mfk/mfk_wasm.js";
@@ -126,14 +128,6 @@ export function ratio(pair: z.infer<typeof fraction>) {
     return pair ? number(pair[0]) / number(pair[1]) : null;
 }
 type ReportFilter = { reportAccount?: number; reportAsOf?: string };
-const reportSources = new WeakMap<Snapshot, Snapshot>();
-
-export function reportScope(snapshot: Snapshot, filter: ReportFilter) {
-    const scoped = { ...snapshot, ...filter };
-    reportSources.set(scoped, reportSources.get(snapshot) ?? snapshot);
-    return scoped;
-}
-
 const books = new WeakMap<
     Snapshot,
     {
@@ -146,32 +140,41 @@ const books = new WeakMap<
     }
 >();
 export function historyIncomplete(snapshot: Snapshot) {
-    return (snapshot.transactionsTotal ?? 0) > snapshot.transactions.length;
+    return (
+        partialSnapshots.has(snapshot) ||
+        (!nativeSnapshots.has(snapshot) &&
+            (snapshot.transactionsTotal ?? 0) > snapshot.transactions.length)
+    );
+}
+function compile(snapshot: Snapshot, floor: string, grid = false) {
+    const { accounts, groups, categories, transactionsTotal, transfers } = snapshot;
+    const metadata = {
+        accounts,
+        groups,
+        categories,
+        transactionsTotal,
+        transfers,
+        ...(grid ? {} : { budgets: snapshot.budgets }),
+    };
+    const ledger =
+        nativeSnapshots.get(snapshot) ??
+        (transactionsTotal === snapshot.transactions.length
+            ? ledgers.get(snapshot.transactions)
+            : undefined);
+    if (ledger) return ledger.session(encode({ snapshot: metadata, floor }));
+    return new Session(
+        encode({ snapshot: { ...metadata, transactions: snapshot.transactions }, floor }),
+    );
 }
 function open(snapshot: Snapshot, floor: string) {
     snapshot = reportSources.get(snapshot) ?? snapshot;
     let cached = books.get(snapshot);
     if (!cached || cached.floor !== floor) {
-        const {
-            accounts,
-            groups,
-            categories,
-            transactions,
-            transactionsTotal,
-            budgets,
-            transfers,
-        } = snapshot;
-        const ledger = {
-            accounts,
-            groups,
-            categories,
-            transactions,
-            transactionsTotal,
-            budgets,
-            transfers,
-        };
+        let session: Session | undefined;
         cached = {
-            session: new Session(encode({ snapshot: ledger, floor })),
+            get session() {
+                return (session ??= compile(snapshot, floor));
+            },
             floor,
             results: new Map(),
             reports: new Map(),
@@ -219,6 +222,12 @@ function query(
     };
 }
 function ledgerBounds(snapshot: Snapshot, floor: string) {
+    const bounds = nativeSnapshots.get(snapshot)?.bounds();
+    if (bounds)
+        return {
+            first: bounds[0]?.slice(0, 7) ?? floor,
+            last: bounds.at(-1)?.slice(0, 7) ?? floor,
+        };
     let first = snapshot.transactions[0]?.date.slice(0, 7) ?? floor;
     let last = first;
     for (const transaction of snapshot.transactions) {
@@ -230,12 +239,18 @@ function ledgerBounds(snapshot: Snapshot, floor: string) {
     }
     return { first, last };
 }
+function nativeResult(snapshot: object, floor: string, key: string): string | undefined {
+    if (floor !== "0001-01") return undefined;
+    return reports(nativeSnapshots.get(snapshot))?.execute(key);
+}
 export function economicReport(...args: Parameters<typeof query>) {
     const { book, parameters } = query(...args);
     const key = encode({ analytics: parameters });
     let report = book.reports.get(key);
     if (!report) {
-        report = z.object({ value: analytics }).parse(read(book.session.execute(key))).value;
+        const native = nativeResult(args[0], book.floor, key);
+        const raw = read(native ?? book.session.execute(key));
+        report = z.object({ value: analytics }).parse(raw).value;
         book.reports.set(key, report);
     }
     return report;
@@ -245,13 +260,17 @@ export function project(...args: Parameters<typeof query>) {
     const key = encode({ project: parameters });
     let result = book.results.get(key);
     if (!result) {
-        result = z.object({ effects }).parse(read(book.session.execute(key))).effects;
+        const native = nativeResult(args[0], book.floor, key);
+        const raw = read(native ?? book.session.execute(key));
+        result = z.object({ effects }).parse(raw).effects;
         book.results.set(key, result);
     }
     return result;
 }
-const bases = new WeakMap<BudgetView, BudgetBasis>();
-function viewTable(view: BudgetView, budgets: BudgetCell[], through: string) {
+type GridBasis = Pick<BudgetView, "original" | "packet">;
+const bases = new WeakMap<GridBasis, BudgetBasis>();
+const nativeBases = new WeakMap<object, { floor: string; view: GridBasis }>();
+function viewTable(view: GridBasis, budgets: BudgetCell[], through: string) {
     const start = performance.now();
     let basis = bases.get(view);
     if (!basis) {
@@ -281,7 +300,7 @@ function viewTable(view: BudgetView, budgets: BudgetCell[], through: string) {
     return basis.table(through, changes);
 }
 const grids = new WeakMap<
-    Snapshot["transactions"],
+    object,
     {
         inputs: readonly unknown[];
         session: Session;
@@ -290,17 +309,35 @@ const grids = new WeakMap<
 >();
 export function budgetTable(snapshot: Snapshot, floor: string, through: string) {
     if (snapshot.budgetView) return viewTable(snapshot.budgetView, snapshot.budgets, through);
-    const { accounts, groups, categories, transactions, transactionsTotal, transfers, budgets } =
-        snapshot;
+    const { accounts, groups, categories, transactionsTotal, transfers, budgets } = snapshot;
+    const ledger = nativeSnapshots.get(snapshot);
+    if (ledger) {
+        const existing = nativeBases.get(ledger);
+        if (existing?.floor === floor) return viewTable(existing.view, budgets, through);
+        const metadata = { accounts, groups, categories, transactionsTotal, transfers, budgets };
+        const packet = reportBasis(ledger, {
+            grid: encode({ snapshot: metadata, floor }),
+            book: encode({ snapshot: metadata, floor: "0001-01" }),
+            balances: encode({
+                balances: { snapshot: { accounts, transactionsTotal }, actual: {} },
+            }),
+        });
+        if (packet) {
+            const view = { packet, original: snapshot };
+            const result = viewTable(view, budgets, through);
+            nativeBases.set(ledger, { floor, view });
+            return result;
+        }
+    }
+    const action = encode({ budget_grid: { context: context(floor, through), budgets } });
+    const key = ledger ?? snapshot.transactions;
     const inputs = [floor, accounts, groups, categories, transactionsTotal, transfers];
-    const cached = grids.get(transactions);
+    const cached = grids.get(key);
     let grid: NonNullable<typeof cached>;
     if (!cached || inputs.some((input, i) => input !== cached.inputs[i])) {
-        const ledger = { accounts, groups, categories, transactions, transactionsTotal, transfers };
-        grid = { inputs, session: new Session(encode({ snapshot: ledger, floor })) };
-        grids.set(transactions, grid);
+        grid = { inputs, session: compile(snapshot, floor, true) };
+        grids.set(key, grid);
     } else grid = cached;
-    const action = encode({ budget_grid: { context: context(floor, through), budgets } });
     if (grid.last?.action !== action) {
         grid.last = { action, table: grid.session.budget_table(action) };
     }
@@ -313,9 +350,31 @@ export function balances(
     },
     actual: Record<number, number> = {},
 ) {
-    return utility(z.record(z.string(), z.object({ accepted: minor, delta: minor.nullable() })), {
-        balances: { snapshot, actual },
-    });
+    const schema = z.record(z.string(), z.object({ accepted: minor, delta: minor.nullable() }));
+    const ledger = nativeSnapshots.get(snapshot) ?? ledgers.get(snapshot.transactions);
+    if (ledger) {
+        if (nativeSnapshots.has(snapshot) && !Object.keys(actual).length) {
+            const cached = reports(ledger)?.read()?.balances;
+            if (cached !== undefined) return schema.parse(read(cached));
+        }
+        const transactionsTotal =
+            "transactionsTotal" in snapshot
+                ? snapshot.transactionsTotal
+                : snapshot.transactions.length;
+        return schema.parse(
+            read(
+                ledger.balances(
+                    encode({
+                        balances: {
+                            snapshot: { accounts: snapshot.accounts, transactionsTotal },
+                            actual,
+                        },
+                    }),
+                ),
+            ),
+        );
+    }
+    return utility(schema, { balances: { snapshot, actual } });
 }
 
 /** Preview against the already projected balance without replaying the ledger on each keystroke. */
@@ -356,7 +415,9 @@ export function dashboard(
     if (book.dashboard?.action !== action) {
         const value = z
             .object({ value: dashboardSchema })
-            .parse(read(book.session.execute(action))).value;
+            .parse(
+                read(nativeResult(snapshot, book.floor, action) ?? book.session.execute(action)),
+            ).value;
         book.dashboard = { action, value };
     }
     const { value } = book.dashboard;

@@ -1,3 +1,4 @@
+import { PendingReport } from "./engine/reportWorker.js";
 import { readToken } from "./api.js";
 import { ensureKernelReady, historyIncomplete } from "./engine/kernel.js";
 import {
@@ -50,7 +51,7 @@ const loadSettings = () => import("./pages/SettingsPage.jsx");
 const SettingsPage = lazy(loadSettings);
 import TabHost from "./components/TabHost.jsx";
 import NotFound from "./components/NotFound.jsx";
-import type { ThemePreference } from "./types.js";
+import type { Snapshot, ThemePreference } from "./types.js";
 
 type Page =
     | "budget"
@@ -218,20 +219,6 @@ export default function App({
         if (user && reloadView && error == null) void initialLoad();
     }, [reloadView, needsLedger, user, load, error]);
     const incomplete = snapshot != null && (reloadView || (!view && historyIncomplete(snapshot)));
-    const projection = useMemo(() => {
-        if (!snapshot || txProgress || incomplete || (page !== "budget" && page !== "dashboard"))
-            return null;
-        try {
-            return { results: computeRange(snapshot, firstYear, lastYear) };
-        } catch (reason) {
-            const message = String(reason).includes("currency_mismatch")
-                ? "Budget and analytics require accounts in one currency."
-                : "Cannot calculate this ledger. Check the transactions and reload.";
-            return { message };
-        }
-    }, [snapshot, txProgress, incomplete, page, firstYear, lastYear]);
-    const results = projection?.results;
-
     if (!isDemo() && !authChecked) {
         return <PageLoader />;
     }
@@ -301,34 +288,28 @@ export default function App({
                         </a>
                     </div>
                 )}
-                {loading || reloadView ? (
+                {loading || reloadView || !snapshot ? (
                     waiting
                 ) : (
                     <Suspense fallback={waiting}>
                         {txProgress?.start && <BeginPaging start={txProgress.start} />}
-                        {projection?.message != null && <p role="alert">{projection.message}</p>}
                         {needsHistory && txProgress && <PageLoader />}
                         {needsHistory && incomplete && !txProgress && (
                             <p role="alert">
                                 Transaction history is incomplete. Reload to calculate balances.
                             </p>
                         )}
-                        {page === "budget" && !txProgress && results && (
-                            <BudgetPage
-                                results={results}
-                                firstYear={firstYear}
-                                lastYear={lastYear}
-                            />
-                        )}
-                        {page === "dashboard" && !txProgress && results && (
-                            <DashboardPage
-                                key={demo ? "demo" : user?.id}
-                                owner={demo ? "demo" : String(user?.id)}
-                                results={results}
-                                firstYear={firstYear}
-                                lastYear={lastYear}
-                            />
-                        )}
+                        {!txProgress &&
+                            !incomplete &&
+                            (page === "budget" || page === "dashboard") && (
+                                <Projection
+                                    snapshot={snapshot}
+                                    page={page}
+                                    owner={demo ? "demo" : String(user?.id)}
+                                    firstYear={firstYear}
+                                    lastYear={lastYear}
+                                />
+                            )}
                         {page === "transactions" && (
                             <TransactionsPage
                                 key={location.key}
@@ -369,6 +350,39 @@ export default function App({
             </main>
             {!loading && !reloadView && <TabHost />}
         </div>
+    );
+}
+
+function Projection({
+    snapshot,
+    page,
+    owner,
+    firstYear,
+    lastYear,
+}: {
+    snapshot: Snapshot;
+    page: "budget" | "dashboard";
+    owner: string;
+    firstYear: number;
+    lastYear: number;
+}) {
+    const projection = useMemo(() => {
+        try {
+            return { results: computeRange(snapshot, firstYear, lastYear) };
+        } catch (reason) {
+            if (reason instanceof PendingReport) throw reason;
+            if (String(reason).includes("currency_mismatch")) {
+                return { message: "Budget and analytics require accounts in one currency." };
+            }
+            return { message: "Cannot calculate this ledger. Check the transactions and reload." };
+        }
+    }, [snapshot, firstYear, lastYear]);
+    if (!projection.results) return <p role="alert">{projection.message}</p>;
+    const props = { results: projection.results, firstYear, lastYear };
+    return page === "budget" ? (
+        <BudgetPage {...props} />
+    ) : (
+        <DashboardPage key={owner} owner={owner} {...props} />
     );
 }
 

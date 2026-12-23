@@ -384,3 +384,21 @@ it("keeps the first pending version across overlapping pages and orders moved ro
     expect(rows[0]).toBe(first.at(-1));
     expect(rows.at(-1)).toBe(moved);
 });
+
+it("discards an in-flight page after a different tab replaces the token", async () => {
+    const state = buildSnapshot({ transactions: [tx(2)], transactionsTotal: 2 });
+    useStore.setState({ snapshot: state });
+    const before = localStorage.getItem("monori_token");
+    try {
+        vi.spyOn(api, "transactions").mockImplementationOnce(async () => {
+            localStorage.setItem("monori_token", "other-account");
+            return { total: 2, rows: [tx(1)] };
+        });
+        await useStore.getState().fillTransactions();
+        expect(useStore.getState().snapshot).toBe(state);
+        expect(useStore.getState().toast?.content).toContain("Ledger session changed");
+    } finally {
+        if (before === null) localStorage.removeItem("monori_token");
+        else localStorage.setItem("monori_token", before);
+    }
+});

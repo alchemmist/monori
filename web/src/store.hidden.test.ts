@@ -348,11 +348,12 @@ describe("hiding transactions", () => {
         );
 
         useStore.getState().hideTx(2);
+        expect(useStore.getState().snapshot!.transactions.map((row) => row.id)).toEqual([1, 3]);
         useStore.getState().logout();
         rejectHide!(new Error("old session"));
         await flush();
 
-        expect(useStore.getState().snapshot!.transactions.map((row) => row.id)).toEqual([1, 3]);
+        expect(useStore.getState().snapshot).toBeNull();
         expect(useStore.getState().hiddenTx).toBeNull();
         expect(useStore.getState().toast).toBeNull();
     });
@@ -453,11 +454,12 @@ describe("hiding transactions", () => {
         });
 
         useStore.getState().unhideTx(2);
+        expect(useStore.getState().snapshot!.transactions.map((row) => row.id)).toEqual([1, 2, 3]);
         useStore.getState().logout();
         rejectUnhide!(new Error("old session"));
         await flush();
 
-        expect(useStore.getState().snapshot!.transactions.map((row) => row.id)).toEqual([1, 2, 3]);
+        expect(useStore.getState().snapshot).toBeNull();
         expect(useStore.getState().hiddenTx).toBeNull();
         expect(useStore.getState().toast).toBeNull();
     });

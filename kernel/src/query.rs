@@ -796,7 +796,7 @@ impl BudgetBasis {
             serde_json::from_slice(snapshot).map_err(|_| "invalid_snapshot")?;
         Self::encode(input, from).map_err(|e| e.code.to_string())
     }
-    fn encode(input: crate::monori::Snapshot, from: &str) -> Result<Vec<u8>> {
+    pub(crate) fn encode(input: crate::monori::Snapshot, from: &str) -> Result<Vec<u8>> {
         let floor = Period::parse(from)?;
         let book = input.book(floor)?;
         let months = book.summarize(&Book::history(None), None, None)?.months;

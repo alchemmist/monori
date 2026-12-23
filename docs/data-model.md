@@ -161,6 +161,7 @@ erDiagram
         INTEGER is_admin "required"
         TEXT last_login
         INTEGER default_account_id FK "-> accounts.id"
+        INTEGER ledger_revision "required"
         TEXT uid "required"
     }
     activity_events {

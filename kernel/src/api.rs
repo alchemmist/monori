@@ -109,12 +109,15 @@ pub(crate) fn run(r: Request) -> Value {
 }
 pub struct Session(Book);
 impl Session {
+    pub(crate) fn from_input(input: crate::monori::Input) -> std::result::Result<Self, String> {
+        input
+            .load()
+            .map(Self)
+            .map_err(|e| response(Err(e), false).to_string())
+    }
     pub fn load(input: &str) -> std::result::Result<Self, String> {
         if let Ok(data) = serde_json::from_str::<crate::monori::Input>(input) {
-            return data
-                .load()
-                .map(Self)
-                .map_err(|e| response(Err(e), false).to_string());
+            return Self::from_input(data);
         }
         let state = serde_json::from_str(input)
             .map_err(|_| response(Err(err("invalid_request", "state")), false).to_string())?;

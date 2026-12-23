@@ -4,6 +4,7 @@
 import json
 from collections.abc import Iterable
 
+from fastapi import HTTPException
 from pydantic import ConfigDict, Field
 from pydantic.dataclasses import dataclass as pydantic_dataclass
 
@@ -30,6 +31,7 @@ from monori.server.app.domain_types import (
     GoalStatus,
     TransactionSource,
 )
+from monori.server.app.pg_runtime import Connection
 from monori.server.app.transfer_service import TransferResponse, list_transfers
 
 _DTO_CONFIG = ConfigDict(extra="forbid", populate_by_name=True)
@@ -222,6 +224,18 @@ class SnapshotResponse:
     transactions_total: int = Field(
         ..., serialization_alias="transactionsTotal", validation_alias="transactionsTotal"
     )
+
+
+def begin_ledger_read(c: DatabaseConnection, user_id: int) -> str:
+    """Pin the revision, metadata and related financial rows to one database snapshot."""
+    if isinstance(c, Connection):
+        c.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+    else:
+        c.execute("BEGIN")
+    row = c.execute("SELECT ledger_revision FROM users WHERE id=?", (user_id,)).fetchone()
+    if row is None:
+        raise HTTPException(401, "Session expired")
+    return str(db_int(row[0], "ledger_revision"))
 
 
 def conn() -> dbmod.DatabaseConnection:
