@@ -216,7 +216,12 @@ export default function App({
             view.original.transactions !== snapshot.transactions ||
             view.original.transfers !== snapshot.transfers);
     const resume = snapshot && localTables.get(snapshot);
-    const leaveWindow = !!resume && (page !== "transactions" || hasTabs);
+    const needsHistory =
+        page === "budget" || page === "dashboard" || page === "accounts" || page === "rules";
+    // Category usage counts and editor tabs need history. Settings and its
+    // session controls must stay reachable even when a tab cannot hydrate.
+    const leaveWindow = !!resume && (needsHistory || page === "categories" || hasTabs);
+    const blockPage = leaveWindow && page !== "settings" && page !== "admin";
     useEffect(() => {
         if (leaveWindow && !resume.failed) void resume.resume();
     }, [resume, leaveWindow]);
@@ -267,8 +272,6 @@ export default function App({
         ) : (
             <PageLoader />
         );
-    const needsHistory =
-        page === "budget" || page === "dashboard" || page === "accounts" || page === "rules";
     return (
         <div className="layout">
             <Sidebar page={page} basePath={basePath} />
@@ -294,9 +297,9 @@ export default function App({
                         </a>
                     </div>
                 )}
-                {leaveWindow && resume.failed ? (
+                {blockPage && resume.failed ? (
                     <button onClick={() => void resume.resume()}>Retry loading history</button>
-                ) : loading || reloadView || leaveWindow || !snapshot ? (
+                ) : loading || reloadView || blockPage || !snapshot ? (
                     waiting
                 ) : (
                     <Suspense fallback={waiting}>

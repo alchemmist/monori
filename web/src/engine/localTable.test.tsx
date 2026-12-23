@@ -225,6 +225,9 @@ it("reports failed edits and allows the next route to retry the ledger", async (
     fireEvent.click(await screen.findByText("Retry loading history"));
     await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
     expect(await screen.findByText("Retry loading history")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("link", { name: "Settings" }));
+    expect(await screen.findByText("Log out")).toBeInTheDocument();
+    expect(fetch).toHaveBeenCalledTimes(2);
 });
 it("ignores a rejected index and a session change while a cached projection opens", async () => {
     const snapshot = stage();
