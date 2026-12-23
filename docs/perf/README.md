@@ -96,11 +96,16 @@ page, a validated reload and logout cleanup. This setting contains no ledger dat
 
 The opt-in worker opens SQLite's synchronous access handle pool in a private
 OPFS directory under an origin-wide Web Lock. Each operation closes SQLite and
-pauses the pool before releasing the lock. The page key is a request address;
-only the payload is encrypted. SQLite does not receive session tokens or
-plaintext financial rows. A failed storage read becomes a network read. Logout
+pauses the pool before releasing the lock. Rust locates the MFKL header and record
+boundaries. The worker receives a non-extractable, session- and address-bound
+key, not a token. It seals each record separately with AES-GCM before passing
+it to SQLite. Request addresses, positions, lengths and record counts are
+visible to the storage layer; dates, amounts and descriptions are not. The
+record count, slot and random generation are authenticated to reject spliced,
+reordered or incomplete pages. Replacing an address is a single transaction.
+The old whole-page table is disposable and dropped on first access. A failed storage read becomes a network read. Logout
 requests removal of the directory, not secure erasure of the underlying disk.
 
-This is a storage baseline, not a row replica. It still validates each older
+The persistent index is by request and position, not transaction ID. It still validates each older
 page with the server and rebuilds the Rust ledger on reload. It does not
 provide offline authorization or persistent SQL indexes over financial fields.

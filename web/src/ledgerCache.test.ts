@@ -1,3 +1,4 @@
+import { openRecords, sealRecords } from "./sqliteRecords.js";
 import { webcrypto } from "node:crypto";
 import { Blob } from "node:buffer";
 import { afterEach, expect, it, vi } from "vitest";
@@ -118,7 +119,7 @@ it("stores only encrypted pages in SQLite and invalidates queued writes on logou
         storage: { getDirectory: async () => ({ removeEntry }) },
     });
     localStorage.setItem("monori_ledger_storage", "sqlite");
-    let payload: Uint8Array | undefined;
+    let payload: Awaited<ReturnType<typeof sealRecords>> | undefined;
     let fail = false;
     const terminate = vi.fn();
     vi.stubGlobal(
@@ -126,16 +127,19 @@ it("stores only encrypted pages in SQLite and invalidates queued writes on logou
         class {
             onmessage!: (e: { data: unknown }) => void;
             terminate = terminate;
-            postMessage({ bytes }: { bytes?: Uint8Array }) {
-                if (bytes) payload = bytes;
-                this.onmessage({ data: fail ? null : payload?.buffer });
+            async postMessage({ bytes, key }: import("./sqlitePages.js").PageRequest) {
+                if (bytes) payload = await sealRecords(key, bytes);
+                const data = payload
+                    ? await openRecords(key, payload.generation, payload.records)
+                    : undefined;
+                this.onmessage({ data: fail ? null : data });
             }
         },
     );
     const page = await ledgerCache(url, token);
     await page?.save(packet.buffer);
     expect(cache.put).not.toHaveBeenCalled();
-    expect(payload?.length).toBe(packet.length + 28);
+    expect(payload?.records[0]?.length).toBe(packet.length + 28);
     expect((await ledgerCache(url, token))?.data).toEqual(packet.buffer);
     localStorage.setItem("monori_token", "other");
     expect((await ledgerCache(url, "other"))?.data).toBeUndefined();
@@ -165,7 +169,37 @@ it("skips stale queued requests and terminates failed storage workers", async ()
             }
         },
     );
-    expect(await sqlitePage("page", () => false)).toBeUndefined();
-    await expect(sqlitePage("page", () => true)).rejects.toThrow("unavailable");
+    vi.stubGlobal("crypto", webcrypto);
+    const key = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, [
+        "encrypt",
+        "decrypt",
+    ]);
+    expect(await sqlitePage("page", () => false, key)).toBeUndefined();
+    await expect(sqlitePage("page", () => true, key)).rejects.toThrow("unavailable");
     expect(terminate).toHaveBeenCalledOnce();
+});
+
+it("rejects reordered, incomplete and spliced SQLite records", async () => {
+    install();
+    const key = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, [
+        "encrypt",
+        "decrypt",
+    ]);
+    const original = Uint8Array.from(
+        atob(
+            "TUZLTAFkAgQKMjAyNi0wMi0wMWQG0KfQsNC5AAAGbWFudWFsAAABCgIAAQIBA2FiYwADUlVCBDEyMzQBE2h0dHBzOi8vZXhhbXBsZS5vcmcAAAIKMjAyNi0wMi0wMfUBBtCn0LDQuQAABm1hbnVhbAAAAAIAAAABBAAAAAEGAQNhYmMK9QEAAQEyZA==",
+        ),
+        (c) => c.charCodeAt(0),
+    );
+    const { generation, records } = await sealRecords(key, original);
+    expect(records).toHaveLength(3);
+    expect(await openRecords(key, generation, records)).toEqual(original.buffer);
+    const other = await sealRecords(key, original);
+    for (const invalid of [
+        records.slice(1),
+        [...records].reverse(),
+        [records[0]!, records[1]!, other.records[2]!],
+    ]) {
+        expect(await openRecords(key, generation, invalid)).toBeUndefined();
+    }
 });

@@ -31,7 +31,7 @@ export async function ledgerCache(url: string, token: string | null) {
             {
                 name: "HKDF",
                 hash: "SHA-256",
-                salt: encoder.encode(name),
+                salt: encoder.encode(sqlite ? "monori-sqlite-rows-v1" : name),
                 info: encoder.encode(url),
             },
             material,
@@ -41,16 +41,19 @@ export async function ledgerCache(url: string, token: string | null) {
         );
         const address = `/__monori_cache__/ledger${url}`;
         const save = async (data: ArrayBuffer) => {
+            if (!cache) {
+                await sqlitePage(address, current, key, new Uint8Array(data));
+                return;
+            }
             const iv = crypto.getRandomValues(new Uint8Array(12));
             const encrypted = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, data);
-            if (!current()) return;
-            const blob = new Blob([iv, encrypted]);
-            if (cache) await cache.put(address, new Response(blob));
-            else await sqlitePage(address, current, new Uint8Array(await blob.arrayBuffer()));
+            if (current()) await cache.put(address, new Response(new Blob([iv, encrypted])));
         };
-        const payload = cache
-            ? await (await cache.match(address))?.arrayBuffer()
-            : await sqlitePage(address, current);
+        if (!cache) {
+            const data = await sqlitePage(address, current, key);
+            return data ? { save, data, etag: await pageTag(data) } : { save };
+        }
+        const payload = await (await cache.match(address))?.arrayBuffer();
         if (payload) {
             const data = await crypto.subtle
                 .decrypt({ name: "AES-GCM", iv: payload.slice(0, 12) }, key, payload.slice(12))

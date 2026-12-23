@@ -705,6 +705,18 @@ fn ledger_delta_preserves_order_identity_and_exact_amounts() {
         .unwrap()
     };
     let before = page(&[6, 5, 4, 3, 2, 1]);
+    let ends = Page::record_ends(&before).unwrap();
+    assert_eq!(ends.len(), 7);
+    for (id, pair) in (1..=6).rev().zip(ends.windows(2)) {
+        assert_eq!(
+            &before[pair[0] as usize..pair[1] as usize],
+            &page(&[id])[7..]
+        );
+    }
+    assert_eq!(Page::record_ends(&page(&[])).unwrap(), [7]);
+    assert!(Page::record_ends(&before[..before.len() - 1]).is_err());
+    assert!(Page::record_ends(&[before.as_slice(), &[0]].concat()).is_err());
+    assert!(Page::record_ends(b"MFKL\x01\x00\x89\x27").is_err());
     for after in [
         page(&[7, 6, 5, 4, 2, 1]),
         page(&[2, 1, 6, 5]),

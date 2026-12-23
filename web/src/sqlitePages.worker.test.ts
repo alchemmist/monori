@@ -1,11 +1,14 @@
+import { webcrypto } from "node:crypto";
 import { expect, it, vi } from "vitest";
 import type { PageRequest } from "./sqlitePages.js";
-const { pauseVfs, unpauseVfs, close, exec, selectValue } = vi.hoisted(() => ({
+const { pauseVfs, unpauseVfs, close, exec, selectArrays, finalize, stored } = vi.hoisted(() => ({
     pauseVfs: vi.fn(),
     unpauseVfs: vi.fn(),
     close: vi.fn(),
     exec: vi.fn(),
-    selectValue: vi.fn(),
+    selectArrays: vi.fn(),
+    finalize: vi.fn(),
+    stored: new Map<number, Uint8Array>(),
 }));
 vi.mock("@sqlite.org/sqlite-wasm", () => ({
     default: async () => ({
@@ -15,7 +18,18 @@ vi.mock("@sqlite.org/sqlite-wasm", () => ({
             OpfsSAHPoolDb: class {
                 close = close;
                 exec = exec;
-                selectValue = selectValue;
+                selectArrays = selectArrays;
+                transaction(fn: () => void) {
+                    fn();
+                }
+                prepare() {
+                    return {
+                        bind: ([, slot, record]: [string, number, Uint8Array]) => ({
+                            stepReset: () => stored.set(slot, record),
+                        }),
+                        finalize,
+                    };
+                }
             },
         }),
     }),
@@ -24,22 +38,27 @@ it("releases SQLite handles before returning a hit, miss, write or error", async
     const postMessage = vi.fn<(value: unknown) => void>();
     const scope = { postMessage, onmessage: vi.fn<(e: { data: PageRequest }) => void>() };
     vi.stubGlobal("self", scope);
+    vi.stubGlobal("crypto", webcrypto);
     try {
         await import("./sqlitePages.worker.js");
-        const data = { address: "a", directory: "test" };
-        const bytes = new Uint8Array([1, 2]);
-        selectValue
-            .mockReturnValueOnce(undefined)
-            .mockReturnValueOnce(bytes)
-            .mockImplementationOnce(() => {
-                throw new Error("IO");
-            });
+        const key = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, [
+            "encrypt",
+            "decrypt",
+        ]);
+        const data = { address: "a", directory: "test", key };
+        const bytes = new Uint8Array([77, 70, 75, 76, 1, 0, 0]);
+        selectArrays
+            .mockReturnValueOnce([])
+            .mockImplementationOnce(() => Array.from(stored.values(), (v) => [v]))
+            .mockImplementationOnce(() => [[new Uint8Array(16)], [null]]);
         for (const [i, request] of [data, { ...data, bytes }, data, data].entries()) {
             scope.onmessage({ data: request });
             await vi.waitFor(() => expect(postMessage).toHaveBeenCalledTimes(i + 1));
             expect(close).toHaveBeenCalledTimes(i + 1);
             expect(pauseVfs).toHaveBeenCalledTimes(i + 1);
         }
+        expect(finalize).toHaveBeenCalledOnce();
+        expect(stored.get(0)).not.toEqual(bytes);
         expect(unpauseVfs).toHaveBeenCalledTimes(3);
         expect(postMessage.mock.calls.map((args) => args[0])).toEqual([
             undefined,

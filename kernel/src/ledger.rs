@@ -61,6 +61,27 @@ impl Page {
         }
         Ok(page)
     }
+    /// Exclusive ends of the wire header and each row. Storage can split a
+    /// packet without exporting any financial fields to JavaScript.
+    pub fn record_ends(bytes: &[u8]) -> Result<Vec<u32>, String> {
+        let body = bytes.strip_prefix(MAGIC).ok_or("unsupported_ledger")?;
+        let ((_, count), mut tail) =
+            postcard::take_from_bytes::<(u32, u32)>(body).map_err(|_| "invalid_ledger")?;
+        if count as usize > MAX_ROWS || bytes.len() > u32::MAX as usize {
+            return Err("ledger_page_too_large".into());
+        }
+        let mut ends = Vec::with_capacity(count as usize + 1);
+        ends.push((bytes.len() - tail.len()) as u32);
+        for _ in 0..count {
+            let (_, rest) = postcard::take_from_bytes::<Row>(tail).map_err(|_| "invalid_ledger")?;
+            tail = rest;
+            ends.push((bytes.len() - tail.len()) as u32);
+        }
+        if !tail.is_empty() {
+            return Err("invalid_ledger".into());
+        }
+        Ok(ends)
+    }
     pub fn window(&self, offset: u32, limit: u32, category: Option<i64>) -> Vec<&Row> {
         self.rows
             .iter()

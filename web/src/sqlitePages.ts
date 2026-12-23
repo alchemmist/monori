@@ -3,12 +3,18 @@ let worker: Worker | undefined;
 export interface PageRequest {
     directory: string;
     address: string;
-    bytes?: Uint8Array;
+    key: CryptoKey;
+    bytes?: Uint8Array<ArrayBuffer>;
 }
 
 // One outstanding operation across tabs. The worker closes the database and
 // releases every synchronous file handle before acknowledging a request.
-export function sqlitePage(address: string, current: () => boolean, bytes?: Uint8Array) {
+export function sqlitePage(
+    address: string,
+    current: () => boolean,
+    key: CryptoKey,
+    bytes?: Uint8Array<ArrayBuffer>,
+) {
     return navigator.locks.request(directory, async () => {
         if (!current()) return;
         worker ??= new Worker(new URL("./sqlitePages.worker.ts", import.meta.url), {
@@ -28,7 +34,12 @@ export function sqlitePage(address: string, current: () => boolean, bytes?: Uint
                     if (event.data === null) fail();
                     else resolve(event.data);
                 };
-                const request: PageRequest = { directory, address, ...(bytes ? { bytes } : {}) };
+                const request: PageRequest = {
+                    directory,
+                    address,
+                    key,
+                    ...(bytes ? { bytes } : {}),
+                };
                 client.postMessage(request);
             });
         } catch (error) {

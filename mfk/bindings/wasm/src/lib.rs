@@ -38,6 +38,9 @@ impl BudgetBasis {
 pub struct LedgerPage(mfk::ledger::Page);
 #[wasm_bindgen]
 impl LedgerPage {
+    pub fn record_ends(packet: &[u8]) -> Result<Vec<u32>, String> {
+        mfk::ledger::Page::record_ends(packet)
+    }
     #[wasm_bindgen(constructor)]
     pub fn new(packet: &[u8]) -> Result<Self, String> {
         mfk::ledger::Page::load(packet).map(Self)
