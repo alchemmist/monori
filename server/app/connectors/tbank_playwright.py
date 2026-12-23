@@ -420,8 +420,6 @@ class TBankPlaywrightConnector(PlaywrightConnector):
         try:
             page.goto(self.URL_HOME, wait_until="domcontentloaded")
         except PlaywrightTimeoutError:
-            # Firefox can stall even on a DOM query after a navigation timeout.
-            # Bound recovery from the caller thread as well as inside Playwright.
             self._recovery_deadline = monotonic() + 10
             self.journey.mark("navigation_timeout")
             self._raise_if_auth_error(page)
