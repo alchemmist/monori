@@ -22,7 +22,13 @@ from starlette.responses import Response
 from monori.server.app import live, load_trace, mcp_server, pg_runtime, sync_schedule
 from monori.server.app.admin import record_api_usage
 from monori.server.app.auth import AuthenticatedUser, current_user
-from monori.server.app.deps import LIGHT_SNAPSHOT_TX_LIMIT, SnapshotResponse, conn, snapshot
+from monori.server.app.deps import (
+    LIGHT_SNAPSHOT_TX_LIMIT,
+    SnapshotResponse,
+    begin_ledger_read,
+    conn,
+    snapshot,
+)
 from monori.server.app.routers import (
     accounts,
     admin,
@@ -206,13 +212,16 @@ def get_snapshot(
         "Cache-Control": "private, no-store",
         "Vary": "Accept",
     }
+    binary = light and request.headers.get("accept") == SNAPSHOT_MEDIA
     c = conn()
     try:
         with load_trace.stage("db.snapshot"):
+            if binary:
+                headers["X-Monori-Ledger"] = begin_ledger_read(c, user.id)
             state = snapshot(c, user.id, tx_limit=limit if light else None)
     finally:
         c.close()
-    if light and request.headers.get("accept") == SNAPSHOT_MEDIA:
+    if binary:
         metadata = TypeAdapter(SnapshotResponse).dump_json(
             state, by_alias=True, exclude={"transactions"}
         )

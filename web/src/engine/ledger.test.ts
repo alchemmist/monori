@@ -238,3 +238,32 @@ it("sorts expanded pairs and splits as units and resolves off-window selections"
     expect(view.selectedRows(new Set(["pair"])).map((t) => t.id)).toEqual([3, 2]);
     expect(view.amount).toBe(-73);
 });
+
+it.each([true, false])(
+    "rejects same-count concurrent changes with at most one retry (%s)",
+    async (retry) => {
+        const { seed, page } = fixture();
+        const state = { ...buildSnapshot(), transactions: seed, transactionsTotal: 3 };
+        registerSeed(
+            seed,
+            new LedgerPage(
+                Uint8Array.from(
+                    atob("TUZLTAEDAQYKMjAyNi0wMy0wMfUBBtCn0LDQuQAABm1hbnVhbAAAAQQCAAAAAAAAAAAA"),
+                    (c) => c.charCodeAt(0),
+                ),
+            ),
+        );
+        const { revisions } = await import("./ledger.js");
+        revisions.set(state, "11");
+        revisions.set(page, "12");
+        useStore.setState({ snapshot: state });
+        const load = vi.spyOn(useStore.getState(), "load").mockResolvedValue(null);
+        await useStore
+            .getState()
+            .fillTransactions(undefined, new Map([[1, Promise.resolve(page)]]), "staged", retry);
+        expect(load).toHaveBeenCalledTimes(retry ? 1 : 0);
+        expect(useStore.getState().snapshot).toBe(state);
+        expect(historyIncomplete(state)).toBe(true);
+        load.mockRestore();
+    },
+);

@@ -1,4 +1,4 @@
-import { ledgers } from "./engine/ledger.js";
+import { ledgers, revisions } from "./engine/ledger.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Mock } from "vitest";
 import { BudgetBasis, LedgerPage } from "../mfk/mfk_wasm.js";
@@ -1083,7 +1083,11 @@ describe("api", () => {
             buffer.set(metadata, 8);
             buffer.set([77, 70, 75, 76, 1, 0, 0], 8 + metadata.length);
             return new Response(buffer, {
-                headers: { "Content-Type": media, "X-Monori-Cursor": "v1" },
+                headers: {
+                    "Content-Type": media,
+                    "X-Monori-Cursor": "v1",
+                    "X-Monori-Ledger": "9007199254740993",
+                },
             });
         };
         fetch
@@ -1094,6 +1098,7 @@ describe("api", () => {
         expect(snapshot).toEqual(snapshotResponse);
         expect(cursors.get(snapshot)).toBe("v1");
         expect(ledgers.has(snapshot.transactions)).toBe(true);
+        expect(revisions.get(snapshot)).toBe("9007199254740993");
         expect(new Headers(fetch.mock.calls[0]?.[1]?.headers).get("Accept")).toBe(media);
         await expect(api.snapshot({ light: true })).rejects.toThrow(
             "Inconsistent transaction count",
@@ -1116,9 +1121,12 @@ describe("api", () => {
         expect(() => new LedgerPage(packet.slice(0, -1))).toThrow();
         const window = vi.spyOn(LedgerPage.prototype, "window");
         const media = "application/vnd.monori.ledger";
-        fetch.mockResolvedValueOnce(new Response(packet, { headers: { "Content-Type": media } }));
+        fetch.mockResolvedValueOnce(
+            new Response(packet, { headers: { "Content-Type": media, "X-Monori-Ledger": "12" } }),
+        );
         const result = await api.transactions();
         expect(fetch.mock.calls[0]![1].headers).toMatchObject({ Accept: media });
+        expect(revisions.get(result)).toBe("12");
         expect(result.total).toBe(100);
         expect(result.rowCount).toBe(2);
         expect(window).not.toHaveBeenCalled();

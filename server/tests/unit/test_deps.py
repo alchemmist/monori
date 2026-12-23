@@ -2,7 +2,10 @@
 import json
 import sqlite3
 
-from monori.server.app.deps import serialize_transactions
+import pytest
+from fastapi import HTTPException
+
+from monori.server.app.deps import begin_ledger_read, serialize_transactions
 
 
 def test_serialize_transactions_uses_one_split_lookup_for_the_entire_page() -> None:
@@ -63,3 +66,14 @@ def test_serialize_transactions_uses_one_split_lookup_for_the_entire_page() -> N
     assert result[-1].refund_of_id == 1
     refund_queries = [statement for statement in statements if "matching AS" in statement]
     assert len(refund_queries) == 1
+
+
+def test_ledger_read_rejects_a_deleted_owner() -> None:
+    db = sqlite3.connect(":memory:")
+    try:
+        db.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, ledger_revision INTEGER)")
+        with pytest.raises(HTTPException) as error:
+            begin_ledger_read(db, 1)
+        assert error.value.status_code == 401
+    finally:
+        db.close()

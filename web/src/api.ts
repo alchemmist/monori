@@ -1,6 +1,6 @@
 import { retainPage } from "./engine/reportWorker.js";
 import { reconstruct } from "./ledgerDelta.js";
-import { packets, registerSeed, ledgerRows } from "./engine/ledger.js";
+import { packets, registerSeed, ledgerRows, revisions } from "./engine/ledger.js";
 import { ledgerCache, forgetLedger } from "./ledgerCache.js";
 import { LedgerPage } from "../mfk/mfk_wasm.js";
 import { beginLoad, durations, traceRead } from "./loadTrace.js";
@@ -173,7 +173,10 @@ async function readSnapshot(response: Response): Promise<Snapshot> {
     const transactions = ledgerRows.parse(page.window(0, page.count())).reverse();
     retainPage(page, new Uint8Array(buffer, 8 + size));
     registerSeed(transactions, page);
-    return { ...metadata, transactions };
+    const seed = { ...metadata, transactions };
+    const revision = response.headers.get("X-Monori-Ledger");
+    if (revision !== null) revisions.set(seed, revision);
+    return seed;
 }
 
 const ledgerMedia = "application/vnd.monori.ledger";
@@ -221,6 +224,8 @@ async function readLedgerPage(url: string, retry = false): Promise<TransactionPa
         },
     };
     retainPage(page, new Uint8Array(bytes));
+    const revision = response.headers.get("X-Monori-Ledger");
+    if (revision !== null) revisions.set(result, revision);
     packets.set(result, page);
     return result;
 }

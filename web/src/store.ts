@@ -1,5 +1,5 @@
 import { stopReports, addReportPage } from "./engine/reportWorker.js";
-import { LedgerFill, nativeSnapshot, packets, takeSeed } from "./engine/ledger.js";
+import { LedgerFill, nativeSnapshot, packets, takeSeed, revisions } from "./engine/ledger.js";
 import { forgetLedger } from "./ledgerCache.js";
 import { endLoad } from "./loadTrace.js";
 import { cursors } from "./live.js";
@@ -77,11 +77,13 @@ interface StoreState {
         budgetFloor?: number;
         ledgerEntry?: boolean;
         prefetch?: boolean;
+        retryRevision?: boolean;
     }) => Promise<string | null>;
     fillTransactions: (
         generation?: object,
         pages?: Pages,
         native?: boolean | "staged",
+        retryRevision?: boolean,
     ) => Promise<void>;
     notify: (toast: ToastMessage) => void;
     setBudget: (categoryId: Id, year: number, month: number, amount: number) => Promise<void>;
@@ -504,10 +506,17 @@ export const useStore = create<StoreState>((set, get) => ({
     /**
      * Budget-only clients receive one complete projection. Other routes page the ledger.
      */
-    async load({ preserveView = false, budgetFloor, ledgerEntry = false, prefetch = false } = {}) {
+    async load({
+        preserveView = false,
+        budgetFloor,
+        ledgerEntry = false,
+        prefetch = false,
+        retryRevision = true,
+    } = {}) {
         // claimed before the await, so two overlapping loads (React StrictMode
         // remounts, a reload during a fill) leave only the last one filling
         const request = (loadGeneration = {});
+        const ownerToken = localStorage.getItem("monori_token");
         const previous = get().snapshot;
         const warm =
             budgetFloor == null &&
@@ -566,6 +575,7 @@ export const useStore = create<StoreState>((set, get) => ({
             }
             if (
                 request !== loadGeneration ||
+                ownerToken !== localStorage.getItem("monori_token") ||
                 generation !== fillGeneration ||
                 (preserveView && mutationEpoch !== txMutationEpoch)
             )
@@ -575,8 +585,16 @@ export const useStore = create<StoreState>((set, get) => ({
             const total = snapshot.transactionsTotal ?? loaded;
             // Commit the first rows before paging, even on a cold lazy route.
             const start = () => {
-                if (generation === fillGeneration)
-                    void get().fillTransactions((fillGeneration = {}), pages, "staged");
+                if (
+                    generation === fillGeneration &&
+                    ownerToken === localStorage.getItem("monori_token")
+                )
+                    void get().fillTransactions(
+                        (fillGeneration = {}),
+                        pages,
+                        "staged",
+                        retryRevision,
+                    );
             };
             const staged = ledgerEntry && loaded < total;
             set({
@@ -600,7 +618,7 @@ export const useStore = create<StoreState>((set, get) => ({
                 set({ error, loading: false, txProgress: null });
             return error;
         }
-        void get().fillTransactions((fillGeneration = {}), pages, true);
+        void get().fillTransactions((fillGeneration = {}), pages, true, retryRevision);
         return null;
     },
 
@@ -610,7 +628,12 @@ export const useStore = create<StoreState>((set, get) => ({
      * recompute. Offsets count back from the newest row: a local insert during
      * the fill can shift them, and the id-dedupe in the merge absorbs that.
      */
-    async fillTransactions(generation = fillGeneration, pages, native = false) {
+    async fillTransactions(
+        generation = fillGeneration,
+        pages,
+        native = false,
+        retryRevision = true,
+    ) {
         const snapshot = get().snapshot;
         if (!snapshot) return;
         let offset = snapshot.transactions.length;
@@ -622,6 +645,7 @@ export const useStore = create<StoreState>((set, get) => ({
         set({ txProgress: { loaded: offset, total } });
         // chunks wait here until a flush, so a fast link doesn't re-run the
         // derived math once per chunk
+        const ownerToken = localStorage.getItem("monori_token");
         let published = snapshot;
         const direct = native !== false ? takeSeed(snapshot.transactions) : undefined;
         const ledger = new LedgerFill(snapshot.transactions, total);
@@ -651,6 +675,22 @@ export const useStore = create<StoreState>((set, get) => ({
                 if (generation !== fillGeneration) return;
                 const page = cached ?? (await api.transactions({ limit: TX_CHUNK, offset }));
                 if (generation !== fillGeneration) return;
+                if (ownerToken !== localStorage.getItem("monori_token"))
+                    throw new Error("Ledger session changed");
+                if (
+                    direct &&
+                    get().snapshot === published &&
+                    revisions.get(snapshot) !== revisions.get(page)
+                ) {
+                    if (!retryRevision) throw new Error("Ledger changed during refresh");
+                    const error = await get().load({
+                        preserveView: true,
+                        ledgerEntry: native === "staged",
+                        retryRevision: false,
+                    });
+                    if (error !== null) throw new Error(error);
+                    return;
+                }
                 if (direct) {
                     const packet = packets.get(page);
                     if (!packet || get().snapshot !== published || page.total !== total)

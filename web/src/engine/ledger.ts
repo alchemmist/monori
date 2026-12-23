@@ -4,6 +4,7 @@ import { transactionPageSchema } from "../apiSchemas.js";
 import { Ledger, type LedgerPage } from "../../mfk/mfk_wasm.js";
 import type { Snapshot, Transaction, TransactionPage } from "../types.js";
 
+export const revisions = new WeakMap<Snapshot | TransactionPage, string>();
 export const ledgers = new WeakMap<Transaction[], Ledger>();
 const seeds = new WeakMap<Transaction[], Ledger>();
 export function registerSeed(rows: Transaction[], page: LedgerPage) {
