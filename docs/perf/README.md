@@ -85,3 +85,22 @@ SQL spans contain no query text or parameters. One page uses one bound JSON ID
 list for all splits, regardless of page size, and reuses it for refund lookup.
 Run `bash scripts/pgtests/run.sh -k test_load_trace` against a disposable cluster
 to verify session reuse, rollback and trace propagation.
+
+## SQLite OPFS experiment
+
+In a disposable Chromium profile with synthetic data, set
+`localStorage.setItem('monori_ledger_storage', 'sqlite')` on the login page
+before signing in. Remove the setting and reload to return to Cache Storage.
+Run `web/e2e/sqlite-opfs.spec.ts` against the built application to check a cold
+page, a validated reload and logout cleanup. This setting contains no ledger data.
+
+The opt-in worker opens SQLite's synchronous access handle pool in a private
+OPFS directory under an origin-wide Web Lock. Each operation closes SQLite and
+pauses the pool before releasing the lock. The page key is a request address;
+only the payload is encrypted. SQLite does not receive session tokens or
+plaintext financial rows. A failed storage read becomes a network read. Logout
+requests removal of the directory, not secure erasure of the underlying disk.
+
+This is a storage baseline, not a row replica. It still validates each older
+page with the server and rebuilds the Rust ledger on reload. It does not
+provide offline authorization or persistent SQL indexes over financial fields.
