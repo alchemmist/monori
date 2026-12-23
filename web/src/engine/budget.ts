@@ -1,4 +1,4 @@
-import { nativeSnapshots } from "./ledger.js";
+import { nativeSnapshots, partialSnapshots } from "./ledger.js";
 import { amounts, budgetTable, number, utility, period } from "./kernel.js";
 import type { Account, BudgetCell, Category, Id, Snapshot, Transaction } from "../types.js";
 
@@ -70,7 +70,9 @@ export function budgetYears(
 ) {
     if (!snapshot) return { firstYear: floor, lastYear: current };
     const { budgets } = snapshot;
-    const dates = nativeSnapshots.get(snapshot)?.bounds();
+    const dates = (
+        nativeSnapshots.get(snapshot) ?? partialSnapshots.get(snapshot)?.ledger
+    )?.bounds();
     let bounds =
         snapshot.budgetView ??
         (dates?.length === 2

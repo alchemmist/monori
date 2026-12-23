@@ -96,6 +96,27 @@ impl Ledger {
     pub fn session(&self, metadata: &str) -> Result<Session, String> {
         self.0.session(metadata).map(Session)
     }
+    pub fn selection(&self, ids: &[i64]) -> Result<JsValue, JsValue> {
+        use serde::Serialize;
+        self.0
+            .selection(ids)?
+            .serialize(&serde_wasm_bindgen::Serializer::json_compatible())
+            .map_err(Into::into)
+    }
+    pub fn facets(&self) -> Result<JsValue, JsValue> {
+        use serde::Serialize;
+        self.0
+            .facets()
+            .serialize(&serde_wasm_bindgen::Serializer::json_compatible())
+            .map_err(Into::into)
+    }
+    pub fn table(&self, query: JsValue) -> Result<JsValue, JsValue> {
+        use serde::Serialize;
+        self.0
+            .table(serde_wasm_bindgen::from_value(query)?)
+            .serialize(&serde_wasm_bindgen::Serializer::json_compatible())
+            .map_err(Into::into)
+    }
     pub fn select(&self, filter: JsValue) -> Result<Vec<u32>, JsValue> {
         Ok(self.0.select(serde_wasm_bindgen::from_value(filter)?))
     }

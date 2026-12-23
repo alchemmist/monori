@@ -176,32 +176,65 @@ it("falls back to fresh reads on mixed servers and rejects truncated native fill
     read.mockRestore();
 });
 
-it("keeps progressive native fills private until the last page", async () => {
-    const { seed, page } = fixture();
-    registerSeed(
-        seed,
-        new LedgerPage(
-            Uint8Array.from(
-                atob("TUZLTAEDAQYKMjAyNi0wMy0wMfUBBtCn0LDQuQAABm1hbnVhbAAAAQQCAAAAAAAAAAAA"),
-                (c) => c.charCodeAt(0),
+it.each([true, "staged"] as const)(
+    "protects projections during a partial %s fill",
+    async (mode) => {
+        const { seed, page } = fixture();
+        registerSeed(
+            seed,
+            new LedgerPage(
+                Uint8Array.from(
+                    atob("TUZLTAEDAQYKMjAyNi0wMy0wMfUBBtCn0LDQuQAABm1hbnVhbAAAAQQCAAAAAAAAAAAA"),
+                    (c) => c.charCodeAt(0),
+                ),
             ),
-        ),
+        );
+        const state = { ...buildSnapshot(), transactions: seed, transactionsTotal: 5002 };
+        useStore.setState({ snapshot: state });
+        page.total = 5002;
+        vi.spyOn(packets.get(page)!, "count").mockReturnValueOnce(5000);
+        const { api } = await import("../api.js");
+        const read = vi.spyOn(api, "transactions").mockImplementationOnce(async () => {
+            expect(useStore.getState().txProgress?.loaded).toBe(5001);
+            const current = useStore.getState().snapshot!;
+            if (mode === "staged") {
+                expect(historyIncomplete(current)).toBe(true);
+                expect(current.transactions.map((t) => t.id)).toEqual([1, 2, 3]);
+            } else expect(current).toBe(state);
+            throw new Error("offline");
+        });
+        await useStore
+            .getState()
+            .fillTransactions(undefined, new Map([[1, Promise.resolve(page)]]), mode);
+        expect(read).toHaveBeenCalledOnce();
+        expect(useStore.getState().toast?.content).toContain("offline");
+        expect(historyIncomplete(state)).toBe(true);
+        read.mockRestore();
+    },
+);
+
+it("sorts expanded pairs and splits as units and resolves off-window selections", async () => {
+    const { ledgerTable } = await import("./ledgerTable.js");
+    const { all } = fixture();
+    const rows = all.map((t, i) =>
+        i === 0 ? t : { ...t, transferId: "pair", amount: i === 1 ? 150 : -100 },
     );
-    const state = { ...buildSnapshot(), transactions: seed, transactionsTotal: 5002 };
-    useStore.setState({ snapshot: state });
-    page.total = 5002;
-    vi.spyOn(packets.get(page)!, "count").mockReturnValueOnce(5000);
-    const { api } = await import("../api.js");
-    const read = vi.spyOn(api, "transactions").mockImplementationOnce(async () => {
-        expect(useStore.getState().txProgress?.loaded).toBe(5001);
-        expect(useStore.getState().snapshot).toBe(state);
-        throw new Error("offline");
+    const ledger = new Ledger(rows);
+    const view = ledgerTable(ledger, {
+        filter: {},
+        range: [null, null],
+        transfers: true,
+        expanded: ["pair", "s1"],
+        sort: { column: "Amount", direction: "ascending" },
     });
-    await useStore
-        .getState()
-        .fillTransactions(undefined, new Map([[1, Promise.resolve(page)]]), true);
-    expect(read).toHaveBeenCalledOnce();
-    expect(useStore.getState().toast?.content).toContain("offline");
-    expect(historyIncomplete(state)).toBe(true);
-    read.mockRestore();
+    expect(view.selectionKeys).toEqual([1, null, null, "pair", null, null]);
+    expect(view.slice(1, 6).map((t) => t.kind)).toEqual([
+        "split",
+        "split",
+        "transfer",
+        "leg",
+        "leg",
+    ]);
+    expect(view.selectedRows(new Set(["pair"])).map((t) => t.id)).toEqual([3, 2]);
+    expect(view.amount).toBe(-73);
 });

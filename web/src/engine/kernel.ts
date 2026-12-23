@@ -1,4 +1,4 @@
-import { ledgers, nativeSnapshots } from "./ledger.js";
+import { ledgers, nativeSnapshots, partialSnapshots } from "./ledger.js";
 import { durations } from "../loadTrace.js";
 import { z } from "zod";
 import init, { BudgetBasis, calculate, Session } from "../../mfk/mfk_wasm.js";
@@ -126,8 +126,9 @@ const books = new WeakMap<
 >();
 export function historyIncomplete(snapshot: Snapshot) {
     return (
-        !nativeSnapshots.has(snapshot) &&
-        (snapshot.transactionsTotal ?? 0) > snapshot.transactions.length
+        partialSnapshots.has(snapshot) ||
+        (!nativeSnapshots.has(snapshot) &&
+            (snapshot.transactionsTotal ?? 0) > snapshot.transactions.length)
     );
 }
 function compile(snapshot: Snapshot, floor: string, grid = false) {

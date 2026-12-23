@@ -77,20 +77,31 @@ export function takeSeed(rows: Transaction[]) {
 
 // A projection can consume the complete Rust ledger without first creating
 // thousands of JS objects. Only legacy row readers trigger this accessor.
-export function nativeSnapshot(seed: Snapshot, ledger: Ledger, total: number): Snapshot {
+export const partialSnapshots = new WeakMap<object, { loaded: number; ledger: Ledger }>();
+export function nativeSnapshot(
+    seed: Snapshot,
+    ledger: Ledger,
+    total: number,
+    progress?: { loaded: number; current: () => number },
+): Snapshot {
     let rows: Transaction[] | undefined;
     const result = {
         ...seed,
         transactionsTotal: total,
         get transactions() {
             if (!rows) {
-                rows = ledgerRows.parse(ledger.window(0, total));
-                ledgers.set(rows, ledger);
+                rows = ledgerRows.parse(
+                    progress
+                        ? ledger.window(progress.current() - progress.loaded, progress.loaded)
+                        : ledger.window(0, total),
+                );
+                if (!progress) ledgers.set(rows, ledger);
             }
             return rows;
         },
     };
-    nativeSnapshots.set(result, ledger);
+    if (progress) partialSnapshots.set(result, { loaded: progress.loaded, ledger });
+    else nativeSnapshots.set(result, ledger);
     return result;
 }
 

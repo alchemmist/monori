@@ -307,3 +307,185 @@ impl Page {
         .encode()
     }
 }
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TableQuery {
+    filter: Filter,
+    range: [Option<i64>; 2],
+    transfers: bool,
+    expanded: std::collections::BTreeSet<String>,
+    sort: Option<TableSort>,
+}
+#[derive(Deserialize)]
+struct TableSort {
+    column: Column,
+    direction: Direction,
+}
+#[derive(Deserialize)]
+enum Column {
+    Date,
+    Amount,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Direction {
+    Ascending,
+    Descending,
+}
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Table {
+    pub count: usize,
+    total: usize,
+    amount_bounds: Option<[i64; 2]>,
+    transfer_count: usize,
+    amount: String,
+    pub keys: Vec<i64>,
+    pairs: BTreeMap<String, String>,
+}
+#[derive(Serialize)]
+pub struct Facets<'a> {
+    cards: std::collections::BTreeSet<&'a str>,
+    currencies: std::collections::BTreeSet<&'a str>,
+    accounts: std::collections::BTreeSet<i64>,
+    refunds: Vec<&'a Row>,
+}
+impl Ledger {
+    pub fn facets(&self) -> Facets<'_> {
+        let mut result = Facets {
+            cards: Default::default(),
+            currencies: Default::default(),
+            accounts: Default::default(),
+            refunds: Vec::new(),
+        };
+        for row in &self.rows {
+            if !row.card.is_empty() {
+                result.cards.insert(&row.card);
+            }
+            if row.currency.is_empty() {
+                result.accounts.insert(row.account_id);
+            } else {
+                result.currencies.insert(&row.currency);
+            }
+            if !row.refund_ids.is_empty() || row.refund_of_id.is_some() {
+                result.refunds.push(row);
+            }
+        }
+        result
+    }
+    pub fn table(&self, query: TableQuery) -> Table {
+        let mut legs = BTreeMap::<&str, Vec<&Row>>::new();
+        if query.transfers {
+            for row in &self.rows {
+                if let Some(id) = row.transfer_id.as_deref() {
+                    legs.entry(id).or_default().push(row);
+                }
+            }
+        }
+        let mut groups = Vec::new();
+        let mut seen = std::collections::BTreeSet::new();
+        let mut table = Table {
+            count: 0,
+            total: 0,
+            amount_bounds: None,
+            transfer_count: 0,
+            amount: String::new(),
+            keys: Vec::new(),
+            pairs: BTreeMap::new(),
+        };
+        let mut sum = 0i128;
+        for pos in self.select(query.filter) {
+            let row = &self.rows[self.rows.len() - 1 - pos as usize];
+            let visible = !row.hidden && (query.transfers || row.transfer_id.is_none());
+            if visible {
+                table.total += 1;
+                let bounds = table.amount_bounds.get_or_insert([row.amount; 2]);
+                bounds[0] = bounds[0].min(row.amount);
+                bounds[1] = bounds[1].max(row.amount);
+            }
+            if query.range[0].is_some_and(|min| row.amount < min)
+                || query.range[1].is_some_and(|max| row.amount > max)
+            {
+                continue;
+            }
+            let first = row.transfer_id.as_ref().is_none_or(|id| seen.insert(id));
+            if !visible {
+                continue;
+            }
+            table.count += 1;
+            sum += i128::from(row.amount);
+            if let Some(id) = row.transfer_id.as_deref()
+                && let Some([a, b]) = legs.get(id).map(Vec::as_slice)
+            {
+                let (out, incoming) = if a.amount < 0 { (*a, *b) } else { (*b, *a) };
+                if out.amount < 0 && incoming.amount > 0 {
+                    if first {
+                        groups.push((out, Some(incoming)));
+                    }
+                    continue;
+                }
+            }
+            groups.push((row, None));
+        }
+        table.amount = sum.to_string();
+        table.transfer_count = seen.len();
+        if let Some(sort) = query.sort {
+            groups.sort_by(|(a, ai), (b, bi)| {
+                let order = match sort.column {
+                    Column::Date => a.date.cmp(&b.date),
+                    Column::Amount => ai.unwrap_or(a).amount.cmp(&bi.unwrap_or(b).amount),
+                };
+                match sort.direction {
+                    Direction::Ascending => order,
+                    Direction::Descending => order.reverse(),
+                }
+            });
+        }
+        for (row, partner) in groups {
+            if let Some(incoming) = partner {
+                let id = row.transfer_id.as_ref().unwrap();
+                table.pairs.insert(row.id.to_string(), id.clone());
+                table.keys.extend([row.id, incoming.id]);
+                if query.expanded.contains(id) {
+                    table.keys.extend([-row.id, 0, -incoming.id, 0]);
+                }
+            } else {
+                table
+                    .keys
+                    .extend([row.id, if row.transfer_id.is_some() { -1 } else { 0 }]);
+                if !row.splits.is_empty() && query.expanded.contains(&format!("s{}", row.id)) {
+                    for i in 1..=row.splits.len() {
+                        table.keys.extend([-row.id, i as i64]);
+                    }
+                }
+            }
+        }
+        table
+    }
+}
+
+#[derive(Serialize)]
+pub struct Selection {
+    amount: String,
+    splittable: bool,
+}
+impl Ledger {
+    pub fn selection(&self, ids: &[i64]) -> Result<Selection, String> {
+        let mut sum = 0i128;
+        let mut splittable = true;
+        for &id in ids {
+            let row = self.lookup(id).ok_or("unknown_ledger_row")?;
+            sum += i128::from(row.amount);
+            splittable &= !row.hidden
+                && row.transfer_id.is_none()
+                && row.amount.unsigned_abs() >= 2
+                && row.refund_of_id.is_none()
+                && row.refund_ids.is_empty();
+        }
+        Ok(Selection {
+            amount: sum.to_string(),
+            splittable,
+        })
+    }
+}

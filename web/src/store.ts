@@ -77,7 +77,11 @@ interface StoreState {
         ledgerEntry?: boolean;
         prefetch?: boolean;
     }) => Promise<string | null>;
-    fillTransactions: (generation?: object, pages?: Pages, native?: boolean) => Promise<void>;
+    fillTransactions: (
+        generation?: object,
+        pages?: Pages,
+        native?: boolean | "staged",
+    ) => Promise<void>;
     notify: (toast: ToastMessage) => void;
     setBudget: (categoryId: Id, year: number, month: number, amount: number) => Promise<void>;
     fillBudgetForward: (categoryId: Id, year: number, month: number) => Promise<number>;
@@ -563,7 +567,7 @@ export const useStore = create<StoreState>((set, get) => ({
             // Commit the first rows before paging, even on a cold lazy route.
             const start = () => {
                 if (generation === fillGeneration)
-                    void get().fillTransactions((fillGeneration = {}), pages);
+                    void get().fillTransactions((fillGeneration = {}), pages, "staged");
             };
             const staged = ledgerEntry && loaded < total;
             set({
@@ -609,7 +613,8 @@ export const useStore = create<StoreState>((set, get) => ({
         set({ txProgress: { loaded: offset, total } });
         // chunks wait here until a flush, so a fast link doesn't re-run the
         // derived math once per chunk
-        const direct = native ? takeSeed(snapshot.transactions) : undefined;
+        let published = snapshot;
+        const direct = native !== false ? takeSeed(snapshot.transactions) : undefined;
         const ledger = new LedgerFill(snapshot.transactions, total);
         let pending: Transaction[] = [];
         let flushedAt = now();
@@ -639,7 +644,7 @@ export const useStore = create<StoreState>((set, get) => ({
                 if (generation !== fillGeneration) return;
                 if (direct) {
                     const packet = packets.get(page);
-                    if (!packet || get().snapshot !== snapshot || page.total !== total)
+                    if (!packet || get().snapshot !== published || page.total !== total)
                         return await get().fillTransactions(generation);
                     const count = packet.count();
                     if (count !== Math.min(TX_CHUNK, total - offset))
@@ -654,7 +659,13 @@ export const useStore = create<StoreState>((set, get) => ({
                         });
                         return;
                     }
-                    set({ txProgress: { loaded: offset, total } });
+                    if (native === "staged") {
+                        published = nativeSnapshot(snapshot, direct, total, {
+                            loaded: offset,
+                            current: () => offset,
+                        });
+                        set({ snapshot: published, txProgress: { loaded: offset, total } });
+                    } else set({ txProgress: { loaded: offset, total } });
                     continue;
                 }
                 const rows = page.rows;

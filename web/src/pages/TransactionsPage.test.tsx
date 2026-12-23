@@ -1,5 +1,5 @@
 import { Ledger } from "../../mfk/mfk_wasm.js";
-import { ledgers } from "../engine/ledger.js";
+import { ledgers, nativeSnapshot } from "../engine/ledger.js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
     act,
@@ -2087,4 +2087,38 @@ describe("TransactionsPage", () => {
         await user.keyboard("{Escape}");
         await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     });
+});
+
+it("renders and selects a native window without requesting the history", async () => {
+    resetStore();
+    window.history.replaceState({}, "", "/transactions?sort=Amount&direction=ascending&category=2");
+    const rows = Array.from({ length: 500 }, (_, i) => ({
+        ...tx(i + 1),
+        amount: -(i + 1),
+        currency: i === 0 ? "" : "RUB",
+        card: "Visa",
+        hidden: false,
+        splits: [],
+        refundIds: [],
+        refundAmounts: {},
+    }));
+    const ledger = new Ledger(rows);
+    const state = seed({ accounts: [{ ...accounts[0]!, currency: "RUB" }], transactions: [] });
+    useStore.setState({ snapshot: nativeSnapshot(state, ledger, 500) });
+    const full = vi.spyOn(ledger, "window");
+    const lookup = vi.spyOn(ledger, "lookup");
+    renderUI(<TransactionsPage />);
+    fireEvent.click(screen.getByLabelText("Select transaction 500"));
+    expect(screen.getByLabelText("Select transaction 500")).toBeChecked();
+    const before = lookup.mock.calls.length;
+    fireEvent.keyDown(document, { key: "a", ctrlKey: true });
+    expect(screen.getByLabelText("Deselect all transactions")).toBeChecked();
+    expect(lookup.mock.calls.length).toBe(before);
+    expect(lookup.mock.calls.length).toBeLessThan(150);
+    expect(full).not.toHaveBeenCalled();
+    vi.mocked(api.bulkTransactions).mockRejectedValueOnce(new Error("offline"));
+    await act(async () =>
+        fireEvent.click(screen.getByRole("button", { name: "Hide transactions" })),
+    );
+    expect(api.bulkTransactions).toHaveBeenCalled();
 });

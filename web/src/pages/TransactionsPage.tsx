@@ -1,4 +1,5 @@
-import { ledgers } from "../engine/ledger.js";
+import { facets, ledgerTable } from "../engine/ledgerTable.js";
+import { ledgers, nativeSnapshots, partialSnapshots } from "../engine/ledger.js";
 import {
     allColumns,
     allLabels,
@@ -194,7 +195,7 @@ export default function TransactionsPage({ createRule }: { createRule?: (ids: nu
         const a = snapshot.transactions.find((t) => t.id === pair.out)?.date.slice(0, 10);
         const b = snapshot.transactions.find((t) => t.id === pair.incoming)?.date.slice(0, 10);
         return a !== undefined && b !== undefined ? (a < b ? [a, b] : [b, a]) : null;
-    }, [pair, snapshot.transactions]);
+    }, [pair, snapshot]);
     const [customRange, setDateRange] = useState<DateRange | undefined>(() => {
         const from = params.get("from") ?? "";
         const to = params.get("to") ?? "";
@@ -411,11 +412,61 @@ export default function TransactionsPage({ createRule }: { createRule?: (ids: nu
         return [uncategorized, ...clone];
     };
 
+    const partial = partialSnapshots.get(snapshot);
+    const source = useMemo(() => {
+        const ledger = nativeSnapshots.get(snapshot);
+        return partial ?? (ledger ? { ledger } : undefined);
+    }, [partial, snapshot]);
+    const native =
+        link === null &&
+        !showHidden &&
+        (hiddenTx?.length ?? 0) === 0 &&
+        [...catFilter, ...acctFilter].every(
+            (id) =>
+                id === "none" || (Number.isSafeInteger(Number(id)) && String(Number(id)) === id),
+        )
+            ? source
+            : undefined;
+    const info = useMemo(() => (native ? facets.parse(native.ledger.facets()) : null), [native]);
     const combined = useMemo(
-        () => mergeTransactions(snapshot.transactions, hiddenTx ?? []),
-        [snapshot.transactions, hiddenTx],
+        () => (native ? [] : mergeTransactions(snapshot.transactions, hiddenTx ?? [])),
+        [native, snapshot, hiddenTx],
     );
-
+    const view = useMemo(
+        () =>
+            native
+                ? ledgerTable(native.ledger, {
+                      filter: {
+                          query,
+                          dates: dateRange,
+                          accounts: acctFilter.map(Number),
+                          cards: cardFilter,
+                          currencies: currencyFilter,
+                          accountCurrencies: accounts.map((a) => [a.id, a.currency]),
+                          categories: catFilter.filter((id) => id !== "none").map(Number),
+                          uncategorized: catFilter.includes("none"),
+                      },
+                      range: amountRange,
+                      transfers: showTransfers,
+                      expanded: [...expanded],
+                      sort,
+                  })
+                : null,
+        [
+            native,
+            query,
+            dateRange,
+            acctFilter,
+            cardFilter,
+            currencyFilter,
+            accounts,
+            catFilter,
+            amountRange,
+            showTransfers,
+            expanded,
+            sort,
+        ],
+    );
     const currencyOf = useMemo(
         () => (t: Pick<Transaction, "currency" | "accountId">) =>
             (t.currency ?? "") || (acctById.get(t.accountId)?.currency ?? ""),
@@ -424,7 +475,15 @@ export default function TransactionsPage({ createRule }: { createRule?: (ids: nu
     const metadata = useMemo(() => {
         const cards = new Set(cardFilter);
         const currencies = new Set(currencyFilter);
-        let latestDate: string | undefined;
+        let latestDate: string | undefined = native?.ledger.bounds().at(-1)?.slice(0, 10);
+        if (info) {
+            for (const card of info.cards) cards.add(card);
+            for (const code of info.currencies) currencies.add(code);
+            for (const id of info.accounts) {
+                const code = acctById.get(id)?.currency;
+                if (code != null && code !== "") currencies.add(code);
+            }
+        }
         for (const row of combined) {
             const date = row.date.slice(0, 10);
             if (latestDate === undefined || date > latestDate) latestDate = date;
@@ -433,9 +492,12 @@ export default function TransactionsPage({ createRule }: { createRule?: (ids: nu
             if (currency) currencies.add(currency);
         }
         return { cards: [...cards].sort(), currencies: [...currencies].sort(), latestDate };
-    }, [combined, currencyOf, cardFilter, currencyFilter]);
+    }, [combined, currencyOf, cardFilter, currencyFilter, native, info, acctById]);
 
-    const refundTotals = useMemo(() => reserveRefunds(combined, []).totals, [combined]);
+    const refundTotals = useMemo(
+        () => reserveRefunds(info?.refunds ?? combined, []).totals,
+        [combined, info],
+    );
 
     const amountSourceRows = useMemo(() => {
         const q = query.trim().toLowerCase();
@@ -515,6 +577,7 @@ export default function TransactionsPage({ createRule }: { createRule?: (ids: nu
     // signed, not absolute: income and expenses live on opposite sides of zero,
     // and a range that ignores the sign cannot tell "-500 ₽" from "+500 ₽"
     const { filtered, transferCount, hiddenCount, amountBounds, total } = useMemo(() => {
+        if (view) return { ...view, filtered: [], hiddenCount: 0 };
         const transfers = new Set<string>();
         let hiddenCount = 0;
         let total = 0;
@@ -539,11 +602,12 @@ export default function TransactionsPage({ createRule }: { createRule?: (ids: nu
         });
         const amountBounds: [number, number] | null = total ? [min, max] : null;
         return { filtered, transferCount: transfers.size, hiddenCount, amountBounds, total };
-    }, [amountSourceRows, amountRange, showHidden, showTransfers]);
+    }, [amountSourceRows, amountRange, showHidden, showTransfers, view]);
 
     // the two legs of a transfer are one row here; every item is still exactly
     // one row tall, so the windowing math below stays on a fixed row height
     const items = useMemo<LedgerItem[]>(() => {
+        if (view) return [];
         const merged = mergeTransferRows(filtered, snapshot.transactions, expanded, sort);
         const result: LedgerItem[] = [];
         for (const item of merged) {
@@ -564,10 +628,11 @@ export default function TransactionsPage({ createRule }: { createRule?: (ids: nu
             );
         }
         return result;
-    }, [filtered, snapshot.transactions, expanded, sort]);
+    }, [filtered, snapshot, expanded, sort, view]);
 
     // Numeric keys select ordinary transactions; string keys select whole pairs.
     const { selectionKeys, selectionMembers } = useMemo(() => {
+        if (view) return view;
         const selectionMembers = new Map<Id | string, Id | Id[]>();
         const selectionKeys = items.map((item) => {
             if (item.kind === "transfer") {
@@ -581,7 +646,7 @@ export default function TransactionsPage({ createRule }: { createRule?: (ids: nu
             return null;
         });
         return { selectionKeys, selectionMembers };
-    }, [items]);
+    }, [items, view]);
     const selected = useMemo(() => {
         const visible = new Set([...selection].filter((id) => selectionMembers.has(id)));
         return visible.size === selection.size ? selection : visible;
@@ -591,14 +656,23 @@ export default function TransactionsPage({ createRule }: { createRule?: (ids: nu
         () => [...selected].filter((id) => typeof id === "string"),
         [selected],
     );
+    const bulkSelection = useMemo(
+        () => (selected.size > 32 ? view?.bulk(selected) : undefined),
+        [selected, view],
+    );
+    const nativeSelection = useMemo(
+        () => (selected.size && !bulkSelection ? view?.selectedRows(selected) : undefined),
+        [selected, view, bulkSelection],
+    );
     const chosen = useMemo(
         () =>
-            selected.size
+            nativeSelection?.filter((t) => t.transferId == null) ??
+            (selected.size
                 ? items.flatMap((item) =>
                       item.kind === "tx" && selected.has(item.tx.id) ? [item.tx] : [],
                   )
-                : [],
-        [items, selected],
+                : []),
+        [items, selected, nativeSelection],
     );
     const outgoing = chosen.find((t) => t.amount < 0);
     const incoming = chosen.find((t) => t.amount > 0);
@@ -622,7 +696,8 @@ export default function TransactionsPage({ createRule }: { createRule?: (ids: nu
         (outgoing.accountId !== incoming.accountId || hasOtherAccount(outgoing.accountId));
     const canSplit =
         transferIds.length === 0 &&
-        chosen.every((t) => t.hidden !== true && Math.abs(t.amount) >= 2 && noRefund(t));
+        (bulkSelection?.splittable ??
+            chosen.every((t) => t.hidden !== true && Math.abs(t.amount) >= 2 && noRefund(t)));
     const runBulk = async (action: "hide" | "unhide" | "delete", rows: Transaction[]) => {
         setBulkBusy(true);
         try {
@@ -662,6 +737,10 @@ export default function TransactionsPage({ createRule }: { createRule?: (ids: nu
     const restore = chosen.length > 0 && chosen.every((t) => t.hidden === true);
     const mixedVisibility = !restore && chosen.some((t) => t.hidden === true);
     const changeVisibility = () => {
+        if (bulkSelection) {
+            void runBulk("hide", bulkSelection.read());
+            return;
+        }
         if (chosen.length > 1) {
             void runBulk(restore ? "unhide" : "hide", chosen);
             return;
@@ -782,7 +861,9 @@ export default function TransactionsPage({ createRule }: { createRule?: (ids: nu
             target.scrollIntoView({ behavior: "smooth", block: "center" });
             return;
         }
-        const index = items.findIndex((item) => item.kind === "tx" && item.tx.id === txId);
+        const index = view
+            ? selectionKeys.indexOf(txId)
+            : items.findIndex((item) => item.kind === "tx" && item.tx.id === txId);
         const body = bodyRef.current;
         if (index < 0 || !body) {
             notify({ title: "Linked transaction is hidden by the current filters" });
@@ -801,7 +882,8 @@ export default function TransactionsPage({ createRule }: { createRule?: (ids: nu
         (loadingLink && !linkFailed);
     const incomplete =
         (showHidden && hiddenTx === null) ||
-        snapshot.transactions.length < (snapshot.transactionsTotal ?? 0);
+        partial !== undefined ||
+        (!native && snapshot.transactions.length < (snapshot.transactionsTotal ?? 0));
     const restoring = useLedgerReloadScroll(pending, incomplete);
 
     const selectAll = useEffectEvent((event: KeyboardEvent) => {
@@ -823,6 +905,7 @@ export default function TransactionsPage({ createRule }: { createRule?: (ids: nu
         setSelected(new Set(selectionMembers.keys()));
     });
     const summaryRows = useMemo(() => {
+        if (nativeSelection) return nativeSelection;
         if (!selected.size) return filtered;
         // Walk the full sorted ledger, never the mounted window or expanded child rows.
         const rows: Transaction[] = [];
@@ -832,17 +915,24 @@ export default function TransactionsPage({ createRule }: { createRule?: (ids: nu
             if (item.kind === "tx" && selected.has(item.tx.id)) rows.push(item.tx);
         }
         return rows;
-    }, [filtered, items, selected]);
+    }, [filtered, items, selected, nativeSelection]);
     const summaryAmount = useMemo(
-        () => summaryRows.reduce((sum, tx) => sum + tx.amount, 0),
-        [summaryRows],
+        () =>
+            bulkSelection?.amount ??
+            (view && !selected.size
+                ? view.amount
+                : summaryRows.reduce((sum, tx) => sum + tx.amount, 0)),
+        [summaryRows, view, selected, bulkSelection],
     );
     const copySelected = useEffectEvent((event: ClipboardEvent) => {
         if (!selected.size || !event.clipboardData || !ledgerShortcut(event)) return;
         const text = window.getSelection();
         if (text && !text.isCollapsed && text.anchorNode?.parentElement?.closest(".tx-summary"))
             return;
-        event.clipboardData.setData("text/plain", transactionCsv(summaryRows, acctById, catById));
+        event.clipboardData.setData(
+            "text/plain",
+            transactionCsv(bulkSelection?.read() ?? summaryRows, acctById, catById),
+        );
         event.preventDefault();
     });
     useEffect(() => {
@@ -1155,15 +1245,18 @@ export default function TransactionsPage({ createRule }: { createRule?: (ids: nu
         const row = bodyRef.current?.querySelector("tr.cat-row");
         const h = row?.getBoundingClientRect().height;
         if (h != null && h !== 0 && Math.abs(h - rowH) > 0.5) setRowH(h);
-    }, [items.length, rowH]);
+    }, [selectionKeys.length, rowH]);
 
     const { start, end, padTop, padBottom } = useWindowedRows({
-        count: items.length,
+        count: selectionKeys.length,
         rowHeight: rowH,
         anchorRef: bodyRef,
     });
-    useLedgerMotion(bodyRef, items, start, end, rowH);
-    const visibleRows = items.slice(start, end);
+    useLedgerMotion(bodyRef, selectionKeys, start, end, rowH);
+    const visibleRows = useMemo(
+        () => view?.slice(start, end) ?? items.slice(start, end),
+        [view, items, start, end],
+    );
 
     // a new filter/search jumps back to the top so you're never left staring at
     // a blank gap where you'd scrolled past the (now shorter) list
@@ -1218,7 +1311,7 @@ export default function TransactionsPage({ createRule }: { createRule?: (ids: nu
                         tooltip={single ? undefined : "Open a split tab for each transaction"}
                         icon={Scissors}
                         onClick={() => {
-                            openSplitTabs(chosen.map((t) => t.id));
+                            openSplitTabs(bulkSelection?.ids ?? chosen.map((t) => t.id));
                             setSelected(new Set());
                         }}
                     />
@@ -1274,7 +1367,7 @@ export default function TransactionsPage({ createRule }: { createRule?: (ids: nu
                 )}
                 <Action
                     label={
-                        transferIds.length === 1 && !chosen.length
+                        transferIds.length === 1 && selected.size === 1
                             ? "Delete both transactions"
                             : selected.size === 1
                               ? "Delete transaction"
@@ -1283,12 +1376,14 @@ export default function TransactionsPage({ createRule }: { createRule?: (ids: nu
                     icon={TrashBin}
                     danger
                     onClick={() => {
-                        const legs = items.flatMap((item) =>
-                            item.kind === "transfer" && selected.has(item.transferId)
-                                ? [item.out, item.in]
-                                : [],
-                        );
-                        setDeleting([...chosen, ...legs]);
+                        const legs =
+                            nativeSelection?.filter((t) => t.transferId != null) ??
+                            items.flatMap((item) =>
+                                item.kind === "transfer" && selected.has(item.transferId)
+                                    ? [item.out, item.in]
+                                    : [],
+                            );
+                        setDeleting(bulkSelection?.read() ?? [...chosen, ...legs]);
                     }}
                 />
             </>
@@ -1362,7 +1457,7 @@ export default function TransactionsPage({ createRule }: { createRule?: (ids: nu
                         bounds={amountBounds}
                         range={amountRange}
                         onRangeChange={resetScroll(setAmountRange)}
-                        count={filtered.length}
+                        count={view?.count ?? filtered.length}
                         total={total}
                     />
                     <InlineSelect
@@ -1475,8 +1570,11 @@ export default function TransactionsPage({ createRule }: { createRule?: (ids: nu
                     }}
                 />
                 <TransactionCount
-                    count={filtered.length}
-                    rows={snapshot.transactions.length}
+                    count={view?.count ?? filtered.length}
+                    rows={
+                        partial?.loaded ??
+                        (native ? snapshot.transactionsTotal! : snapshot.transactions.length)
+                    }
                     progress={txProgress}
                     live={link !== null}
                     message={
@@ -1601,7 +1699,7 @@ export default function TransactionsPage({ createRule }: { createRule?: (ids: nu
                                 />
                             </tr>
                         )}
-                        {filtered.length === 0 && (
+                        {(view?.count ?? filtered.length) === 0 && (
                             <tr>
                                 <td
                                     colSpan={columns.length + 1}
@@ -1621,7 +1719,10 @@ export default function TransactionsPage({ createRule }: { createRule?: (ids: nu
             <div className="glass tx-summary" role="group" aria-label="Transaction summary">
                 <span>
                     {hasSelection ? "Selected" : pending || incomplete ? "Loaded" : "Count"}{" "}
-                    <b>{summaryRows.length}</b>
+                    <b>
+                        {bulkSelection?.ids.length ??
+                            (view && !selected.size ? view.count : summaryRows.length)}
+                    </b>
                 </span>
                 <span>
                     Sum <b>{transactionMoney(summaryAmount)}</b>
