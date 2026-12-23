@@ -39,12 +39,13 @@ it("discards a budget if another tab changes accounts before the response", asyn
             }),
     );
     fetch.mockClear();
-    const previous = useStore.getState().snapshot;
+    useStore.setState({ snapshot: null, loading: true, error: null });
     const opening = useStore.getState().load({ budgetFloor: 2020, prefetch: true });
     await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
     localStorage.setItem("monori_token", "second");
     finish();
-    expect(await opening).not.toBeNull();
-    expect(useStore.getState().snapshot).toBe(previous);
+    const error = await opening;
+    expect(error).toContain("Session changed");
+    expect(useStore.getState()).toMatchObject({ snapshot: null, loading: false, error });
     expect(fetch).toHaveBeenCalledTimes(1);
 });

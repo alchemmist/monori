@@ -28,6 +28,10 @@ interface Props {
     latestDate: string | undefined;
 }
 
+function formatEndpoint(date: string | null) {
+    return date == null || date === "" ? "" : fmtDate(date);
+}
+
 export default function TransactionDateFilter({ value, onChange, latestDate }: Props) {
     const [opened, setOpened] = useState(false);
     const [draft, setDraft] = useState<[string, string]>(["", ""]);
@@ -82,10 +86,7 @@ export default function TransactionDateFilter({ value, onChange, latestDate }: P
                         type="range"
                         value={[from || null, to || null]}
                         onChange={([start, end]) =>
-                            setDraft([
-                                start == null || start === "" ? "" : fmtDate(start),
-                                end == null || end === "" ? "" : fmtDate(end),
-                            ])
+                            setDraft([formatEndpoint(start), formatEndpoint(end)])
                         }
                         date={month}
                         onDateChange={setMonth}
