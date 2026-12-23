@@ -322,10 +322,10 @@ describe("fillTransactions", () => {
     });
 
     it("lands a mid-fill flush once the chunks outlive the flush window", async () => {
-        const rows = ledger(TX_CHUNK * 2);
+        const rows = ledger(TX_CHUNK * 3);
         vi.spyOn(api, "transactions").mockImplementation(
             async ({ limit = TX_CHUNK, offset = 0 } = {}) => ({
-                total: TX_CHUNK * 2,
+                total: TX_CHUNK * 3,
                 rows: rows.slice(offset, offset + limit),
             }),
         );
@@ -334,7 +334,7 @@ describe("fillTransactions", () => {
         let clock = 0;
         vi.spyOn(performance, "now").mockImplementation(() => (clock += TX_FLUSH_MS));
         useStore.setState({
-            snapshot: buildSnapshot({ transactions: [], transactionsTotal: TX_CHUNK * 2 }),
+            snapshot: buildSnapshot({ transactions: [], transactionsTotal: TX_CHUNK * 3 }),
             loading: false,
         });
         const writes: number[] = [];
@@ -344,7 +344,7 @@ describe("fillTransactions", () => {
         unsub();
 
         // one write per chunk, not a single coalesced write at the end
-        expect(writes.filter((n) => n > 0)).toEqual([TX_CHUNK, TX_CHUNK * 2]);
+        expect(writes.filter((n) => n > 0)).toEqual([TX_CHUNK, TX_CHUNK * 2, TX_CHUNK * 3]);
     });
 
     it("stops once the loaded rows reach the total on a full page", async () => {

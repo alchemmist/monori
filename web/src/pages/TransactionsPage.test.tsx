@@ -141,6 +141,10 @@ describe("TransactionsPage", () => {
         const menu = within(screen.getByRole("menu"));
         expect(menu.getByText("Split transaction")).toBeVisible();
         expect(menu.getByText("Delete transaction")).toBeVisible();
+        expect(menu.getByRole("menuitem", { name: "Delete transaction" }).style.color).toBe(
+            "var(--m-expense-text)",
+        );
+        expect(menu.getByRole("menuitem", { name: "Split transaction" }).style.color).toBe("");
         await user.click(second);
         expect(screen.queryByRole("menu")).toBeNull();
         await user.click(second);

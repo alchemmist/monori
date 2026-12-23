@@ -5,7 +5,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { act } from "react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import App from "./App.jsx";
-import { api } from "./api.js";
+import { api, readToken } from "./api.js";
 import {
     renderUI,
     screen,
@@ -83,6 +83,27 @@ beforeEach(() => {
 
 afterEach(() => {
     setPath("/");
+});
+
+it.each([
+    ["/budget", null, 0],
+    ["/budget", "", 0],
+    ["/budget", "session", 1],
+    ["/demo/budget", null, 0],
+    ["/demo/budget", "", 0],
+    ["/demo/budget", "session", 0],
+] as const)("warms WASM only for a signed-in entry (%s, %s)", (path, token, calls) => {
+    setPath(path);
+    vi.mocked(readToken).mockReturnValue(token);
+    useStore.setState({ load: vi.fn(async () => null), checkAuth: vi.fn(async () => {}) });
+    const ready = vi.spyOn(kernel, "ensureKernelReady").mockResolvedValue();
+    renderUI(
+        <MemoryRouter initialEntries={[path]}>
+            <App theme="light" onThemeChange={() => {}} />
+        </MemoryRouter>,
+    );
+    expect(ready).toHaveBeenCalledTimes(calls);
+    ready.mockRestore();
 });
 
 describe("App", () => {

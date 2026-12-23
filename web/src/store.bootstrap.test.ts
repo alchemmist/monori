@@ -2,8 +2,9 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { api } from "./api.js";
 import * as kernel from "./engine/kernel.js";
 import { useStore, refreshLive } from "./store.js";
-import { budgetBootstrapFixture } from "./test/budgetView.js";
-import { resetStore, setPath } from "./test/render.js";
+import { budgetFixture, budgetBootstrapFixture } from "./test/budgetView.js";
+import { resetStore, setPath, buildSnapshot, tx } from "./test/render.js";
+import * as demo from "./demo/demoData.js";
 
 beforeEach(() => {
     resetStore();
@@ -77,6 +78,90 @@ it("retains the light ledger request for routes without a budget floor", async (
     expect(await useStore.getState().load()).toBeNull();
     expect(fetch).toHaveBeenCalledWith({ light: true });
     expect(useStore.getState().kernelPending).toBe(false);
+});
+
+it.each(["superseded", "left"])("discards demo startup when it is %s", async (reason) => {
+    setPath("/demo/budget");
+    const gate = stalledKernel();
+    const create = vi.spyOn(demo, "createDemoView").mockReturnValue(buildSnapshot());
+    const first = useStore.getState().load();
+    const next = reason === "superseded" ? useStore.getState().load() : undefined;
+    if (reason === "left") setPath("/login");
+    gate.resume();
+    await first;
+    if (next) await next;
+    expect(create).toHaveBeenCalledTimes(reason === "superseded" ? 1 : 0);
+    if (reason === "left") expect(useStore.getState().snapshot).toBeNull();
+});
+
+it.each(["budget", "session"])(
+    "does not reuse ledger warming across a new %s request",
+    async (reason) => {
+        localStorage.setItem("monori_token", "first");
+        vi.spyOn(kernel, "ensureKernelReady").mockResolvedValue();
+        const view = budgetFixture();
+        const ledger = { ...view.budgetView!.original, transactions: [tx(1)] };
+        const updated = reason === "budget" ? budgetFixture() : { ...ledger };
+        const fetch = vi
+            .spyOn(api, "snapshot")
+            .mockResolvedValueOnce(view)
+            .mockResolvedValueOnce(ledger)
+            .mockResolvedValue(updated);
+        await useStore.getState().load({ budgetFloor: 2020, prefetch: true });
+        if (reason === "session") localStorage.setItem("monori_token", "second");
+        await useStore.getState().load(reason === "budget" ? { budgetFloor: 2020 } : {});
+        expect(fetch).toHaveBeenCalledTimes(3);
+        expect(useStore.getState().snapshot).toBe(updated);
+    },
+);
+
+it("does not warm a budget superseded synchronously during its publication", async () => {
+    vi.spyOn(kernel, "ensureKernelReady").mockResolvedValue();
+    const view = budgetFixture();
+    const updated = budgetFixture();
+    const fetch = vi.spyOn(api, "snapshot").mockResolvedValueOnce(view).mockResolvedValue(updated);
+    vi.spyOn(api, "transactions").mockResolvedValue({ rows: [], total: 0 });
+    let next: Promise<string | null> | undefined;
+    let replaced = false;
+    const unsubscribe = useStore.subscribe((state) => {
+        if (state.snapshot === view && !replaced) {
+            replaced = true;
+            next = state.load({ budgetFloor: 2020, preserveView: true });
+        }
+    });
+    try {
+        await useStore.getState().load({ budgetFloor: 2020, prefetch: true });
+        await next;
+        expect(fetch).toHaveBeenCalledTimes(2);
+        expect(useStore.getState().snapshot).toBe(updated);
+    } finally {
+        unsubscribe();
+    }
+});
+
+it("does not issue a fallback read when a failed warm read belongs to a superseded load", async () => {
+    vi.spyOn(kernel, "ensureKernelReady").mockResolvedValue();
+    const view = budgetFixture();
+    const updated = budgetFixture();
+    let fail!: (reason: Error) => void;
+    const fetch = vi
+        .spyOn(api, "snapshot")
+        .mockResolvedValueOnce(view)
+        .mockImplementationOnce(
+            () =>
+                new Promise((_, reject) => {
+                    fail = reject;
+                }),
+        )
+        .mockResolvedValue(updated);
+    await useStore.getState().load({ budgetFloor: 2020, prefetch: true });
+    const old = useStore.getState().load();
+    await Promise.resolve();
+    await useStore.getState().load({ budgetFloor: 2020 });
+    fail(new Error("warm read offline"));
+    expect(await old).toContain("changed");
+    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(useStore.getState().snapshot).toBe(updated);
 });
 
 it.each(["session", "superseded"])("does not activate a stale %s table", async (reason) => {

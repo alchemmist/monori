@@ -1,8 +1,29 @@
 import { it, expect } from "vitest";
+import { Menu } from "@mantine/core";
 import { renderUI, screen } from "../test/render.jsx";
 import BankOperationLink from "./BankOperationLink.jsx";
 
 const stamp = Date.UTC(2024, 1, 29);
+
+it("renders the bank action as a menu item inside row actions", async () => {
+    const url = "https://www.tbank.ru/mybank/operations/123";
+    renderUI(
+        <Menu opened>
+            <Menu.Target>
+                <button>Actions</button>
+            </Menu.Target>
+            <Menu.Dropdown>
+                <BankOperationLink url={url} menu />
+            </Menu.Dropdown>
+        </Menu>,
+    );
+    const item = await screen.findByRole("menuitem", {
+        name: "Open transaction in T-Bank (new tab)",
+    });
+    expect(item).toHaveAttribute("href", url);
+    expect(item).toHaveAttribute("target", "_blank");
+    expect(item).toHaveAttribute("rel", "noopener noreferrer");
+});
 
 it.each([
     [
