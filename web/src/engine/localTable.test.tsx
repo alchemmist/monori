@@ -188,10 +188,15 @@ it("returns to the cached table after a failed filter and retries hydration", as
     const page = { total: 102, rows };
     packets.set(page, new LedgerPage(older));
     revisions.set(page, "42");
-    fetch.mockResolvedValueOnce(page);
     fireEvent.change(input, { target: { value: "tea" } });
+    const retry = await screen.findByText("Retry loading history");
+    fetch.mockResolvedValueOnce(page);
+    fireEvent.click(retry);
     await waitFor(() => expect(nativeSnapshots.has(useStore.getState().snapshot!)).toBe(true));
-    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(fetch).toHaveBeenCalledTimes(4);
+    await waitFor(() =>
+        expect(screen.getByPlaceholderText("Search description or comment")).toHaveValue("tea"),
+    );
 });
 
 it("cancels a pending edit without rejecting on logout", async () => {

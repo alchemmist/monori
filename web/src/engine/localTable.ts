@@ -76,15 +76,19 @@ export class LocalTable {
     private readonly first = new Map<number, Transaction>();
     private rows = new Map<number, Transaction>();
     private full: PendingReport | undefined;
-    private unavailable = false;
+    private unavailable: PendingReport | undefined;
     get failed() {
-        return this.unavailable;
+        return this.unavailable !== undefined;
+    }
+    waitForRecovery() {
+        if (this.unavailable) throw this.unavailable;
     }
     dismissFailure() {
-        this.unavailable = false;
+        this.unavailable?.finish();
+        this.unavailable = undefined;
     }
     fail() {
-        this.unavailable = true;
+        this.unavailable ??= new PendingReport();
         this.full = undefined;
     }
     private pending: PendingReport | undefined;

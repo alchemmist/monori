@@ -21,6 +21,7 @@ import { useTimeout } from "@mantine/hooks";
 import MergeTransferDialog from "../components/MergeTransferDialog.jsx";
 import TransactionHeader from "../components/TransactionHeader.jsx";
 import {
+    Suspense,
     useDeferredValue,
     useEffectEvent,
     useEffect,
@@ -139,22 +140,31 @@ export default function TransactionsPage(props: TransactionsProps) {
         const table = state.snapshot && localTables.get(state.snapshot);
         return table?.failed === true ? table : null;
     });
-    if (failed)
-        return (
-            <div role="alert">
-                Transaction history is unavailable.
-                <button onClick={() => void failed.resume()}>Retry loading history</button>
-                <button
-                    onClick={() => {
-                        failed.dismissFailure();
-                        useStore.setState({ txProgress: null });
-                    }}
-                >
-                    Back to cached transactions
-                </button>
-            </div>
-        );
-    return <TransactionList {...props} />;
+    // Keep the suspended list (including filters not yet synced to the URL)
+    // mounted on retry. Only an explicit return to the cached view resets it.
+    const [reset, setReset] = useState(0);
+    const fallback = failed ? (
+        <div role="alert">
+            Transaction history is unavailable.
+            <button onClick={() => void failed.resume()}>Retry loading history</button>
+            <button
+                onClick={() => {
+                    setReset((value) => value + 1);
+                    failed.dismissFailure();
+                    useStore.setState({ txProgress: null });
+                }}
+            >
+                Back to cached transactions
+            </button>
+        </div>
+    ) : (
+        <div aria-busy="true">Loading transactions…</div>
+    );
+    return (
+        <Suspense fallback={fallback}>
+            <TransactionList key={reset} {...props} />
+        </Suspense>
+    );
 }
 function TransactionList({ createRule }: TransactionsProps) {
     const snapshot = useStore((s) => s.snapshot);
@@ -451,6 +461,7 @@ function TransactionList({ createRule }: TransactionsProps) {
     };
 
     const local = localTables.get(snapshot);
+    local?.waitForRecovery();
     if (
         local &&
         (query !== "" ||
