@@ -61,17 +61,21 @@ echo "-- shipping $repository to $host:~/$directory"
 # Git history travels because the diff gate reads it; the venv does not, since it is built
 # for the host platform from uv.lock. mutants/ travels too: it holds the verdict cache, and
 # without it the host would re-measure every mutant from scratch.
-tar -cf - \
+# The directory is single-quoted for the remote shell (q) and placed beside the remote $HOME
+# as adjacent words, so $HOME still expands there while a name holding a dollar sign, a space
+# or a quote stays one literal directory instead of being expanded or word-split.
+upload=$(mktemp)
+tar -cf "$upload" \
   --exclude=.venv --exclude=web/node_modules --exclude=target \
   --exclude=web/dist --exclude=__pycache__ --exclude=.mypy_cache \
   --exclude=.ruff_cache --exclude=web/reports --exclude=web/test-results \
-  --exclude=web/.stryker-tmp --exclude=mutants/data . |
-  # The directory is single-quoted for the remote shell (q) and placed beside the remote
-  # $HOME as adjacent words, so $HOME still expands there while a name holding a dollar sign,
-  # a space or a quote stays one literal directory instead of being expanded or split.
-  ssh "$host" "mkdir -p \"\$HOME/\"$(q "$directory") && tar -xf - -C \"\$HOME/\"$(q "$directory")"
+  --exclude=web/.stryker-tmp --exclude=mutants/data .
+# shellcheck disable=SC2029
+ssh "$host" "mkdir -p \"\$HOME/\"$(q "$directory") && tar -xf - -C \"\$HOME/\"$(q "$directory")" <"$upload"
+rm -f "$upload"
 
 echo "-- building the Linux environment on $host"
+# shellcheck disable=SC2029
 ssh "$host" "cd \"\$HOME/\"$(q "$directory") && uv sync --locked --group mutation"
 
 echo "-- starting the sweep on $host"
@@ -79,5 +83,6 @@ echo "-- starting the sweep on $host"
 # the caller names a count, so an unset MUTMUT_JOBS never reaches mutmut as --max-children 0.
 jobs_assignment=''
 if [ -n "$jobs" ]; then jobs_assignment="MUTATION_JOBS=$jobs "; fi
+# shellcheck disable=SC2029
 ssh -n "$host" "cd \"\$HOME/\"$(q "$directory") && setsid nohup env ${jobs_assignment}make m-back >mutback.log 2>&1 </dev/null & echo started"
 echo "  progress: ssh $host 'tail -f ~/$directory/mutback.log'"
