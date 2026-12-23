@@ -50,6 +50,10 @@ jobs:
                   auth="$RUNNER_TEMP/registry.json"
                   trap 'rm -f "$auth"' EXIT
                   echo "$PASSWORD" | skopeo login --authfile "$auth" --username "$USERNAME" --password-stdin harbor.socrat.alchemmist.xyz
+                  for delay in 5 15; do
+                      if skopeo copy --dest-authfile "$auth" "docker-archive:$RUNNER_TEMP/incoming/beta.tar" "docker://harbor.socrat.alchemmist.xyz/monori-beta/monori-pr-$PR:$SHA"; then exit 0; fi
+                      sleep "$delay"
+                  done
                   skopeo copy --dest-authfile "$auth" "docker-archive:$RUNNER_TEMP/incoming/beta.tar" "docker://harbor.socrat.alchemmist.xyz/monori-beta/monori-pr-$PR:$SHA"
 
     verify:
