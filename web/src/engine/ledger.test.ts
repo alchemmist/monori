@@ -5,6 +5,7 @@ import { expect, it, vi } from "vitest";
 import { Ledger, LedgerPage } from "../../mfk/mfk_wasm.js";
 import {
     LedgerFill,
+    nativeSnapshot,
     ledgers,
     packets,
     registerSeed,
@@ -302,4 +303,12 @@ it("filters private link ids and hidden overlays without adding hidden facts to 
     expect(both.slice(0, 3).map((item) => item.key)).toEqual(["t4", "t3"]);
     expect(both.selectedRows(new Set([4]))).toEqual(hidden);
     expect(ledger.lookup(4n)).toBeNull();
+});
+
+it("uses the report floor for both bounds of an empty native ledger", () => {
+    const empty = buildSnapshot({ transactions: [], transactionsTotal: 0 });
+    const native = nativeSnapshot(empty, new Ledger([]), 0);
+    expect(project(native, { floor: "2026-03" })).toEqual(
+        project(empty, { from: "2026-03", through: "2026-03", floor: "2026-03" }),
+    );
 });
