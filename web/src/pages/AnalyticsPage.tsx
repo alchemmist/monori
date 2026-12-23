@@ -751,7 +751,6 @@ export function useAnalyticsCards({
                                             color: SERIES.accent,
                                         },
                                     ]}
-                                    curveType="linear"
                                     withDots={categoryHistory.length === 1}
                                     {...cartesian}
                                     tooltipProps={{ content: MoneyChartTooltip }}
