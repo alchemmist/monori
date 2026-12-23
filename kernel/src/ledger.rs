@@ -132,11 +132,18 @@ impl Ledger {
             .map(|r| r.date.clone())
             .collect()
     }
-    pub fn session(&self, metadata: &str) -> Result<crate::Session, String> {
+    fn input(&self, metadata: &str) -> Result<crate::monori::Input, String> {
         let mut input: crate::monori::Input =
             serde_json::from_str(metadata).map_err(|_| "invalid_ledger_metadata")?;
         input.snapshot.attach(&self.rows)?;
-        crate::Session::from_input(input)
+        Ok(input)
+    }
+    pub fn budget_basis(&self, metadata: &str) -> Result<Vec<u8>, String> {
+        let input = self.input(metadata)?;
+        crate::BudgetBasis::encode(input.snapshot, &input.floor).map_err(|e| e.code.to_string())
+    }
+    pub fn session(&self, metadata: &str) -> Result<crate::Session, String> {
+        crate::Session::from_input(self.input(metadata)?)
     }
 }
 
@@ -151,9 +158,23 @@ pub struct Filter {
     account_currencies: Vec<(i64, String)>,
     categories: Vec<i64>,
     uncategorized: bool,
+    ids: Option<std::collections::BTreeSet<i64>>,
 }
 impl Filter {
+    fn normalize(&mut self) -> Option<i64> {
+        self.query = self.query.trim().to_lowercase();
+        let raw = self
+            .query
+            .strip_prefix('#')
+            .filter(|v| !v.is_empty() && v.bytes().all(|b| b.is_ascii_digit()))?;
+        let id = raw.parse::<i64>().unwrap_or(-1);
+        self.query.clear();
+        Some(id)
+    }
     fn matches(&self, row: &Row) -> bool {
+        if self.ids.as_ref().is_some_and(|ids| !ids.contains(&row.id)) {
+            return false;
+        }
         if let Some([from, to]) = &self.dates {
             let day = row.date.get(..10).unwrap_or(&row.date);
             if day < from.as_str() || day > to.as_str() {
@@ -203,15 +224,13 @@ impl Filter {
 }
 impl Ledger {
     pub fn select(&self, mut filter: Filter) -> Vec<u32> {
-        filter.query = filter.query.trim().to_lowercase();
+        let id = filter.normalize();
+        self.positions(&filter, id)
+    }
+    fn positions(&self, filter: &Filter, id: Option<i64>) -> Vec<u32> {
         let position = |index: usize| (self.rows.len() - 1 - index) as u32;
-        if let Some(id) = filter
-            .query
-            .strip_prefix('#')
-            .filter(|v| !v.is_empty() && v.bytes().all(|b| b.is_ascii_digit()))
-        {
-            let index = id.parse::<i64>().ok().and_then(|id| self.by_id.get(&id));
-            filter.query.clear();
+        if let Some(id) = id {
+            let index = self.by_id.get(&id);
             return index
                 .filter(|&&i| filter.matches(&self.rows[i]))
                 .map(|&i| position(i))
@@ -314,6 +333,10 @@ pub struct TableQuery {
     filter: Filter,
     range: [Option<i64>; 2],
     transfers: bool,
+    #[serde(default)]
+    hidden: Vec<Row>,
+    #[serde(default)]
+    show_hidden: bool,
     expanded: std::collections::BTreeSet<String>,
     sort: Option<TableSort>,
 }
@@ -340,7 +363,10 @@ pub struct Table {
     total: usize,
     amount_bounds: Option<[i64; 2]>,
     transfer_count: usize,
+    hidden_count: usize,
     amount: String,
+    selectable: usize,
+    #[serde(skip)]
     pub keys: Vec<i64>,
     pairs: BTreeMap<String, String>,
 }
@@ -352,6 +378,21 @@ pub struct Facets<'a> {
     refunds: Vec<&'a Row>,
 }
 impl Ledger {
+    pub fn category_usage(&self) -> Vec<(i64, u32)> {
+        let mut counts = BTreeMap::new();
+        for row in &self.rows {
+            if row.splits.is_empty() {
+                if let Some(id) = row.category_id {
+                    *counts.entry(id).or_default() += 1;
+                }
+            } else {
+                for part in &row.splits {
+                    *counts.entry(part.category_id).or_default() += 1;
+                }
+            }
+        }
+        counts.into_iter().collect()
+    }
     pub fn facets(&self) -> Facets<'_> {
         let mut result = Facets {
             cards: Default::default(),
@@ -374,7 +415,7 @@ impl Ledger {
         }
         result
     }
-    pub fn table(&self, query: TableQuery) -> Table {
+    pub fn table(&self, mut query: TableQuery) -> Table {
         let mut legs = BTreeMap::<&str, Vec<&Row>>::new();
         if query.transfers {
             for row in &self.rows {
@@ -390,14 +431,31 @@ impl Ledger {
             total: 0,
             amount_bounds: None,
             transfer_count: 0,
+            hidden_count: 0,
             amount: String::new(),
+            selectable: 0,
             keys: Vec::new(),
             pairs: BTreeMap::new(),
         };
         let mut sum = 0i128;
-        for pos in self.select(query.filter) {
-            let row = &self.rows[self.rows.len() - 1 - pos as usize];
-            let visible = !row.hidden && (query.transfers || row.transfer_id.is_none());
+        let id = query.filter.normalize();
+        let visible_rows = self.positions(&query.filter, id);
+        let mut rows = visible_rows
+            .iter()
+            .map(|pos| &self.rows[self.rows.len() - 1 - *pos as usize])
+            .collect::<Vec<_>>();
+        if !query.hidden.is_empty() {
+            rows.extend(query.hidden.iter().filter(|row| {
+                row.hidden
+                    && !self.by_id.contains_key(&row.id)
+                    && id.is_none_or(|target| target == row.id)
+                    && query.filter.matches(row)
+            }));
+            rows.sort_by(|a, b| (&b.date, b.id).cmp(&(&a.date, a.id)));
+        }
+        for row in rows {
+            let visible = (!row.hidden || query.show_hidden)
+                && (query.transfers || row.transfer_id.is_none());
             if visible {
                 table.total += 1;
                 let bounds = table.amount_bounds.get_or_insert([row.amount; 2]);
@@ -409,6 +467,7 @@ impl Ledger {
             {
                 continue;
             }
+            table.hidden_count += usize::from(row.hidden);
             let first = row.transfer_id.as_ref().is_none_or(|id| seen.insert(id));
             if !visible {
                 continue;
@@ -445,12 +504,14 @@ impl Ledger {
         for (row, partner) in groups {
             if let Some(incoming) = partner {
                 let id = row.transfer_id.as_ref().unwrap();
+                table.selectable += 1;
                 table.pairs.insert(row.id.to_string(), id.clone());
                 table.keys.extend([row.id, incoming.id]);
                 if query.expanded.contains(id) {
                     table.keys.extend([-row.id, 0, -incoming.id, 0]);
                 }
             } else {
+                table.selectable += usize::from(row.transfer_id.is_none());
                 table
                     .keys
                     .extend([row.id, if row.transfer_id.is_some() { -1 } else { 0 }]);

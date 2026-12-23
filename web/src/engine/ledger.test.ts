@@ -1,3 +1,4 @@
+import { categoryUsage } from "./splits.js";
 import { useStore } from "../store.js";
 import { budgetYears } from "./budget.js";
 import { expect, it, vi } from "vitest";
@@ -126,6 +127,7 @@ it("opens complete projections without materializing the ledger in JS", async ()
         .fillTransactions(undefined, new Map([[1, Promise.resolve(page)]]), true);
     const complete = useStore.getState().snapshot!;
     expect(historyIncomplete(complete)).toBe(false);
+    expect(categoryUsage(complete)).toEqual(categoryUsage(reference));
     expect(budgetYears(complete, 2026, 2026)).toEqual(budgetYears(reference, 2026, 2026));
     expect(project(complete)).toEqual(project(reference));
     expect(balances(complete)).toEqual(balances(reference));
@@ -227,7 +229,14 @@ it("sorts expanded pairs and splits as units and resolves off-window selections"
         expanded: ["pair", "s1"],
         sort: { column: "Amount", direction: "ascending" },
     });
-    expect(view.selectionKeys).toEqual([1, null, null, "pair", null, null]);
+    expect(Array.from(view.selectionKeys, (_, i) => view.selectionKeys.at(i))).toEqual([
+        1,
+        null,
+        null,
+        "pair",
+        null,
+        null,
+    ]);
     expect(view.slice(1, 6).map((t) => t.kind)).toEqual([
         "split",
         "split",
@@ -237,6 +246,11 @@ it("sorts expanded pairs and splits as units and resolves off-window selections"
     ]);
     expect(view.selectedRows(new Set(["pair"])).map((t) => t.id)).toEqual([3, 2]);
     expect(view.amount).toBe(-73);
+    expect(view.selectionKeys.indexOf(1)).toBe(0);
+    expect(view.selectionKeys.indexOf(3)).toBe(-1);
+    expect(view.selectionMembers.has("pair")).toBe(true);
+    expect([...view.selectionMembers.keys()]).toEqual([1, "pair"]);
+    expect(view.bulk(new Set<number | string>(["pair", 1])).ids).toEqual([1, 3, 2]);
 });
 
 it.each([true, false])(
@@ -267,3 +281,25 @@ it.each([true, false])(
         load.mockRestore();
     },
 );
+
+it("filters private link ids and hidden overlays without adding hidden facts to the book", async () => {
+    const { ledgerTable } = await import("./ledgerTable.js");
+    const { seed, all } = fixture();
+    const ledger = new Ledger(all);
+    const hidden = [{ ...seed[0]!, id: 4, hidden: true }];
+    const query = {
+        filter: { ids: [4, 3] },
+        hidden,
+        range: [null, null],
+        transfers: false,
+        expanded: [],
+        sort: null,
+    };
+    const visible = ledgerTable(ledger, query, hidden);
+    expect(visible.hiddenCount).toBe(1);
+    expect(visible.count).toBe(1);
+    const both = ledgerTable(ledger, { ...query, showHidden: true }, hidden);
+    expect(both.slice(0, 3).map((item) => item.key)).toEqual(["t4", "t3"]);
+    expect(both.selectedRows(new Set([4]))).toEqual(hidden);
+    expect(ledger.lookup(4n)).toBeNull();
+});

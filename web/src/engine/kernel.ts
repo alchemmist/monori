@@ -1,4 +1,4 @@
-import { reportTable, reports } from "./reportWorker.js";
+import { reportBasis, reports } from "./reportWorker.js";
 import { ledgers, nativeSnapshots, partialSnapshots } from "./ledger.js";
 import { durations } from "../loadTrace.js";
 import { z } from "zod";
@@ -251,8 +251,10 @@ export function project(...args: Parameters<typeof query>) {
     }
     return result;
 }
-const bases = new WeakMap<BudgetView, BudgetBasis>();
-function viewTable(view: BudgetView, budgets: BudgetCell[], through: string) {
+type GridBasis = Pick<BudgetView, "original" | "packet">;
+const bases = new WeakMap<GridBasis, BudgetBasis>();
+const nativeBases = new WeakMap<object, { floor: string; view: GridBasis }>();
+function viewTable(view: GridBasis, budgets: BudgetCell[], through: string) {
     const start = performance.now();
     let basis = bases.get(view);
     if (!basis) {
@@ -293,19 +295,25 @@ export function budgetTable(snapshot: Snapshot, floor: string, through: string) 
     if (snapshot.budgetView) return viewTable(snapshot.budgetView, snapshot.budgets, through);
     const { accounts, groups, categories, transactionsTotal, transfers, budgets } = snapshot;
     const ledger = nativeSnapshots.get(snapshot);
-    const action = encode({ budget_grid: { context: context(floor, through), budgets } });
     if (ledger) {
-        const metadata = { accounts, groups, categories, transactionsTotal, transfers };
-        const remote = reportTable(ledger, {
-            action,
+        const existing = nativeBases.get(ledger);
+        if (existing?.floor === floor) return viewTable(existing.view, budgets, through);
+        const metadata = { accounts, groups, categories, transactionsTotal, transfers, budgets };
+        const packet = reportBasis(ledger, {
             grid: encode({ snapshot: metadata, floor }),
-            book: encode({ snapshot: { ...metadata, budgets }, floor: "0001-01" }),
+            book: encode({ snapshot: metadata, floor: "0001-01" }),
             balances: encode({
                 balances: { snapshot: { accounts, transactionsTotal }, actual: {} },
             }),
         });
-        if (remote) return remote;
+        if (packet) {
+            const view = { packet, original: snapshot };
+            const result = viewTable(view, budgets, through);
+            nativeBases.set(ledger, { floor, view });
+            return result;
+        }
     }
+    const action = encode({ budget_grid: { context: context(floor, through), budgets } });
     const key = ledger ?? snapshot.transactions;
     const inputs = [floor, accounts, groups, categories, transactionsTotal, transfers];
     const cached = grids.get(key);

@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { Ledger, LedgerPage } from "../../mfk/mfk_wasm.js";
 import { addReportPage, PendingReport, retainPage, reports, stopReports } from "./reportWorker.js";
-import { nativeSnapshot, ledgerRows } from "./ledger.js";
+import { nativeSnapshot, ledgerRows, withBudgets } from "./ledger.js";
 import { balances, project, budgetTable, dashboard, economicReport } from "./kernel.js";
 import { buildSnapshot } from "../test/render.js";
 
@@ -74,6 +74,14 @@ it("runs a financial session in a worker and services each distinct action once"
     expect(project(state)).toEqual(project(reference));
     await suspend(() => economicReport(state));
     expect(economicReport(state)).toEqual(economicReport(reference));
+    const budgets = [{ categoryId: 2, year: 2026, month: 3, amount: 12345 }];
+    const local = vi.spyOn(ledger, "session");
+    const materialize = vi.spyOn(ledger, "window");
+    expect(budgetTable(withBudgets(state, budgets), "2026-01", "2026-03")).toEqual(
+        budgetTable({ ...reference, budgets }, "2026-01", "2026-03"),
+    );
+    expect(local).not.toHaveBeenCalled();
+    expect(materialize).not.toHaveBeenCalled();
     expect(sent).toHaveBeenCalledTimes(4);
     expect(reports(ledger)).toBeDefined();
     const another = suspend(() => reports(ledger)!.execute("cancel"));

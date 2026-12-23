@@ -1,3 +1,4 @@
+import type { Transaction } from "../types.js";
 import { z } from "zod";
 import type { Ledger } from "../../mfk/mfk_wasm.js";
 import { ledgerRows } from "./ledger.js";
@@ -18,35 +19,65 @@ const table = z.object({
     amountBounds: z.tuple([integer, integer]).nullable(),
     amount: z.string(),
     transferCount: integer,
-    keys: z.array(integer),
+    hiddenCount: integer,
+    selectable: integer,
     pairs: z.record(z.string(), z.string()),
 });
 type Item = TransferTableItem | { kind: "split"; key: string; tx: EffectiveTransaction };
-export function ledgerTable(ledger: Ledger, query: unknown) {
-    const { keys, pairs, amount, ...stats } = table.parse(ledger.table(query));
-    const selectionMembers = new Map<string | number, number | number[]>();
-    const selectionKeys: (string | number | null)[] = [];
-    for (let i = 0; i < keys.length; i += 2) {
-        const id = keys[i]!,
-            partner = keys[i + 1]!;
-        if (id < 0 || partner < 0) selectionKeys.push(null);
-        else if (partner) {
-            const key = pairs[id]!;
-            selectionMembers.set(key, [id, partner]);
-            selectionKeys.push(key);
-        } else {
-            selectionMembers.set(id, id);
-            selectionKeys.push(id);
-        }
+export function ledgerTable(ledger: Ledger, query: unknown, hidden: Transaction[] = []) {
+    const packed = ledger.table(query);
+    const summary: unknown = packed.summary();
+    const keys = packed.keys();
+    const { pairs, amount, selectable, ...stats } = table.parse(summary);
+    type Key = string | number;
+    function at(index: number) {
+        const id = number(keys[2 * index]!),
+            partner = number(keys[2 * index + 1]!);
+        if (id < 0 || partner < 0) return null;
+        return partner > 0 ? pairs[id]! : id;
     }
+    const selectionKeys = {
+        length: keys.length / 2,
+        at,
+        indexOf(id: number) {
+            for (let i = 0; i < keys.length; i += 2)
+                if (keys[i] === BigInt(id) && keys[i + 1] === 0n) return i / 2;
+            return -1;
+        },
+    };
+    // Avoid allocating a Map and an array per transaction on every partial fill.
+    // Only selection gestures need the reverse mapping.
+    let positions: Map<Key, number> | undefined;
+    function index() {
+        if (!positions) {
+            positions = new Map();
+            for (let i = 0; i < selectionKeys.length; i++) {
+                const key = at(i);
+                if (key !== null) positions.set(key, i);
+            }
+        }
+        return positions;
+    }
+    const selectionMembers = {
+        size: selectable,
+        keys: () => index().keys(),
+        has: (key: Key) => index().has(key),
+        get(key: Key) {
+            if (typeof key === "number") return key;
+            const i = index().get(key)! * 2;
+            return [number(keys[i]!), number(keys[i + 1]!)];
+        },
+    };
     function read(id: number) {
-        return ledgerRows.parse([ledger.lookup(BigInt(id))])[0]!;
+        const row: unknown = ledger.lookup(BigInt(id));
+        if (row === null) return hidden.find((t) => t.id === id)!;
+        return ledgerRows.parse([row])[0]!;
     }
     function slice(start: number, end: number) {
         const rows: Item[] = [];
         for (let i = start; i < Math.min(end, selectionKeys.length); i++) {
-            const id = keys[i * 2]!,
-                partner = keys[i * 2 + 1]!;
+            const id = number(keys[i * 2]!),
+                partner = number(keys[i * 2 + 1]!);
             const tx = read(Math.abs(id));
             if (id < 0 && partner) {
                 const part = tx.splits![partner - 1]!;
@@ -72,9 +103,9 @@ export function ledgerTable(ledger: Ledger, query: unknown) {
     }
     function selectedIds(selected: Set<number | string>) {
         const ids: number[] = [];
-        for (const key of selectionKeys) {
-            if (key === null || !selected.has(key)) continue;
-            const member = selectionMembers.get(key)!;
+        const ordered = Array.from(selected).sort((a, b) => index().get(a)! - index().get(b)!);
+        for (const key of ordered) {
+            const member = selectionMembers.get(key);
             if (Array.isArray(member)) ids.push(...member);
             else ids.push(member);
         }

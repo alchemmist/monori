@@ -93,6 +93,9 @@ impl Ledger {
     pub fn bounds(&self) -> Vec<String> {
         self.0.bounds()
     }
+    pub fn budget_basis(&self, metadata: &str) -> Result<Vec<u8>, String> {
+        self.0.budget_basis(metadata)
+    }
     pub fn session(&self, metadata: &str) -> Result<Session, String> {
         self.0.session(metadata).map(Session)
     }
@@ -110,12 +113,13 @@ impl Ledger {
             .serialize(&serde_wasm_bindgen::Serializer::json_compatible())
             .map_err(Into::into)
     }
-    pub fn table(&self, query: JsValue) -> Result<JsValue, JsValue> {
-        use serde::Serialize;
-        self.0
-            .table(serde_wasm_bindgen::from_value(query)?)
-            .serialize(&serde_wasm_bindgen::Serializer::json_compatible())
-            .map_err(Into::into)
+    pub fn category_usage(&self) -> Result<JsValue, JsValue> {
+        serde_wasm_bindgen::to_value(&self.0.category_usage()).map_err(Into::into)
+    }
+    pub fn table(&self, query: JsValue) -> Result<LedgerTable, JsValue> {
+        Ok(LedgerTable(
+            self.0.table(serde_wasm_bindgen::from_value(query)?),
+        ))
     }
     pub fn select(&self, filter: JsValue) -> Result<Vec<u32>, JsValue> {
         Ok(self.0.select(serde_wasm_bindgen::from_value(filter)?))
@@ -132,4 +136,19 @@ impl Ledger {
 #[wasm_bindgen]
 pub fn apply_ledger_delta(base: &[u8], delta: &[u8]) -> Result<Vec<u8>, String> {
     mfk::ledger::Page::apply(base, delta)
+}
+
+#[wasm_bindgen]
+pub struct LedgerTable(mfk::ledger::Table);
+#[wasm_bindgen]
+impl LedgerTable {
+    pub fn summary(&self) -> Result<JsValue, JsValue> {
+        use serde::Serialize;
+        self.0
+            .serialize(&serde_wasm_bindgen::Serializer::json_compatible())
+            .map_err(Into::into)
+    }
+    pub fn keys(self) -> Vec<i64> {
+        self.0.keys
+    }
 }

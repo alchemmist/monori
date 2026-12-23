@@ -108,6 +108,25 @@ export function nativeSnapshot(
     return result;
 }
 
+export function withBudgets(snapshot: Snapshot, budgets: Snapshot["budgets"]): Snapshot {
+    const ledger = nativeSnapshots.get(snapshot);
+    if (!ledger) return { ...snapshot, budgets };
+    const { accounts, groups, categories, transfers, connections, transactionsTotal } = snapshot;
+    return nativeSnapshot(
+        {
+            accounts,
+            groups,
+            categories,
+            transfers,
+            ...(connections ? { connections } : {}),
+            budgets,
+            transactions: [],
+        },
+        ledger,
+        transactionsTotal!,
+    );
+}
+
 export function scopedReport(
     snapshot: Snapshot,
     scope: { reportAccount?: number; reportAsOf?: string },
@@ -132,7 +151,7 @@ export function scopedReport(
 }
 
 export function transactionDate(snapshot: Snapshot, fact: string) {
-    const ledger = nativeSnapshots.get(snapshot);
+    const ledger = nativeSnapshots.get(snapshot) ?? partialSnapshots.get(snapshot)?.ledger;
     if (!ledger) return snapshot.transactions.find((t) => t.id === Number(fact))?.date;
     if (!/^\d+$/.test(fact)) return;
     return z

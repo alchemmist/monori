@@ -1,5 +1,5 @@
 import { facets, ledgerTable } from "../engine/ledgerTable.js";
-import { ledgers, nativeSnapshots, partialSnapshots } from "../engine/ledger.js";
+import { ledgers, nativeSnapshots, partialSnapshots, transactionDate } from "../engine/ledger.js";
 import {
     allColumns,
     allLabels,
@@ -192,8 +192,8 @@ export default function TransactionsPage({ createRule }: { createRule?: (ids: nu
     // The ledger may still be loading older rows when the tab links here.
     const pairRange = useMemo<DateRange>(() => {
         if (!pair) return null;
-        const a = snapshot.transactions.find((t) => t.id === pair.out)?.date.slice(0, 10);
-        const b = snapshot.transactions.find((t) => t.id === pair.incoming)?.date.slice(0, 10);
+        const a = transactionDate(snapshot, String(pair.out))?.slice(0, 10);
+        const b = transactionDate(snapshot, String(pair.incoming))?.slice(0, 10);
         return a !== undefined && b !== undefined ? (a < b ? [a, b] : [b, a]) : null;
     }, [pair, snapshot]);
     const [customRange, setDateRange] = useState<DateRange | undefined>(() => {
@@ -417,43 +417,53 @@ export default function TransactionsPage({ createRule }: { createRule?: (ids: nu
         const ledger = nativeSnapshots.get(snapshot);
         return partial ?? (ledger ? { ledger } : undefined);
     }, [partial, snapshot]);
-    const native =
-        link === null &&
-        !showHidden &&
-        (hiddenTx?.length ?? 0) === 0 &&
-        [...catFilter, ...acctFilter].every(
-            (id) =>
-                id === "none" || (Number.isSafeInteger(Number(id)) && String(Number(id)) === id),
-        )
-            ? source
-            : undefined;
+    const native = [...catFilter, ...acctFilter].every(
+        (id) => id === "none" || (Number.isSafeInteger(Number(id)) && String(Number(id)) === id),
+    )
+        ? source
+        : undefined;
     const info = useMemo(() => (native ? facets.parse(native.ledger.facets()) : null), [native]);
     const combined = useMemo(
-        () => (native ? [] : mergeTransactions(snapshot.transactions, hiddenTx ?? [])),
+        () =>
+            native ? (hiddenTx ?? []) : mergeTransactions(snapshot.transactions, hiddenTx ?? []),
         [native, snapshot, hiddenTx],
     );
     const view = useMemo(
         () =>
             native
-                ? ledgerTable(native.ledger, {
-                      filter: {
-                          query,
-                          dates: dateRange,
-                          accounts: acctFilter.map(Number),
-                          cards: cardFilter,
-                          currencies: currencyFilter,
-                          accountCurrencies: accounts.map((a) => [a.id, a.currency]),
-                          categories: catFilter.filter((id) => id !== "none").map(Number),
-                          uncategorized: catFilter.includes("none"),
+                ? ledgerTable(
+                      native.ledger,
+                      {
+                          filter: {
+                              query,
+                              ids:
+                                  link !== null && linkedRows?.size !== 1
+                                      ? [...(linkedRows?.ids ?? [])]
+                                      : null,
+                              dates: dateRange,
+                              accounts: acctFilter.map(Number),
+                              cards: cardFilter,
+                              currencies: currencyFilter,
+                              accountCurrencies: accounts.map((a) => [a.id, a.currency]),
+                              categories: catFilter.filter((id) => id !== "none").map(Number),
+                              uncategorized: catFilter.includes("none"),
+                          },
+                          range: amountRange,
+                          transfers: showTransfers,
+                          showHidden,
+                          hidden: combined,
+                          expanded: [...expanded],
+                          sort,
                       },
-                      range: amountRange,
-                      transfers: showTransfers,
-                      expanded: [...expanded],
-                      sort,
-                  })
+                      combined,
+                  )
                 : null,
         [
             native,
+            link,
+            linkedRows,
+            showHidden,
+            combined,
             query,
             dateRange,
             acctFilter,
@@ -495,7 +505,7 @@ export default function TransactionsPage({ createRule }: { createRule?: (ids: nu
     }, [combined, currencyOf, cardFilter, currencyFilter, native, info, acctById]);
 
     const refundTotals = useMemo(
-        () => reserveRefunds(info?.refunds ?? combined, []).totals,
+        () => reserveRefunds(info ? [...info.refunds, ...combined] : combined, []).totals,
         [combined, info],
     );
 
@@ -577,7 +587,7 @@ export default function TransactionsPage({ createRule }: { createRule?: (ids: nu
     // signed, not absolute: income and expenses live on opposite sides of zero,
     // and a range that ignores the sign cannot tell "-500 ₽" from "+500 ₽"
     const { filtered, transferCount, hiddenCount, amountBounds, total } = useMemo(() => {
-        if (view) return { ...view, filtered: [], hiddenCount: 0 };
+        if (view) return { ...view, filtered: [] };
         const transfers = new Set<string>();
         let hiddenCount = 0;
         let total = 0;
@@ -657,8 +667,8 @@ export default function TransactionsPage({ createRule }: { createRule?: (ids: nu
         [selected],
     );
     const bulkSelection = useMemo(
-        () => (selected.size > 32 ? view?.bulk(selected) : undefined),
-        [selected, view],
+        () => (selected.size > 32 && !showHidden ? view?.bulk(selected) : undefined),
+        [selected, view, showHidden],
     );
     const nativeSelection = useMemo(
         () => (selected.size && !bulkSelection ? view?.selectedRows(selected) : undefined),
@@ -784,7 +794,7 @@ export default function TransactionsPage({ createRule }: { createRule?: (ids: nu
         setMenuId,
     );
     const selectionBox = (index: number) => {
-        const id = selectionKeys[index];
+        const id = selectionKeys.at(index);
         if (id == null) return null;
         const checkbox = (
             <input
@@ -953,14 +963,19 @@ export default function TransactionsPage({ createRule }: { createRule?: (ids: nu
             (showHidden && hiddenTx === null)
         )
             return;
-        const target = combined.find((t) => linkedRows.ids.has(t.id));
-        if (!target) return;
-        const { id } = target;
+        const id =
+            combined.find((t) => linkedRows.ids.has(t.id))?.id ??
+            (native
+                ? [...linkedRows.ids].find(
+                      (id) => transactionDate(snapshot, String(id)) !== undefined,
+                  )
+                : undefined);
+        if (id === undefined) return;
         jumped.current = true;
         setFocusId(id);
         clearFocusLater();
         jumpToLinkedRow(id);
-    }, [linkedRows, txProgress, hiddenTx, showHidden, clearFocusLater, combined]);
+    }, [linkedRows, txProgress, hiddenTx, showHidden, clearFocusLater, combined, native, snapshot]);
 
     useEffect(() => {
         if (jumped.current || !pair || !pairRange || customRange !== undefined) return;

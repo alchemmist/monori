@@ -1,3 +1,5 @@
+import { nativeSnapshots } from "./ledger.js";
+import { z } from "zod";
 import type { Snapshot, Transaction, TransactionSplit } from "../types.js";
 
 export type EffectiveTransaction = Omit<Transaction, "id"> & {
@@ -30,7 +32,13 @@ export function effectiveTransactions(transactions: Transaction[] = []): Effecti
     });
 }
 
-export function categoryUsage(transactions: Transaction[], budgetView: Snapshot["budgetView"]) {
+export function categoryUsage(snapshot: Snapshot) {
+    const ledger = nativeSnapshots.get(snapshot);
+    if (ledger)
+        return new Map(
+            z.array(z.tuple([z.number().int(), z.number().int()])).parse(ledger.category_usage()),
+        );
+    const { transactions, budgetView } = snapshot;
     if (budgetView)
         return new Map(Object.entries(budgetView.counts).map(([id, count]) => [Number(id), count]));
     const m = new Map<number, number>();

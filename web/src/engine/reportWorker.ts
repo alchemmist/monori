@@ -4,11 +4,10 @@ interface Open {
     pages: Uint8Array[];
     grid: string;
     book: string;
-    action: string;
     balances: string;
 }
 export type ReportRequest = Open | { id: number; action: string };
-type Ready = { table: BigInt64Array; balances: string };
+type Ready = { basis: Uint8Array; balances: string };
 type Reply = Ready | { id: number; result: string } | null;
 const inputs = new WeakMap<Ledger, Uint8Array[]>();
 const packets = new WeakMap<LedgerPage, Uint8Array>();
@@ -62,7 +61,7 @@ function start(worker: Worker, request: Open) {
             stop();
             return;
         }
-        if ("table" in reply) {
+        if ("basis" in reply) {
             ready = reply;
             opened.finish();
             return;
@@ -97,7 +96,7 @@ function start(worker: Worker, request: Open) {
     }
     return { read, execute, stop };
 }
-let active: { ledger: Ledger; action: string; client: ReturnType<typeof start> } | undefined;
+let active: { ledger: Ledger; grid: string; client: ReturnType<typeof start> } | undefined;
 export function stopReports() {
     active?.client.stop();
     active = undefined;
@@ -105,7 +104,7 @@ export function stopReports() {
 export function reports(ledger: Ledger | undefined) {
     return active?.ledger === ledger ? active?.client : undefined;
 }
-export function reportTable(ledger: Ledger, request: Omit<Open, "pages">) {
+export function reportBasis(ledger: Ledger, request: Omit<Open, "pages">) {
     const pages = inputs.get(ledger);
     if (pages) {
         inputs.delete(ledger);
@@ -117,12 +116,12 @@ export function reportTable(ledger: Ledger, request: Omit<Open, "pages">) {
             });
             active = {
                 ledger,
-                action: request.action,
+                grid: request.grid,
                 client: start(worker, { ...request, pages }),
             };
         } catch {
             worker?.terminate();
         }
     }
-    if (active?.action === request.action) return reports(ledger)?.read()?.table;
+    if (active?.grid === request.grid) return reports(ledger)?.read()?.basis;
 }

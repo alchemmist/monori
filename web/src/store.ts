@@ -1,5 +1,12 @@
 import { stopReports, addReportPage } from "./engine/reportWorker.js";
-import { LedgerFill, nativeSnapshot, packets, takeSeed, revisions } from "./engine/ledger.js";
+import {
+    LedgerFill,
+    nativeSnapshot,
+    packets,
+    takeSeed,
+    revisions,
+    withBudgets,
+} from "./engine/ledger.js";
 import { forgetLedger } from "./ledgerCache.js";
 import { endLoad } from "./loadTrace.js";
 import { cursors } from "./live.js";
@@ -759,7 +766,7 @@ export const useStore = create<StoreState>((set, get) => ({
             (b) => !(b.categoryId === categoryId && b.year === year && b.month === month),
         );
         if (amount !== 0) budgets.push({ categoryId, year, month, amount });
-        set({ snapshot: { ...snapshot, budgets } });
+        set({ snapshot: withBudgets(snapshot, budgets) });
         if (isDemo()) return Promise.resolve();
         const write = chainedBudgetOperation(stamp, async () => {
             try {
@@ -791,7 +798,7 @@ export const useStore = create<StoreState>((set, get) => ({
                         );
                         const baseline = budgetBaselines.get(key);
                         if (baseline) restored.push(baseline);
-                        set({ snapshot: { ...current, budgets: restored } });
+                        set({ snapshot: withBudgets(current, restored) });
                     }
                 }
                 throw error;
@@ -861,7 +868,7 @@ export const useStore = create<StoreState>((set, get) => ({
                     budgetBaselines.set(key(cell), cell.amount === 0 ? undefined : cell);
                 } else if (cell.amount !== 0) budgets.push(cell);
             }
-            set({ snapshot: { ...snapshot, budgets } });
+            set({ snapshot: withBudgets(snapshot, budgets) });
         };
         if (isDemo()) return apply();
         await chainedBudgetOperation(stamp, async () => {
@@ -898,7 +905,7 @@ export const useStore = create<StoreState>((set, get) => ({
                 (b) => b.year !== toYear || changedAfterRequest(b),
             );
             budgets.push(...targetBudgets.filter((b) => !changedAfterRequest(b)));
-            set({ snapshot: { ...snapshot, budgets } });
+            set({ snapshot: withBudgets(snapshot, budgets) });
             return copied;
         });
     },

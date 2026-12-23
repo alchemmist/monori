@@ -2122,3 +2122,27 @@ it("renders and selects a native window without requesting the history", async (
     );
     expect(api.bulkTransactions).toHaveBeenCalled();
 });
+
+it("focuses a private link in a native window without materializing other transactions", async () => {
+    resetStore();
+    const id = "0195a72c-8e42-7b31-a5f0-92c8e71d460a";
+    window.history.replaceState({}, "", `/transactions?selection=${id}`);
+    vi.mocked(api.resolveTransactionLink).mockResolvedValueOnce({ ids: [1], size: 1 });
+    const row = { ...tx(1), hidden: false, splits: [], refundIds: [], refundAmounts: {} };
+    const ledger = new Ledger([row]);
+    const state = seed({ transactions: [] });
+    useStore.setState({
+        snapshot: nativeSnapshot(state, ledger, 1),
+        hiddenTx: [{ ...row, id: 2, hidden: true }],
+        loadHiddenTx: vi.fn(),
+    });
+    const full = vi.spyOn(ledger, "window");
+    const { container } = renderUI(<TransactionsPage />);
+    await waitFor(() =>
+        expect(container.querySelector('[data-transaction-id="1"]')).toHaveAttribute(
+            "data-transfer-focus",
+        ),
+    );
+    expect(screen.getByLabelText("Select transaction 2")).toBeInTheDocument();
+    expect(full).not.toHaveBeenCalled();
+});

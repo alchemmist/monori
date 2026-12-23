@@ -10,16 +10,10 @@ self.onmessage = (event: MessageEvent<ReportRequest>) => {
                 const ledger = new Ledger([]);
                 try {
                     for (const bytes of request.pages) ledger.append(new LedgerPage(bytes));
-                    const grid = ledger.session(request.grid);
-                    let table: BigInt64Array;
-                    try {
-                        table = grid.budget_table(request.action);
-                    } finally {
-                        grid.free();
-                    }
+                    const basis = ledger.budget_basis(request.grid);
                     const balances = ledger.balances(request.balances);
                     session = ledger.session(request.book);
-                    self.postMessage({ table, balances }, { transfer: [table.buffer] });
+                    self.postMessage({ basis, balances }, { transfer: [basis.buffer] });
                 } finally {
                     ledger.free();
                 }
