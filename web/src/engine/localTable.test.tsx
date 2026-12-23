@@ -1,5 +1,7 @@
 import { expect, vi, it, afterEach } from "vitest";
 import { Ledger, LedgerPage } from "../../mfk/mfk_wasm.js";
+import App from "../App.js";
+import { MemoryRouter } from "react-router-dom";
 import { Suspense } from "react";
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import TransactionsPage from "../pages/TransactionsPage.js";
@@ -175,10 +177,12 @@ it("returns to the cached table after a failed filter and retries hydration", as
     await waitFor(() => expect(fetch).toHaveBeenCalledOnce());
     expect(localTables.has(seed)).toBe(true);
     expect(useStore.getState().toast?.title).toBe("Failed to load older transactions");
+    fireEvent.click(await screen.findByText("Retry loading history"));
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
     fireEvent.click(await screen.findByText("Back to cached transactions"));
     const input = screen.getByPlaceholderText("Search description or comment");
     expect(input).toHaveValue("");
-    expect(fetch).toHaveBeenCalledOnce();
+    expect(fetch).toHaveBeenCalledTimes(2);
     const older = packet.slice();
     older[5] = 102;
     const page = { total: 102, rows };
@@ -187,7 +191,40 @@ it("returns to the cached table after a failed filter and retries hydration", as
     fetch.mockResolvedValueOnce(page);
     fireEvent.change(input, { target: { value: "tea" } });
     await waitFor(() => expect(nativeSnapshots.has(useStore.getState().snapshot!)).toBe(true));
-    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(fetch).toHaveBeenCalledTimes(3);
+});
+
+it("reports failed edits and allows the next route to retry the ledger", async () => {
+    const seed = stage();
+    await saveTable(
+        "token",
+        "42",
+        new Ledger([...rows.slice().reverse(), ...seed.transactions]),
+        102,
+    );
+    storage.mockResolvedValue(storage.mock.calls.at(-1)![4]!.buffer);
+    await useStore.getState().fillTransactions(undefined, undefined, "staged");
+    const fetch = vi.spyOn(api, "transactions").mockRejectedValue(new Error("offline"));
+    const patch = vi.spyOn(api, "patchTx");
+    await useStore.getState().updateTransaction(1, { comment: "changed" });
+    expect(patch).not.toHaveBeenCalled();
+    expect(useStore.getState().toast?.title).toBe("Transaction was not saved");
+    vi.spyOn(useStore.getState(), "load").mockResolvedValue(null);
+    vi.spyOn(useStore.getState(), "checkAuth").mockResolvedValue();
+    useStore.setState({
+        authChecked: true,
+        loading: false,
+        user: { id: 1, email: "user@example.com", isAdmin: false },
+        toast: null,
+    });
+    renderUI(
+        <MemoryRouter initialEntries={["/accounts"]}>
+            <App theme="light" onThemeChange={() => {}} />
+        </MemoryRouter>,
+    );
+    fireEvent.click(await screen.findByText("Retry loading history"));
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+    expect(await screen.findByText("Retry loading history")).toBeInTheDocument();
 });
 it("ignores a rejected index and a session change while a cached projection opens", async () => {
     const snapshot = stage();
