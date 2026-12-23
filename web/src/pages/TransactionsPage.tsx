@@ -133,7 +133,30 @@ function ledgerShortcut(event: Event) {
     );
 }
 
-export default function TransactionsPage({ createRule }: { createRule?: (ids: number[]) => void }) {
+type TransactionsProps = { createRule?: (ids: number[]) => void };
+export default function TransactionsPage(props: TransactionsProps) {
+    const failed = useStore((state) => {
+        const table = state.snapshot && localTables.get(state.snapshot);
+        return table?.failed === true ? table : null;
+    });
+    if (failed)
+        return (
+            <div role="alert">
+                Transaction history is unavailable.
+                <button onClick={() => void failed.resume()}>Retry loading history</button>
+                <button
+                    onClick={() => {
+                        failed.dismissFailure();
+                        useStore.setState({ txProgress: null });
+                    }}
+                >
+                    Back to cached transactions
+                </button>
+            </div>
+        );
+    return <TransactionList {...props} />;
+}
+function TransactionList({ createRule }: TransactionsProps) {
     const snapshot = useStore((s) => s.snapshot);
     const txProgress = useStore((s) => s.txProgress);
     const setTxCategory = useStore((s) => s.setTxCategory);

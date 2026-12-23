@@ -75,7 +75,18 @@ export async function restoreTable(
 export class LocalTable {
     private readonly first = new Map<number, Transaction>();
     private rows = new Map<number, Transaction>();
-    private full?: PendingReport;
+    private full: PendingReport | undefined;
+    private unavailable = false;
+    get failed() {
+        return this.unavailable;
+    }
+    dismissFailure() {
+        this.unavailable = false;
+    }
+    fail() {
+        this.unavailable = true;
+        this.full = undefined;
+    }
     private pending: PendingReport | undefined;
     constructor(
         readonly header: z.infer<typeof metadata>,
@@ -91,6 +102,7 @@ export class LocalTable {
     }
     resume() {
         if (!this.full) {
+            this.dismissFailure();
             const pending = (this.full = new PendingReport());
             void Promise.resolve().then(this.hydrate).finally(pending.finish);
         }

@@ -646,7 +646,9 @@ export const useStore = create<StoreState>((set, get) => ({
                 set({ error, loading: false, txProgress: null });
             return error;
         }
-        void get().fillTransactions((fillGeneration = {}), pages, true, retryRevision);
+        const fill = get().fillTransactions((fillGeneration = {}), pages, true, retryRevision);
+        // A revision retry is part of the original fill, including any edit awaiting it.
+        if (!retryRevision) await fill;
         return null;
     },
 
@@ -692,10 +694,6 @@ export const useStore = create<StoreState>((set, get) => ({
             const index = await restoreTable(ownerToken, revision, snapshot, TX_CHUNK, async () => {
                 if (generation !== fillGeneration || get().snapshot !== snapshot) return;
                 await get().fillTransactions(generation, pages, true, retryRevision);
-                if (get().snapshot === snapshot && generation === fillGeneration) {
-                    localTables.delete(snapshot);
-                    set({ snapshot: { ...snapshot } });
-                }
             }).catch(() => undefined);
             if (
                 generation !== fillGeneration ||
@@ -709,7 +707,10 @@ export const useStore = create<StoreState>((set, get) => ({
             }
         }
         let published = snapshot;
-        const direct = native !== false ? takeSeed(snapshot.transactions) : undefined;
+        const direct =
+            native !== false
+                ? takeSeed(snapshot.transactions, localTables.has(snapshot))
+                : undefined;
         const ledger = new LedgerFill(snapshot.transactions, total);
         const pending = new Map<Id, Transaction>();
         let flushedAt = now();
@@ -808,6 +809,7 @@ export const useStore = create<StoreState>((set, get) => ({
             }
         } catch (e) {
             if (generation !== fillGeneration) return;
+            localTables.get(snapshot)?.fail();
             set({ txProgress: null });
             get().notify({
                 title: "Failed to load older transactions",
@@ -1044,7 +1046,15 @@ export const useStore = create<StoreState>((set, get) => ({
         const replacementEpoch = snapshotReplacementEpoch;
         const snapshot = requireSnapshot(get().snapshot);
         const before = snapshot.transactions.find((t) => t.id === txId);
-        if (!before) return;
+        if (!before || (local && localTables.has(snapshot))) {
+            if (local)
+                get().notify({
+                    title: "Transaction was not saved",
+                    theme: "danger",
+                    content: "Reload the transaction history and retry the edit.",
+                });
+            return;
+        }
         if (before.refundOfId != null && patch.amount !== undefined && patch.amount <= 0) {
             set({
                 toast: {

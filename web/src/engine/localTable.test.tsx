@@ -117,7 +117,43 @@ it("reuses the default table and completes older history before an edit", async 
     expect(snapshot.transactions).toHaveLength(100);
 });
 
-it("resumes history when the user filters a restored table, including an unavailable page", async () => {
+it("waits for the replacement revision before patching a row outside the seed", async () => {
+    const replacement = stage();
+    revisions.set(replacement, "43");
+    const seed = stage();
+    await saveTable(
+        "token",
+        "42",
+        new Ledger([...rows.slice().reverse(), ...seed.transactions]),
+        102,
+    );
+    storage.mockResolvedValue(storage.mock.calls.at(-1)![4]!.buffer);
+    await useStore.getState().fillTransactions(undefined, undefined, "staged");
+    const older = packet.slice();
+    older[5] = 102;
+    const page = { total: 102, rows };
+    packets.set(page, new LedgerPage(older));
+    revisions.set(page, "43");
+    let release!: (value: typeof page) => void;
+    const delayed = new Promise<typeof page>((resolve) => {
+        release = resolve;
+    });
+    vi.spyOn(api, "snapshot").mockResolvedValue(replacement);
+    const fetch = vi
+        .spyOn(api, "transactions")
+        .mockResolvedValueOnce(page)
+        .mockReturnValueOnce(delayed);
+    const patch = vi.spyOn(api, "patchTx").mockResolvedValue({ ok: true });
+    const edit = useStore.getState().updateTransaction(1, { comment: "changed" });
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+    expect(patch).not.toHaveBeenCalled();
+    release(page);
+    await edit;
+    expect(patch).toHaveBeenCalledOnce();
+    expect(useStore.getState().snapshot?.transactions[0]?.comment).toBe("changed");
+});
+
+it("returns to the cached table after a failed filter and retries hydration", async () => {
     const seed = stage();
     await saveTable(
         "token",
@@ -137,8 +173,21 @@ it("resumes history when the user filters a restored table, including an unavail
         target: { value: "tea" },
     });
     await waitFor(() => expect(fetch).toHaveBeenCalledOnce());
-    expect(localTables.has(seed)).toBe(false);
+    expect(localTables.has(seed)).toBe(true);
     expect(useStore.getState().toast?.title).toBe("Failed to load older transactions");
+    fireEvent.click(await screen.findByText("Back to cached transactions"));
+    const input = screen.getByPlaceholderText("Search description or comment");
+    expect(input).toHaveValue("");
+    expect(fetch).toHaveBeenCalledOnce();
+    const older = packet.slice();
+    older[5] = 102;
+    const page = { total: 102, rows };
+    packets.set(page, new LedgerPage(older));
+    revisions.set(page, "42");
+    fetch.mockResolvedValueOnce(page);
+    fireEvent.change(input, { target: { value: "tea" } });
+    await waitFor(() => expect(nativeSnapshots.has(useStore.getState().snapshot!)).toBe(true));
+    expect(fetch).toHaveBeenCalledTimes(2);
 });
 it("ignores a rejected index and a session change while a cached projection opens", async () => {
     const snapshot = stage();

@@ -218,7 +218,7 @@ export default function App({
     const resume = snapshot && localTables.get(snapshot);
     const leaveWindow = !!resume && (page !== "transactions" || hasTabs);
     useEffect(() => {
-        if (leaveWindow) void resume.resume();
+        if (leaveWindow && !resume.failed) void resume.resume();
     }, [resume, leaveWindow]);
     const reloadView = needsLedger || invalidView;
     useEffect(() => {
@@ -294,7 +294,9 @@ export default function App({
                         </a>
                     </div>
                 )}
-                {loading || reloadView || leaveWindow || !snapshot ? (
+                {leaveWindow && resume.failed ? (
+                    <button onClick={() => void resume.resume()}>Retry loading history</button>
+                ) : loading || reloadView || leaveWindow || !snapshot ? (
                     waiting
                 ) : (
                     <Suspense fallback={waiting}>
