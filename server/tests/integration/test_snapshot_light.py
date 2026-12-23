@@ -1,4 +1,7 @@
 # Copyright (c) 2026
+import json
+
+import monori_mfk
 import pytest
 from fastapi.testclient import TestClient
 from pydantic import TypeAdapter
@@ -77,3 +80,21 @@ def test_light_snapshot_shorter_than_the_window_reports_its_own_total(
 def test_light_snapshot_limit_is_bounded(client: TestClient) -> None:
     assert client.get("/api/snapshot?light=1&limit=0").status_code == 422
     assert client.get("/api/snapshot?light=1&limit=99999").status_code == 422
+
+
+def test_binary_snapshot_reuses_the_canonical_page_codec(api: Api, client: TestClient) -> None:
+    for day in range(1, 4):
+        api.tx(f"2026-01-0{day}", -day)
+    url = "/api/snapshot?light=1&limit=2"
+    media = "application/vnd.monori.snapshot"
+    response = client.get(url, headers={"Accept": media})
+    assert response.headers["content-type"] == media
+    assert response.headers["x-monori-cursor"]
+    assert response.headers["cache-control"] == "private, no-store"
+    frame = response.content
+    assert frame[:4] == b"MFKS"
+    offset = 8 + int.from_bytes(frame[4:8], "little")
+    original = client.get(url).json()
+    rows = TypeAdapter(list[TransactionResponse]).validate_python(original.pop("transactions"))
+    assert json.loads(frame[8:offset]) == original
+    assert frame[offset:] == monori_mfk.ledger_page(3, rows[::-1])

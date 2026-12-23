@@ -1,3 +1,5 @@
+import { facets, ledgerTable } from "../engine/ledgerTable.js";
+import { ledgers, nativeSnapshots, partialSnapshots, transactionDate } from "../engine/ledger.js";
 import {
     allColumns,
     allLabels,
@@ -190,10 +192,10 @@ export default function TransactionsPage({ createRule }: { createRule?: (ids: nu
     // The ledger may still be loading older rows when the tab links here.
     const pairRange = useMemo<DateRange>(() => {
         if (!pair) return null;
-        const a = snapshot.transactions.find((t) => t.id === pair.out)?.date.slice(0, 10);
-        const b = snapshot.transactions.find((t) => t.id === pair.incoming)?.date.slice(0, 10);
+        const a = transactionDate(snapshot, String(pair.out))?.slice(0, 10);
+        const b = transactionDate(snapshot, String(pair.incoming))?.slice(0, 10);
         return a !== undefined && b !== undefined ? (a < b ? [a, b] : [b, a]) : null;
-    }, [pair, snapshot.transactions]);
+    }, [pair, snapshot]);
     const [customRange, setDateRange] = useState<DateRange | undefined>(() => {
         const from = params.get("from") ?? "";
         const to = params.get("to") ?? "";
@@ -410,11 +412,71 @@ export default function TransactionsPage({ createRule }: { createRule?: (ids: nu
         return [uncategorized, ...clone];
     };
 
+    const partial = partialSnapshots.get(snapshot);
+    const source = useMemo(() => {
+        const ledger = nativeSnapshots.get(snapshot);
+        return partial ?? (ledger ? { ledger } : undefined);
+    }, [partial, snapshot]);
+    const native = [...catFilter, ...acctFilter].every(
+        (id) => id === "none" || (Number.isSafeInteger(Number(id)) && String(Number(id)) === id),
+    )
+        ? source
+        : undefined;
+    const info = useMemo(() => (native ? facets.parse(native.ledger.facets()) : null), [native]);
     const combined = useMemo(
-        () => mergeTransactions(snapshot.transactions, hiddenTx ?? []),
-        [snapshot.transactions, hiddenTx],
+        () =>
+            native ? (hiddenTx ?? []) : mergeTransactions(snapshot.transactions, hiddenTx ?? []),
+        [native, snapshot, hiddenTx],
     );
-
+    const view = useMemo(
+        () =>
+            native
+                ? ledgerTable(
+                      native.ledger,
+                      {
+                          filter: {
+                              query,
+                              ids:
+                                  link !== null && linkedRows?.size !== 1
+                                      ? [...(linkedRows?.ids ?? [])]
+                                      : null,
+                              dates: dateRange,
+                              accounts: acctFilter.map(Number),
+                              cards: cardFilter,
+                              currencies: currencyFilter,
+                              accountCurrencies: accounts.map((a) => [a.id, a.currency]),
+                              categories: catFilter.filter((id) => id !== "none").map(Number),
+                              uncategorized: catFilter.includes("none"),
+                          },
+                          range: amountRange,
+                          transfers: showTransfers,
+                          showHidden,
+                          hidden: combined,
+                          expanded: [...expanded],
+                          sort,
+                      },
+                      combined,
+                  )
+                : null,
+        [
+            native,
+            link,
+            linkedRows,
+            showHidden,
+            combined,
+            query,
+            dateRange,
+            acctFilter,
+            cardFilter,
+            currencyFilter,
+            accounts,
+            catFilter,
+            amountRange,
+            showTransfers,
+            expanded,
+            sort,
+        ],
+    );
     const currencyOf = useMemo(
         () => (t: Pick<Transaction, "currency" | "accountId">) =>
             (t.currency ?? "") || (acctById.get(t.accountId)?.currency ?? ""),
@@ -423,7 +485,15 @@ export default function TransactionsPage({ createRule }: { createRule?: (ids: nu
     const metadata = useMemo(() => {
         const cards = new Set(cardFilter);
         const currencies = new Set(currencyFilter);
-        let latestDate: string | undefined;
+        let latestDate: string | undefined = native?.ledger.bounds().at(-1)?.slice(0, 10);
+        if (info) {
+            for (const card of info.cards) cards.add(card);
+            for (const code of info.currencies) currencies.add(code);
+            for (const id of info.accounts) {
+                const code = acctById.get(id)?.currency;
+                if (code != null && code !== "") currencies.add(code);
+            }
+        }
         for (const row of combined) {
             const date = row.date.slice(0, 10);
             if (latestDate === undefined || date > latestDate) latestDate = date;
@@ -432,12 +502,37 @@ export default function TransactionsPage({ createRule }: { createRule?: (ids: nu
             if (currency) currencies.add(currency);
         }
         return { cards: [...cards].sort(), currencies: [...currencies].sort(), latestDate };
-    }, [combined, currencyOf, cardFilter, currencyFilter]);
+    }, [combined, currencyOf, cardFilter, currencyFilter, native, info, acctById]);
 
-    const refundTotals = useMemo(() => reserveRefunds(combined, []).totals, [combined]);
+    const refundTotals = useMemo(
+        () => reserveRefunds(info ? [...info.refunds, ...combined] : combined, []).totals,
+        [combined, info],
+    );
 
     const amountSourceRows = useMemo(() => {
         const q = query.trim().toLowerCase();
+        const ledger =
+            link === null &&
+            [...catFilter, ...acctFilter].every(
+                (id) =>
+                    id === "none" ||
+                    (Number.isSafeInteger(Number(id)) && String(Number(id)) === id),
+            )
+                ? ledgers.get(combined)
+                : undefined;
+        if (ledger) {
+            const hits = ledger.select({
+                query: q,
+                dates: dateRange,
+                accounts: acctFilter.map(Number),
+                cards: cardFilter,
+                currencies: currencyFilter,
+                accountCurrencies: accounts.map((a) => [a.id, a.currency]),
+                categories: catFilter.filter((id) => id !== "none").map(Number),
+                uncategorized: catFilter.includes("none"),
+            });
+            return Array.from(hits, (i) => combined[i]!);
+        }
         let rows =
             link !== null && linkedRows?.size !== 1
                 ? combined.filter((t) => linkedRows?.ids.has(t.id) === true)
@@ -479,6 +574,7 @@ export default function TransactionsPage({ createRule }: { createRule?: (ids: nu
         link,
         linkedRows,
         combined,
+        accounts,
         query,
         catFilter,
         dateRange,
@@ -491,6 +587,7 @@ export default function TransactionsPage({ createRule }: { createRule?: (ids: nu
     // signed, not absolute: income and expenses live on opposite sides of zero,
     // and a range that ignores the sign cannot tell "-500 ₽" from "+500 ₽"
     const { filtered, transferCount, hiddenCount, amountBounds, total } = useMemo(() => {
+        if (view) return { ...view, filtered: [] };
         const transfers = new Set<string>();
         let hiddenCount = 0;
         let total = 0;
@@ -515,11 +612,12 @@ export default function TransactionsPage({ createRule }: { createRule?: (ids: nu
         });
         const amountBounds: [number, number] | null = total ? [min, max] : null;
         return { filtered, transferCount: transfers.size, hiddenCount, amountBounds, total };
-    }, [amountSourceRows, amountRange, showHidden, showTransfers]);
+    }, [amountSourceRows, amountRange, showHidden, showTransfers, view]);
 
     // the two legs of a transfer are one row here; every item is still exactly
     // one row tall, so the windowing math below stays on a fixed row height
     const items = useMemo<LedgerItem[]>(() => {
+        if (view) return [];
         const merged = mergeTransferRows(filtered, snapshot.transactions, expanded, sort);
         const result: LedgerItem[] = [];
         for (const item of merged) {
@@ -540,10 +638,11 @@ export default function TransactionsPage({ createRule }: { createRule?: (ids: nu
             );
         }
         return result;
-    }, [filtered, snapshot.transactions, expanded, sort]);
+    }, [filtered, snapshot, expanded, sort, view]);
 
     // Numeric keys select ordinary transactions; string keys select whole pairs.
     const { selectionKeys, selectionMembers } = useMemo(() => {
+        if (view) return view;
         const selectionMembers = new Map<Id | string, Id | Id[]>();
         const selectionKeys = items.map((item) => {
             if (item.kind === "transfer") {
@@ -557,7 +656,7 @@ export default function TransactionsPage({ createRule }: { createRule?: (ids: nu
             return null;
         });
         return { selectionKeys, selectionMembers };
-    }, [items]);
+    }, [items, view]);
     const selected = useMemo(() => {
         const visible = new Set([...selection].filter((id) => selectionMembers.has(id)));
         return visible.size === selection.size ? selection : visible;
@@ -567,14 +666,23 @@ export default function TransactionsPage({ createRule }: { createRule?: (ids: nu
         () => [...selected].filter((id) => typeof id === "string"),
         [selected],
     );
+    const bulkSelection = useMemo(
+        () => (selected.size > 32 && !showHidden ? view?.bulk(selected) : undefined),
+        [selected, view, showHidden],
+    );
+    const nativeSelection = useMemo(
+        () => (selected.size && !bulkSelection ? view?.selectedRows(selected) : undefined),
+        [selected, view, bulkSelection],
+    );
     const chosen = useMemo(
         () =>
-            selected.size
+            nativeSelection?.filter((t) => t.transferId == null) ??
+            (selected.size
                 ? items.flatMap((item) =>
                       item.kind === "tx" && selected.has(item.tx.id) ? [item.tx] : [],
                   )
-                : [],
-        [items, selected],
+                : []),
+        [items, selected, nativeSelection],
     );
     const outgoing = chosen.find((t) => t.amount < 0);
     const incoming = chosen.find((t) => t.amount > 0);
@@ -598,7 +706,8 @@ export default function TransactionsPage({ createRule }: { createRule?: (ids: nu
         (outgoing.accountId !== incoming.accountId || hasOtherAccount(outgoing.accountId));
     const canSplit =
         transferIds.length === 0 &&
-        chosen.every((t) => t.hidden !== true && Math.abs(t.amount) >= 2 && noRefund(t));
+        (bulkSelection?.splittable ??
+            chosen.every((t) => t.hidden !== true && Math.abs(t.amount) >= 2 && noRefund(t)));
     const runBulk = async (action: "hide" | "unhide" | "delete", rows: Transaction[]) => {
         setBulkBusy(true);
         try {
@@ -638,6 +747,10 @@ export default function TransactionsPage({ createRule }: { createRule?: (ids: nu
     const restore = chosen.length > 0 && chosen.every((t) => t.hidden === true);
     const mixedVisibility = !restore && chosen.some((t) => t.hidden === true);
     const changeVisibility = () => {
+        if (bulkSelection) {
+            void runBulk("hide", bulkSelection.read());
+            return;
+        }
         if (chosen.length > 1) {
             void runBulk(restore ? "unhide" : "hide", chosen);
             return;
@@ -681,7 +794,7 @@ export default function TransactionsPage({ createRule }: { createRule?: (ids: nu
         setMenuId,
     );
     const selectionBox = (index: number) => {
-        const id = selectionKeys[index];
+        const id = selectionKeys.at(index);
         if (id == null) return null;
         const checkbox = (
             <input
@@ -758,7 +871,9 @@ export default function TransactionsPage({ createRule }: { createRule?: (ids: nu
             target.scrollIntoView({ behavior: "smooth", block: "center" });
             return;
         }
-        const index = items.findIndex((item) => item.kind === "tx" && item.tx.id === txId);
+        const index = view
+            ? selectionKeys.indexOf(txId)
+            : items.findIndex((item) => item.kind === "tx" && item.tx.id === txId);
         const body = bodyRef.current;
         if (index < 0 || !body) {
             notify({ title: "Linked transaction is hidden by the current filters" });
@@ -777,7 +892,8 @@ export default function TransactionsPage({ createRule }: { createRule?: (ids: nu
         (loadingLink && !linkFailed);
     const incomplete =
         (showHidden && hiddenTx === null) ||
-        snapshot.transactions.length < (snapshot.transactionsTotal ?? 0);
+        partial !== undefined ||
+        (!native && snapshot.transactions.length < (snapshot.transactionsTotal ?? 0));
     const restoring = useLedgerReloadScroll(pending, incomplete);
 
     const selectAll = useEffectEvent((event: KeyboardEvent) => {
@@ -799,6 +915,7 @@ export default function TransactionsPage({ createRule }: { createRule?: (ids: nu
         setSelected(new Set(selectionMembers.keys()));
     });
     const summaryRows = useMemo(() => {
+        if (nativeSelection) return nativeSelection;
         if (!selected.size) return filtered;
         // Walk the full sorted ledger, never the mounted window or expanded child rows.
         const rows: Transaction[] = [];
@@ -808,17 +925,24 @@ export default function TransactionsPage({ createRule }: { createRule?: (ids: nu
             if (item.kind === "tx" && selected.has(item.tx.id)) rows.push(item.tx);
         }
         return rows;
-    }, [filtered, items, selected]);
+    }, [filtered, items, selected, nativeSelection]);
     const summaryAmount = useMemo(
-        () => summaryRows.reduce((sum, tx) => sum + tx.amount, 0),
-        [summaryRows],
+        () =>
+            bulkSelection?.amount ??
+            (view && !selected.size
+                ? view.amount
+                : summaryRows.reduce((sum, tx) => sum + tx.amount, 0)),
+        [summaryRows, view, selected, bulkSelection],
     );
     const copySelected = useEffectEvent((event: ClipboardEvent) => {
         if (!selected.size || !event.clipboardData || !ledgerShortcut(event)) return;
         const text = window.getSelection();
         if (text && !text.isCollapsed && text.anchorNode?.parentElement?.closest(".tx-summary"))
             return;
-        event.clipboardData.setData("text/plain", transactionCsv(summaryRows, acctById, catById));
+        event.clipboardData.setData(
+            "text/plain",
+            transactionCsv(bulkSelection?.read() ?? summaryRows, acctById, catById),
+        );
         event.preventDefault();
     });
     useEffect(() => {
@@ -839,14 +963,19 @@ export default function TransactionsPage({ createRule }: { createRule?: (ids: nu
             (showHidden && hiddenTx === null)
         )
             return;
-        const target = combined.find((t) => linkedRows.ids.has(t.id));
-        if (!target) return;
-        const { id } = target;
+        const id =
+            combined.find((t) => linkedRows.ids.has(t.id))?.id ??
+            (native
+                ? [...linkedRows.ids].find(
+                      (id) => transactionDate(snapshot, String(id)) !== undefined,
+                  )
+                : undefined);
+        if (id === undefined) return;
         jumped.current = true;
         setFocusId(id);
         clearFocusLater();
         jumpToLinkedRow(id);
-    }, [linkedRows, txProgress, hiddenTx, showHidden, clearFocusLater, combined]);
+    }, [linkedRows, txProgress, hiddenTx, showHidden, clearFocusLater, combined, native, snapshot]);
 
     useEffect(() => {
         if (jumped.current || !pair || !pairRange || customRange !== undefined) return;
@@ -1131,15 +1260,18 @@ export default function TransactionsPage({ createRule }: { createRule?: (ids: nu
         const row = bodyRef.current?.querySelector("tr.cat-row");
         const h = row?.getBoundingClientRect().height;
         if (h != null && h !== 0 && Math.abs(h - rowH) > 0.5) setRowH(h);
-    }, [items.length, rowH]);
+    }, [selectionKeys.length, rowH]);
 
     const { start, end, padTop, padBottom } = useWindowedRows({
-        count: items.length,
+        count: selectionKeys.length,
         rowHeight: rowH,
         anchorRef: bodyRef,
     });
-    useLedgerMotion(bodyRef, items, start, end, rowH);
-    const visibleRows = items.slice(start, end);
+    useLedgerMotion(bodyRef, selectionKeys, start, end, rowH);
+    const visibleRows = useMemo(
+        () => view?.slice(start, end) ?? items.slice(start, end),
+        [view, items, start, end],
+    );
 
     // a new filter/search jumps back to the top so you're never left staring at
     // a blank gap where you'd scrolled past the (now shorter) list
@@ -1194,7 +1326,7 @@ export default function TransactionsPage({ createRule }: { createRule?: (ids: nu
                         tooltip={single ? undefined : "Open a split tab for each transaction"}
                         icon={Scissors}
                         onClick={() => {
-                            openSplitTabs(chosen.map((t) => t.id));
+                            openSplitTabs(bulkSelection?.ids ?? chosen.map((t) => t.id));
                             setSelected(new Set());
                         }}
                     />
@@ -1250,7 +1382,7 @@ export default function TransactionsPage({ createRule }: { createRule?: (ids: nu
                 )}
                 <Action
                     label={
-                        transferIds.length === 1 && !chosen.length
+                        transferIds.length === 1 && selected.size === 1
                             ? "Delete both transactions"
                             : selected.size === 1
                               ? "Delete transaction"
@@ -1259,213 +1391,407 @@ export default function TransactionsPage({ createRule }: { createRule?: (ids: nu
                     icon={TrashBin}
                     danger
                     onClick={() => {
-                        const legs = items.flatMap((item) =>
-                            item.kind === "transfer" && selected.has(item.transferId)
-                                ? [item.out, item.in]
-                                : [],
-                        );
-                        setDeleting([...chosen, ...legs]);
+                        const legs =
+                            nativeSelection?.filter((t) => t.transferId != null) ??
+                            items.flatMap((item) =>
+                                item.kind === "transfer" && selected.has(item.transferId)
+                                    ? [item.out, item.in]
+                                    : [],
+                            );
+                        setDeleting(bulkSelection?.read() ?? [...chosen, ...legs]);
                     }}
                 />
             </>
         );
     }
 
+    // Fixed-position overlays must not live under .fade-in: its transform
+    // animation reparents their containing block for 250ms and snaps them to
+    // the viewport when it finishes (a countable layout shift on /transactions).
     return (
-        <div className="fade-in tx-ledger">
-            <div className="budget-toolbar tx-toolbar">
-                <h1 className="page-title" style={{ margin: 0 }}>
-                    Transactions
-                </h1>
-                <div className="tx-filters">
-                    <FTextInput
-                        value={query}
-                        onChange={(e) => resetScroll(setQuery)(e.target.value)}
-                        placeholder="Search description or comment"
-                        className="tx-search"
-                        label={<Magnifier width={14} height={14} />}
-                        aria-label="Search description or comment"
-                        rightSectionPointerEvents="all"
-                        rightSection={
-                            query ? (
-                                <CloseButton
-                                    size="sm"
-                                    aria-label="Clear search"
-                                    onClick={() => resetScroll(setQuery)("")}
-                                />
-                            ) : null
-                        }
-                        style={{ width: 260 }}
-                    />
-                    <InlineSelect
-                        multiple
-                        resetValue="all"
-                        value={catFilter}
-                        onChange={resetScroll(setCatFilter)}
-                        data={[
-                            { value: "all", label: "All categories" },
-                            { value: "none", label: "Uncategorized" },
-                            ...catOptions,
-                        ]}
-                        searchable
-                    />
-                    <TransactionDateFilter
-                        value={dateRange}
-                        onChange={resetScroll(setDateRange)}
-                        latestDate={metadata.latestDate}
-                    />
-                    {(activeAccounts.length > 1 || acctFilter.length > 0) && (
+        <>
+            <div className="fade-in tx-ledger">
+                <div className="budget-toolbar tx-toolbar">
+                    <h1 className="page-title" style={{ margin: 0 }}>
+                        Transactions
+                    </h1>
+                    <div className="tx-filters">
+                        <FTextInput
+                            value={query}
+                            onChange={(e) => resetScroll(setQuery)(e.target.value)}
+                            placeholder="Search description or comment"
+                            className="tx-search"
+                            label={<Magnifier width={14} height={14} />}
+                            aria-label="Search description or comment"
+                            rightSectionPointerEvents="all"
+                            rightSection={
+                                query ? (
+                                    <CloseButton
+                                        size="sm"
+                                        aria-label="Clear search"
+                                        onClick={() => resetScroll(setQuery)("")}
+                                    />
+                                ) : null
+                            }
+                            style={{ width: 260 }}
+                        />
                         <InlineSelect
                             multiple
                             resetValue="all"
-                            value={acctFilter}
-                            onChange={resetScroll(setAcctFilter)}
+                            value={catFilter}
+                            onChange={resetScroll(setCatFilter)}
                             data={[
-                                { value: "all", label: "All accounts" },
-                                ...acctOptions,
-                                ...acctFilter
-                                    .filter(
-                                        (id) => !acctOptions.some((option) => option.value === id),
-                                    )
-                                    .map((value) => ({
-                                        value,
-                                        label: acctName.get(Number(value)) ?? `Account #${value}`,
-                                    })),
+                                { value: "all", label: "All categories" },
+                                { value: "none", label: "Uncategorized" },
+                                ...catOptions,
+                            ]}
+                            searchable
+                        />
+                        <TransactionDateFilter
+                            value={dateRange}
+                            onChange={resetScroll(setDateRange)}
+                            latestDate={metadata.latestDate}
+                        />
+                        {(activeAccounts.length > 1 || acctFilter.length > 0) && (
+                            <InlineSelect
+                                multiple
+                                resetValue="all"
+                                value={acctFilter}
+                                onChange={resetScroll(setAcctFilter)}
+                                data={[
+                                    { value: "all", label: "All accounts" },
+                                    ...acctOptions,
+                                    ...acctFilter
+                                        .filter(
+                                            (id) =>
+                                                !acctOptions.some((option) => option.value === id),
+                                        )
+                                        .map((value) => ({
+                                            value,
+                                            label:
+                                                acctName.get(Number(value)) ?? `Account #${value}`,
+                                        })),
+                                ]}
+                            />
+                        )}
+                        <TransactionAmountFilter
+                            bounds={amountBounds}
+                            range={amountRange}
+                            onRangeChange={resetScroll(setAmountRange)}
+                            count={view?.count ?? filtered.length}
+                            total={total}
+                        />
+                        <InlineSelect
+                            multiple
+                            resetValue="all"
+                            value={cardFilter}
+                            onChange={resetScroll(setCardFilter)}
+                            searchable
+                            data={[{ value: "all", label: "All cards" }, ...metadata.cards]}
+                        />
+                        <InlineSelect
+                            multiple
+                            resetValue="all"
+                            value={currencyFilter}
+                            onChange={resetScroll(setCurrencyFilter)}
+                            searchable
+                            data={[
+                                { value: "all", label: "All currencies" },
+                                ...metadata.currencies,
                             ]}
                         />
-                    )}
-                    <TransactionAmountFilter
-                        bounds={amountBounds}
-                        range={amountRange}
-                        onRangeChange={resetScroll(setAmountRange)}
-                        count={filtered.length}
-                        total={total}
-                    />
+                        <Popover
+                            position="bottom-end"
+                            trapFocus
+                            width={158}
+                            onOpen={() => {
+                                void loadHiddenTx();
+                            }}
+                        >
+                            <Popover.Target>
+                                <Button
+                                    variant="default"
+                                    leftSection={<VisibilityIcon width={14} height={14} />}
+                                >
+                                    Hide
+                                </Button>
+                            </Popover.Target>
+                            <Popover.Dropdown className="glass" p={4}>
+                                {[
+                                    {
+                                        label: "Transfers",
+                                        count: transferCount,
+                                        shown: showTransfers,
+                                        setShown: setShowTransfers,
+                                    },
+                                    {
+                                        label: "Hidden",
+                                        count: hiddenTx == null ? "…" : hiddenCount,
+                                        shown: showHidden,
+                                        setShown: setShowHidden,
+                                    },
+                                ].map(({ label, count, shown, setShown }) => (
+                                    <UnstyledButton
+                                        key={label}
+                                        className="tx-visibility-option"
+                                        role="checkbox"
+                                        aria-checked={!shown}
+                                        onClick={() => resetScroll(setShown)(!shown)}
+                                    >
+                                        <span>
+                                            {!shown && <Check width={14} height={14} aria-hidden />}
+                                        </span>
+                                        {label} ({count})
+                                    </UnstyledButton>
+                                ))}
+                            </Popover.Dropdown>
+                        </Popover>
+                        {(collection || linkFailed) && (
+                            <Tooltip
+                                label={
+                                    linkFailed
+                                        ? "Return to the full transaction list."
+                                        : "Only transactions from this link are shown. Select Show all to return to the full transaction list."
+                                }
+                                openDelay={700}
+                                position="bottom"
+                                multiline
+                                w={250}
+                            >
+                                <Button
+                                    component="a"
+                                    href="/transactions"
+                                    aria-description="Return to the full transaction list"
+                                    variant="default"
+                                    leftSection={<Link width={14} height={14} aria-hidden />}
+                                >
+                                    Show all
+                                </Button>
+                            </Tooltip>
+                        )}
+                    </div>
                     <InlineSelect
                         multiple
-                        resetValue="all"
-                        value={cardFilter}
-                        onChange={resetScroll(setCardFilter)}
-                        searchable
-                        data={[{ value: "all", label: "All cards" }, ...metadata.cards]}
+                        searchable={false}
+                        data={allLabels.map((label) => ({
+                            label,
+                            value: label,
+                            disabled: visible.length === 1 && visible.includes(label),
+                        }))}
+                        value={visible}
+                        onChange={changeColumns}
+                        className="tx-columns"
+                        iconTrigger={{
+                            label: "Choose columns",
+                            icon: (
+                                <>
+                                    <Gear width={17} height={17} aria-hidden />
+                                    {visible.length < allLabels.length && (
+                                        <span className="tx-columns-dot" aria-hidden />
+                                    )}
+                                </>
+                            ),
+                        }}
                     />
-                    <InlineSelect
-                        multiple
-                        resetValue="all"
-                        value={currencyFilter}
-                        onChange={resetScroll(setCurrencyFilter)}
-                        searchable
-                        data={[{ value: "all", label: "All currencies" }, ...metadata.currencies]}
-                    />
-                    <Popover
-                        position="bottom-end"
-                        trapFocus
-                        width={158}
-                        onOpen={() => {
-                            void loadHiddenTx();
+                    <TransactionCount
+                        count={view?.count ?? filtered.length}
+                        rows={
+                            partial?.loaded ??
+                            (native ? snapshot.transactionsTotal! : snapshot.transactions.length)
+                        }
+                        progress={txProgress}
+                        live={link !== null}
+                        message={
+                            linkFailed
+                                ? "Link unavailable"
+                                : loadingLink
+                                  ? "Loading selection…"
+                                  : null
+                        }
+                    >
+                        {collection && linkedRows.ids.size < linkedRows.size && (
+                            <span>· {linkedRows.size - linkedRows.ids.size} unavailable</span>
+                        )}
+                        {showHidden && hiddenCount > 0 && <span>· {hiddenCount} hidden</span>}
+                    </TransactionCount>
+                </div>
+
+                <div className="card tx-table">
+                    <table
+                        className="budget-grid tx-grid ledger-grid"
+                        style={{
+                            minWidth: columns.reduce(
+                                (sum, c) =>
+                                    sum +
+                                    (columns.length === allColumns.length
+                                        ? (c.width ?? 140)
+                                        : c.min),
+                                selectionWidth,
+                            ),
                         }}
                     >
-                        <Popover.Target>
-                            <Button
-                                variant="default"
-                                leftSection={<VisibilityIcon width={14} height={14} />}
-                            >
-                                Hide
-                            </Button>
-                        </Popover.Target>
-                        <Popover.Dropdown className="glass" p={4}>
-                            {[
-                                {
-                                    label: "Transfers",
-                                    count: transferCount,
-                                    shown: showTransfers,
-                                    setShown: setShowTransfers,
-                                },
-                                {
-                                    label: "Hidden",
-                                    count: hiddenTx == null ? "…" : hiddenCount,
-                                    shown: showHidden,
-                                    setShown: setShowHidden,
-                                },
-                            ].map(({ label, count, shown, setShown }) => (
-                                <UnstyledButton
-                                    key={label}
-                                    className="tx-visibility-option"
-                                    role="checkbox"
-                                    aria-checked={!shown}
-                                    onClick={() => resetScroll(setShown)(!shown)}
-                                >
-                                    <span>
-                                        {!shown && <Check width={14} height={14} aria-hidden />}
-                                    </span>
-                                    {label} ({count})
-                                </UnstyledButton>
-                            ))}
-                        </Popover.Dropdown>
-                    </Popover>
-                    {(collection || linkFailed) && (
-                        <Tooltip
-                            label={
-                                linkFailed
-                                    ? "Return to the full transaction list."
-                                    : "Only transactions from this link are shown. Select Show all to return to the full transaction list."
+                        <TransactionHeader
+                            key={visible.join(".")}
+                            columns={columns}
+                            selection={
+                                <input
+                                    type="checkbox"
+                                    aria-label={
+                                        hasSelection
+                                            ? "Deselect all transactions"
+                                            : "Select all transactions"
+                                    }
+                                    disabled={!selectionMembers.size}
+                                    checked={
+                                        hasSelection && selected.size === selectionMembers.size
+                                    }
+                                    ref={(node) => {
+                                        if (node)
+                                            node.indeterminate =
+                                                hasSelection &&
+                                                selected.size < selectionMembers.size;
+                                    }}
+                                    onChange={() =>
+                                        setSelected(
+                                            hasSelection
+                                                ? new Set()
+                                                : new Set(selectionMembers.keys()),
+                                        )
+                                    }
+                                />
                             }
-                            openDelay={700}
-                            position="bottom"
-                            multiline
-                            w={250}
-                        >
-                            <Button
-                                component="a"
-                                href="/transactions"
-                                aria-description="Return to the full transaction list"
-                                variant="default"
-                                leftSection={<Link width={14} height={14} aria-hidden />}
-                            >
-                                Show all
-                            </Button>
-                        </Tooltip>
-                    )}
+                            sort={sort}
+                            onSort={resetScroll(setSort)}
+                        />
+                        <tbody ref={bodyRef} {...handlers}>
+                            {padTop > 0 && (
+                                <tr aria-hidden="true">
+                                    <td
+                                        colSpan={columns.length + 1}
+                                        style={{ height: padTop, padding: 0, border: 0 }}
+                                    />
+                                </tr>
+                            )}
+                            {visibleRows.map((item, index) =>
+                                item.kind === "transfer" ? (
+                                    <TransferRow
+                                        visible={visible}
+                                        key={item.key}
+                                        item={item}
+                                        selection={selectionBox(start + index)}
+                                        accountName={(id) => acctName.get(id) ?? "—"}
+                                        expanded={expanded.has(item.transferId)}
+                                        onToggle={() => toggleTransfer(item.transferId)}
+                                    />
+                                ) : (
+                                    renderTxRow(
+                                        item.tx,
+                                        start + index,
+                                        item.kind === "leg" || item.kind === "split",
+                                        item.kind === "split",
+                                    )
+                                ),
+                            )}
+                            {padBottom > 0 && (
+                                <tr aria-hidden="true">
+                                    <td
+                                        colSpan={columns.length + 1}
+                                        style={{ height: padBottom, padding: 0, border: 0 }}
+                                    />
+                                </tr>
+                            )}
+                            {(view?.count ?? filtered.length) === 0 && (
+                                <tr>
+                                    <td
+                                        colSpan={columns.length + 1}
+                                        style={{
+                                            textAlign: "center",
+                                            color: "var(--m-text-faint)",
+                                            height: 80,
+                                        }}
+                                    >
+                                        Nothing found
+                                    </td>
+                                </tr>
+                            )}
+                        </tbody>
+                    </table>
                 </div>
-                <InlineSelect
-                    multiple
-                    searchable={false}
-                    data={allLabels.map((label) => ({
-                        label,
-                        value: label,
-                        disabled: visible.length === 1 && visible.includes(label),
-                    }))}
-                    value={visible}
-                    onChange={changeColumns}
-                    className="tx-columns"
-                    iconTrigger={{
-                        label: "Choose columns",
-                        icon: (
-                            <>
-                                <Gear width={17} height={17} aria-hidden />
-                                {visible.length < allLabels.length && (
-                                    <span className="tx-columns-dot" aria-hidden />
-                                )}
-                            </>
-                        ),
-                    }}
-                />
-                <TransactionCount
-                    count={filtered.length}
-                    rows={snapshot.transactions.length}
-                    progress={txProgress}
-                    live={link !== null}
-                    message={
-                        linkFailed ? "Link unavailable" : loadingLink ? "Loading selection…" : null
-                    }
-                >
-                    {collection && linkedRows.ids.size < linkedRows.size && (
-                        <span>· {linkedRows.size - linkedRows.ids.size} unavailable</span>
-                    )}
-                    {showHidden && hiddenCount > 0 && <span>· {hiddenCount} hidden</span>}
-                </TransactionCount>
-            </div>
+                {showTop && (
+                    <button
+                        type="button"
+                        className="scroll-top"
+                        aria-label="Back to top"
+                        title="Back to top"
+                        onClick={() => {
+                            // honour reduced-motion: jump instantly instead of panning
+                            const reduce = window.matchMedia(
+                                "(prefers-reduced-motion: reduce)",
+                            ).matches;
+                            window.scrollTo({ top: 0, behavior: reduce ? "auto" : "smooth" });
+                        }}
+                    >
+                        <ArrowUpToLine width={18} height={18} />
+                    </button>
+                )}
 
+                {transferring && (
+                    <TransferDialog accounts={accounts} onClose={() => setTransferring(false)} />
+                )}
+                {merging && outgoing && incoming && (
+                    <MergeTransferDialog
+                        out={outgoing}
+                        incoming={incoming}
+                        onClose={() => setMerging(false)}
+                        onMerged={() => {
+                            setMerging(false);
+                            setSelected(new Set());
+                        }}
+                    />
+                )}
+                {converting && (
+                    <ConvertTransferDialog
+                        transaction={converting}
+                        accounts={accounts}
+                        onClose={() => setConverting(null)}
+                    />
+                )}
+                {refunding && (
+                    <RefundDialog transaction={refunding} onClose={() => setRefunding(null)} />
+                )}
+                {deleting &&
+                    (deleting.length === 1 && deleting[0]!.hidden !== true ? (
+                        <DeleteTxDialog tx={deleting[0]!} onClose={() => setDeleting(null)} />
+                    ) : (
+                        <AppDialog
+                            title={`Delete ${deleting.length} transaction${deleting.length === 1 ? "" : "s"}?`}
+                            applyText="Delete"
+                            applyDanger
+                            applyLoading={bulkBusy}
+                            onClose={() => {
+                                if (!bulkBusy) setDeleting(null);
+                            }}
+                            onApply={() => void runBulk("delete", deleting)}
+                        >
+                            <p>
+                                {deleting.some((t) => t.transferId != null) && (
+                                    <strong>
+                                        Both sides of each selected transfer will be deleted.{" "}
+                                    </strong>
+                                )}
+                                This permanently removes the selected transactions and updates your
+                                totals. This cannot be undone.
+                            </p>
+                            {deleting.slice(0, 3).map((t) => (
+                                <div key={t.id}>
+                                    {fmtDate(t.date)} · {t.description || "No description"} ·{" "}
+                                    {transactionMoney(t.amount)}
+                                </div>
+                            ))}
+                            {deleting.length > 3 && <div>and {deleting.length - 3} more</div>}
+                        </AppDialog>
+                    ))}
+            </div>
             <TransactionDock>
                 {activeAccounts.length > 0 && (
                     <DockAction
@@ -1499,185 +1825,19 @@ export default function TransactionsPage({ createRule }: { createRule?: (ids: nu
                     <div className="tx-dock-context">{selectionActions(false)}</div>
                 )}
             </TransactionDock>
-
-            <div className="card tx-table">
-                <table
-                    className="budget-grid tx-grid ledger-grid"
-                    style={{
-                        minWidth: columns.reduce(
-                            (sum, c) =>
-                                sum +
-                                (columns.length === allColumns.length ? (c.width ?? 140) : c.min),
-                            selectionWidth,
-                        ),
-                    }}
-                >
-                    <TransactionHeader
-                        key={visible.join(".")}
-                        columns={columns}
-                        selection={
-                            <input
-                                type="checkbox"
-                                aria-label={
-                                    hasSelection
-                                        ? "Deselect all transactions"
-                                        : "Select all transactions"
-                                }
-                                disabled={!selectionMembers.size}
-                                checked={hasSelection && selected.size === selectionMembers.size}
-                                ref={(node) => {
-                                    if (node)
-                                        node.indeterminate =
-                                            hasSelection && selected.size < selectionMembers.size;
-                                }}
-                                onChange={() =>
-                                    setSelected(
-                                        hasSelection ? new Set() : new Set(selectionMembers.keys()),
-                                    )
-                                }
-                            />
-                        }
-                        sort={sort}
-                        onSort={resetScroll(setSort)}
-                    />
-                    <tbody ref={bodyRef} {...handlers}>
-                        {padTop > 0 && (
-                            <tr aria-hidden="true">
-                                <td
-                                    colSpan={columns.length + 1}
-                                    style={{ height: padTop, padding: 0, border: 0 }}
-                                />
-                            </tr>
-                        )}
-                        {visibleRows.map((item, index) =>
-                            item.kind === "transfer" ? (
-                                <TransferRow
-                                    visible={visible}
-                                    key={item.key}
-                                    item={item}
-                                    selection={selectionBox(start + index)}
-                                    accountName={(id) => acctName.get(id) ?? "—"}
-                                    expanded={expanded.has(item.transferId)}
-                                    onToggle={() => toggleTransfer(item.transferId)}
-                                />
-                            ) : (
-                                renderTxRow(
-                                    item.tx,
-                                    start + index,
-                                    item.kind === "leg" || item.kind === "split",
-                                    item.kind === "split",
-                                )
-                            ),
-                        )}
-                        {padBottom > 0 && (
-                            <tr aria-hidden="true">
-                                <td
-                                    colSpan={columns.length + 1}
-                                    style={{ height: padBottom, padding: 0, border: 0 }}
-                                />
-                            </tr>
-                        )}
-                        {filtered.length === 0 && (
-                            <tr>
-                                <td
-                                    colSpan={columns.length + 1}
-                                    style={{
-                                        textAlign: "center",
-                                        color: "var(--m-text-faint)",
-                                        height: 80,
-                                    }}
-                                >
-                                    Nothing found
-                                </td>
-                            </tr>
-                        )}
-                    </tbody>
-                </table>
-            </div>
             <div className="glass tx-summary" role="group" aria-label="Transaction summary">
                 <span>
                     {hasSelection ? "Selected" : pending || incomplete ? "Loaded" : "Count"}{" "}
-                    <b>{summaryRows.length}</b>
+                    <b>
+                        {bulkSelection?.ids.length ??
+                            (view && !selected.size ? view.count : summaryRows.length)}
+                    </b>
                 </span>
                 <span>
                     Sum <b>{transactionMoney(summaryAmount)}</b>
                 </span>
             </div>
-            {showTop && (
-                <button
-                    type="button"
-                    className="scroll-top"
-                    aria-label="Back to top"
-                    title="Back to top"
-                    onClick={() => {
-                        // honour reduced-motion: jump instantly instead of panning
-                        const reduce = window.matchMedia(
-                            "(prefers-reduced-motion: reduce)",
-                        ).matches;
-                        window.scrollTo({ top: 0, behavior: reduce ? "auto" : "smooth" });
-                    }}
-                >
-                    <ArrowUpToLine width={18} height={18} />
-                </button>
-            )}
-
-            {transferring && (
-                <TransferDialog accounts={accounts} onClose={() => setTransferring(false)} />
-            )}
-            {merging && outgoing && incoming && (
-                <MergeTransferDialog
-                    out={outgoing}
-                    incoming={incoming}
-                    onClose={() => setMerging(false)}
-                    onMerged={() => {
-                        setMerging(false);
-                        setSelected(new Set());
-                    }}
-                />
-            )}
-            {converting && (
-                <ConvertTransferDialog
-                    transaction={converting}
-                    accounts={accounts}
-                    onClose={() => setConverting(null)}
-                />
-            )}
-            {refunding && (
-                <RefundDialog transaction={refunding} onClose={() => setRefunding(null)} />
-            )}
-            {deleting &&
-                (deleting.length === 1 && deleting[0]!.hidden !== true ? (
-                    <DeleteTxDialog tx={deleting[0]!} onClose={() => setDeleting(null)} />
-                ) : (
-                    <AppDialog
-                        title={`Delete ${deleting.length} transaction${deleting.length === 1 ? "" : "s"}?`}
-                        applyText="Delete"
-                        applyDanger
-                        applyLoading={bulkBusy}
-                        onClose={() => {
-                            if (!bulkBusy) setDeleting(null);
-                        }}
-                        onApply={() => void runBulk("delete", deleting)}
-                    >
-                        <p>
-                            {deleting.some((t) => t.transferId != null) && (
-                                <strong>
-                                    Both sides of each selected transfer will be deleted.{" "}
-                                </strong>
-                            )}
-                            This permanently removes the selected transactions and updates your
-                            totals. This cannot be undone.
-                        </p>
-                        {deleting.slice(0, 3).map((t) => (
-                            <div key={t.id}>
-                                {fmtDate(t.date)} · {t.description || "No description"} ·{" "}
-                                {transactionMoney(t.amount)}
-                            </div>
-                        ))}
-                        {deleting.length > 3 && <div>and {deleting.length - 3} more</div>}
-                    </AppDialog>
-                ))}
-        </div>
+        </>
     );
 }
 

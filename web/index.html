@@ -41,7 +41,9 @@
             // set the theme class before paint so dark users never see a light flash
             try {
                 const demo = /^\/demo(?:\/|$)/.test(window.location.pathname);
-                const theme = demo ? "system" : localStorage.getItem("theme");
+                const theme = demo
+                    ? (sessionStorage.getItem("demo-theme") ?? "system")
+                    : localStorage.getItem("theme");
                 if (
                     theme === "dark" ||
                     (theme === "system" &&
