@@ -90,6 +90,7 @@ describe("TransferDialog", () => {
                     { id: 2, name: "Savings", groupId: 2 },
                     { id: 3, name: "Missing group", groupId: 99 },
                     { id: 4, name: "Archived", groupId: 2, archived: true },
+                    { id: 5, name: "Another option", groupId: incoming ? 1 : 2 },
                 ],
             });
             seed(scoped);
@@ -122,6 +123,25 @@ describe("TransferDialog", () => {
         },
     );
 
+    it("updates the budget direction when changing the source", async () => {
+        const scoped = buildSnapshot({
+            accounts: [
+                { id: 1, name: "Card" },
+                { id: 2, name: "Cash" },
+                { id: 3, name: "Vault", type: "tracking" },
+            ],
+        });
+        const { user } = renderDialog({ accounts: scoped.accounts });
+        await user.click(screen.getByRole("button", { name: /from.*card/i }));
+        await user.click(await screen.findByRole("option", { name: "Vault", hidden: true }));
+        expect(screen.getByRole("button", { name: /income category/i })).toBeInTheDocument();
+    });
+
+    it("requires a loaded ledger", () => {
+        useStore.setState({ snapshot: null });
+        expect(() => renderDialog()).toThrow("Transfer requires a loaded snapshot");
+    });
+
     it("reports failures and leaves the dialog open", async () => {
         const error = new Error("offline");
         vi.spyOn(useStore.getState(), "createTransfer").mockRejectedValue(error);
@@ -140,11 +160,12 @@ describe("TransferDialog", () => {
         expect(close).not.toHaveBeenCalled();
     });
 
-    it("handles the empty and one-account states without allowing a transfer", () => {
+    it("handles the empty and one-account states without allowing a transfer", async () => {
         const { unmount } = renderUI(<TransferDialog accounts={[]} onClose={vi.fn()} />);
         expect(screen.getByRole("button", { name: "Transfer" })).toBeDisabled();
         unmount();
-        renderUI(<TransferDialog accounts={[accounts[0]!]} onClose={vi.fn()} />);
+        const { user } = renderUI(<TransferDialog accounts={[accounts[0]!]} onClose={vi.fn()} />);
+        await fillAmount(user);
         expect(screen.getByRole("button", { name: "Transfer" })).toBeDisabled();
     });
 });

@@ -1781,33 +1781,31 @@ export const useStore = create<StoreState>((set, get) => ({
     },
 
     async patchAccount(id, patch) {
-        if (!isDemo()) await api.patchAccount(id, patch);
         const snapshot = requireSnapshot(get().snapshot);
         if (
-            isDemo() &&
             patch.type !== undefined &&
-            (snapshot.accounts.find((a) => a.id === id)?.type === "tracking") !==
-                (patch.type === "tracking") &&
+            isTracking(snapshot, id) !== (patch.type === "tracking") &&
             snapshot.transactions.some((t) => t.accountId === id)
         ) {
             throw new Error("Budget participation cannot change after transactions exist");
         }
-        const accounts = snapshot.accounts.map((a) => (a.id === id ? { ...a, ...patch } : a));
-        set({ snapshot: { ...snapshot, accounts } });
+        if (!isDemo()) await api.patchAccount(id, patch);
+        const current = requireSnapshot(get().snapshot);
+        const accounts = current.accounts.map((a) => (a.id === id ? { ...a, ...patch } : a));
+        set({ snapshot: { ...current, accounts } });
     },
 
     async deleteAccount(id, reassignTo) {
-        if (!isDemo()) await api.deleteAccount(id, reassignTo);
-        const snapshot = requireSnapshot(get().snapshot);
+        const before = requireSnapshot(get().snapshot);
         if (
-            isDemo() &&
             reassignTo != null &&
-            (snapshot.accounts.find((a) => a.id === id)?.type === "tracking") !==
-                (snapshot.accounts.find((a) => a.id === reassignTo)?.type === "tracking") &&
-            snapshot.transactions.some((t) => t.accountId === id)
+            isTracking(before, id) !== isTracking(before, reassignTo) &&
+            before.transactions.some((t) => t.accountId === id)
         ) {
             throw new Error("Cannot reassign transactions across the budget boundary");
         }
+        if (!isDemo()) await api.deleteAccount(id, reassignTo);
+        const snapshot = requireSnapshot(get().snapshot);
         set({
             snapshot: {
                 ...snapshot,
@@ -1924,11 +1922,9 @@ export const useStore = create<StoreState>((set, get) => ({
         const transferId = `demo-convert-${id}`;
         const budgetLeg = transferBudgetCategory(
             snapshot,
-            original.amount < 0 ? original.accountId : accountId,
-            original.amount < 0 ? accountId : original.accountId,
-            snapshot.accounts.find((a) => a.id === original.accountId)?.type === "tracking"
-                ? null
-                : original.categoryId,
+            Math.sign(original.amount) === 1 ? accountId : original.accountId,
+            Math.sign(original.amount) === 1 ? original.accountId : accountId,
+            isTracking(snapshot, original.accountId) ? null : original.categoryId,
         );
         const paired: Transaction = {
             id,
@@ -2040,18 +2036,7 @@ export const useStore = create<StoreState>((set, get) => ({
         const { snapshot, txProgress } = get();
         const out = snapshot?.transactions.find((t) => t.id === outTxId);
         const incoming = snapshot?.transactions.find((t) => t.id === inTxId);
-        if (
-            !demo &&
-            (accounts ||
-                txProgress ||
-                !out ||
-                !incoming ||
-                snapshot?.accounts.some(
-                    (a) =>
-                        a.type === "tracking" &&
-                        (a.id === out.accountId || a.id === incoming.accountId),
-                ) === true)
-        ) {
+        if (!demo && (accounts || txProgress || !out || !incoming)) {
             await get().load();
             return transferId;
         }
@@ -2065,7 +2050,7 @@ export const useStore = create<StoreState>((set, get) => ({
             throw new Error("Choose two different accounts");
         const source = accounts?.fromAccountId ?? out.accountId;
         const target = accounts?.toAccountId ?? incoming.accountId;
-        const sourceTracking = snapshot.accounts.find((a) => a.id === source)?.type === "tracking";
+        const sourceTracking = isTracking(snapshot, source);
         const budgetLeg = transferBudgetCategory(
             snapshot,
             source,
@@ -2473,14 +2458,18 @@ export function resetStoreForTests() {
     );
 }
 
+function isTracking(snapshot: Snapshot, id: Id) {
+    return snapshot.accounts.some((account) => account.id === id && account.type === "tracking");
+}
+
 function transferBudgetCategory(
     snapshot: Snapshot,
     from: Id,
     to: Id,
     categoryId: Id | null | undefined,
 ) {
-    const fromTracking = snapshot.accounts.find((a) => a.id === from)?.type === "tracking";
-    const toTracking = snapshot.accounts.find((a) => a.id === to)?.type === "tracking";
+    const fromTracking = isTracking(snapshot, from);
+    const toTracking = isTracking(snapshot, to);
     if (fromTracking === toTracking) return null;
     const category = snapshot.categories.find((c) => c.id === categoryId);
     const kind = snapshot.groups.find((g) => g.id === category?.groupId)?.kind;

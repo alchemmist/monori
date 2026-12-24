@@ -14,10 +14,12 @@ beforeEach(() => {
             groups: [
                 { id: 1, kind: "income" },
                 { id: 2, kind: "expense" },
+                { id: 3, kind: "goal" },
             ],
             categories: [
                 { id: 1, groupId: 1 },
                 { id: 2, groupId: 2 },
+                { id: 3, groupId: 3 },
             ],
             budgets: [{ categoryId: 2, year: 2026, month: 1, amount: 500 }],
             transactions: [],
@@ -69,6 +71,72 @@ it("uses only the incoming budget category for a transfer from tracking", async 
     expect(snapshot().transactions.find((t) => t.id === 2)?.categoryId).toBe(1);
     expect(budget().income[0]).toBe(5300);
     expect(budget().available[0]).toBe(4800);
+});
+
+it("allows goal deposits but not withdrawals classified as expenses", async () => {
+    const body = { fromAccountId: 2, toAccountId: 1, amount: 25, date: "2026-01-02" };
+    await expect(useStore.getState().createTransfer({ ...body, categoryId: 2 })).rejects.toThrow(
+        /category/,
+    );
+    await useStore
+        .getState()
+        .createTransfer({ ...body, fromAccountId: 1, toAccountId: 2, categoryId: 3 });
+    expect(snapshot().transactions[0]?.categoryId).toBe(3);
+});
+
+it("only locks scope for accounts with history, in both directions", async () => {
+    const store = useStore.getState();
+    useStore.setState({
+        snapshot: {
+            ...snapshot(),
+            transactions: buildSnapshot({
+                transactions: [
+                    { id: 1, accountId: 1, amount: 200, date: "2026-01-01", categoryId: 1 },
+                ],
+            }).transactions,
+        },
+    });
+    await expect(store.patchAccount(1, { type: "tracking" })).rejects.toThrow(/participation/);
+    await expect(store.deleteAccount(1, 2)).rejects.toThrow(/boundary/);
+    await store.patchAccount(2, { type: "card" });
+    await store.patchAccount(2, { type: "tracking" });
+    await store.deleteAccount(2, 1);
+    expect(snapshot().accounts.map((a) => a.id)).toEqual([1]);
+    await store.patchAccount(1, { type: "cash" });
+    expect(snapshot().accounts[0]?.type).toBe("cash");
+});
+
+it("renames tracking accounts and reassigns only to another tracking account", async () => {
+    const store = useStore.getState();
+    const target = await store.createAccount({ name: "Other vault", type: "tracking" });
+    await store.createTransfer({
+        fromAccountId: 2,
+        toAccountId: 1,
+        categoryId: 1,
+        amount: 100,
+        date: "2026-01-02",
+    });
+    await store.patchAccount(2, { name: "Original" });
+    await store.patchAccount(2, { type: "tracking" });
+    await store.deleteAccount(2, target);
+    expect(snapshot().transactions[0]?.accountId).toBe(target);
+});
+
+it("converts an incoming budget transaction without borrowing a tracking category", async () => {
+    useStore.setState({
+        snapshot: {
+            ...snapshot(),
+            transactions: buildSnapshot({
+                transactions: [
+                    { id: 1, accountId: 1, amount: 300, categoryId: 1, date: "2026-01-02" },
+                    { id: 2, accountId: 2, amount: 300, categoryId: 2, date: "2026-01-04" },
+                ],
+            }).transactions,
+        },
+    });
+    await useStore.getState().convertToTransfer(1, 2);
+    expect(snapshot().transactions.find((t) => t.id === 1)?.categoryId).toBe(1);
+    await expect(useStore.getState().convertToTransfer(2, 1)).rejects.toThrow(/category/);
 });
 
 it("rejects a missing or wrong category without creating demo rows", async () => {

@@ -84,17 +84,34 @@ describe("AccountsPage", () => {
     });
 
     it("identifies tracking balances in the list and explains them in the editor", async () => {
-        seed({ accounts: [account(1, { name: "Vault", type: "tracking" })] });
+        seed({ accounts: [account(1, { name: "Vault", type: "tracking" }), account(2)] });
         const { user } = renderUI(
             <>
                 <AccountsPage />
                 <TabHost />
             </>,
         );
-        expect(row("Vault")).toHaveTextContent("Tracking · off budget");
+        expect(screen.getByText("Tracking · off budget")).toHaveClass("tag_info");
+        expect(screen.getByText("Card")).toHaveClass("tag_unknown");
         await openMenu(user, "Vault");
         await user.click(await screen.findByRole("menuitem", { name: "Edit" }));
-        expect(await screen.findByText(/not available for budgeting/)).toBeInTheDocument();
+        expect(await screen.findByText(/not available for budgeting/)).toHaveTextContent(
+            "Budget participation cannot change after transactions exist.",
+        );
+    });
+
+    it("explains that a new savings account is available for budgeting", async () => {
+        seed();
+        const { user } = renderUI(
+            <>
+                <AccountsPage />
+                <TabHost />
+            </>,
+        );
+        await user.click(screen.getByRole("button", { name: /New account/ }));
+        expect(
+            await screen.findByText(/This balance is available for budgeting/),
+        ).not.toHaveTextContent("Budget participation cannot change");
     });
 
     describe("balances", () => {

@@ -27,8 +27,9 @@ export default function TransferDialog({
     const fromTracking = active.find((a) => String(a.id) === from)?.type === "tracking";
     const toTracking = active.find((a) => String(a.id) === to)?.type === "tracking";
     const crossesBudget = fromTracking !== toTracking;
-    const groups = new Map(snapshot?.groups.map((g) => [g.id, g.kind]));
-    const categories = (snapshot?.categories ?? []).filter(
+    if (!snapshot) throw new Error("Transfer requires a loaded snapshot");
+    const groups = new Map(snapshot.groups.map((g) => [g.id, g.kind]));
+    const categories = snapshot.categories.filter(
         (c) =>
             !c.archived &&
             (fromTracking
@@ -37,14 +38,9 @@ export default function TransferDialog({
     );
     const categoryValid = categories.some((c) => String(c.id) === category);
 
-    const amountKop = parseRub(amount);
+    const amountKop = parseRub(amount) ?? 0;
     const valid =
-        from !== "" &&
-        to !== "" &&
-        from !== to &&
-        amountKop != null &&
-        amountKop > 0 &&
-        (!crossesBudget || categoryValid);
+        active.length >= 2 && from !== to && amountKop > 0 && (!crossesBudget || categoryValid);
 
     const apply = async () => {
         if (!valid) return;
