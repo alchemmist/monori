@@ -355,13 +355,6 @@ def delete_transfer_with_legs(
         if row is None:
             raise HTTPException(404, "transfer not found")
         leg_ids = (row_int(row, "out_tx_id"), row_int(row, "in_tx_id"))
-        account_ids = [
-            row_int(account, "account_id")
-            for account in c.execute(
-                "SELECT account_id FROM transactions WHERE id IN (?, ?)",
-                leg_ids,
-            )
-        ]
         owned_row = c.execute(
             "SELECT COUNT(*) AS owned_legs FROM transactions t JOIN accounts a ON a.id=t.account_id"
             " WHERE a.user_id=? AND t.transfer_id=? AND t.id IN (?, ?)",
@@ -369,6 +362,15 @@ def delete_transfer_with_legs(
         ).fetchone()
         if owned_row is None or row_int(owned_row, "owned_legs") != TRANSFER_LEGS:
             raise HTTPException(409, "transfer does not have two owned legs")
+        # collected only after the ownership check, so a transfer whose legs point
+        # at somebody else's rows never drags a foreign account into validation
+        account_ids = [
+            row_int(account, "account_id")
+            for account in c.execute(
+                "SELECT account_id FROM transactions WHERE id IN (?, ?)",
+                leg_ids,
+            )
+        ]
         c.execute("DELETE FROM transactions WHERE id=?", (leg_ids[0],))
         c.execute("DELETE FROM transactions WHERE id=?", (leg_ids[1],))
         validate_account_valuations(c, account_ids)

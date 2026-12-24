@@ -230,6 +230,22 @@ def test_valuation_checks_both_sides_of_a_foreign_account_transaction(
         c.close()
 
 
+def test_valuation_rejects_a_row_that_cannot_reach_the_reporting_currency(
+    tmp_path: Path,
+) -> None:
+    c, _ = _db(tmp_path, base="EUR")
+    try:
+        lari = _account(c, "Lari")
+        _add_tx(c, lari, 100, "USD", "2020-01-01")
+        store_rates(c, "2020-01-01", {"USD": 80, "GEL": 20})
+        with pytest.raises(RateUnavailableError, match=r"^no exchange rate for EUR$"):
+            validate_account_valuations(c, [lari])
+        store_rates(c, "2020-01-01", {"USD": 80, "GEL": 20, "EUR": 100})
+        validate_account_valuations(c, [lari])
+    finally:
+        c.close()
+
+
 @pytest.mark.parametrize("sign", [1, -1])
 def test_valuation_checks_the_largest_native_amount_not_only_rate_availability(
     tmp_path: Path, sign: int

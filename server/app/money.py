@@ -105,11 +105,22 @@ def validate_account_valuations(
             " WHERE account_id=? AND amount != 0 GROUP BY date, currency",
             (account_id,),
         ):
+            # both legs must convert: into the account's currency (what the
+            # balance shows) and into the owner's reporting currency (the
+            # base_amount that actually gets stored) — the first check is not a
+            # substitute for the second
             to_base(
                 c,
                 row_int(row, "magnitude"),
                 row_str(row, "currency"),
                 row_str(account, "currency"),
+                row_str(row, "date"),
+            )
+            to_base(
+                c,
+                row_int(row, "magnitude"),
+                row_str(row, "currency"),
+                row_str(account, "base_currency"),
                 row_str(row, "date"),
             )
 
