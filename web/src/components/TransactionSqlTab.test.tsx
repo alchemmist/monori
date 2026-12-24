@@ -252,3 +252,18 @@ it("does not request hidden rows after cancelling index hydration", async () => 
     await act(async () => finish());
     expect(loadHiddenTx).not.toHaveBeenCalled();
 });
+it.each(["lost snapshot", "unavailable hidden rows"])(
+    "rejects %s after loading history",
+    async (reason) => {
+        useStore.setState({
+            hiddenTx: null,
+            loadHiddenTx: async () => {
+                if (reason === "lost snapshot") useStore.setState({ snapshot: null, hiddenTx: [] });
+            },
+        });
+        const { user } = renderUI(<TransactionSqlTab onClose={vi.fn()} />);
+        await user.click(screen.getByText("Run SQL"));
+        expect(await screen.findByText(/Full history/)).toBeVisible();
+        expect(send).not.toHaveBeenCalled();
+    },
+);

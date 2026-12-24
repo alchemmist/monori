@@ -27,7 +27,7 @@ it("filters using actual in-memory SQLite, not the persistent cache", async () =
         const limit = vi.spyOn(c, "sqlite3_limit");
         const exec = vi.spyOn(DB.prototype, "exec");
         await import("./transactionSql.worker.js");
-        const query = async (sql: string) => {
+        const query = async (sql: string, currency = "EUR") => {
             const response = new Promise<unknown>((resolve) =>
                 scope.postMessage.mockImplementationOnce(resolve),
             );
@@ -43,7 +43,7 @@ it("filters using actual in-memory SQLite, not the persistent cache", async () =
                             categoryId: null,
                             transferId: "2",
                             card: "4321",
-                            currency: "EUR",
+                            currency,
                             splits: [{ id: 1, categoryId: 2, amount: 500, comment: "" }],
                         }),
                     ],
@@ -108,6 +108,9 @@ it("filters using actual in-memory SQLite, not the persistent cache", async () =
                 ["Wallet", "USD", "", "0", "0", "0"],
                 ["", "EUR", "4321", "1", "1", "1"],
             ],
+        });
+        expect(await query("SELECT currency FROM transactions WHERE id=2", "")).toMatchObject({
+            rows: [[""]],
         });
         expect(await query("SELECT printf('%0256d',0), printf('%0257d',0)")).toMatchObject({
             rows: [["0".repeat(256), "0".repeat(256) + "…"]],

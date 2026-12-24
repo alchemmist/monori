@@ -54,7 +54,7 @@ and sort order. The search text is part of the link.
 
 ### SQL filter
 
-Choose **SQL** beside Search. Write one SQLite `SELECT` (CTEs work too) and
+Choose **SQL** at the end of the filter bar. Write one SQLite `SELECT` (CTEs work too) and
 press **Run SQL** or **Ctrl/⌘ + Enter**. For example, find the ten largest
 expenses outside transfers:
 
