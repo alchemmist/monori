@@ -407,6 +407,7 @@ describe("TransactionsPage", () => {
         vi.mocked(api.createTransactionLink).mockResolvedValueOnce({ link: key });
         const { user } = renderUI(<TransactionsPage />);
         await user.click(await screen.findByLabelText("Select transfer p"));
+        expect(screen.queryByRole("button", { name: "FNS receipt" })).toBeNull();
         await user.click(screen.getByRole("button", { name: "Copy transaction link" }));
         expect(api.createTransactionLink).toHaveBeenCalledWith([11, 12]);
         expect(useStore.getState().toast?.title).toBe("Link to 2 transactions copied");
@@ -710,6 +711,7 @@ describe("TransactionsPage", () => {
         seed({ transactions: [tx(1), tx(2), tx(3)] });
         const { user } = renderUI(<TransactionsPage />);
         await user.click(screen.getByLabelText("Select transaction 1"));
+        expect(screen.queryByRole("button", { name: "FNS receipt" })).toBeNull();
         await user.click(screen.getByLabelText("Select transaction 2"));
         await user.click(screen.getByRole("button", { name: "Hide transactions" }));
         expect(screen.getAllByLabelText(/^Select transaction /)).toHaveLength(1);
