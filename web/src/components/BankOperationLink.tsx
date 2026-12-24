@@ -17,7 +17,7 @@ const routes = [
 
 export default function BankOperationLink({
     url,
-    account,
+    account = "",
     menu,
 }: {
     account?: string | undefined;

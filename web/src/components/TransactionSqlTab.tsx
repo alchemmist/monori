@@ -184,7 +184,7 @@ export default function TransactionSqlTab({ onClose }: { onClose: () => void }) 
                     </Text>
                 </Group>
                 {error && (
-                    <Text role="alert" c="red" size="sm">
+                    <Text role="alert" c="var(--m-expense)" size="sm">
                         {error}
                     </Text>
                 )}
