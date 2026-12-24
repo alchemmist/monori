@@ -19,7 +19,7 @@ from monori.server.app import sql_filter_worker
             "SELECT id FROM transactions WHERE abs(amount)=20 UNION ALL SELECT 1",
             [1],
         ),
-        ("SELECT amount FROM transactions", "Return exactly one id column from transactions."),
+        ("SELECT id, id FROM transactions", "Return exactly one id column from transactions."),
         ("SELECT 99 as id", "Expected transaction IDs from this ledger."),
         ("SELECT 1.0 as id", "Expected transaction IDs from this ledger."),
         ("DELETE FROM transactions", "not authorized"),
@@ -48,12 +48,12 @@ def test_worker_protocol(
     ]
     if isinstance(expected, str):
         with pytest.raises((sqlite3.Error, ValueError)) as exc:
-            sql_filter_worker.select_ids(query, rows)
+            sql_filter_worker.select_transactions(query, rows, 100, 0)
         assert str(exc.value) == expected
     else:
-        assert sql_filter_worker.select_ids(query, rows) == expected
+        assert sql_filter_worker.select_transactions(query, rows, 100, 0) == expected
     output = io.StringIO()
-    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps([query, rows])))
+    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps([query, rows, 100, 0])))
     monkeypatch.setattr(sys, "stdout", output)
     runpy.run_path(sql_filter_worker.__file__, run_name="__main__")
     assert json.loads(output.getvalue()) == expected
@@ -107,5 +107,5 @@ def test_limits_before_first_query(monkeypatch: pytest.MonkeyPatch) -> None:
         )
     )
     monkeypatch.setattr(sqlite3, "connect", lambda _: db)
-    assert sql_filter_worker.select_ids("SELECT id FROM transactions", []) == []
+    assert sql_filter_worker.select_transactions("SELECT id FROM transactions", [], 100, 0) == []
     assert seen == [1000000, 64, 0]

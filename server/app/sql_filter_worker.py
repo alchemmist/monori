@@ -2,6 +2,7 @@
 """One disposable SQLite process. Input contains only the caller's projected rows."""
 
 import json
+import math
 import sqlite3
 import sys
 from contextlib import closing
@@ -24,7 +25,24 @@ def authorize(
     return sqlite3.SQLITE_DENY
 
 
-def select_ids(sql: str, rows: list[list[int | str | None]]) -> list[int]:
+_TEXT_LIMIT = 256
+
+type Cell = int | float | str | None
+
+
+def _cell(value: Cell | bytes) -> Cell:
+    if isinstance(value, bytes):
+        return f"[{len(value)} bytes]"
+    if isinstance(value, float) and not math.isfinite(value):
+        return str(value)
+    if isinstance(value, str) and len(value) > _TEXT_LIMIT:
+        return value[: _TEXT_LIMIT - 1] + "…"
+    return value
+
+
+def select_transactions(
+    sql: str, rows: list[list[int | str | None]], limit: int, offset: int
+) -> list[int] | dict[str, list[str] | list[list[Cell]] | bool]:
     """Restrict SQLite memory globally only in this short-lived child process."""
     with closing(sqlite3.connect(":memory:")) as db:
         db.executescript("""
@@ -42,7 +60,17 @@ def select_ids(sql: str, rows: list[list[int | str | None]]) -> list[int]:
         db.setlimit(sqlite3.SQLITE_LIMIT_ATTACHED, 0)
         db.set_authorizer(authorize)
         cursor = db.execute(sql)
-        names = [col[0].lower() for col in cursor.description or ()]
+        columns = [col[0] for col in cursor.description or ()]
+        names = [name.lower() for name in columns]
+        if columns and "id" not in names:
+            page: list[list[Cell]] = []
+            for i, record in enumerate(cursor):
+                if i < offset:
+                    continue
+                if len(page) == min(limit, 200):
+                    return {"columns": columns, "rows": page, "truncated": True}
+                page.append([_cell(value) for value in record])
+            return {"columns": columns, "rows": page, "truncated": False}
         if names.count("id") != 1:
             message = "Return exactly one id column from transactions."
             raise ValueError(message)
@@ -60,6 +88,6 @@ def select_ids(sql: str, rows: list[list[int | str | None]]) -> list[int]:
 
 if __name__ == "__main__":
     try:
-        json.dump(select_ids(*json.load(sys.stdin)), sys.stdout)
+        json.dump(select_transactions(*json.load(sys.stdin)), sys.stdout)
     except (sqlite3.Error, ValueError, UnicodeError) as error:
         json.dump(str(error)[:300], sys.stdout)

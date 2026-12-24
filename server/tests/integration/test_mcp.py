@@ -261,12 +261,29 @@ def test_sql_filter(client: TestClient, api: Api) -> None:
     query = "WITH expenses AS (SELECT * FROM transactions WHERE amount<0) SELECT * FROM expenses"
     assert run(query) == {"total": 1, "ids": [expense]}
     assert run(query, second) == {"total": 0, "ids": []}
+    totals = (
+        "SELECT currency, SUM(amount) AS Net, AVG(amount) AS mean "
+        "FROM transactions GROUP BY currency"
+    )
+    assert run(totals) == {
+        "columns": ["currency", "Net", "mean"],
+        "rows": [["RUB", -550, -275.0]],
+        "truncated": False,
+    }
+    assert run(totals, second) == {
+        "columns": ["currency", "Net", "mean"],
+        "rows": [],
+        "truncated": False,
+    }
+    assert run("SELECT NULL, zeroblob(4), 1e999, printf('%0300d',0)")["rows"] == [
+        [None, "[4 bytes]", "inf", "0" * 255 + "…"]
+    ]
     for statement in (
         "DELETE FROM transactions",
         "PRAGMA query_only=OFF",
         "SELECT * FROM sqlite_master",
         "ATTACH ':memory:' AS other",
-        "SELECT amount FROM transactions",
+        "SELECT id, id FROM transactions",
         "SELECT id FROM transactions; SELECT 1",
         "SELECT id FROM users",
     ):
@@ -281,7 +298,7 @@ def test_sql_filter_limits(
     first = api.tx("2026-04-04", 100)
     second = api.tx("2026-04-05", 200)
 
-    def run(*, error: bool = True) -> str:
+    def run(*, error: bool = True, sql: str = "SELECT id FROM transactions ORDER BY id") -> str:
         result = _rpc(
             client,
             token,
@@ -289,7 +306,7 @@ def test_sql_filter_limits(
             {
                 "name": "filter_transactions_sql",
                 "arguments": {
-                    "sql": "SELECT id FROM transactions ORDER BY id",
+                    "sql": sql,
                     "limit": 1,
                     "offset": 1,
                 },
@@ -310,3 +327,6 @@ def test_sql_filter_limits(
             patch.setattr(mcp_sql, setting, value)
             assert message in run()
     assert json.loads(run(error=False)) == {"total": 2, "ids": [second]}
+    assert json.loads(
+        run(error=False, sql="SELECT amount FROM transactions UNION ALL SELECT 300 ORDER BY amount")
+    ) == {"columns": ["amount"], "rows": [[200]], "truncated": True}

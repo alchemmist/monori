@@ -24,10 +24,10 @@ def test_projection_budget(monkeypatch: pytest.MonkeyPatch) -> None:
     rows = [(1, "Кофе"), (2, "Чай")]
     db.execute.return_value.fetchall.return_value = rows
     monkeypatch.setattr(mcp_sql, "conn", lambda: db)
-    payload = json.dumps([_QUERY, rows], ensure_ascii=False).encode()
+    payload = json.dumps([_QUERY, rows, 100, 0], ensure_ascii=False).encode()
     monkeypatch.setattr(mcp_sql, "_MAX_ROWS", 2)
     monkeypatch.setattr(mcp_sql, "_MAX_BYTES", len(payload))
-    assert _project(41, _QUERY) == payload
+    assert _project(41, _QUERY, 100, 0) == payload
     db.execute.assert_called_once_with(_PROJECTION, (41, 3))
     db.close.assert_called_once()
     for key, limit, message in [
@@ -36,7 +36,7 @@ def test_projection_budget(monkeypatch: pytest.MonkeyPatch) -> None:
     ]:
         monkeypatch.setattr(mcp_sql, key, limit)
         with pytest.raises(HTTPException) as exc:
-            _project(41, _QUERY)
+            _project(41, _QUERY, 100, 0)
         assert (exc.value.status_code, exc.value.detail) == (413, message)
 
 
@@ -76,7 +76,7 @@ def test_default_window_and_error_contract(monkeypatch: pytest.MonkeyPatch) -> N
         "total": 101,
         "ids": list(range(100)),
     }
-    project.assert_called_once_with(41, _QUERY)
+    project.assert_called_once_with(41, _QUERY, 100, 0)
     execute.assert_awaited_once_with(b"projected")
     pool.acquire.assert_called_once_with(blocking=False)
     pool.release.assert_called_once()
