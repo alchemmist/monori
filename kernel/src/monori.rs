@@ -170,15 +170,49 @@ impl Snapshot {
         }
         first
     }
-    pub fn book(self, floor: Period) -> Result<Book> {
-        self.compile_book(floor, None)
-    }
-    fn compile_book(
-        self,
-        floor: Period,
-        mut sheets: Option<&mut crate::workbook::Sheets>,
-    ) -> Result<Book> {
+    fn resolved_pairs(&self) -> Result<Map<i64, (i64, Option<i64>)>> {
         self.require_complete()?;
+        let mut pairs = Map::new();
+        if self.transfers.is_empty() {
+            return Ok(pairs);
+        }
+        let accounts: Map<_, _> = self.accounts.iter().map(|a| (a.id, a)).collect();
+        let off_budget =
+            |t: &Transaction| accounts.get(&t.account_id).is_some_and(|a| a.off_budget);
+        let mut legs: Map<_, _> = self
+            .transfers
+            .iter()
+            .flat_map(|p| [p.out_tx_id, p.in_tx_id])
+            .map(|id| (id, None))
+            .collect();
+        for t in &self.transactions {
+            if let Some(slot) = t.id.and_then(|id| legs.get_mut(&id)) {
+                *slot = Some(t);
+            }
+        }
+        for pair in &self.transfers {
+            let category = match (legs[&pair.out_tx_id], legs[&pair.in_tx_id]) {
+                (Some(out), Some(credit)) => match (off_budget(out), off_budget(credit)) {
+                    (true, false) => credit.category_id,
+                    (false, true) => out.category_id,
+                    _ => None,
+                },
+                _ => None,
+            };
+            if pairs
+                .insert(pair.out_tx_id, (pair.in_tx_id, category))
+                .is_some()
+            {
+                return Err(err("duplicate_transfer", &pair.out_tx_id.to_string()));
+            }
+        }
+        Ok(pairs)
+    }
+    pub fn book(self, floor: Period) -> Result<Book> {
+        let pairs = self.resolved_pairs()?;
+        self.compile_book(floor, pairs)
+    }
+    fn compile_book(self, floor: Period, pairs: Map<i64, (i64, Option<i64>)>) -> Result<Book> {
         let currency = self
             .accounts
             .iter()
@@ -243,38 +277,15 @@ impl Snapshot {
             });
         }
         let assignments = budget_assignments(self.budgets, |id| kinds.get(&id).copied());
-        let transaction_accounts: Map<_, _> = self
-            .transactions
+        let manual_pairs = self
+            .transfers
             .iter()
-            .filter_map(|t| t.id.map(|id| (id, (t.account_id, t.category_id))))
+            .filter(|pair| pair.origin.as_deref() == Some("manual"))
+            .map(|pair| pair.out_tx_id.to_string())
             .collect();
-        let off_budget = |id: i64| accounts.get(&id).is_some_and(|account| account.off_budget);
-        let mut boundary_categories = Map::new();
-        let mut boundary_credits = BTreeSet::new();
-        let mut pairs = Map::new();
-        let mut manual_pairs = BTreeSet::new();
-        for pair in self.transfers {
-            if let (Some(out), Some(incoming)) = (
-                transaction_accounts.get(&pair.out_tx_id),
-                transaction_accounts.get(&pair.in_tx_id),
-            ) && off_budget(out.0) != off_budget(incoming.0)
-            {
-                boundary_credits.insert(pair.in_tx_id);
-                boundary_categories.insert(
-                    pair.out_tx_id,
-                    if off_budget(out.0) { incoming.1 } else { out.1 },
-                );
-            }
-            if pairs.insert(pair.out_tx_id, pair.in_tx_id).is_some() {
-                return Err(err("duplicate_transfer", &pair.out_tx_id.to_string()));
-            }
-            if pair.origin.as_deref() == Some("manual") {
-                manual_pairs.insert(pair.out_tx_id.to_string());
-            }
-        }
         let mut isolated = BTreeSet::new();
         let mut legacy = BTreeSet::new();
-        let linked: BTreeSet<_> = pairs.values().copied().collect();
+        let linked: BTreeSet<_> = pairs.values().map(|&(credit, _)| credit).collect();
         let accepted: BTreeSet<_> = self
             .transactions
             .iter()
@@ -295,37 +306,11 @@ impl Snapshot {
                 .get(..10)
                 .ok_or_else(|| err("invalid_date", &id))?
                 .to_owned();
-            if let Some(sheet) = sheets.as_deref_mut()
-                && t.transfer_id.is_some()
-                && !t.hidden
-                && !t.id.is_some_and(|id| {
-                    boundary_categories.contains_key(&id) || boundary_credits.contains(&id)
-                })
-            {
-                let period = Period::of(day(&date)?);
-                if t.splits.is_empty()
-                    && let Some(category) = t.category_id
-                {
-                    sheet.record(&CategoryId(category.to_string()), period, t.amount);
-                }
-                for part in &t.splits {
-                    sheet.record(
-                        &CategoryId(part.category_id.to_string()),
-                        period,
-                        part.amount,
-                    );
-                }
-            }
-            let operation = if let Some(j) = t.id.and_then(|n| pairs.get(&n)) {
+            let operation = if let Some(&(j, category)) = t.id.and_then(|n| pairs.get(&n)) {
                 Some(Operation::Transfer {
                     credit: FactId(j.to_string()),
                     fee: None,
-                    category: t
-                        .id
-                        .and_then(|id| boundary_categories.get(&id))
-                        .copied()
-                        .flatten()
-                        .map(|id| CategoryId(id.to_string())),
+                    category: category.map(|id| CategoryId(id.to_string())),
                 })
             } else if t.id.is_some_and(|n| linked.contains(&n)) {
                 None
@@ -496,8 +481,33 @@ impl Utility {
                         b.amount,
                     );
                 }
+                let pairs = snapshot.resolved_pairs()?;
+                let boundary: BTreeSet<_> = pairs
+                    .iter()
+                    .filter(|(_, (_, category))| category.is_some())
+                    .flat_map(|(&out, &(credit, _))| [out, credit])
+                    .collect();
+                for t in snapshot.transactions.iter().filter(|t| {
+                    t.transfer_id.is_some()
+                        && !t.hidden
+                        && !t.id.is_some_and(|id| boundary.contains(&id))
+                }) {
+                    let period = Period::of(day(t.date.get(..10).unwrap_or_default())?);
+                    if t.splits.is_empty()
+                        && let Some(category) = t.category_id
+                    {
+                        sheets.record(&CategoryId(category.to_string()), period, t.amount);
+                    }
+                    for part in &t.splits {
+                        sheets.record(
+                            &CategoryId(part.category_id.to_string()),
+                            period,
+                            part.amount,
+                        );
+                    }
+                }
                 snapshot
-                    .compile_book(Period::parse("0001-01")?, Some(&mut sheets))?
+                    .compile_book(Period::parse("0001-01")?, pairs)?
                     .workbook(sheets)
             }
             Self::Balances { snapshot, actual } => {

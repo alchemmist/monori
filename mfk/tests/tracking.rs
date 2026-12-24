@@ -141,6 +141,21 @@ fn cross_month_transfers_use_the_budget_leg_date_and_preserve_total_cash() {
     assert!(Session::load(&json!({"floor":"2026-01","snapshot":input}).to_string()).is_err());
 }
 
+#[test]
+fn workbook_keeps_legacy_allocations_and_counts_boundary_legs_once() {
+    let mut input = snapshot();
+    input["transactions"] = json!([
+        {"id":1,"accountId":1,"amount":-50,"date":"2026-01-01","categoryId":2,"transferId":"a"},
+        {"id":2,"accountId":2,"amount":50,"date":"2026-01-01","transferId":"a"},
+        {"id":3,"accountId":2,"amount":-20,"date":"2026-01-02","categoryId":2,"transferId":"b"},
+        {"id":4,"accountId":3,"amount":20,"date":"2026-01-02","transferId":"b"}
+    ]);
+    input["transfers"] = json!([{"outTxId":1,"inTxId":2},{"outTxId":3,"inTxId":4}]);
+    let workbook: Value =
+        serde_json::from_str(&calculate(&json!({"workbook":input}).to_string())).unwrap();
+    assert_eq!(workbook["value"]["totals"]["2026"], json!({"2":"-70"}));
+}
+
 fn raw_state() -> Value {
     json!({
         "currency":"RUB","accounts":["included"],
