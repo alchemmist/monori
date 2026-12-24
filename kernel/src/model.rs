@@ -358,7 +358,8 @@ impl Book {
             let m = &f.movement;
             let amount = entries[i].amount.minor();
             let Some(op) = &f.operation else { continue };
-            let mut add = |category: &CategoryId,
+            let mut add = |fact: usize,
+                           category: &CategoryId,
                            part: Option<PartId>,
                            income: bool,
                            gross: i64|
@@ -373,7 +374,7 @@ impl Book {
                     return Err(m.error("duplicate_part"));
                 }
                 rows.push(Row {
-                    fact: i,
+                    fact,
                     part,
                     category: category.clone(),
                     income,
@@ -392,12 +393,12 @@ impl Book {
                     }
                     let gross = amount.checked_abs().ok_or_else(|| m.error("overflow"))?;
                     match (category, parts.len()) {
-                        (Some(c), 0) => add(c, None, income, gross)?,
+                        (Some(c), 0) => add(i, c, None, income, gross)?,
                         (None, 2..) => {
                             let mut total = 0i128;
                             for part in parts {
                                 let value = minor(&part.amount, &m.id)?;
-                                add(&part.category, Some(part.id.clone()), income, value)?;
+                                add(i, &part.category, Some(part.id.clone()), income, value)?;
                                 total += i128::from(value);
                             }
                             if total != i128::from(gross) {
@@ -432,18 +433,19 @@ impl Book {
                         if fee.is_some() {
                             return Err(m.error("invalid_transfer"));
                         }
-                        let gross = if from_tracking {
-                            entries[j].amount.minor()
-                        } else {
-                            amount.checked_abs().ok_or_else(|| m.error("overflow"))?
-                        };
-                        add(category, None, from_tracking, gross)?;
+                        let budget_leg = if from_tracking { j } else { i };
+                        let gross = entries[budget_leg]
+                            .amount
+                            .minor()
+                            .checked_abs()
+                            .ok_or_else(|| m.error("overflow"))?;
+                        add(budget_leg, category, None, from_tracking, gross)?;
                     } else if category.is_some() {
                         return Err(m.error("invalid_transfer_category"));
                     }
                     if let Some(part) = fee {
                         let value = minor(&part.amount, &m.id)?;
-                        add(&part.category, Some(part.id.clone()), false, value)?;
+                        add(i, &part.category, Some(part.id.clone()), false, value)?;
                         entries[i].fee = value;
                     }
                     if i128::from(amount)
@@ -459,9 +461,6 @@ impl Book {
                     }
                     entries[i].peer = Some(j);
                     entries[j].peer = Some(i);
-                    if from_tracking && !to_tracking {
-                        rows.last_mut().expect("added transfer row").fact = j;
-                    }
                 }
                 Operation::OpeningBalance => {
                     if !openings.insert(&m.account) {

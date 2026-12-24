@@ -349,16 +349,7 @@ impl Book {
             for post in self.postings(i)?.into_iter().flatten() {
                 balance[1] += post.bank;
                 match post.kind {
-                    Kind::Transfer => {
-                        transit += post.offset();
-                        if post.bank > 0
-                            && !self.state.off_budget(&m.account)
-                            && e.peer
-                                .is_some_and(|j| self.state.off_budget(&facts[j].movement.account))
-                        {
-                            months.entry(period).or_default().income += post.bank;
-                        }
-                    }
+                    Kind::Transfer => transit += post.offset(),
                     Kind::OpeningBalance if !self.state.off_budget(&m.account) => {
                         months.entry(period).or_default().opening += post.bank;
                     }
@@ -438,7 +429,9 @@ impl Book {
             if let Some(sheet) = sheets.as_deref_mut() {
                 sheet.record(&row.category, p, if row.income { net } else { -net });
             }
-            if !row.income {
+            if row.income && entry.peer.is_some() {
+                months.entry(p).or_default().income += i128::from(row.gross.get());
+            } else if !row.income {
                 let month = months.entry(p).or_default();
                 *month.cash_out.entry(row.category.clone()).or_default() -= i128::from(envelope);
                 *month.spent.entry(row.category.clone()).or_default() += i128::from(net);

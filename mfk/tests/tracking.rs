@@ -87,12 +87,12 @@ fn removing_tracking_accounts_preserves_referential_integrity() {
 }
 
 #[test]
-fn transfers_cross_the_budget_boundary_without_changing_total_cash() {
+fn cross_month_transfers_use_the_budget_leg_date_and_preserve_total_cash() {
     let mut input = snapshot();
     input["transactions"] = json!([
         {"id":1,"accountId":1,"amount":-500,"date":"2026-01-02","categoryId":2,"transferId":"a","source":"transfer"},
-        {"id":2,"accountId":2,"amount":500,"date":"2026-01-02","transferId":"a","source":"transfer"},
-        {"id":3,"accountId":2,"amount":-100,"date":"2026-02-01","transferId":"b","source":"transfer"},
+        {"id":2,"accountId":2,"amount":500,"date":"2026-02-01","transferId":"a","source":"transfer"},
+        {"id":3,"accountId":2,"amount":-100,"date":"2026-01-31","transferId":"b","source":"transfer"},
         {"id":4,"accountId":1,"amount":100,"date":"2026-02-01","categoryId":1,"transferId":"b","source":"transfer"},
         {"id":5,"accountId":2,"amount":-200,"date":"2026-02-03","transferId":"c","source":"transfer"},
         {"id":6,"accountId":3,"amount":200,"date":"2026-02-03","transferId":"c","source":"transfer"}
@@ -117,9 +117,11 @@ fn transfers_cross_the_budget_boundary_without_changing_total_cash() {
         {"id":1,"accountId":1,"amount":-500,"date":"2026-01-02","categoryId":2},
         {"id":4,"accountId":1,"amount":100,"date":"2026-02-01","categoryId":1}
     ]);
+    let expected = project(&equivalent);
+    assert_eq!(output["effects"]["budget"], expected["effects"]["budget"]);
     assert_eq!(
-        output["effects"]["budget"],
-        project(&equivalent)["effects"]["budget"]
+        output["effects"]["analytics"],
+        expected["effects"]["analytics"]
     );
     let balances: Value = serde_json::from_str(&calculate(
         &json!({"balances":{"snapshot":input}}).to_string(),
