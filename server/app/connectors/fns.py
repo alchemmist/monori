@@ -81,7 +81,7 @@ def _answer_captcha(widget: "Locator", answer: str) -> None:
         if box and x < box["width"] and y < box["height"]:
             widget.click(position={"x": x, "y": y}, timeout=3000)
         return
-    field = widget.content_frame.locator('input[type="text"]:visible')
+    field = widget.content_frame.locator('input:is([type="text"], :not([type])):visible')
     if field.count() != 1:
         raise PublicConnectorError(_UNSUPPORTED)
     field.fill(answer)

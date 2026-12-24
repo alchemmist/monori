@@ -74,7 +74,8 @@ def _intercept(monkeypatch: pytest.MonkeyPatch, *, redirect: bool = False) -> li
         elif url.endswith("/advanced.html"):
             handler.fulfill(
                 content_type="text/html",
-                body="""<input type="text" onkeydown="if (event.key === 'Enter')
+                body="""<input type="submit" role="checkbox">
+                    <input onkeydown="if (event.key === 'Enter')
                     parent.postMessage(this.value,'*')">""",
             )
         elif url.endswith("/verify"):
