@@ -37,6 +37,7 @@ import { watchChanges } from "./live.js";
 import { useStore, isDemo, refreshLive } from "./store.js";
 import { showToast } from "./ui/notify.js";
 import { computeRange, budgetYears } from "./engine/budget.js";
+import RulesPage from "./pages/rules/RulesPage.jsx";
 import BudgetPage from "./pages/BudgetPage.jsx";
 import BudgetBootstrap from "./components/BudgetBootstrap.js";
 
@@ -47,7 +48,6 @@ const AdminPage = lazy(() => import("./pages/AdminPage.jsx"));
 const loadTransactions = () => import("./pages/TransactionsPage.jsx");
 const ColdTransactionsPage = lazy(loadTransactions);
 import AccountsPage from "./pages/AccountsPage.jsx";
-const RulesPage = lazy(() => import("./pages/rules/RulesPage.jsx"));
 const CategoriesPage = lazy(() => import("./pages/CategoriesPage.jsx"));
 const loadSettings = () => import("./pages/SettingsPage.jsx");
 const SettingsPage = lazy(loadSettings);

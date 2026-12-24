@@ -1133,6 +1133,23 @@ class YandexPayConnector(PlaywrightConnector):
             raise PublicConnectorError(PIN_INPUT_FAILED) from None
         return True
 
+    def _panel_answer(self, page: Page, heading: str) -> str:
+        """Apply the same one-use saved PIN checks to the desktop panel."""
+        recognized = self._pin_prompt(page)
+        self.journey.mark("pin")
+        if recognized == PIN_ENTER and (self.session or {}).get("pay_pin") is not None:
+            value = self._pin_answer(page, recognized)
+            if self._pin_prompt(page) != recognized or not self._empty_pin_field(page):
+                self._pending_pin = None
+                raise PublicConnectorError(PIN_INPUT_FAILED)
+            self._submitted_pin = True
+            return value
+        if self._submitted_pin and recognized == PIN_ENTER:
+            raise PublicConnectorError(PIN_UNCHANGED)
+        return self.ask_sms(
+            ConnectorChallenge(kind="pin", prompt=recognized or heading, code_length=4)
+        )
+
     def drive_pin_step(self, page: Page) -> bool:
         """
         Use the bank's visible keypad or send key events to its desktop PIN field.
@@ -1146,14 +1163,13 @@ class YandexPayConnector(PlaywrightConnector):
         headings = page.locator(f"{self.PIN_PANEL} h1").all_inner_texts()
         if not headings or not headings[0].strip():
             return False
-        prompt = self._pin_prompt(page) or headings[0].strip()
-        self.journey.mark("pin")
-        value = self.ask_sms(ConnectorChallenge(kind="pin", prompt=prompt, code_length=4))
+        value = self._panel_answer(page, headings[0].strip())
         if re.fullmatch(r"[0-9]{4}", value) is None:
             raise PublicConnectorError(PIN_INVALID)
         if not page.url.startswith("https://bank.yandex.ru/"):
             raise PublicConnectorError(PIN_INPUT_FAILED)
         if field.count() != 1 or page.locator(f"{self.PIN_PANEL} h1").all_inner_texts() != headings:
+            self._pending_pin = None
             return False
         buttons = page.locator(f"{self.PIN_PANEL} button:visible")
         labels = buttons.all_inner_texts()

@@ -55,7 +55,9 @@ it("uses the shared loader without visible text until rules are ready", async ()
     mount();
     const loader = screen.getByRole("status", { name: "Loading" });
     expect(loader).toHaveClass("page-loader");
-    expect(loader).toBeEmptyDOMElement();
+    expect(loader.querySelector(".mint__coin")).toBeInTheDocument();
+    expect(loader.textContent).toBe("");
+    expect(engine.read).toHaveBeenCalled();
     await screen.findByText("Run rules");
     expect(loader).not.toBeInTheDocument();
 });

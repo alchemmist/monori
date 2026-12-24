@@ -34,6 +34,7 @@ from monori.server.app.connectors.base import (
     PublicConnectorError,
     SmsRequiredError,
     SyncResult,
+    SyncRow,
     get_connector_class,
 )
 from monori.server.app.connectors.fake import FIXTURE_ROWS, _rows
@@ -1854,3 +1855,64 @@ def test_period_waits_for_bank_sso_return(
     connector.download_period(page, PullPlan.resolve(LEAP_DAY, SNAPSHOT, pilot))
     assert page.url == url
     assert not any(event.kind == "fill" for event in page.log)
+
+
+@pytest.mark.parametrize("phase", ["landing", "read", "persistent"])
+def test_retry_interrupted_operations_before_export(
+    phase: str, pilot: SyncCapabilities, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    plan = PullPlan.resolve(LEAP_DAY, SNAPSHOT, pilot)
+    connector = TBankConnector(CREDS, account_ref="fixture")
+    expected = connector.operations_url(plan)
+    visits: list[str] = []
+
+    class Interrupted(FakePage):
+        @override
+        def goto(self, url: str, wait_until: str | None = None) -> None:
+            super().goto(url, wait_until)
+            visits.append(url)
+            if phase == "persistent" or (phase == "landing" and len(visits) == 1):
+                msg = "Page.goto: net::ERR_ABORTED at private-url"
+                raise tbank_mod.PlaywrightError(msg)
+
+    def read(*_args: object) -> list[SyncRow]:
+        if phase == "read" and len(visits) == 1:
+            msg = "Page.evaluate: Execution context was destroyed, most likely navigation"
+            raise tbank_mod.PlaywrightError(msg)
+        return []
+
+    monkeypatch.setattr(tbank_mod, "read_feed", read)
+    page = Interrupted(scenario="logged_in")
+    if phase == "persistent":
+        with pytest.raises(PublicConnectorError, match="interrupted"):
+            connector.download_period(page, plan)
+    else:
+        connector.download_period(page, plan)
+    assert visits == [expected, expected]
+    assert not page.download_triggered
+
+
+def test_operations_redirect_can_start_skipped_login_once(
+    pilot: SyncCapabilities, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    plan = PullPlan.resolve(LEAP_DAY, SNAPSHOT, pilot)
+    connector = TBankConnector(CREDS, account_ref="test")
+    url = connector.operations_url(plan)
+    visits: list[str] = []
+
+    class Redirect(FakePage):
+        @override
+        def goto(self, dest: str, wait_until: str | None = None) -> None:
+            super().goto(dest, wait_until)
+            if dest == url:
+                visits.append(dest)
+                if len(visits) == 1:
+                    super().goto(TBankConnector.URL_LOGIN, wait_until)
+
+    page = Redirect(scenario="logged_in")
+    connector.to_worker.put(("sms", "9999"))
+    monkeypatch.setattr(tbank_mod, "read_feed", lambda *_args: [])
+    connector.ensure_logged_in(page)
+    connector.download_period(page, plan)
+    assert visits == [url, url]
+    assert page.url == url

@@ -9,6 +9,7 @@ from pydantic import ConfigDict, Field
 from pydantic.dataclasses import dataclass as pydantic_dataclass
 
 from monori.server.app import db as dbmod
+from monori.server.app import sync_lease
 from monori.server.app.connectors.bank_links import detail_url
 from monori.server.app.db_records import (
     AccountRecord,
@@ -532,10 +533,13 @@ def snapshot(c: DatabaseConnection, user_id: int, tx_limit: int | None = None) -
         connections=[
             serialize_connection(ConnectionRecord.from_row(r))
             for r in cur.execute(
-                "SELECT bc.id, bc.bank, bc.kind, bc.status, bc.last_sync,"
-                " bc.last_error, bc.credentials_encrypted, bc.created_at, bc.updated_at"
-                " FROM bank_connections bc WHERE bc.user_id=? ORDER BY bc.id",
-                uid,
+                "SELECT bc.id, bc.bank, bc.kind, CASE WHEN bc.status='awaiting_sms'"
+                " AND l.expires_at<=? THEN 'disconnected' ELSE bc.status END AS status,"
+                " bc.last_sync, bc.last_error, bc.credentials_encrypted,"
+                " bc.created_at, bc.updated_at"
+                " FROM bank_connections bc LEFT JOIN sync_leases l ON l.connection_id=bc.id"
+                " WHERE bc.user_id=? ORDER BY bc.id",
+                (sync_lease.database_time(c), user_id),
             )
         ],
     )

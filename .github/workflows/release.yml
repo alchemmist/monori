@@ -43,7 +43,7 @@ jobs:
       - name: Collect Release Accept (accept) result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@7f365677342b2b81ac66931a159fb13859f7c1d0
+        uses: alchemmist/quality-graph@16acf2f73af9e1c89d61e20758efe26c7fd74c1e
         with:
           operation: collect
           node-id: accept
@@ -51,7 +51,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ job.status }}
-          graph-digest: 54bd74fe59063e6ef3c02b20f9b028ebc41598ff160b1f78620dbcc1e7ac464c
+          graph-digest: fe175e4af4b6e19e27f6d2bf261d2847ccc77231d75e12db087d437727c88daa
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -79,7 +79,7 @@ jobs:
       QG_OPERATION_ID: release-accept
       QG_NODE_ID: accept
       QG_NODE_TITLE: Release Accept (accept)
-      QG_GRAPH_DIGEST: 54bd74fe59063e6ef3c02b20f9b028ebc41598ff160b1f78620dbcc1e7ac464c
+      QG_GRAPH_DIGEST: fe175e4af4b6e19e27f6d2bf261d2847ccc77231d75e12db087d437727c88daa
   build:
     name: Release Build (build)
     runs-on: ubuntu-latest
@@ -100,7 +100,7 @@ jobs:
       - name: Collect Release Build (build) result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@7f365677342b2b81ac66931a159fb13859f7c1d0
+        uses: alchemmist/quality-graph@16acf2f73af9e1c89d61e20758efe26c7fd74c1e
         with:
           operation: collect
           node-id: build
@@ -108,7 +108,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ job.status }}
-          graph-digest: 54bd74fe59063e6ef3c02b20f9b028ebc41598ff160b1f78620dbcc1e7ac464c
+          graph-digest: fe175e4af4b6e19e27f6d2bf261d2847ccc77231d75e12db087d437727c88daa
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -138,7 +138,7 @@ jobs:
       QG_OPERATION_ID: release-build
       QG_NODE_ID: build
       QG_NODE_TITLE: Release Build (build)
-      QG_GRAPH_DIGEST: 54bd74fe59063e6ef3c02b20f9b028ebc41598ff160b1f78620dbcc1e7ac464c
+      QG_GRAPH_DIGEST: fe175e4af4b6e19e27f6d2bf261d2847ccc77231d75e12db087d437727c88daa
   publish:
     name: Release Publish (publish)
     runs-on: ubuntu-latest
@@ -174,7 +174,7 @@ jobs:
       - name: Collect Release Publish (publish) result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@7f365677342b2b81ac66931a159fb13859f7c1d0
+        uses: alchemmist/quality-graph@16acf2f73af9e1c89d61e20758efe26c7fd74c1e
         with:
           operation: collect
           node-id: publish
@@ -182,7 +182,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ job.status }}
-          graph-digest: 54bd74fe59063e6ef3c02b20f9b028ebc41598ff160b1f78620dbcc1e7ac464c
+          graph-digest: fe175e4af4b6e19e27f6d2bf261d2847ccc77231d75e12db087d437727c88daa
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -212,7 +212,7 @@ jobs:
       QG_OPERATION_ID: release-publish
       QG_NODE_ID: publish
       QG_NODE_TITLE: Release Publish (publish)
-      QG_GRAPH_DIGEST: 54bd74fe59063e6ef3c02b20f9b028ebc41598ff160b1f78620dbcc1e7ac464c
+      QG_GRAPH_DIGEST: fe175e4af4b6e19e27f6d2bf261d2847ccc77231d75e12db087d437727c88daa
   promote:
     name: Release Promote (promote)
     runs-on: ubuntu-latest
@@ -235,7 +235,7 @@ jobs:
       - name: Collect Release Promote (promote) result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@7f365677342b2b81ac66931a159fb13859f7c1d0
+        uses: alchemmist/quality-graph@16acf2f73af9e1c89d61e20758efe26c7fd74c1e
         with:
           operation: collect
           node-id: promote
@@ -243,7 +243,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ job.status }}
-          graph-digest: 54bd74fe59063e6ef3c02b20f9b028ebc41598ff160b1f78620dbcc1e7ac464c
+          graph-digest: fe175e4af4b6e19e27f6d2bf261d2847ccc77231d75e12db087d437727c88daa
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -273,4 +273,4 @@ jobs:
       QG_OPERATION_ID: release-promote
       QG_NODE_ID: promote
       QG_NODE_TITLE: Release Promote (promote)
-      QG_GRAPH_DIGEST: 54bd74fe59063e6ef3c02b20f9b028ebc41598ff160b1f78620dbcc1e7ac464c
+      QG_GRAPH_DIGEST: fe175e4af4b6e19e27f6d2bf261d2847ccc77231d75e12db087d437727c88daa

@@ -1125,6 +1125,7 @@ def test_reopen_unkeyed_run_after_process_loss(
         assert "private-checkpoint" not in str(tuple(journal))
         assert first["challengeId"] not in str(tuple(journal))
     assert client.get(status).json() == {**saved, "stage": "interrupted"}
+    assert api.snapshot().connections[0].status == "disconnected"
     again = client.post(resume).json()
     assert again["challengeId"] != first["challengeId"]
     assert client.get(status).json() == saved
