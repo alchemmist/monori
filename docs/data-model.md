@@ -298,6 +298,13 @@ erDiagram
         INTEGER revision "required"
         TEXT document "required"
     }
+    fns_receipts {
+        INTEGER user_id PK, FK "-> users.id"
+        TEXT receipt_id PK
+        TEXT metadata "required"
+        INTEGER transaction_id FK "-> transactions.id"
+        INTEGER manual "required"
+    }
     category_group_types ||--o{ category_groups : "type_id"
     users |o--o{ category_groups : "user_id"
     category_groups ||--o{ categories : "group_id"
@@ -357,6 +364,8 @@ erDiagram
     announcements ||--o{ announcement_inbox : "announcement_id"
     users ||--o{ announcement_inbox : "user_id"
     users ||--o| dashboard_layouts : "user_id"
+    transactions |o--o{ fns_receipts : "transaction_id"
+    users ||--o{ fns_receipts : "user_id"
 ```
 
 <!-- schema-diagram:end -->

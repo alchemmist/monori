@@ -79,7 +79,7 @@ def transfer(src, dst):
         "0040_announcements.sql",
         "0041_dashboard_layouts.sql",
         "0042_ledger_revision.sql",
-        "0043_tracking_accounts.sql",
+        "0043_fns_receipts.sql",
     ):
         if migration[:4] <= versions[0][0]:
             dst.execute(SCHEMA.with_name(migration).read_text())

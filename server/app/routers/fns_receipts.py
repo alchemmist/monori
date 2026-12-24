@@ -1,0 +1,261 @@
+# Copyright (c) 2026
+"""Import receipt metadata and link it without writing to the ledger."""
+
+import csv
+import io
+import re
+from collections import Counter, defaultdict
+from contextlib import closing
+from datetime import date, datetime
+from decimal import Decimal
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException, Response, UploadFile
+from pydantic import BaseModel
+
+from monori.server.app.auth import AuthenticatedUser, current_user
+from monori.server.app.db import begin_write
+from monori.server.app.db_records import row_int, row_optional_int, row_str
+from monori.server.app.db_types import DatabaseConnection
+from monori.server.app.deps import conn
+
+router = APIRouter(prefix="/api/fns-receipts", tags=["transactions"])
+User = Annotated[AuthenticatedUser, Depends(current_user)]
+MAX_KEY = 128
+MAX_BYTES = 8 * 1024 * 1024
+
+
+class Receipt(BaseModel):
+    """Only the fields needed for matching and display, in kopecks."""
+
+    key: str
+    issued: str
+    total: int
+    amount: int
+    operation: int
+    seller: str
+    inn: str
+    place: str
+
+
+def _kopecks(value: str) -> int:
+    if not re.fullmatch(r"\d{1,12}(?:\.\d{1,2})?", value):
+        raise ValueError
+    return int(Decimal(value) * 100)
+
+
+def parse_receipts(raw: bytes) -> dict[str, Receipt]:
+    """Read lkdr_parser exports, never persisting buyer or line-item data."""
+    if len(raw) > MAX_BYTES:
+        raise HTTPException(413, "Choose a CSV smaller than 8 MB.")
+    try:
+        return _parse(raw.decode("utf-8-sig"))
+    except (ValueError, KeyError, TypeError, AttributeError, csv.Error) as exc:
+        raise HTTPException(422, "Expected a valid receipts.csv from lkdr_parser.") from exc
+
+
+def _parse(text: str) -> dict[str, Receipt]:
+    result: dict[str, Receipt] = {}
+    for row in csv.DictReader(io.StringIO(text), strict=True):
+        op = {"1": 1, "2": 2}[row["operationType"]]
+        key = row["receipt_id"].strip()
+        total = _kopecks(row["totalSum"])
+        cashless = _kopecks(row["ecashTotalSum"])
+        if not key or len(key) > MAX_KEY or cashless > total or None in row or "\0" in key:
+            raise ValueError
+        issued = datetime.fromisoformat(row["dateTime"])
+        item = Receipt(
+            key=key,
+            issued=issued.isoformat(),
+            total=total,
+            amount=-cashless if op == 1 else cashless,
+            operation=op,
+            seller=row.get("user") or "",
+            inn=row.get("userInn") or "",
+            place=row.get("retailPlace") or "",
+        )
+        if result.setdefault(key, item) != item:
+            raise ValueError
+    if not result:
+        raise ValueError
+    return result
+
+
+class Entry(BaseModel):
+    """An unlinked manual decision opts the receipt out of auto-matching."""
+
+    receipt: Receipt
+    linked: int | None = None
+    manual: bool = False
+
+
+def _entries(db: DatabaseConnection, uid: int) -> dict[str, Entry]:
+    entries = {}
+    for row in db.execute(
+        "SELECT metadata, transaction_id, manual FROM fns_receipts WHERE user_id=?", (uid,)
+    ).fetchall():
+        receipt = Receipt.model_validate_json(row_str(row, "metadata"))
+        entries[receipt.key] = Entry(
+            receipt=receipt,
+            linked=row_optional_int(row, "transaction_id"),
+            manual=bool(row_int(row, "manual")),
+        )
+    return entries
+
+
+class Report(BaseModel):
+    """Cumulative candidate counts for each date window."""
+
+    new: int = 0
+    matched: int = 0
+    skipped: int = 0
+    ambiguous: int = 0
+    unmatched: int = 0
+    windows: list[int] = [0, 0, 0, 0]
+    conflicts: list[int] = [0, 0, 0, 0]
+
+
+def _day(issued: str) -> int:
+    return date.fromisoformat(issued[:10]).toordinal()
+
+
+def _windows(
+    report: Report,
+    candidates: dict[tuple[int, int], list[int]],
+    counts: Counter[tuple[int, int]],
+    day: int,
+    amount: int,
+) -> int:
+    # Count both multiple transactions per receipt and competing receipts per transaction.
+    hits = 0
+    for radius in range(4):
+        days = range(day - radius, day + radius + 1)
+        hits = sum(len(candidates.get((other, amount), [])) for other in days)
+        if not hits:
+            continue
+        report.windows[radius] += 1
+        candidate = next(other for other in days if (other, amount) in candidates)
+        nearby = range(candidate - radius, candidate + radius + 1)
+        if hits > 1 or sum(counts[other, amount] for other in nearby) > 1:
+            report.conflicts[radius] += 1
+    return hits
+
+
+def _match(
+    db: DatabaseConnection, uid: int, incoming: dict[str, Receipt], *, commit: bool
+) -> Report:
+    entries = _entries(db, uid)
+    report = Report(new=len(incoming.keys() - entries.keys()))
+    for key, receipt in incoming.items():
+        entries.setdefault(key, Entry(receipt=receipt))
+    occupied = {e.linked for e in entries.values() if e.linked is not None}
+    counts = Counter(
+        (_day(e.receipt.issued), e.receipt.amount)
+        for e in entries.values()
+        if not e.manual and e.linked is None
+    )
+    candidates: dict[tuple[int, int], list[int]] = defaultdict(list)
+    for row in db.execute(
+        "SELECT t.id, t.date, t.amount FROM transactions t JOIN accounts a ON a.id=t.account_id "
+        "WHERE a.user_id=? AND t.transfer_id IS NULL AND t.hidden=0 AND a.currency='RUB' "
+        "AND t.currency IN ('', 'RUB')",
+        (uid,),
+    ).fetchall():
+        tx = row_int(row, "id")
+        if tx not in occupied:
+            candidates[_day(row_str(row, "date")), row_int(row, "amount")].append(tx)
+    for key in incoming:
+        entry = entries[key]
+        item = entry.receipt
+        day, amount = _day(item.issued), item.amount
+        if not amount or entry.manual or entry.linked is not None:
+            report.skipped += 1
+            continue
+        exact = candidates.get((day, amount), [])
+        hits = _windows(report, candidates, counts, day, amount)
+        if len(exact) == counts[day, amount] == 1:
+            entry.linked = exact[0]
+            report.matched += 1
+        elif hits:
+            report.ambiguous += 1
+        else:
+            report.unmatched += 1
+    if commit:
+        for key in incoming:
+            entry = entries[key]
+            db.execute(
+                "INSERT INTO fns_receipts(user_id,receipt_id,metadata,transaction_id) "
+                "VALUES (?,?,?,?) ON CONFLICT(user_id,receipt_id) DO UPDATE "
+                "SET transaction_id=excluded.transaction_id "
+                "WHERE fns_receipts.manual=0 AND fns_receipts.transaction_id IS NULL",
+                (uid, key, entry.receipt.model_dump_json(), entry.linked),
+            )
+        db.commit()
+    return report
+
+
+@router.post("")
+def upload(user: User, file: UploadFile, *, commit: bool = False) -> Report:
+    """Default to a read-only preview."""
+    incoming = parse_receipts(file.file.read(MAX_BYTES + 1))
+    with closing(conn()) as db:
+        if commit:
+            begin_write(db)
+        return _match(db, user.id, incoming, commit=commit)
+
+
+def _owned(db: DatabaseConnection, uid: int, tx: int) -> None:
+    if (
+        db.execute(
+            "SELECT 1 FROM transactions t JOIN accounts a ON a.id=t.account_id "
+            "WHERE a.user_id=? AND t.id=?",
+            (uid, tx),
+        ).fetchone()
+        is None
+    ):
+        raise HTTPException(404, "Transaction not found.")
+
+
+@router.get("/{tx}")
+def choices(user: User, tx: int, response: Response) -> list[Entry]:
+    """Offer free receipts and the current link only."""
+    response.headers["Cache-Control"] = "no-store"
+    with closing(conn()) as db:
+        _owned(db, user.id, tx)
+        return [entry for entry in _entries(db, user.id).values() if entry.linked in (None, tx)]
+
+
+class Decision(BaseModel):
+    """Compare against the previous decision before replacing a link."""
+
+    previous: str | None
+    key: str
+    link: bool
+
+
+@router.put("/{tx}")
+def decide(user: User, tx: int, body: Decision) -> bool:
+    """Replace a link atomically or exclude an unlinked receipt."""
+    with closing(conn()) as db:
+        begin_write(db)
+        _owned(db, user.id, tx)
+        entries = _entries(db, user.id)
+        previous = next((k for k, e in entries.items() if e.linked == tx), None)
+        if (
+            previous != body.previous
+            or body.key not in entries
+            or entries[body.key].linked not in (None, tx)
+        ):
+            raise HTTPException(409, "Receipt links changed. Reopen the dialog.")
+        if body.link and previous:
+            db.execute(
+                "UPDATE fns_receipts SET manual=1, transaction_id=NULL "
+                "WHERE user_id=? AND receipt_id=?",
+                (user.id, previous),
+            )
+        db.execute(
+            "UPDATE fns_receipts SET manual=1, transaction_id=? WHERE user_id=? AND receipt_id=?",
+            (tx if body.link else None, user.id, body.key),
+        )
+        db.commit()
+    return True

@@ -105,6 +105,26 @@ An import run targets a single account. To load a second card or a cash export,
 run the importer again with that account selected. Statement parsing itself is
 still T-Bank-shaped; pluggable per-bank parsers are planned in issue #1.
 
+## FNS receipts (My Receipts Online)
+
+Select one transaction and choose **FNS receipt** next to the bank action in
+the dock or in the row menu. Choose **Preview receipts CSV** and select
+`receipts.csv` from `lkdr_parser` (UTF-8, up to 8 MiB). Preview sends the file
+to the server for comparison across your accounts without saving receipts.
+The table counts receipts with at least one match and, among those, receipts
+with competing matches in either direction. Wider date ranges are diagnostic.
+
+**Import receipts** saves receipt metadata only. It links at most one receipt
+per transaction when both sides have a unique match on the same calendar day
+and signed cashless amount in rubles. Purchases match debits, refunds match
+credits. Transfers, hidden transactions, and cash-only receipts are skipped
+for automatic matching. No transactions, balances, or categories change.
+
+Use the same action to search available receipts, link or replace one, or
+exclude it from automatic matching. Unlinking also excludes the receipt;
+you can still select it manually. Reimporting the same receipt IDs preserves
+these decisions and can match previously unmatched receipts to new transactions.
+
 ## Automatic sync
 
 Instead of pasting, an account can be connected to a **bank connector** and
