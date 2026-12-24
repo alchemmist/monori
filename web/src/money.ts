@@ -9,8 +9,11 @@ export function ratesByCode(rates: ExchangeRate[] = []): Map<string, number> {
 
 /** Round an exact ratio to the nearest even minor unit. */
 export function roundRatio(numerator: bigint, denominator: bigint): number {
+    // Stryker disable next-line EqualityOperator: at zero either reading of the sign rounds to the positive zero the ledger canonically uses
     const negative = numerator < 0n !== denominator < 0n;
+    // Stryker disable next-line EqualityOperator: -0n === 0n, so the boundary is unobservable
     const dividend = numerator < 0n ? -numerator : numerator;
+    // Stryker disable next-line EqualityOperator: -0n === 0n, so the boundary is unobservable (a zero divisor never survives the division)
     const divisor = denominator < 0n ? -denominator : denominator;
     let rounded = dividend / divisor;
     const twiceRemainder = (dividend % divisor) * 2n;
@@ -32,6 +35,7 @@ function decimalRatio(value: number): [bigint, bigint] {
     const fractionDigits = dot === -1 ? 0 : coefficient.length - dot - 1;
     const digits = BigInt(coefficient.replace(".", ""));
     const power = exponent - fractionDigits;
+    // Stryker disable next-line EqualityOperator: power===0 puts a 1n denominator in both branches, so the boundary is unobservable
     return power >= 0 ? [digits * 10n ** BigInt(power), 1n] : [digits, 10n ** BigInt(-power)];
 }
 

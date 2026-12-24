@@ -65,6 +65,7 @@ export function buildTxIndex(transactions: BudgetTransaction[]): Map<string, num
         let cumulative = 0;
         return splits.map((part, index) => {
             cumulative += part.amount;
+            // Stryker disable next-line ConditionalExpression, EqualityOperator, ArithmeticOperator: splits sum to the validated parent total, so on the last leg the cumulative ratio reproduces parentBase - allocated exactly
             const baseAmount =
                 index === splits.length - 1
                     ? parentBase - allocated

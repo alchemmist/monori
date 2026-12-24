@@ -121,6 +121,22 @@ describe("TransferDialog", () => {
         );
     });
 
+    it("does not suggest a received amount while the sent amount is nonsense", async () => {
+        const mixed = buildSnapshot({
+            accounts: [
+                { id: 1, name: "Rubles", currency: "RUB", archived: false },
+                { id: 2, name: "Dollars", currency: "USD", archived: false },
+            ],
+        }).accounts;
+        vi.spyOn(api, "rates").mockResolvedValue({ rates: [{ code: "USD", rate: 90 }] });
+        const create = vi.spyOn(useStore.getState(), "createTransfer");
+        const { user } = renderUI(<TransferDialog accounts={mixed} onClose={vi.fn()} />);
+        await user.type(screen.getByLabelText("Sent (RUB)"), "-");
+        expect(screen.getByLabelText("Received (USD)")).toHaveAttribute("placeholder", "");
+        expect(screen.getByRole("button", { name: "Transfer" })).toBeDisabled();
+        expect(create).not.toHaveBeenCalled();
+    });
+
     it("accepts an explicit received amount when a dated rate is unavailable", async () => {
         const mixed = buildSnapshot({
             accounts: [

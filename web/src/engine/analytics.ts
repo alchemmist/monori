@@ -129,6 +129,7 @@ export function weekdayProfile(snapshot: Snapshot, year: string): number[] {
         if (
             !t.date.startsWith(year) ||
             t.categoryId == null ||
+            // Stryker disable next-line EqualityOperator: a zero row only adds and subtracts zero, so the boundary is unobservable
             (reported(t) >= 0 && t.refundOfId == null)
         )
             continue;
@@ -150,6 +151,7 @@ export function dayOfMonthProfile(snapshot: Snapshot, year: string): number[] {
         if (
             !t.date.startsWith(year) ||
             t.categoryId == null ||
+            // Stryker disable next-line EqualityOperator: a zero row only adds and subtracts zero, so the boundary is unobservable
             (reported(t) >= 0 && t.refundOfId == null)
         )
             continue;
@@ -325,6 +327,7 @@ export function incomeStats(snapshot: Snapshot, year: string) {
     const amounts: number[] = [];
     let largest: LargestTransaction | null = null;
     for (const t of effectiveTransactions(snapshot.transactions)) {
+        // Stryker disable next-line ConditionalExpression: a null category id only postpones the same skip, because no category row carries a null key
         if (!t.date.startsWith(year) || reported(t) <= 0 || t.categoryId == null) continue;
         if (isTransfer(t)) continue;
         const cat = catById.get(t.categoryId);

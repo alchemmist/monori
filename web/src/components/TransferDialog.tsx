@@ -57,6 +57,7 @@ export default function TransferDialog({
     if (amountKop != null) {
         try {
             converted = convertAmount(amountKop, fromCurrency, toCurrency, conversionRates);
+            // Stryker disable next-line BlockStatement: the body only restores the null the outer scope already set, so emptying it leaves the same suggestion
         } catch {
             converted = null;
         }
@@ -67,8 +68,10 @@ export default function TransferDialog({
         byId.has(from) &&
         byId.has(to) &&
         from !== to &&
+        // Stryker disable next-line ConditionalExpression: parseRub yields null only for unusable input, and the next `> 0` check already fails for null
         amountKop != null &&
         amountKop > 0 &&
+        // Stryker disable next-line ConditionalExpression: parseRub yields null only for unusable input, and the next `> 0` check already fails for null
         toAmountKop != null &&
         toAmountKop > 0;
 
