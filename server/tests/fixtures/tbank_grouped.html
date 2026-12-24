@@ -9,7 +9,7 @@
     const item = (
         amount,
         id,
-    ) => `<li><div data-qa-type="atom-operations-feed-operation-root" ${id ? `data-interactive="true" data-fixture-id="${id}"` : ""} style="height: 100px">
+    ) => `<li><div data-qa-type="atom-operations-feed-operation-root" ${id ? `data-interactive="true" data-fixture-id="${id}"` : 'data-interactive="false"'} style="height: 100px">
         <span data-qa-type="atom-operations-feed-operation-title">Cafe</span>
         <span data-qa-type="atom-operations-feed-operation-amount">${amount} ₽</span>
     </div></li>`;
@@ -35,7 +35,7 @@
 <script>
     const base = location.href;
     list.addEventListener("click", (event) => {
-        const row = event.target.closest("[data-interactive]");
+        const row = event.target.closest("[data-fixture-id]");
         if (!row) return;
         const url = new URL(base);
         url.searchParams.set("operationId", String(100000000000 + Number(row.dataset.fixtureId)));

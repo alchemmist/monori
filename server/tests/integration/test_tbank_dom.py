@@ -111,11 +111,11 @@ def test_grouped_feed_without_links_or_initial_heading(monkeypatch: pytest.Monke
         batch = connector.download_period(page, plan)
         browser.close()
     assert batch.evidence is None
-    assert [row.amount for row in batch.rows] == [-200, -200, -200, 500, -300]
+    assert [row.amount for row in batch.rows] == [-9900, -200, -200, -200, 500, -300, -7700]
     stamp = int(datetime(2024, 2, 29, tzinfo=UTC).timestamp() * 1000)
-    assert batch.rows[-1].bank_operation is None
-    assert [row.bank_operation for row in batch.rows[:-1]] == [
-        f"tbank:detail:10000000000{n}:{stamp}" for n in (2, 3, 4, 5)
+    assert batch.rows[-2].bank_operation is None
+    assert [row.bank_operation for row in batch.rows if row.bank_operation] == [
+        f"tbank:detail:10000000000{n}:{stamp}" for n in (9, 2, 3, 4, 5, 7)
     ]
 
 
@@ -223,3 +223,36 @@ def test_statement_replay_recovers_bank_link_from_direct_feed(
     assert updated.id == original.id
     assert updated.date == original.date
     assert updated.bank_url == "https://www.tbank.ru/mybank/operations/123"
+
+
+@pytest.mark.skipif(os.getenv("MONORI_TEST_CHROMIUM") != "1", reason="Requires Playwright Chromium")
+def test_click_unmarked_rows_without_a_visible_day(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(tbank_feed, "INITIAL_POLLS", 2)
+    monkeypatch.setattr(tbank_feed, "POLL_MS", 10)
+    html = """<meta charset="utf-8"><section>
+    <div data-qa-type="atom-operations-feed-operation-root">
+      <span data-qa-type="atom-operations-feed-operation-title">Cafe</span>
+      <span data-qa-type="atom-operations-feed-operation-amount">-2 ₽</span></div>
+    <script>
+    const base = location.href;
+    const list = document.querySelector('section');
+    list.prepend(list.firstElementChild.cloneNode(true));
+    list.onclick = e => {
+      const u = new URL(base);
+      u.searchParams.set('operationId', e.target === list.firstElementChild ? '11' : '12');
+      u.searchParams.set('operationTime', '1709240400000');
+      history.replaceState(null, '', u);
+    };
+    document.onkeydown = e => {if (e.key === 'Escape') history.replaceState(null, '', base)};
+    </script></section>"""
+    with pytest.importorskip("playwright.sync_api").sync_playwright() as runtime:
+        browser = runtime.chromium.launch()
+        page = browser.new_page()
+        page.route("**/*", lambda route: route.fulfill(content_type="text/html", body=html))
+        url = TBankPlaywrightConnector({}, account_ref="fixture").operations_url()
+        page.goto(url)
+        rows = tbank_feed.read_feed(page, None, url)
+        assert page.url == url
+        browser.close()
+    assert [r.bank_operation for r in rows] == [f"tbank:detail:{n}:1709240400000" for n in (11, 12)]
+    assert {r.date for r in rows} == {"2024-03-01T00:00:00"}

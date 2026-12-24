@@ -39,6 +39,15 @@ beforeEach(() => {
     vi.restoreAllMocks();
     resetStore();
     vi.spyOn(engine, "read").mockResolvedValue(document);
+    vi.spyOn(engine, "stats").mockResolvedValue({
+        total: 4,
+        covered: 2,
+        pending: 2,
+        conflicts: 0,
+        conflicting: [],
+        counts: { [rule.id]: 2 },
+        suggestions: 1,
+    });
     vi.spyOn(engine, "preview").mockResolvedValue(result);
     vi.spyOn(engine, "activity").mockResolvedValue([]);
 });
@@ -139,7 +148,7 @@ it("filters and pauses without rewriting history", async () => {
 });
 it("refreshes history on undo without waiting for the snapshot to change", async () => {
     const undo = vi.spyOn(engine, "undo").mockResolvedValue({ updated: 1 });
-    vi.spyOn(useStore.getState(), "load").mockResolvedValue("Refresh failed");
+    const load = vi.spyOn(useStore.getState(), "load");
     vi.mocked(engine.activity).mockResolvedValueOnce([
         { id: 4, at: "2026-03-04", kind: "rules.applied", count: 1 },
     ]);
@@ -147,7 +156,7 @@ it("refreshes history on undo without waiting for the snapshot to change", async
     fireEvent.click(await screen.findByText("Activity"));
     fireEvent.click(await screen.findByText("Undo run"));
     expect(await screen.findByText("No rule activity yet.")).toBeVisible();
-    expect(await screen.findByText("Refresh failed")).toBeVisible();
+    expect(load).not.toHaveBeenCalled();
     expect(undo).toHaveBeenCalledWith(4);
 });
 it("reports read and activity failures", async () => {
@@ -160,17 +169,18 @@ it("reports read and activity failures", async () => {
     fireEvent.click(await screen.findByText("Activity"));
     expect(await screen.findByText("History failed")).toBeVisible();
 });
-it("shows a refresh failure after converting legacy categories", async () => {
+it("converts legacy categories without a ledger reload", async () => {
     const convert = vi.spyOn(engine, "convert").mockResolvedValue(document);
-    vi.spyOn(useStore.getState(), "load").mockResolvedValue("Reload required");
+    const load = vi.spyOn(useStore.getState(), "load");
     mount();
     fireEvent.click(await screen.findByText("Convert keywords to rules"));
-    expect(await screen.findByText("Reload required")).toBeVisible();
+    await waitFor(() => expect(screen.queryByText("Convert keywords to rules")).toBeNull());
+    expect(load).not.toHaveBeenCalled();
     expect(convert).toHaveBeenCalledWith(0, [[2, ["food"]]]);
 });
-it("closes both docked panels and recovers from an apply refresh failure", async () => {
+it("closes both docked panels and keeps the list mounted after apply", async () => {
     vi.spyOn(engine, "apply").mockResolvedValue({ updated: 2 });
-    vi.spyOn(useStore.getState(), "load").mockResolvedValue("Reload ledger");
+    const load = vi.spyOn(useStore.getState(), "load");
     mount();
     fireEvent.click(await screen.findByText("New rule"));
     fireEvent.click(screen.getByLabelText("Close New rule"));
@@ -178,14 +188,17 @@ it("closes both docked panels and recovers from an apply refresh failure", async
     fireEvent.click(await screen.findByLabelText("Close Run rules"));
     click("Run rules");
     fireEvent.click(await screen.findByText("Apply 2 changes"));
-    expect(await screen.findByText("Reload ledger")).toBeVisible();
+    expect(await screen.findByText("Updated 2 transactions")).toBeVisible();
+    expect(load).not.toHaveBeenCalled();
+    expect(screen.getByText("Food")).toBeVisible();
+    expect(engine.stats).toHaveBeenCalledTimes(1);
 });
 it("opens a multi-row selection across months", async () => {
     const link = vi.spyOn(api, "createTransactionLink").mockResolvedValue({ link: "many" });
     const { container } = mount();
     await screen.findByText("Food");
     fireEvent.click(container.querySelectorAll(".metrics button")[1]!);
-    click("Show uncovered transactions");
+    fireEvent.click(await screen.findByText("Show uncovered transactions"));
     await waitFor(() => expect(link).toHaveBeenCalledWith([3, 4]));
 });
 it("reorders via drag and rolls back a stale write, cancelling interrupted gestures", async () => {
@@ -275,10 +288,10 @@ it("distinguishes empty account, empty document and no search results", async ()
     view.unmount();
 });
 it("keeps unsaved draft disabled if the preview fails", async () => {
-    vi.mocked(engine.preview).mockResolvedValueOnce(result).mockRejectedValue(new Error("offline"));
+    vi.mocked(engine.preview).mockRejectedValue(new Error("offline"));
     mount();
     fireEvent.click(await screen.findByText("Food"));
-    await waitFor(() => expect(engine.preview).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(engine.preview).toHaveBeenCalledTimes(1));
     expect(screen.getByText("Save rule")).toBeDisabled();
 });
 it("handles past activity and reselecting a history row", async () => {
@@ -327,6 +340,15 @@ it("switches nested comparisons without leaking the previous upper bound", async
 it("shows protected and conflicting matches, retaining a failed draft and confirmation", async () => {
     const extra = { ...engine.newRule(3, "Other"), enabled: false };
     vi.mocked(engine.read).mockResolvedValue({ ...document, rules: [rule, extra] });
+    vi.mocked(engine.stats).mockResolvedValue({
+        total: 2,
+        covered: 2,
+        pending: 1,
+        conflicts: 1,
+        conflicting: [rule.id, extra.id],
+        counts: { [rule.id]: 2, [extra.id]: 1 },
+        suggestions: 0,
+    });
     vi.mocked(engine.preview).mockResolvedValue({
         ...result,
         rows: [{ ...result.rows[0]!, pending: false, hits: [rule.id, extra.id] }, result.rows[1]!],
@@ -373,7 +395,7 @@ it("ranks gaps and does not infer a category from conflicting assignments", asyn
         </MemoryRouter>,
     );
     fireEvent.click(await screen.findByText("Suggestions"));
-    fireEvent.click(screen.getAllByText("Review rule")[0]!);
+    fireEvent.click((await screen.findAllByText("Review rule"))[0]!);
     expect(screen.getByPlaceholderText("Rule name")).toHaveValue("Cafe");
 });
 it("renders missing range endpoints and commits a calendar bound", async () => {
@@ -457,4 +479,41 @@ it("shows range feedback and retains both draft magnitudes", () => {
     );
     expect(screen.getByRole("alert")).toHaveTextContent("upper bound");
     expect(screen.getByPlaceholderText("Amount, ₽")).toHaveValue("200");
+});
+
+it("runs from the server preview with no local history and keeps the list mounted", async () => {
+    const apply = vi.spyOn(engine, "apply").mockResolvedValue({ updated: 1 });
+    const changed = vi.fn();
+    vi.mocked(engine.preview).mockResolvedValue({
+        token: "fresh",
+        rows: [
+            {
+                ...result.rows[0]!,
+                tx: {
+                    description: "Server purchase",
+                    date: "2026-03-01",
+                    amount: -1250,
+                    category_id: null,
+                },
+            },
+        ],
+    });
+    const snapshot = seed({ transactions: [] });
+    renderUI(
+        <MemoryRouter>
+            <RulesPage snapshot={snapshot} onLedgerChange={changed} />
+        </MemoryRouter>,
+    );
+    const list = await screen.findByText("Food");
+    expect(engine.preview).not.toHaveBeenCalled();
+    click("Run rules");
+    expect(await screen.findByText("Server purchase")).toBeVisible();
+    click("Apply 1 change");
+    expect(await screen.findByText("Updated 1 transaction")).toBeVisible();
+    expect(screen.getByText("Food")).toBe(list);
+    expect(apply).toHaveBeenCalledWith("fresh", [1]);
+    expect(changed).toHaveBeenCalledOnce();
+    expect(engine.preview).toHaveBeenCalledOnce();
+    expect(engine.preview).toHaveBeenCalledWith(document, "pending");
+    expect(screen.getByText("Ready to apply").querySelector("strong")).toHaveTextContent("0");
 });

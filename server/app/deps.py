@@ -214,12 +214,18 @@ class IdResponse:
 
 
 @pydantic_dataclass(config=_DTO_CONFIG)
-class SnapshotResponse:
-    """Represent SnapshotResponse."""
+class LedgerCatalog:
+    """Reference data for editors that do not need a transaction ledger."""
 
     accounts: list[AccountResponse]
     groups: list[GroupResponse]
     categories: list[CategoryResponse]
+
+
+@pydantic_dataclass(config=_DTO_CONFIG)
+class SnapshotResponse(LedgerCatalog):
+    """Represent SnapshotResponse."""
+
     transactions: list[TransactionResponse]
     transfers: list["TransferResponse"]
     budgets: list[BudgetResponse]
@@ -452,25 +458,10 @@ def _snapshot_transactions(
     return serialize_transactions(cur, reversed(list(rows)))
 
 
-def snapshot(c: DatabaseConnection, user_id: int, tx_limit: int | None = None) -> SnapshotResponse:
-    """Handle snapshot."""
-    cur = c.cursor()
+def ledger_catalog(cur: DatabaseCursor, user_id: int) -> LedgerCatalog:
+    """Read the account and category catalog without history or balances."""
     uid = (user_id,)
-    transactions = _snapshot_transactions(cur, uid, tx_limit)
-
-    if tx_limit is None or len(transactions) < tx_limit:
-        transactions_total = len(transactions)
-    else:
-        count_row = cur.execute(
-            "SELECT COUNT(*) FROM transactions t JOIN accounts a ON a.id = t.account_id"
-            " WHERE a.user_id=? AND t.hidden = 0",
-            uid,
-        ).fetchone()
-        if count_row is None:
-            msg = "transaction count query returned no row"
-            raise RuntimeError(msg)
-        transactions_total = db_int(count_row[0], "count")
-    return SnapshotResponse(
+    return LedgerCatalog(
         accounts=[
             serialize_account(AccountRecord.from_row(r))
             for r in cur.execute(
@@ -499,6 +490,32 @@ def snapshot(c: DatabaseConnection, user_id: int, tx_limit: int | None = None) -
                 uid,
             )
         ],
+    )
+
+
+def snapshot(c: DatabaseConnection, user_id: int, tx_limit: int | None = None) -> SnapshotResponse:
+    """Handle snapshot."""
+    cur = c.cursor()
+    uid = (user_id,)
+    transactions = _snapshot_transactions(cur, uid, tx_limit)
+
+    if tx_limit is None or len(transactions) < tx_limit:
+        transactions_total = len(transactions)
+    else:
+        count_row = cur.execute(
+            "SELECT COUNT(*) FROM transactions t JOIN accounts a ON a.id = t.account_id"
+            " WHERE a.user_id=? AND t.hidden = 0",
+            uid,
+        ).fetchone()
+        if count_row is None:
+            msg = "transaction count query returned no row"
+            raise RuntimeError(msg)
+        transactions_total = db_int(count_row[0], "count")
+    catalog = ledger_catalog(cur, user_id)
+    return SnapshotResponse(
+        accounts=catalog.accounts,
+        groups=catalog.groups,
+        categories=catalog.categories,
         transactions=transactions,
         transactions_total=transactions_total,
         transfers=list_transfers(c, user_id),

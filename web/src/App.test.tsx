@@ -999,6 +999,7 @@ it("does not retry a speculative read after logout during handoff", async () => 
 it("opens an exact description draft from a selected ledger row", async () => {
     const rules = await import("./pages/rules/model.js");
     const read = vi.spyOn(rules, "read").mockResolvedValue({ version: 1, revision: 0, rules: [] });
+    const stats = vi.spyOn(rules, "stats").mockReturnValue(new Promise(() => {}));
     const preview = vi.spyOn(rules, "preview").mockResolvedValue({ token: "test", rows: [] });
     localStorage.setItem("monori_token", "session");
     const currentUser = { id: 1, email: "test@example.com" };
@@ -1022,4 +1023,96 @@ it("opens an exact description draft from a selected ledger row", async () => {
     expect(screen.queryByPlaceholderText("Rule name")).not.toBeInTheDocument();
     read.mockRestore();
     preview.mockRestore();
+    stats.mockRestore();
+});
+
+it("opens Rules without the ledger, WASM or preview, then loads the destination on exit", async () => {
+    const rules = await import("./pages/rules/model.js");
+    const read = vi.spyOn(rules, "read").mockResolvedValue({ version: 1, revision: 0, rules: [] });
+    const stats = vi.spyOn(rules, "stats").mockReturnValue(new Promise(() => {}));
+    const preview = vi.spyOn(rules, "preview");
+    const wasm = vi.spyOn(kernel, "ensureKernelReady");
+    vi.mocked(readToken).mockReturnValue("session");
+    localStorage.setItem("monori_token", "session");
+    const currentUser = { id: 1, email: "test@example.com" };
+    vi.mocked(api.authMe).mockResolvedValue(currentUser);
+    const context = seed({ transactions: [] });
+    useStore.setState({ user: currentUser, authChecked: true, snapshot: null, loading: true });
+    vi.mocked(api.rulesContext).mockResolvedValue(context);
+    vi.mocked(api.snapshot).mockResolvedValue(context);
+    const { user } = renderRoute("/rules");
+    expect(await screen.findByText("Run rules")).toBeVisible();
+    expect(stats).toHaveBeenCalled();
+    expect(preview).not.toHaveBeenCalled();
+    expect(wasm).not.toHaveBeenCalled();
+    expect(api.snapshot).not.toHaveBeenCalled();
+    expect(api.transactions).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("link", { name: "Accounts" }));
+    await screen.findByRole("heading", { name: "Accounts" });
+    expect(api.snapshot).toHaveBeenCalledTimes(1);
+    read.mockRestore();
+    stats.mockRestore();
+    preview.mockRestore();
+    wasm.mockRestore();
+});
+
+it("keeps the compact budget on entry to Rules and updates it only when leaving after Apply", async () => {
+    const rules = await import("./pages/rules/model.js");
+    const read = vi.spyOn(rules, "read").mockResolvedValue({ version: 1, revision: 0, rules: [] });
+    const stats = vi.spyOn(rules, "stats").mockResolvedValue({
+        total: 1,
+        covered: 1,
+        pending: 1,
+        counts: {},
+        conflicts: 0,
+        conflicting: [],
+        suggestions: 0,
+    });
+    const preview = vi.spyOn(rules, "preview").mockResolvedValue({
+        token: "fresh",
+        rows: [
+            {
+                id: 12,
+                category: 2,
+                comment: "",
+                pending: true,
+                hits: [],
+                tx: {
+                    date: "2026-01-03",
+                    amount: -555,
+                    description: "Groceries",
+                    category_id: null,
+                },
+            },
+        ],
+    });
+    const apply = vi.spyOn(rules, "apply").mockResolvedValue({ updated: 1 });
+    localStorage.setItem("monori_token", "session");
+    vi.mocked(api.authMe).mockResolvedValue({ id: 1, email: "test@example.com" });
+    const view = budgetFixture();
+    const refreshed = budgetFixture();
+    vi.mocked(api.snapshot)
+        .mockResolvedValueOnce(view)
+        .mockResolvedValueOnce({ ...view.budgetView!.original, transactions: [tx(1)] })
+        .mockResolvedValue(refreshed);
+    const { user } = renderRoute("/budget");
+    await screen.findByRole("heading", { name: "Budget" });
+    await user.click(screen.getByRole("link", { name: "Rules" }));
+    const run = await screen.findByText("Run rules");
+    expect(api.rulesContext).not.toHaveBeenCalled();
+    expect(preview).not.toHaveBeenCalled();
+    await user.click(run);
+    await user.click(await screen.findByText("Apply 1 change"));
+    await screen.findByText("Updated 1 transaction");
+    expect(screen.getByText("Run rules")).toBe(run);
+    expect(api.snapshot).toHaveBeenCalledTimes(2);
+    expect(api.transactions).not.toHaveBeenCalled();
+    expect(useStore.getState().snapshot).toBe(view);
+    await user.click(screen.getByRole("link", { name: "Budget" }));
+    await waitFor(() => expect(useStore.getState().snapshot).toBe(refreshed));
+    expect(api.snapshot).toHaveBeenLastCalledWith({ budgetFloor: 2020, light: true });
+    read.mockRestore();
+    stats.mockRestore();
+    preview.mockRestore();
+    apply.mockRestore();
 });

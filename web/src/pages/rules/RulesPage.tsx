@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
 import { z } from "zod";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import { useMediaQuery } from "@mantine/hooks";
 import { Tooltip } from "@mantine/core";
 import { Sparkles, Grip, Plus, Play, Magnifier, TriangleExclamation } from "@gravity-ui/icons";
 import { api } from "../../api.js";
-import { useStore } from "../../store.js";
+import { ensureKernelReady } from "../../engine/kernel.js";
 import { money } from "../../format.js";
 import type { Snapshot } from "../../types.js";
 import PageLoader from "../../components/PageLoader.jsx";
@@ -15,7 +16,7 @@ import RowMenu from "../../ui/RowMenu.jsx";
 import { FTextInput } from "../../ui/fields.jsx";
 import * as engine from "./model.js";
 import type { Document, Preview, Rule } from "./model.js";
-import Coverage, { percent, Suggestions, opportunities } from "./Coverage.jsx";
+import Coverage, { percent, Suggestions } from "./Coverage.jsx";
 import Tree from "./Tree.jsx";
 import { dragPriority } from "./reorder.js";
 import "./style.css";
@@ -24,16 +25,69 @@ const tone = (id: number): React.CSSProperties & { "--tone": string } => ({
     "--tone": `var(--m-chart-${(id % 12) + 1})`,
 });
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
-export default function RulesPage({
+type RuleContext = Pick<Snapshot, "accounts" | "groups" | "categories" | "transactions">;
+interface RulesProps {
+    snapshot: RuleContext | null;
+    active?: boolean;
+    onTabsChange?: (open: boolean) => void;
+    onLedgerChange?: () => void;
+}
+
+export default function RulesPage(props: RulesProps) {
+    const [context, setContext] = useState<RuleContext>();
+    const [document, setDocument] = useState<Document>();
+    const [error, setError] = useState("");
+    const cold = !props.snapshot;
+    useEffect(() => {
+        let active = true;
+        void engine
+            .read()
+            .then((data) => {
+                if (active) setDocument(data);
+            })
+            .catch((e: unknown) => {
+                if (active) setError(message(e));
+            });
+        return () => {
+            active = false;
+        };
+    }, []);
+    useEffect(() => {
+        if (!cold) return;
+        let active = true;
+        void api
+            .rulesContext()
+            .then((data) => {
+                if (active) setContext({ ...data, transactions: [] });
+            })
+            .catch((e: unknown) => {
+                if (active) setError(message(e));
+            });
+        return () => {
+            active = false;
+        };
+    }, [cold]);
+    const snapshot = props.snapshot ?? context;
+    if (!document || !snapshot) return error ? <p role="status">{error}</p> : <PageLoader />;
+    return <RulesWorkspace {...props} snapshot={snapshot} initial={document} />;
+}
+
+function needsAmounts(group: engine.Group): boolean {
+    return group.nodes.some((n) => ("nodes" in n ? needsAmounts(n) : n.field === "amount"));
+}
+
+function RulesWorkspace({
     snapshot,
     active: pageActive = true,
     onTabsChange,
-}: {
-    snapshot: Snapshot;
-    active?: boolean;
-    onTabsChange?: (open: boolean) => void;
-}) {
-    const [doc, setDoc] = useState<Document>();
+    onLedgerChange,
+    initial,
+}: RulesProps & { snapshot: RuleContext; initial: Document }) {
+    const [doc, setDoc] = useState(initial);
+    const [stats, setStats] = useState<engine.Summary>();
+    const [revision, refresh] = useState(0);
+    const [applied, setApplied] = useState<number>();
+    const [converted, setConverted] = useState(false);
     const [preview, setPreview] = useState<Preview>();
     const [history, setHistory] = useState<Awaited<ReturnType<typeof engine.activity>>>([]);
     const [busy, setBusy] = useState(false);
@@ -63,7 +117,7 @@ export default function RulesPage({
     const [confirmation, setRun] = useState<{
         preview: Preview;
         document: Document;
-        ledger: Snapshot;
+        ledger: RuleContext;
     }>();
     const run =
         confirmation && confirmation.document === doc && confirmation.ledger === snapshot
@@ -80,11 +134,15 @@ export default function RulesPage({
     const [params, setParams] = useSearchParams();
     const tab = pageActive ? (params.get("tab") ?? "All rules") : null;
     const navigate = useNavigate();
+    const compact = useMediaQuery("(max-width: 1166px)");
     const categories = snapshot.categories.filter((c) => !c.archived);
     const names = new Map(snapshot.categories.map((c) => [c.id, c.name]));
     const category = (id: number | null) =>
         id === null ? "Uncategorized" : (names.get(id) ?? "Unavailable");
-    const transactions = new Map(snapshot.transactions.map((t) => [t.id, t]));
+    const transaction = (row: Preview["rows"][number]) =>
+        row.tx
+            ? { ...row.tx, id: row.id, categoryId: row.tx.category_id }
+            : snapshot.transactions.find((t) => t.id === row.id);
     const options = snapshot.groups
         .map((g) => ({
             group: g.name,
@@ -94,16 +152,14 @@ export default function RulesPage({
                 .map((c) => ({ value: String(c.id), label: c.name })),
         }))
         .filter((g) => g.options.length);
+    const details = tab === "Coverage" || tab === "Suggestions";
     useEffect(() => {
         let active = true;
+        setStats(undefined);
         void engine
-            .read()
-            .then(async (data) => {
-                const p = await engine.preview(data);
-                if (active) {
-                    setDoc(data);
-                    setPreview(p);
-                }
+            .stats()
+            .then((value) => {
+                if (active) setStats(value);
             })
             .catch((e: unknown) => {
                 if (active) setError(message(e));
@@ -111,10 +167,34 @@ export default function RulesPage({
         return () => {
             active = false;
         };
-    }, [snapshot]);
+    }, [doc.revision, revision]);
+    useEffect(() => {
+        setPreview(undefined);
+        if (!details) return;
+        let active = true;
+        void engine
+            .preview(doc)
+            .then((value) => {
+                if (active) setPreview(value);
+            })
+            .catch((e: unknown) => {
+                if (active) setError(message(e));
+            });
+        return () => {
+            active = false;
+        };
+    }, [details, doc, revision]);
+    const [amountsReady, setAmountsReady] = useState(false);
+    const waitingForAmounts = !!draft && needsAmounts(draft.when) && !amountsReady;
+    useEffect(() => {
+        if (waitingForAmounts)
+            void ensureKernelReady()
+                .then(() => setAmountsReady(true))
+                .catch((e: unknown) => setError(message(e)));
+    }, [waitingForAmounts]);
     useEffect(() => {
         setTest(undefined);
-        if (!draft || !doc) return;
+        if (!draft || waitingForAmounts) return;
         let active = true;
         const timer = setTimeout(() => {
             const candidate = {
@@ -137,7 +217,7 @@ export default function RulesPage({
             active = false;
             clearTimeout(timer);
         };
-    }, [doc, draft]);
+    }, [doc, draft, waitingForAmounts]);
     useEffect(() => {
         if (tab !== "Activity") return;
         let active = true;
@@ -153,17 +233,11 @@ export default function RulesPage({
             active = false;
         };
     }, [tab, doc]);
-    if (!doc || !preview) return error !== "" ? <p role="status">{error}</p> : <PageLoader />;
-    const rows = preview.rows.flatMap((x) => {
-        const tx = transactions.get(x.id);
+    const rows = (preview?.rows ?? []).flatMap((x) => {
+        const tx = transaction(x);
         return tx ? [{ ...x, tx }] : [];
     });
-    const pending = rows.filter((x) => x.pending);
-    const covered = rows.filter((x) => x.category !== null).length;
-    const overlaps = rows.filter(
-        (x) => new Set(x.hits.map((id) => doc.rules.find((r) => r.id === id)?.category)).size > 1,
-    );
-    const suggestions = opportunities(rows);
+    const coverage = stats ? percent(stats.covered, stats.total) : "—";
     const review = (text = "", id: number | null = null) =>
         edit(engine.newRule(id ?? categories[0]?.id ?? 0, text));
     const changeTab = (name: string) => {
@@ -172,6 +246,7 @@ export default function RulesPage({
     };
     async function task(work: () => Promise<void>) {
         setBusy(true);
+        setApplied(undefined);
         setError("");
         try {
             await work();
@@ -194,7 +269,6 @@ export default function RulesPage({
             });
             setDoc(saved);
             if (!reorder) edit(undefined);
-            setPreview(await engine.preview(saved));
         });
     const move = (from: number, to: number) => {
         const rules = doc.rules.slice();
@@ -204,7 +278,6 @@ export default function RulesPage({
     const show = () =>
         void task(async () => {
             const fresh = await engine.preview(doc);
-            setPreview(fresh);
             const ids = fresh.rows.filter((x) => x.category === null).map((x) => x.id);
             if (!ids.length) return;
             if (ids.length > 10000) throw new Error("Transaction links support up to 10,000 rows.");
@@ -215,8 +288,7 @@ export default function RulesPage({
         });
     const openRun = () =>
         void task(async () => {
-            const p = await engine.preview(doc);
-            setPreview(p);
+            const p = await engine.preview(doc, "pending");
             setRange(null);
             skip([]);
             setRun({ preview: p, document: doc, ledger: snapshot });
@@ -226,18 +298,18 @@ export default function RulesPage({
     const scoped =
         run?.rows.filter((x) => {
             if (!x.pending) return false;
-            const date = transactions.get(x.id)?.date.slice(0, 10);
+            const date = transaction(x)?.date.slice(0, 10);
             return !range || date === undefined || (date >= range[0] && date <= range[1]);
         }) ?? [];
     const omitted = new Set(skipped);
     const changes = scoped.filter((x) => !omitted.has(x.id));
     const meter: React.CSSProperties & { "--ratio": string } = {
-        "--ratio": percent(covered, rows.length),
+        "--ratio": stats ? coverage : "0%",
     };
     const list = (items: Preview["rows"], selectable = false) => (
         <>
             {items.map((x) => {
-                const t = transactions.get(x.id);
+                const t = transaction(x);
                 return t ? (
                     <div className="diff" key={x.id}>
                         {selectable && (
@@ -266,7 +338,7 @@ export default function RulesPage({
             })}
         </>
     );
-    const legacy = categories
+    const legacy = (converted ? [] : categories)
         .filter((c) => snapshot.groups.some((g) => g.id === c.groupId && g.kind !== "goal"))
         .sort((a, b) => a.sort - b.sort || a.id - b.id)
         .map((c): [number, string[]] => [
@@ -280,7 +352,7 @@ export default function RulesPage({
     const visible = doc.rules.filter(
         (r) =>
             (!targets.length || targets.includes(String(r.category))) &&
-            (!conflicts || overlaps.some((x) => x.hits.includes(r.id))) &&
+            (!conflicts || stats?.conflicting.includes(r.id) === true) &&
             (status === "All statuses" || r.enabled === (status === "Active")) &&
             [r.name, category(r.category), engine.summary(r.when)]
                 .join(" ")
@@ -306,10 +378,9 @@ export default function RulesPage({
                                 disabled={busy}
                                 onClick={() =>
                                     void task(async () => {
-                                        await engine.convert(doc.revision, legacy);
-                                        const failure = await useStore.getState().load();
-                                        if (failure != null && failure !== "")
-                                            throw new Error(failure);
+                                        setDoc(await engine.convert(doc.revision, legacy));
+                                        setConverted(true);
+                                        onLedgerChange?.();
                                     })
                                 }
                             >
@@ -331,6 +402,11 @@ export default function RulesPage({
                     </button>
                 </header>
                 {error && <p role="alert">{error}</p>}
+                {applied != null && (
+                    <p role="status">
+                        Updated {applied} {applied === 1 ? "transaction" : "transactions"}
+                    </p>
+                )}
                 <div className="metrics">
                     <button
                         onClick={() => {
@@ -342,14 +418,16 @@ export default function RulesPage({
                         <small>of {doc.rules.length} rules</small>
                     </button>
                     <button onClick={() => changeTab("Coverage")}>
-                        Category coverage<strong>{percent(covered, rows.length)}</strong>
+                        Category coverage<strong>{coverage}</strong>
                         <small>
-                            {covered} of {rows.length} transactions
+                            {stats
+                                ? `${stats.covered} of ${stats.total} transactions`
+                                : "Transactions"}
                         </small>
                         <span className="meter" style={meter} />
                     </button>
                     <button disabled={busy} onClick={openRun}>
-                        Ready to apply<strong>{pending.length}</strong>
+                        Ready to apply<strong>{stats?.pending ?? "—"}</strong>
                         <small>unassigned transactions</small>
                     </button>
                     <button
@@ -361,7 +439,7 @@ export default function RulesPage({
                             setTargets([]);
                         }}
                     >
-                        Conflicts<strong>{overlaps.length}</strong>
+                        Conflicts<strong>{stats?.conflicts ?? "—"}</strong>
                         <small>resolved by priority</small>
                     </button>
                 </div>
@@ -373,7 +451,7 @@ export default function RulesPage({
                             onClick={() => changeTab(t)}
                         >
                             {t}
-                            {t === "Suggestions" && <em>{suggestions.length}</em>}
+                            {t === "Suggestions" && <em>{stats?.suggestions ?? "—"}</em>}
                         </button>
                     ))}
                 </div>
@@ -396,10 +474,9 @@ export default function RulesPage({
                                         onClick={() =>
                                             void task(async () => {
                                                 await engine.undo(event.id);
+                                                onLedgerChange?.();
+                                                refresh((v) => v + 1);
                                                 setHistory(await engine.activity());
-                                                const failure = await useStore.getState().load();
-                                                if (failure != null && failure !== "")
-                                                    throw new Error(failure);
                                             })
                                         }
                                     >
@@ -410,6 +487,10 @@ export default function RulesPage({
                         ))}
                         {!history.length && <p>No rule activity yet.</p>}
                     </>
+                ) : details && !preview ? (
+                    error ? null : (
+                        <p role="status">Calculating coverage…</p>
+                    )
                 ) : tab === "Coverage" ? (
                     <Coverage {...{ rows, review, show, category, busy }} />
                 ) : tab === "Suggestions" ? (
@@ -462,7 +543,7 @@ export default function RulesPage({
                         {visible.map((r) => {
                             const index = doc.rules.indexOf(r);
                             const start = () => edit({ ...r, when: engine.amounts(r.when, false) });
-                            const count = rows.filter((x) => x.hits.includes(r.id)).length;
+                            const count = stats ? (stats.counts[r.id] ?? 0) : "—";
                             return (
                                 <div
                                     className={`grid item ${r.enabled ? "" : "paused"}`}
@@ -490,12 +571,12 @@ export default function RulesPage({
                                             {category(r.category)}
                                         </span>
                                     </div>
-                                    <button className="count" onClick={start}>
+                                    <span className="flex">
                                         {count}
-                                        {overlaps.some((x) => x.hits.includes(r.id)) && (
+                                        {stats?.conflicting.includes(r.id) === true && (
                                             <TriangleExclamation className="warn" />
                                         )}
-                                    </button>
+                                    </span>
                                     <div className="controls flex">
                                         <button
                                             role="switch"
@@ -591,7 +672,7 @@ export default function RulesPage({
             {draft && (
                 <Tab
                     title={doc.rules.some((x) => x.id === draft.id) ? "Edit rule" : "New rule"}
-                    width={72}
+                    {...(compact ? {} : { width: 36 })}
                     persistKey="rule-editor"
                     onClose={() => edit(undefined)}
                     footer={
@@ -599,7 +680,7 @@ export default function RulesPage({
                             {error && <small role="alert">{error}</small>}
                             <button
                                 data-enter-submit
-                                disabled={!test || !draft.name.trim() || busy}
+                                disabled={!test || waitingForAmounts || !draft.name.trim() || busy}
                                 className="primary"
                                 onClick={() =>
                                     persist(
@@ -625,11 +706,13 @@ export default function RulesPage({
                                 onChange={(e) => edit({ ...draft, name: e.currentTarget.value })}
                             />
                             <h4>When</h4>
-                            <Tree
-                                group={draft.when}
-                                accounts={snapshot.accounts}
-                                set={(when) => edit({ ...draft, when })}
-                            />
+                            {!waitingForAmounts && (
+                                <Tree
+                                    group={draft.when}
+                                    accounts={snapshot.accounts}
+                                    set={(when) => edit({ ...draft, when })}
+                                />
+                            )}
                             <h4>Set comment if empty</h4>
                             <FTextInput
                                 placeholder="Optional comment"
@@ -671,21 +754,28 @@ export default function RulesPage({
                             <button
                                 className="primary"
                                 disabled={
-                                    !changes.length ||
-                                    busy ||
-                                    changes.some((x) => !transactions.has(x.id))
+                                    !changes.length || busy || changes.some((x) => !transaction(x))
                                 }
                                 onClick={() =>
                                     void task(async () => {
-                                        await engine.apply(
+                                        const result = await engine.apply(
                                             run.token,
                                             changes.map((x) => x.id),
                                         );
                                         setRun(undefined);
                                         setTest(undefined);
-                                        const failure = await useStore.getState().load();
-                                        if (failure != null && failure !== "")
-                                            throw new Error(failure);
+                                        onLedgerChange?.();
+                                        if (stats && !details) {
+                                            const eligible = run.rows.filter(
+                                                (row) => row.pending,
+                                            ).length;
+                                            setStats({
+                                                ...stats,
+                                                pending: eligible - result.updated,
+                                            });
+                                        } else refresh((v) => v + 1);
+                                        if (tab === "Activity") setHistory(await engine.activity());
+                                        setApplied(result.updated);
                                     })
                                 }
                             >
@@ -702,7 +792,12 @@ export default function RulesPage({
                         <TransactionDateFilter
                             value={range}
                             onChange={setRange}
-                            latestDate={snapshot.transactions.at(-1)?.date.slice(0, 10)}
+                            latestDate={run.rows.reduce<string | undefined>((latest, item) => {
+                                const date = transaction(item)?.date.slice(0, 10);
+                                return date !== undefined && (latest === undefined || date > latest)
+                                    ? date
+                                    : latest;
+                            }, undefined)}
                         />
                         <p>
                             {changes.length} selected · {scoped.length} eligible

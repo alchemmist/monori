@@ -1,7 +1,9 @@
 import { ArrowRight, Sparkles } from "@gravity-ui/icons";
 import type { Transaction } from "../../types.js";
 import type { Preview } from "./model.js";
-export type Row = Preview["rows"][number] & { tx: Transaction };
+export type Row = Omit<Preview["rows"][number], "tx"> & {
+    tx: Pick<Transaction, "id" | "description" | "categoryId" | "amount" | "date">;
+};
 export const percent = (n: number, total: number) =>
     `${total ? Math.round((n * 100) / total) : 0}%`;
 function buckets(rows: Row[], key: (r: Row) => string) {
@@ -19,7 +21,7 @@ function buckets(rows: Row[], key: (r: Row) => string) {
         count: list.filter((x) => x.category !== null).length,
     }));
 }
-export function opportunities(rows: Row[]) {
+function opportunities(rows: Row[]) {
     return buckets(
         rows.filter((r) => r.category === null),
         (r) => r.tx.description.trim().toLowerCase(),

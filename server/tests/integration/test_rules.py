@@ -48,7 +48,28 @@ def test_history(api: Api, client: TestClient) -> None:
     saved = response.json()
     preview = client.post("/api/rules/preview", json=saved).json()
     assert [r["id"] for r in preview["rows"] if r["pending"]] == [tx]
+    run = client.post("/api/rules/preview?pending=true", json=saved).json()
+    assert run["token"] == preview["token"]
+    assert [r["id"] for r in run["rows"]] == [tx]
     assert preview["rows"][0]["hits"] == ["a", "b"]
+    assert preview["rows"][0]["tx"] == {
+        "description": "COFFEE",
+        "date": "2026-01-02",
+        "amount": -1234,
+        "category_id": None,
+    }
+    context = client.get("/api/rules/context").json()
+    assert set(context) == {"accounts", "categories", "groups"}
+    assert cat in {c["id"] for c in context["categories"]}
+    assert client.get("/api/rules/summary").json() == {
+        "total": 3,
+        "covered": 2,
+        "pending": 1,
+        "counts": {"a": 2, "b": 2},
+        "conflicts": 2,
+        "conflicting": ["a", "b"],
+        "suggestions": 0,
+    }
     assert api.tx_by(tx).category_id is None
     api.tx("2026-02-01", -3000, options)
     assert client.post("/api/rules/apply", json={"token": preview["token"]}).status_code == 409

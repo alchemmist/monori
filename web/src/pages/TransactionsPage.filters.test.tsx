@@ -490,7 +490,12 @@ it("keeps SQL matches independent of search and clears only SQL", async () => {
     await user.type(screen.getByLabelText("Search description or comment"), "Incoming");
     expect(screen.queryByText("Outgoing")).not.toBeInTheDocument();
     expect(screen.queryByText("Incoming")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "SQL · 1" })).toHaveAttribute(
+        "data-variant",
+        "light",
+    );
     await user.click(screen.getByLabelText("Clear SQL filter"));
+    expect(screen.getByRole("button", { name: "SQL" })).toHaveAttribute("data-variant", "default");
     expect(screen.queryByText("Outgoing")).not.toBeInTheDocument();
     expect(screen.getByText("Incoming")).toBeInTheDocument();
 });
