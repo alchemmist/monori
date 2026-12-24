@@ -62,10 +62,10 @@ def test_budget_transfer_requires_matching_owned_category(
     assert next(t for t in rows if t.account_id == budget).category_id == correct
     assert next(t for t in rows if t.account_id == tracking).category_id is None
     transaction = next(t for t in rows if t.account_id == budget)
-    assert (
-        client.patch(f"/api/transactions/{transaction.id}", json={"categoryId": 0}).status_code
-        == 400
-    )
+    url = f"/api/transactions/{transaction.id}"
+    cleared = client.patch(url, json={"categoryId": 0})
+    assert cleared.status_code == 400
+    assert cleared.json() == {"detail": "budget transfers require a category"}
     assert client.delete(f"/api/categories/{correct}").status_code == 409
     other = next(t for t in rows if t.account_id == tracking)
     assert (
@@ -91,12 +91,11 @@ def test_budget_transfer_requires_matching_owned_category(
         ).status_code
         == 400
     )
-    assert (
-        client.patch(
-            f"/api/transactions/{transaction.id}", json={"categoryId": correct}
-        ).status_code
-        == 200
-    )
+    assert api.tx_by(transaction.id).category_id == correct
+    replacement = api.category("Replacement", api.cat(correct).group_id)
+    assert client.patch(url, json={"categoryId": replacement}).status_code == 200
+    assert api.tx_by(transaction.id).category_id == replacement
+    assert api.tx_by(other.id).category_id is None
     assert (
         client.post(f"/api/accounts/{tracking}/reconcile", json={"actualBalance": 900}).status_code
         == 200
