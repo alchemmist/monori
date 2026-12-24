@@ -514,5 +514,6 @@ it("runs from the server preview with no local history and keeps the list mounte
     expect(apply).toHaveBeenCalledWith("fresh", [1]);
     expect(changed).toHaveBeenCalledOnce();
     expect(engine.preview).toHaveBeenCalledOnce();
+    expect(engine.preview).toHaveBeenCalledWith(document, "pending");
     expect(screen.getByText("Ready to apply").querySelector("strong")).toHaveTextContent("0");
 });

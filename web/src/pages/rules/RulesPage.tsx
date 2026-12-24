@@ -288,7 +288,7 @@ function RulesWorkspace({
         });
     const openRun = () =>
         void task(async () => {
-            const p = await engine.preview(doc);
+            const p = await engine.preview(doc, "pending");
             setRange(null);
             skip([]);
             setRun({ preview: p, document: doc, ledger: snapshot });
@@ -672,7 +672,7 @@ function RulesWorkspace({
             {draft && (
                 <Tab
                     title={doc.rules.some((x) => x.id === draft.id) ? "Edit rule" : "New rule"}
-                    width={compact ? undefined : 36}
+                    {...(compact ? {} : { width: 36 })}
                     persistKey="rule-editor"
                     onClose={() => edit(undefined)}
                     footer={

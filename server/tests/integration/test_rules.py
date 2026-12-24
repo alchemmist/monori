@@ -48,6 +48,9 @@ def test_history(api: Api, client: TestClient) -> None:
     saved = response.json()
     preview = client.post("/api/rules/preview", json=saved).json()
     assert [r["id"] for r in preview["rows"] if r["pending"]] == [tx]
+    run = client.post("/api/rules/preview?pending=true", json=saved).json()
+    assert run["token"] == preview["token"]
+    assert [r["id"] for r in run["rows"]] == [tx]
     assert preview["rows"][0]["hits"] == ["a", "b"]
     assert preview["rows"][0]["tx"] == {
         "description": "COFFEE",

@@ -378,7 +378,7 @@ def predict(c: DatabaseConnection, uid: int, engine: Engine) -> Preview:
 
 
 @router.post("/preview")
-def preview(body: Rules, user: User) -> Preview:
+def preview(body: Rules, user: User, *, pending: bool = False) -> Preview:
     """
     Test a draft without persisting it.
     """
@@ -387,7 +387,10 @@ def preview(body: Rules, user: User) -> Preview:
         engine = load_engine(c, user.id)
         check(engine, body)
         engine.document = body
-        return predict(c, user.id, engine)
+        result = predict(c, user.id, engine)
+        if pending:
+            return Preview(rows=[row for row in result.rows if row.pending], token=result.token)
+        return result
     finally:
         c.close()
 

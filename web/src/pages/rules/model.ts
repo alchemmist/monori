@@ -62,7 +62,8 @@ export type Summary = z.infer<typeof summarySchema>;
 export const stats = () => rulesRequest("/summary", summarySchema);
 export const read = () => rulesRequest("", documentSchema);
 export const save = (doc: Document) => rulesRequest("", documentSchema, doc, "PUT");
-export const preview = (doc: Document) => rulesRequest("/preview", previewSchema, doc);
+export const preview = (doc: Document, scope: "all" | "pending" = "all") =>
+    rulesRequest(scope === "pending" ? "/preview?pending=true" : "/preview", previewSchema, doc);
 export const apply = (token: string, ids: number[]) =>
     rulesRequest("/apply", z.object({ updated: z.number() }), { token, ids });
 export const blank = (): Condition => ({ field: "description", op: "contains", value: "" });
