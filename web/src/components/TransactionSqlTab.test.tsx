@@ -113,6 +113,16 @@ it("shows analytics separately from the ledger", async () => {
         reply({ columns: ["currency", "total"], rows: [["RUB", "-20.00"]], truncated: false }),
     );
     expect(screen.getByText("-20.00")).toBeVisible();
+    expect(screen.getByText(/Results · 1/)).toBeVisible();
+    await user.click(screen.getByText("Run SQL"));
+    act(() =>
+        reply({
+            columns: ["amount"],
+            rows: Array.from({ length: 200 }, (_, i) => [String(i)]),
+            truncated: true,
+        }),
+    );
+    expect(screen.getByText(/First 200 rows/)).toBeVisible();
     expect(useStore.getState().sqlFilter).toBeNull();
 });
 it("handles shortcuts, draft state, and resting a filter while inspecting results", async () => {

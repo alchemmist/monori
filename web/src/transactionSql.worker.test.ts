@@ -10,7 +10,8 @@ it("filters using actual in-memory SQLite, not the persistent cache", async () =
     try {
         const { default: init } = await import("@sqlite.org/sqlite-wasm");
         const sqlite = await init();
-        vi.doMock("@sqlite.org/sqlite-wasm", () => ({ default: async () => sqlite }));
+        const initialize = vi.fn(async () => sqlite);
+        vi.doMock("@sqlite.org/sqlite-wasm", () => ({ default: initialize }));
         const {
             oo1: { DB },
             capi: c,
@@ -124,6 +125,12 @@ it("filters using actual in-memory SQLite, not the persistent cache", async () =
             "SELECT * FROM sqlite_schema",
         ])
             expect(await query(sql)).toHaveProperty("error");
+        initialize.mockRejectedValueOnce("WASM unavailable");
+        expect(await query("SELECT 1")).toEqual({ error: "SQL failed" });
+        initialize.mockRejectedValueOnce(new Error("SQLITE_AUTH"));
+        expect(await query("SELECT 1")).toEqual({
+            error: "Read-only: select from transactions only.",
+        });
         setPolicy.mockReturnValueOnce(c.SQLITE_ERROR);
         expect(await query("SELECT 1")).toEqual({ error: "Cannot enable read-only mode." });
     } finally {
