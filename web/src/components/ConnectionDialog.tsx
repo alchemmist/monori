@@ -488,7 +488,7 @@ export default function ConnectionDialog({
                 return;
             }
             const saved = localStorage.getItem(key);
-            if (saved && /^\d{4}$/.test(saved)) {
+            if (saved !== null && /^\d{4}$/.test(saved)) {
                 pinAttempt.current = signIn;
                 void confirmSms(signIn, saved);
             }

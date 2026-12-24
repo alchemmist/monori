@@ -630,7 +630,7 @@ describe("ConnectionDialog", () => {
                     name: "Remember PIN for future syncs (unencrypted in this browser)",
                 });
                 expect(choice).toBeChecked();
-                if (!remember) await user.click(choice);
+                if (remember === false) await user.click(choice);
                 await user.type(pin, "0123");
                 await user.click(screen.getByRole("button", { name: "Confirm" }));
                 await waitFor(() => expect(sms).toHaveBeenLastCalledWith(7, "0123"));
