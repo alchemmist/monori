@@ -63,7 +63,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 508f6c72571f58a88d3d7b165aecd57e7b2703b8d81db754f3c9cb97a11c744f
+          graph-digest: 54bd74fe59063e6ef3c02b20f9b028ebc41598ff160b1f78620dbcc1e7ac464c
           approval-findings: 'true'
           approval-files: 'false'
           approval-node: 'false'
@@ -89,7 +89,7 @@ jobs:
       QG_OPERATION_ID: workflow-graph
       QG_NODE_ID: workflow-graph
       QG_NODE_TITLE: Workflow graph validation
-      QG_GRAPH_DIGEST: 508f6c72571f58a88d3d7b165aecd57e7b2703b8d81db754f3c9cb97a11c744f
+      QG_GRAPH_DIGEST: 54bd74fe59063e6ef3c02b20f9b028ebc41598ff160b1f78620dbcc1e7ac464c
   finance-kernel:
     name: Finance kernel verification
     runs-on: ubuntu-latest
@@ -158,7 +158,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 508f6c72571f58a88d3d7b165aecd57e7b2703b8d81db754f3c9cb97a11c744f
+          graph-digest: 54bd74fe59063e6ef3c02b20f9b028ebc41598ff160b1f78620dbcc1e7ac464c
           approval-findings: 'true'
           approval-files: 'false'
           approval-node: 'false'
@@ -186,7 +186,7 @@ jobs:
       QG_OPERATION_ID: finance-kernel
       QG_NODE_ID: finance-kernel
       QG_NODE_TITLE: Finance kernel verification
-      QG_GRAPH_DIGEST: 508f6c72571f58a88d3d7b165aecd57e7b2703b8d81db754f3c9cb97a11c744f
+      QG_GRAPH_DIGEST: 54bd74fe59063e6ef3c02b20f9b028ebc41598ff160b1f78620dbcc1e7ac464c
   fmt-check:
     name: Format check
     runs-on: ubuntu-latest
@@ -239,7 +239,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 508f6c72571f58a88d3d7b165aecd57e7b2703b8d81db754f3c9cb97a11c744f
+          graph-digest: 54bd74fe59063e6ef3c02b20f9b028ebc41598ff160b1f78620dbcc1e7ac464c
           approval-findings: 'true'
           approval-files: 'false'
           approval-node: 'false'
@@ -267,7 +267,7 @@ jobs:
       QG_OPERATION_ID: fmt-check
       QG_NODE_ID: fmt-check
       QG_NODE_TITLE: Format check
-      QG_GRAPH_DIGEST: 508f6c72571f58a88d3d7b165aecd57e7b2703b8d81db754f3c9cb97a11c744f
+      QG_GRAPH_DIGEST: 54bd74fe59063e6ef3c02b20f9b028ebc41598ff160b1f78620dbcc1e7ac464c
   triple-quotes:
     name: Triple-quoted string style
     runs-on: ubuntu-latest
@@ -322,7 +322,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 508f6c72571f58a88d3d7b165aecd57e7b2703b8d81db754f3c9cb97a11c744f
+          graph-digest: 54bd74fe59063e6ef3c02b20f9b028ebc41598ff160b1f78620dbcc1e7ac464c
           approval-findings: 'true'
           approval-files: 'false'
           approval-node: 'false'
@@ -351,7 +351,7 @@ jobs:
       QG_OPERATION_ID: triple-quotes
       QG_NODE_ID: triple-quotes
       QG_NODE_TITLE: Triple-quoted string style
-      QG_GRAPH_DIGEST: 508f6c72571f58a88d3d7b165aecd57e7b2703b8d81db754f3c9cb97a11c744f
+      QG_GRAPH_DIGEST: 54bd74fe59063e6ef3c02b20f9b028ebc41598ff160b1f78620dbcc1e7ac464c
   suppressions:
     name: Lint suppression gate
     runs-on: ubuntu-latest
@@ -406,7 +406,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 508f6c72571f58a88d3d7b165aecd57e7b2703b8d81db754f3c9cb97a11c744f
+          graph-digest: 54bd74fe59063e6ef3c02b20f9b028ebc41598ff160b1f78620dbcc1e7ac464c
           approval-findings: 'true'
           approval-files: 'true'
           approval-node: 'false'
@@ -435,7 +435,7 @@ jobs:
       QG_OPERATION_ID: suppressions
       QG_NODE_ID: suppressions
       QG_NODE_TITLE: Lint suppression gate
-      QG_GRAPH_DIGEST: 508f6c72571f58a88d3d7b165aecd57e7b2703b8d81db754f3c9cb97a11c744f
+      QG_GRAPH_DIGEST: 54bd74fe59063e6ef3c02b20f9b028ebc41598ff160b1f78620dbcc1e7ac464c
   rounded-left-accent:
     name: Rounded left accent gate
     runs-on: ubuntu-latest
@@ -494,7 +494,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 508f6c72571f58a88d3d7b165aecd57e7b2703b8d81db754f3c9cb97a11c744f
+          graph-digest: 54bd74fe59063e6ef3c02b20f9b028ebc41598ff160b1f78620dbcc1e7ac464c
           approval-findings: 'true'
           approval-files: 'false'
           approval-node: 'false'
@@ -523,7 +523,177 @@ jobs:
       QG_OPERATION_ID: rounded-left-accent
       QG_NODE_ID: rounded-left-accent
       QG_NODE_TITLE: Rounded left accent gate
-      QG_GRAPH_DIGEST: 508f6c72571f58a88d3d7b165aecd57e7b2703b8d81db754f3c9cb97a11c744f
+      QG_GRAPH_DIGEST: 54bd74fe59063e6ef3c02b20f9b028ebc41598ff160b1f78620dbcc1e7ac464c
+  shared-select:
+    name: Shared select gate
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: '0'
+          persist-credentials: 'false'
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: 'web/package.json
+
+            tools/frontend-perf/package.json
+
+            '
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: 'true'
+          cache-dependency-glob: 'pyproject.toml
+
+            common/pyproject.toml
+
+            ci/pyproject.toml
+
+            server/pyproject.toml
+
+            mfk/bindings/python/pyproject.toml
+
+            Cargo.lock
+
+            '
+      - name: Install project dependencies
+        run: scripts/setup-quality-graph.sh
+      - run: 'node --test ci/tests/shared-controls.test.mjs
+
+          node ci/quality_graph/checks/shared-controls.mjs select
+
+          '
+        name: Run Shared select gate
+        id: quality-command
+        continue-on-error: true
+      - name: Collect Shared select gate result
+        id: quality-result
+        if: always()
+        uses: alchemmist/quality-graph@7f365677342b2b81ac66931a159fb13859f7c1d0
+        with:
+          operation: collect
+          node-id: shared-select
+          title: Shared select gate
+          adapter: exit-code
+          report-path: ''
+          command-outcome: ${{ steps.quality-command.outcome }}
+          graph-digest: 54bd74fe59063e6ef3c02b20f9b028ebc41598ff160b1f78620dbcc1e7ac464c
+          approval-findings: 'true'
+          approval-files: 'false'
+          approval-node: 'false'
+          flow-id: review
+          operation-id: shared-select
+          presentation: github-pr
+      - name: Upload Shared select gate result
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: quality-result-shared-select-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/quality-graph/shared-select.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: Enforce Shared select gate result
+        if: always()
+        shell: bash
+        env:
+          EXIT_CODE: ${{ steps.quality-result.outputs.exit-code }}
+        run: exit "${EXIT_CODE:-2}"
+    needs:
+      - workflow-graph
+    env:
+      QG_FLOW_ID: review
+      QG_OPERATION_ID: shared-select
+      QG_NODE_ID: shared-select
+      QG_NODE_TITLE: Shared select gate
+      QG_GRAPH_DIGEST: 54bd74fe59063e6ef3c02b20f9b028ebc41598ff160b1f78620dbcc1e7ac464c
+  shared-calendar:
+    name: Shared calendar gate
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: '0'
+          persist-credentials: 'false'
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: 'web/package.json
+
+            tools/frontend-perf/package.json
+
+            '
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: 'true'
+          cache-dependency-glob: 'pyproject.toml
+
+            common/pyproject.toml
+
+            ci/pyproject.toml
+
+            server/pyproject.toml
+
+            mfk/bindings/python/pyproject.toml
+
+            Cargo.lock
+
+            '
+      - name: Install project dependencies
+        run: scripts/setup-quality-graph.sh
+      - run: 'node --test ci/tests/shared-controls.test.mjs
+
+          node ci/quality_graph/checks/shared-controls.mjs calendar
+
+          '
+        name: Run Shared calendar gate
+        id: quality-command
+        continue-on-error: true
+      - name: Collect Shared calendar gate result
+        id: quality-result
+        if: always()
+        uses: alchemmist/quality-graph@7f365677342b2b81ac66931a159fb13859f7c1d0
+        with:
+          operation: collect
+          node-id: shared-calendar
+          title: Shared calendar gate
+          adapter: exit-code
+          report-path: ''
+          command-outcome: ${{ steps.quality-command.outcome }}
+          graph-digest: 54bd74fe59063e6ef3c02b20f9b028ebc41598ff160b1f78620dbcc1e7ac464c
+          approval-findings: 'true'
+          approval-files: 'false'
+          approval-node: 'false'
+          flow-id: review
+          operation-id: shared-calendar
+          presentation: github-pr
+      - name: Upload Shared calendar gate result
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: quality-result-shared-calendar-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/quality-graph/shared-calendar.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: Enforce Shared calendar gate result
+        if: always()
+        shell: bash
+        env:
+          EXIT_CODE: ${{ steps.quality-result.outputs.exit-code }}
+        run: exit "${EXIT_CODE:-2}"
+    needs:
+      - workflow-graph
+    env:
+      QG_FLOW_ID: review
+      QG_OPERATION_ID: shared-calendar
+      QG_NODE_ID: shared-calendar
+      QG_NODE_TITLE: Shared calendar gate
+      QG_GRAPH_DIGEST: 54bd74fe59063e6ef3c02b20f9b028ebc41598ff160b1f78620dbcc1e7ac464c
   hardcoded-colors:
     name: Hardcoded color gate
     runs-on: ubuntu-latest
@@ -590,7 +760,7 @@ jobs:
           adapter: native
           report-path: reports/hardcoded-colors.json
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 508f6c72571f58a88d3d7b165aecd57e7b2703b8d81db754f3c9cb97a11c744f
+          graph-digest: 54bd74fe59063e6ef3c02b20f9b028ebc41598ff160b1f78620dbcc1e7ac464c
           approval-findings: 'true'
           approval-files: 'true'
           approval-node: 'true'
@@ -622,7 +792,7 @@ jobs:
       QG_OPERATION_ID: hardcoded-colors
       QG_NODE_ID: hardcoded-colors
       QG_NODE_TITLE: Hardcoded color gate
-      QG_GRAPH_DIGEST: 508f6c72571f58a88d3d7b165aecd57e7b2703b8d81db754f3c9cb97a11c744f
+      QG_GRAPH_DIGEST: 54bd74fe59063e6ef3c02b20f9b028ebc41598ff160b1f78620dbcc1e7ac464c
   docs-links:
     name: Documentation links
     runs-on: ubuntu-latest
@@ -677,7 +847,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 508f6c72571f58a88d3d7b165aecd57e7b2703b8d81db754f3c9cb97a11c744f
+          graph-digest: 54bd74fe59063e6ef3c02b20f9b028ebc41598ff160b1f78620dbcc1e7ac464c
           approval-findings: 'true'
           approval-files: 'false'
           approval-node: 'false'
@@ -705,7 +875,7 @@ jobs:
       QG_OPERATION_ID: docs-links
       QG_NODE_ID: docs-links
       QG_NODE_TITLE: Documentation links
-      QG_GRAPH_DIGEST: 508f6c72571f58a88d3d7b165aecd57e7b2703b8d81db754f3c9cb97a11c744f
+      QG_GRAPH_DIGEST: 54bd74fe59063e6ef3c02b20f9b028ebc41598ff160b1f78620dbcc1e7ac464c
   lint:
     name: Lint
     runs-on: ubuntu-latest
@@ -760,7 +930,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 508f6c72571f58a88d3d7b165aecd57e7b2703b8d81db754f3c9cb97a11c744f
+          graph-digest: 54bd74fe59063e6ef3c02b20f9b028ebc41598ff160b1f78620dbcc1e7ac464c
           approval-findings: 'true'
           approval-files: 'false'
           approval-node: 'false'
@@ -788,7 +958,7 @@ jobs:
       QG_OPERATION_ID: lint
       QG_NODE_ID: lint
       QG_NODE_TITLE: Lint
-      QG_GRAPH_DIGEST: 508f6c72571f58a88d3d7b165aecd57e7b2703b8d81db754f3c9cb97a11c744f
+      QG_GRAPH_DIGEST: 54bd74fe59063e6ef3c02b20f9b028ebc41598ff160b1f78620dbcc1e7ac464c
   object-annotations:
     name: Python object annotation gate
     runs-on: ubuntu-latest
@@ -843,7 +1013,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 508f6c72571f58a88d3d7b165aecd57e7b2703b8d81db754f3c9cb97a11c744f
+          graph-digest: 54bd74fe59063e6ef3c02b20f9b028ebc41598ff160b1f78620dbcc1e7ac464c
           approval-findings: 'true'
           approval-files: 'true'
           approval-node: 'false'
@@ -872,7 +1042,7 @@ jobs:
       QG_OPERATION_ID: object-annotations
       QG_NODE_ID: object-annotations
       QG_NODE_TITLE: Python object annotation gate
-      QG_GRAPH_DIGEST: 508f6c72571f58a88d3d7b165aecd57e7b2703b8d81db754f3c9cb97a11c744f
+      QG_GRAPH_DIGEST: 54bd74fe59063e6ef3c02b20f9b028ebc41598ff160b1f78620dbcc1e7ac464c
   type-casts:
     name: Unsafe type cast gate
     runs-on: ubuntu-latest
@@ -925,7 +1095,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 508f6c72571f58a88d3d7b165aecd57e7b2703b8d81db754f3c9cb97a11c744f
+          graph-digest: 54bd74fe59063e6ef3c02b20f9b028ebc41598ff160b1f78620dbcc1e7ac464c
           approval-findings: 'true'
           approval-files: 'true'
           approval-node: 'false'
@@ -953,7 +1123,7 @@ jobs:
       QG_OPERATION_ID: type-casts
       QG_NODE_ID: type-casts
       QG_NODE_TITLE: Unsafe type cast gate
-      QG_GRAPH_DIGEST: 508f6c72571f58a88d3d7b165aecd57e7b2703b8d81db754f3c9cb97a11c744f
+      QG_GRAPH_DIGEST: 54bd74fe59063e6ef3c02b20f9b028ebc41598ff160b1f78620dbcc1e7ac464c
   type:
     name: Type check
     runs-on: ubuntu-latest
@@ -1006,7 +1176,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 508f6c72571f58a88d3d7b165aecd57e7b2703b8d81db754f3c9cb97a11c744f
+          graph-digest: 54bd74fe59063e6ef3c02b20f9b028ebc41598ff160b1f78620dbcc1e7ac464c
           approval-findings: 'true'
           approval-files: 'false'
           approval-node: 'false'
@@ -1035,7 +1205,7 @@ jobs:
       QG_OPERATION_ID: type
       QG_NODE_ID: type
       QG_NODE_TITLE: Type check
-      QG_GRAPH_DIGEST: 508f6c72571f58a88d3d7b165aecd57e7b2703b8d81db754f3c9cb97a11c744f
+      QG_GRAPH_DIGEST: 54bd74fe59063e6ef3c02b20f9b028ebc41598ff160b1f78620dbcc1e7ac464c
   analyze:
     name: Static analysis
     runs-on: ubuntu-latest
@@ -1089,7 +1259,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 508f6c72571f58a88d3d7b165aecd57e7b2703b8d81db754f3c9cb97a11c744f
+          graph-digest: 54bd74fe59063e6ef3c02b20f9b028ebc41598ff160b1f78620dbcc1e7ac464c
           approval-findings: 'true'
           approval-files: 'false'
           approval-node: 'false'
@@ -1117,7 +1287,7 @@ jobs:
       QG_OPERATION_ID: analyze
       QG_NODE_ID: analyze
       QG_NODE_TITLE: Static analysis
-      QG_GRAPH_DIGEST: 508f6c72571f58a88d3d7b165aecd57e7b2703b8d81db754f3c9cb97a11c744f
+      QG_GRAPH_DIGEST: 54bd74fe59063e6ef3c02b20f9b028ebc41598ff160b1f78620dbcc1e7ac464c
   time-bombs:
     name: Time bomb guardrail
     runs-on: ubuntu-latest
@@ -1172,7 +1342,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 508f6c72571f58a88d3d7b165aecd57e7b2703b8d81db754f3c9cb97a11c744f
+          graph-digest: 54bd74fe59063e6ef3c02b20f9b028ebc41598ff160b1f78620dbcc1e7ac464c
           approval-findings: 'true'
           approval-files: 'false'
           approval-node: 'false'
@@ -1202,7 +1372,7 @@ jobs:
       QG_OPERATION_ID: time-bombs
       QG_NODE_ID: time-bombs
       QG_NODE_TITLE: Time bomb guardrail
-      QG_GRAPH_DIGEST: 508f6c72571f58a88d3d7b165aecd57e7b2703b8d81db754f3c9cb97a11c744f
+      QG_GRAPH_DIGEST: 54bd74fe59063e6ef3c02b20f9b028ebc41598ff160b1f78620dbcc1e7ac464c
   test-fast:
     name: Fast tests
     runs-on: ubuntu-latest
@@ -1255,7 +1425,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 508f6c72571f58a88d3d7b165aecd57e7b2703b8d81db754f3c9cb97a11c744f
+          graph-digest: 54bd74fe59063e6ef3c02b20f9b028ebc41598ff160b1f78620dbcc1e7ac464c
           approval-findings: 'true'
           approval-files: 'false'
           approval-node: 'false'
@@ -1283,7 +1453,7 @@ jobs:
       QG_OPERATION_ID: test-fast
       QG_NODE_ID: test-fast
       QG_NODE_TITLE: Fast tests
-      QG_GRAPH_DIGEST: 508f6c72571f58a88d3d7b165aecd57e7b2703b8d81db754f3c9cb97a11c744f
+      QG_GRAPH_DIGEST: 54bd74fe59063e6ef3c02b20f9b028ebc41598ff160b1f78620dbcc1e7ac464c
   test-medium:
     name: Medium tests
     runs-on: ubuntu-latest
@@ -1336,7 +1506,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 508f6c72571f58a88d3d7b165aecd57e7b2703b8d81db754f3c9cb97a11c744f
+          graph-digest: 54bd74fe59063e6ef3c02b20f9b028ebc41598ff160b1f78620dbcc1e7ac464c
           approval-findings: 'true'
           approval-files: 'false'
           approval-node: 'false'
@@ -1364,7 +1534,7 @@ jobs:
       QG_OPERATION_ID: test-medium
       QG_NODE_ID: test-medium
       QG_NODE_TITLE: Medium tests
-      QG_GRAPH_DIGEST: 508f6c72571f58a88d3d7b165aecd57e7b2703b8d81db754f3c9cb97a11c744f
+      QG_GRAPH_DIGEST: 54bd74fe59063e6ef3c02b20f9b028ebc41598ff160b1f78620dbcc1e7ac464c
   test-slow:
     name: Slow tests
     runs-on: ubuntu-latest
@@ -1419,7 +1589,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 508f6c72571f58a88d3d7b165aecd57e7b2703b8d81db754f3c9cb97a11c744f
+          graph-digest: 54bd74fe59063e6ef3c02b20f9b028ebc41598ff160b1f78620dbcc1e7ac464c
           approval-findings: 'true'
           approval-files: 'false'
           approval-node: 'false'
@@ -1448,7 +1618,7 @@ jobs:
       QG_OPERATION_ID: test-slow
       QG_NODE_ID: test-slow
       QG_NODE_TITLE: Slow tests
-      QG_GRAPH_DIGEST: 508f6c72571f58a88d3d7b165aecd57e7b2703b8d81db754f3c9cb97a11c744f
+      QG_GRAPH_DIGEST: 54bd74fe59063e6ef3c02b20f9b028ebc41598ff160b1f78620dbcc1e7ac464c
   flaky-tests:
     name: Flaky test detection
     runs-on: ubuntu-latest
@@ -1503,7 +1673,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 508f6c72571f58a88d3d7b165aecd57e7b2703b8d81db754f3c9cb97a11c744f
+          graph-digest: 54bd74fe59063e6ef3c02b20f9b028ebc41598ff160b1f78620dbcc1e7ac464c
           approval-findings: 'true'
           approval-files: 'false'
           approval-node: 'false'
@@ -1532,7 +1702,7 @@ jobs:
       QG_OPERATION_ID: flaky-tests
       QG_NODE_ID: flaky-tests
       QG_NODE_TITLE: Flaky test detection
-      QG_GRAPH_DIGEST: 508f6c72571f58a88d3d7b165aecd57e7b2703b8d81db754f3c9cb97a11c744f
+      QG_GRAPH_DIGEST: 54bd74fe59063e6ef3c02b20f9b028ebc41598ff160b1f78620dbcc1e7ac464c
     timeout-minutes: 180
   build:
     name: Build frontend
@@ -1586,7 +1756,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 508f6c72571f58a88d3d7b165aecd57e7b2703b8d81db754f3c9cb97a11c744f
+          graph-digest: 54bd74fe59063e6ef3c02b20f9b028ebc41598ff160b1f78620dbcc1e7ac464c
           approval-findings: 'true'
           approval-files: 'false'
           approval-node: 'false'
@@ -1614,7 +1784,7 @@ jobs:
       QG_OPERATION_ID: build
       QG_NODE_ID: build
       QG_NODE_TITLE: Build frontend
-      QG_GRAPH_DIGEST: 508f6c72571f58a88d3d7b165aecd57e7b2703b8d81db754f3c9cb97a11c744f
+      QG_GRAPH_DIGEST: 54bd74fe59063e6ef3c02b20f9b028ebc41598ff160b1f78620dbcc1e7ac464c
   coverage:
     name: Coverage
     runs-on: ubuntu-latest
@@ -1669,7 +1839,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 508f6c72571f58a88d3d7b165aecd57e7b2703b8d81db754f3c9cb97a11c744f
+          graph-digest: 54bd74fe59063e6ef3c02b20f9b028ebc41598ff160b1f78620dbcc1e7ac464c
           approval-findings: 'true'
           approval-files: 'false'
           approval-node: 'false'
@@ -1698,7 +1868,7 @@ jobs:
       QG_OPERATION_ID: coverage
       QG_NODE_ID: coverage
       QG_NODE_TITLE: Coverage
-      QG_GRAPH_DIGEST: 508f6c72571f58a88d3d7b165aecd57e7b2703b8d81db754f3c9cb97a11c744f
+      QG_GRAPH_DIGEST: 54bd74fe59063e6ef3c02b20f9b028ebc41598ff160b1f78620dbcc1e7ac464c
   mutation:
     name: Mutation testing
     runs-on: ubuntu-latest
@@ -1763,7 +1933,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 508f6c72571f58a88d3d7b165aecd57e7b2703b8d81db754f3c9cb97a11c744f
+          graph-digest: 54bd74fe59063e6ef3c02b20f9b028ebc41598ff160b1f78620dbcc1e7ac464c
           approval-findings: 'true'
           approval-files: 'false'
           approval-node: 'true'
@@ -1793,7 +1963,7 @@ jobs:
       QG_OPERATION_ID: mutation
       QG_NODE_ID: mutation
       QG_NODE_TITLE: Mutation testing
-      QG_GRAPH_DIGEST: 508f6c72571f58a88d3d7b165aecd57e7b2703b8d81db754f3c9cb97a11c744f
+      QG_GRAPH_DIGEST: 54bd74fe59063e6ef3c02b20f9b028ebc41598ff160b1f78620dbcc1e7ac464c
     timeout-minutes: 360
   bundle-size:
     name: Frontend bundle size
@@ -1861,7 +2031,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 508f6c72571f58a88d3d7b165aecd57e7b2703b8d81db754f3c9cb97a11c744f
+          graph-digest: 54bd74fe59063e6ef3c02b20f9b028ebc41598ff160b1f78620dbcc1e7ac464c
           approval-findings: 'true'
           approval-files: 'false'
           approval-node: 'true'
@@ -1893,7 +2063,7 @@ jobs:
       QG_OPERATION_ID: bundle-size
       QG_NODE_ID: bundle-size
       QG_NODE_TITLE: Frontend bundle size
-      QG_GRAPH_DIGEST: 508f6c72571f58a88d3d7b165aecd57e7b2703b8d81db754f3c9cb97a11c744f
+      QG_GRAPH_DIGEST: 54bd74fe59063e6ef3c02b20f9b028ebc41598ff160b1f78620dbcc1e7ac464c
   frontend-performance:
     name: Frontend performance regression
     runs-on: ubuntu-latest
@@ -1960,7 +2130,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 508f6c72571f58a88d3d7b165aecd57e7b2703b8d81db754f3c9cb97a11c744f
+          graph-digest: 54bd74fe59063e6ef3c02b20f9b028ebc41598ff160b1f78620dbcc1e7ac464c
           approval-findings: 'true'
           approval-files: 'false'
           approval-node: 'true'
@@ -1990,7 +2160,7 @@ jobs:
       QG_OPERATION_ID: frontend-performance
       QG_NODE_ID: frontend-performance
       QG_NODE_TITLE: Frontend performance regression
-      QG_GRAPH_DIGEST: 508f6c72571f58a88d3d7b165aecd57e7b2703b8d81db754f3c9cb97a11c744f
+      QG_GRAPH_DIGEST: 54bd74fe59063e6ef3c02b20f9b028ebc41598ff160b1f78620dbcc1e7ac464c
     timeout-minutes: 90
   audit:
     name: Dependency and security audit
@@ -2044,7 +2214,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 508f6c72571f58a88d3d7b165aecd57e7b2703b8d81db754f3c9cb97a11c744f
+          graph-digest: 54bd74fe59063e6ef3c02b20f9b028ebc41598ff160b1f78620dbcc1e7ac464c
           approval-findings: 'true'
           approval-files: 'false'
           approval-node: 'false'
@@ -2072,4 +2242,4 @@ jobs:
       QG_OPERATION_ID: audit
       QG_NODE_ID: audit
       QG_NODE_TITLE: Dependency and security audit
-      QG_GRAPH_DIGEST: 508f6c72571f58a88d3d7b165aecd57e7b2703b8d81db754f3c9cb97a11c744f
+      QG_GRAPH_DIGEST: 54bd74fe59063e6ef3c02b20f9b028ebc41598ff160b1f78620dbcc1e7ac464c

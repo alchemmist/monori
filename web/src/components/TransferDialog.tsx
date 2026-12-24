@@ -1,5 +1,7 @@
 import { useState } from "react";
 import { useStore } from "../store.js";
+import { DateField } from "./TransactionDateFilter.jsx";
+import { useDateField } from "./useDateField.js";
 import { parseRub } from "../format.js";
 import AppDialog from "../ui/AppDialog.jsx";
 import { FAmountInput, FSelect, FTextInput } from "../ui/fields.jsx";
@@ -20,12 +22,14 @@ export default function TransferDialog({
     const [from, setFrom] = useState(active[0] ? String(active[0].id) : "");
     const [to, setTo] = useState(active[1] ? String(active[1].id) : "");
     const [amount, setAmount] = useState("");
-    const [date, setDate] = useState(today());
+    const dateField = useDateField(today());
+    const date = dateField.value;
     const [comment, setComment] = useState("");
     const [busy, setBusy] = useState(false);
 
     const amountKop = parseRub(amount);
-    const valid = from !== "" && to !== "" && from !== to && amountKop != null && amountKop > 0;
+    const valid =
+        !!date && from !== "" && to !== "" && from !== to && amountKop != null && amountKop > 0;
 
     const apply = async () => {
         if (!valid) return;
@@ -67,12 +71,7 @@ export default function TransferDialog({
                 />
                 <FSelect label="To" value={to === "" ? null : to} onChange={setTo} data={options} />
                 <FAmountInput label="Amount" value={amount} onChange={setAmount} autoFocus />
-                <FTextInput
-                    label="Date"
-                    type="date"
-                    value={date}
-                    onChange={(e) => setDate(e.target.value)}
-                />
+                <DateField label="Date" field={dateField} />
                 <FTextInput
                     label="Comment"
                     value={comment}

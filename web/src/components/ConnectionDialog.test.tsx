@@ -1545,15 +1545,17 @@ describe("Background manual sync", () => {
         const { user } = renderUI(
             <ConnectionDialog account={account} connection={connection} onClose={vi.fn()} />,
         );
-        const interval = await screen.findByLabelText("Automatic sync interval");
-        await user.selectOptions(interval, "6");
+        const interval = await screen.findByRole("button", { name: /Automatic sync interval/ });
+        await user.click(interval);
+        await user.click(screen.getByRole("option", { name: "Every 6 hours" }));
         expect(set).not.toHaveBeenCalled();
         await user.click(screen.getByRole("button", { name: "Enable schedule" }));
         expect(set).toHaveBeenCalledWith(7, 6);
         expect(await screen.findByText(/Every 6 hours · Next/)).toBeVisible();
         const update = screen.getByRole("button", { name: "Update interval" });
         expect(update).toBeDisabled();
-        await user.selectOptions(interval, "24");
+        await user.click(interval);
+        await user.click(screen.getByRole("option", { name: "Every 24 hours" }));
         expect(update).toBeEnabled();
         set.mockRejectedValueOnce(new Error("private provider detail"));
         await user.click(update);
@@ -1618,7 +1620,7 @@ describe("Background manual sync", () => {
             <ConnectionDialog account={account} connection={connection} onClose={vi.fn()} />,
         );
         expect(await screen.findByText(/Confirm access in Monori/)).toBeVisible();
-        expect(screen.queryByLabelText("Automatic sync interval")).toBeNull();
+        expect(screen.queryByRole("button", { name: /Automatic sync interval/ })).toBeNull();
         const button = screen.getByRole("button", { name: "Remove schedule" });
         await user.click(button);
         expect(await screen.findByRole("alert")).toHaveTextContent("Removal not confirmed");
@@ -2205,7 +2207,9 @@ describe("Background manual sync", () => {
         expect(
             await screen.findByText(/Every 12 hours · Next/, {}, { timeout: 3000 }),
         ).toBeVisible();
-        expect(screen.getByLabelText("Automatic sync interval")).toHaveValue("12");
+        expect(screen.getByRole("button", { name: /Automatic sync interval/ })).toHaveTextContent(
+            "Every 12 hours",
+        );
     });
     it("locks resume and scheduling during edits and an outstanding resume", async () => {
         vi.spyOn(api, "connectionsAvailable").mockResolvedValue([
@@ -2254,7 +2258,7 @@ describe("Background manual sync", () => {
         await act(async () => finish());
         expect(await screen.findByText("Sync in progress")).toBeVisible();
         expect(screen.queryByText(/Requested:/)).toBeNull();
-        expect(screen.queryByLabelText("Automatic sync interval")).toBeNull();
+        expect(screen.queryByRole("button", { name: /Automatic sync interval/ })).toBeNull();
     });
     it("does not adopt a newer run returned after cancellation", async () => {
         vi.spyOn(api, "syncProgress")

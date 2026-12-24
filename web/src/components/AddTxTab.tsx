@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { Button, SegmentedControl } from "@mantine/core";
 import { useStore } from "../store.js";
+import { DateField } from "./TransactionDateFilter.jsx";
+import { useDateField } from "./useDateField.js";
 import { orderedGroups, categoriesByGroup } from "../categoryOrder.js";
 import { money, rubExact, parseRub } from "../format.js";
 import { FSelect, FTextInput } from "../ui/fields.jsx";
@@ -54,7 +56,8 @@ export default function AddTxTab({ onClose }: { onClose: () => void }) {
     const [currency, setCurrency] = useState("");
     const [card, setCard] = useState("");
     const [description, setDescription] = useState("");
-    const [date, setDate] = useState(today());
+    const dateField = useDateField(today());
+    const date = dateField.value;
     const [account, setAccount] = useState(accounts[0] ? String(accounts[0].id) : "");
     const accountCurrency = accounts.find((a) => String(a.id) === account)?.currency;
     const [category, setCategory] = useState<string | null>(null);
@@ -165,12 +168,7 @@ export default function AddTxTab({ onClose }: { onClose: () => void }) {
                     value={description}
                     onChange={(e) => setDescription(e.target.value)}
                 />
-                <FTextInput
-                    label="Date"
-                    type="date"
-                    value={date}
-                    onChange={(e) => setDate(e.target.value)}
-                />
+                <DateField label="Date" field={dateField} />
                 <FSelect
                     label="Account"
                     value={account || null}

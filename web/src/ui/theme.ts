@@ -11,14 +11,6 @@ export const theme = createTheme({
     cursorType: "pointer",
     components: {
         Button: { defaultProps: { size: "m" } },
-        Select: {
-            defaultProps: {
-                allowDeselect: false,
-                checkIconPosition: "right",
-                comboboxProps: { shadow: "md", offset: 4 },
-                withScrollArea: false,
-            },
-        },
         Menu: { defaultProps: { shadow: "md", position: "bottom", offset: 4 } },
         Modal: {
             defaultProps: {

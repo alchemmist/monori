@@ -107,6 +107,16 @@ operations:
             node ci/quality_graph/checks/rounded-left-accent.mjs "$BASE"
         env:
             BASE: ${{ github.event.pull_request.base.sha }}
+    shared-select:
+        title: Shared select gate
+        run: |
+            node --test ci/tests/shared-controls.test.mjs
+            node ci/quality_graph/checks/shared-controls.mjs select
+    shared-calendar:
+        title: Shared calendar gate
+        run: |
+            node --test ci/tests/shared-controls.test.mjs
+            node ci/quality_graph/checks/shared-controls.mjs calendar
     hardcoded-colors:
         title: Hardcoded color gate
         run: uv run --locked --group quality-graph python -m monori.ci.quality_graph.checks.hardcoded_colors --base "$BASE"
@@ -314,6 +324,12 @@ flows:
             rounded-left-accent:
                 needs:
                     - workflow-graph
+            shared-select:
+                needs:
+                    - workflow-graph
+            shared-calendar:
+                needs:
+                    - workflow-graph
             hardcoded-colors:
                 needs:
                     - workflow-graph
@@ -382,6 +398,8 @@ flows:
             fmt-check: {}
             triple-quotes: {}
             suppressions: {}
+            shared-select: {}
+            shared-calendar: {}
             hardcoded-colors: {}
             docs-links: {}
             lint: {}

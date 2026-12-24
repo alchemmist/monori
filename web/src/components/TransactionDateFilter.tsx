@@ -2,6 +2,8 @@ import { lazy, Suspense, useState } from "react";
 import { Button, FocusTrap, Popover, TextInput } from "@mantine/core";
 import dayjs from "dayjs";
 import { Calendar } from "@gravity-ui/icons";
+import { FTextInput } from "../ui/fields.jsx";
+import { maskDate, dateHint, parseDateInput, type useDateField } from "./useDateField.js";
 import EditableCell from "../ui/EditableCell.jsx";
 import { fmtDate } from "../format.js";
 
@@ -122,28 +124,83 @@ export default function TransactionDateFilter({ value, onChange, latestDate }: P
     );
 }
 
-export function maskDate(text: string) {
-    const raw = text.trim();
-    if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return fmtDate(raw);
-    // Insert a separator only when the next digit arrives so Backspace works naturally.
-    return raw
-        .replace(/[/,-]/g, ".")
-        .replace(/^(\d{2})(?=\d)/, "$1.")
-        .replace(/^(\d{1,2}\.\d{2})(?=\d)/, "$1.");
+function DateButton({
+    value,
+    onChange,
+    label = "Choose date",
+}: {
+    value: string;
+    onChange: (date: string) => void;
+    label?: string;
+}) {
+    const [opened, setOpened] = useState(false);
+    return (
+        <Popover
+            position="bottom-start"
+            withinPortal
+            trapFocus
+            returnFocus
+            opened={opened}
+            onChange={setOpened}
+        >
+            <Popover.Target>
+                <button
+                    type="button"
+                    className="tx-date-button"
+                    aria-label={label}
+                    onClick={() => setOpened(!opened)}
+                >
+                    <Calendar width={14} height={14} />
+                </button>
+            </Popover.Target>
+            {opened && (
+                <Popover.Dropdown className="tx-date-filter tx-date-single">
+                    <Suspense fallback={<div role="status">Loading calendar…</div>}>
+                        <TransactionCalendar
+                            type="default"
+                            {...(value ? { defaultDate: value } : {})}
+                            value={value || null}
+                            onChange={(date) => {
+                                setOpened(false);
+                                if (date !== value && date != null) onChange(date);
+                            }}
+                        />
+                    </Suspense>
+                </Popover.Dropdown>
+            )}
+        </Popover>
+    );
 }
 
-export function dateHint(text: string, reserveYear = false) {
-    const parts = text.split(".");
-    const index = parts.length - 1;
-    const slots = ["\u2007\u2007", "\u2007\u2007", reserveYear ? "\u2007".repeat(4) : ""];
-    return slots.slice(index).join(".").slice(parts[index]!.length);
-}
-
-export function parseDateInput(text: string) {
-    const parts = /^(\d{1,2})\.(\d{1,2})\.(\d{4})$/.exec(maskDate(text));
-    if (!parts) return "";
-    const date = `${parts[3]}-${parts[2]!.padStart(2, "0")}-${parts[1]!.padStart(2, "0")}`;
-    return dayjs(date).format("YYYY-MM-DD") === date ? date : "";
+export function DateField({
+    field,
+    label,
+    title,
+}: {
+    field: ReturnType<typeof useDateField>;
+    label: string;
+    title?: string;
+}) {
+    return (
+        <FTextInput
+            label={label}
+            title={title}
+            placeholder="dd.mm.yyyy"
+            inputMode="numeric"
+            autoComplete="off"
+            value={field.text}
+            onChange={(event) => field.setText(maskDate(event.currentTarget.value))}
+            aria-invalid={field.invalid}
+            rightSectionPointerEvents="all"
+            rightSection={
+                <DateButton
+                    label={`Choose ${label}`}
+                    value={field.value}
+                    onChange={(date) => field.setText(fmtDate(date))}
+                />
+            }
+        />
+    );
 }
 
 export function TransactionDateCell({
@@ -153,7 +210,6 @@ export function TransactionDateCell({
     value: string;
     onChange: (date: string) => void;
 }) {
-    const [opened, setOpened] = useState(false);
     const formatted = value === "" ? "" : fmtDate(value);
     return (
         <div className="tx-date-cell">
@@ -168,40 +224,7 @@ export function TransactionDateCell({
                     if (date && date !== value) onChange(date);
                 }}
             />
-            <Popover
-                position="bottom-start"
-                withinPortal
-                trapFocus
-                returnFocus
-                opened={opened}
-                onChange={setOpened}
-            >
-                <Popover.Target>
-                    <button
-                        type="button"
-                        className="tx-date-button"
-                        aria-label="Choose date"
-                        onClick={() => setOpened(!opened)}
-                    >
-                        <Calendar width={14} height={14} />
-                    </button>
-                </Popover.Target>
-                {opened && (
-                    <Popover.Dropdown className="tx-date-filter tx-date-single">
-                        <Suspense fallback={<div role="status">Loading calendar…</div>}>
-                            <TransactionCalendar
-                                type="default"
-                                defaultDate={value}
-                                value={value}
-                                onChange={(date) => {
-                                    setOpened(false);
-                                    if (date !== value && date != null) onChange(date);
-                                }}
-                            />
-                        </Suspense>
-                    </Popover.Dropdown>
-                )}
-            </Popover>
+            <DateButton value={value} onChange={onChange} />
         </div>
     );
 }

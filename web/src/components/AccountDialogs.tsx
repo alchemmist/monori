@@ -3,6 +3,8 @@ import { useEffect, useMemo, useRef, useState, type ChangeEvent, type CSSPropert
 import { Button } from "@mantine/core";
 import { TrashBin } from "@gravity-ui/icons";
 import { isDemo, useStore } from "../store.js";
+import { DateField } from "./TransactionDateFilter.jsx";
+import { useDateField } from "./useDateField.js";
 import { reconciliationDelta } from "../engine/kernel.js";
 import { exactAmountInput, parseExactRub } from "../format.js";
 import { ACCOUNT_ICONS, ACCOUNT_COLORS, DEFAULT_ACCOUNT_COLOR } from "./accountIcons.js";
@@ -88,9 +90,8 @@ export function AccountEditTab({
     const [currency, setCurrency] = useState(account.currency ?? DEFAULT_CURRENCY);
     const currencies = useMemo(() => currencyOptions(account.currency), [account.currency]);
     const [opening, setOpening] = useState(exactAmountInput(account.openingBalance ?? 0));
-    const [openingDate, setOpeningDate] = useState(
-        account.openingDate?.slice(0, 10) ?? (isNew ? today() : ""),
-    );
+    const dateField = useDateField(account.openingDate?.slice(0, 10) ?? (isNew ? today() : ""));
+    const openingDate = dateField.value;
     const [tails, setTails] = useState((account.cardTails ?? []).join(", "));
     const [busy, setBusy] = useState(false);
     const fileRef = useRef<HTMLInputElement>(null);
@@ -107,7 +108,7 @@ export function AccountEditTab({
     };
 
     const apply = async () => {
-        if (!name.trim()) return;
+        if (!name.trim() || dateField.invalid) return;
         const openingBalance = parseExactRub(opening);
         if (openingBalance == null) {
             notify({ title: "Opening balance is not a number", theme: "danger" });
@@ -149,7 +150,11 @@ export function AccountEditTab({
             strip={isNew ? "New account" : (account.name ?? "Account")}
             onClose={onClose}
             footer={
-                <Button onClick={() => void apply()} loading={busy} disabled={!name.trim()}>
+                <Button
+                    onClick={() => void apply()}
+                    loading={busy}
+                    disabled={!name.trim() || dateField.invalid}
+                >
                     {isNew ? "Create" : "Save"}
                 </Button>
             }
@@ -256,11 +261,9 @@ export function AccountEditTab({
                     onChange={setOpening}
                     placeholder="0"
                 />
-                <FTextInput
+                <DateField
                     label="Opening date"
-                    type="date"
-                    value={openingDate}
-                    onChange={(e) => setOpeningDate(e.target.value)}
+                    field={dateField}
                     title="When the account was opened — its opening balance counts as income of that month on the Budget page"
                 />
                 <FTextInput
