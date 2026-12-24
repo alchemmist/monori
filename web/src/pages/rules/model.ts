@@ -33,6 +33,14 @@ const previewSchema = z.object({
             id: z.number(),
             category: z.number().nullable(),
             hits: z.array(z.string()),
+            tx: z
+                .object({
+                    description: z.string(),
+                    date: z.string(),
+                    amount: z.number(),
+                    category_id: z.number().nullable(),
+                })
+                .optional(),
             pending: z.boolean(),
             comment: z.string(),
         }),
@@ -41,6 +49,17 @@ const previewSchema = z.object({
 export type Document = z.infer<typeof documentSchema>;
 export type Rule = Document["rules"][number];
 export type Preview = z.infer<typeof previewSchema>;
+const summarySchema = z.object({
+    total: z.number(),
+    covered: z.number(),
+    pending: z.number(),
+    conflicts: z.number(),
+    conflicting: z.array(z.string()),
+    counts: z.record(z.string(), z.number()),
+    suggestions: z.number(),
+});
+export type Summary = z.infer<typeof summarySchema>;
+export const stats = () => rulesRequest("/summary", summarySchema);
 export const read = () => rulesRequest("", documentSchema);
 export const save = (doc: Document) => rulesRequest("", documentSchema, doc, "PUT");
 export const preview = (doc: Document) => rulesRequest("/preview", previewSchema, doc);

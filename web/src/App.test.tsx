@@ -999,6 +999,7 @@ it("does not retry a speculative read after logout during handoff", async () => 
 it("opens an exact description draft from a selected ledger row", async () => {
     const rules = await import("./pages/rules/model.js");
     const read = vi.spyOn(rules, "read").mockResolvedValue({ version: 1, revision: 0, rules: [] });
+    const stats = vi.spyOn(rules, "stats").mockReturnValue(new Promise(() => {}));
     const preview = vi.spyOn(rules, "preview").mockResolvedValue({ token: "test", rows: [] });
     localStorage.setItem("monori_token", "session");
     const currentUser = { id: 1, email: "test@example.com" };
@@ -1022,4 +1023,34 @@ it("opens an exact description draft from a selected ledger row", async () => {
     expect(screen.queryByPlaceholderText("Rule name")).not.toBeInTheDocument();
     read.mockRestore();
     preview.mockRestore();
+    stats.mockRestore();
+});
+
+it("opens Rules without the ledger, WASM or preview, then loads the destination on exit", async () => {
+    const rules = await import("./pages/rules/model.js");
+    const read = vi.spyOn(rules, "read").mockResolvedValue({ version: 1, revision: 0, rules: [] });
+    const stats = vi.spyOn(rules, "stats").mockReturnValue(new Promise(() => {}));
+    const preview = vi.spyOn(rules, "preview");
+    const wasm = vi.spyOn(kernel, "ensureKernelReady");
+    localStorage.setItem("monori_token", "session");
+    const currentUser = { id: 1, email: "test@example.com" };
+    vi.mocked(api.authMe).mockResolvedValue(currentUser);
+    const context = seed({ transactions: [] });
+    useStore.setState({ user: currentUser, authChecked: true, snapshot: null, loading: true });
+    vi.mocked(api.rulesContext).mockResolvedValue(context);
+    vi.mocked(api.snapshot).mockResolvedValue(context);
+    const { user } = renderRoute("/rules");
+    expect(await screen.findByText("Run rules")).toBeVisible();
+    expect(stats).toHaveBeenCalled();
+    expect(preview).not.toHaveBeenCalled();
+    expect(wasm).not.toHaveBeenCalled();
+    expect(api.snapshot).not.toHaveBeenCalled();
+    expect(api.transactions).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("link", { name: "Accounts" }));
+    await screen.findByRole("heading", { name: "Accounts" });
+    expect(api.snapshot).toHaveBeenCalledTimes(1);
+    read.mockRestore();
+    stats.mockRestore();
+    preview.mockRestore();
+    wasm.mockRestore();
 });

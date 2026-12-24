@@ -404,6 +404,11 @@ export const api = {
         const response = await apiFetch("/api/mcp-token", { method: "DELETE" });
         if (!response.ok) throw new Error("Could not revoke MCP access");
     },
+    rulesContext: (): Promise<Pick<Snapshot, "accounts" | "groups" | "categories">> =>
+        rulesRequest(
+            "/context",
+            snapshotSchema.pick({ accounts: true, groups: true, categories: true }),
+        ),
     snapshot: async ({
         light = false,
         limit,

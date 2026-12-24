@@ -146,13 +146,15 @@ export default function App({
     const demo = isDemo();
     const cursor = useStore((s) => s.cursor);
     const kernelPending = useStore((s) => s.kernelPending);
+    const page = pageFromPath(location.pathname);
+    const hasLedgerTabs = useStore((s) => s.tabs.length !== 0);
+    const rulesOnly = page === "rules" && !demo && !hasLedgerTabs;
     useEffect(() => {
-        if (!demo && user && cursor != null) return watchChanges(cursor, refreshLive);
+        if (!rulesOnly && !demo && user && cursor != null) return watchChanges(cursor, refreshLive);
         return undefined;
-    }, [demo, user, cursor]);
+    }, [demo, user, cursor, rulesOnly]);
     const [bannerHidden, setBannerHidden] = useState(false);
     const basePath = demo ? "/demo" : "";
-    const page = pageFromPath(location.pathname);
     // Keep cold-entry staging; warm navigation must not pay its Suspense throttle.
     const [transactionsRoute, setTransactionsRoute] = useState<
         | Awaited<ReturnType<typeof loadTransactions>>
@@ -175,15 +177,18 @@ export default function App({
         }
     }, [page, transactionsRoute]);
 
-    useEffect(() => {
+    const warmKernel = useEffectEvent(() => {
+        if (rulesOnly) return;
         // The snapshot load also awaits the kernel and handles initialization errors.
         const token = readToken();
         if (!isDemo() && token != null && token !== "") void ensureKernelReady();
+    });
+    useEffect(() => {
+        warmKernel();
         void checkAuth();
     }, [checkAuth]);
 
     const [ruleTabsOpen, setRuleTabsOpen] = useState(false);
-    const hasTabs = useStore((s) => s.tabs.length !== 0) || ruleTabsOpen;
     const compactRoute =
         page === "budget" ||
         location.pathname === "/" ||
@@ -192,7 +197,7 @@ export default function App({
         page === "admin";
     const initialLoad = useEffectEvent((entering = false) =>
         load(
-            compactRoute && !hasTabs
+            compactRoute && !hasLedgerTabs
                 ? {
                       budgetFloor: DEFAULT_FIRST_YEAR,
                       prefetch: entering && (page === "budget" || location.pathname === "/"),
@@ -202,8 +207,13 @@ export default function App({
                   : {},
         ),
     );
+    const deferredLoad = useRef(false);
+    const enter = useEffectEvent(() => {
+        deferredLoad.current = rulesOnly;
+        if (!rulesOnly && (demo || user)) void initialLoad(true);
+    });
     useEffect(() => {
-        if (isDemo() || user) void initialLoad(true);
+        enter();
     }, [load, user]);
 
     useEffect(() => {
@@ -222,7 +232,7 @@ export default function App({
 
     // A complete budget basis is not a ledger. Never mount other consumers against it.
     const view = snapshot?.budgetView;
-    const needsLedger = view != null && (!compactRoute || hasTabs);
+    const needsLedger = view != null && (!compactRoute || hasLedgerTabs);
     const invalidView =
         snapshot != null &&
         view != null &&
@@ -233,20 +243,25 @@ export default function App({
             view.original.transactions !== snapshot.transactions ||
             view.original.transfers !== snapshot.transfers);
     const resume = snapshot && localTables.get(snapshot);
-    const needsHistory =
-        page === "budget" || page === "dashboard" || page === "accounts" || page === "rules";
+    const needsHistory = page === "budget" || page === "dashboard" || page === "accounts";
     // Category usage counts and editor tabs need history. Settings and its
     // session controls must stay reachable even when a tab cannot hydrate.
-    const leaveWindow = !!resume && (needsHistory || page === "categories" || hasTabs);
+    const leaveWindow =
+        !rulesOnly && !!resume && (needsHistory || page === "categories" || hasLedgerTabs);
     const blockPage = leaveWindow && page !== "settings" && page !== "admin";
     useEffect(() => {
         if (leaveWindow && !resume.failed) void resume.resume();
     }, [resume, leaveWindow]);
-    const reloadView = needsLedger || invalidView;
+    const reloadView = !rulesOnly && (needsLedger || invalidView);
     useEffect(() => {
-        if (user && reloadView && error == null) void initialLoad();
-    }, [reloadView, needsLedger, user, load, error]);
-    const incomplete = snapshot != null && (reloadView || (!view && historyIncomplete(snapshot)));
+        if (rulesOnly || !user) return;
+        if (deferredLoad.current || (reloadView && error == null)) {
+            deferredLoad.current = false;
+            void initialLoad();
+        }
+    }, [rulesOnly, reloadView, needsLedger, user, load, error]);
+    const incomplete =
+        !rulesOnly && snapshot != null && (reloadView || (!view && historyIncomplete(snapshot)));
     const TransactionsPage =
         transactionsRoute && "default" in transactionsRoute ? transactionsRoute.default : null;
 
@@ -262,10 +277,10 @@ export default function App({
     }
     if (page == null) return <NotFound />;
     if (page === "admin" && user?.isAdmin !== true) return <NotFound />;
-    if (loading && page !== "transactions") {
+    if (!rulesOnly && loading && page !== "transactions") {
         return <PageLoader />;
     }
-    if (error != null && error !== "") {
+    if (!rulesOnly && error != null && error !== "") {
         return (
             <div
                 style={{
@@ -319,7 +334,7 @@ export default function App({
                         </a>
                     </div>
                 )}
-                {blockPage && resume.failed ? (
+                {page === "rules" ? null : blockPage && resume.failed ? (
                     <button onClick={() => void resume.resume()}>Retry loading history</button>
                 ) : loading || reloadView || blockPage || !snapshot ? (
                     waiting
@@ -377,22 +392,20 @@ export default function App({
                     </Suspense>
                 )}
                 {/* Route chunks may suspend; keep open rule editors outside that boundary. */}
-                {(page === "rules" || ruleTabsOpen) &&
-                    !demo &&
-                    !loading &&
-                    !kernelPending &&
-                    !txProgress &&
-                    !incomplete &&
-                    snapshot && (
-                        <Suspense fallback={waiting}>
-                            <RulesPage
-                                key={user?.id}
-                                snapshot={snapshot}
-                                active={page === "rules"}
-                                onTabsChange={setRuleTabsOpen}
-                            />
-                        </Suspense>
-                    )}
+                {(page === "rules" || ruleTabsOpen) && !demo && (
+                    <Suspense fallback={waiting}>
+                        <RulesPage
+                            key={user?.id}
+                            snapshot={snapshot}
+                            active={page === "rules"}
+                            onTabsChange={setRuleTabsOpen}
+                            onLedgerChange={() => {
+                                if (rulesOnly) deferredLoad.current = true;
+                                else void load({ preserveView: true });
+                            }}
+                        />
+                    </Suspense>
+                )}
             </main>
             {!loading && !kernelPending && !reloadView && !leaveWindow && <TabHost />}
         </div>
