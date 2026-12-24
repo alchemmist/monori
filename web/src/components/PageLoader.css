@@ -20,11 +20,20 @@
     background: var(--m-canvas);
 }
 
-/* Only the full-page bootstrap marker may activate the coin. */
-.layout .page-loader::after {
-    content: "Loading…";
+.page-loader > .mint {
+    display: none;
+}
+
+.layout .page-loader {
+    display: grid;
+    place-items: center;
+    min-height: 80dvh;
     visibility: hidden;
-    animation: show-loading 0s 400ms forwards;
+    animation: show-loading 0s 150ms forwards;
+}
+
+.layout .page-loader > .mint {
+    display: grid;
 }
 
 @keyframes show-loading {
