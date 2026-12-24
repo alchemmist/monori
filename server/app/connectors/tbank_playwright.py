@@ -630,17 +630,19 @@ class TBankPlaywrightConnector(PlaywrightConnector):
         return self.URL_OPERATIONS
 
     def _open_period(self, page: _Page, url: str) -> None:
-        """Retry only a same-bank landing with missing filters, before reading any rows."""
+        """Reopen the original period once after a same-bank detour, before reading rows."""
         page.goto(url, wait_until="domcontentloaded")
         self._raise_if_auth_error(page)
         self._raise_if_access_denied(page)
         issue = scope_issue(page.url, url)
-        recoverable = ("scope_home", "scope_missing")
+        recoverable = ("scope_home", "scope_missing", "scope_path")
         if issue is not None and issue in recoverable:
             self.journey.mark(issue)
             self.pause(page, 1000)
             self._raise_if_auth_error(page)
             self._raise_if_access_denied(page)
+            if self.cancelled.is_set():
+                raise PublicConnectorError(OPERATIONS_FAILED)
             if scope_issue(page.url, url) in recoverable:
                 self.journey.mark("scope_reopen")
                 page.goto(url, wait_until="domcontentloaded")
@@ -648,6 +650,8 @@ class TBankPlaywrightConnector(PlaywrightConnector):
                 self._raise_if_access_denied(page)
         if failure := scope_issue(page.url, url):
             self.journey.mark(failure)
+            if failure == "scope_auth":
+                raise PublicConnectorError(LOGIN_EXPIRED)
             _check_location(page, url)
 
     def _period_feed(self, page: _Page, plan: PullPlan, url: str) -> list[SyncRow]:

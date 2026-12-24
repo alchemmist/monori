@@ -34,6 +34,8 @@ Stage = Literal[
     "scope_home",
     "scope_origin",
     "scope_path",
+    "scope_subpath",
+    "scope_auth",
     "scope_account",
     "scope_dates",
     "scope_extra",
