@@ -1525,23 +1525,6 @@ function TransactionList({ createRule }: TransactionsProps) {
                         Transactions
                     </h1>
                     <div className="tx-filters">
-                        <div style={{ display: "flex", alignItems: "center" }}>
-                            <Button
-                                size="xs"
-                                variant={sql ? "filled" : "light"}
-                                aria-pressed={!!sql}
-                                onClick={() => openTab("transaction-sql", {}, "transaction-sql")}
-                            >
-                                SQL{sql ? ` · ${sql.ids.size}` : ""}
-                            </Button>
-                            {sql && (
-                                <CloseButton
-                                    aria-label="Clear SQL filter"
-                                    size="sm"
-                                    onClick={() => useStore.setState({ sqlFilter: null })}
-                                />
-                            )}
-                        </div>
                         <FTextInput
                             value={query}
                             onChange={(e) => resetScroll(setQuery)(e.target.value)}
@@ -1695,6 +1678,23 @@ function TransactionList({ createRule }: TransactionsProps) {
                                 </Button>
                             </Tooltip>
                         )}
+                        <div style={{ display: "flex", alignItems: "center" }}>
+                            <Button
+                                size="xs"
+                                variant={sql ? "filled" : "light"}
+                                aria-pressed={!!sql}
+                                onClick={() => openTab("transaction-sql", {}, "transaction-sql")}
+                            >
+                                SQL{sql ? ` · ${sql.ids.size}` : ""}
+                            </Button>
+                            {sql && (
+                                <CloseButton
+                                    aria-label="Clear SQL filter"
+                                    size="sm"
+                                    onClick={() => useStore.setState({ sqlFilter: null })}
+                                />
+                            )}
+                        </div>
                     </div>
                     <InlineSelect
                         multiple
