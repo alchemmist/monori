@@ -1386,7 +1386,15 @@ function TransactionList({ createRule }: TransactionsProps) {
                             onClick={() => createRule(chosen.map((t) => t.id))}
                         />
                     )}
-                {selected.size === 1 && <BankOperationLink menu={menu} url={chosen[0]?.bankUrl} />}
+                {selected.size === 1 &&
+                    summaryRows.map((tx) => (
+                        <BankOperationLink
+                            key={tx.id}
+                            menu={menu}
+                            url={tx.bankUrl}
+                            account={tx.transferId != null ? acctName.get(tx.accountId) : undefined}
+                        />
+                    ))}
                 {!isDemo() && (
                     <Action
                         label={copied ? "Transaction link copied" : "Copy transaction link"}

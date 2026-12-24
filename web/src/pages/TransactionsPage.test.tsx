@@ -171,6 +171,30 @@ describe("TransactionsPage", () => {
         expect(first).toBeChecked();
     });
 
+    it("opens each bank operation of a selected transfer", async () => {
+        const debit = "https://www.tbank.ru/mybank/operations/123";
+        const credit = "https://bank.yandex.ru/my/transactions-history/456";
+        seed({
+            accounts,
+            transactions: [
+                tx(1, { transferId: "a", amount: -100, bankUrl: debit }),
+                tx(2, { transferId: "a", amount: 100, accountId: 2, bankUrl: credit }),
+            ],
+        });
+        const { user } = renderUI(<TransactionsPage />);
+        await user.click(screen.getByRole("button", { name: "Hide" }));
+        await user.click(screen.getByRole("checkbox", { name: "Transfers (1)" }));
+        await user.keyboard("{Escape}");
+        await user.click(screen.getByLabelText("Select transfer a"));
+        const dock = within(screen.getByRole("group", { name: "Transaction actions" }));
+        expect(
+            dock.getByRole("link", { name: "Open transaction in T-Bank — Card" }),
+        ).toHaveAttribute("href", debit);
+        expect(
+            dock.getByRole("link", { name: "Open transaction in Yandex Pay — Savings" }),
+        ).toHaveAttribute("href", credit);
+    });
+
     it("shows a bank action in the dock only for a single linked transaction", async () => {
         const bankUrl = "https://bank.yandex.ru/my/transactions-history/123";
         seed({ accounts, transactions: [tx(1, { bankUrl }), tx(2), tx(3)] });
