@@ -2084,3 +2084,37 @@ def test_period_replay_enriches_legacy_rows_only_on_the_same_account(
     assert [
         (tx.account_id, tx.description, tx.card) for tx in api.snapshot().transactions if tx.card
     ] == [(api.default_account(), "Cafe!", "*0012")]
+
+
+@pytest.mark.parametrize("ref", ["tbank:123", "yandex_pay:history:card:detail:123"])
+def test_period_replay_restores_missing_links(
+    cid: int, client: TestClient, api: Api, monkeypatch: pytest.MonkeyPatch, ref: str
+) -> None:
+    refs = iter([None, ref, ref])
+
+    class Runner:
+        def start(self, request: SyncRequest) -> PeriodResult:
+            assert request.scope is not None
+            window = request.scope.plan.period
+            link = next(refs)
+            rows = tuple(
+                SyncRow(
+                    window.end.isoformat(),
+                    -100,
+                    name,
+                    "",
+                    "",
+                    card,
+                    bank_operation=link if name == "Shop" else None,
+                )
+                for name, card in [("Shop", "*0012"), ("Cafe", "")]
+            )
+            return PeriodResult(SyncBatch(window=window, rows=rows, evidence="export"), None)
+
+    monkeypatch.setattr(connections, "get_runner", Runner)
+    for inserted in (2, 0, 0):
+        body = client.post(f"/api/connections/{cid}/sync", json=CUSTOM).json()
+        assert body["inserted"] == inserted
+        assert [tx.description for tx in api.snapshot().transactions if tx.bank_url] == (
+            [] if inserted else ["Shop"]
+        )

@@ -135,8 +135,10 @@ T-Bank and Yandex Pay links are available automatically when the bank provides
 a recognized operation reference. Select one linked transaction to see the bank
 icon in the transaction actions. It opens the operation in a separate tab using
 your own bank session. Transactions without a reference show no bank icon.
-Only newly inserted rows receive references. Partial reads cannot prove that a
-historical row with matching ledger fields represents the same operation.
+Replaying a period can fill missing links on existing rows, including imports.
+Only unique matches on the same account, day, amount and normalized description
+with compatible currency and card are eligible. Existing links are preserved.
+To cover older dates, sync those periods too.
 The Pay history link allows only `filterId` and `modal`;
 these are navigation data, not a stable deduplication key. Offsite links,
 fragments and extra parameters are rejected. For interactive T-Bank rows the worker opens the detail sheet, reads only

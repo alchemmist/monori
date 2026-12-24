@@ -62,6 +62,7 @@ from monori.server.app.domain_types import ConnectionStatus, TransactionSource
 from monori.server.app.ingest import (
     commit_rows,
     drop_already_present,
+    fill_missing_details,
     historical_day_counts,
     period_deltas,
 )
@@ -428,6 +429,11 @@ def _finish_account(
     rows, redelivered = result.rows, 0
     manual = isinstance(result, PeriodResult)
     if not manual:
+        # Redelivered rows can carry links missing from earlier syncs.
+        if any(item.bank_operation for item in rows):
+            original = {account_id: rows} if scoped else _route_rows(c, uid, account_id, rows)[0]
+            pending = [(target, item) for target, items in original.items() for item in items]
+            fill_missing_details(c, pending, set(), source=(uid, row.id, account_id))
         other_product = {"split": "yandex_pay", "yandex_pay": "split"}.get(row.bank)
         counts = historical_day_counts(c, uid, exclude_bank=other_product)
         rows, redelivered = drop_already_present(rows, counts)
