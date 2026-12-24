@@ -172,3 +172,9 @@ T-Bank, look for a common operation identifier in the CSV and the detail route;
 never match by list position, amount or date alone. Before shipping, persist
 only the validated bank and opaque operation identifier on the inserted row,
 construct links from fixed bank routes and omit ambiguous matches on replay.
+
+For T-Bank midnight headings, the worker uses the detail link's `operationTime`
+in Moscow time when it falls on the heading day or the preceding day. The
+requested period is applied to the resulting operation date. Replays also
+consider older links saved under next-day headings without rewriting ledger
+dates or merging existing transactions.
