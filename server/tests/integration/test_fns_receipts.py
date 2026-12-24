@@ -40,6 +40,55 @@ def test_preview_and_decisions(api: Api, client: TestClient) -> None:
     assert client.get(url).status_code == 404
 
 
+@pytest.mark.parametrize(
+    "rows",
+    [
+        "",
+        "a,2026-03-01,3,100,100,,,,\n",
+        "a,2026-03-01,1,100,100.01,,,,\n",
+        "a,2026-03-01,1,100,0.001,,,,\n",
+        "a,2026-02-29,1,100,100,,,,\n",
+        ",2026-03-01,1,100,100,,,,\n",
+        ROWS + "a,2026-03-01,1,101,50,,,,\n",
+    ],
+)
+def test_reject_invalid_batch(client: TestClient, rows: str) -> None:
+    """Invalid data must not replace a receipt or silently round the amount."""
+    result = client.post(URL + "?commit=true", files={"file": ("r.csv", HEADER + rows)})
+    assert result.status_code == 422
+    assert result.json() == {"detail": "Expected a valid receipts.csv from lkdr_parser."}
+
+
+def test_match_after_transaction_arrives(api: Api, client: TestClient) -> None:
+    """Re-evaluate open receipts but leave occupied transactions alone."""
+    files = {"file": ("r.csv", HEADER + ROWS)}
+    upload = URL + "?commit=true"
+    assert client.post(upload, files=files).json()["unmatched"] == 2
+    tx = api.tx("2026-03-01T10:00:00", -7250)
+    assert client.post(upload, files=files).json()["matched"] == 1
+    entries = client.get(f"{URL}/{tx}").json()
+    assert next(e for e in entries if e["linked"] == tx) == {
+        "linked": tx,
+        "manual": False,
+        "receipt": {
+            "key": "a",
+            "issued": "2026-03-01T10:00:00",
+            "seller": "Shop",
+            "place": "Market",
+            "inn": "123",
+            "total": 10000,
+            "amount": -7250,
+            "operation": 1,
+        },
+    }
+    more = {"file": ("r.csv", HEADER + ROWS.replace("a,2026", "other,2026"))}
+    assert client.post(upload, files=more).json()["matched"] == 0
+    assert client.put(
+        f"{URL}/{tx}", json={"previous": "a", "key": "other", "link": False}
+    ).is_success
+    assert client.post(upload, files=more).json()["skipped"] == 2
+
+
 def test_ambiguous_and_delayed(api: Api, client: TestClient) -> None:
     """Neither competing receipts nor competing transactions may auto-link."""
     api.tx("2026-03-01T10:00:00", -7250)

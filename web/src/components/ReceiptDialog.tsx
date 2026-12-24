@@ -1,4 +1,5 @@
-import { Button, FileButton, Group, Select, Stack, Table, Text } from "@mantine/core";
+import { Button, FileButton, Group, Stack, Table, Text } from "@mantine/core";
+import { FSelect } from "../ui/fields.jsx";
 import { useEffect, useState } from "react";
 import { api, readToken } from "../api.js";
 import { fmtDate, rubExact } from "../format.js";
@@ -159,23 +160,21 @@ export default function ReceiptDialog({ tx, onClose }: { tx: Tx; onClose: () => 
                             </Stack>
                         )}
                         {available.length > 0 && (
-                            <Select
+                            <FSelect
                                 label={linked ? "Replace with" : "Find a receipt"}
                                 placeholder="Search by seller, date or amount"
-                                searchable
-                                clearable
                                 disabled={busy}
                                 value={selected}
                                 onChange={select}
-                                limit={50}
                                 data={[
+                                    { value: "", label: "Clear selection" },
                                     {
                                         group: "Same amount within 3 days",
-                                        items: options(suggested),
+                                        options: options(suggested),
                                     },
                                     {
                                         group: "Other receipts",
-                                        items: options(
+                                        options: options(
                                             available.filter((e) => !suggested.includes(e)),
                                         ),
                                     },

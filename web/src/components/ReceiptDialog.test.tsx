@@ -15,7 +15,83 @@ const receipt = {
     operation: 1,
 };
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+});
+
+it("sends the CSV as multipart data and preserves the previous link on unlink", async () => {
+    const request = vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(Response.json([{ receipt, linked: tx.id, manual: false }]))
+        .mockResolvedValueOnce(Response.json(true))
+        .mockResolvedValueOnce(Response.json([]))
+        .mockResolvedValueOnce(
+            Response.json({
+                new: 2,
+                matched: 1,
+                skipped: 0,
+                ambiguous: 0,
+                unmatched: 1,
+                windows: [1, 1, 1, 1],
+                conflicts: [0, 0, 0, 0],
+            }),
+        );
+    vi.stubGlobal("fetch", request);
+    const { user } = renderUI(<ReceiptDialog tx={tx} onClose={vi.fn()} />);
+    await screen.findByText("Linked automatically");
+    expect(request.mock.calls[0]?.[0]).toBe("/api/fns-receipts/8");
+    await user.click(screen.getByText("Unlink receipt"));
+    expect(request).toHaveBeenNthCalledWith(
+        2,
+        "/api/fns-receipts/8",
+        expect.objectContaining({
+            method: "PUT",
+            body: JSON.stringify({ previous: "r1", key: "r1", link: false }),
+        }),
+    );
+    await screen.findByText("Receipt excluded from automatic matching.");
+    const file = new File(["csv"], "receipts.csv");
+    expect(await api.importReceipts(file, false)).toMatchObject({
+        new: 2,
+        matched: 1,
+        unmatched: 1,
+    });
+    expect(request.mock.calls[3]?.[0]).toBe("/api/fns-receipts?commit=false");
+    const opts = request.mock.calls[3]?.[1];
+    expect(opts?.method).toBe("POST");
+    expect(opts?.body instanceof FormData && opts.body.get("file")).toBe(file);
+});
+
+it("reports loading failures without showing a successful empty result", async () => {
+    vi.spyOn(api, "receiptChoices").mockRejectedValue(new Error("offline"));
+    renderUI(<ReceiptDialog tx={tx} onClose={vi.fn()} />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not load receipts");
+    expect(screen.queryByText(/No available receipts/)).not.toBeInTheDocument();
+});
+
+it("allows excluding a suggestion without changing the existing receipt", async () => {
+    const current = {
+        receipt: { ...receipt, key: "current", seller: "Other" },
+        linked: tx.id,
+        manual: true,
+    };
+    vi.spyOn(api, "receiptChoices").mockResolvedValue([
+        current,
+        { receipt, linked: null, manual: false },
+    ]);
+    const decide = vi
+        .spyOn(api, "decideReceipt")
+        .mockRejectedValue(new Error("Receipt links changed."));
+    const { user } = renderUI(<ReceiptDialog tx={tx} onClose={vi.fn()} />);
+    await user.click(await screen.findByText("Search by seller, date or amount"));
+    await user.click(await screen.findByText(/Market/));
+    expect(screen.getByText("Replace receipt")).toBeEnabled();
+    await user.click(screen.getByText("Exclude from auto-match"));
+    expect(decide).toHaveBeenCalledWith(tx.id, "current", "r1", false);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Receipt links changed.");
+    expect(screen.getByText(/Other/)).toBeInTheDocument();
+});
 
 it("previews before importing and offers delayed matches for manual linking", async () => {
     vi.spyOn(api, "receiptChoices")
@@ -42,7 +118,7 @@ it("previews before importing and offers delayed matches for manual linking", as
     expect(upload).toHaveBeenCalledExactlyOnceWith(file, false);
     await user.click(screen.getByText("Import receipts"));
     expect(upload).toHaveBeenLastCalledWith(file, true);
-    await user.click(await screen.findByPlaceholderText("Search by seller, date or amount"));
+    await user.click(await screen.findByText("Search by seller, date or amount"));
     await user.click(await screen.findByText(/Market/));
     await user.click(screen.getByText("Link receipt"));
     expect(decide).toHaveBeenCalledWith(tx.id, null, "r1", true);

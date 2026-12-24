@@ -6,12 +6,13 @@ import io
 import re
 from collections import Counter, defaultdict
 from contextlib import closing
+from dataclasses import dataclass, field
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Response, UploadFile
-from pydantic import BaseModel
+from pydantic import TypeAdapter
 
 from monori.server.app.auth import AuthenticatedUser, current_user
 from monori.server.app.db import begin_write
@@ -25,7 +26,8 @@ MAX_KEY = 128
 MAX_BYTES = 8 * 1024 * 1024
 
 
-class Receipt(BaseModel):
+@dataclass
+class Receipt:
     """Only the fields needed for matching and display, in kopecks."""
 
     key: str
@@ -81,7 +83,11 @@ def _parse(text: str) -> dict[str, Receipt]:
     return result
 
 
-class Entry(BaseModel):
+receipt_json = TypeAdapter(Receipt)
+
+
+@dataclass
+class Entry:
     """An unlinked manual decision opts the receipt out of auto-matching."""
 
     receipt: Receipt
@@ -94,7 +100,7 @@ def _entries(db: DatabaseConnection, uid: int) -> dict[str, Entry]:
     for row in db.execute(
         "SELECT metadata, transaction_id, manual FROM fns_receipts WHERE user_id=?", (uid,)
     ).fetchall():
-        receipt = Receipt.model_validate_json(row_str(row, "metadata"))
+        receipt = receipt_json.validate_json(row_str(row, "metadata"))
         entries[receipt.key] = Entry(
             receipt=receipt,
             linked=row_optional_int(row, "transaction_id"),
@@ -103,7 +109,8 @@ def _entries(db: DatabaseConnection, uid: int) -> dict[str, Entry]:
     return entries
 
 
-class Report(BaseModel):
+@dataclass
+class Report:
     """Cumulative candidate counts for each date window."""
 
     new: int = 0
@@ -111,8 +118,8 @@ class Report(BaseModel):
     skipped: int = 0
     ambiguous: int = 0
     unmatched: int = 0
-    windows: list[int] = [0, 0, 0, 0]
-    conflicts: list[int] = [0, 0, 0, 0]
+    windows: list[int] = field(default_factory=lambda: [0] * 4)
+    conflicts: list[int] = field(default_factory=lambda: [0] * 4)
 
 
 def _day(issued: str) -> int:
@@ -188,7 +195,7 @@ def _match(
                 "VALUES (?,?,?,?) ON CONFLICT(user_id,receipt_id) DO UPDATE "
                 "SET transaction_id=excluded.transaction_id "
                 "WHERE fns_receipts.manual=0 AND fns_receipts.transaction_id IS NULL",
-                (uid, key, entry.receipt.model_dump_json(), entry.linked),
+                (uid, key, receipt_json.dump_json(entry.receipt).decode(), entry.linked),
             )
         db.commit()
     return report
@@ -225,7 +232,8 @@ def choices(user: User, tx: int, response: Response) -> list[Entry]:
         return [entry for entry in _entries(db, user.id).values() if entry.linked in (None, tx)]
 
 
-class Decision(BaseModel):
+@dataclass
+class Decision:
     """Compare against the previous decision before replacing a link."""
 
     previous: str | None
