@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Button, SegmentedControl } from "@mantine/core";
 import { useStore } from "../store.js";
 import { DateField } from "./TransactionDateFilter.jsx";
@@ -117,15 +117,6 @@ export default function AddTxTab({ onClose }: { onClose: () => void }) {
         }
     };
 
-    // Enter anywhere in the form adds the row, so a full entry never needs the
-    // mouse; the comment field is a plain input, so nothing swallows the key
-    const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-        if (e.key === "Enter") {
-            e.preventDefault();
-            void add();
-        }
-    };
-
     return (
         <Tab
             title="Add transaction"
@@ -133,6 +124,7 @@ export default function AddTxTab({ onClose }: { onClose: () => void }) {
             onClose={onClose}
             footer={
                 <Button
+                    data-enter-submit
                     variant="filled"
                     onClick={() => void add()}
                     loading={busy}
@@ -142,10 +134,7 @@ export default function AddTxTab({ onClose }: { onClose: () => void }) {
                 </Button>
             }
         >
-            <div
-                style={{ display: "flex", flexDirection: "column", gap: 12 }}
-                onKeyDown={onKeyDown}
-            >
+            <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
                 <SegmentedControl
                     value={direction}
                     onChange={setDirection}

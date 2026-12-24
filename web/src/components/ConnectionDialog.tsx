@@ -956,6 +956,7 @@ export default function ConnectionDialog({
                         {active || signIn?.background === true ? "Close" : "Cancel"}
                     </Button>
                     <Button
+                        data-enter-submit={!(active && tracking) || undefined}
                         variant={active && tracking ? "outline" : "filled"}
                         data-tone={active && tracking ? "danger" : undefined}
                         loading={footer.applyProps.loading ?? false}

@@ -1,3 +1,4 @@
+import { submitOnEnter } from "../ui/submitOnEnter.js";
 import { lazy, Suspense, useState } from "react";
 import { Button, FocusTrap, Popover, TextInput } from "@mantine/core";
 import dayjs from "dayjs";
@@ -59,7 +60,7 @@ export default function TransactionDateFilter({ value, onChange, latestDate }: P
                     {value !== null ? `${fmtDate(value[0])} – ${fmtDate(value[1])}` : "Date range"}
                 </Button>
             </Popover.Target>
-            <Popover.Dropdown className="tx-date-filter">
+            <Popover.Dropdown className="tx-date-filter" onKeyDown={submitOnEnter}>
                 <FocusTrap.InitialFocus />
                 <div className="tx-filter__fields">
                     {([0, 1] as const).map((index) => (
@@ -110,6 +111,7 @@ export default function TransactionDateFilter({ value, onChange, latestDate }: P
                     </Button>
                     <Button
                         size="s"
+                        data-enter-submit
                         disabled={!from || !to || reversed}
                         onClick={() => {
                             onChange([from, to]);

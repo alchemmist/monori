@@ -598,6 +598,7 @@ export default function RulesPage({
                         <>
                             {error && <small role="alert">{error}</small>}
                             <button
+                                data-enter-submit
                                 disabled={!test || !draft.name.trim() || busy}
                                 className="primary"
                                 onClick={() =>
