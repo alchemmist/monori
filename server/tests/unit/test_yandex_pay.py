@@ -27,6 +27,7 @@ from monori.server.app.connectors.yandex_pay import (
     CAPTCHA_REFRESH,
     CODE_RESEND,
     YandexPayConnector,
+    _detail_card,
     _Feed,
     history_pilot_capabilities,
     history_years,
@@ -2039,3 +2040,24 @@ def test_history_card_outside_paragraphs(week: PullPlan) -> None:
     page = FeedPage(html.replace("</a>", '<span aria-label="Visa ·· 0012"></span></a>'))
     batch = YandexPayConnector({}).download_period(page, week)
     assert batch.rows[0].card == "*0012"
+
+
+@pytest.mark.parametrize("modal", ["other", "expected"])
+def test_card_detail_requires_exact_modal_and_return(modal: str) -> None:
+    page = Mock()
+    start = YandexPayConnector.HISTORY_URL + "?filterId=test"
+    page.url = start
+
+    def evaluate(_script: str, target: str | None = None) -> str:
+        if target:
+            page.url = start + "&modal=" + modal
+            return "opened"
+        return "*1234"
+
+    page.evaluate.side_effect = evaluate
+    with pytest.raises(PublicConnectorError, match="could not read the history page"):
+        _detail_card(page, "yandex_pay:history:test:expected")
+    if modal == "other":
+        page.keyboard.press.assert_not_called()
+    else:
+        page.keyboard.press.assert_called_once_with("Escape")
