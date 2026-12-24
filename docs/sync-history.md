@@ -123,7 +123,9 @@ For a local test deployment with schema 0036, set `MONORI_MANUAL_PERIODS=1`
 and `MONORI_TBANK_RANGE_PILOT=1` on the API and worker.
 
 T-Bank sync reads the operation list in the browser by default. If no rows
-appear, it falls back to CSV without links. The reader
+appear, it opens the dedicated `/mybank/operations/feed/` route once with
+the same account and dates. If both views are empty it returns to the original
+page for CSV export without links. The reader
 checks account and dates and samples before scrolling. Rows missing a day
 are omitted. For anonymous rows the reader retains the largest number of
 identical occurrences seen together; repeats split across views can be missed.

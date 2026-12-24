@@ -31,8 +31,11 @@ _SELECTORS = """
    .map(attr => `[${attr}~="atom-operations-feed-${suffix}"]`).join(',');
  const header = hook('header');
  const operation = hook('operation-root');
+ const visible = el => el.getClientRects().length;
  const feed = Array.from(document.querySelectorAll(hook('root')))
-   .find(el => el.getClientRects().length);
+   .find(el => visible(el) && el.querySelector(operation)) ||
+   Array.from(document.querySelectorAll('main'))
+     .find(el => visible(el) && el.querySelector(operation));
  const scope = feed || document;
  const selector = feed ? operation : '[data-operation-id], [data-qa-type="operation"]';
 """
@@ -65,7 +68,7 @@ READ = (
    if (!stamp || !title || !amount) continue;
    const href = link?.href || '';
    const interactive = feed && !href &&
-     r.matches('[data-qa-type="atom-operations-feed-operation-root"]') &&
+     r.matches(operation) &&
      r.hasAttribute('data-interactive') && r.dataset.interactive !== 'false';
    let key = r.dataset.operationId || '';
    if (interactive && key) key = `anonymous:detail:id:${key}`;

@@ -12,6 +12,7 @@ from urllib.parse import quote
 import pytest
 from fastapi.testclient import TestClient
 
+from monori.server.app.connectors import tbank_feed
 from monori.server.app.connectors.base import ConnectorChallenge
 from monori.server.app.connectors.periods import PullPlan, SyncPeriod
 from monori.server.app.connectors.tbank_playwright import (
@@ -161,3 +162,64 @@ def test_optional_phrase_after_sms(monkeypatch: pytest.MonkeyPatch, tmp_path: Pa
         assert kind == "sms_required"
         assert isinstance(challenge, ConnectorChallenge)
         assert challenge.kind == expected
+
+
+@pytest.mark.skipif(os.getenv("MONORI_TEST_CHROMIUM") != "1", reason="Requires Playwright Chromium")
+def test_statement_replay_recovers_bank_link_from_direct_feed(
+    client: TestClient, api: Api, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("MONORI_MANUAL_PERIODS", "1")
+    monkeypatch.setenv("MONORI_TBANK_RANGE_PILOT", "1")
+    monkeypatch.delenv("MONORI_TBANK_FIREFOX_CERT_DB", raising=False)
+    monkeypatch.setattr(TBankPlaywrightConnector, "capabilities", range_pilot_capabilities())
+    monkeypatch.setattr(tbank_feed, "INITIAL_POLLS", 3)
+    monkeypatch.setattr(tbank_feed, "POLL_MS", 20)
+    runner = LocalRunner()
+    monkeypatch.setattr(connections, "get_runner", lambda: runner)
+    fixture = (Path(__file__).parents[1] / "fixtures" / "tbank_period.csv").read_text().splitlines()
+    csv = quote(fixture[0] + "\n" + fixture[4] + "\n")
+    export = f"""<div data-qa-type="desktop-pumba-export-operations">
+      <a download="fixture.csv" href="data:text/csv,{csv}">
+      <button data-qa-type="molecule-export-buttons-operations-menuItem-csv">CSV</button>
+      </a></div>"""
+    feed = """<meta charset="utf-8"><main>
+      <div data-qa-type="atom-operations-feed-header"><h2>29 февраля 2024</h2></div>
+      <a data-qa-type="atom-operations-feed-operation-root" href="/mybank/operations/123">
+      <span data-qa-type="atom-operations-feed-operation-title">Refund</span>
+      <span data-qa-type="atom-operations-feed-operation-amount">+5 ₽</span></a></main>"""
+    replay = False
+
+    def offline(_connector: TBankPlaywrightConnector, page: "Page") -> None:
+        def serve(route: "Route") -> None:
+            direct = "/operations/feed/?" in route.request.url
+            route.fulfill(content_type="text/html", body=feed if direct and replay else export)
+
+        page.route("**/*", serve)
+
+    monkeypatch.setattr(TBankPlaywrightConnector, "ensure_logged_in", offline)
+    cid = client.post(
+        "/api/connections",
+        json={
+            "bank": "tbank",
+            "kind": "playwright",
+            "credentials": {"phone": "+70000000000", "password": "test"},
+        },
+    ).json()["id"]
+    account = api.default_account()
+    client.patch(
+        f"/api/accounts/{account}", json={"connectionId": cid, "bankRef": "fixture"}
+    ).raise_for_status()
+    choice = {
+        "accountId": account,
+        "period": {"kind": "custom", "start": "2024-02-29", "end": "2024-02-29"},
+    }
+    path = f"/api/connections/{cid}/sync"
+    assert client.post(path, json=choice).json()["inserted"] == 1
+    (original,) = api.snapshot().transactions
+    assert original.bank_url is None
+    replay = True
+    assert client.post(path, json=choice).json()["inserted"] == 0
+    (updated,) = api.snapshot().transactions
+    assert updated.id == original.id
+    assert updated.date == original.date
+    assert updated.bank_url == "https://www.tbank.ru/mybank/operations/123"
