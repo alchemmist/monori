@@ -68,7 +68,7 @@ enum Command {
         category: CategoryId,
         period: String,
     },
-    AddAccount(Account),
+    AddAccount(AccountRecord),
     RemoveAccount(Account),
     SetCategory(Category),
     RemoveCategory(CategoryId),
@@ -196,7 +196,6 @@ impl Book {
             State {
                 currency: self.state.currency.clone(),
                 accounts: vec![],
-                tracking_accounts: self.state.tracking_accounts.clone(),
                 facts: vec![],
                 categories: self.state.categories.clone(),
                 groups: self.state.groups.clone(),
@@ -308,10 +307,9 @@ impl Book {
                     let i = state
                         .accounts
                         .iter()
-                        .position(|x| x == &a)
+                        .position(|x| x.id == a)
                         .ok_or_else(|| missing(&a.0))?;
                     state.accounts.remove(i);
-                    state.tracking_accounts.remove(&a.0);
                 }
                 Command::SetCategory(c) => {
                     state.categories.retain(|x| x.id != c.id);

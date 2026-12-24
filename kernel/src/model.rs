@@ -57,6 +57,34 @@ macro_rules! identity {
     )* }
 }
 identity!(Account, CategoryId, GroupId, FactId, PartId);
+#[derive(Clone, Serialize)]
+pub(crate) struct AccountRecord {
+    pub id: Account,
+    pub off_budget: bool,
+}
+impl<'de> Deserialize<'de> for AccountRecord {
+    fn deserialize<D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> std::result::Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(untagged, deny_unknown_fields)]
+        enum Input {
+            Legacy(Account),
+            Record {
+                id: Account,
+                #[serde(default, alias = "offBudget")]
+                off_budget: bool,
+            },
+        }
+        Ok(match Input::deserialize(deserializer)? {
+            Input::Legacy(id) => Self {
+                id,
+                off_budget: false,
+            },
+            Input::Record { id, off_budget } => Self { id, off_budget },
+        })
+    }
+}
 #[derive(Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum Group {
@@ -130,15 +158,24 @@ pub(crate) struct Assignment {
 #[serde(deny_unknown_fields)]
 pub(crate) struct State {
     pub currency: String,
-    pub accounts: Vec<Account>,
-    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
-    pub tracking_accounts: BTreeSet<String>,
+    pub accounts: Vec<AccountRecord>,
     #[serde(deserialize_with = "groups")]
     pub groups: Map<GroupId, Group>,
     pub categories: Vec<Category>,
     pub facts: Vec<Fact>,
     #[serde(default)]
     pub assignments: Vec<Assignment>,
+}
+impl State {
+    pub fn account(&self, id: &str) -> Option<&AccountRecord> {
+        self.accounts
+            .binary_search_by(|account| account.id.0.as_str().cmp(id))
+            .ok()
+            .map(|index| &self.accounts[index])
+    }
+    pub fn off_budget(&self, id: &str) -> bool {
+        self.account(id).is_some_and(|account| account.off_budget)
+    }
 }
 #[derive(Clone, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -238,14 +275,7 @@ impl Book {
         if !crate::currency(&state.currency) {
             return Err(err("invalid_currency", &state.currency));
         }
-        state.accounts.sort();
-        if state
-            .tracking_accounts
-            .iter()
-            .any(|id| state.accounts.binary_search(&Account(id.clone())).is_err())
-        {
-            return Err(err("missing_account", "tracking_accounts"));
-        }
+        state.accounts.sort_by(|a, b| a.id.cmp(&b.id));
         state.categories.sort_by_key(|c| c.id.clone());
         state.facts.sort_by(|a, b| {
             (&a.movement.date, &a.movement.id).cmp(&(&b.movement.date, &b.movement.id))
@@ -253,7 +283,7 @@ impl Book {
         state
             .assignments
             .sort_by(|a, b| (&a.period, &a.category).cmp(&(&b.period, &b.category)));
-        let accounts: BTreeSet<_> = state.accounts.iter().map(|a| &a.0).collect();
+        let accounts: BTreeSet<_> = state.accounts.iter().map(|a| &a.id.0).collect();
         if accounts.len() != state.accounts.len() {
             return Err(err("duplicate_account", "accounts"));
         }
@@ -393,8 +423,8 @@ impl Book {
                     {
                         return Err(m.error("invalid_transfer"));
                     }
-                    let from_tracking = state.tracking_accounts.contains(&m.account);
-                    let to_tracking = state.tracking_accounts.contains(&peer.movement.account);
+                    let from_tracking = state.off_budget(&m.account);
+                    let to_tracking = state.off_budget(&peer.movement.account);
                     if from_tracking != to_tracking {
                         let category = category
                             .as_ref()
@@ -455,10 +485,8 @@ impl Book {
                 if row.income || row.reversed {
                     return Err(m.error("invalid_target"));
                 }
-                if state.tracking_accounts.contains(&m.account)
-                    != state
-                        .tracking_accounts
-                        .contains(&state.facts[row.fact].movement.account)
+                if state.off_budget(&m.account)
+                    != state.off_budget(&state.facts[row.fact].movement.account)
                 {
                     return Err(m.error("refund_budget_boundary"));
                 }

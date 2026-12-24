@@ -288,7 +288,7 @@ impl Book {
             return Err(err("invalid_range", &c.from));
         }
         if let Some(a) = &c.account
-            && self.state.accounts.binary_search(a).is_err()
+            && self.state.account(&a.0).is_none()
         {
             return Err(err("missing_account", &a.0));
         }
@@ -313,7 +313,7 @@ impl Book {
             .state
             .accounts
             .iter()
-            .map(|id| (&id.0, [0i128; 2]))
+            .map(|account| (&account.id.0, [0i128; 2]))
             .collect();
         let mut journal = Vec::new();
         let mut activity = vec![];
@@ -352,20 +352,17 @@ impl Book {
                     Kind::Transfer => {
                         transit += post.offset();
                         if post.bank > 0
-                            && !self.state.tracking_accounts.contains(&m.account)
-                            && e.peer.is_some_and(|j| {
-                                self.state
-                                    .tracking_accounts
-                                    .contains(&facts[j].movement.account)
-                            })
+                            && !self.state.off_budget(&m.account)
+                            && e.peer
+                                .is_some_and(|j| self.state.off_budget(&facts[j].movement.account))
                         {
                             months.entry(period).or_default().income += post.bank;
                         }
                     }
-                    Kind::OpeningBalance if !self.state.tracking_accounts.contains(&m.account) => {
+                    Kind::OpeningBalance if !self.state.off_budget(&m.account) => {
                         months.entry(period).or_default().opening += post.bank;
                     }
-                    Kind::Income if !self.state.tracking_accounts.contains(&m.account) => {
+                    Kind::Income if !self.state.off_budget(&m.account) => {
                         months.entry(period).or_default().income += post.bank;
                     }
                     Kind::OpeningBalance
@@ -407,7 +404,7 @@ impl Book {
                 continue;
             }
             let f = &facts[i];
-            if self.state.tracking_accounts.contains(&f.movement.account) {
+            if self.state.off_budget(&f.movement.account) {
                 continue;
             }
             let p = Period::of(entry.date);
@@ -772,7 +769,6 @@ pub(crate) fn annual(series: Map<String, [i64; 2]>) -> Result<Value> {
     let state = State {
         currency: "RUB".into(),
         accounts: vec![],
-        tracking_accounts: Default::default(),
         groups: Map::new(),
         categories: vec![],
         facts: vec![],
@@ -875,7 +871,6 @@ impl BudgetBasis {
             categories,
             assignments,
             accounts: vec![],
-            tracking_accounts: Default::default(),
             facts: vec![],
         })?;
         for period in months.keys().chain([&floor]) {

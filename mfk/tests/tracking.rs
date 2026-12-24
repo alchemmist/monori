@@ -75,12 +75,14 @@ fn removing_tracking_accounts_preserves_referential_integrity() {
         .unwrap()
     };
     let result = remove("3");
-    assert_eq!(
-        result["state"]["tracking_accounts"],
-        json!(["2"]),
+    assert!(
+        result["state"].get("tracking_accounts").is_none(),
         "{result}"
     );
-    assert_eq!(result["state"]["accounts"], json!(["1", "2"]));
+    assert_eq!(
+        result["state"]["accounts"],
+        json!([{"id":"1","off_budget":false},{"id":"2","off_budget":true}])
+    );
     assert_eq!(remove("2")["error"]["code"], "missing_account");
 }
 
@@ -135,4 +137,177 @@ fn transfers_cross_the_budget_boundary_without_changing_total_cash() {
     );
     input["transactions"][0]["categoryId"] = Value::Null;
     assert!(Session::load(&json!({"floor":"2026-01","snapshot":input}).to_string()).is_err());
+}
+
+fn raw_state() -> Value {
+    json!({
+        "currency":"RUB","accounts":["included"],
+        "groups":{"income":"income","expense":"expense"},
+        "categories":[{"id":"income","group":"income"},{"id":"expense","group":"expense"}],
+        "facts":[{
+            "movement":{"id":"opening","account":"included","currency":"RUB","date":"2026-01-01","amount":"5000"},
+            "operation":"opening_balance"
+        }]
+    })
+}
+
+fn context() -> Value {
+    json!({"from":"2026-01","as_of":"2026-01-31","known_at":"2026-01-31"})
+}
+
+fn execute(state: &Value, action: Value) -> Value {
+    serde_json::from_str(&calculate(
+        &json!({"version":1,"state":state,"action":action}).to_string(),
+    ))
+    .unwrap()
+}
+
+#[test]
+fn legacy_account_ids_and_records_default_to_budget_inclusion() {
+    let legacy = raw_state();
+    let baseline = execute(&legacy, json!({"project":context()}));
+    assert_eq!(baseline["effects"]["ledger"]["bank"], "5000");
+    for account in [
+        json!("included"),
+        json!({"id":"included"}),
+        json!({"id":"included","off_budget":false}),
+        json!({"id":"included","offBudget":false}),
+    ] {
+        let mut state = legacy.clone();
+        state["accounts"] = json!([account]);
+        assert_eq!(execute(&state, json!({"project":context()})), baseline);
+        let result = execute(
+            &state,
+            json!({"apply":{
+                "context":context(),"commands":[{"add_account":"legacy-added"}]
+            }}),
+        );
+        assert_eq!(
+            result["state"]["accounts"],
+            json!([
+                {"id":"included","off_budget":false},
+                {"id":"legacy-added","off_budget":false}
+            ]),
+            "{result}"
+        );
+        assert!(result["state"].get("tracking_accounts").is_none());
+        assert_eq!(result["effects"]["budget"], baseline["effects"]["budget"]);
+    }
+}
+
+#[test]
+fn add_account_preserves_budget_exclusion_across_edits_and_reload() {
+    let state = raw_state();
+    let baseline = execute(&state, json!({"project":context()}));
+    for flag in ["off_budget", "offBudget"] {
+        let change = json!({"context":context(),"commands":[
+            {"add_account":{"id":"excluded",flag:true}},
+            {"opening":{"id":"excluded-opening","account":"excluded","amount":"10000","floor":"2026-01"}},
+            {"insert":{
+                "movement":{"id":"excluded-income","account":"excluded","currency":"RUB","date":"2026-01-02","amount":"1000"},
+                "operation":{"income":{"category":"income"}}
+            }}
+        ]});
+        let added = execute(&state, json!({"apply":change}));
+        assert_eq!(added, execute(&state, json!({"preview":change})));
+        assert_eq!(
+            added["state"]["accounts"],
+            json!([
+                {"id":"excluded","off_budget":true},{"id":"included","off_budget":false}
+            ]),
+            "{added}"
+        );
+        assert!(added["state"].get("tracking_accounts").is_none());
+        assert_eq!(
+            added["effects"]["ledger"]["accounts"]["excluded"]["accepted"],
+            "11000"
+        );
+        assert_eq!(added["effects"]["budget"], baseline["effects"]["budget"]);
+        assert_eq!(
+            added["effects"]["analytics"],
+            baseline["effects"]["analytics"]
+        );
+        let reload = execute(&added["state"], json!({"project":context()}));
+        assert_eq!(reload["effects"], added["effects"]);
+        let mut filtered_context = context();
+        filtered_context["account"] = json!("excluded");
+        assert!(
+            execute(&added["state"], json!({"project":filtered_context}))
+                .get("error")
+                .is_none()
+        );
+        let planned = execute(
+            &added["state"],
+            json!({"apply":{
+                "context":context(),"commands":[{"assign":{"category":"expense","period":"2026-01","amount":"500"}}]
+            }}),
+        );
+        assert_eq!(planned["state"]["accounts"], added["state"]["accounts"]);
+        assert!(planned["state"].get("tracking_accounts").is_none());
+        assert_eq!(
+            execute(&planned["state"], json!({"project":context()}))["effects"],
+            planned["effects"]
+        );
+        let reconciled = execute(
+            &added["state"],
+            json!({"apply":{
+                "context":context(),"commands":[{"reconcile":{"id":"adjustment","account":"excluded","target":"12000"}}]
+            }}),
+        );
+        assert_eq!(reconciled["state"]["accounts"], added["state"]["accounts"]);
+        assert_eq!(
+            reconciled["effects"]["ledger"]["accounts"]["excluded"]["accepted"],
+            "12000"
+        );
+        assert_eq!(
+            reconciled["effects"]["budget"],
+            baseline["effects"]["budget"]
+        );
+        assert_eq!(
+            execute(&reconciled["state"], json!({"project":context()}))["effects"],
+            reconciled["effects"]
+        );
+        let removed = execute(
+            &added["state"],
+            json!({"apply":{
+                "context":context(),"commands":[
+                    {"delete":"excluded-opening"},{"delete":"excluded-income"},{"remove_account":"excluded"},
+                    {"add_account":"excluded"}
+                ]
+            }}),
+        );
+        assert_eq!(
+            removed["state"]["accounts"][0],
+            json!({"id":"excluded","off_budget":false})
+        );
+    }
+}
+
+#[test]
+fn account_records_validate_identity_and_reject_separate_tracking_state() {
+    for account in [
+        json!({"off_budget":true}),
+        json!({"id":" "}),
+        json!({"id":"included","off_budget":"true"}),
+        json!({"id":"included","unknown":true}),
+    ] {
+        let mut state = raw_state();
+        state["accounts"] = json!([account]);
+        assert_eq!(
+            execute(&state, json!("validate"))["error"]["code"],
+            "invalid_request"
+        );
+    }
+    let mut state = raw_state();
+    state["accounts"] = json!(["included",{"id":"included","off_budget":true}]);
+    assert_eq!(
+        execute(&state, json!("validate"))["error"]["code"],
+        "duplicate_account"
+    );
+    let mut state = raw_state();
+    state["tracking_accounts"] = json!(["included"]);
+    assert_eq!(
+        execute(&state, json!("validate"))["error"]["code"],
+        "invalid_request"
+    );
 }

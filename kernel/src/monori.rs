@@ -184,18 +184,16 @@ impl Snapshot {
             .iter()
             .find_map(|a| a.currency.clone())
             .unwrap_or_else(|| "RUB".into());
-        let tracking: BTreeSet<_> = self
-            .accounts
-            .iter()
-            .filter(|a| a.off_budget)
-            .map(|a| a.id)
-            .collect();
-        let mut accounts = BTreeSet::new();
+        let mut accounts = Map::new();
         let mut facts = Vec::new();
         let first = self.earliest();
         for a in &self.accounts {
             let id = a.id.to_string();
-            if !accounts.insert(Account(id.clone())) {
+            let account = AccountRecord {
+                id: Account(id.clone()),
+                off_budget: a.off_budget,
+            };
+            if accounts.insert(a.id, account).is_some() {
                 return Err(err("duplicate_account", &id));
             }
             if a.currency.as_ref().is_some_and(|s| s != &currency) {
@@ -250,6 +248,7 @@ impl Snapshot {
             .iter()
             .filter_map(|t| t.id.map(|id| (id, (t.account_id, t.category_id))))
             .collect();
+        let off_budget = |id: i64| accounts.get(&id).is_some_and(|account| account.off_budget);
         let mut boundary_categories = Map::new();
         let mut boundary_credits = BTreeSet::new();
         let mut pairs = Map::new();
@@ -258,16 +257,12 @@ impl Snapshot {
             if let (Some(out), Some(incoming)) = (
                 transaction_accounts.get(&pair.out_tx_id),
                 transaction_accounts.get(&pair.in_tx_id),
-            ) && tracking.contains(&out.0) != tracking.contains(&incoming.0)
+            ) && off_budget(out.0) != off_budget(incoming.0)
             {
                 boundary_credits.insert(pair.in_tx_id);
                 boundary_categories.insert(
                     pair.out_tx_id,
-                    if tracking.contains(&out.0) {
-                        incoming.1
-                    } else {
-                        out.1
-                    },
+                    if off_budget(out.0) { incoming.1 } else { out.1 },
                 );
             }
             if pairs.insert(pair.out_tx_id, pair.in_tx_id).is_some() {
@@ -291,7 +286,12 @@ impl Snapshot {
         for (pos, t) in self.transactions.into_iter().enumerate() {
             let id = t.id.map_or_else(|| format!("row:{pos}"), |n| n.to_string());
             let account = t.account_id.to_string();
-            accounts.insert(Account(account.clone()));
+            accounts
+                .entry(t.account_id)
+                .or_insert_with(|| AccountRecord {
+                    id: Account(account.clone()),
+                    off_budget: false,
+                });
             let date = t
                 .date
                 .get(..10)
@@ -406,8 +406,7 @@ impl Snapshot {
             State {
                 facts,
                 currency,
-                accounts: accounts.into_iter().collect(),
-                tracking_accounts: tracking.into_iter().map(|id| id.to_string()).collect(),
+                accounts: accounts.into_values().collect(),
                 groups,
                 categories,
                 assignments,
