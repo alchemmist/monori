@@ -251,3 +251,45 @@ it("preserves the budget category when converting and linking demo transactions"
     );
     await expect(useStore.getState().deleteAccount(2, 1)).rejects.toThrow(/boundary/);
 });
+
+it.each([
+    [-300, 1],
+    [300, 2],
+    [300, 3],
+])(
+    "categorizes the generated budget leg when converting tracking %i with category %i",
+    async (amount, categoryId) => {
+        useStore.setState({
+            snapshot: {
+                ...snapshot(),
+                transactions: buildSnapshot({
+                    transactions: [
+                        { id: 1, accountId: 2, amount, categoryId: 2, date: "2026-01-02" },
+                    ],
+                }).transactions,
+            },
+        });
+        const { transferId } = await useStore.getState().convertToTransfer(1, 1, categoryId);
+        expect(snapshot().transactions.find((t) => t.id === 1)).toMatchObject({
+            accountId: 2,
+            amount,
+            categoryId: null,
+            transferId,
+        });
+        expect(snapshot().transactions.find((t) => t.id === 2)).toMatchObject({
+            accountId: 1,
+            amount: -amount,
+            categoryId,
+            transferId,
+        });
+        if (amount < 0) {
+            expect(budget().income[0]).toBe(5300);
+            expect(budget().available[0]).toBe(4800);
+        } else {
+            expect(budget().byCategory.get(categoryId)![0]!.balance).toBe(
+                categoryId === 2 ? 200 : -300,
+            );
+            expect(budget().available[0]).toBe(4500);
+        }
+    },
+);

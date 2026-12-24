@@ -319,6 +319,13 @@ const ENDPOINTS: Endpoint[] = [
         "POST",
         { accountId: 7 },
     ],
+    [
+        "convertToTransfer with budget category",
+        () => api.convertToTransfer(42, 7, 3),
+        "/api/transfers/from-transaction/42",
+        "POST",
+        { accountId: 7, categoryId: 3 },
+    ],
     ["splitTransfer", () => api.splitTransfer("t"), "/api/transfers/t", "DELETE", undefined],
     [
         "deleteTransferWithLegs",

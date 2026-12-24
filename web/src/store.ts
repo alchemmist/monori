@@ -127,6 +127,7 @@ interface StoreState {
     convertToTransfer: (
         txId: Id,
         accountId: Id,
+        categoryId?: Id,
     ) => Promise<{ transferId: string; refreshError: string | null }>;
     createTransfer: (body: TransferCreate) => Promise<string>;
     linkTransfer: (outTxId: Id, inTxId: Id, accounts?: TransferReview) => Promise<string>;
@@ -1969,14 +1970,14 @@ export const useStore = create<StoreState>((set, get) => ({
         return res;
     },
 
-    async convertToTransfer(txId, accountId) {
+    async convertToTransfer(txId, accountId, categoryId) {
         if (!isDemo()) {
             const stamp = sessionStamp();
             const pending = txPatchChain.get(txId);
             const convert = async () => {
                 await pending;
                 assertCurrentSession(stamp);
-                const { transferId } = await api.convertToTransfer(txId, accountId);
+                const { transferId } = await api.convertToTransfer(txId, accountId, categoryId);
                 assertCurrentSession(stamp);
                 const refreshError = await get().load({ preserveView: true });
                 return { transferId, refreshError };
@@ -2008,7 +2009,7 @@ export const useStore = create<StoreState>((set, get) => ({
             snapshot,
             Math.sign(original.amount) === 1 ? accountId : original.accountId,
             Math.sign(original.amount) === 1 ? original.accountId : accountId,
-            isTracking(snapshot, original.accountId) ? null : original.categoryId,
+            categoryId ?? (isTracking(snapshot, original.accountId) ? null : original.categoryId),
         );
         const paired: Transaction = {
             id,
@@ -2017,7 +2018,7 @@ export const useStore = create<StoreState>((set, get) => ({
             date: original.date,
             description: "Transfer",
             bankCategory: "",
-            categoryId: null,
+            categoryId: budgetLeg?.accountId === accountId ? budgetLeg.categoryId : null,
             transferId,
             comment: original.comment,
             source: "transfer",

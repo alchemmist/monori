@@ -45,7 +45,7 @@ it.each([15000000, -15000000])(
         expect(screen.queryByText("Choose an account")).not.toBeInTheDocument();
         await user.click(screen.getByRole("button", { name: "Create transfer" }));
         await waitFor(() => expect(close).toHaveBeenCalledOnce());
-        expect(convert).toHaveBeenCalledExactlyOnceWith(10, 2);
+        expect(convert).toHaveBeenCalledExactlyOnceWith(10, 2, undefined);
         expect(useStore.getState().toast?.title).toBe("Transfer created");
     },
 );
@@ -186,7 +186,7 @@ it("offers read-only refresh retries after the transfer was committed", async ()
     await user.click(screen.getByRole("button", { name: "Retry refresh" }));
     await waitFor(() => expect(close).toHaveBeenCalledOnce());
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-    expect(create).toHaveBeenCalledExactlyOnceWith(1, 2);
+    expect(create).toHaveBeenCalledExactlyOnceWith(1, 2, undefined);
     expect(read).toHaveBeenCalledTimes(3);
     expect(useStore.getState().toast).toEqual({
         title: "Transactions refreshed",
@@ -257,5 +257,141 @@ it.each(["create-success", "create-failure", "retry-success", "retry-failure"])(
         expect(nextClose).not.toHaveBeenCalled();
         expect(notify).not.toHaveBeenCalled();
         expect(screen.getByRole("dialog", { name: "Convert to transfer" })).toBeInTheDocument();
+    },
+);
+
+it.each([
+    ["/demo", -100, 1, "Salary"],
+    ["/demo", 100, 2, "Groceries"],
+    ["/demo", 100, 3, "Savings goal"],
+    ["/transactions", -100, 1, "Salary"],
+    ["/transactions", 100, 2, "Groceries"],
+    ["/transactions", 100, 3, "Savings goal"],
+] as const)(
+    "converts an off-budget transaction on %s with amount %i using budget category %i (%s)",
+    async (path, amount, categoryId, categoryName) => {
+        setPath(path);
+        const original = tx(10, { accountId: 1, amount, categoryId: 2 });
+        const snapshot = seed({
+            accounts: [
+                { id: 1, name: "Tracking", offBudget: true },
+                { id: 2, name: "Budget" },
+            ],
+            groups: [
+                { id: 1, kind: "income" },
+                { id: 2, kind: "expense" },
+                { id: 3, kind: "goal" },
+            ],
+            categories: [
+                { id: 1, groupId: 1, name: "Salary" },
+                { id: 2, groupId: 2, name: "Groceries" },
+                { id: 3, groupId: 3, name: "Savings goal" },
+                { id: 4, groupId: amount < 0 ? 1 : 2, name: "Archived", archived: true },
+            ],
+            transactions: [original],
+        });
+        const convert = vi
+            .spyOn(api, "convertToTransfer")
+            .mockResolvedValue({ transferId: "live" });
+        vi.spyOn(useStore.getState(), "load").mockResolvedValue(null);
+        const close = vi.fn();
+        const { user } = renderUI(
+            <ConvertTransferDialog
+                transaction={original}
+                accounts={snapshot.accounts}
+                onClose={close}
+            />,
+        );
+        expect(screen.queryByRole("button", { name: /category/i })).not.toBeInTheDocument();
+        await user.click(screen.getByRole("button", { name: /account/ }));
+        await user.click(await screen.findByRole("option", { name: "Budget", hidden: true }));
+        expect(screen.getByRole("button", { name: "Create transfer" })).toBeDisabled();
+        await user.click(
+            screen.getByRole("button", {
+                name: amount < 0 ? /Income category/ : /Budget category/,
+            }),
+        );
+        expect(
+            screen.queryByRole("option", { name: "Archived", hidden: true }),
+        ).not.toBeInTheDocument();
+        expect(
+            screen.queryByRole("option", {
+                name: amount < 0 ? "Groceries" : "Salary",
+                hidden: true,
+            }),
+        ).not.toBeInTheDocument();
+        if (amount < 0)
+            expect(
+                screen.queryByRole("option", { name: "Savings goal", hidden: true }),
+            ).not.toBeInTheDocument();
+        await user.click(await screen.findByRole("option", { name: categoryName, hidden: true }));
+        await user.click(screen.getByRole("button", { name: "Create transfer" }));
+        await waitFor(() => expect(close).toHaveBeenCalledOnce());
+        if (path === "/demo") {
+            expect(convert).not.toHaveBeenCalled();
+            const after = useStore.getState().snapshot!;
+            const pair = after.transactions.find((t) => t.id !== original.id)!;
+            expect(pair).toMatchObject({ accountId: 2, amount: -amount, categoryId });
+            expect(after.transactions.find((t) => t.id === original.id)).toMatchObject({
+                accountId: 1,
+                amount,
+                categoryId: null,
+                transferId: pair.transferId,
+            });
+        } else {
+            expect(convert).toHaveBeenCalledExactlyOnceWith(10, 2, categoryId);
+        }
+    },
+);
+
+it("does not submit a hidden category after switching to another off-budget account", async () => {
+    const snapshot = seed({
+        accounts: [
+            { id: 1, name: "Tracking", offBudget: true },
+            { id: 2, name: "Budget" },
+            { id: 3, name: "Other tracking", offBudget: true },
+        ],
+    });
+    const convert = vi
+        .spyOn(useStore.getState(), "convertToTransfer")
+        .mockResolvedValue({ transferId: "pair", refreshError: null });
+    const { user } = renderUI(
+        <ConvertTransferDialog
+            transaction={tx(10, { accountId: 1, amount: -100 })}
+            accounts={snapshot.accounts}
+            onClose={vi.fn()}
+        />,
+    );
+    await user.click(screen.getByRole("button", { name: /To account/ }));
+    await user.click(await screen.findByRole("option", { name: "Budget", hidden: true }));
+    await user.click(screen.getByRole("button", { name: /Income category/ }));
+    await user.click(await screen.findByRole("option", { name: "Salary", hidden: true }));
+    await user.click(screen.getByRole("button", { name: /To account/ }));
+    await user.click(await screen.findByRole("option", { name: "Other tracking", hidden: true }));
+    expect(screen.queryByRole("button", { name: /category/i })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Create transfer" }));
+    expect(convert).toHaveBeenCalledExactlyOnceWith(10, 3, undefined);
+});
+
+it.each([100, -100])(
+    "blocks conversion of off-budget %i without matching categories",
+    async (amount) => {
+        const snapshot = seed({
+            accounts: [
+                { id: 1, name: "Tracking", offBudget: true },
+                { id: 2, name: "Budget" },
+            ],
+            categories: [],
+        });
+        const { user } = renderUI(
+            <ConvertTransferDialog
+                transaction={tx(10, { accountId: 1, amount })}
+                accounts={snapshot.accounts}
+                onClose={vi.fn()}
+            />,
+        );
+        await user.click(screen.getByRole("button", { name: /account/ }));
+        await user.click(await screen.findByRole("option", { name: "Budget", hidden: true }));
+        expect(screen.getByRole("button", { name: "Create transfer" })).toBeDisabled();
     },
 );

@@ -84,7 +84,7 @@ it("reloads only after the remote conversion succeeds", async () => {
         transferId: "created",
         refreshError: null,
     });
-    expect(convert).toHaveBeenCalledExactlyOnceWith(5, 2);
+    expect(convert).toHaveBeenCalledExactlyOnceWith(5, 2, undefined);
     expect(load).toHaveBeenCalledOnce();
     load.mockClear();
     convert.mockRejectedValue(new Error("offline"));
@@ -110,7 +110,7 @@ it("waits for pending amount edits before converting", async () => {
     complete();
     await edit;
     expect(await conversion).toEqual({ transferId: "created", refreshError: null });
-    expect(convert).toHaveBeenCalledExactlyOnceWith(1, 2);
+    expect(convert).toHaveBeenCalledExactlyOnceWith(1, 2, undefined);
 });
 
 it("does not convert when the pending edit fails", async () => {
