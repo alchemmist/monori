@@ -574,61 +574,72 @@ describe("ConnectionDialog", () => {
         expect(sms).toHaveBeenLastCalledWith(7, "0123", "fresh");
     });
 
-    it.each([true, false])("keeps SMS separate from PIN retention (%s)", async (remember) => {
-        const yandexPay = { ...connector, bank: "yandex_pay" };
-        vi.spyOn(api, "connectionsAvailable").mockResolvedValue([yandexPay]);
-        vi.spyOn(useStore.getState(), "createConnection").mockResolvedValue({ id: 7 });
-        vi.spyOn(useStore.getState(), "patchAccount").mockResolvedValue();
-        vi.spyOn(useStore.getState(), "syncConnection").mockResolvedValue({
-            status: "awaiting_sms",
-            challenge: payChallenge,
-        });
-        const sms = vi.spyOn(useStore.getState(), "submitConnectionSms").mockResolvedValue({
-            status: "awaiting_sms",
-            challenge: { ...payChallenge, kind: "pin", prompt: "Enter your Yandex Pay PIN." },
-        });
-        const { user } = renderUI(<ConnectionDialog account={account} onClose={vi.fn()} />);
-        await user.type(await screen.findByLabelText("Login"), "alice");
-        await user.clear(screen.getByLabelText("Bank account"));
-        await user.type(screen.getByLabelText("Bank account"), "40817");
-        await user.click(screen.getByRole("button", { name: "Connect & sync" }));
-
-        expect(await screen.findByText("Enter the 4-digit code sent by Yandex Pay.")).toBeVisible();
-        const input = screen.getByLabelText("Yandex Pay code");
-        expect(input).toHaveAttribute("maxlength", "4");
-        expect(input).toHaveAttribute("placeholder", "0000");
-        await user.type(input, "123");
-        expect(screen.getByRole("button", { name: "Confirm" })).toBeDisabled();
-        await user.type(input, "4");
-        expect(input).toHaveValue("1234");
-        expect(screen.queryByRole("button", { name: /Resend SMS/ })).not.toBeInTheDocument();
-        const timer = vi.spyOn(window, "setTimeout");
-        try {
-            await user.click(screen.getByRole("button", { name: "Confirm" }));
-            await waitFor(() => expect(sms).toHaveBeenCalledWith(7, "1234"));
-            expect(await screen.findByText("Enter your Yandex Pay PIN.")).toBeVisible();
-            const pin = screen.getByLabelText("Yandex Pay PIN");
-            expect(pin).toHaveValue("");
-            expect(pin).toHaveAttribute("type", "password");
-            expect(pin).toHaveAttribute("maxlength", "4");
-            expect(
-                timer.mock.calls.filter((call) => String(call[0]).includes("setResendSeconds")),
-            ).toHaveLength(0);
-            const choice = screen.getByRole("checkbox", {
-                name: "Remember PIN for future syncs (stored encrypted)",
+    it.each([true, false, "saved"])(
+        "keeps SMS separate from PIN retention (%s)",
+        async (remember) => {
+            const key = `yandex-pin:${useStore.getState().user?.id}:yandex_pay:7`;
+            if (remember === "saved") localStorage.setItem(key, "0987");
+            const yandexPay = { ...connector, bank: "yandex_pay" };
+            vi.spyOn(api, "connectionsAvailable").mockResolvedValue([yandexPay]);
+            vi.spyOn(useStore.getState(), "createConnection").mockResolvedValue({ id: 7 });
+            vi.spyOn(useStore.getState(), "patchAccount").mockResolvedValue();
+            vi.spyOn(useStore.getState(), "syncConnection").mockResolvedValue({
+                status: "awaiting_sms",
+                challenge: payChallenge,
             });
-            expect(choice).not.toBeChecked();
-            if (remember) await user.click(choice);
-            await user.type(pin, "0123");
-            await user.click(screen.getByRole("button", { name: "Confirm" }));
-            await waitFor(() =>
-                expect(sms).toHaveBeenLastCalledWith(7, remember ? "remember:0123" : "0123"),
-            );
-            await waitFor(() => expect(screen.getByRole("checkbox")).not.toBeChecked());
-        } finally {
-            timer.mockRestore();
-        }
-    });
+            const sms = vi.spyOn(useStore.getState(), "submitConnectionSms").mockResolvedValue({
+                status: "awaiting_sms",
+                challenge: { ...payChallenge, kind: "pin", prompt: "Enter your Yandex Pay PIN." },
+            });
+            const { user } = renderUI(<ConnectionDialog account={account} onClose={vi.fn()} />);
+            await user.type(await screen.findByLabelText("Login"), "alice");
+            await user.clear(screen.getByLabelText("Bank account"));
+            await user.type(screen.getByLabelText("Bank account"), "40817");
+            await user.click(screen.getByRole("button", { name: "Connect & sync" }));
+
+            expect(
+                await screen.findByText("Enter the 4-digit code sent by Yandex Pay."),
+            ).toBeVisible();
+            const input = screen.getByLabelText("Yandex Pay code");
+            expect(input).toHaveAttribute("maxlength", "4");
+            expect(input).toHaveAttribute("placeholder", "0000");
+            await user.type(input, "123");
+            expect(screen.getByRole("button", { name: "Confirm" })).toBeDisabled();
+            await user.type(input, "4");
+            expect(input).toHaveValue("1234");
+            expect(screen.queryByRole("button", { name: /Resend SMS/ })).not.toBeInTheDocument();
+            const timer = vi.spyOn(window, "setTimeout");
+            try {
+                await user.click(screen.getByRole("button", { name: "Confirm" }));
+                await waitFor(() => expect(sms).toHaveBeenCalledWith(7, "1234"));
+                if (remember === "saved") {
+                    await waitFor(() => expect(sms).toHaveBeenLastCalledWith(7, "0987"));
+                    await waitFor(() => expect(localStorage.getItem(key)).toBeNull());
+                    expect(sms).toHaveBeenCalledTimes(2);
+                    return;
+                }
+                expect(await screen.findByText("Enter your Yandex Pay PIN.")).toBeVisible();
+                const pin = screen.getByLabelText("Yandex Pay PIN");
+                expect(pin).toHaveValue("");
+                expect(pin).toHaveAttribute("type", "password");
+                expect(pin).toHaveAttribute("maxlength", "4");
+                expect(
+                    timer.mock.calls.filter((call) => String(call[0]).includes("setResendSeconds")),
+                ).toHaveLength(0);
+                const choice = screen.getByRole("checkbox", {
+                    name: "Remember PIN for future syncs (unencrypted in this browser)",
+                });
+                expect(choice).toBeChecked();
+                if (!remember) await user.click(choice);
+                await user.type(pin, "0123");
+                await user.click(screen.getByRole("button", { name: "Confirm" }));
+                await waitFor(() => expect(sms).toHaveBeenLastCalledWith(7, "0123"));
+                await waitFor(() => expect(screen.getByRole("checkbox")).toBeChecked());
+            } finally {
+                timer.mockRestore();
+            }
+        },
+    );
 
     it("removes CAPTCHA controls until the refresh completes", async () => {
         vi.spyOn(api, "connectionsAvailable").mockResolvedValue([
