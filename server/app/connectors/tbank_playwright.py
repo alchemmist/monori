@@ -721,7 +721,11 @@ class TBankPlaywrightConnector(PlaywrightConnector):
             _check_location(page, url)
 
     def _read_operations(self, page: _Page, plan: PullPlan | None, url: str) -> list[SyncRow]:
-        """Try the dedicated feed with the original filters before a linkless export."""
+        """
+        Try the dedicated feed before a linkless export.
+
+        Validate against the original URL, including account and both date bounds.
+        """
         try:
             return read_feed(page, plan, url)
         except FeedUnavailableError:
