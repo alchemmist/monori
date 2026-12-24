@@ -924,7 +924,7 @@ describe("BudgetPage", () => {
             await user.click(screen.getByText("Month"));
             await user.click(screen.getByText("Mar"));
             await user.hover(screen.getByText("Trip"));
-            const funded = await waitFor(() => screen.getByText(/30 000 \/ 100 000/));
+            const funded = await waitFor(() => screen.getByText(/30 000 ₽ \/ 100 000 ₽/));
             // the urgency badge is a sibling span; assert on the whole popup
             return funded.closest<HTMLElement>(".goal-label__popup")!;
         };

@@ -233,3 +233,24 @@ describe("category and group dialogs", () => {
         expect(close).toHaveBeenCalledOnce();
     });
 });
+
+describe("goal target currency", () => {
+    beforeEach(() => {
+        resetStore();
+        seed({ groups: groups.concat([{ id: 3, name: "Goals", kind: "goal", sort: 3 }]), categories: [food, rent] });
+    });
+
+    it("labels the target input with the owner's reporting currency", async () => {
+        seed({ baseCurrency: "USD" });
+        const apply = vi.fn().mockResolvedValue(undefined);
+        const close = vi.fn();
+        const { user } = renderUI(
+            <GoalTargetDialog category={food} onApply={apply} onClose={close} />,
+        );
+        await user.type(screen.getByLabelText("Target, $"), "1000");
+        await user.click(screen.getByRole("button", { name: "Move" }));
+        await waitFor(() =>
+            expect(apply).toHaveBeenCalledWith({ goalTarget: 100_000, goalTargetDate: null }),
+        );
+    });
+});

@@ -11,7 +11,7 @@ import { Button } from "@mantine/core";
 import RowMenu from "../ui/RowMenu.jsx";
 import Tag from "../ui/Tag.jsx";
 import { Plus } from "@gravity-ui/icons";
-import { useStore } from "../store.js";
+import { useStore, useBaseCurrency } from "../store.js";
 import { effectiveTransactions } from "../engine/splits.js";
 import { orderedGroups, categoriesByGroup } from "../categoryOrder.js";
 import {
@@ -20,6 +20,7 @@ import {
     GoalTargetDialog,
 } from "../components/CategoryDialogs.jsx";
 import { GroupEditDialog, GroupDeleteDialog } from "../components/GroupDialogs.jsx";
+import { currencySymbol } from "../currencies.js";
 import "./categories.css";
 import type { Category, CategoryGroup, Id, ToastMessage } from "../types.js";
 import type { RowMenuItem } from "../ui/RowMenu.js";
@@ -696,6 +697,7 @@ export default function CategoriesPage() {
 
 function CardBody({ c, count, menu }: { c: Category; count: number; menu?: ReactNode }) {
     const isGoal = c.goalTarget != null;
+    const goalCurrency = currencySymbol(useBaseCurrency());
     return (
         <>
             <div className="kb-card__top">
@@ -722,7 +724,7 @@ function CardBody({ c, count, menu }: { c: Category; count: number; menu?: React
             )}
             {c.goalTarget != null && (
                 <div className="kb-card__goal">
-                    Target {Math.round(c.goalTarget / 100).toLocaleString("ru-RU")} ₽
+                    Target {Math.round(c.goalTarget / 100).toLocaleString("ru-RU")} {goalCurrency}
                     {c.goalTargetDate == null || c.goalTargetDate === ""
                         ? ""
                         : ` · ${c.goalTargetDate}`}
