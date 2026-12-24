@@ -1,6 +1,8 @@
 # Copyright (c) 2026
 """FNS My Receipts: interactive sign-in, then read-only fiscal receipt sync."""
 
+from __future__ import annotations
+
 import base64
 import re
 from datetime import datetime, timedelta
@@ -28,7 +30,7 @@ from monori.server.app.connectors.playwright import (
 from monori.server.app.fns import Receipt, receipt_from_fiscal
 
 if TYPE_CHECKING:
-    from playwright.sync_api import Locator, Page, Playwright
+    from playwright import sync_api
 
     from monori.server.app.connectors.periods import PullPlan
 
@@ -68,12 +70,12 @@ def _phone(credentials: JsonObject) -> str:
     return match[1]
 
 
-def _require_origin(page: "Page") -> None:
+def _require_origin(page: sync_api.Page) -> None:
     if not page.url.startswith(_ORIGIN + "/"):
         raise PublicConnectorError(_LOGIN_FAILED)
 
 
-def _answer_captcha(widget: "Locator", answer: str) -> None:
+def _answer_captcha(widget: sync_api.Locator, answer: str) -> None:
     if answer == "__refresh_captcha__" or not widget.is_visible():
         return
     click = re.fullmatch(r"click:([0-9]{1,5}):([0-9]{1,5})", answer)
@@ -108,7 +110,7 @@ class FnsConnector(PlaywrightConnector):
         ConnectorParam(name="consent", label="Consent to FNS data processing", required=True),
     ]
 
-    def _captcha(self, page: "Page") -> None:
+    def _captcha(self, page: sync_api.Page) -> None:
         checkbox = page.locator("#captcha-container " + _CAPTCHA.format("checkbox"))
         advanced = page.locator(_CAPTCHA.format("advanced"))
         submit = page.locator(_SUBMIT)
@@ -134,7 +136,7 @@ class FnsConnector(PlaywrightConnector):
                 page.wait_for_timeout(700)
         raise PublicConnectorError(_UNSUPPORTED)
 
-    def _sign_in(self, page: "Page", phone: str) -> JsonObject:
+    def _sign_in(self, page: sync_api.Page, phone: str) -> JsonObject:
         page.goto(_LOGIN, wait_until="domcontentloaded")
         _require_origin(page)
         field = page.locator(_PHONE)
@@ -181,7 +183,9 @@ class FnsConnector(PlaywrightConnector):
         try:
             with (
                 load_sync_playwright()() as runtime,
-                cast("Playwright", runtime).chromium.launch(headless=self.headless()) as browser,
+                cast("sync_api.Playwright", runtime).chromium.launch(
+                    headless=self.headless()
+                ) as browser,
             ):
                 page = browser.new_page(user_agent=USER_AGENT)
                 page.set_default_timeout(self.LOGIN_TIMEOUT_MS)
@@ -279,7 +283,7 @@ class FnsConnector(PlaywrightConnector):
             offset += len(entries)
 
     @override
-    def _browse(self, request: "str | PullPlan | None") -> None:
+    def _browse(self, request: str | PullPlan | None) -> None:
         if request is not None and not isinstance(request, str):
             self.from_worker.put(("error", _FAILED))
             return
