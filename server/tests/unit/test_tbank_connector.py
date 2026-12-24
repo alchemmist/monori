@@ -217,7 +217,10 @@ class FakePage:
         elif url == TBankConnector.URL_LOGIN:
             self.stage = "quickcode" if self.scenario == "quick" else "phone"
             self.url = TBankConnector.URL_LOGIN
-        elif url.partition("?")[0] == TBankConnector.URL_OPERATIONS:
+        elif url.partition("?")[0] in (
+            TBankConnector.URL_OPERATIONS,
+            TBankConnector.URL_OPERATIONS + "feed/",
+        ):
             self.stage, self.url = "ops", url
 
     def evaluate(self, _script: str) -> list[dict[str, str]]:
@@ -616,6 +619,8 @@ def test_download_waits_for_the_account_feed_to_settle_before_export() -> None:
     page.stage = "in"
     c.download_and_parse(page, None)
     assert [event for event in page.log if event.kind == "goto"] == [
+        PageEvent("goto", TBankConnector.URL_OPERATIONS, "domcontentloaded"),
+        PageEvent("goto", TBankConnector.URL_OPERATIONS + "feed/", "domcontentloaded"),
         PageEvent("goto", TBankConnector.URL_OPERATIONS, "domcontentloaded"),
     ]
     settled = [event for event in page.log if event.kind == "load_state"]
@@ -1027,7 +1032,7 @@ def test_range_filters_by_operation_day_without_collapsing_ties(
     assert "private-ref" not in caplog.text
     assert "Cafe" not in caplog.text
     assert [event.argument for event in page.log if event.kind == "wait"] == [POLL_MS] * (
-        INITIAL_POLLS - 1
+        2 * (INITIAL_POLLS - 1)
     )
 
 
@@ -1730,9 +1735,9 @@ def test_period_reopens_missing_scope_once(pilot: SyncCapabilities, landing: str
     connector = TBankConnector(CREDS, account_ref="test")
     plan = PullPlan.resolve(LEAP_DAY, SNAPSHOT, pilot)
     assert len(connector.download_period(page, plan).rows) == 1
-    assert [event.argument for event in page.log if event.kind == "goto"] == [
-        connector.operations_url(plan)
-    ] * 2
+    url = connector.operations_url(plan)
+    expected = [url, url, url.replace("operations/?", "operations/feed/?"), url]
+    assert [event.argument for event in page.log if event.kind == "goto"] == expected
 
 
 @pytest.mark.parametrize(
@@ -1776,9 +1781,11 @@ def test_period_restarts_after_late_filter_reset(
         assert not page.download_triggered
     else:
         assert len(connector.download_period(page, plan).rows) == 1
-    assert [event.argument for event in page.log if event.kind == "goto"] == [
-        connector.operations_url(plan)
-    ] * 2
+    url = connector.operations_url(plan)
+    expected = [url, url, url.replace("operations/?", "operations/feed/?"), url]
+    if persistent:
+        expected = [url, url]
+    assert [event.argument for event in page.log if event.kind == "goto"] == expected
 
 
 def test_period_auth_redirect_never_reopens_or_submits(pilot: SyncCapabilities) -> None:
@@ -1795,4 +1802,19 @@ def test_period_auth_redirect_never_reopens_or_submits(pilot: SyncCapabilities) 
     assert str(error.value) == tbank_mod.LOGIN_EXPIRED
     assert sum(event.kind == "goto" for event in page.log) == 1
     assert not any(event.kind == "fill" for event in page.log)
+    assert not page.download_triggered
+
+
+def test_direct_feed_cannot_change_account_before_export(pilot: SyncCapabilities) -> None:
+    class Redirect(FakePage):
+        @override
+        def goto(self, url: str, wait_until: str | None = None) -> None:
+            super().goto(url, wait_until)
+            if "/operations/feed/" in url:
+                self.url = url.replace("account=test", "account=other")
+
+    page = Redirect(scenario="logged_in", csv=RANGE_HEADER + DEBIT)
+    connector = TBankConnector(CREDS, account_ref="test")
+    with pytest.raises(PublicConnectorError, match="did not retain"):
+        connector.download_period(page, PullPlan.resolve(LEAP_DAY, SNAPSHOT, pilot))
     assert not page.download_triggered

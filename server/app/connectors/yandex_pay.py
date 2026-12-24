@@ -1146,7 +1146,7 @@ class YandexPayConnector(PlaywrightConnector):
         headings = page.locator(f"{self.PIN_PANEL} h1").all_inner_texts()
         if not headings or not headings[0].strip():
             return False
-        prompt = headings[0].strip()
+        prompt = self._pin_prompt(page) or headings[0].strip()
         self.journey.mark("pin")
         value = self.ask_sms(ConnectorChallenge(kind="pin", prompt=prompt, code_length=4))
         if re.fullmatch(r"[0-9]{4}", value) is None:

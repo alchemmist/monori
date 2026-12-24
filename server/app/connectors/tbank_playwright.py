@@ -652,16 +652,37 @@ class TBankPlaywrightConnector(PlaywrightConnector):
                 raise PublicConnectorError(LOGIN_EXPIRED)
             _check_location(page, url)
 
+    def _read_operations(self, page: _Page, plan: PullPlan | None, url: str) -> list[SyncRow]:
+        """Try the dedicated feed with the original filters before a linkless export."""
+        try:
+            return read_feed(page, plan, url)
+        except FeedUnavailableError:
+            if self.cancelled.is_set():
+                raise PublicConnectorError(OPERATIONS_FAILED) from None
+        _check_location(page, url)
+        direct = url.replace(self.URL_OPERATIONS, self.URL_OPERATIONS + "feed/", 1)
+        page.goto(direct, wait_until="domcontentloaded")
+        self._raise_if_auth_error(page)
+        self._raise_if_access_denied(page)
+        # Validate against the original URL, including account and both date bounds.
+        try:
+            return read_feed(page, plan, url)
+        except FeedUnavailableError:
+            _check_location(page, url)
+            page.goto(url, wait_until="domcontentloaded")
+            _check_location(page, url)
+            raise
+
     def _period_feed(self, page: _Page, plan: PullPlan, url: str) -> list[SyncRow]:
         """Discard a partial feed and restart once after a late filter reset."""
         try:
-            return read_feed(page, plan, url)
+            return self._read_operations(page, plan, url)
         except MissingScopeError:
             self._raise_if_auth_error(page)
             self._raise_if_access_denied(page)
             self.journey.mark("scope_reopen")
             self._open_period(page, url)
-            return read_feed(page, plan, url)
+            return self._read_operations(page, plan, url)
 
     @override
     def download_period(self, page: _Page, plan: PullPlan) -> SyncBatch:
@@ -721,7 +742,7 @@ class TBankPlaywrightConnector(PlaywrightConnector):
             page.wait_for_load_state("networkidle", timeout=self.LOGIN_TIMEOUT_MS)
         self.pause(page, 2_500)
         with contextlib.suppress(FeedUnavailableError):
-            return read_feed(page, None, url)
+            return self._read_operations(page, None, url)
         self.shot(page, "08-operations")
 
         self._open_export(page, url)

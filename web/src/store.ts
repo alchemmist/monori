@@ -58,6 +58,7 @@ const TRANSACTION_PATCH_KEYS = [
 ] satisfies ReadonlyArray<keyof TransactionPatch>;
 
 interface StoreState {
+    sqlFilter: { sql: string; ids: Set<number> } | null;
     cursor: string | null;
     snapshot: Snapshot | null;
     loading: boolean;
@@ -401,6 +402,7 @@ let nextTabId = restoredTabs.reduce((max, t) => Math.max(max, t.id), 0) + 1;
 
 export const useStore = create<StoreState>((set, get) => ({
     cursor: null,
+    sqlFilter: null,
     snapshot: null,
     loading: true,
     kernelPending: false,
@@ -526,6 +528,7 @@ export const useStore = create<StoreState>((set, get) => ({
         get().setTabs([]);
         set({
             user: null,
+            sqlFilter: null,
             snapshot: null,
             txProgress: null,
             hiddenTx: null,
@@ -566,7 +569,7 @@ export const useStore = create<StoreState>((set, get) => ({
         const reloadHidden = get().hiddenTx !== null;
         if (!preserveView) {
             hiddenEpoch = {};
-            set({ hiddenTx: null });
+            set({ hiddenTx: null, sqlFilter: null });
         }
         try {
             if (isDemo()) {

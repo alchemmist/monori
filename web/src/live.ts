@@ -70,6 +70,7 @@ export function watchChanges(
                             headers: { Authorization: `Bearer ${token}`, "X-Monori-Tab": tab },
                             signal,
                             cache: "no-store",
+                            priority: "low",
                         },
                     );
                     if (response.status === 401 || response.status === 403) return;

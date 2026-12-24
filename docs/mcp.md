@@ -56,6 +56,17 @@ explain how you handled refunds.”**
   connection metadata and transactions. Start with `{"light":true,"limit":10}`.
 - `list_transactions` supports date and account filters, `limit` (up to 1000)
   and `offset`. Use `hidden: true` for hidden transactions.
+- `filter_transactions_sql` accepts `sql`, `limit` (default 100, max 1000) and
+  `offset`. Use the [SQL filter](transactions.md#sql-filter) schema, for example
+  `{"sql":"SELECT id FROM transactions WHERE amount < 0 ORDER BY id"}`. It returns
+  `ids` and `total` before pagination when one column is named `id`.
+  Omit `id` for analytics, e.g. `SELECT currency, SUM(amount) AS net FROM transactions GROUP BY currency ORDER BY currency`.
+  Results include `columns`, `rows` and `truncated`. When truncated, advance
+  `offset` by the returned row count (max 200 per page). Text is shortened to
+  256 characters and blobs show byte counts. Neither mode changes the UI.
+  A separate SQLite process receives only the token owner's rows,
+  including hidden rows. Limits: 8192 characters, 100,000 input rows, 32 MB of
+  serialized input, five seconds per execution.
 - Use the discovered tools for edits, splits, refunds, transfers, reconciliation,
   budgets and statement import. Path and query parameters are top-level arguments;
   JSON payloads go under `body`. Money uses integer minor units (12345 = 123.45).

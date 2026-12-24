@@ -1415,11 +1415,11 @@ describe("category analysis", () => {
         await user.click(within(history).getByRole("button", { name: "Category" }));
         expect(screen.queryByRole("option", { name: "Salary" })).not.toBeInTheDocument();
         await user.click(screen.getByRole("option", { name: "Groceries" }));
-        const trend = (value: number): unknown => expect.closeTo(value);
+        const closeTo = (value: number): unknown => expect.closeTo(value);
         const expected = [
-            { month: `${PREV}-12`, Spent: 123.45, Trend: trend(69.54) },
-            { month: `${YEAR}-01`, Spent: 0, Trend: trend(107.82) },
-            { month: `${YEAR}-02`, Spent: 200, Trend: trend(146.09) },
+            { month: `${PREV}-12`, Spent: 123.45, Trend: closeTo(69.54) },
+            { month: `${YEAR}-01`, Spent: 0, Trend: closeTo(107.82) },
+            { month: `${YEAR}-02`, Spent: 200, Trend: closeTo(146.09) },
         ];
         expect(cardChart("Category spending").data).toEqual(expected);
         expect(within(history).getByTestId("line-chart")).toHaveAttribute("data-dots", "false");

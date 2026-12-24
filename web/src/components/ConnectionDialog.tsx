@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import { Button, Checkbox, Radio } from "@mantine/core";
 import { useStore } from "../store.js";
 import { previewRequest, standard, selectedRange, submission } from "./syncPeriod.js";
@@ -73,6 +73,7 @@ export default function ConnectionDialog({
     onClose: () => void;
 }) {
     const {
+        user,
         createConnection,
         syncConnection,
         backgroundSync,
@@ -95,14 +96,15 @@ export default function ConnectionDialog({
         account: account.bankRef == null || account.bankRef === "" ? "" : account.bankRef,
     });
     const [step, setStep] = useState<DialogStep>(connection == null ? "credentials" : "ready");
-    const [rememberPin, setRememberPin] = useState(false);
+    const [rememberPin, setRememberPin] = useState(true);
+    const pinAttempt = useRef<SignIn | null>(null);
     const [code, setCode] = useState("");
     const [reportedChallenge, setReportedChallenge] = useState<SyncChallenge | null>(null);
     const [codeMode, setCodeMode] = useState<"id" | "pay">("id");
     const usePayCode = codeMode === "pay";
     const setChallenge = (next: SyncChallenge | null) => {
         setCodeMode("id");
-        setRememberPin(false);
+        setRememberPin(true);
         setReportedChallenge(next);
     };
     const challenge =
@@ -370,13 +372,21 @@ export default function ConnectionDialog({
         }
     };
 
+    const pinKey = (id: Id) => `yandex-pin:${user?.id}:${bank}:${id}`;
     const confirmSms = async (
         { connectionId, challengeId, background: parked }: SignIn,
         overrideCode?: string,
     ) => {
-        const value =
-            overrideCode ??
-            (canRememberPin && rememberPin ? `remember:${submittedCode}` : submittedCode);
+        const value = overrideCode ?? submittedCode;
+        if (canRememberPin && overrideCode === undefined) {
+            pinAttempt.current = signIn;
+            try {
+                if (rememberPin) localStorage.setItem(pinKey(connectionId), value);
+                else localStorage.removeItem(pinKey(connectionId));
+            } catch {
+                // Storage may be disabled; manual sign-in still works.
+            }
+        }
         if (masked) setCode("");
         if (parked) return dispatch(connectionId, { challengeId, code: value });
         setError("");
@@ -468,6 +478,24 @@ export default function ConnectionDialog({
 
     // Background questions survive closing; legacy logins must release the browser.
     const signIn = typeof step === "object" ? step : null;
+    useEffect(() => {
+        if (!signIn || !canRememberPin || busy || pinAttempt.current === signIn) return;
+        const key = pinKey(signIn.connectionId);
+        try {
+            // Never retry a rejected PIN or use an old PIN to create a new one.
+            if (pinAttempt.current || challenge.prompt !== "Enter your Yandex Pay PIN.") {
+                localStorage.removeItem(key);
+                return;
+            }
+            const saved = localStorage.getItem(key);
+            if (saved && /^\d{4}$/.test(saved)) {
+                pinAttempt.current = signIn;
+                void confirmSms(signIn, saved);
+            }
+        } catch {
+            // Fall back to the manual PIN prompt.
+        }
+    });
     const handleClose = () => {
         if (signIn && !signIn.background && signIn.cancelRunId !== undefined) {
             cancelConnectionSync(signIn.connectionId, signIn.cancelRunId).catch(() => {});
@@ -519,8 +547,8 @@ export default function ConnectionDialog({
                     <Txt tone="secondary" caption>
                         Connects to {connector.label} in a headless browser and pulls your
                         operations. Automated access to your own account is a grey area under the
-                        bank's terms — use it at your own risk. Credentials are stored encrypted on
-                        this server and used only by it to log in to the bank as you.
+                        bank's terms — use it at your own risk. Credentials are unencrypted in this
+                        browser on this server and used only by it to log in to the bank as you.
                     </Txt>
                 )}
                 {connector && existingLogins.length + payLogins.length > 0 && (
@@ -812,7 +840,7 @@ export default function ConnectionDialog({
                 />
                 {canRememberPin && (
                     <Checkbox
-                        label="Remember PIN for future syncs (stored encrypted)"
+                        label="Remember PIN for future syncs (unencrypted in this browser)"
                         checked={rememberPin}
                         onChange={(event) => setRememberPin(event.currentTarget.checked)}
                         disabled={busy}

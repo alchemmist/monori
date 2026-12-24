@@ -19,10 +19,12 @@ from starlette.types import Receive, Scope, Send
 from monori.common.json_values import JsonObject, JsonValue
 from monori.server.app import live
 from monori.server.app.auth import AuthenticatedUser, current_user, oauth2_scheme
+from monori.server.app.mcp_sql import filter_transactions_sql
 from monori.server.app.routers.mcp_access import authenticate
 
 principal = ContextVar[AuthenticatedUser]("mcp_principal")
 finance = FastAPI()
+finance.get("/api/filter-transactions-sql")(filter_transactions_sql)
 server = Server(
     "monori",
     instructions="Money is integer kopecks. "
