@@ -263,7 +263,6 @@ def _compatible_detail(row: SyncRow, stored: _StoredDetail, linked: set[str]) ->
     card = masked_card(row.card)
     if card and stored.card and card != masked_card(stored.card):
         return False
-    # Date-only bank headings are represented as midnight, not a known time.
     times = {row.date[11:19], stored.stamp[11:19]} - {"", "00:00:00"}
     return len(times) <= 1
 

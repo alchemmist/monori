@@ -8,6 +8,8 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 // https://vite.dev/config/
 export default defineConfig({
     plugins: [react()],
+    // Avoid a full dev reload on the first lazy SQLite worker launch.
+    optimizeDeps: { include: ["@sqlite.org/sqlite-wasm"] },
     server: {
         proxy: {
             "/api":

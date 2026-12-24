@@ -3,6 +3,8 @@
 
 import asyncio
 import json
+from pathlib import Path
+from threading import BoundedSemaphore
 
 import pytest
 from fastapi.testclient import TestClient
@@ -11,7 +13,8 @@ from httpx2 import Response
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 
-from monori.common.json_values import JsonObject
+from monori.common.json_values import JsonObject, object_value
+from monori.server.app import mcp_sql
 from monori.server.app.main import app
 from monori.server.tests.conftest import Api, login_as
 
@@ -236,3 +239,74 @@ def test_mcp_split_target_obeys_the_same_cap_as_http(client: TestClient, api: Ap
         ).json()["result"]
         assert result["isError"] is (index == 0), result
         assert api.tx_by(credit).refund_part_id == (None if index == 0 else parts[1]["uid"])
+
+
+def test_sql_filter(client: TestClient, api: Api) -> None:
+    token = client.post("/api/mcp-token").json()["token"]
+    expense = api.tx("2026-03-01", -1000)
+    api.tx("2026-03-02", 450)
+    other = login_as(client, "another@example.com")
+    second = client.post("/api/mcp-token", headers=other).json()["token"]
+
+    def run(sql: str, key: str = token, *, error: bool = False) -> JsonObject:
+        result = _rpc(
+            client,
+            key,
+            "tools/call",
+            {"name": "filter_transactions_sql", "arguments": {"sql": sql}},
+        ).json()["result"]
+        assert result["isError"] is error, result
+        return object_value(json.loads(result["content"][0]["text"]), "SQL filter")
+
+    query = "WITH expenses AS (SELECT * FROM transactions WHERE amount<0) SELECT * FROM expenses"
+    assert run(query) == {"total": 1, "ids": [expense]}
+    assert run(query, second) == {"total": 0, "ids": []}
+    for statement in (
+        "DELETE FROM transactions",
+        "PRAGMA query_only=OFF",
+        "SELECT * FROM sqlite_master",
+        "ATTACH ':memory:' AS other",
+        "SELECT amount FROM transactions",
+        "SELECT id FROM transactions; SELECT 1",
+        "SELECT id FROM users",
+    ):
+        run(statement, error=True)
+    assert run(query) == {"total": 1, "ids": [expense]}
+
+
+def test_sql_filter_limits(
+    client: TestClient, api: Api, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    token = client.post("/api/mcp-token").json()["token"]
+    first = api.tx("2026-04-04", 100)
+    second = api.tx("2026-04-05", 200)
+
+    def run(*, error: bool = True) -> str:
+        result = _rpc(
+            client,
+            token,
+            "tools/call",
+            {
+                "name": "filter_transactions_sql",
+                "arguments": {
+                    "sql": "SELECT id FROM transactions ORDER BY id",
+                    "limit": 1,
+                    "offset": 1,
+                },
+            },
+        ).json()["result"]
+        assert result["isError"] is error, result
+        return str(result["content"][0]["text"])
+
+    assert first != second
+    for setting, value, message in (
+        ("_MAX_ROWS", 1, "row SQL filter limit"),
+        ("_MAX_BYTES", 1, "size limit"),
+        ("_TIMEOUT", 0, "execution limits"),
+        ("_SCRIPT", tmp_path / "missing.py", "execution limits"),
+        ("_WORKERS", BoundedSemaphore(0), "busy"),
+    ):
+        with monkeypatch.context() as patch:
+            patch.setattr(mcp_sql, setting, value)
+            assert message in run()
+    assert json.loads(run(error=False)) == {"total": 2, "ids": [second]}

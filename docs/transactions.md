@@ -52,6 +52,44 @@ Filtering happens live over the loaded snapshot; changing a filter resets you to
 the top of the ledger. Bookmark the current URL to restore the search, filters
 and sort order. The search text is part of the link.
 
+### SQL filter
+
+Choose **SQL** at the end of the filter bar. Write one SQLite `SELECT` (CTEs work too) and
+press **Run SQL** or **Ctrl/⌘ + Enter**. For example, find the ten largest
+expenses outside transfers:
+
+```sql
+SELECT id FROM transactions
+WHERE amount < 0 AND is_transfer = 0 AND is_hidden = 0
+ORDER BY amount, id LIMIT 10;
+```
+
+The temporary `transactions` table has one row per transaction, not per split.
+It includes `id`, `date`, `amount` (signed minor units), `description`, `account`,
+`category` (name or NULL), `bank_category`, `comment`, `currency`, `card`, and
+0/1 flags `is_transfer`, `is_hidden`, `is_split`. Filter by currency before
+comparing amounts across accounts.
+
+For analytics, omit `id`. The tab displays the first 200 result rows without
+changing the ledger filter. Text cells are shortened after 256 characters.
+For example, get net totals for the entire history, including hidden transactions:
+
+```sql
+SELECT currency, SUM(amount) / 100.0 AS total
+FROM transactions GROUP BY currency;
+```
+
+To filter the ledger, return one `id` column (other columns are fine, including `*`).
+The query runs on all your transactions in a browser worker. SQL never goes to
+an application database. Duplicate IDs count once. Other filters, including Hide,
+still narrow these matches and the table keeps its own sort order. SQL ordering
+is useful with `LIMIT`.
+
+Closing the tab keeps the matches. Run again after edits to refresh them.
+An error or cancellation keeps the last successful filter; zero matches clears
+all rows from view. Use **×** next to SQL to remove only this filter. Reloading
+clears both query and matches.
+
 ### Loading
 
 The app opens on the newest slice of the ledger and pulls the rest in the
