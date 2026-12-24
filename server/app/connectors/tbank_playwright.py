@@ -253,6 +253,7 @@ class TBankPlaywrightConnector(PlaywrightConnector):
     label = "T-Bank (browser sync)"
     debug_name = "tbank"
     checkpoint_login = True
+    _skipped_sign_in = False
     capabilities = range_pilot_capabilities()
     connection_params: ClassVar[list[ConnectorParam]] = [
         ConnectorParam(name="phone", label="Phone", required=True),
@@ -471,6 +472,7 @@ class TBankPlaywrightConnector(PlaywrightConnector):
                 raise PublicConnectorError(ENTRY_FAILED) from None
 
     def _login(self, page: _Page) -> None:
+        self._skipped_sign_in = False
         self._open_home(page)
         self.pause(page, 1_500)
         if urlsplit(page.url).path.rstrip("/") == "/auth/error":
@@ -482,6 +484,7 @@ class TBankPlaywrightConnector(PlaywrightConnector):
             self._raise_if_auth_error(page)
         self.shot(page, "01-open")
         if self.is_logged_in(page):
+            self._skipped_sign_in = True
             return
 
         on_sso = (
@@ -639,20 +642,35 @@ class TBankPlaywrightConnector(PlaywrightConnector):
             return f"{self.URL_OPERATIONS}?account={quote(account, safe='')}"
         return self.URL_OPERATIONS
 
-    def _open_period(self, page: _Page, url: str) -> None:
-        """Reopen the original period once after a same-bank detour, before reading rows."""
-        page.goto(url, wait_until="domcontentloaded")
-        self._raise_if_auth_error(page)
-        self._raise_if_access_denied(page)
-        if page.url.startswith((self.URL_LOGIN, "https://id.tbank.ru/")):
+    def _finish_period_login(self, page: _Page, url: str) -> None:
+        """Handle late SSO only if the home screen skipped sign-in altogether."""
+        login_routes = ("https://www.tbank.ru/auth/", "https://id.tbank.ru/auth/")
+        if page.url.startswith(login_routes):
             for _ in range(10):
                 if self.cancelled.is_set():
                     raise PublicConnectorError(OPERATIONS_FAILED)
                 self.pause(page, 300)
                 self._raise_if_auth_error(page)
                 self._raise_if_access_denied(page)
-                if not page.url.startswith((self.URL_LOGIN, "https://id.tbank.ru/")):
+                if not page.url.startswith(login_routes):
                     break
+        if self._skipped_sign_in and page.url.startswith(login_routes):
+            self._skipped_sign_in = False
+            self.journey.mark("scope_auth")
+            self._drive_sso_login(page)
+            if not self.is_logged_in(page) or self.cancelled.is_set():
+                raise PublicConnectorError(LOGIN_FAILED)
+            self._checkpoint_cookies()
+            page.goto(url, wait_until="domcontentloaded")
+            self._raise_if_auth_error(page)
+            self._raise_if_access_denied(page)
+
+    def _open_period(self, page: _Page, url: str) -> None:
+        """Reopen the original period once after a same-bank detour, before reading rows."""
+        page.goto(url, wait_until="domcontentloaded")
+        self._raise_if_auth_error(page)
+        self._raise_if_access_denied(page)
+        self._finish_period_login(page, url)
         issue = scope_issue(page.url, url)
         recoverable = ("scope_home", "scope_missing", "scope_path")
         if issue is not None and issue in recoverable:
@@ -707,6 +725,46 @@ class TBankPlaywrightConnector(PlaywrightConnector):
             self._open_period(page, url)
             return self._read_operations(page, plan, url)
 
+    def _read_period(self, page: _Page, plan: PullPlan, url: str) -> SyncBatch | None:
+        """Restart a transient browser navigation once, never a login or download."""
+        for attempt in range(2):
+            try:
+                self.journey.mark("operations_open")
+                self._open_period(page, url)
+                self.journey.mark("operations_read")
+                rows = self._period_feed(page, plan, url)
+            except FeedUnavailableError:
+                return None
+            except PlaywrightError as error:
+                self._raise_if_auth_error(page)
+                self._raise_if_access_denied(page)
+                transient = re.search(
+                    r"^(?:Page\.goto: )?net::ERR_"
+                    r"(?:ABORTED|CONNECTION_RESET|CONNECTION_CLOSED|EMPTY_RESPONSE)\b"
+                    r"|^(?:Page\.evaluate: )?Execution context was destroyed\b"
+                    r"|^Page\.goto: Navigation to .* is interrupted by another navigation",
+                    str(error),
+                )
+                if not transient or scope_issue(page.url, url) not in (None, "scope_home"):
+                    self.journey.mark("browser_error")
+                    raise
+                self.journey.mark("navigation_interrupted")
+                if attempt or self.cancelled.is_set():
+                    break
+                self.pause(page, 1000)
+                self._raise_if_auth_error(page)
+                self._raise_if_access_denied(page)
+                if self.cancelled.is_set() or scope_issue(page.url, url) not in (
+                    None,
+                    "scope_home",
+                ):
+                    break
+            else:
+                self.journey.mark("feed_transactions" if rows else "feed_no_items")
+                return SyncBatch(window=plan.period, rows=tuple(rows))
+        msg = "T-Bank operations navigation was interrupted. Retry bank sync."
+        raise PublicConnectorError(msg)
+
     @override
     def download_period(self, page: _Page, plan: PullPlan) -> SyncBatch:
         """
@@ -714,9 +772,10 @@ class TBankPlaywrightConnector(PlaywrightConnector):
         """
         url = self.operations_url(plan)
         try:
-            self._open_period(page, url)
-            with contextlib.suppress(FeedUnavailableError):
-                return SyncBatch(window=plan.period, rows=tuple(self._period_feed(page, plan, url)))
+            batch = self._read_period(page, plan, url)
+            if batch is not None:
+                return batch
+            self.journey.mark("operations_export")
             self._open_export(page, url)
         except PlaywrightError:
             self._raise_if_auth_error(page)

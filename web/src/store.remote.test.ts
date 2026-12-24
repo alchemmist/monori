@@ -63,6 +63,18 @@ it("reloads only when background dispatch returns an immediate result", async ()
     expect(send).toHaveBeenCalledTimes(2);
 });
 
+it("delivers bank challenges before refreshing the ledger", async () => {
+    const question = { status: "awaiting_sms" } as const;
+    vi.spyOn(api, "syncConnection").mockResolvedValue(question);
+    vi.spyOn(api, "submitConnectionSms").mockResolvedValue(question);
+    vi.spyOn(api, "backgroundSync").mockResolvedValue(question);
+    const store = useStore.getState();
+    expect(await store.syncConnection(7)).toEqual(question);
+    expect(await store.submitConnectionSms(7, "0000")).toEqual(question);
+    expect(await store.backgroundSync(7, { runId: "saved" })).toEqual(question);
+    expect(store.load).not.toHaveBeenCalled();
+});
+
 it("reports failed refreshes separately from successful bank requests", async () => {
     const done = { status: "connected", inserted: 2, skipped: 0 } as const;
     vi.spyOn(api, "syncConnection").mockResolvedValue(done);

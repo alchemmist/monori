@@ -2075,3 +2075,22 @@ def test_card_detail_diagnoses_skipped_link_without_dismissing_dialog(
     assert _detail_card(page, "yandex_pay:history:test:expected") == ("", stage)
     assert page.evaluate.call_count == (2 if status == "busy" else 1)
     page.keyboard.press.assert_not_called()
+
+
+def test_desktop_pin_panel_consumes_remembered_pin_only_once() -> None:
+    page = Mock(url=YandexPayConnector.HISTORY_URL)
+    connector = ConnectorWithAnswer("1234")
+    connector.session = {"pay_pin": "0123"}
+    field = Mock()
+    field.count.return_value = 1
+    field.all_inner_texts.return_value = ["Enter your PIN"]
+    other = Mock()
+    other.count.return_value = 0
+    page.locator.side_effect = lambda selector: (
+        field if selector.startswith(YandexPayConnector.PIN_PANEL) else other
+    )
+    page.evaluate.side_effect = lambda script: "enter" if "field.closest" in script else True
+    assert connector.drive_pin_step(page)
+    assert not connector.messages
+    field.press_sequentially.assert_called_once_with("0123", delay=100, timeout=5000)
+    assert "pay_pin" not in connector.session

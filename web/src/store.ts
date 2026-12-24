@@ -2414,20 +2414,20 @@ export const useStore = create<StoreState>((set, get) => ({
     async backgroundSync(...args) {
         if (isDemo()) throw new Error("Bank sync is not available in the demo");
         const res = await api.backgroundSync(...args);
-        if (!("runId" in res)) await refreshBankView(get());
+        if (!("runId" in res) && res.status !== "awaiting_sms") await refreshBankView(get());
         return res;
     },
     async syncConnection(...args) {
         if (isDemo()) throw new Error("Bank sync is not available in the demo");
         const res = await api.syncConnection(...args);
-        await refreshBankView(get());
+        if (res.status !== "awaiting_sms") await refreshBankView(get());
         return res;
     },
 
     async submitConnectionSms(...args) {
         if (isDemo()) throw new Error("Bank sync is not available in the demo");
         const res = await api.submitConnectionSms(...args);
-        await refreshBankView(get());
+        if (res.status !== "awaiting_sms") await refreshBankView(get());
         return res;
     },
 
