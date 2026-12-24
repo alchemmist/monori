@@ -1,9 +1,12 @@
 # Copyright (c) 2026
 """Receipt imports must never change ledger rows or cross accounts."""
 
+from contextlib import closing
+
 import pytest
 from fastapi.testclient import TestClient
 
+from monori.server.app.deps import conn
 from monori.server.tests.conftest import Api, login_as
 
 pytestmark = pytest.mark.integration
@@ -28,12 +31,21 @@ def test_preview_and_decisions(api: Api, client: TestClient) -> None:
     assert preview.json()["matched"] == 2
     assert client.get(url).json() == []
     assert client.post(URL + "?commit=true", files=files).json()["new"] == 3
+    assert all(e["linked"] is None for e in client.get(url).json())
+    assert client.post(URL + "?commit=true&auto_link=true", files=files).json()["matched"] == 2
     assert any(e["linked"] == refund for e in client.get(f"{URL}/{refund}").json())
     assert "secret" not in client.get(url).text
-    assert client.put(url, json={"previous": "a", "key": "c", "link": True}).is_success
-    assert client.put(url, json={"previous": "a", "key": "c", "link": False}).status_code == 409
-    assert client.put(url, json={"previous": "c", "key": "c", "link": False}).is_success
-    assert client.post(URL + "?commit=true", files=files).json()["new"] == 0
+    decision = {
+        "transaction_uid": client.get(url).json()[0]["transaction_uid"],
+        "previous": "a",
+        "key": "c",
+        "link": True,
+    }
+    assert client.put(url, json=decision).is_success
+    assert client.put(url, json=decision).status_code == 409
+    assert client.put(url, json={**decision, "previous": "c", "link": False}).is_success
+    report = client.post(URL + "?commit=true&auto_link=true", files=files).json()
+    assert (report["new"], report["cash_only"], report["skipped"]) == (0, 1, 2)
     assert all(x["manual"] and x["linked"] is None for x in client.get(url).json())
     assert api.tx_by(tx) == before
     client.headers.update(login_as(client, "another@example.com"))
@@ -70,12 +82,13 @@ def test_reject_oversized_export(client: TestClient) -> None:
 def test_match_after_transaction_arrives(api: Api, client: TestClient) -> None:
     """Re-evaluate open receipts but leave occupied transactions alone."""
     files = {"file": ("r.csv", HEADER + ROWS)}
-    upload = URL + "?commit=true"
+    upload = URL + "?commit=true&auto_link=true"
     assert client.post(upload, files=files).json()["unmatched"] == 2
     tx = api.tx("2026-03-01T10:00:00", -7250)
     assert client.post(upload, files=files).json()["matched"] == 1
     entries = client.get(f"{URL}/{tx}").json()
     assert next(e for e in entries if e["linked"] == tx) == {
+        "transaction_uid": entries[0]["transaction_uid"],
         "linked": tx,
         "manual": False,
         "receipt": {
@@ -92,9 +105,62 @@ def test_match_after_transaction_arrives(api: Api, client: TestClient) -> None:
     more = {"file": ("r.csv", HEADER + ROWS.replace("a,2026", "other,2026"))}
     assert client.post(upload, files=more).json()["matched"] == 0
     assert client.put(
-        f"{URL}/{tx}", json={"previous": "a", "key": "other", "link": False}
+        f"{URL}/{tx}",
+        json={
+            "transaction_uid": entries[0]["transaction_uid"],
+            "previous": "a",
+            "key": "other",
+            "link": False,
+        },
     ).is_success
-    assert client.post(upload, files=more).json()["skipped"] == 2
+    assert client.post(upload, files=more).json()["skipped"] == 1
+
+
+def test_changed_reimport(api: Api, client: TestClient) -> None:
+    """Never match a corrected receipt against the previously stored amount."""
+    upload = URL + "?commit=true&auto_link=true"
+    files = {"file": ("r.csv", HEADER + ROWS)}
+    assert client.post(upload, files=files).is_success
+    tx = api.tx("2026-03-01T10:00:00", -7250)
+    changed = {"file": ("r.csv", HEADER + ROWS.replace("72.50", "90.00"))}
+    for endpoint in (URL, upload):
+        result = client.post(endpoint, files=changed)
+        assert result.status_code == 409
+        assert "different metadata" in result.json()["detail"]
+    assert all(e["linked"] is None for e in client.get(f"{URL}/{tx}").json())
+
+
+def test_stale_identity_and_currency(api: Api, client: TestClient) -> None:
+    """A reused id, foreign account or foreign transaction cannot receive a RUB link."""
+    tx = api.tx("2026-03-01T10:00:00", -7250)
+    url = f"{URL}/{tx}"
+    assert client.post(URL + "?commit=true", files={"file": ("r.csv", HEADER + ROWS)}).is_success
+    body = {
+        "transaction_uid": client.get(url).json()[0]["transaction_uid"],
+        "key": "a",
+        "previous": None,
+        "link": True,
+    }
+    with closing(conn()) as db:
+        db.execute(
+            "UPDATE transactions SET uid=?,currency='USD' WHERE id=?",
+            ("11111111-1111-7111-8111-111111111111", tx),
+        )
+        db.commit()
+        assert client.get(url).json() == []
+        assert client.put(url, json=body).status_code == 409
+        db.execute("UPDATE transactions SET currency='RUB' WHERE id=?", (tx,))
+        db.commit()
+        assert client.put(url, json=body).status_code == 409
+        body["transaction_uid"] = client.get(url).json()[0]["transaction_uid"]
+        db.execute(
+            "UPDATE accounts SET currency='USD' WHERE id="
+            "(SELECT account_id FROM transactions WHERE id=?)",
+            (tx,),
+        )
+        db.commit()
+    assert client.get(url).json() == []
+    assert client.put(url, json=body).status_code == 409
 
 
 def test_ambiguous_and_delayed(api: Api, client: TestClient) -> None:
@@ -108,7 +174,8 @@ def test_ambiguous_and_delayed(api: Api, client: TestClient) -> None:
     assert report == {
         "new": 5,
         "matched": 0,
-        "skipped": 1,
+        "cash_only": 1,
+        "skipped": 0,
         "ambiguous": 4,
         "unmatched": 0,
         "windows": [3, 3, 3, 4],

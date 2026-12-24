@@ -11,6 +11,7 @@ from fastapi import HTTPException, Response, UploadFile
 from monori.server.app.auth import AuthenticatedUser
 from monori.server.app.db import connect
 from monori.server.app.routers import fns_receipts as fns
+from monori.server.app.routers.fns_receipts import _revision, _save
 
 USER = AuthenticatedUser(
     7, "test@example.com", "2026-01-01", is_admin=False, last_login=None, default_account_id=None
@@ -89,17 +90,20 @@ def test_upload_limit() -> None:
 @pytest.mark.usefixtures("ledger")
 def test_preview_and_link_ownership() -> None:
     """Check both signs, a three-day delay, cash and one-to-one manual replacements."""
-    expected = fns.Report(4, 2, 1, 1, 0, [2, 2, 2, 3], [0, 0, 0, 0])
+    expected = fns.Report(4, 2, 0, 1, 0, [2, 2, 2, 3], [0, 0, 0, 0], cash_only=1)
     assert fns.upload(USER, UploadFile(BytesIO(BATCH))) == expected
     assert fns.choices(USER, 20, Response()) == []
-    assert fns.upload(USER, UploadFile(BytesIO(BATCH)), commit=True) == expected
+    assert fns.upload(USER, UploadFile(BytesIO(BATCH)), commit=True, auto_link=True) == expected
     duplicate = (HEADER + PURCHASE.replace("abc", "copy")).encode()
     assert fns.upload(USER, UploadFile(BytesIO(duplicate))) == fns.Report(1, 0, 0, 0, 1)
     response = Response()
     choices = {e.receipt.key: e for e in fns.choices(USER, 20, response)}
     assert response.headers["Cache-Control"] == "no-store"
     assert set(choices) == {"abc", "cash", "extra"}
-    assert choices["abc"] == fns.Entry(fns.parse_receipts(BATCH)["abc"], 20, manual=False)
+    identity = choices["abc"].transaction_uid
+    assert choices["abc"] == fns.Choice(
+        fns.parse_receipts(BATCH)["abc"], 20, manual=False, transaction_uid=identity
+    )
     assert choices["cash"].linked is None
     assert choices["extra"].linked is None
     with pytest.raises(HTTPException) as denied:
@@ -108,22 +112,54 @@ def test_preview_and_link_ownership() -> None:
     assert denied.value.detail == "Transaction not found."
     for key, previous in [("refund", "abc"), ("unknown", "abc"), ("abc", None)]:
         with pytest.raises(HTTPException) as conflict:
-            fns.decide(USER, 20, fns.Decision(previous, key, link=True))
+            fns.decide(USER, 20, fns.Decision(previous, key, link=True, transaction_uid=identity))
         assert conflict.value.status_code == 409
         assert conflict.value.detail == "Receipt links changed. Reopen the dialog."
-    assert fns.decide(USER, 20, fns.Decision("abc", "extra", link=True)) is True
+    assert (
+        fns.decide(USER, 20, fns.Decision("abc", "extra", link=True, transaction_uid=identity))
+        is True
+    )
     changed = {e.receipt.key: e for e in fns.choices(USER, 20, Response())}
     assert changed["abc"].manual
     assert changed["abc"].linked is None
     assert changed["extra"].manual
     assert changed["extra"].linked == 20
-    assert fns.decide(USER, 20, fns.Decision("extra", "extra", link=False)) is True
-    assert fns.upload(USER, UploadFile(BytesIO(BATCH)), commit=True) == fns.Report(0, 0, 4)
-    assert fns.decide(USER, 23, fns.Decision(None, "extra", link=True)) is True
+    assert (
+        fns.decide(USER, 20, fns.Decision("extra", "extra", link=False, transaction_uid=identity))
+        is True
+    )
+    assert fns.upload(USER, UploadFile(BytesIO(BATCH)), commit=True) == fns.Report(
+        0, 0, 3, cash_only=1
+    )
+    other = fns.choices(USER, 23, Response())[0].transaction_uid
+    assert (
+        fns.decide(USER, 23, fns.Decision(None, "extra", link=True, transaction_uid=other)) is True
+    )
     assert all(e.linked is None for e in fns.choices(USER, 20, Response()))
     assert fns.upload(USER, UploadFile(BytesIO(duplicate))) == fns.Report(
         1, 1, 0, 0, 0, [1] * 4, [0] * 4
     )
+
+
+@pytest.mark.usefixtures("ledger")
+def test_stale_snapshot_and_reimport() -> None:
+    """No import may overwrite concurrent decisions or changed ledger data."""
+    with closing(fns.conn()) as db:
+        with pytest.raises(HTTPException) as missing:
+            _revision(db, 100)
+        assert missing.value.status_code == 404
+        rev = _revision(db, USER.id)
+        with pytest.raises(HTTPException) as stale:
+            _save(db, USER.id, rev + 1, {}, {"abc": fns.Entry(fns.parse_receipts(BATCH)["abc"])})
+        assert stale.value.status_code == 409
+    assert fns.upload(USER, UploadFile(BytesIO(BATCH)), commit=True).new == 4
+    assert all(e.linked is None for e in fns.choices(USER, 20, Response()))
+    with pytest.raises(HTTPException) as conflict:
+        fns.upload(USER, UploadFile(BytesIO(BATCH.replace(b"Cafe", b"Restaurant"))))
+    assert conflict.value.status_code == 409
+    with closing(fns.conn()) as db, pytest.raises(HTTPException) as changed:
+        _save(db, USER.id, rev, {}, {"abc": fns.Entry(fns.parse_receipts(BATCH)["abc"])})
+    assert changed.value.status_code == 409
 
 
 @pytest.mark.usefixtures("ledger")
