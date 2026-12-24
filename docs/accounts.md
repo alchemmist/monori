@@ -17,7 +17,8 @@ linking multiple accounts or rechecking a statement.
 Accounts live on the **Accounts** page in the sidebar. Each one has:
 
 - a **name** (unique),
-- a **type** — `card`, `cash`, `savings`, `other`, or `tracking` (off budget),
+- a **type** — `card`, `cash`, `savings`, or `other`,
+- an independent **Exclude from budget** checkbox,
 - an **icon and color** — a glyph from a small set plus a color; the glyph and
   its tile take the color (a saturated glyph over a translucent tint). Or **upload
   a custom image** (e.g. a bank logo), which replaces the glyph and color
@@ -51,9 +52,11 @@ account filter narrows every chart to a single account.
 
 ## Tracking accounts
 
-Choose **Tracking (off budget)** for long-term savings or assets that must not
-appear in **Available to budget**. The existing **Savings (on budget)** type
-continues to contribute to the budget; upgrading does not change existing accounts.
+Check **Exclude from budget** to track a balance without including it in
+**Available to budget**. Any account type can be on or off budget. For example,
+keep everyday cash on budget and a cash reserve off budget. The accounts list
+shows **On budget** or **Off budget** next to each type. New and existing
+accounts are on budget by default.
 
 Tracking opening balances, income, expenses, refunds and reconciliation adjustments
 stay outside the envelope budget and budget income/expense analytics. Account

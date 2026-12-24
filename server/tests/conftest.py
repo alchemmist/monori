@@ -34,6 +34,7 @@ STATEMENT = (
 @dataclass(frozen=True)
 class AccountOptions:
     account_type: str = "cash"
+    off_budget: bool = False
     icon: str = "wallet"
     color: str = "#5b6472"
     currency: str = "RUB"
@@ -133,6 +134,7 @@ class Api:
         body = {
             "name": name,
             "type": options.account_type,
+            "offBudget": options.off_budget,
             "icon": options.icon,
             "color": options.color,
             "currency": options.currency,

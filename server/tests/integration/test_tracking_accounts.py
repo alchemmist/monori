@@ -9,14 +9,22 @@ pytestmark = pytest.mark.integration
 
 def test_tracking_account_round_trip_and_scope_change(api: Api, client: TestClient) -> None:
     account = api.account(
-        "Long-term savings", AccountOptions(account_type="tracking", opening_balance=10000)
+        "Long-term savings",
+        AccountOptions(account_type="savings", opening_balance=10000, off_budget=True),
     )
-    assert api.acct(account).type == "tracking"
+    assert api.acct(account).type == "savings"
+    assert api.acct(account).off_budget
+    assert not api.acct(api.default_account()).off_budget
+    assert client.patch(f"/api/accounts/{account}", json={"offBudget": False}).status_code == 200
+    assert not api.acct(account).off_budget
+    assert client.patch(f"/api/accounts/{account}", json={"offBudget": True}).status_code == 200
     assert api.acct(account).opening_balance == 10000
     api.tx("2026-01-01", 100, TransactionOptions(account_id=account))
-    response = client.patch(f"/api/accounts/{account}", json={"type": "savings"})
+    assert client.patch(f"/api/accounts/{account}", json={"type": "cash"}).status_code == 200
+    assert api.acct(account).type == "cash"
+    response = client.patch(f"/api/accounts/{account}", json={"offBudget": False})
     assert response.status_code == 400
-    assert api.acct(account).type == "tracking"
+    assert api.acct(account).off_budget
     assert client.patch(f"/api/accounts/{account}", json={"name": "Investments"}).status_code == 200
     assert (
         client.delete(f"/api/accounts/{account}?reassignTo={api.default_account()}").status_code
@@ -28,7 +36,7 @@ def test_tracking_account_round_trip_and_scope_change(api: Api, client: TestClie
 def test_budget_transfer_requires_matching_owned_category(
     api: Api, client: TestClient, *, incoming: bool
 ) -> None:
-    tracking = api.account("Tracking", AccountOptions(account_type="tracking"))
+    tracking = api.account("Tracking", AccountOptions(off_budget=True))
     budget = api.default_account()
     expense = api.category("Savings", api.group("Expenses"))
     income = api.category("Withdrawal", api.group("Income", "income"))
@@ -95,24 +103,20 @@ def test_budget_transfer_requires_matching_owned_category(
     )
 
 
-@pytest.mark.parametrize("invalid", [42, "investment"])
-def test_invalid_account_type_lists_tracking(
-    api: Api, client: TestClient, invalid: int | str
-) -> None:
+@pytest.mark.parametrize("invalid", [42, "investment", "tracking"])
+def test_tracking_is_not_an_account_type(api: Api, client: TestClient, invalid: int | str) -> None:
     responses = [
         client.post("/api/accounts", json={"name": "Vault", "type": invalid}),
         client.patch(f"/api/accounts/{api.default_account()}", json={"type": invalid}),
     ]
     for response in responses:
         assert response.status_code == 400
-        assert (
-            response.json()["detail"] == "type must be one of card, cash, savings, other, tracking"
-        )
+        assert response.json()["detail"] == "type must be one of card, cash, savings, other"
 
 
 def test_internal_tracking_transfer_needs_no_category(api: Api, client: TestClient) -> None:
-    source = api.account("Broker", AccountOptions(account_type="tracking"))
-    target = api.account("Deposit", AccountOptions(account_type="tracking"))
+    source = api.account("Broker", AccountOptions(off_budget=True))
+    target = api.account("Deposit", AccountOptions(account_type="savings", off_budget=True))
     category = api.category("Investment", api.group("Expenses"))
     response = client.post(
         "/api/transfers",
@@ -137,7 +141,7 @@ def test_internal_tracking_transfer_needs_no_category(api: Api, client: TestClie
 def test_confident_pair_without_category_remains_reviewable(
     api: Api, client: TestClient, *, tracking_first: bool
 ) -> None:
-    tracking = api.account("Vault", AccountOptions(account_type="tracking"))
+    tracking = api.account("Vault", AccountOptions(off_budget=True))
     budget = api.default_account()
     source, target = (tracking, budget) if tracking_first else (budget, tracking)
     out = api.tx("2026-01-01", -300, TransactionOptions(account_id=source, description="Move"))
@@ -157,7 +161,7 @@ def test_confident_pair_without_category_remains_reviewable(
 
 
 def test_linking_bank_rows_preserves_budget_category(api: Api, client: TestClient) -> None:
-    tracking = api.account("Tracking", AccountOptions(account_type="tracking"))
+    tracking = api.account("Tracking", AccountOptions(off_budget=True))
     category = api.category("Savings", api.group("Goals"))
     outgoing = api.tx("2026-01-01", -300, TransactionOptions(category_id=category))
     incoming = api.tx("2026-01-01", 300, TransactionOptions(account_id=tracking))
@@ -168,7 +172,7 @@ def test_linking_bank_rows_preserves_budget_category(api: Api, client: TestClien
 
 
 def test_refund_links_cannot_bypass_the_budget_boundary(api: Api, client: TestClient) -> None:
-    tracking = api.account("Tracking", AccountOptions(account_type="tracking"))
+    tracking = api.account("Tracking", AccountOptions(off_budget=True))
     category = api.category("Purchase", api.group("Expenses"))
     purchase = api.tx("2026-01-01", -300, TransactionOptions(category_id=category))
     refund = api.tx("2026-01-02", 100, TransactionOptions(account_id=tracking))

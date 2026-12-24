@@ -49,6 +49,9 @@ class AccountResponse:
     currency: str
     sort: int
     archived: bool
+    off_budget: bool = Field(
+        default=False, serialization_alias="offBudget", validation_alias="offBudget"
+    )
     icon_image: str | None = Field(
         ..., serialization_alias="iconImage", validation_alias="iconImage"
     )
@@ -275,6 +278,7 @@ def serialize_account(account: AccountRecord) -> AccountResponse:
         currency=account.currency,
         sort=account.sort,
         archived=account.archived,
+        off_budget=account.off_budget,
         opening_balance=account.opening_balance,
         opening_date=account.opening_date,
         connection_id=account.connection_id,
@@ -471,7 +475,7 @@ def snapshot(c: DatabaseConnection, user_id: int, tx_limit: int | None = None) -
             serialize_account(AccountRecord.from_row(r))
             for r in cur.execute(
                 "SELECT id, name, type, icon, color, icon_image, currency, sort, archived,"
-                " opening_balance, opening_date, connection_id, bank_ref, card_tails"
+                " off_budget, opening_balance, opening_date, connection_id, bank_ref, card_tails"
                 " FROM accounts WHERE user_id=? ORDER BY sort, id",
                 uid,
             )

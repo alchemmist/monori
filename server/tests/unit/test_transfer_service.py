@@ -84,7 +84,7 @@ def tx_state(c: sqlite3.Connection) -> list[tuple[int, int, int | None, str | No
 def test_boundary_transfer_preserves_only_the_budget_category(
     ledger: sqlite3.Connection, tracking: int, category: int
 ) -> None:
-    ledger.execute("UPDATE accounts SET type='tracking' WHERE id=?", (tracking,))
+    ledger.execute("UPDATE accounts SET off_budget=1 WHERE id=?", (tracking,))
     pair = add_pair(ledger)
     ledger.execute("UPDATE transactions SET category_id=31 WHERE id=101")
     ledger.execute("UPDATE transactions SET category_id=32 WHERE id=102")
@@ -102,7 +102,7 @@ def test_boundary_transfer_preserves_only_the_budget_category(
 def test_boundary_transfer_uses_reviewed_accounts_and_explicit_category(
     ledger: sqlite3.Connection, tracking: int, category: int
 ) -> None:
-    ledger.execute("UPDATE accounts SET type='tracking' WHERE id=?", (tracking,))
+    ledger.execute("UPDATE accounts SET off_budget=1 WHERE id=?", (tracking,))
     add_pair(ledger)
     request = service.LinkRequest(
         101,
@@ -128,7 +128,7 @@ def test_boundary_transfer_uses_reviewed_accounts_and_explicit_category(
 def test_boundary_transfer_rejects_missing_wrong_and_unowned_categories(
     ledger: sqlite3.Connection, tracking: int, wrong: int
 ) -> None:
-    ledger.execute("UPDATE accounts SET type='tracking' WHERE id=?", (tracking,))
+    ledger.execute("UPDATE accounts SET off_budget=1 WHERE id=?", (tracking,))
     ledger.execute(
         "INSERT INTO category_groups (id,user_id,name,sort,type_id) VALUES (50,2,'Private',0,?)",
         (1 if tracking == 11 else 2,),
@@ -143,7 +143,7 @@ def test_boundary_transfer_rejects_missing_wrong_and_unowned_categories(
             "select a matching category on the budget side before linking this transfer"
         )
         assert tx_state(ledger) == original
-    ledger.execute("UPDATE accounts SET type='tracking'")
+    ledger.execute("UPDATE accounts SET off_budget=1")
     with pytest.raises(service.LinkError) as error:
         service.link(ledger, 1, service.LinkRequest(101, 102, category_id=wrong))
     assert str(error.value) == "only transfers across the budget boundary need a category"
@@ -155,7 +155,7 @@ def test_boundary_transfer_rejects_missing_wrong_and_unowned_categories(
 def test_refund_validation_rejects_either_direction_across_budget(
     ledger: sqlite3.Connection, tracking: int
 ) -> None:
-    ledger.execute("UPDATE accounts SET type='tracking' WHERE id=?", (tracking,))
+    ledger.execute("UPDATE accounts SET off_budget=1 WHERE id=?", (tracking,))
     pair = add_pair(ledger)
     ledger.execute("INSERT INTO refund_links (refund_tx_id,original_tx_id) VALUES (102,101)")
     with pytest.raises(HTTPException) as error:
@@ -165,12 +165,12 @@ def test_refund_validation_rejects_either_direction_across_budget(
     with pytest.raises(service.LinkError) as invalid:
         service.link(ledger, 1, pair)
     assert str(invalid.value) == "adjustments and linked refunds cannot become transfers"
-    ledger.execute("UPDATE accounts SET type='tracking'")
+    ledger.execute("UPDATE accounts SET off_budget=1")
     _validate_links(ledger, 101)
 
 
 def test_stale_split_cannot_clear_a_replacement_transfer(ledger: sqlite3.Connection) -> None:
-    ledger.execute("UPDATE accounts SET type='tracking' WHERE id=12")
+    ledger.execute("UPDATE accounts SET off_budget=1 WHERE id=12")
     pair = add_pair(ledger)
     request = service.LinkRequest(pair.out_tx_id, pair.in_tx_id, category_id=31)
     first = service.link(ledger, 1, request)

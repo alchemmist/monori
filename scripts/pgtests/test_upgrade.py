@@ -54,7 +54,7 @@ def test_refund_upgrade(pg_target, pg_source):
             db.execute((migrations / "0042_ledger_revision.sql").read_text())
         if version < "0043":
             db.execute((migrations / "0043_tracking_accounts.sql").read_text())
-        db.execute("INSERT INTO accounts (user_id,name,type) VALUES (1,'Vault','tracking')")
+        db.execute("INSERT INTO accounts (user_id,name,type,off_budget) VALUES (1,'Vault','savings',1)")
         db.commit()
         if version == "0036":
             link_refund(4, RefundBody(originalId=3, partUid=target), user_by_id(1))

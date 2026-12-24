@@ -18,8 +18,8 @@ pub(crate) struct Snapshot {
 #[serde(rename_all = "camelCase")]
 struct Bank {
     id: i64,
-    #[serde(rename = "type")]
-    kind: Option<String>,
+    #[serde(default)]
+    off_budget: bool,
     currency: Option<String>,
     opening_balance: Option<i64>,
     opening_date: Option<String>,
@@ -187,7 +187,7 @@ impl Snapshot {
         let tracking: BTreeSet<_> = self
             .accounts
             .iter()
-            .filter(|a| a.kind.as_deref() == Some("tracking"))
+            .filter(|a| a.off_budget)
             .map(|a| a.id)
             .collect();
         let mut accounts = BTreeSet::new();
@@ -756,7 +756,7 @@ impl Utility {
                 let mut sums = Map::<String, i128>::new();
                 let p = Period::parse(&floor)?;
                 for a in &snapshot.accounts {
-                    if a.kind.as_deref() == Some("tracking") {
+                    if a.off_budget {
                         continue;
                     }
                     if let Some(v) = a.opening_balance.filter(|n| *n != 0) {

@@ -43,7 +43,7 @@ PAIR_SIZE = 2
 
 LINKABLE_COLUMNS = (
     "SELECT t.id, t.date, t.amount, t.description, t.account_id, t.transfer_id,"
-    " a.type AS account_type, gt.transaction_sign"
+    " a.off_budget, gt.transaction_sign"
     " FROM transactions t JOIN accounts a ON a.id = t.account_id"
     " LEFT JOIN categories cat ON cat.id=t.category_id"
     " LEFT JOIN category_groups g ON g.id=cat.group_id AND g.user_id=a.user_id"
@@ -143,10 +143,10 @@ def _budget_category(
     source, target = targets
     out_row, in_row = rows
     accounts = c.execute(
-        "SELECT id, type FROM accounts WHERE user_id=? AND id IN (?, ?)",
+        "SELECT id, off_budget FROM accounts WHERE user_id=? AND id IN (?, ?)",
         (uid, source, target),
     ).fetchall()
-    tracking = {row_int(row, "id") for row in accounts if row["type"] == "tracking"}
+    tracking = {row_int(row, "id") for row in accounts if row_int(row, "off_budget")}
     if (source in tracking) == (target in tracking):
         if request.category_id is not None:
             msg = "only transfers across the budget boundary need a category"
@@ -386,11 +386,7 @@ def candidates(
 ) -> list[TransferCandidate]:
     """Handle candidates."""
     records = list(c.execute(LINKABLE_COLUMNS, (uid,)))
-    tracking = {
-        db_int(r["id"], "id")
-        for r in records
-        if db_str(r["account_type"], "account_type") == "tracking"
-    }
+    tracking = {db_int(r["id"], "id") for r in records if db_int(r["off_budget"], "off_budget")}
     signs = {
         db_int(r["id"], "id"): db_optional_int(r["transaction_sign"], "transaction_sign")
         for r in records

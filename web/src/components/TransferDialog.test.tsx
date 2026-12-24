@@ -78,8 +78,8 @@ describe("TransferDialog", () => {
         async (incoming) => {
             const scoped = buildSnapshot({
                 accounts: [
-                    { id: 1, name: "From", type: incoming ? "tracking" : "card" },
-                    { id: 2, name: "To", type: incoming ? "card" : "tracking" },
+                    { id: 1, name: "From", type: "cash", offBudget: incoming },
+                    { id: 2, name: "To", type: "cash", offBudget: !incoming },
                 ],
                 groups: [
                     { id: 1, kind: "income" },
@@ -128,7 +128,7 @@ describe("TransferDialog", () => {
             accounts: [
                 { id: 1, name: "Card" },
                 { id: 2, name: "Cash" },
-                { id: 3, name: "Vault", type: "tracking" },
+                { id: 3, name: "Vault", type: "savings", offBudget: true },
             ],
         });
         const { user } = renderDialog({ accounts: scoped.accounts });

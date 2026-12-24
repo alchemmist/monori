@@ -146,8 +146,6 @@ CARD_BUDGET_SECONDS = 90.0
 HISTORY_POLL_MS = (150, 300, 600, 1200, 2400)
 
 
-# Only follow a unique, visible history link from the selected source. Never
-# navigate to a URL supplied by the page or click a payment action in a dialog.
 _VISIBLE_DETAILS = """
     const selector = 'dialog[open], [role="dialog"], [aria-modal="true"], [popover]:popover-open';
     const dialogs = [...document.querySelectorAll(selector)].filter(el =>

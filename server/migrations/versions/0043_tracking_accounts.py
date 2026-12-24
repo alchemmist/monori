@@ -1,9 +1,7 @@
 # Copyright (c) 2026
 """
-Allow accounts outside the envelope budget.
+Allow any account type to be excluded from the budget.
 """
-
-import sqlite3
 
 from alembic import op
 
@@ -13,42 +11,21 @@ branch_labels = None
 depends_on = None
 
 
-def _replace_types(types: str) -> None:
-    connection = op.get_bind()
-    driver = connection.connection.driver_connection
-    if isinstance(driver, sqlite3.Connection) and not driver.in_transaction:
-        connection.exec_driver_sql("BEGIN IMMEDIATE")
-    triggers = connection.exec_driver_sql(
-        "SELECT name, sql FROM sqlite_master WHERE type='trigger'"
-    ).fetchall()
-    for name, _ in triggers:
-        quoted = connection.dialect.identifier_preparer.quote_identifier(name)
-        connection.exec_driver_sql(f"DROP TRIGGER {quoted}")
-    with op.batch_alter_table(
-        "accounts", naming_convention={"ck": "ck_%(table_name)s_type"}
-    ) as batch:
-        batch.drop_constraint("ck_accounts_type", type_="check")
-        batch.create_check_constraint("ck_accounts_type", f"type IN ({types})")
-    for _, sql in triggers:
-        connection.exec_driver_sql(sql)
-
-
 def upgrade() -> None:
     """
-    Preserve existing account types and allow tracking accounts.
+    Keep every existing account on budget.
     """
-    _replace_types("'card','cash','savings','other','tracking'")
+    op.execute(
+        "ALTER TABLE accounts ADD COLUMN off_budget INTEGER NOT NULL DEFAULT 0"
+        " CHECK (off_budget IN (0, 1))"
+    )
 
 
 def downgrade() -> None:
     """
-    Do not silently move tracking balances into the budget.
+    Prevent a downgrade from silently changing the budget.
     """
-    if (
-        op.get_bind()
-        .exec_driver_sql("SELECT 1 FROM accounts WHERE type='tracking' LIMIT 1")
-        .first()
-    ):
-        msg = "Remove tracking accounts before downgrading to 0042"
-        raise RuntimeError(msg)
-    _replace_types("'card','cash','savings','other'")
+    if op.get_bind().exec_driver_sql("SELECT 1 FROM accounts WHERE off_budget=1 LIMIT 1").first():
+        message = "Remove tracking accounts before downgrading"
+        raise RuntimeError(message)
+    op.execute("ALTER TABLE accounts DROP COLUMN off_budget")

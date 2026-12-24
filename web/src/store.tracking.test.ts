@@ -10,7 +10,13 @@ beforeEach(() => {
         snapshot: buildSnapshot({
             accounts: [
                 { id: 1, type: "savings", openingBalance: 5000, openingDate: "2026-01-01" },
-                { id: 2, type: "tracking", openingBalance: 10000, openingDate: "2026-01-01" },
+                {
+                    id: 2,
+                    type: "savings",
+                    offBudget: true,
+                    openingBalance: 10000,
+                    openingDate: "2026-01-01",
+                },
             ],
             groups: [
                 { id: 1, kind: "income" },
@@ -97,10 +103,11 @@ it("only locks scope for accounts with history, in both directions", async () =>
             }).transactions,
         },
     });
-    await expect(store.patchAccount(1, { type: "tracking" })).rejects.toThrow(/participation/);
+    await expect(store.patchAccount(1, { offBudget: true })).rejects.toThrow(/participation/);
     await expect(store.deleteAccount(1, 2)).rejects.toThrow(/boundary/);
-    await store.patchAccount(2, { type: "card" });
-    await store.patchAccount(2, { type: "tracking" });
+    await store.patchAccount(2, { offBudget: false });
+    expect(snapshot().accounts[1]?.offBudget).toBe(false);
+    await store.patchAccount(2, { offBudget: true });
     await store.deleteAccount(2, 1);
     expect(snapshot().accounts.map((a) => a.id)).toEqual([1]);
     await store.patchAccount(1, { type: "cash" });
@@ -109,7 +116,11 @@ it("only locks scope for accounts with history, in both directions", async () =>
 
 it("renames tracking accounts and reassigns only to another tracking account", async () => {
     const store = useStore.getState();
-    const target = await store.createAccount({ name: "Other vault", type: "tracking" });
+    const target = await store.createAccount({
+        name: "Other vault",
+        type: "cash",
+        offBudget: true,
+    });
     await store.createTransfer({
         fromAccountId: 2,
         toAccountId: 1,
@@ -118,7 +129,7 @@ it("renames tracking accounts and reassigns only to another tracking account", a
         date: "2026-01-02",
     });
     await store.patchAccount(2, { name: "Original" });
-    await store.patchAccount(2, { type: "tracking" });
+    await store.patchAccount(2, { type: "cash", offBudget: true });
     await store.deleteAccount(2, target);
     expect(snapshot().transactions[0]?.accountId).toBe(target);
     const transactions = snapshot().transactions;
@@ -152,10 +163,10 @@ it("protects hidden history from scope changes and reassigns it within scope", a
         ],
     }).transactions;
     useStore.setState({ hiddenTx });
-    await expect(store.patchAccount(2, { type: "cash" })).rejects.toThrow(/participation/);
+    await expect(store.patchAccount(2, { offBudget: false })).rejects.toThrow(/participation/);
     await expect(store.deleteAccount(2, 1)).rejects.toThrow(/boundary/);
     await expect(store.deleteCategory(2)).rejects.toThrow(/merge it first/);
-    const target = await store.createAccount({ name: "Other", type: "tracking" });
+    const target = await store.createAccount({ name: "Other", type: "cash", offBudget: true });
     await store.deleteAccount(2, target);
     expect(useStore.getState().hiddenTx?.[0]?.accountId).toBe(target);
 });
@@ -190,6 +201,12 @@ it("rejects a demo refund credited outside the budget", async () => {
     });
     await expect(useStore.getState().linkRefund(2, 1)).rejects.toThrow();
     expect(snapshot().transactions[1]?.refundOfId).toBeFalsy();
+    const store = useStore.getState();
+    await store.updateTransaction(2, { accountId: 1 });
+    await store.linkRefund(2, 1);
+    for (const id of [1, 2]) await store.updateTransaction(id, { accountId: 2 });
+    expect(snapshot().transactions.map((t) => t.accountId)).toEqual([1, 1]);
+    expect(snapshot().transactions.find((t) => t.id === 2)?.refundOfId).toBe(1);
 });
 
 it("rejects a missing or wrong category without creating demo rows", async () => {
@@ -219,7 +236,7 @@ it("preserves the budget category when converting and linking demo transactions"
     expect(snapshot().transactions.find((t) => t.id === 1)?.categoryId).toBe(2);
     expect(snapshot().transactions.find((t) => t.id === 3)?.categoryId).toBe(2);
     expect(budget().byCategory.get(2)![0]!.balance).toBe(0);
-    await expect(useStore.getState().patchAccount(2, { type: "savings" })).rejects.toThrow(
+    await expect(useStore.getState().patchAccount(2, { offBudget: false })).rejects.toThrow(
         /participation/,
     );
     await expect(useStore.getState().deleteAccount(2, 1)).rejects.toThrow(/boundary/);

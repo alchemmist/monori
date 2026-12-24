@@ -1113,7 +1113,7 @@ describe("TransactionsPage", () => {
 
     it("shows and reassigns only the budget leg without a clear option", async () => {
         seed({
-            accounts: [accounts[0]!, { ...accounts[1]!, type: "tracking" }],
+            accounts: [accounts[0]!, { ...accounts[1]!, offBudget: true }],
             groups: [...groups, { id: 3, name: "Goals", kind: "goal", sort: 2 }],
             categories: [
                 ...categories,

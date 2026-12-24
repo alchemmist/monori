@@ -129,6 +129,7 @@ describe("createAccount in the demo", () => {
             id: 6,
             name: "Wallet",
             type: "other",
+            offBudget: false,
             icon: "wallet",
             color: "#5b6472",
             iconImage: null,
@@ -144,6 +145,7 @@ describe("createAccount in the demo", () => {
         const id = await useStore.getState().createAccount({
             name: "Deposit",
             type: "savings",
+            offBudget: true,
             icon: "piggy",
             color: "#ff0000",
             iconImage: "img.png",
@@ -155,6 +157,7 @@ describe("createAccount in the demo", () => {
             id,
             name: "Deposit",
             type: "savings",
+            offBudget: true,
             icon: "piggy",
             color: "#ff0000",
             iconImage: "img.png",

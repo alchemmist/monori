@@ -240,6 +240,7 @@ def test_enum_requires_text_without_wrapping_type_errors(
             currency="EUR",
             sort=27,
             archived=False,
+            off_budget=True,
             opening_balance=-12345,
             opening_date="2025-01-02",
             connection_id=38,

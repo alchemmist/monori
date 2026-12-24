@@ -42,6 +42,7 @@ export interface Account {
     id: Id;
     name: string;
     type: string;
+    offBudget?: boolean;
     icon: string;
     color: string;
     iconImage: string | null;

@@ -1,6 +1,6 @@
 import { Link } from "react-router-dom";
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type CSSProperties } from "react";
-import { Button } from "@mantine/core";
+import { Button, Checkbox } from "@mantine/core";
 import { TrashBin } from "@gravity-ui/icons";
 import { isDemo, useStore } from "../store.js";
 import { DateField } from "./TransactionDateFilter.jsx";
@@ -27,8 +27,7 @@ const swatchStyle = (color: string): SwatchStyle => ({ "--swatch": color });
 const ACCOUNT_TYPES = [
     { value: "card", label: "Card" },
     { value: "cash", label: "Cash" },
-    { value: "savings", label: "Savings (on budget)" },
-    { value: "tracking", label: "Tracking (off budget)" },
+    { value: "savings", label: "Savings" },
     { value: "other", label: "Other" },
 ];
 
@@ -85,6 +84,12 @@ export function AccountEditTab({
 
     const [name, setName] = useState(account.name ?? "");
     const [type, setType] = useState(account.type ?? "other");
+    const [offBudget, setOffBudget] = useState(account.offBudget ?? false);
+    const hidden = useStore((s) => s.hiddenTx);
+    const hasHistory =
+        !isNew &&
+        (snapshot.transactions.some((t) => t.accountId === account.id) ||
+            hidden?.some((t) => t.accountId === account.id) === true);
     const [icon, setIcon] = useState(account.icon ?? "wallet");
     const [color, setColor] = useState(account.color ?? DEFAULT_ACCOUNT_COLOR);
     const [image, setImage] = useState(account.iconImage ?? "");
@@ -120,6 +125,7 @@ export function AccountEditTab({
             const body = {
                 name: name.trim(),
                 type,
+                offBudget,
                 icon,
                 color,
                 iconImage: image,
@@ -168,12 +174,17 @@ export function AccountEditTab({
                     autoFocus
                 />
                 <FSelect label="Type" value={type} onChange={setType} data={ACCOUNT_TYPES} />
-                <Txt tone="secondary" caption>
-                    {type === "tracking"
-                        ? "This balance is tracked but is not available for budgeting. Transfers to or from budget accounts need a category."
-                        : "This balance is available for budgeting, including savings accounts."}
-                    {!isNew && " Budget participation cannot change after transactions exist."}
-                </Txt>
+                <Checkbox
+                    label="Exclude from budget"
+                    checked={offBudget}
+                    disabled={hasHistory}
+                    onChange={(event) => setOffBudget(event.currentTarget.checked)}
+                    description={
+                        hasHistory
+                            ? "Budget participation cannot change after transactions exist."
+                            : "Keep the balance visible without adding it to Available to budget."
+                    }
+                />
                 <div>
                     <div className="appearance-head">
                         <Txt tone="secondary" caption>
@@ -271,7 +282,7 @@ export function AccountEditTab({
                 <DateField
                     label="Opening date"
                     field={dateField}
-                    title="When the account was opened — its opening balance counts as income of that month on the Budget page"
+                    title="When the account was opened"
                 />
                 <FTextInput
                     label="Card tails"
@@ -302,7 +313,9 @@ export function AccountDeleteDialog({
     onClose: () => void;
 }) {
     const { deleteAccount, notify } = useStore();
-    const others = accounts.filter((a) => a.id !== account.id);
+    const others = accounts.filter(
+        (a) => a.id !== account.id && (a.offBudget ?? false) === (account.offBudget ?? false),
+    );
     const [target, setTarget] = useState(others[0] ? String(others[0].id) : "");
     const [busy, setBusy] = useState(false);
 

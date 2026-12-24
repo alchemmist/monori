@@ -65,7 +65,7 @@ describe("API response type contracts", () => {
     });
 
     it("exposes the closed runtime domains", () => {
-        expect(accountTypeSchema.options).toEqual(["card", "cash", "savings", "other", "tracking"]);
+        expect(accountTypeSchema.options).toEqual(["card", "cash", "savings", "other"]);
         expect(categoryGroupKindSchema.options).toEqual(["income", "expense", "goal"]);
         expect(connectionStatusSchema.options).toContain("connected");
         expect(transactionSourceSchema.options).toContain("manual");

@@ -22,7 +22,6 @@ const TYPE_LABEL: Record<string, string> = {
     card: "Card",
     cash: "Cash",
     savings: "Savings",
-    tracking: "Tracking · off budget",
     other: "Other",
 };
 
@@ -36,6 +35,7 @@ interface AccountDrag {
 
 export default function AccountsPage() {
     const snapshot = useStore((s) => s.snapshot);
+    const hidden = useStore((s) => s.hiddenTx);
     const notify = useStore((s) => s.notify);
     const openTab = useStore((s) => s.openTab);
     if (!snapshot) throw new Error("accounts page requires a loaded snapshot");
@@ -55,9 +55,11 @@ export default function AccountsPage() {
     const balances = useMemo(() => accountBalances(snapshot), [snapshot]);
     const txCounts = useMemo(() => {
         const m = new Map<Id, number>();
-        for (const t of snapshot.transactions) m.set(t.accountId, (m.get(t.accountId) ?? 0) + 1);
+        for (const rows of [snapshot.transactions, hidden ?? []]) {
+            for (const t of rows) m.set(t.accountId, (m.get(t.accountId) ?? 0) + 1);
+        }
         return m;
-    }, [snapshot.transactions]);
+    }, [snapshot.transactions, hidden]);
 
     const commitOrder = (ids: Id[]) => {
         const reordered = ids
@@ -171,8 +173,9 @@ export default function AccountsPage() {
                             <AccountBadge account={a} size={32} />
                             <div className="account-row__main">
                                 <span className="account-row__name">{a.name}</span>
-                                <Tag theme={a.type === "tracking" ? "info" : "unknown"}>
-                                    {TYPE_LABEL[a.type] ?? a.type}
+                                <Tag theme="unknown">{TYPE_LABEL[a.type] ?? a.type}</Tag>
+                                <Tag theme={a.offBudget === true ? "info" : "unknown"}>
+                                    {a.offBudget === true ? "Off budget" : "On budget"}
                                 </Tag>
                                 {a.archived && <Tag theme="warning">archived</Tag>}
                                 {connection && (

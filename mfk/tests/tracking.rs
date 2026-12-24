@@ -5,8 +5,8 @@ fn snapshot() -> Value {
     json!({
         "accounts": [
             {"id":1,"type":"savings","openingBalance":5000,"openingDate":"2026-01-01"},
-            {"id":2,"type":"tracking","openingBalance":10000,"openingDate":"2026-01-01"},
-            {"id":3,"type":"tracking","openingBalance":0}
+            {"id":2,"type":"savings","offBudget":true,"openingBalance":10000,"openingDate":"2026-01-01"},
+            {"id":3,"type":"cash","offBudget":true,"openingBalance":0}
         ],
         "groups":[{"id":1,"kind":"income"},{"id":2,"kind":"expense"}],
         "categories":[{"id":1,"groupId":1},{"id":2,"groupId":2}],

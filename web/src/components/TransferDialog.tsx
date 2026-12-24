@@ -27,8 +27,8 @@ export default function TransferDialog({
     const [comment, setComment] = useState("");
     const [busy, setBusy] = useState(false);
     const [category, setCategory] = useState("");
-    const fromTracking = active.find((a) => String(a.id) === from)?.type === "tracking";
-    const toTracking = active.find((a) => String(a.id) === to)?.type === "tracking";
+    const fromTracking = active.find((a) => String(a.id) === from)?.offBudget === true;
+    const toTracking = active.find((a) => String(a.id) === to)?.offBudget === true;
     const crossesBudget = fromTracking !== toTracking;
     if (!snapshot) throw new Error("Transfer requires a loaded snapshot");
     const groups = new Map(snapshot.groups.map((g) => [g.id, g.kind]));

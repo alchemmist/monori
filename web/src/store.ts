@@ -1085,6 +1085,17 @@ export const useStore = create<StoreState>((set, get) => ({
                 });
             return;
         }
+        if (
+            isDemo() &&
+            patch.accountId != null &&
+            isTracking(snapshot, before.accountId) !== isTracking(snapshot, patch.accountId) &&
+            (before.refundOfId != null ||
+                snapshot.transactions.some((t) => t.refundOfId === txId) ||
+                get().hiddenTx?.some((t) => t.refundOfId === txId) === true)
+        ) {
+            get().notify({ title: "Refunds cannot cross the budget boundary", theme: "danger" });
+            return;
+        }
         if (before.refundOfId != null && patch.amount !== undefined && patch.amount <= 0) {
             set({
                 toast: {
@@ -1840,6 +1851,7 @@ export const useStore = create<StoreState>((set, get) => ({
                 id,
                 name: body.name,
                 type: body.type ?? "other",
+                offBudget: body.offBudget ?? false,
                 icon: body.icon ?? "wallet",
                 color: body.color ?? "#5b6472",
                 iconImage: body.iconImage == null || body.iconImage === "" ? null : body.iconImage,
@@ -1857,8 +1869,8 @@ export const useStore = create<StoreState>((set, get) => ({
     async patchAccount(id, patch) {
         const snapshot = requireSnapshot(get().snapshot);
         if (
-            patch.type !== undefined &&
-            isTracking(snapshot, id) !== (patch.type === "tracking") &&
+            patch.offBudget !== undefined &&
+            isTracking(snapshot, id) !== patch.offBudget &&
             hasAccountHistory(snapshot, get().hiddenTx, id)
         ) {
             throw new Error("Budget participation cannot change after transactions exist");
@@ -2545,7 +2557,7 @@ function hasAccountHistory(snapshot: Snapshot, hidden: Transaction[] | null, id:
 }
 
 function isTracking(snapshot: Snapshot, id: Id) {
-    return snapshot.accounts.some((account) => account.id === id && account.type === "tracking");
+    return snapshot.accounts.some((account) => account.id === id && account.offBudget === true);
 }
 
 function transferBudgetCategory(
