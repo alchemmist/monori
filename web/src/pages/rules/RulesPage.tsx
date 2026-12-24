@@ -490,12 +490,12 @@ export default function RulesPage({
                                             {category(r.category)}
                                         </span>
                                     </div>
-                                    <button className="count" onClick={start}>
+                                    <span className="flex">
                                         {count}
                                         {overlaps.some((x) => x.hits.includes(r.id)) && (
                                             <TriangleExclamation className="warn" />
                                         )}
-                                    </button>
+                                    </span>
                                     <div className="controls flex">
                                         <button
                                             role="switch"

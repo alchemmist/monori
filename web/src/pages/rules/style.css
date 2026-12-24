@@ -197,7 +197,7 @@
 }
 
 .rule-page .tabs button,
-.rule-page button:is(.icon, .count, .link, .warning, .name) {
+.rule-page button:is(.icon, .link, .warning, .name) {
     border: 0;
     background: none;
     padding: 0;
