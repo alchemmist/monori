@@ -1,0 +1,103 @@
+import { expect, it, vi, beforeEach, afterEach } from "vitest";
+import {
+    act,
+    fireEvent,
+    renderUI,
+    resetStore,
+    screen,
+    seed,
+    tx,
+    waitFor,
+    setPath,
+} from "../test/render.jsx";
+import { useStore } from "../store.js";
+import TabHost from "./TabHost.jsx";
+import TransactionsPage from "../pages/TransactionsPage.jsx";
+
+const send = vi.fn(),
+    terminate = vi.fn();
+let reply: (data: unknown) => void;
+let reject: () => void;
+beforeEach(() => {
+    resetStore();
+    setPath("/demo/transactions");
+    seed({ transactions: [tx(1), tx(2)] });
+    vi.stubGlobal(
+        "Worker",
+        class {
+            onmessage?: (e: { data: unknown }) => void;
+            onerror?: () => void;
+            postMessage(data: unknown) {
+                send(data);
+                reply = (data) => this.onmessage?.({ data });
+                reject = () => this.onerror?.();
+            }
+            terminate = terminate;
+        },
+    );
+});
+afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.clearAllMocks();
+    vi.useRealTimers();
+});
+async function open() {
+    const { user } = renderUI(
+        <>
+            <TransactionsPage />
+            <TabHost />
+        </>,
+    );
+    await user.click(screen.getByRole("button", { name: "SQL" }));
+    return user;
+}
+it("applies worker IDs and keeps the previous selection through errors, cancel and stale replies", async () => {
+    const user = await open();
+    await user.click(screen.getByText("Top 10 expenses"));
+    await user.click(screen.getByText("Run filter"));
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+    expect(send).toHaveBeenCalledWith(expect.objectContaining({ rows: [tx(1), tx(2)] }));
+    act(() => reply({ ids: new Set([2]) }));
+    expect(screen.queryByText("tx 1")).not.toBeInTheDocument();
+    const editor = screen.getByLabelText("SQL filter query");
+    fireEvent.change(editor, { target: { value: "broken" } });
+    fireEvent.keyDown(editor, { key: "Enter", metaKey: true });
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(2));
+    act(() => reply({ error: "Invalid statement" }));
+    expect(screen.getByText("Invalid statement")).toBeVisible();
+    await user.click(screen.getByText("Run filter"));
+    await user.click(screen.getByText("Cancel"));
+    act(() => reply({ ids: new Set([1]) }));
+    expect(screen.queryByText("tx 1")).not.toBeInTheDocument();
+    await user.click(screen.getByText("Run filter"));
+    act(() => reject());
+    expect(screen.getByText(/Unable to run SQLite/)).toBeVisible();
+    await user.click(screen.getByText("Run filter"));
+    act(() => {
+        useStore.setState({ hiddenTx: [tx(3, { hidden: true })] });
+        reply({ ids: new Set([1]) });
+    });
+    expect(screen.getByText(/Transactions changed/)).toBeVisible();
+    await user.click(screen.getByText("Clear filter"));
+    expect(screen.getByText("tx 1")).toBeInTheDocument();
+    expect(terminate).toHaveBeenCalledTimes(5);
+});
+it("refuses partial history and terminates expensive work", async () => {
+    const user = await open();
+    act(() => useStore.setState({ txProgress: { total: 20, loaded: 2 } }));
+    await user.click(screen.getByText("Run filter"));
+    expect(await screen.findByText(/Full history/)).toBeVisible();
+    expect(send).not.toHaveBeenCalled();
+    act(() => useStore.setState({ txProgress: null }));
+    vi.useFakeTimers();
+    fireEvent.click(screen.getByText("Run filter"));
+    await act(async () => vi.advanceTimersByTimeAsync(10001));
+    expect(screen.getByText(/Query timed out/)).toBeVisible();
+    expect(terminate).toHaveBeenCalledOnce();
+});
+it("recovers when a worker cannot start", async () => {
+    vi.stubGlobal("Worker", undefined);
+    const user = await open();
+    await user.click(screen.getByText("Run filter"));
+    expect(await screen.findByText(/Could not load/)).toBeVisible();
+});

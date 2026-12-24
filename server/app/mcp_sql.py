@@ -1,8 +1,8 @@
 # Copyright (c) 2026
 """MCP-only read-only filter. No caller-supplied SQL reaches the live database."""
 
+import asyncio
 import json
-import subprocess
 import sys
 from contextlib import closing
 from pathlib import Path
@@ -18,6 +18,8 @@ from monori.server.app.deps import conn
 _WORKERS = BoundedSemaphore(2)
 _MAX_ROWS = 100000
 _MAX_BYTES = 32000000
+_TIMEOUT = 5
+_SCRIPT = Path(__file__).with_name("sql_filter_worker.py")
 _PROJECTION = """
     SELECT t.id, t.date, t.amount, t.description, a.name, c.name, t.bank_category,
            t.comment, COALESCE(NULLIF(t.currency,''),a.currency), t.card,
@@ -30,7 +32,41 @@ _PROJECTION = """
 """
 
 
-def filter_transactions_sql(
+def _project(user_id: int, sql: str) -> bytes:
+    with closing(conn()) as db:
+        rows = db.execute(_PROJECTION, (user_id, _MAX_ROWS + 1)).fetchall()
+    if len(rows) > _MAX_ROWS:
+        raise HTTPException(413, "Ledger exceeds the 100,000 row SQL filter limit.")
+    data = json.dumps([sql, [tuple(row) for row in rows]], ensure_ascii=False).encode()
+    if len(data) > _MAX_BYTES:
+        raise HTTPException(413, "Ledger exceeds the SQL filter size limit.")
+    return data
+
+
+async def _execute(data: bytes) -> bytes:
+    child = await asyncio.create_subprocess_exec(
+        sys.executable,
+        "-I",
+        "-S",
+        str(_SCRIPT),
+        stdin=asyncio.subprocess.PIPE,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.DEVNULL,
+        env={},
+    )
+    try:
+        async with asyncio.timeout(_TIMEOUT):
+            output, _ = await child.communicate(data)
+    finally:
+        if child.returncode is None:
+            child.kill()
+            await child.communicate()
+    if child.returncode != 0:
+        raise HTTPException(422, "SQL filter exceeded execution limits.")
+    return output
+
+
+async def filter_transactions_sql(
     user: Annotated[AuthenticatedUser, Depends(current_user)],
     sql: Annotated[str, Query(min_length=1, max_length=8192)],
     limit: Annotated[int, Query(ge=1, le=1000)] = 100,
@@ -47,26 +83,13 @@ def filter_transactions_sql(
     if not _WORKERS.acquire(blocking=False):
         raise HTTPException(429, "SQL filters are busy. Retry shortly.")
     try:
-        with closing(conn()) as db:
-            rows = db.execute(_PROJECTION, (user.id, _MAX_ROWS + 1)).fetchall()
-        if len(rows) > _MAX_ROWS:
-            raise HTTPException(413, "Ledger exceeds the 100,000 row SQL filter limit.")
-        data = json.dumps([sql, [tuple(row) for row in rows]], ensure_ascii=False).encode()
-        if len(data) > _MAX_BYTES:
-            raise HTTPException(413, "Ledger exceeds the SQL filter size limit.")
-        child = subprocess.run(  # noqa: S603 - fixed executable and script; data only on stdin
-            [sys.executable, "-I", "-S", str(Path(__file__).with_name("sql_filter_worker.py"))],
-            input=data,
-            capture_output=True,
-            timeout=5,
-            check=True,
-            env={},
-        )
-        result = TypeAdapter(list[int] | str).validate_json(child.stdout)
+        data = await asyncio.to_thread(_project, user.id, sql)
+        output = await _execute(data)
+        result = TypeAdapter(list[int] | str).validate_json(output)
         if isinstance(result, str):
             raise HTTPException(422, result)
         return {"total": len(result), "ids": result[offset : offset + limit]}
-    except subprocess.SubprocessError as error:
+    except (TimeoutError, OSError) as error:
         raise HTTPException(422, "SQL filter exceeded execution limits.") from error
     finally:
         _WORKERS.release()
