@@ -1818,3 +1818,39 @@ def test_direct_feed_cannot_change_account_before_export(pilot: SyncCapabilities
     with pytest.raises(PublicConnectorError, match="did not retain"):
         connector.download_period(page, PullPlan.resolve(LEAP_DAY, SNAPSHOT, pilot))
     assert not page.download_triggered
+
+
+def test_stale_tbank_landing_reopens_home_before_credentials() -> None:
+    class Stale(FakePage):
+        @override
+        def goto(self, url: str, wait_until: str | None = None) -> None:
+            super().goto(url, wait_until)
+            if sum(event.kind == "goto" for event in self.log) == 1:
+                self.url = "https://id.tbank.ru/auth/error?return=/mybank/"
+
+    page = Stale(scenario="logged_in")
+    TBankConnector(CREDS).ensure_logged_in(page)
+    assert [event.argument for event in page.log if event.kind == "goto"] == [
+        TBankConnector.URL_HOME,
+        TBankConnector.URL_HOME,
+    ]
+    assert not any(event.kind == "fill" for event in page.log)
+
+
+def test_period_waits_for_bank_sso_return(
+    pilot: SyncCapabilities, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class Redirect(FakePage):
+        @override
+        def goto(self, url: str, wait_until: str | None = None) -> None:
+            super().goto(url, wait_until)
+            self.url = TBankConnector.URL_LOGIN
+
+    page = Redirect(scenario="logged_in")
+    connector = TBankConnector(CREDS, account_ref="test")
+    url = connector.operations_url(PullPlan.resolve(LEAP_DAY, SNAPSHOT, pilot))
+    monkeypatch.setattr(connector, "pause", lambda page, _ms: setattr(page, "url", url))
+    monkeypatch.setattr(tbank_mod, "read_feed", lambda *_args: [])
+    connector.download_period(page, PullPlan.resolve(LEAP_DAY, SNAPSHOT, pilot))
+    assert page.url == url
+    assert not any(event.kind == "fill" for event in page.log)

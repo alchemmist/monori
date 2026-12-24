@@ -94,12 +94,12 @@ def detail_url(ref: str | None) -> str | None:
 
 def tbank_operation_stamp(stamp: str, ref: str | None) -> str:
     """Refine a midnight posting heading only for same-day or prior-day operations."""
-    if not ref or not stamp.endswith("T00:00:00"):
+    if not ref or (stamp and not stamp.endswith("T00:00:00")):
         return stamp
     match = re.fullmatch(r"tbank:detail:[0-9]{1,32}:([0-9]{13})", ref)
     if not match:
         return stamp
     local = datetime.fromtimestamp(int(match[1]) // 1000, ZoneInfo("Europe/Moscow"))
-    if (datetime.fromisoformat(stamp).date() - local.date()).days not in (0, 1):
+    if stamp and (datetime.fromisoformat(stamp).date() - local.date()).days not in (0, 1):
         return stamp
     return local.replace(tzinfo=None).isoformat()

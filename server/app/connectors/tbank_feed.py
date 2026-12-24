@@ -37,7 +37,7 @@ _SELECTORS = """
    Array.from(document.querySelectorAll('main'))
      .find(el => visible(el) && el.querySelector(operation));
  const scope = feed || document;
- const selector = feed ? operation : '[data-operation-id], [data-qa-type="operation"]';
+ const selector = `${operation},[data-operation-id],[data-qa-type="operation"]`;
 """
 READ = (
     "(target) => {"
@@ -65,14 +65,15 @@ READ = (
    const title = text('title') || text('description');
    const amount = text('amount');
    const stamp = r.querySelector('time')?.dateTime || r.dataset.date || day;
-   if (!stamp || !title || !amount) continue;
+   if (!title || !amount) continue;
    const href = link?.href || '';
-   const interactive = feed && !href &&
-     r.matches(operation) &&
-     r.hasAttribute('data-interactive') && r.dataset.interactive !== 'false';
+   const interactive = !href && r.dataset.interactive !== 'false' &&
+     !r.matches('[disabled],[aria-disabled="true"],input,button[type="submit"]') &&
+     !r.closest('form');
+   if (!stamp && !interactive && !href.includes('operationTime=')) continue;
    let key = r.dataset.operationId || '';
    if (interactive && key) key = `anonymous:detail:id:${key}`;
-   if (feed && !key && !href) {
+   if (!key && !href) {
      const group = JSON.stringify([stamp, title, amount, text('card').slice(-4),
        text('category') || text('subtitle'), text('mcc'), r.dataset.status || '']);
      const occurrence = copies.get(group) || 0;
@@ -180,9 +181,13 @@ class _Entry:
         cents = bank_amount(match[1] + match[2] + ("." + match[3] if match[3] else ""))
         if cents is None:
             raise PublicConnectorError(ERROR)
-        stamp = _timestamp(self.stamp, today, end)
+        if not self.stamp and not (
+            key.startswith("anonymous:detail:") or (ref and ref.startswith("tbank:detail:"))
+        ):
+            raise PublicConnectorError(ERROR)
+        stamp = _timestamp(self.stamp, today, end).isoformat() if self.stamp else ""
         return key, SyncRow(
-            stamp.isoformat(),
+            stamp,
             cents,
             self.title,
             self.category,
@@ -311,7 +316,8 @@ def _resolve_view(
             raise PublicConnectorError(msg)
         identity = key
         if key.startswith("anonymous:detail:") and (
-            plan is None
+            not row.date
+            or plan is None
             or plan.period.contains(date.fromisoformat(row.date[:10]))
             or (
                 row.date.endswith("T00:00:00")
@@ -326,7 +332,8 @@ def _resolve_view(
         if identity in resolved:
             raise PublicConnectorError(ERROR)
         stamp = tbank_operation_stamp(resolved_row.date, resolved_row.bank_operation)
-        resolved[identity] = replace(resolved_row, date=stamp)
+        if stamp:
+            resolved[identity] = replace(resolved_row, date=stamp)
     return resolved
 
 

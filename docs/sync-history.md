@@ -126,8 +126,12 @@ T-Bank sync reads the operation list in the browser by default. If no rows
 appear, it opens the dedicated `/mybank/operations/feed/` route once with
 the same account and dates. If both views are empty it returns to the original
 page for CSV export without links. The reader
-checks account and dates and samples before scrolling. Rows missing a day
-are omitted. For anonymous rows the reader retains the largest number of
+checks account and dates and samples before scrolling. For rows without links the reader clicks the operation, waits for the bank's
+operation ID and timestamp, closes the detail and verifies the original URL.
+This does not require a `data-interactive` marker. An explicitly disabled row
+is not clicked. Rows missing a day require a validated detail timestamp.
+An initial SSO error before credentials are submitted allows one fresh home
+navigation; submitted login challenges are never automatically replayed. For anonymous rows the reader retains the largest number of
 identical occurrences seen together; repeats split across views can be missed.
 It stops after five reads without new rows or scroll progress, 200 views or a
 120-second budget. It never

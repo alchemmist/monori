@@ -40,7 +40,7 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from time import monotonic
 from typing import ClassVar, Never, override
-from urllib.parse import quote, urlencode
+from urllib.parse import quote, urlencode, urlsplit
 from zoneinfo import ZoneInfo
 
 from monori.common import JsonValue
@@ -104,7 +104,7 @@ LOGIN_BLOCKED = "T-Bank blocked sign-in. Check access in the bank app before ret
 LOGIN_FAILED = "T-Bank sign-in did not reach the account page. Check your login and try again."
 OPERATIONS_FAILED = "T-Bank could not open the operations export. Check the linked account."
 EXPORT_FAILED = "T-Bank did not download the CSV statement. Try a shorter period."
-LOGIN_EXPIRED = "The TBank login session expired or rejected the code. Start bank sync again."
+LOGIN_EXPIRED = "T-Bank login session expired. Start bank sync again."
 STATEMENT_INVALID = "The TBank statement could not be parsed. The export format may have changed."
 STATEMENT_EMPTY = "TBank returned an empty statement. Check the selected account and export period."
 
@@ -318,7 +318,12 @@ class TBankPlaywrightConnector(PlaywrightConnector):
 
     def is_logged_in(self, page: _Page) -> bool:
         """Return True when current page appears to be a logged-in bank state."""
-        if "/mybank" not in page.url:
+        location = urlsplit(page.url)
+        if not (
+            location.scheme == "https"
+            and location.netloc == "www.tbank.ru"
+            and (location.path == "/mybank" or location.path.startswith("/mybank/"))
+        ):
             return False
         return not (
             page.query_selector(self.SEL_PHONE)
@@ -468,6 +473,14 @@ class TBankPlaywrightConnector(PlaywrightConnector):
     def _login(self, page: _Page) -> None:
         self._open_home(page)
         self.pause(page, 1_500)
+        # A stale saved session can land on SSO error before any challenge is submitted.
+        if urlsplit(page.url).path.rstrip("/") == "/auth/error":
+            self._require_sign_in_origin(page)
+            self._raise_if_access_denied(page)
+            if not self.cancelled.is_set():
+                self._open_home(page)
+                self.pause(page, 1_500)
+            self._raise_if_auth_error(page)
         self.shot(page, "01-open")
         if self.is_logged_in(page):
             return
@@ -547,7 +560,7 @@ class TBankPlaywrightConnector(PlaywrightConnector):
 
     @staticmethod
     def _raise_if_auth_error(page: _Page) -> None:
-        if "/auth/error" in page.url:
+        if urlsplit(page.url).path.startswith("/auth/error"):
             raise PublicConnectorError(LOGIN_EXPIRED)
 
     def _fill_credential(self, page: _Page, selector: str, name: str) -> None:
@@ -632,6 +645,16 @@ class TBankPlaywrightConnector(PlaywrightConnector):
         page.goto(url, wait_until="domcontentloaded")
         self._raise_if_auth_error(page)
         self._raise_if_access_denied(page)
+        if page.url.startswith((self.URL_LOGIN, "https://id.tbank.ru/")):
+            # Allow the bank's own SSO redirect to finish without sending any credentials.
+            for _ in range(10):
+                if self.cancelled.is_set():
+                    raise PublicConnectorError(OPERATIONS_FAILED)
+                self.pause(page, 300)
+                self._raise_if_auth_error(page)
+                self._raise_if_access_denied(page)
+                if not page.url.startswith((self.URL_LOGIN, "https://id.tbank.ru/")):
+                    break
         issue = scope_issue(page.url, url)
         recoverable = ("scope_home", "scope_missing", "scope_path")
         if issue is not None and issue in recoverable:
@@ -669,6 +692,9 @@ class TBankPlaywrightConnector(PlaywrightConnector):
             return read_feed(page, plan, url)
         except FeedUnavailableError:
             _check_location(page, url)
+            logging.getLogger(__name__).warning(
+                "T-Bank: no readable feed on either route; using CSV without operation links"
+            )
             page.goto(url, wait_until="domcontentloaded")
             _check_location(page, url)
             raise
