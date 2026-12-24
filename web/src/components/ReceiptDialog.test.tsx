@@ -63,6 +63,23 @@ it("sends the CSV as multipart data and preserves the previous link on unlink", 
     expect(opts?.body instanceof FormData && opts.body.get("file")).toBe(file);
 });
 
+it("keeps the refund visible if unlinking fails without an error message", async () => {
+    vi.spyOn(api, "receiptChoices").mockResolvedValue([
+        {
+            receipt: { ...receipt, seller: "", operation: 2, amount: 7250 },
+            linked: tx.id,
+            manual: true,
+        },
+    ]);
+    vi.spyOn(api, "decideReceipt").mockRejectedValue(null);
+    const { user } = renderUI(<ReceiptDialog tx={{ ...tx, amount: 7250 }} onClose={vi.fn()} />);
+    await user.click(await screen.findByText("Unlink receipt"));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+        "Could not update receipts. Please retry.",
+    );
+    expect(screen.getByText(/Refund/)).toHaveTextContent("INN 123");
+});
+
 it("reports loading failures without showing a successful empty result", async () => {
     vi.spyOn(api, "receiptChoices").mockRejectedValue(new Error("offline"));
     renderUI(<ReceiptDialog tx={tx} onClose={vi.fn()} />);
@@ -91,6 +108,33 @@ it("allows excluding a suggestion without changing the existing receipt", async 
     expect(decide).toHaveBeenCalledWith(tx.id, "current", "r1", false);
     expect(await screen.findByRole("alert")).toHaveTextContent("Receipt links changed.");
     expect(screen.getByText(/Other/)).toBeInTheDocument();
+});
+
+it("cancels preview and blocks a new upload after switching accounts", async () => {
+    vi.spyOn(api, "receiptChoices").mockResolvedValue([]);
+    const upload = vi.spyOn(api, "importReceipts").mockResolvedValue({
+        new: 1,
+        matched: 1,
+        ambiguous: 0,
+        unmatched: 0,
+        skipped: 0,
+        windows: [1, 1, 1, 1],
+        conflicts: [0, 0, 0, 0],
+    });
+    const { user } = renderUI(<ReceiptDialog tx={tx} onClose={vi.fn()} />);
+    await screen.findByText(/No available receipts/);
+    const chooseFile = async () => {
+        const input = document.querySelector<HTMLInputElement>('input[type="file"]');
+        if (!input) throw new Error("Missing file input");
+        await user.upload(input, new File(["csv"], "receipts.csv", { type: "text/csv" }));
+    };
+    await chooseFile();
+    await user.click(await screen.findByText("Cancel"));
+    expect(screen.queryByText("Import receipts")).toBeNull();
+    localStorage.setItem("monori_token", "different-session");
+    await chooseFile();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Account changed");
+    expect(upload).toHaveBeenCalledTimes(1);
 });
 
 it("previews before importing and offers delayed matches for manual linking", async () => {

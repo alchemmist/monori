@@ -412,6 +412,19 @@ describe("TransactionsPage", () => {
         expect(useStore.getState().toast?.title).toBe("Link to 2 transactions copied");
     });
 
+    it("opens and closes receipts for a single transaction from the dock", async () => {
+        seed({ accounts, transactions: [tx(1), tx(2)] });
+        vi.mocked(api.receiptChoices).mockResolvedValueOnce([]);
+        const { user } = renderUI(<TransactionsPage />);
+        await user.click(screen.getByLabelText("Select transaction 1"));
+        await user.click(screen.getByRole("button", { name: "FNS receipt" }));
+        expect(api.receiptChoices).toHaveBeenCalledWith(1);
+        await user.click(await screen.findByRole("button", { name: "Close dialog" }));
+        expect(screen.queryByRole("dialog")).toBeNull();
+        await user.click(screen.getByLabelText("Select transaction 2"));
+        expect(screen.queryByRole("button", { name: "FNS receipt" })).toBeNull();
+    });
+
     it("copies selected rows without dropping the selection on failure", async () => {
         seed({ accounts, transactions: [tx(1)] });
         const notify = vi.fn();

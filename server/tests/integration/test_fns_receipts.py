@@ -59,6 +59,14 @@ def test_reject_invalid_batch(client: TestClient, rows: str) -> None:
     assert result.json() == {"detail": "Expected a valid receipts.csv from lkdr_parser."}
 
 
+def test_reject_oversized_export(client: TestClient) -> None:
+    """Reject oversized uploads before parsing any rows."""
+    files = {"file": ("r.csv", b"x" * (8 * 1024 * 1024 + 1))}
+    result = client.post(URL, files=files)
+    assert result.status_code == 413
+    assert result.json() == {"detail": "Choose a CSV smaller than 8 MB."}
+
+
 def test_match_after_transaction_arrives(api: Api, client: TestClient) -> None:
     """Re-evaluate open receipts but leave occupied transactions alone."""
     files = {"file": ("r.csv", HEADER + ROWS)}
