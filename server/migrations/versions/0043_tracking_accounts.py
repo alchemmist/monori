@@ -1,5 +1,7 @@
 # Copyright (c) 2026
-"""Allow accounts outside the envelope budget."""
+"""
+Allow accounts outside the envelope budget.
+"""
 
 from alembic import op
 
@@ -26,12 +28,16 @@ def _replace_types(types: str) -> None:
 
 
 def upgrade() -> None:
-    """Preserve existing account types and allow tracking accounts."""
+    """
+    Preserve existing account types and allow tracking accounts.
+    """
     _replace_types("'card','cash','savings','other','tracking'")
 
 
 def downgrade() -> None:
-    """Do not silently move tracking balances into the budget."""
+    """
+    Do not silently move tracking balances into the budget.
+    """
     if (
         op.get_bind()
         .exec_driver_sql("SELECT 1 FROM accounts WHERE type='tracking' LIMIT 1")

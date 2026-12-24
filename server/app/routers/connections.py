@@ -429,7 +429,6 @@ def _finish_account(
     rows, redelivered = result.rows, 0
     manual = isinstance(result, PeriodResult)
     if not manual:
-        # Redelivered rows can carry links missing from earlier syncs.
         if any(item.bank_operation for item in rows):
             original = {account_id: rows} if scoped else _route_rows(c, uid, account_id, rows)[0]
             pending = [(target, item) for target, items in original.items() for item in items]
