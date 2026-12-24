@@ -90,7 +90,6 @@ export default function ReceiptDialog({ tx, onClose }: { tx: Tx; onClose: () => 
             return link ? "Receipt linked." : "Receipt excluded from automatic matching.";
         });
     }
-    const report = preview?.report;
     return (
         <AppDialog title="FNS receipt" onClose={onClose}>
             <Stack gap="md">
@@ -107,13 +106,14 @@ export default function ReceiptDialog({ tx, onClose }: { tx: Tx; onClose: () => 
                 ) : (
                     notice && <Text role="status">{notice}</Text>
                 )}
-                {preview && report ? (
+                {preview ? (
                     <>
                         <Text fw={500}>Import preview for all accounts</Text>
                         <Text size="sm">
-                            {report.new} new receipts · {report.matched} automatic links ·{" "}
-                            {report.ambiguous} to review · {report.unmatched} without matches ·{" "}
-                            {report.skipped} skipped
+                            {preview.report.new} new receipts · {preview.report.matched} automatic
+                            links · {preview.report.ambiguous} to review ·{" "}
+                            {preview.report.unmatched} without matches · {preview.report.skipped}{" "}
+                            skipped
                         </Text>
                         <Text size="sm">
                             Only unique same-day pairs are linked automatically. Wider date ranges
@@ -122,10 +122,10 @@ export default function ReceiptDialog({ tx, onClose }: { tx: Tx; onClose: () => 
                         <Table
                             data={{
                                 head: ["Date range", "With matches", "Conflicts"],
-                                body: report.windows.map((hits, i) => [
+                                body: preview.report.windows.map((hits, i) => [
                                     i === 0 ? "Same day" : `±${i} ${i === 1 ? "day" : "days"}`,
                                     hits,
-                                    report.conflicts[i],
+                                    preview.report.conflicts[i],
                                 ]),
                             }}
                         />

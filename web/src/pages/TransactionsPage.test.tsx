@@ -413,13 +413,31 @@ describe("TransactionsPage", () => {
         expect(useStore.getState().toast?.title).toBe("Link to 2 transactions copied");
     });
 
+    it("does not offer receipt linking for a mixed transfer and purchase selection", async () => {
+        seed({
+            accounts,
+            transactions: [
+                tx(1),
+                tx(11, { amount: -300, transferId: "p" }),
+                tx(12, { amount: 300, accountId: 2, transferId: "p" }),
+            ],
+        });
+        const { user } = renderUI(<TransactionsPage />);
+        await user.click(screen.getByRole("button", { name: "Hide" }));
+        await user.click(screen.getByRole("checkbox", { name: "Transfers (1)" }));
+        await user.keyboard("{Escape}");
+        await user.click(screen.getByLabelText("Select transaction 1"));
+        await user.click(screen.getByLabelText("Select transfer p"));
+        expect(screen.queryByRole("button", { name: "FNS receipt" })).toBeNull();
+    });
+
     it("opens and closes receipts for a single transaction from the dock", async () => {
         seed({ accounts, transactions: [tx(1), tx(2)] });
-        vi.mocked(api.receiptChoices).mockResolvedValueOnce([]);
+        const choices = vi.mocked(api).receiptChoices.mockResolvedValueOnce([]);
         const { user } = renderUI(<TransactionsPage />);
         await user.click(screen.getByLabelText("Select transaction 1"));
         await user.click(screen.getByRole("button", { name: "FNS receipt" }));
-        expect(api.receiptChoices).toHaveBeenCalledWith(1);
+        expect(choices).toHaveBeenCalledWith(1);
         await user.click(await screen.findByRole("button", { name: "Close dialog" }));
         expect(screen.queryByRole("dialog")).toBeNull();
         await user.click(screen.getByLabelText("Select transaction 2"));

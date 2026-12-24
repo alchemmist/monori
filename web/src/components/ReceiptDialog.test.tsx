@@ -135,10 +135,50 @@ it("suggests only unassigned automatic matches within three calendar days in eit
     ).toEqual([undefined, "Before", "After", "Late", "Early", "Excluded", "Opposite"]);
 });
 
+it("never suggests cash receipts for a zero-amount transaction", async () => {
+    vi.spyOn(api, "receiptChoices").mockResolvedValue([
+        { receipt: { ...receipt, amount: 0 }, linked: null, manual: false },
+    ]);
+    const { user } = renderUI(<ReceiptDialog tx={{ ...tx, amount: 0 }} onClose={vi.fn()} />);
+    await user.click(await screen.findByText("Search by seller, date or amount"));
+    expect(screen.getByText("Other receipts")).toBeVisible();
+    expect(screen.queryByText("Same amount within 3 days")).toBeNull();
+});
+
+it("clears old feedback and prevents duplicate writes during retry", async () => {
+    vi.spyOn(api, "receiptChoices").mockResolvedValue([{ receipt, linked: tx.id, manual: false }]);
+    let release!: () => void;
+    const pending = new Promise<boolean>((resolve) => {
+        release = () => resolve(true);
+    });
+    const decide = vi
+        .spyOn(api, "decideReceipt")
+        .mockRejectedValueOnce(new Error("Retry unlink"))
+        .mockReturnValueOnce(pending);
+    const { user } = renderUI(<ReceiptDialog tx={tx} onClose={vi.fn()} />);
+    await user.click(await screen.findByText("Unlink receipt"));
+    await screen.findByText("Retry unlink");
+    await user.click(screen.getByText("Unlink receipt"));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByRole("button", { name: "Unlink receipt" })).toBeDisabled();
+    await act(async () => {
+        release();
+        await pending;
+    });
+    expect(screen.getByRole("status")).toHaveTextContent(
+        "Receipt excluded from automatic matching.",
+    );
+    decide.mockRejectedValueOnce(new Error("Offline"));
+    await user.click(screen.getByText("Unlink receipt"));
+    await screen.findByRole("alert");
+    expect(screen.queryByRole("status")).toBeNull();
+});
+
 it("reports loading failures without showing a successful empty result", async () => {
     vi.spyOn(api, "receiptChoices").mockRejectedValue(new Error("offline"));
     renderUI(<ReceiptDialog tx={tx} onClose={vi.fn()} />);
     expect(await screen.findByRole("alert")).toHaveTextContent("Could not load receipts");
+    expect(screen.queryByRole("status")).toBeNull();
     expect(screen.queryByText(/No available receipts/)).not.toBeInTheDocument();
 });
 
@@ -227,7 +267,7 @@ it("previews before importing and offers delayed matches for manual linking", as
     expect(upload).toHaveBeenCalledExactlyOnceWith(file, false);
     await user.click(screen.getByText("Import receipts"));
     expect(upload).toHaveBeenLastCalledWith(file, true);
-    expect(await screen.findByText("1 receipts imported, 0 linked.")).toBeVisible();
+    expect(await screen.findByRole("status")).toHaveTextContent("1 receipts imported, 0 linked.");
     expect(screen.queryByText(/No available receipts/)).toBeNull();
     await user.click(await screen.findByText("Search by seller, date or amount"));
     await user.click(await screen.findByText(/Market/));
@@ -235,6 +275,7 @@ it("previews before importing and offers delayed matches for manual linking", as
     expect(decide).toHaveBeenCalledWith(tx.id, null, "r1", true);
     expect(await screen.findByText("Linked manually")).toBeInTheDocument();
     expect(screen.getByText(/Purchase/)).toBeVisible();
+    expect(screen.queryByText(/receipts imported/)).toBeNull();
     expect(screen.getByText("Unlink receipt")).toBeEnabled();
     expect(screen.queryByText("Replace receipt")).toBeNull();
 });
