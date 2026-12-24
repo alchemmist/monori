@@ -21,6 +21,7 @@ from monori.server.app import sql_filter_worker
         ),
         ("SELECT amount FROM transactions", "Return exactly one id column from transactions."),
         ("SELECT 99 as id", "Expected transaction IDs from this ledger."),
+        ("SELECT 1.0 as id", "Expected transaction IDs from this ledger."),
         ("DELETE FROM transactions", "not authorized"),
     ],
 )
@@ -80,3 +81,31 @@ def test_read_policy() -> None:
         sql_filter_worker.authorize(sqlite3.SQLITE_UPDATE, "transactions", None, None, None)
         == sqlite3.SQLITE_DENY
     )
+
+
+def test_limits_before_first_query(monkeypatch: pytest.MonkeyPatch) -> None:
+    db = sqlite3.connect(":memory:")
+    seen: list[int] = []
+
+    def trace(statement: str) -> None:
+        if statement == "SELECT id FROM transactions":
+            seen.extend(
+                db.getlimit(key)
+                for key in (
+                    sqlite3.SQLITE_LIMIT_LENGTH,
+                    sqlite3.SQLITE_LIMIT_COLUMN,
+                    sqlite3.SQLITE_LIMIT_ATTACHED,
+                )
+            )
+
+    db.set_trace_callback(trace)
+    db.set_authorizer(
+        lambda action, name, *_: (
+            sqlite3.SQLITE_IGNORE
+            if action == sqlite3.SQLITE_PRAGMA and name == "hard_heap_limit"
+            else sqlite3.SQLITE_OK
+        )
+    )
+    monkeypatch.setattr(sqlite3, "connect", lambda _: db)
+    assert sql_filter_worker.select_ids("SELECT id FROM transactions", []) == []
+    assert seen == [1000000, 64, 0]
