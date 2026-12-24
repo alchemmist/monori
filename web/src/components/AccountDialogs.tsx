@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState, type ChangeEvent, type CSSPropert
 import { Button, Checkbox } from "@mantine/core";
 import { TrashBin } from "@gravity-ui/icons";
 import { isDemo, useStore } from "../store.js";
+import { api } from "../api.js";
 import { DateField } from "./TransactionDateFilter.jsx";
 import { useDateField } from "./useDateField.js";
 import { reconciliationDelta } from "../engine/kernel.js";
@@ -305,26 +306,51 @@ export function AccountEditTab({
 export function AccountDeleteDialog({
     account,
     accounts,
-    txCount,
     onClose,
 }: {
     account: Account;
     accounts: Account[];
-    txCount: number;
     onClose: () => void;
 }) {
-    const { deleteAccount, notify } = useStore();
+    const { deleteAccount, notify, snapshot, hiddenTx } = useStore();
+    const [txCount, setTxCount] = useState<number | "failed" | null>(null);
+    useEffect(() => {
+        setTxCount(null);
+        if (isDemo()) {
+            if (snapshot) {
+                setTxCount(
+                    [...snapshot.transactions, ...(hiddenTx ?? [])].filter(
+                        (t) => t.accountId === account.id,
+                    ).length,
+                );
+            }
+            return;
+        }
+        let current = true;
+        void api.accountTransactionCount(account.id).then(
+            (total) => {
+                if (current) setTxCount(total);
+            },
+            () => {
+                if (current) setTxCount("failed");
+            },
+        );
+        return () => {
+            current = false;
+        };
+    }, [account.id, snapshot, hiddenTx]);
     const others = accounts.filter(
         (a) => a.id !== account.id && (a.offBudget ?? false) === (account.offBudget ?? false),
     );
-    const [target, setTarget] = useState(others[0] ? String(others[0].id) : "");
+    const [target, setTarget] = useState("");
     const [busy, setBusy] = useState(false);
+    const canDelete = typeof txCount === "number" && (txCount === 0 || target !== "");
 
     const apply = async () => {
-        if (txCount > 0 && !target) return;
+        if (!canDelete) return;
         setBusy(true);
         try {
-            await deleteAccount(account.id, target ? +target : undefined);
+            await deleteAccount(account.id, txCount === 0 ? undefined : +target);
             onClose();
         } catch (e) {
             notify({ title: "Failed to delete account", theme: "danger", content: String(e) });
@@ -340,16 +366,20 @@ export function AccountDeleteDialog({
             applyText="Delete"
             onApply={() => void apply()}
             applyLoading={busy}
-            applyDisabled={txCount > 0 && !target}
+            applyDisabled={!canDelete}
             applyDanger
         >
             <div style={{ display: "flex", flexDirection: "column", gap: 12, paddingTop: 4 }}>
                 <Txt block>
-                    {txCount > 0
-                        ? `${txCount} transactions belong to this account. Move them where?`
-                        : "No transactions belong to this account."}
+                    {txCount === null
+                        ? "Counting transactions…"
+                        : txCount === "failed"
+                          ? "Could not count transactions. Close this dialog and try again."
+                          : txCount > 0
+                            ? `${txCount} transactions belong to this account. Move them where?`
+                            : "No transactions belong to this account."}
                 </Txt>
-                {txCount > 0 && (
+                {typeof txCount === "number" && txCount > 0 && (
                     <FSelect
                         label="Move to"
                         value={target === "" ? null : target}

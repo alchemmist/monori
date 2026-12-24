@@ -1275,6 +1275,32 @@ describe("api", () => {
         window.mockRestore();
     });
 
+    it.each([
+        [0, 1001],
+        [5001, 2001],
+        [0, 0],
+    ])(
+        "counts all account history from totals, not page lengths (%i visible, %i hidden)",
+        async (visible, hidden) => {
+            fetch
+                .mockResolvedValueOnce(ok({ total: visible, rows: [] }))
+                .mockResolvedValueOnce(ok({ total: hidden, rows: [] }));
+            await expect(api.accountTransactionCount(42)).resolves.toBe(visible + hidden);
+            expect(fetch.mock.calls.map(([url]) => url)).toEqual([
+                "/api/transactions?accountId=42&hidden=false&limit=1",
+                "/api/transactions?accountId=42&hidden=true&limit=1",
+            ]);
+        },
+    );
+
+    it.each([0, 1])("rejects an account count if history request %i fails", async (failed) => {
+        fetch.mockImplementation(async (url) => {
+            if (url.includes(`hidden=${failed === 1}`)) throw new Error("offline");
+            return ok({ total: 0, rows: [] });
+        });
+        await expect(api.accountTransactionCount(42)).rejects.toThrow("offline");
+    });
+
     it("uses defaults, handles multipart payloads and downloads exports", async () => {
         await api.snapshot();
         expect(fetch.mock.calls[0]![0]).toBe("/api/snapshot");

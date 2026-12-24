@@ -468,6 +468,16 @@ export const api = {
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ cells }),
         }).then(json(setResponseSchema)),
+    accountTransactionCount: async (accountId: Id): Promise<number> => {
+        const pages = await Promise.all(
+            [false, true].map((hidden) =>
+                apiFetch(`/api/transactions?accountId=${accountId}&hidden=${hidden}&limit=1`).then(
+                    json(transactionPageSchema),
+                ),
+            ),
+        );
+        return pages.reduce((total, page) => total + page.total, 0);
+    },
     hiddenTx: (offset = 0): Promise<TransactionPage> =>
         apiFetch(`/api/transactions?hidden=true&limit=1000&offset=${offset}`).then(
             json(transactionPageSchema),

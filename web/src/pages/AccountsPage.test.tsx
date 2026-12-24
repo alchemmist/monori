@@ -50,6 +50,12 @@ describe("AccountsPage", () => {
         vi.clearAllMocks();
         vi.mocked(api.connectionsAvailable).mockResolvedValue([]);
         vi.spyOn(api, "reconcileHistory").mockResolvedValue([]);
+        vi.mocked(api.accountTransactionCount).mockImplementation(async (id) => {
+            const { snapshot, hiddenTx } = useStore.getState();
+            return [...snapshot!.transactions, ...(hiddenTx ?? [])].filter(
+                (t) => t.accountId === id,
+            ).length;
+        });
     });
 
     it("keeps the account list mounted until a refresh completes", () => {
@@ -143,6 +149,34 @@ describe("AccountsPage", () => {
         expect(checkbox).toBeChecked();
     });
 
+    it("does not delete before counting unloaded hidden history", async () => {
+        seed({ accounts: [account(1), account(2)], transactions: [] });
+        useStore.setState({ hiddenTx: null });
+        const remove = vi.spyOn(useStore.getState(), "deleteAccount").mockResolvedValue();
+        let resolveCount!: (total: number) => void;
+        vi.mocked(api.accountTransactionCount).mockReturnValue(
+            new Promise((resolve) => {
+                resolveCount = resolve;
+            }),
+        );
+        const { user } = renderUI(<AccountsPage />);
+        await openMenu(user, "Account 1");
+        await user.click(await screen.findByRole("menuitem", { name: "Delete" }));
+        expect(screen.getByRole("button", { name: "Delete" })).toBeDisabled();
+        await user.click(screen.getByRole("button", { name: "Delete" }));
+        expect(remove).not.toHaveBeenCalled();
+        expect(screen.getByText("Counting transactions…")).toBeVisible();
+        expect(api.accountTransactionCount).toHaveBeenCalledExactlyOnceWith(1);
+        await act(async () => resolveCount(1001));
+        expect(screen.getByText(/1001 transactions belong/)).toBeVisible();
+        expect(screen.getByRole("button", { name: "Delete" })).toBeDisabled();
+        expect(useStore.getState().hiddenTx).toBeNull();
+        await user.click(screen.getByRole("button", { name: /Move to/ }));
+        await user.click(screen.getByRole("option", { name: "Account 2" }));
+        await user.click(screen.getByRole("button", { name: "Delete" }));
+        expect(remove).toHaveBeenCalledExactlyOnceWith(1, 2);
+    });
+
     it.each(["Edit", "Delete"])("respects hidden history on %s", async (action) => {
         seed({
             accounts: [
@@ -173,7 +207,9 @@ describe("AccountsPage", () => {
             ).toBeDisabled();
             return;
         }
-        expect(await screen.findByRole("button", { name: /Move to.*Reserve/ })).toBeVisible();
+        await user.click(await screen.findByRole("button", { name: /Move to/ }));
+        expect(screen.getByRole("option", { name: "Reserve" })).toBeVisible();
+        expect(screen.queryByRole("option", { name: "Account 1" })).not.toBeInTheDocument();
     });
 
     describe("balances", () => {

@@ -49,7 +49,6 @@ export default function AccountsPage() {
 }
 
 function AccountList({ snapshot, refreshing }: { snapshot: Snapshot; refreshing: boolean }) {
-    const hidden = useStore((s) => s.hiddenTx);
     const notify = useStore((s) => s.notify);
     const openTab = useStore((s) => s.openTab);
     const [deleting, setDeleting] = useState<Account | null>(null);
@@ -66,13 +65,6 @@ function AccountList({ snapshot, refreshing }: { snapshot: Snapshot; refreshing:
         return m;
     }, [snapshot.connections, snapshot.accounts]);
     const balances = useMemo(() => accountBalances(snapshot), [snapshot]);
-    const txCounts = useMemo(() => {
-        const m = new Map<Id, number>();
-        for (const rows of [snapshot.transactions, hidden ?? []]) {
-            for (const t of rows) m.set(t.accountId, (m.get(t.accountId) ?? 0) + 1);
-        }
-        return m;
-    }, [snapshot.transactions, hidden]);
 
     const commitOrder = (ids: Id[]) => {
         if (useStore.getState().snapshot !== snapshot) return;
@@ -283,7 +275,6 @@ function AccountList({ snapshot, refreshing }: { snapshot: Snapshot; refreshing:
                 <AccountDeleteDialog
                     account={deleting}
                     accounts={accounts}
-                    txCount={txCounts.get(deleting.id) ?? 0}
                     onClose={() => setDeleting(null)}
                 />
             )}

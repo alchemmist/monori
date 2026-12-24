@@ -4,6 +4,7 @@ import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderUI, resetStore, screen, seed, setPath, waitFor } from "../test/render.jsx";
 import { useStore } from "../store.js";
+import { api } from "../api.js";
 import { AccountDeleteDialog, AccountEditTab, AccountReconcileTab } from "./AccountDialogs.jsx";
 
 const account = {
@@ -78,19 +79,122 @@ describe("account dialogs", () => {
     });
 
     it("requires a reassignment for an account with transactions", async () => {
-        seed({ accounts: [account, { ...account, id: 2, name: "Cash" }] });
+        setPath("/demo");
+        seed({
+            accounts: [account, { ...account, id: 2, name: "Cash" }],
+            transactions: [
+                { id: 1, accountId: 1 },
+                { id: 2, accountId: 1 },
+            ],
+        });
         const remove = vi.spyOn(useStore.getState(), "deleteAccount").mockResolvedValue();
         const { user } = renderUI(
             <AccountDeleteDialog
                 account={account}
                 accounts={useStore.getState().snapshot!.accounts}
-                txCount={2}
                 onClose={vi.fn()}
             />,
         );
-        expect(screen.getByText(/2 transactions belong/)).toBeInTheDocument();
+        expect(await screen.findByText(/2 transactions belong/)).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Delete" })).toBeDisabled();
+        await user.click(screen.getByRole("button", { name: /Move to/ }));
+        await user.click(screen.getByRole("option", { name: "Cash" }));
         await user.click(screen.getByRole("button", { name: "Delete" }));
         await waitFor(() => expect(remove).toHaveBeenCalledWith(1, 2));
+    });
+
+    it("counts demo hidden history and never fetches a remote count", async () => {
+        setPath("/demo");
+        const snapshot = seed({ accounts: [account], transactions: [{ id: 7, accountId: 1 }] });
+        useStore.setState({
+            snapshot: { ...snapshot, transactions: [] },
+            hiddenTx: snapshot.transactions.map((t) => ({ ...t, hidden: true })),
+        });
+        const count = vi.spyOn(api, "accountTransactionCount");
+        renderUI(<AccountDeleteDialog account={account} accounts={[account]} onClose={vi.fn()} />);
+        expect(await screen.findByText(/1 transactions belong/)).toBeVisible();
+        expect(screen.getByRole("button", { name: "Delete" })).toBeDisabled();
+        expect(count).not.toHaveBeenCalled();
+    });
+
+    it("does not treat a missing demo snapshot as an empty account", () => {
+        setPath("/demo");
+        useStore.setState({ snapshot: null });
+        renderUI(<AccountDeleteDialog account={account} accounts={[account]} onClose={vi.fn()} />);
+        expect(screen.getByText("Counting transactions…")).toBeVisible();
+        expect(screen.getByRole("button", { name: "Delete" })).toBeDisabled();
+    });
+
+    it("uses remote totals rather than an incomplete ledger", async () => {
+        setPath("/");
+        const snapshot = seed({ accounts: [account], transactions: [{ id: 1, accountId: 1 }] });
+        useStore.setState({
+            snapshot: { ...snapshot, transactionsTotal: 5001 },
+            txProgress: { loaded: 1, total: 5001 },
+            hiddenTx: [],
+        });
+        vi.spyOn(api, "accountTransactionCount").mockResolvedValue(5001);
+        renderUI(<AccountDeleteDialog account={account} accounts={[account]} onClose={vi.fn()} />);
+        expect(await screen.findByText(/5001 transactions belong/)).toBeVisible();
+        expect(screen.getByRole("button", { name: "Delete" })).toBeDisabled();
+    });
+
+    it("keeps deletion disabled when the authoritative count fails", async () => {
+        setPath("/");
+        seed({ accounts: [account] });
+        vi.spyOn(api, "accountTransactionCount").mockRejectedValue(new Error("offline"));
+        const remove = vi.spyOn(useStore.getState(), "deleteAccount");
+        const { user } = renderUI(
+            <AccountDeleteDialog account={account} accounts={[account]} onClose={vi.fn()} />,
+        );
+        expect(await screen.findByText(/Could not count transactions/)).toBeVisible();
+        expect(screen.getByRole("button", { name: "Delete" })).toBeDisabled();
+        await user.click(screen.getByRole("button", { name: "Delete" }));
+        expect(remove).not.toHaveBeenCalled();
+    });
+
+    it.each([false, true])(
+        "ignores a count request settled after closing (failure: %s)",
+        async (fails) => {
+            setPath("/");
+            seed({ accounts: [account] });
+            let resolveCount!: (total: number) => void;
+            let rejectCount!: (error: Error) => void;
+            vi.spyOn(api, "accountTransactionCount").mockReturnValue(
+                new Promise((resolve, reject) => {
+                    resolveCount = resolve;
+                    rejectCount = reject;
+                }),
+            );
+            const { unmount } = renderUI(
+                <AccountDeleteDialog account={account} accounts={[account]} onClose={vi.fn()} />,
+            );
+            unmount();
+            await act(async () => {
+                if (fails) rejectCount(new Error("offline"));
+                else resolveCount(0);
+            });
+            expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+        },
+    );
+
+    it("reports deletion errors after an explicit destination choice", async () => {
+        setPath("/");
+        const snapshot = seed({ accounts: [account, { ...account, id: 2, name: "Cash" }] });
+        vi.spyOn(api, "accountTransactionCount").mockResolvedValue(1);
+        vi.spyOn(useStore.getState(), "deleteAccount").mockRejectedValue(new Error("conflict"));
+        const notify = vi.spyOn(useStore.getState(), "notify");
+        const close = vi.fn();
+        const { user } = renderUI(
+            <AccountDeleteDialog account={account} accounts={snapshot.accounts} onClose={close} />,
+        );
+        await user.click(await screen.findByRole("button", { name: /Move to/ }));
+        await user.click(screen.getByRole("option", { name: "Cash" }));
+        await user.click(screen.getByRole("button", { name: "Delete" }));
+        expect(notify).toHaveBeenCalledWith(
+            expect.objectContaining({ title: "Failed to delete account" }),
+        );
+        expect(close).not.toHaveBeenCalled();
     });
 
     it("posts a reconciliation adjustment and validates bad balances", async () => {
@@ -456,18 +560,20 @@ describe("account dialogs", () => {
     });
 
     it("deletes an empty account without a target and reports deletion errors", async () => {
-        seed({ accounts: [account] });
+        setPath("/demo");
+        seed({ accounts: [account, { ...account, id: 2 }] });
         const remove = vi.spyOn(useStore.getState(), "deleteAccount").mockResolvedValue();
         const close = vi.fn();
         const { user } = renderUI(
             <AccountDeleteDialog
                 account={account}
-                accounts={[account]}
-                txCount={0}
+                accounts={useStore.getState().snapshot!.accounts}
                 onClose={close}
             />,
         );
-        expect(screen.getByText("No transactions belong to this account.")).toBeInTheDocument();
+        expect(
+            await screen.findByText("No transactions belong to this account."),
+        ).toBeInTheDocument();
         await user.click(screen.getByRole("button", { name: "Delete" }));
         await waitFor(() => expect(remove).toHaveBeenCalledWith(1, undefined));
         expect(close).toHaveBeenCalledOnce();

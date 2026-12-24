@@ -538,6 +538,32 @@ def test_transaction_list_filters_combined_and_pagination(api: Api, client: Test
     assert client.get("/api/transactions?limit=99999").status_code == 422
 
 
+def test_account_history_totals_include_unloaded_pages(api: Api, client: TestClient) -> None:
+    source = api.default_account()
+    other = api.account("Other")
+    for account_id in (source, other):
+        for index in range(5):
+            transaction = api.tx(
+                f"2026-01-0{index + 1}",
+                -100,
+                TransactionOptions(account_id=account_id),
+            )
+            if index >= 2:
+                assert (
+                    client.patch(
+                        f"/api/transactions/{transaction}", json={"hidden": True}
+                    ).status_code
+                    == 200
+                )
+    for hidden, total in (("false", 2), ("true", 3)):
+        response = client.get(f"/api/transactions?accountId={source}&hidden={hidden}&limit=1")
+        assert response.status_code == 200
+        page = response.json()
+        assert page["total"] == total
+        assert len(page["rows"]) == 1
+        assert page["rows"][0]["accountId"] == source
+
+
 def test_transaction_to_filter_covers_the_whole_boundary_day(api: Api, client: TestClient) -> None:
     api.tx("2026-02-28T23:59:59", -100)
     api.tx("2026-03-01T00:00:00", -200)
