@@ -27,6 +27,7 @@ it("advances past an echo, retries a lost connection and applies one external sn
     const load = vi.spyOn(api, "snapshot").mockResolvedValue(snapshot);
     const stop = watchChanges("a", refreshLive);
     await vi.advanceTimersByTimeAsync(1500);
+    for (const [, init] of poll.mock.calls) expect(init?.priority).toBe("low");
     expect(poll.mock.calls.map(([url]) => url)).toEqual(
         ["a", "b", "b", "c"].map((c) => `/api/changes?since=${c}`),
     );

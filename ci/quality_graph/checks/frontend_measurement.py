@@ -127,6 +127,11 @@ def load_lighthouse(
             message = f"Unexpected Lighthouse route {route_path}"
             raise RuntimeError(message)
         route_id = string_value(route.get("id"), "route id")
+        warnings = array_value(report.get("runWarnings", []), "Lighthouse runWarnings")
+        if warnings:
+            details = "; ".join(string_value(item, "Lighthouse warning") for item in warnings)
+            message = f"Lighthouse runWarnings for {route_path} ({report_path.name}): {details}"
+            raise RuntimeError(message)
         audits = object_value(report.get("audits"), "Lighthouse audits")
         for metric_id in metrics:
             if metric_id == "navigation":
