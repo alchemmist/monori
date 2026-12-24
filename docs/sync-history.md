@@ -137,7 +137,8 @@ icon in the transaction actions. It opens the operation in a separate tab using
 your own bank session. Transactions without a reference show no bank icon.
 Replaying a period can fill missing links on existing rows, including imports.
 Only unique matches on the same account, day, amount and normalized description
-with compatible currency and card are eligible. Existing links are preserved.
+with compatible currency, card and time are eligible. Repeated payments can
+match by card or non-midnight time when unique in both directions. Existing links are preserved.
 To cover older dates, sync those periods too.
 The Pay history link allows only `filterId` and `modal`;
 these are navigation data, not a stable deduplication key. Offsite links,

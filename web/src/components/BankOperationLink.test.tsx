@@ -17,7 +17,7 @@ it.each([
     ["Yandex Pay", "https://bank.yandex.ru/my/transactions-history/456"],
 ])("opens exact %s transaction privately", (name, url) => {
     renderUI(<BankOperationLink url={url} />);
-    const link = screen.getByRole("link", { name: `Open transaction in ${name} (new tab)` });
+    const link = screen.getByRole("link", { name: `Open transaction in ${name}` });
     expect(link.getAttribute("href")).toBe(url);
     expect(link.getAttribute("target")).toBe("_blank");
     expect(link.getAttribute("rel")).toBe("noopener noreferrer");

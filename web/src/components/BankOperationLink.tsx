@@ -42,7 +42,7 @@ export default function BankOperationLink({
             !/^(?:[0-9]{1,32}|[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12})$/i.test(id))
     )
         return null;
-    const label = `Open transaction in ${bank.name} (new tab)`;
+    const label = `Open transaction in ${bank.name}`;
     const icon = (
         <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
             <circle cx="12" cy="12" r="12" fill={bank.color} />

@@ -68,6 +68,7 @@ READ = (
      r.matches('[data-qa-type="atom-operations-feed-operation-root"]') &&
      r.hasAttribute('data-interactive') && r.dataset.interactive !== 'false';
    let key = r.dataset.operationId || '';
+   if (interactive && key) key = `anonymous:detail:id:${key}`;
    if (feed && !key && !href) {
      const group = JSON.stringify([stamp, title, amount, text('card').slice(-4),
        text('category') || text('subtitle'), text('mcc'), r.dataset.status || '']);
@@ -164,6 +165,8 @@ class _Entry:
     def parse(self, today: date, end: date) -> tuple[str, SyncRow]:
         ref = operation_ref("tbank", self.href)
         key = self.key or (ref.partition(":")[2] if ref else self.href)
+        if ref and ref.startswith("tbank:detail:") and self.key == ref.split(":")[2]:
+            key = ref.removeprefix("tbank:")
         if not key or not self.title or (ref and ref != f"tbank:{key}"):
             raise PublicConnectorError(ERROR)
         match = re.fullmatch(

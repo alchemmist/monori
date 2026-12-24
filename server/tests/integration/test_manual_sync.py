@@ -2118,3 +2118,50 @@ def test_period_replay_restores_missing_links(
         assert [tx.description for tx in api.snapshot().transactions if tx.bank_url] == (
             [] if inserted else ["Shop"]
         )
+
+
+def test_replay_distinguishes_repeated_payments_by_card_or_time(
+    cid: int, client: TestClient, api: Api, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    runs = iter([False, True])
+
+    class Runner:
+        def start(self, request: SyncRequest) -> PeriodResult:
+            assert request.scope is not None
+            replay = next(runs)
+            window = request.scope.plan.period
+            rows = tuple(
+                SyncRow(
+                    f"{window.end.isoformat()}T{hour}:00:00",
+                    -100,
+                    "Cafe",
+                    "",
+                    "",
+                    card,
+                    bank_operation=f"tbank:{number}" if replay else None,
+                )
+                for number, (hour, card) in enumerate(
+                    [
+                        ("10", "1234"),
+                        ("11", "1234"),
+                        ("11", "5678"),
+                        ("12", "5678"),
+                        ("12", "5678"),
+                    ],
+                    1,
+                )
+            )
+            return PeriodResult(
+                SyncBatch(window=window, rows=rows[::-1] if replay else rows, evidence="export"),
+                None,
+            )
+
+    monkeypatch.setattr(connections, "get_runner", Runner)
+    for inserted in (5, 0):
+        body = client.post(f"/api/connections/{cid}/sync", json=CUSTOM).json()
+        assert body["inserted"] == inserted
+    assert sorted(
+        (tx.date[11:13], tx.card, tx.bank_url.rsplit("/", 1)[1])
+        for tx in api.snapshot().transactions
+        if tx.bank_url
+    ) == [("10", "*1234", "1"), ("11", "*1234", "2"), ("11", "*5678", "3")]
