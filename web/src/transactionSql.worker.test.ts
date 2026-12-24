@@ -8,6 +8,18 @@ it("filters using actual in-memory SQLite, not the persistent cache", async () =
     };
     vi.stubGlobal("self", scope);
     try {
+        const { default: init } = await import("@sqlite.org/sqlite-wasm");
+        const sqlite = await init();
+        vi.doMock("@sqlite.org/sqlite-wasm", () => ({ default: async () => sqlite }));
+        const {
+            oo1: { DB },
+            capi: c,
+        } = sqlite;
+        const prepare = vi.spyOn(DB.prototype, "prepare");
+        const close = vi.spyOn(DB.prototype, "close");
+        const setPolicy = vi.spyOn(c, "sqlite3_set_authorizer");
+        const limit = vi.spyOn(c, "sqlite3_limit");
+        const exec = vi.spyOn(DB.prototype, "exec");
         await import("./transactionSql.worker.js");
         const query = async (sql: string) => {
             const response = new Promise<unknown>((resolve) =>
@@ -16,7 +28,19 @@ it("filters using actual in-memory SQLite, not the persistent cache", async () =
             scope.onmessage({
                 data: {
                     sql,
-                    rows: [tx(1), tx(2, { amount: 500, hidden: true, categoryId: null })],
+                    rows: [
+                        tx(1),
+                        tx(2, {
+                            accountId: 999,
+                            amount: 500,
+                            hidden: true,
+                            categoryId: null,
+                            transferId: "2",
+                            card: "4321",
+                            currency: "",
+                            splits: [{ id: 1, categoryId: 2, amount: 500, comment: "" }],
+                        }),
+                    ],
                     accounts: new Map([[1, { name: "Wallet", currency: "USD" }]]),
                     categories: new Map([[2, "Food"]]),
                 },
@@ -28,6 +52,17 @@ it("filters using actual in-memory SQLite, not the persistent cache", async () =
                 "SELECT * FROM transactions WHERE category='Food' AND abs(amount)=1000 AND account='Wallet' AND currency='USD' ",
             ),
         ).toEqual({ ids: new Set([1]) });
+        expect(close).toHaveBeenCalledOnce();
+        expect(prepare.mock.results[0]?.value).toHaveProperty("pointer", undefined);
+        expect(exec).toHaveBeenCalledWith("PRAGMA query_only=ON");
+        expect(limit.mock.calls.map((args) => args.slice(1))).toEqual([
+            [c.SQLITE_LIMIT_LENGTH, 1000000],
+            [c.SQLITE_LIMIT_COLUMN, 64],
+        ]);
+        const policy = setPolicy.mock.calls[0]![1];
+        expect(policy(0, c.SQLITE_READ, "records", 0, 0, 0)).toEqual(c.SQLITE_DENY);
+        for (const name of [0 as const, "LoAd_Extension", "READFILE", "writefile"])
+            expect(policy(0, c.SQLITE_FUNCTION, 0, name, 0, 0)).toBe(c.SQLITE_DENY);
         expect(
             await query(
                 "SELECT id FROM transactions WHERE is_hidden UNION ALL SELECT id FROM transactions WHERE category IS NULL",
@@ -55,7 +90,21 @@ it("filters using actual in-memory SQLite, not the persistent cache", async () =
             ),
         ).toMatchObject({ truncated: true });
         expect(await query("SELECT zeroblob(4) AS data")).toMatchObject({ rows: [["[4 bytes]"]] });
+        expect(
+            await query(
+                "SELECT account,currency,card,is_transfer,is_hidden,is_split FROM transactions ORDER BY id",
+            ),
+        ).toMatchObject({
+            rows: [
+                ["Wallet", "USD", "", "0", "0", "0"],
+                ["", "", "4321", "1", "1", "1"],
+            ],
+        });
+        expect(await query("SELECT printf('%0256d',0), printf('%0257d',0)")).toMatchObject({
+            rows: [["0".repeat(256), "0".repeat(256) + "…"]],
+        });
         for (const sql of [
+            "SELECT '1' AS id",
             "SELECT id,id FROM transactions",
             "SELECT 42 AS id",
             "SELECT id FROM transactions; SELECT 1",
@@ -64,7 +113,11 @@ it("filters using actual in-memory SQLite, not the persistent cache", async () =
             "SELECT * FROM sqlite_schema",
         ])
             expect(await query(sql)).toHaveProperty("error");
+        setPolicy.mockReturnValueOnce(c.SQLITE_ERROR);
+        expect(await query("SELECT 1")).toEqual({ error: "Cannot enable read-only mode." });
     } finally {
+        vi.restoreAllMocks();
+        vi.doUnmock("@sqlite.org/sqlite-wasm");
         vi.unstubAllGlobals();
     }
 });

@@ -1,3 +1,5 @@
+import TransactionSqlTab from "./TransactionSqlTab.jsx";
+import { localTables, LocalTable } from "../engine/localTable.js";
 import { expect, it, vi, beforeEach, afterEach } from "vitest";
 import {
     act,
@@ -112,4 +114,110 @@ it("shows analytics separately from the ledger", async () => {
     );
     expect(screen.getByText("-20.00")).toBeVisible();
     expect(useStore.getState().sqlFilter).toBeNull();
+});
+it("handles shortcuts, draft state, and resting a filter while inspecting results", async () => {
+    const user = await open();
+    const editor = screen.getByLabelText("SQL filter query");
+    const change = (value: string) => fireEvent.change(editor, { target: { value } });
+    const shortcut = (key = "Enter", ctrlKey = true) => fireEvent.keyDown(editor, { key, ctrlKey });
+    change("   ");
+    expect(screen.getByText("Run SQL").closest("button")).toBeDisabled();
+    shortcut();
+    await user.click(screen.getByText("Top 10 expenses"));
+    expect(editor).toHaveTextContent("LIMIT 10");
+    expect(shortcut("x")).toBe(true);
+    expect(shortcut("Enter", false)).toBe(true);
+    expect(shortcut()).toBe(false);
+    shortcut();
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+    act(() => reply({ ids: new Set([2]) }));
+    expect(screen.queryByText(/Draft not applied/)).toBeNull();
+    change("SELECT 1");
+    expect(screen.getByText(/Draft not applied/)).toBeVisible();
+    await user.click(screen.getByText("Run SQL"));
+    act(() => reply({ columns: ["x"], rows: [["42"]], truncated: false }));
+    expect(screen.queryByText(/Draft not applied/)).toBeNull();
+    expect(screen.getByText("42")).toBeVisible();
+    await user.click(screen.getByText("Run SQL"));
+    expect(screen.queryByText("42")).toBeNull();
+    act(() => reply({ error: "Bad query" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("Bad query");
+    await user.click(screen.getByText("Run SQL"));
+    expect(screen.queryByRole("alert")).toBeNull();
+    act(() => reply({ error: "Bad query" }));
+    change("SELECT 2");
+    expect(screen.queryByRole("alert")).toBeNull();
+    await user.click(screen.getByText("Run SQL"));
+    act(() => reply({ columns: ["x"], rows: [["42"]], truncated: false }));
+    change("SELECT 3");
+    expect(screen.queryByText("42")).toBeNull();
+});
+it("terminates on unmount, clears the timer and ignores a late worker error", async () => {
+    const { unmount } = renderUI(<TransactionSqlTab onClose={vi.fn()} />);
+    vi.useFakeTimers();
+    await act(async () => {
+        fireEvent.click(screen.getByText("Run SQL"));
+    });
+    const clear = vi.spyOn(globalThis, "clearTimeout");
+    unmount();
+    expect(terminate).toHaveBeenCalledOnce();
+    expect(clear).toHaveBeenCalled();
+    clear.mockRestore();
+});
+it("waits for the local index, loads hidden rows once and drops cancelled requests", async () => {
+    const snapshot = useStore.getState().snapshot!;
+    const resume = vi.fn(async () => {
+        localTables.delete(snapshot);
+    });
+    localTables.set(
+        snapshot,
+        new LocalTable(
+            { total: 2, facets: null, summary: null, bounds: [] },
+            new BigInt64Array(),
+            new Uint32Array(),
+            "",
+            "",
+            [],
+            1,
+            resume,
+        ),
+    );
+    const hidden = tx(3, { hidden: true });
+    const loadHiddenTx = vi.fn(async () => {
+        useStore.setState({ hiddenTx: [hidden] });
+    });
+    useStore.setState({ hiddenTx: null, loadHiddenTx });
+    const { user } = renderUI(<TransactionSqlTab onClose={vi.fn()} />);
+    await user.click(screen.getByText("Run SQL"));
+    await waitFor(() => expect(send).toHaveBeenCalledOnce());
+    expect(resume).toHaveBeenCalledOnce();
+    expect(loadHiddenTx).toHaveBeenCalledOnce();
+    await user.click(screen.getByText("Cancel"));
+    act(() => reject());
+    expect(screen.queryByRole("alert")).toBeNull();
+    await user.click(screen.getByText("Run SQL"));
+    expect(loadHiddenTx).toHaveBeenCalledOnce();
+    act(() => {
+        useStore.setState({ snapshot: { ...snapshot } });
+        reply({ ids: new Set([1]) });
+    });
+    expect(screen.getByText(/Transactions changed/)).toBeVisible();
+    useStore.setState({ snapshot: null });
+    await user.click(screen.getByText("Run SQL"));
+    expect(await screen.findByText(/Full history/)).toBeVisible();
+});
+it("stops loading hidden rows on cancel", async () => {
+    let finish!: () => void;
+    const pending = new Promise<void>((resolve) => {
+        finish = resolve;
+    });
+    const loadHiddenTx = vi.fn(() => pending);
+    useStore.setState({ hiddenTx: null, loadHiddenTx });
+    const { user } = renderUI(<TransactionSqlTab onClose={vi.fn()} />);
+    await user.click(screen.getByText("Run SQL"));
+    await user.click(screen.getByText("Cancel"));
+    useStore.setState({ hiddenTx: [] });
+    await act(async () => finish());
+    expect(send).not.toHaveBeenCalled();
+    expect(screen.queryByRole("alert")).toBeNull();
 });

@@ -47,7 +47,6 @@ async def _execute(data: bytes) -> bytes:
     child = await asyncio.create_subprocess_exec(
         sys.executable,
         "-I",
-        "-S",
         str(_SCRIPT),
         stdin=asyncio.subprocess.PIPE,
         stdout=asyncio.subprocess.PIPE,

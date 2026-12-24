@@ -37,7 +37,7 @@ async function execute({ sql, rows, categories, accounts }: Request) {
                             t.card ?? "",
                             Number(t.transferId != null),
                             Number(t.hidden === true),
-                            Number((t.splits?.length ?? 0) > 0),
+                            Number(Boolean(t.splits?.length)),
                         ])
                         .stepReset();
                     ids.add(t.id);

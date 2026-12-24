@@ -36,9 +36,14 @@ export default function TransactionSqlTab({ onClose }: { onClose: () => void }) 
     const current = useRef<AbortController | null>(null);
     useEffect(() => () => current.current?.abort(), []);
     function stop() {
-        current.current?.abort();
+        current.current!.abort();
         current.current = null;
         setBusy(false);
+    }
+    function edit(value: string) {
+        setSql(value);
+        setError("");
+        setResult(null);
     }
     async function run() {
         if (current.current || !sql.trim()) return;
@@ -57,7 +62,7 @@ export default function TransactionSqlTab({ onClose }: { onClose: () => void }) 
         try {
             const state = useStore.getState();
             if (state.snapshot) await localTables.get(state.snapshot)?.resume();
-            if (signal.aborted) return;
+            signal.throwIfAborted();
             if (!useStore.getState().hiddenTx) await state.loadHiddenTx();
             signal.throwIfAborted();
             const { snapshot, hiddenTx, txProgress } = useStore.getState();
@@ -143,11 +148,7 @@ export default function TransactionSqlTab({ onClose }: { onClose: () => void }) 
                             size="compact-xs"
                             variant="light"
                             disabled={busy}
-                            onClick={() => {
-                                setSql(value);
-                                setError("");
-                                setResult(null);
-                            }}
+                            onClick={() => edit(value)}
                         >
                             {label}
                         </Button>
@@ -163,11 +164,7 @@ export default function TransactionSqlTab({ onClose }: { onClose: () => void }) 
                     readOnly={busy}
                     maxLength={8192}
                     value={sql}
-                    onChange={(e) => {
-                        setSql(e.currentTarget.value);
-                        setError("");
-                        setResult(null);
-                    }}
+                    onChange={(e) => edit(e.currentTarget.value)}
                     onKeyDown={(e) => {
                         if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
                             e.preventDefault();

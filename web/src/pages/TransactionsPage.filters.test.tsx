@@ -1,3 +1,7 @@
+import { Ledger } from "../../mfk/mfk_wasm.js";
+import { nativeSnapshot } from "../engine/ledger.js";
+import { act } from "../test/render.jsx";
+import { vi } from "vitest";
 import { useStore } from "../store.js";
 import { beforeEach, expect, it } from "vitest";
 import { fireEvent, renderUI, resetStore, screen, seed, tx, within } from "../test/render.jsx";
@@ -489,4 +493,34 @@ it("keeps SQL matches independent of search and clears only SQL", async () => {
     await user.click(screen.getByLabelText("Clear SQL filter"));
     expect(screen.queryByText("Outgoing")).not.toBeInTheDocument();
     expect(screen.getByText("Incoming")).toBeInTheDocument();
+});
+it("replaces native windows and clears selection when applying SQL", async () => {
+    const state = useStore.getState().snapshot!;
+    const ledger = new Ledger(
+        state.transactions.map((t) => ({
+            ...t,
+            hidden: false,
+            currency: "RUB",
+            card: "",
+            splits: [],
+            refundIds: [],
+            refundAmounts: {},
+        })),
+    );
+    useStore.setState({ snapshot: nativeSnapshot(state, ledger, 3) });
+    const { user } = renderUI(<TransactionsPage />);
+    await user.click(screen.getByLabelText("Select all transactions"));
+    const scroll = vi.spyOn(window, "scrollTo");
+    scroll.mockClear();
+    act(() =>
+        useStore.setState({
+            sqlFilter: { sql: "select id from transactions where id=1", ids: new Set([1]) },
+        }),
+    );
+    expect(scroll).toHaveBeenCalledWith({ top: 0 });
+    scroll.mockRestore();
+    expect(screen.getByLabelText("Select all transactions")).not.toBeChecked();
+    expect(screen.queryByText("Incoming")).toBeNull();
+    expect(screen.getByText("Outgoing")).toBeVisible();
+    expect(screen.getByRole("button", { name: /SQL · 1/ })).toHaveAttribute("aria-pressed", "true");
 });

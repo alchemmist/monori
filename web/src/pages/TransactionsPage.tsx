@@ -494,14 +494,12 @@ function TransactionList({ createRule }: TransactionsProps) {
         const ledger = local ? peekSeed(snapshot.transactions) : nativeSnapshots.get(snapshot);
         return partial ?? (ledger ? { ledger } : undefined);
     }, [partial, snapshot, local]);
-    const native =
-        !sql &&
-        [...catFilter, ...acctFilter].every(
-            (id) =>
-                id === "none" || (Number.isSafeInteger(Number(id)) && String(Number(id)) === id),
-        )
-            ? source
-            : undefined;
+    const indexed = [...catFilter, ...acctFilter].every(
+        (id) => id === "none" || (Number.isSafeInteger(Number(id)) && String(Number(id)) === id),
+    )
+        ? source
+        : undefined;
+    const native = sql ? undefined : indexed;
     const info = useMemo(
         () => (native ? facets.parse(local ? local.header.facets : native.ledger.facets()) : null),
         [native, local],
@@ -1694,7 +1692,7 @@ function TransactionList({ createRule }: TransactionsProps) {
                             <Button
                                 size="xs"
                                 variant={sql ? "filled" : "light"}
-                                aria-pressed={!!sql}
+                                aria-pressed={Boolean(sql)}
                                 onClick={() => openTab("transaction-sql", {}, "transaction-sql")}
                             >
                                 SQL{sql ? ` · ${sql.ids.size}` : ""}

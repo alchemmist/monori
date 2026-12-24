@@ -27,18 +27,56 @@ from monori.server.app import sql_filter_worker
 def test_worker_protocol(
     query: str, expected: str | list[int], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    db = sqlite3.connect(":memory:")
-    db.set_authorizer(
-        lambda action, name, *_: (
-            sqlite3.SQLITE_IGNORE
-            if action == sqlite3.SQLITE_PRAGMA and name == "hard_heap_limit"
-            else sqlite3.SQLITE_OK
+    connect = sqlite3.connect
+
+    def isolated(path: str) -> sqlite3.Connection:
+        assert path == ":memory:"
+        db = connect(path)
+        db.set_authorizer(
+            lambda action, name, *_: (
+                sqlite3.SQLITE_IGNORE
+                if action == sqlite3.SQLITE_PRAGMA and name == "hard_heap_limit"
+                else sqlite3.SQLITE_OK
+            )
         )
-    )
-    monkeypatch.setattr(sqlite3, "connect", lambda _: db)
-    rows = [[1, "2026-03-01", -20, "Coffee", "Bank", None, "", "", "USD", "", 0, 0, 0]]
+        return db
+
+    monkeypatch.setattr(sqlite3, "connect", isolated)
+    rows: list[list[int | str | None]] = [
+        [1, "2026-03-01", -20, "Coffee", "Bank", None, "", "", "USD", "", 0, 0, 0]
+    ]
+    if isinstance(expected, str):
+        with pytest.raises((sqlite3.Error, ValueError)) as exc:
+            sql_filter_worker.select_ids(query, rows)
+        assert str(exc.value) == expected
+    else:
+        assert sql_filter_worker.select_ids(query, rows) == expected
     output = io.StringIO()
     monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps([query, rows])))
     monkeypatch.setattr(sys, "stdout", output)
     runpy.run_path(sql_filter_worker.__file__, run_name="__main__")
     assert json.loads(output.getvalue()) == expected
+
+
+def test_read_policy() -> None:
+    for name in ("readfile", "LOAD_EXTENSION", "WriteFile", None, ""):
+        assert (
+            sql_filter_worker.authorize(sqlite3.SQLITE_FUNCTION, None, name, None, None)
+            == sqlite3.SQLITE_DENY
+        )
+    assert (
+        sql_filter_worker.authorize(sqlite3.SQLITE_FUNCTION, None, "abs", None, None)
+        == sqlite3.SQLITE_OK
+    )
+    assert (
+        sql_filter_worker.authorize(sqlite3.SQLITE_RECURSIVE, None, None, None, None)
+        == sqlite3.SQLITE_OK
+    )
+    assert (
+        sql_filter_worker.authorize(sqlite3.SQLITE_READ, "sqlite_schema", None, None, None)
+        == sqlite3.SQLITE_DENY
+    )
+    assert (
+        sql_filter_worker.authorize(sqlite3.SQLITE_UPDATE, "transactions", None, None, None)
+        == sqlite3.SQLITE_DENY
+    )
