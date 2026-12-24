@@ -327,7 +327,12 @@ function SplitEditor({ transaction, onClose }: { transaction: Transaction; onClo
                         Remove split
                     </Button>
                 )}
-                <Button loading={saving} disabled={!valid} onClick={() => void save()}>
+                <Button
+                    data-enter-submit
+                    loading={saving}
+                    disabled={!valid}
+                    onClick={() => void save()}
+                >
                     Save split
                 </Button>
             </div>

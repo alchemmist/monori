@@ -346,7 +346,7 @@ it("shows protected and conflicting matches, retaining a failed draft and confir
     expect(screen.getByText(/Protected/)).toBeVisible();
     change("Rule name", "New name");
     await waitFor(() => expect(screen.getByText("Save rule")).toBeEnabled());
-    click("Save rule");
+    fireEvent.keyDown(screen.getByPlaceholderText("Rule name"), { key: "Enter" });
     expect(await screen.findAllByText("Stale edit")).toHaveLength(2);
     fireEvent.click(screen.getByLabelText("Close Edit rule"));
     click("Run rules");

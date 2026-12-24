@@ -1,3 +1,4 @@
+import { submitOnEnter } from "./submitOnEnter.js";
 import { Button, Modal, useMantineEnv } from "@mantine/core";
 import type { ReactNode } from "react";
 
@@ -40,6 +41,7 @@ export default function AppDialog({
 
     return (
         <Modal
+            onKeyDown={submitOnEnter}
             opened
             closeButtonProps={{ "aria-label": "Close dialog" }}
             onClose={onClose}
@@ -55,6 +57,7 @@ export default function AppDialog({
                     </Button>
                     <Button
                         size="l"
+                        data-enter-submit={!applyDanger || undefined}
                         variant={applyDanger ? "outline" : "filled"}
                         data-tone={applyDanger ? "danger" : undefined}
                         loading={applyLoading}

@@ -17,6 +17,21 @@ function modalSize(ui: ReactElement) {
 }
 
 describe("AppDialog", () => {
+    it("applies once from an input but keeps newlines in textareas", async () => {
+        const onApply = vi.fn();
+        const { user } = renderUI(
+            <AppDialog title="Edit" onClose={() => {}} applyText="Save" onApply={onApply}>
+                <input aria-label="Name" />
+                <textarea aria-label="Notes" />
+            </AppDialog>,
+        );
+        await user.type(screen.getByLabelText("Notes"), "a{Enter}b");
+        expect(screen.getByLabelText("Notes")).toHaveValue("a\nb");
+        expect(onApply).not.toHaveBeenCalled();
+        await user.type(screen.getByLabelText("Name"), "name{Enter}");
+        expect(onApply).toHaveBeenCalledTimes(1);
+    });
+
     it("shows the title and body content", () => {
         const onClose = vi.fn();
         renderUI(

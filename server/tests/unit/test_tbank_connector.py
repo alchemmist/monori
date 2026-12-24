@@ -1712,6 +1712,8 @@ def test_stuck_timeout_recovery_releases_caller_and_never_submits(
     "landing",
     [
         TBankConnector.URL_HOME,
+        TBankConnector.URL_HOME + "dashboard/",
+        "https://www.tbank.ru/",
         TBankConnector.URL_OPERATIONS,
         TBankConnector.URL_OPERATIONS + "feed/?account=test",
     ],
@@ -1733,16 +1735,64 @@ def test_period_reopens_missing_scope_once(pilot: SyncCapabilities, landing: str
     ] * 2
 
 
-def test_period_stops_after_second_missing_scope(pilot: SyncCapabilities) -> None:
+@pytest.mark.parametrize(
+    "landing", [TBankConnector.URL_OPERATIONS, TBankConnector.URL_HOME + "dashboard/"]
+)
+def test_period_stops_after_second_missing_scope(pilot: SyncCapabilities, landing: str) -> None:
     class Redirect(FakePage):
         @override
         def goto(self, url: str, wait_until: str | None = None) -> None:
             super().goto(url, wait_until)
-            self.url = TBankConnector.URL_OPERATIONS
+            self.url = landing
 
     page = Redirect(scenario="logged_in", csv=RANGE_HEADER + DEBIT)
     connector = TBankConnector(CREDS, account_ref="test")
     with pytest.raises(PublicConnectorError, match="did not retain"):
         connector.download_period(page, PullPlan.resolve(LEAP_DAY, SNAPSHOT, pilot))
     assert sum(event.kind == "goto" for event in page.log) == 2
+    assert not page.download_triggered
+
+
+@pytest.mark.parametrize("persistent", [False, True])
+def test_period_restarts_after_late_filter_reset(
+    pilot: SyncCapabilities, *, persistent: bool
+) -> None:
+    class Redirect(FakePage):
+        reset = False
+
+        @override
+        def evaluate(self, _script: str) -> list[dict[str, str]]:
+            if persistent or not self.reset:
+                self.reset = True
+                self.url = TBankConnector.URL_OPERATIONS
+            return []
+
+    page = Redirect(scenario="logged_in", csv=RANGE_HEADER + DEBIT)
+    connector = TBankConnector(CREDS, account_ref="test")
+    plan = PullPlan.resolve(LEAP_DAY, SNAPSHOT, pilot)
+    if persistent:
+        with pytest.raises(PublicConnectorError, match="did not retain"):
+            connector.download_period(page, plan)
+        assert not page.download_triggered
+    else:
+        assert len(connector.download_period(page, plan).rows) == 1
+    assert [event.argument for event in page.log if event.kind == "goto"] == [
+        connector.operations_url(plan)
+    ] * 2
+
+
+def test_period_auth_redirect_never_reopens_or_submits(pilot: SyncCapabilities) -> None:
+    class Redirect(FakePage):
+        @override
+        def goto(self, url: str, wait_until: str | None = None) -> None:
+            super().goto(url, wait_until)
+            self.url = TBankConnector.URL_LOGIN
+
+    page = Redirect(scenario="logged_in", csv=RANGE_HEADER + DEBIT)
+    connector = TBankConnector(CREDS, account_ref="test")
+    with pytest.raises(PublicConnectorError) as error:
+        connector.download_period(page, PullPlan.resolve(LEAP_DAY, SNAPSHOT, pilot))
+    assert str(error.value) == tbank_mod.LOGIN_EXPIRED
+    assert sum(event.kind == "goto" for event in page.log) == 1
+    assert not any(event.kind == "fill" for event in page.log)
     assert not page.download_triggered

@@ -992,7 +992,11 @@ function TransactionList({ createRule }: TransactionsProps) {
         (!native && snapshot.transactions.length < (snapshot.transactionsTotal ?? 0));
     const restoring = useLedgerReloadScroll(pending, incomplete);
 
-    const selectAll = useEffectEvent((event: KeyboardEvent) => {
+    const handleSelectionKey = useEffectEvent((event: KeyboardEvent) => {
+        if (event.key === "Escape") {
+            if (hasSelection && !event.repeat && ledgerShortcut(event)) setSelected(new Set());
+            return;
+        }
         if (
             !(event.ctrlKey || event.metaKey) ||
             event.altKey ||
@@ -1042,10 +1046,10 @@ function TransactionList({ createRule }: TransactionsProps) {
         event.preventDefault();
     });
     useEffect(() => {
-        document.addEventListener("keydown", selectAll);
+        document.addEventListener("keydown", handleSelectionKey);
         document.addEventListener("copy", copySelected);
         return () => {
-            document.removeEventListener("keydown", selectAll);
+            document.removeEventListener("keydown", handleSelectionKey);
             document.removeEventListener("copy", copySelected);
         };
     }, []);
@@ -1408,7 +1412,15 @@ function TransactionList({ createRule }: TransactionsProps) {
                             onClick={() => createRule(chosen.map((t) => t.id))}
                         />
                     )}
-                {selected.size === 1 && <BankOperationLink menu={menu} url={chosen[0]?.bankUrl} />}
+                {selected.size === 1 &&
+                    summaryRows.map((tx) => (
+                        <BankOperationLink
+                            key={tx.id}
+                            menu={menu}
+                            url={tx.bankUrl}
+                            account={tx.transferId != null ? acctName.get(tx.accountId) : undefined}
+                        />
+                    ))}
                 {!isDemo() && (
                     <Action
                         label={copied ? "Transaction link copied" : "Copy transaction link"}
