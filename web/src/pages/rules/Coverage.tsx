@@ -21,7 +21,7 @@ function buckets(rows: Row[], key: (r: Row) => string) {
         count: list.filter((x) => x.category !== null).length,
     }));
 }
-export function opportunities(rows: Row[]) {
+function opportunities(rows: Row[]) {
     return buckets(
         rows.filter((r) => r.category === null),
         (r) => r.tx.description.trim().toLowerCase(),

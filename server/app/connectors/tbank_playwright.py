@@ -473,7 +473,6 @@ class TBankPlaywrightConnector(PlaywrightConnector):
     def _login(self, page: _Page) -> None:
         self._open_home(page)
         self.pause(page, 1_500)
-        # A stale saved session can land on SSO error before any challenge is submitted.
         if urlsplit(page.url).path.rstrip("/") == "/auth/error":
             self._require_sign_in_origin(page)
             self._raise_if_access_denied(page)
@@ -646,7 +645,6 @@ class TBankPlaywrightConnector(PlaywrightConnector):
         self._raise_if_auth_error(page)
         self._raise_if_access_denied(page)
         if page.url.startswith((self.URL_LOGIN, "https://id.tbank.ru/")):
-            # Allow the bank's own SSO redirect to finish without sending any credentials.
             for _ in range(10):
                 if self.cancelled.is_set():
                     raise PublicConnectorError(OPERATIONS_FAILED)
