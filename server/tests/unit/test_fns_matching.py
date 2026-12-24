@@ -2,26 +2,28 @@
 """Exercise receipt matching directly against a small isolated ledger."""
 
 from contextlib import closing
-from io import BytesIO
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
-from fastapi import HTTPException, Response, UploadFile
+from fastapi import HTTPException, Response
 
 from monori.server.app.auth import AuthenticatedUser
 from monori.server.app.db import connect
+from monori.server.app.fns import Receipt
 from monori.server.app.routers import fns_receipts as fns
 from monori.server.app.routers.fns_receipts import _revision, _save
 
 USER = AuthenticatedUser(
     7, "test@example.com", "2026-01-01", is_admin=False, last_login=None, default_account_id=None
 )
-HEADER = "receipt_id,dateTime,operationType,totalSum,ecashTotalSum,user,userInn,retailPlace\n"
-PURCHASE = "abc,2026-01-05T05:30:22,1,100,30.01,Cafe,0123,Airport\n"
-BATCH = (
-    HEADER + PURCHASE + "refund,2026-01-05,2,30.01,30.01,,,\n"
-    "cash,2026-01-05,1,99,0,,,\nextra,2026-01-06,1,50,50,,,\n"
-).encode()
+PURCHASE = Receipt("abc", "2026-01-05T05:30:22", 10000, -3001, 1, "Cafe", "0123", "Airport")
+BATCH = [
+    PURCHASE,
+    Receipt("refund", "2026-01-05T00:00:00", 3001, 3001, 2, "", "", ""),
+    Receipt("cash", "2026-01-05T00:00:00", 9900, 0, 1, "", "", ""),
+    Receipt("extra", "2026-01-06T00:00:00", 5000, -5000, 1, "", "", ""),
+]
 
 
 @pytest.fixture
@@ -40,70 +42,48 @@ def ledger(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(fns, "conn", lambda: connect(path))
 
 
-def test_exact_metadata() -> None:
-    """Decode the BOM and deduplicate only identical rows, preserving fractional rubles."""
-    raw = (HEADER + PURCHASE + PURCHASE).encode("utf-8-sig")
-    assert fns.parse_receipts(raw) == {
-        "abc": fns.Receipt("abc", "2026-01-05T05:30:22", 10000, -3001, 1, "Cafe", "0123", "Airport")
-    }
-    assert fns.parse_receipts(BATCH)["refund"] == fns.Receipt(
-        "refund", "2026-01-05T00:00:00", 3001, 3001, 2, "", "", ""
-    )
-    key = "a" * 128
-    assert key in fns.parse_receipts((HEADER + PURCHASE.replace("abc", key)).encode())
-
-
-@pytest.mark.parametrize(
-    "row",
-    [
-        "",
-        "abc,invalid",
-        PURCHASE.replace("abc", "x" * 129),
-        PURCHASE.replace("abc", ""),
-        PURCHASE.replace("abc", "a\0b"),
-        PURCHASE.replace("abc", "ABC,ABC"),
-        PURCHASE.replace("30.01", "100.01"),
-        PURCHASE.replace("30.01", "1.001"),
-        PURCHASE.replace("30.01", "-1"),
-        PURCHASE.replace("Airport", '"Airport'),
-        PURCHASE + PURCHASE.replace("Airport", "Port"),
-    ],
-)
-def test_invalid_metadata(row: str) -> None:
-    """Do not silently truncate or merge conflicting receipt records."""
-    with pytest.raises(HTTPException) as exc:
-        fns.parse_receipts((HEADER + row).encode())
-    assert exc.value.status_code == 422
-    assert exc.value.detail == "Expected a valid receipts.csv from lkdr_parser."
-
-
-def test_upload_limit() -> None:
-    """Allow the maximum inclusive size, but never silently accept a prefix."""
-    data = BATCH.ljust(8 * 1024 * 1024, b"\n")
-    assert fns.parse_receipts(data) == fns.parse_receipts(BATCH)
-    with pytest.raises(HTTPException) as exc:
-        fns.upload(USER, UploadFile(BytesIO(data + b"x")))
-    assert exc.value.status_code == 413
-    assert exc.value.detail == "Choose a CSV smaller than 8 MB."
+def _match(incoming: list[Receipt], *, auto_link: bool) -> fns.Report:
+    with closing(fns.conn()) as db:
+        report = fns.match_receipts(db, USER.id, incoming, auto_link=auto_link)
+        db.commit()
+        return report
 
 
 @pytest.mark.usefixtures("ledger")
-def test_preview_and_link_ownership() -> None:
+def test_match_uses_callers_transaction() -> None:
+    """Rolling back the caller's transaction must also undo new receipts and links."""
+    with closing(fns.conn()) as db:
+        report = fns.match_receipts(db, USER.id, [PURCHASE], auto_link=True)
+        assert report.matched == 1
+        db.rollback()
+    assert fns.choices(USER, 20, Response()) == []
+
+
+@pytest.mark.usefixtures("ledger")
+def test_duplicate_receipt_ids() -> None:
+    """Deduplicate identical receipts, but reject conflicting metadata in one batch."""
+    with pytest.raises(HTTPException) as conflict:
+        _match([PURCHASE, replace(PURCHASE, place="Port")], auto_link=True)
+    assert conflict.value.status_code == 409
+    assert _match([PURCHASE, PURCHASE], auto_link=True) == fns.Report(
+        new=1, matched=1, windows=[1] * 4
+    )
+
+
+@pytest.mark.usefixtures("ledger")
+def test_match_and_link_ownership() -> None:
     """Check both signs, a three-day delay, cash and one-to-one manual replacements."""
     expected = fns.Report(4, 2, 0, 1, 0, [2, 2, 2, 3], [0, 0, 0, 0], cash_only=1)
-    assert fns.upload(USER, UploadFile(BytesIO(BATCH))) == expected
-    assert fns.choices(USER, 20, Response()) == []
-    assert fns.upload(USER, UploadFile(BytesIO(BATCH)), commit=True, auto_link=True) == expected
-    duplicate = (HEADER + PURCHASE.replace("abc", "copy")).encode()
-    assert fns.upload(USER, UploadFile(BytesIO(duplicate))) == fns.Report(1, 0, 0, 0, 1)
+    assert _match(BATCH, auto_link=True) == expected
+    duplicate = replace(PURCHASE, key="copy")
+    assert _match([duplicate], auto_link=True) == fns.Report(1, 0, 0, 0, 1)
     response = Response()
     choices = {e.receipt.key: e for e in fns.choices(USER, 20, response)}
     assert response.headers["Cache-Control"] == "no-store"
-    assert set(choices) == {"abc", "cash", "extra"}
+    assert set(choices) == {"abc", "cash", "copy", "extra"}
     identity = choices["abc"].transaction_uid
-    assert choices["abc"] == fns.Choice(
-        fns.parse_receipts(BATCH)["abc"], 20, manual=False, transaction_uid=identity
-    )
+    assert choices["abc"] == fns.Choice(PURCHASE, 20, manual=False, transaction_uid=identity)
+    assert choices["copy"].linked is None
     assert choices["cash"].linked is None
     assert choices["extra"].linked is None
     with pytest.raises(HTTPException) as denied:
@@ -128,17 +108,14 @@ def test_preview_and_link_ownership() -> None:
         fns.decide(USER, 20, fns.Decision("extra", "extra", link=False, transaction_uid=identity))
         is True
     )
-    assert fns.upload(USER, UploadFile(BytesIO(BATCH)), commit=True) == fns.Report(
-        0, 0, 3, cash_only=1
-    )
+    assert _match(BATCH, auto_link=False) == fns.Report(0, 0, 3, cash_only=1)
     other = fns.choices(USER, 23, Response())[0].transaction_uid
     assert (
         fns.decide(USER, 23, fns.Decision(None, "extra", link=True, transaction_uid=other)) is True
     )
     assert all(e.linked is None for e in fns.choices(USER, 20, Response()))
-    assert fns.upload(USER, UploadFile(BytesIO(duplicate))) == fns.Report(
-        1, 1, 0, 0, 0, [1] * 4, [0] * 4
-    )
+    assert _match([PURCHASE], auto_link=True) == fns.Report(matched=1, skipped=1)
+    assert _match([duplicate], auto_link=True) == fns.Report(skipped=1)
 
 
 @pytest.mark.usefixtures("ledger")
@@ -150,31 +127,27 @@ def test_stale_snapshot_and_reimport() -> None:
         assert missing.value.status_code == 404
         rev = _revision(db, USER.id)
         with pytest.raises(HTTPException) as stale:
-            _save(db, USER.id, rev + 1, {}, {"abc": fns.Entry(fns.parse_receipts(BATCH)["abc"])})
+            _save(db, USER.id, rev + 1, {}, {"abc": fns.Entry(PURCHASE)})
         assert stale.value.status_code == 409
-    assert fns.upload(USER, UploadFile(BytesIO(BATCH)), commit=True).new == 4
+    assert _match(BATCH, auto_link=False).new == 4
     assert all(e.linked is None for e in fns.choices(USER, 20, Response()))
     with pytest.raises(HTTPException) as conflict:
-        fns.upload(USER, UploadFile(BytesIO(BATCH.replace(b"Cafe", b"Restaurant"))))
+        _match([replace(PURCHASE, seller="Restaurant")], auto_link=True)
     assert conflict.value.status_code == 409
     with closing(fns.conn()) as db, pytest.raises(HTTPException) as changed:
-        _save(db, USER.id, rev, {}, {"abc": fns.Entry(fns.parse_receipts(BATCH)["abc"])})
+        _save(db, USER.id, rev, {}, {"abc": fns.Entry(PURCHASE)})
     assert changed.value.status_code == 409
 
 
 @pytest.mark.usefixtures("ledger")
 def test_competing_receipts_and_unmatched_amounts() -> None:
     """Two different receipt IDs cannot claim one transaction even across imports."""
-    batch = (
-        HEADER
-        + PURCHASE
-        + PURCHASE.replace("abc", "other")
-        + PURCHASE.replace("abc", "new").replace("30.01", "10")
-        + PURCHASE.replace("abc", "missing").replace("30.01", "11")
-    ).encode()
-    assert fns.upload(USER, UploadFile(BytesIO(batch)), commit=True) == fns.Report(
-        4, 0, 0, 2, 2, [2] * 4, [2] * 4
-    )
-    assert fns.upload(USER, UploadFile(BytesIO((HEADER + PURCHASE).encode()))) == fns.Report(
-        0, 0, 0, 1, 0, [1] * 4, [1] * 4
-    )
+    batch = [
+        PURCHASE,
+        replace(PURCHASE, key="other"),
+        replace(PURCHASE, key="new", amount=-1000),
+        replace(PURCHASE, key="missing", amount=-1100),
+    ]
+    assert _match(batch, auto_link=True) == fns.Report(4, 0, 0, 2, 2, [2] * 4, [2] * 4)
+    assert _match([PURCHASE], auto_link=True) == fns.Report(0, 0, 0, 1, 0, [1] * 4, [1] * 4)
+    assert all(e.linked is None for e in fns.choices(USER, 20, Response()))

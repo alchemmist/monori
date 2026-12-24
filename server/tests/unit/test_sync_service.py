@@ -118,6 +118,7 @@ def test_otp_flow(client: TestClient) -> None:
     r = client.post("/runs/1/sms", json={"code": "0000"})
     body = r.json()
     assert body["status"] == "done"
+    assert "receipts" not in body
     assert len(body["rows"]) == 2
     assert body["session"] == {"token": "ok"}
     assert 1 not in sync_service.PENDING
@@ -129,6 +130,7 @@ def test_cached_session_skips_otp(client: TestClient) -> None:
         json={"bank": "fake", "kind": "fake", "credentials": CREDS, "session": {"token": "ok"}},
     )
     assert r.json()["status"] == "done"
+    assert "receipts" not in r.json()
 
 
 def test_connector_error_is_reported(client: TestClient) -> None:

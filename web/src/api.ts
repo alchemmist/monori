@@ -411,30 +411,6 @@ export const api = {
             ),
         );
     },
-    importReceipts(file: File, commit: boolean, autoLink = false) {
-        const body = new FormData();
-        body.append("file", file);
-        return apiFetch(
-            `/api/fns-receipts?commit=${String(commit)}&auto_link=${String(autoLink)}`,
-            {
-                method: "POST",
-                body,
-            },
-        ).then(
-            json(
-                z.object({
-                    new: z.number(),
-                    matched: z.number(),
-                    ambiguous: z.number(),
-                    unmatched: z.number(),
-                    skipped: z.number(),
-                    cash_only: z.number(),
-                    windows: z.array(z.number()),
-                    conflicts: z.array(z.number()),
-                }),
-            ),
-        );
-    },
     decideReceipt(
         id: Id,
         previous: string | null,

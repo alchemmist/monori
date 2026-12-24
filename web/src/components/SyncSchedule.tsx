@@ -31,10 +31,12 @@ function scheduleStatus(schedule: Schedule | null): string {
 export function SyncSchedule({
     id,
     available,
+    receipts = false,
     disabled,
 }: {
     id: Id;
     available: boolean;
+    receipts?: boolean;
     disabled: boolean;
 }) {
     const [schedule, setSchedule] = useState<Schedule | null>();
@@ -117,8 +119,9 @@ export function SyncSchedule({
                         }))}
                     />
                     <Txt caption tone="secondary">
-                        Refresh all linked accounts using the saved session. The first run waits one
-                        full interval. Bank confirmation pauses the schedule.
+                        {receipts
+                            ? "Refresh FNS receipts using the saved session. The first run waits one full interval. FNS confirmation pauses the schedule."
+                            : "Refresh all linked accounts using the saved session. The first run waits one full interval. Bank confirmation pauses the schedule."}
                     </Txt>
                 </>
             )}

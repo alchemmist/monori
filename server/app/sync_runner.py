@@ -334,7 +334,11 @@ class RemoteRunner:
         status = payload.get("status")
         if status == "done":
             return SYNC_RESULT_ADAPTER.validate_python(
-                {"rows": payload.get("rows") or [], "session": payload.get("session")},
+                {
+                    "rows": payload.get("rows") or [],
+                    "session": payload.get("session"),
+                    "receipts": payload.get("receipts"),
+                },
             )
         error: ConnectorError | SmsRequiredError
         if status == "awaiting_sms":

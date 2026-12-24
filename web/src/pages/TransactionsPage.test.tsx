@@ -655,13 +655,17 @@ describe("TransactionsPage", () => {
         expect(Boolean(screen.queryByRole("button", { name: "All accounts" }))).toBe(count > 1);
     });
 
-    it("keeps the import tooltip when no accounts are available", async () => {
+    it("keeps statement import and opens FNS sync with no accounts or transactions", async () => {
         seed({ accounts: [], transactions: [] });
         const { user } = renderUI(<TransactionsPage />);
         const dock = screen.getByRole("group", { name: "Transaction actions" });
-        expect(within(dock).getAllByRole("button")).toHaveLength(1);
+        expect(within(dock).getAllByRole("button")).toHaveLength(2);
         await user.hover(within(dock).getByRole("button", { name: "Import statement" }));
         expect((await screen.findAllByText("Import statement")).length).toBeGreaterThan(0);
+        await user.click(within(dock).getByRole("button", { name: "FNS receipts" }));
+        expect(useStore.getState().tabs).toMatchObject([
+            { kind: "fns-sync", props: {}, key: "fns-sync" },
+        ]);
     });
 
     it("hides merge and split for transactions with linked refunds", async () => {
@@ -730,6 +734,7 @@ describe("TransactionsPage", () => {
         const { user } = renderUI(<TransactionsPage />);
         await user.click(screen.getByLabelText("Select transaction 1"));
         expect(screen.queryByRole("button", { name: "FNS receipt" })).toBeNull();
+        expect(screen.queryByRole("button", { name: "FNS receipts" })).toBeNull();
         await user.click(screen.getByLabelText("Select transaction 2"));
         await user.click(screen.getByRole("button", { name: "Hide transactions" }));
         expect(screen.getAllByLabelText(/^Select transaction /)).toHaveLength(1);

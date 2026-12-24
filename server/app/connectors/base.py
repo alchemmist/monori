@@ -17,6 +17,7 @@ from pydantic import ConfigDict, Field, TypeAdapter
 from pydantic.dataclasses import dataclass as pydantic_dataclass
 
 from monori.common import JsonObject
+from monori.server.app.fns import Receipt
 
 MAX_RETRY_AFTER = 86_400
 PUBLIC_ERROR_STATUS = "public_error"
@@ -152,10 +153,11 @@ class SmsRequiredError(Exception):
 
 @pydantic_dataclass
 class SyncResult:
-    """Rows pulled in one sync, plus the session to cache for next time."""
+    """Rows or receipts pulled in one sync, plus the session to cache for next time."""
 
     rows: list[SyncRow]
     session: JsonObject | None = None
+    receipts: list[Receipt] | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 JSON_OBJECT_ADAPTER: TypeAdapter[JsonObject] = TypeAdapter(JsonObject)
@@ -220,6 +222,7 @@ REGISTRY: dict[tuple[str, str], type[Connector]] = {}
 def _load_builtin_connectors() -> None:
     importlib.import_module("monori.server.app.connectors.tbank_playwright")
     importlib.import_module("monori.server.app.connectors.yandex_pay")
+    importlib.import_module("monori.server.app.connectors.fns")
 
 
 def register(cls: type[Connector]) -> type[Connector]:

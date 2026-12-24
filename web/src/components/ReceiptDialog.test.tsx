@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { api } from "../api.js";
-import { act, fireEvent, renderUI, screen } from "../test/render.jsx";
+import { act, renderUI, screen } from "../test/render.jsx";
 import ReceiptDialog from "./ReceiptDialog.jsx";
 
 const tx = { id: 8, date: "2026-03-01", amount: -7250, description: "Card" };
@@ -20,26 +20,14 @@ afterEach(() => {
     vi.unstubAllGlobals();
 });
 
-it("sends the CSV as multipart data and preserves the previous link on unlink", async () => {
+it("preserves the previous link on unlink", async () => {
     const request = vi
         .fn<typeof fetch>()
         .mockResolvedValueOnce(
             Response.json([{ receipt, linked: tx.id, manual: false, transaction_uid: "uid" }]),
         )
         .mockResolvedValueOnce(Response.json(true))
-        .mockResolvedValueOnce(Response.json([]))
-        .mockResolvedValueOnce(
-            Response.json({
-                new: 2,
-                matched: 1,
-                skipped: 0,
-                cash_only: 0,
-                ambiguous: 0,
-                unmatched: 1,
-                windows: [1, 1, 1, 1],
-                conflicts: [0, 0, 0, 0],
-            }),
-        );
+        .mockResolvedValueOnce(Response.json([]));
     vi.stubGlobal("fetch", request);
     const { user } = renderUI(<ReceiptDialog tx={tx} onClose={vi.fn()} />);
     await screen.findByText("Linked automatically");
@@ -59,16 +47,8 @@ it("sends the CSV as multipart data and preserves the previous link on unlink", 
         }),
     );
     await screen.findByText("Receipt excluded from automatic matching.");
-    const file = new File(["csv"], "receipts.csv");
-    expect(await api.importReceipts(file, false)).toMatchObject({
-        new: 2,
-        matched: 1,
-        unmatched: 1,
-    });
-    expect(request.mock.calls[3]?.[0]).toBe("/api/fns-receipts?commit=false&auto_link=false");
-    const opts = request.mock.calls[3]?.[1];
-    expect(opts?.method).toBe("POST");
-    expect(opts?.body instanceof FormData && opts.body.get("file")).toBe(file);
+    expect(screen.getByText(/No available receipts/)).toHaveTextContent("FNS receipts");
+    expect(document.querySelector('input[type="file"]')).toBeNull();
 });
 
 it("keeps the refund visible if unlinking fails without an error message", async () => {
@@ -259,108 +239,32 @@ it("retries only the read after a committed unlink", async () => {
     expect(decide).toHaveBeenCalledTimes(1);
 });
 
-it("retries the same CSV and links only after opting in", async () => {
-    vi.spyOn(api, "receiptChoices").mockResolvedValue([]);
-    const upload = vi
-        .spyOn(api, "importReceipts")
-        .mockRejectedValueOnce(new Error("Offline"))
-        .mockResolvedValue({
-            new: 2,
-            matched: 2,
-            skipped: 0,
-            cash_only: 0,
-            unmatched: 0,
-            ambiguous: 0,
-            windows: [2, 2, 2, 2],
-            conflicts: [0, 0, 0, 0],
-        });
+it("blocks a manual change after switching accounts", async () => {
+    vi.spyOn(api, "receiptChoices").mockResolvedValue([
+        { receipt, linked: tx.id, manual: true, transaction_uid: "uid" },
+    ]);
+    const decide = vi.spyOn(api, "decideReceipt");
     const { user } = renderUI(<ReceiptDialog tx={tx} onClose={vi.fn()} />);
-    await screen.findByText(/No available receipts/);
-    const input = document.querySelector<HTMLInputElement>('input[type="file"]')!;
-    const file = new File(["csv"], "receipts.csv", { type: "text/csv" });
-    await user.upload(input, file);
-    await screen.findByText("Offline");
-    await user.upload(input, file);
-    await user.click(await screen.findByRole("checkbox"));
-    await user.click(screen.getByText("Import receipts"));
-    expect(upload).toHaveBeenLastCalledWith(file, true, true);
-    expect(await screen.findByText("Imported: 2. Linked: 2.")).toBeVisible();
-});
-
-it("cancels preview and blocks a new upload after switching accounts", async () => {
-    vi.spyOn(api, "receiptChoices").mockResolvedValue([]);
-    const upload = vi.spyOn(api, "importReceipts").mockResolvedValue({
-        new: 1,
-        matched: 1,
-        ambiguous: 0,
-        unmatched: 0,
-        skipped: 0,
-        cash_only: 0,
-        windows: [1, 1, 1, 1],
-        conflicts: [0, 0, 0, 0],
-    });
-    const { user } = renderUI(<ReceiptDialog tx={tx} onClose={vi.fn()} />);
-    await screen.findByText(/No available receipts/);
-    const chooseFile = async () => {
-        const input = document.querySelector<HTMLInputElement>('input[type="file"]');
-        if (!input) throw new Error("Missing file input");
-        await user.upload(input, new File(["csv"], "receipts.csv", { type: "text/csv" }));
-    };
-    expect(screen.getByText("Preview receipts CSV")).toBeEnabled();
-    fireEvent.change(document.querySelector('input[type="file"]')!, { target: { files: [] } });
-    expect(upload).not.toHaveBeenCalled();
-    await chooseFile();
-    await user.click(await screen.findByText("Cancel"));
-    expect(screen.queryByText("Import receipts")).toBeNull();
+    await screen.findByText("Unlink receipt");
     localStorage.setItem("monori_token", "different-session");
-    await chooseFile();
+    await user.click(screen.getByText("Unlink receipt"));
     expect(await screen.findByRole("alert")).toHaveTextContent("Account changed");
-    expect(upload).toHaveBeenCalledTimes(1);
+    expect(decide).not.toHaveBeenCalled();
 });
 
-it("previews before importing and offers delayed matches for manual linking", async () => {
+it("offers delayed matches for manual linking", async () => {
     vi.spyOn(api, "receiptChoices")
-        .mockResolvedValueOnce([])
         .mockResolvedValueOnce([{ receipt, linked: null, manual: false, transaction_uid: "uid" }])
         .mockResolvedValue([{ receipt, linked: tx.id, manual: true, transaction_uid: "uid" }]);
-    const upload = vi.spyOn(api, "importReceipts").mockResolvedValue({
-        new: 1,
-        matched: 0,
-        ambiguous: 1,
-        unmatched: 0,
-        skipped: 0,
-        cash_only: 3,
-        windows: [0, 1, 1, 1],
-        conflicts: [0, 0, 0, 0],
-    });
     const decide = vi.spyOn(api, "decideReceipt").mockResolvedValue(true);
     const { user } = renderUI(<ReceiptDialog tx={tx} onClose={vi.fn()} />);
-    await screen.findByText(/No available receipts/);
-    const file = new File(["csv"], "receipts.csv", { type: "text/csv" });
-    const input = document.querySelector<HTMLInputElement>('input[type="file"]');
-    if (!input) throw new Error("Missing file input");
-    await user.upload(input, file);
-    await screen.findByText("Import preview for all accounts");
-    expect(screen.getByText(/3 cash-only/)).toBeVisible();
-    expect(screen.getByRole("checkbox")).not.toBeChecked();
-    expect(
-        screen
-            .getAllByRole("row")
-            .slice(1)
-            .map((row) => row.firstElementChild?.textContent),
-    ).toEqual(["Same day", "±1 day", "±2 days", "±3 days"]);
-    expect(upload).toHaveBeenCalledExactlyOnceWith(file, false);
-    await user.click(screen.getByText("Import receipts"));
-    expect(upload).toHaveBeenLastCalledWith(file, true, false);
-    expect(await screen.findByText("Imported: 1. Linked: 0.")).toHaveAttribute("role", "status");
-    expect(screen.queryByText(/No available receipts/)).toBeNull();
     await user.click(await screen.findByText("Search by seller, date or amount"));
     await user.click(await screen.findByText(/Market/));
     await user.click(screen.getByText("Link receipt"));
     expect(decide).toHaveBeenCalledWith(tx.id, null, "r1", true, "uid");
     expect(await screen.findByText("Linked manually")).toBeInTheDocument();
     expect(screen.getByText(/Purchase/)).toBeVisible();
-    expect(screen.queryByText(/Imported:/)).toBeNull();
+    expect(screen.getByText("Receipt linked.")).toBeVisible();
     expect(screen.getByText("Unlink receipt")).toBeEnabled();
     expect(screen.queryByText("Replace receipt")).toBeNull();
 });

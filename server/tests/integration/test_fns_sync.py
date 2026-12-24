@@ -1,0 +1,190 @@
+# Copyright (c) 2026
+"""Exercise native FNS connections without using a real phone or a network session."""
+
+from contextlib import closing
+from dataclasses import replace
+from unittest.mock import Mock
+from uuid import uuid4
+
+import pytest
+from cryptography.fernet import Fernet
+from fastapi import HTTPException
+from fastapi.testclient import TestClient
+
+from monori.server.app.connectors.base import ConnectorChallenge, SmsRequiredError, SyncResult
+from monori.server.app.deps import conn
+from monori.server.app.fns import Receipt
+from monori.server.app.routers import connections
+from monori.server.app.routers.connections import _claim_fns, _load
+from monori.server.app.sync_runner import NoPendingLoginError
+from monori.server.tests.conftest import Api, login_as
+
+pytestmark = pytest.mark.integration
+URL = "/api/connections"
+LOGIN = {"phone": "+70000000000", "consent": "yes"}
+ITEM = Receipt("1:2:3", "2026-03-01T10:00:00", 10000, -7250, 1, "Shop", "123", "Market")
+SESSION = {"refreshToken": "test-session"}
+PULL = SyncResult(rows=[], session=SESSION, receipts=[ITEM])
+
+
+@pytest.fixture
+def runner(monkeypatch: pytest.MonkeyPatch) -> Mock:
+    """Replace only the worker boundary, leaving auth, leases and persistence intact."""
+    monkeypatch.setenv("MONORI_ENCRYPTION_KEY", Fernet.generate_key().decode())
+    for flag in ("SYNC_SCHEDULES", "MANUAL_PERIODS", "VERIFIED_REFRESH", "SYNC_BACKGROUND"):
+        monkeypatch.setenv("MONORI_" + flag, "1")
+    worker = Mock()
+    worker.start.return_value = PULL
+    monkeypatch.setattr(connections, "get_runner", lambda: worker)
+    return worker
+
+
+def _connect(client: TestClient, *, auto: bool = False) -> str:
+    credentials = {**LOGIN, "auto_link": "yes" if auto else "no"}
+    response = client.post(
+        URL, json={"bank": "fns", "kind": "playwright", "credentials": credentials}
+    )
+    assert response.status_code == 200, response.text
+    assert LOGIN["phone"] not in response.text
+    return f"{URL}/{response.json()['id']}"
+
+
+def test_fns_login_and_incremental_sync(client: TestClient, api: Api, runner: Mock) -> None:
+    """No linked bank account or imported ledger batch is required, even for an OTP."""
+    tx = api.tx("2026-03-01T10:00:00", -7250)
+    before = api.tx_by(tx)
+    url = _connect(client, auto=True)
+    runner.start.side_effect = [
+        SmsRequiredError(ConnectorChallenge(kind="captcha", prompt="Confirm")),
+        PULL,
+    ]
+    runner.resume.side_effect = [
+        SmsRequiredError(ConnectorChallenge(kind="code", prompt="Code")),
+        PULL,
+    ]
+    assert client.post(url + "/sms", json={"code": "wrong"}).status_code == 409
+    assert client.post(url + "/sync").json()["challenge"]["kind"] == "captcha"
+    first = runner.start.call_args.args[0]
+    assert first.since is None
+    assert first.session is None
+    assert first.account_ref is None
+    assert (
+        client.post(url + "/sms", json={"code": "click:10:15"}).json()["challenge"]["kind"]
+        == "code"
+    )
+    result = client.post(url + "/sms", json={"code": "012345"})
+    assert result.status_code == 200, result.text
+    assert SESSION["refreshToken"] not in result.text
+    assert result.json()["receipts"]["matched"] == result.json()["inserted"] == 1
+    assert client.get(f"/api/fns-receipts/{tx}").json()[0]["linked"] == tx
+    again = client.post(url + "/sync").json()
+    assert again["inserted"] == 0
+    assert again["skipped"] == 1
+    assert not again["accounts"]
+    second = runner.start.call_args.args[0]
+    assert second.since
+    assert second.session == SESSION
+    assert api.tx_by(tx) == before
+    client.headers.update(login_as(client, "another@example.com"))
+    assert client.post(url + "/sync").status_code == 404
+    assert runner.start.call_count == 2
+
+
+def test_fns_validation_and_conflict(client: TestClient, api: Api, runner: Mock) -> None:
+    """A failed pull must not advance the session or write a partial receipt batch."""
+    body = {"bank": "fns", "kind": "playwright", "credentials": {"phone": LOGIN["phone"]}}
+    assert client.post(URL, json=body).status_code == 400
+    url = _connect(client)
+    assert client.post(URL, json={**body, "credentials": LOGIN}).status_code == 409
+    binding = {"connectionId": int(url.rsplit("/", 1)[1])}
+    assert client.patch(f"/api/accounts/{api.default_account()}", json=binding).status_code == 400
+    period = {"period": {"kind": "incremental"}}
+    assert client.post(url + "/sync", json=period).status_code == 422
+    tx = api.tx("2026-03-01T10:00:00", -7250)
+    assert client.post(url + "/sync").is_success
+    runner.start.return_value = SyncResult(
+        rows=[],
+        session={"token": "changed"},
+        receipts=[replace(ITEM, key="new"), replace(ITEM, amount=-1)],
+    )
+    assert client.post(url + "/sync").status_code == 409
+    entries = client.get(f"/api/fns-receipts/{tx}").json()
+    assert len(entries) == 1
+    assert entries[0]["linked"] is None
+    runner.start.return_value = SyncResult(rows=[])
+    assert client.post(url + "/sync").status_code == 502
+    assert runner.start.call_args.args[0].session == SESSION
+    assert client.delete(url).is_success
+    assert client.get(f"/api/fns-receipts/{tx}").json() == entries
+
+
+def test_bank_rejects_receipt_payload(client: TestClient, api: Api, runner: Mock) -> None:
+    """Reject a misrouted worker result rather than recording a successful empty bank sync."""
+    result = client.post(
+        URL,
+        json={
+            "bank": "fake",
+            "kind": "fake",
+            "credentials": {"phone": LOGIN["phone"], "password": "pw"},
+        },
+    )
+    cid = result.json()["id"]
+    assert client.patch(
+        f"/api/accounts/{api.default_account()}", json={"connectionId": cid}
+    ).is_success
+    assert client.post(f"{URL}/{cid}/sync").status_code == 502
+    runner.start.assert_called_once()
+
+
+def test_fns_schedule(client: TestClient, runner: Mock) -> None:
+    """Only a verified session can be scheduled, and no credentials leave on a tick."""
+    url = _connect(client)
+    path = url + "/sync/schedule"
+    assert client.put(path, json={"hours": 6}).status_code == 409
+    assert client.post(url + "/sync").is_success
+    assert client.put(path, json={"hours": 6}).json()["enabled"]
+    with closing(conn()) as db:
+        db.execute("UPDATE sync_schedules SET next_at=1")
+        db.commit()
+    connections.schedule_tick()
+    assert runner.start.call_count == 2
+    request = runner.start.call_args.args[0]
+    assert request.credentials == {}
+    assert request.session == SESSION
+    assert request.since
+    assert client.get(path).json()["outcome"] == "completed"
+    runner.start.side_effect = SmsRequiredError(ConnectorChallenge(kind="code", prompt="Code"))
+    with closing(conn()) as db:
+        db.execute("UPDATE sync_schedules SET next_at=1")
+        db.commit()
+    connections.schedule_tick()
+    assert client.get(path).json()["outcome"] == "confirmation_required"
+    runner.cancel.assert_called_once()
+    assert client.patch(url, json={"credentials": LOGIN}).is_success
+    assert client.get(path).json() is None
+
+
+@pytest.mark.usefixtures("runner")
+def test_fns_stale_claim(client: TestClient) -> None:
+    """Never send a stale login to a worker or dispatch a schedule without a session."""
+    url = _connect(client)
+    cid = int(url.rsplit("/", 1)[1])
+    uid = client.get("/api/auth/me").json()["id"]
+    with closing(conn()) as db:
+        row = _load(db, cid, uid)
+        with pytest.raises(HTTPException, match="confirmation required"):
+            _claim_fns(db, uid, row, uuid4())
+        db.rollback()
+        assert client.patch(url, json={"credentials": LOGIN}).is_success
+        with pytest.raises(HTTPException, match="connection changed"):
+            _claim_fns(db, uid, row, None)
+        db.rollback()
+
+
+def test_fns_expired_challenge(client: TestClient, runner: Mock) -> None:
+    """A discarded worker cannot accept a code from an older login."""
+    url = _connect(client)
+    runner.start.side_effect = SmsRequiredError(ConnectorChallenge(kind="code", prompt="Code"))
+    assert client.post(url + "/sync").is_success
+    runner.resume.side_effect = NoPendingLoginError
+    assert client.post(url + "/sms", json={"code": "012345"}).status_code == 409

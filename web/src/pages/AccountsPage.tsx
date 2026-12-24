@@ -60,7 +60,7 @@ function AccountList({ snapshot, refreshing }: { snapshot: Snapshot; refreshing:
         const m = new Map<Id, Connection>();
         for (const a of snapshot.accounts) {
             const conn = a.connectionId != null ? byId.get(a.connectionId) : null;
-            if (conn != null) m.set(a.id, conn);
+            if (conn != null && conn.bank !== "fns") m.set(a.id, conn);
         }
         return m;
     }, [snapshot.connections, snapshot.accounts]);

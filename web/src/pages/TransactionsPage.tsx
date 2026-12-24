@@ -52,6 +52,7 @@ import {
     ChevronDown,
     ChevronRight,
     FileArrowDown,
+    ArrowsRotateRight,
     Receipt,
     ArrowRightArrowLeft,
     ArrowUturnCcwLeft,
@@ -2051,6 +2052,14 @@ function TransactionList({ createRule }: TransactionsProps) {
                     icon={FileArrowDown}
                     onClick={() => openTab("statement-import", {}, "statement-import")}
                 />
+                {!isDemo() && (
+                    <DockAction
+                        label="FNS receipts"
+                        tooltip="Connect and sync FNS receipts"
+                        icon={ArrowsRotateRight}
+                        onClick={() => openTab("fns-sync", {}, "fns-sync")}
+                    />
+                )}
                 {hasSelection && !bulkBusy && !unmerging && (
                     <div className="tx-dock-context">{selectionActions(false)}</div>
                 )}

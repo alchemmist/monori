@@ -107,27 +107,35 @@ still T-Bank-shaped; pluggable per-bank parsers are planned in issue #1.
 
 ## FNS receipts (My Receipts Online)
 
-Select one transaction and choose **FNS receipt** next to the bank action in
-the dock or in the row menu. Choose **Preview receipts CSV** and select
-`receipts.csv` from `lkdr_parser` (UTF-8, up to 8 MiB). Preview sends the file
-to the server for comparison across your accounts without saving receipts.
-The table counts receipts with at least one match and, among those, receipts
-with competing matches in either direction. Wider date ranges are diagnostic.
+Open **Transactions → FNS receipts**. Enter the phone number you use for
+[My Receipts Online](https://lkdr.nalog.ru/login), review the consent and
+start sync. Complete the CAPTCHA and enter the SMS code in Monori. Sign-in
+runs in the sync worker's browser. The server stores the phone number and
+session encrypted. No external exporter or file upload is needed. This is
+one connection across your accounts, not a replacement for a bank login.
 
-**Import receipts** saves metadata without linking by default. To opt in for
-this import, check **Automatically link unique same-day matches**. This links at most one receipt
+The first sync requests the last 30 calendar days. Sync again to fetch newer
+receipts. Monori also checks the previous seven days for late arrivals. If
+scheduled sync is enabled on your server, you can opt in after a successful
+sync. Scheduled reads use the saved session without sending your phone number
+to the worker. If sign-in is required again, sync manually and re-enable the
+schedule. Disconnecting removes the login, not your saved receipt decisions.
+
+Monori saves receipt metadata without linking by default. To opt in, check
+**Automatically link unique same-day matches**. This links at most one receipt
 per transaction when both sides have a unique match on the same calendar day
 and signed cashless amount in rubles. Purchases match debits, refunds match
 credits. Transfers and hidden transactions are not matched automatically.
-Both the transaction and account must be in RUB to link a receipt. The preview
-counts cash-only receipts separately from linked or excluded receipts.
+Both the transaction and account must be in RUB to link a receipt. The sync
+summary counts cash-only receipts separately. Wider date ranges are diagnostic
+only. A later sync can match a saved receipt after the bank transaction arrives.
 No transactions, balances, or categories change.
 
-Use the same action to search available receipts, link or replace one, or
-exclude it from automatic matching. Unlinking also excludes the receipt;
-you can still select it manually. Reimporting the same receipt IDs preserves
-these decisions. If an existing ID has different metadata, both preview and
-import reject the entire batch. Check the conflicting export before retrying.
+Select a transaction and choose **FNS receipt** in the dock or row menu to
+search receipts, link or replace one, or exclude it from automatic matching.
+Unlinking also excludes the receipt; you can still select it manually.
+Sync preserves these decisions. If an existing ID has different metadata,
+Monori rejects the entire batch without advancing the last sync time.
 
 ### SQLite rollback across revision 0043
 
@@ -136,7 +144,7 @@ backup in a private location. Record the row count in `fns_receipts` and the
 counts grouped by `manual` and `transaction_id IS NULL`. Verify `PRAGMA
 integrity_check` returns `ok` and `PRAGMA foreign_key_check` returns no rows
 on the backup. Only after verification, remove the live receipt rows and run
-the downgrade. Keep the backup: the CSV cannot restore manual decisions.
+the downgrade. Keep the backup: a new sync cannot restore manual decisions.
 
 After upgrading again, with writers stopped and the receipt table empty,
 attach the backup as `archive`. Before restoring, compare `users.email_canonical`

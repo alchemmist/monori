@@ -66,7 +66,7 @@ from monori.server.app.ingest import (
     historical_day_counts,
     period_deltas,
 )
-from monori.server.app.routers import manual_sync, sync_progress
+from monori.server.app.routers import fns_receipts, manual_sync, sync_progress
 from monori.server.app.sync_protocol import (
     AnswerKey,
     BatchAck,
@@ -179,6 +179,9 @@ class SyncResponse:
     date_from: str | None = Field(serialization_alias="dateFrom")
     date_to: str | None = Field(serialization_alias="dateTo")
     unmapped_tails: list[UnmappedTail] = Field(serialization_alias="unmappedTails")
+    receipts: fns_receipts.Report | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
 
 @pydantic_dataclass(config=ConfigDict(extra="forbid"))
@@ -274,6 +277,8 @@ def _validate_credentials(bank: str, kind: str, credentials: JsonObject) -> None
         cls = connectors.get_connector_class(bank, kind)
     except ConnectorError as e:
         raise HTTPException(400, str(e)) from e
+    if bank == "fns" and credentials.get("consent") != "yes":
+        raise HTTPException(400, "FNS requires consent to personal data processing")
     missing = [
         p.name
         for p in getattr(cls, "connection_params", [])
@@ -428,6 +433,8 @@ def _finish_account(
     """
     c, row, uid = context.connection, context.row, context.user_id
 
+    if result.receipts is not None:
+        raise HTTPException(502, "Unexpected receipt data for a bank account")
     rows, redelivered = result.rows, 0
     manual = isinstance(result, PeriodResult)
     if not manual:
@@ -592,7 +599,7 @@ def available(_user: Annotated[AuthenticatedUser, Depends(current_user)]) -> lis
     offered = connectors.available_connectors()
     for info in offered:
         manual_sync.advertise(info)
-        info.browser_preview = preview_cipher() is not None
+        info.browser_preview = info.bank != "fns" and preview_cipher() is not None
         if connectors.get_connector_class(info.bank, info.kind).scheduled_session:
             info.schedule_sync = sync_schedule.enabled()
     return offered
@@ -622,7 +629,14 @@ def create_connection(
             creds_dict = _creds(source)
             session = source.session_encrypted
         _validate_credentials(body.bank, body.kind, creds_dict)
-        creds_dict["code"] = f"{secrets.randbelow(10000):04d}"
+        if body.bank == "fns":
+            dbmod.begin_write(c)
+            if c.execute(
+                "SELECT id FROM bank_connections WHERE user_id=? AND bank='fns'", (uid,)
+            ).fetchone():
+                raise HTTPException(409, "FNS is already connected. Reopen FNS receipts.")
+        else:
+            creds_dict["code"] = f"{secrets.randbelow(10000):04d}"
         creds = crypto.encrypt(creds_dict)
         cur = c.execute(
             "INSERT INTO bank_connections (user_id, bank, kind, credentials_encrypted,"
@@ -663,7 +677,10 @@ def update_credentials(
         get_runner().cancel(cid)
         c.execute("DELETE FROM sync_leases WHERE connection_id=?", (cid,))
         creds_dict = dict(body.credentials)
-        creds_dict["code"] = f"{secrets.randbelow(10000):04d}"
+        if row.bank == "fns":
+            c.execute("DELETE FROM sync_schedules WHERE connection_id=?", (cid,))
+        else:
+            creds_dict["code"] = f"{secrets.randbelow(10000):04d}"
         c.execute(
             "UPDATE bank_connections SET credentials_encrypted=?, session_encrypted=NULL,"
             " status='disconnected', updated_at=? WHERE id=?",
@@ -713,7 +730,7 @@ def cancel_sync(
                 run_id is not None
                 and not (
                     token is None
-                    and row.pending_account_id is not None
+                    and (row.pending_account_id is not None or row.bank == "fns")
                     and _legacy_runs.get((uid, cid)) == run_id
                 )
                 and not c.execute(
@@ -1603,6 +1620,11 @@ def sync_connection(
     uid = user.id
     with closing(conn()) as c, ExitStack() as dispatch:
         row = _load(c, cid, uid)
+        if row.bank == "fns":
+            if body is not None:
+                raise HTTPException(422, "FNS manages its own sync window")
+            dispatch.enter_context(_legacy_dispatch(c, (uid, cid), response, answer=False))
+            return _sync_fns(c, uid, row)
         accounts = _linked_accounts(c, cid, uid)
         if not accounts:
             raise HTTPException(400, "no accounts are linked to this connection")
@@ -1673,6 +1695,9 @@ def submit_sms(
     uid = user.id
     with closing(conn()) as c, ExitStack() as dispatch:
         row = _load(c, cid, uid)
+        if row.bank == "fns":
+            dispatch.enter_context(_legacy_dispatch(c, (uid, cid), response, answer=True))
+            return _sync_fns(c, uid, row, answer=body)
         accounts = _linked_accounts(c, cid, uid)
         if body.challenge_id is not None:
             return _manual_sync(
@@ -1740,6 +1765,109 @@ def _creds(row: ConnectionRow) -> JsonObject:
     return creds
 
 
+def _fns_source(uid: int, row: ConnectionRow) -> manual_sync.Sources:
+    """Bind scheduled consent to the same encrypted login, not to a ledger account."""
+    binding = hashlib.sha256(row.credentials_encrypted or b"").hexdigest()
+    return manual_sync.Sources(uid, row.id, [], binding)
+
+
+def _claim_fns(c: dbmod.DatabaseConnection, uid: int, row: ConnectionRow, slot: UUID | None) -> str:
+    dbmod.begin_write(c)
+    if _load(c, row.id, uid) != row:
+        raise HTTPException(409, "connection changed; restart sync")
+    if slot is not None:
+        if not row.session_encrypted or row.status != ConnectionStatus.CONNECTED:
+            raise HTTPException(409, "confirmation required")
+        sync_schedule.reserve(c, _fns_source(uid, row), slot, "Europe/Moscow")
+    token = sync_lease.claim(c, row.id)
+    c.commit()
+    return token
+
+
+def _sync_fns(
+    c: dbmod.DatabaseConnection,
+    uid: int,
+    row: ConnectionRow,
+    *,
+    answer: SmsBody | None = None,
+    slot: UUID | None = None,
+) -> SyncResponse | SyncStatusResponse:
+    """Fence one account-independent pull. Never hold a database lock during FNS I/O."""
+    cid = row.id
+    if answer and (answer.challenge_id is not None or row.status != ConnectionStatus.AWAITING_SMS):
+        raise HTTPException(409, "no login awaiting confirmation")
+    creds = _creds(row)
+    session = crypto.decrypt(row.session_encrypted)
+    token = _claim_fns(c, uid, row, slot)
+    try:
+        with sync_lease.heartbeat(cid, token):
+            request = SyncRequest(
+                cid, row.bank, row.kind, {} if slot else creds, session, row.last_sync
+            )
+            result = (
+                get_runner().start(request)
+                if answer is None
+                else get_runner().resume(cid, answer.code)
+            )
+            if result.rows or result.receipts is None or not result.session:
+                message = "Invalid FNS sync result"
+                raise PublicConnectorError(message)
+            report = fns_receipts.match_receipts(
+                c, uid, result.receipts, auto_link=creds.get("auto_link") == "yes"
+            )
+            dbmod.begin_write(c)
+            sync_lease.renew(c, cid, token)
+            c.execute(
+                "UPDATE bank_connections SET session_encrypted=? WHERE id=? AND user_id=?",
+                (crypto.encrypt(result.session), cid, uid),
+            )
+            if slot is not None:
+                sync_schedule.finish(c, slot, "completed", claimed=True)
+                slot = None
+            _mark_connected(c, cid)
+            return SyncResponse(
+                status=ConnectionStatus.CONNECTED,
+                inserted=report.new,
+                skipped=len(result.receipts) - report.new,
+                accounts=[],
+                date_from=None,
+                date_to=None,
+                unmapped_tails=[],
+                receipts=report,
+            )
+    except NoPendingLoginError as error:
+        raise HTTPException(409, "no login awaiting confirmation") from error
+    except SmsRequiredError as challenge:
+        dbmod.begin_write(c)
+        sync_lease.renew(c, cid, token)
+        if slot is not None:
+            get_runner().cancel(cid)
+            raise HTTPException(409, "confirmation required") from challenge
+        _stage_checkpoint(c, row, challenge)
+        c.execute(
+            "UPDATE bank_connections SET status='awaiting_sms',last_error=NULL,updated_at=?"
+            " WHERE id=?",
+            (_now(), cid),
+        )
+        c.commit()
+        return SyncStatusResponse(
+            status=ConnectionStatus.AWAITING_SMS,
+            challenge=challenge.challenge,
+            message=challenge.challenge.prompt,
+        )
+    except ConnectorError as error:
+        dbmod.begin_write(c)
+        sync_lease.renew(c, cid, token)
+        _fail(c, row, error)
+    finally:
+        c.rollback()
+        dbmod.begin_write(c)
+        if slot is not None:
+            sync_schedule.finish(c, slot, "confirmation_required", claimed=True)
+        sync_lease.release(c, cid, token)
+        c.commit()
+
+
 def _require_schedule(row: ConnectionRow) -> None:
     if not sync_schedule.enabled():
         raise HTTPException(409, "scheduled sync disabled")
@@ -1781,6 +1909,17 @@ def set_schedule(
     with closing(conn()) as c:
         dbmod.begin_write(c)
         row = _load(c, cid, uid)
+        if row.bank == "fns":
+            _require_schedule(row)
+            if (
+                sync_lease.owner(c, cid)
+                or row.status != ConnectionStatus.CONNECTED
+                or not row.session_encrypted
+            ):
+                raise HTTPException(409, "complete a manual sync first")
+            sync_schedule.save(c, _fns_source(uid, row), "Europe/Moscow", interval.hours)
+            c.commit()
+            return sync_schedule.read(c, uid, cid)
         accounts = _linked_accounts(c, cid, uid)
         intent = manual_sync.ManualBody(period=manual_sync.Incremental(kind="incremental"))
         caps = manual_sync.capabilities(intent, row.bank, row.kind, len(accounts))
@@ -1822,6 +1961,9 @@ def _scheduled_pull(c: dbmod.DatabaseConnection, uid: int, cid: int, key: UUID) 
     outcome = "failed"
     try:
         row = _load(c, cid, uid)
+        if row.bank == "fns":
+            _sync_fns(c, uid, row, slot=key)
+            return
         accounts = _linked_accounts(c, cid, uid)
         _require_account_refs(row, accounts)
         context = SyncContext(c, row, {}, None, uid, scheduled=True)

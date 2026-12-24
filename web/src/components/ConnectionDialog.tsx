@@ -3,6 +3,7 @@ import { Button, Checkbox, Radio } from "@mantine/core";
 import { useStore } from "../store.js";
 import { previewRequest, standard, selectedRange, submission } from "./syncPeriod.js";
 import { RUN_CHANGED, useSyncProgress, type TrackedRun } from "./useSyncProgress.js";
+import { FnsCaptcha, FnsCredentials, FnsSyncResult } from "./FnsSync.jsx";
 import { SyncSchedule } from "./SyncSchedule.jsx";
 import { SyncActivity, SyncRunProgress } from "./SyncRunProgress.jsx";
 import { SyncPeriodPicker } from "./SyncPeriodPicker.jsx";
@@ -68,7 +69,7 @@ export default function ConnectionDialog({
     connection,
     onClose,
 }: {
-    account: ConnectionAccount;
+    account: ConnectionAccount | null;
     connection?: ConnectionSummary | null;
     onClose: () => void;
 }) {
@@ -83,17 +84,18 @@ export default function ConnectionDialog({
         patchAccount,
         notify,
     } = useStore();
+    const isFns = account === null;
     const connections = useStore((s) => s.snapshot?.connections) ?? [];
     // the `account` prop is captured when the dialog opens; read the live row
     // from the store so a saved bankRef resets the dirty check without a reopen
     const liveAccount =
-        useStore((s) => s.snapshot?.accounts.find((a) => a.id === account.id)) ?? account;
+        useStore((s) => s.snapshot?.accounts.find((a) => a.id === account?.id)) ?? account;
     const [connectors, setConnectors] = useState<AvailableConnector[]>([]);
     const [bankKey, setBankKey] = useState<string | null>(null);
     const [selectedLogin, setLoginChoice] = useState<string | null>(null);
     const [credentials, setCredentials] = useState<Record<string, string>>({});
     const [accountFields, setAccountFields] = useState<Record<string, string>>({
-        account: account.bankRef == null || account.bankRef === "" ? "" : account.bankRef,
+        account: account?.bankRef ?? "",
     });
     const [step, setStep] = useState<DialogStep>(connection == null ? "credentials" : "ready");
     const [rememberPin, setRememberPin] = useState(true);
@@ -127,14 +129,19 @@ export default function ConnectionDialog({
 
     useEffect(() => {
         api.connectionsAvailable()
-            .then((list) => {
+            .then((available) => {
+                const list = available.filter((c) =>
+                    isFns ? c.bank === "fns" && c.kind === "playwright" : c.bank !== "fns",
+                );
+                if (isFns && list.length === 0) setError("FNS sync is unavailable on this server.");
                 setConnectors(list);
                 if (list.length === 1) setBankKey(`${list[0]!.bank}/${list[0]!.kind}`);
             })
-            .catch((e) =>
-                notify({ title: "Failed to load banks", theme: "danger", content: String(e) }),
-            );
-    }, [notify]);
+            .catch((e) => {
+                if (isFns) setError("Failed to load FNS sync. Reopen this tab to retry.");
+                else notify({ title: "Failed to load banks", theme: "danger", content: String(e) });
+            });
+    }, [isFns, notify]);
 
     useEffect(() => {
         if (resendSeconds === 0) return;
@@ -199,7 +206,7 @@ export default function ConnectionDialog({
             : null;
     const source = connection == null ? connector : readyConnector;
     const calendar = source?.manualPeriods;
-    const scoped = (connection?.bank ?? source?.bank) === "tbank";
+    const scoped = account !== null && (connection?.bank ?? source?.bank) === "tbank";
     const target: [] | [Id] = scoped ? [account.id] : [];
     const archiveSync = source?.archiveSync === true;
     const [draftPeriod, setSelection] = useState<typeof standard>();
@@ -218,7 +225,7 @@ export default function ConnectionDialog({
         typeof crypto.randomUUID === "function" ? crypto.randomUUID() : undefined,
     );
 
-    const previews = localPreview || source?.browserPreview === true;
+    const previews = !isFns && (localPreview || source?.browserPreview === true);
     const [previewRequestKey, setPreviewRequestKey] = useState<string>();
     const background = source?.backgroundSync === true;
     const { progress, setProgress, activeRun, pollError, setPollError } = useSyncProgress(
@@ -326,8 +333,13 @@ export default function ConnectionDialog({
         }
     };
 
+    const phone = credentials["phone"]?.trim() ?? "";
+    const fnsCredentials =
+        isFns && phone !== "" && credentials["consent"] === "yes"
+            ? { phone, consent: "yes", auto_link: credentials["auto_link"] ?? "no" }
+            : null;
     const connect = async () => {
-        if (!connector) return;
+        if (!connector || (isFns && !fnsCredentials)) return;
         setBusy(true);
         setError("");
         try {
@@ -348,22 +360,26 @@ export default function ConnectionDialog({
                 const conn = await createConnection({
                     bank: connector.bank,
                     kind: connector.kind,
-                    credentials: Object.fromEntries(
-                        connector.connectionParams.map((p) => [
-                            p.name,
-                            String(credentials[p.name] ?? "").trim(),
-                        ]),
-                    ),
+                    credentials:
+                        fnsCredentials ??
+                        Object.fromEntries(
+                            connector.connectionParams.map((p) => [
+                                p.name,
+                                String(credentials[p.name] ?? "").trim(),
+                            ]),
+                        ),
                 });
                 id = conn.id;
             } else {
                 id = Number(loginChoice);
             }
-            setPendingLink(id);
-            const ref = (accountFields["account"] ?? "").trim();
-            await patchAccount(account.id, { connectionId: id, bankRef: ref });
+            if (account) {
+                setPendingLink(id);
+                const ref = (accountFields["account"] ?? "").trim();
+                await patchAccount(account.id, { connectionId: id, bankRef: ref });
+                setPendingLink(null);
+            }
             setConnId(id);
-            setPendingLink(null);
             await runSync(id);
         } catch (e) {
             setError(String(e));
@@ -402,14 +418,16 @@ export default function ConnectionDialog({
                 setChallenge(nextChallenge);
                 setResendSeconds(nextChallenge?.canResend === true ? RESEND_DELAY_SECONDS : 0);
                 setError(
-                    nextChallenge?.kind === "captcha"
+                    !isFns && nextChallenge?.kind === "captcha"
                         ? overrideCode === CAPTCHA_REFRESH
                             ? "A new CAPTCHA is shown."
                             : "Yandex issued a new CAPTCHA. This can also happen when automated login is challenged."
                         : nextChallenge != null
                           ? ""
                           : res.message == null || res.message === ""
-                            ? "The bank rejected the code — try again."
+                            ? isFns
+                                ? "FNS rejected the code — try again."
+                                : "The bank rejected the code — try again."
                             : res.message,
                 );
                 setStep({
@@ -430,11 +448,10 @@ export default function ConnectionDialog({
         }
     };
 
-    const refDirty =
-        String(accountFields["account"] ?? "").trim() !==
-        (liveAccount.bankRef == null ? "" : liveAccount.bankRef);
+    const refDirty = String(accountFields["account"] ?? "").trim() !== (liveAccount?.bankRef ?? "");
 
     const saveRef = async () => {
+        if (!account) return false;
         setBusy(true);
         try {
             setPreview(undefined);
@@ -452,6 +469,7 @@ export default function ConnectionDialog({
     };
 
     const unlink = async () => {
+        if (!account) return;
         setBusy(true);
         try {
             await patchAccount(account.id, { connectionId: 0 });
@@ -468,7 +486,7 @@ export default function ConnectionDialog({
         setBusy(true);
         try {
             await deleteConnection(connection.id);
-            notify({ title: "Bank disconnected", theme: "info" });
+            notify({ title: isFns ? "FNS disconnected" : "Bank disconnected", theme: "info" });
             onClose();
         } catch (e) {
             notify({ title: "Failed to disconnect", theme: "danger", content: String(e) });
@@ -525,6 +543,20 @@ export default function ConnectionDialog({
                 onApply: () => stop(activeRun),
                 applyProps: { loading: busy },
             };
+    } else if (step === "credentials" && isFns) {
+        body = error ? (
+            <div role="alert">{error}</div>
+        ) : (
+            <FnsCredentials value={credentials} onChange={setCredentials} />
+        );
+        footer = {
+            apply: "Connect & sync",
+            onApply: connect,
+            applyProps: {
+                loading: busy,
+                disabled: !connector || !fnsCredentials,
+            },
+        };
     } else if (step === "credentials") {
         body = (
             <>
@@ -649,7 +681,7 @@ export default function ConnectionDialog({
                               }
                           />
                       ))
-                    : liveAccount.bankRef != null &&
+                    : liveAccount?.bankRef != null &&
                       liveAccount.bankRef !== "" && (
                           <div style={{ display: "flex", justifyContent: "space-between" }}>
                               <Txt tone="secondary">Bank account</Txt>
@@ -679,9 +711,16 @@ export default function ConnectionDialog({
                     </Txt>
                 )}
                 <div style={{ display: "flex", gap: 8 }}>
-                    <Button variant="subtle" size="s" onClick={() => void unlink()} loading={busy}>
-                        Unlink account
-                    </Button>
+                    {account && (
+                        <Button
+                            variant="subtle"
+                            size="s"
+                            onClick={() => void unlink()}
+                            loading={busy}
+                        >
+                            Unlink account
+                        </Button>
+                    )}
                     <Button
                         variant="subtle"
                         data-tone="danger"
@@ -689,7 +728,7 @@ export default function ConnectionDialog({
                         onClick={() => void disconnect()}
                         loading={busy}
                     >
-                        Disconnect bank
+                        {isFns ? "Disconnect FNS" : "Disconnect bank"}
                     </Button>
                 </div>
             </div>
@@ -783,20 +822,29 @@ export default function ConnectionDialog({
         body = (
             <>
                 <Txt tone="secondary" caption>
-                    {isCaptcha
-                        ? "Enter the characters exactly as shown, including hyphens and punctuation."
-                        : isCodeChallenge || masked
-                          ? challenge.prompt
-                          : "Enter the code the bank sent to your phone."}
+                    {isFns
+                        ? (challenge?.prompt ?? "Enter the code FNS sent to your phone.")
+                        : isCaptcha
+                          ? "Enter the characters exactly as shown, including hyphens and punctuation."
+                          : isCodeChallenge || masked
+                            ? challenge.prompt
+                            : "Enter the code the bank sent to your phone."}
                 </Txt>
-                {isCaptcha && captchaUrl !== "" && (
-                    <img
-                        key={captchaUrl}
-                        src={captchaUrl}
-                        alt="Yandex CAPTCHA"
-                        style={{ maxWidth: "100%" }}
-                    />
-                )}
+                {isCaptcha &&
+                    captchaUrl !== "" &&
+                    (isFns ? (
+                        <FnsCaptcha
+                            imageUrl={captchaUrl}
+                            answer={(value) => void confirmSms(signIn, value)}
+                        />
+                    ) : (
+                        <img
+                            key={captchaUrl}
+                            src={captchaUrl}
+                            alt="Yandex CAPTCHA"
+                            style={{ maxWidth: "100%" }}
+                        />
+                    ))}
                 {error !== "" && (
                     <Txt tone="danger" caption>
                         {error}
@@ -812,7 +860,7 @@ export default function ConnectionDialog({
                               ? "Yandex Pay PIN"
                               : isCaptcha
                                 ? "CAPTCHA"
-                                : yandexCodeLength === 4
+                                : !isFns && yandexCodeLength === 4
                                   ? "Yandex Pay code"
                                   : "SMS code"
                     }
@@ -873,7 +921,7 @@ export default function ConnectionDialog({
                                 : "Use 4-digit Yandex Pay code"}
                         </Button>
                     )}
-                {isCodeChallenge && challenge.canResend && (
+                {!isFns && isCodeChallenge && challenge.canResend && (
                     <Button
                         variant="subtle"
                         size="s"
@@ -893,6 +941,8 @@ export default function ConnectionDialog({
             onApply: () => confirmSms(signIn),
             applyProps: { loading: busy, disabled: !codeComplete },
         };
+    } else if (step === "done" && isFns && result) {
+        body = <FnsSyncResult result={result} />;
     } else if (step === "done") {
         if (result == null) return null;
         const unmappedTails = result.unmappedTails ?? [];
@@ -911,7 +961,7 @@ export default function ConnectionDialog({
                         key={`${accountId}:${requested.start}`}
                         tone={outcome === "partial" ? "warning" : "secondary"}
                     >
-                        {accountId === account.id && scoped ? account.name : `Source #${accountId}`}{" "}
+                        {scoped && accountId === account.id ? account.name : `Source #${accountId}`}{" "}
                         · {requested.start} — {requested.end}:{" "}
                         {outcome === "partial"
                             ? result.inserted === 0 && result.skipped === 0
@@ -951,6 +1001,7 @@ export default function ConnectionDialog({
             apply: "Retry",
             onApply: () => {
                 if (pendingLink !== null) return connect();
+                setError("");
                 return connId == null ? setStep("credentials") : runSync(connId);
             },
             applyProps: { loading: busy },
@@ -967,9 +1018,9 @@ export default function ConnectionDialog({
               : activeRun?.runId;
     return (
         <Tab
-            title={`Bank sync — ${account.name}`}
-            strip="Bank sync"
-            persistKey={`bank-sync:${account.id}`}
+            title={isFns ? "FNS receipts" : `Bank sync — ${account.name}`}
+            strip={isFns ? "FNS receipts" : "Bank sync"}
+            persistKey={isFns ? "fns-sync" : `bank-sync:${account.id}`}
             onClose={handleClose}
             footer={
                 <div
@@ -1013,6 +1064,7 @@ export default function ConnectionDialog({
                         key={`${connection.id}:${progress?.stage ?? "idle"}`}
                         id={connection.id}
                         available={readyConnector.scheduleSync}
+                        receipts={isFns}
                         disabled={busy || refDirty || active}
                     />
                 )}
