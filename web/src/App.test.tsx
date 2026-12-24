@@ -1,4 +1,5 @@
 import { budgetFixture, budgetBootstrapFixture } from "./test/budgetView.js";
+import { revisions } from "./engine/ledger.js";
 import * as kernel from "./engine/kernel.js";
 import * as budget from "./engine/budget.js";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
@@ -850,6 +851,18 @@ it("continues staged ledger paging on a route that does not need the transaction
     });
     renderRoute("/accounts");
     await waitFor(() => expect(start).toHaveBeenCalledTimes(1));
+});
+
+it("passes the revision-bearing seed to the older page prefetch", async () => {
+    localStorage.setItem("monori_token", "session");
+    const view = { ...budgetFixture(), transactionsTotal: 2 };
+    const first = { ...view.budgetView!.original, transactions: [tx(2)], transactionsTotal: 2 };
+    revisions.set(first, "42");
+    vi.mocked(api.snapshot).mockResolvedValueOnce(view).mockResolvedValueOnce(first);
+    vi.mocked(api.transactions).mockResolvedValueOnce({ total: 2, rows: [tx(1)] });
+    await useStore.getState().load({ budgetFloor: 2020, prefetch: true });
+    await waitFor(() => expect(api.transactions).toHaveBeenCalledOnce());
+    expect(vi.mocked(api.transactions).mock.calls[0]?.[0]?.snapshot).toBe(first);
 });
 
 it("prioritizes the budget response before warming older pages and reuses them on dashboard entry", async () => {

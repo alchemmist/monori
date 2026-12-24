@@ -1,3 +1,4 @@
+import { localTables } from "./engine/localTable.js";
 import { PendingReport } from "./engine/reportWorker.js";
 import { readToken } from "./api.js";
 import { ensureKernelReady, historyIncomplete } from "./engine/kernel.js";
@@ -231,6 +232,16 @@ export default function App({
             view.original.accounts !== snapshot.accounts ||
             view.original.transactions !== snapshot.transactions ||
             view.original.transfers !== snapshot.transfers);
+    const resume = snapshot && localTables.get(snapshot);
+    const needsHistory =
+        page === "budget" || page === "dashboard" || page === "accounts" || page === "rules";
+    // Category usage counts and editor tabs need history. Settings and its
+    // session controls must stay reachable even when a tab cannot hydrate.
+    const leaveWindow = !!resume && (needsHistory || page === "categories" || hasTabs);
+    const blockPage = leaveWindow && page !== "settings" && page !== "admin";
+    useEffect(() => {
+        if (leaveWindow && !resume.failed) void resume.resume();
+    }, [resume, leaveWindow]);
     const reloadView = needsLedger || invalidView;
     useEffect(() => {
         if (user && reloadView && error == null) void initialLoad();
@@ -283,8 +294,6 @@ export default function App({
         ) : (
             <PageLoader />
         );
-    const needsHistory =
-        page === "budget" || page === "dashboard" || page === "accounts" || page === "rules";
     return (
         <div className="layout">
             <Sidebar page={page} basePath={basePath} />
@@ -310,7 +319,9 @@ export default function App({
                         </a>
                     </div>
                 )}
-                {loading || reloadView || !snapshot ? (
+                {blockPage && resume.failed ? (
+                    <button onClick={() => void resume.resume()}>Retry loading history</button>
+                ) : loading || reloadView || blockPage || !snapshot ? (
                     waiting
                 ) : kernelPending ? (
                     page === "budget" && view?.initial ? (
@@ -382,7 +393,7 @@ export default function App({
                     )}
                 <div className="loader-overlay" aria-hidden="true" />
             </main>
-            {!loading && !kernelPending && !reloadView && <TabHost />}
+            {!loading && !kernelPending && !reloadView && !leaveWindow && <TabHost />}
         </div>
     );
 }

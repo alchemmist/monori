@@ -1,8 +1,11 @@
+import { revisions } from "./engine/ledger.js";
+import { buildSnapshot } from "./test/render.js";
+import { openRecords, sealRecords } from "./sqliteRecords.js";
 import { webcrypto } from "node:crypto";
 import { Blob } from "node:buffer";
 import { afterEach, expect, it, vi } from "vitest";
 import { api } from "./api.js";
-import { forgetLedger, ledgerCache } from "./ledgerCache.js";
+import { pageCache, localWindow, forgetLedger, ledgerCache } from "./ledgerCache.js";
 
 const token = "one";
 const url = "/api/transactions?limit=1000&offset=0";
@@ -113,12 +116,18 @@ it("runs the actual WASM delta worker and retries a bad target once as a full re
 it("stores only encrypted pages in SQLite and invalidates queued writes on logout", async () => {
     const cache = install();
     const removeEntry = vi.fn();
+    let tail: Promise<unknown> = Promise.resolve();
     vi.stubGlobal("navigator", {
-        locks: { request: async (_: string, fn: () => Promise<unknown>) => fn() },
+        locks: {
+            request: (_: string, fn: () => Promise<unknown>) => {
+                tail = tail.then(fn, fn);
+                return tail;
+            },
+        },
         storage: { getDirectory: async () => ({ removeEntry }) },
     });
     localStorage.setItem("monori_ledger_storage", "sqlite");
-    let payload: Uint8Array | undefined;
+    let payload: Awaited<ReturnType<typeof sealRecords>> | undefined;
     let fail = false;
     const terminate = vi.fn();
     vi.stubGlobal(
@@ -126,20 +135,43 @@ it("stores only encrypted pages in SQLite and invalidates queued writes on logou
         class {
             onmessage!: (e: { data: unknown }) => void;
             terminate = terminate;
-            postMessage({ bytes }: { bytes?: Uint8Array }) {
-                if (bytes) payload = bytes;
-                this.onmessage({ data: fail ? null : payload?.buffer });
+            async postMessage({ bytes, key, revision }: import("./sqlitePages.js").PageRequest) {
+                if (bytes) payload = await sealRecords(key, bytes, undefined, revision);
+                const data = payload
+                    ? await openRecords(key, payload.manifest, payload.changed)
+                    : undefined;
+                this.onmessage({ data: fail ? null : data });
             }
         },
     );
+    const owner = {};
+    await pageCache(url, token, "1", owner, url + "1");
+    await pageCache(url + "1", token, "1", owner);
     const page = await ledgerCache(url, token);
-    await page?.save(packet.buffer);
+    await page?.save(packet.buffer, "0");
+    expect((await ledgerCache(url, token, "0"))?.verified).toBe("0");
+    expect((await ledgerCache(url, token, "1"))?.verified).toBeUndefined();
+    const snapshot = buildSnapshot({ transactionsTotal: 2000 });
+    revisions.set(snapshot, "0");
+    const fetch = vi
+        .fn<typeof globalThis.fetch>()
+        .mockResolvedValueOnce(
+            new Response(null, { status: 304, headers: { "X-Monori-Ledger": "1" } }),
+        );
+    vi.stubGlobal("fetch", fetch);
+    expect((await api.transactions({ snapshot })).total).toBe(0);
+    expect(fetch).not.toHaveBeenCalled();
+    revisions.set(snapshot, "1");
+    expect((await api.transactions({ snapshot })).total).toBe(0);
+    expect(fetch).toHaveBeenCalledOnce();
+    await vi.waitFor(async () => expect((await ledgerCache(url, token, "1"))?.verified).toBe("1"));
     expect(cache.put).not.toHaveBeenCalled();
-    expect(payload?.length).toBe(packet.length + 28);
+    expect(payload?.changed.get(0)?.length).toBe(packet.length + 28);
     expect((await ledgerCache(url, token))?.data).toEqual(packet.buffer);
     localStorage.setItem("monori_token", "other");
     expect((await ledgerCache(url, "other"))?.data).toBeUndefined();
     localStorage.setItem("monori_token", token);
+    expect(await localWindow(token, "1", url, [1])).toEqual(packet.buffer);
     fail = true;
     expect(await ledgerCache(url, token)).toBeUndefined();
     expect(terminate).toHaveBeenCalledOnce();
@@ -165,7 +197,58 @@ it("skips stale queued requests and terminates failed storage workers", async ()
             }
         },
     );
-    expect(await sqlitePage("page", () => false)).toBeUndefined();
-    await expect(sqlitePage("page", () => true)).rejects.toThrow("unavailable");
+    vi.stubGlobal("crypto", webcrypto);
+    const key = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, [
+        "encrypt",
+        "decrypt",
+    ]);
+    expect(await sqlitePage("page", () => false, key)).toBeUndefined();
+    await expect(sqlitePage("page", () => true, key)).rejects.toThrow("unavailable");
     expect(terminate).toHaveBeenCalledOnce();
+});
+
+it("authenticates record identity and only rewrites changed slots", async () => {
+    install();
+    const key = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, [
+        "encrypt",
+        "decrypt",
+    ]);
+    const original = Uint8Array.from(
+        atob(
+            "TUZLTAFkAgQKMjAyNi0wMi0wMWQG0KfQsNC5AAAGbWFudWFsAAABCgIAAQIBA2FiYwADUlVCBDEyMzQBE2h0dHBzOi8vZXhhbXBsZS5vcmcAAAIKMjAyNi0wMi0wMfUBBtCn0LDQuQAABm1hbnVhbAAAAAIAAAABBAAAAAEGAQNhYmMK9QEAAQEyZA==",
+        ),
+        (c) => c.charCodeAt(0),
+    );
+    const { manifest, changed } = await sealRecords(key, original);
+    expect(changed.size).toBe(3);
+    expect(await openRecords(key, manifest, changed)).toEqual({
+        data: original.buffer,
+        revision: null,
+    });
+    const altered = original.slice();
+    altered[altered.length - 1] = 102;
+    const edit = await sealRecords(key, altered, manifest);
+    expect([...edit.changed.keys()]).toEqual([2]);
+    expect(await openRecords(key, edit.manifest, changed)).toBeUndefined();
+    expect(await openRecords(key, edit.manifest, new Map([...changed, ...edit.changed]))).toEqual({
+        data: altered.buffer,
+        revision: null,
+    });
+    const swapped = new Map(changed);
+    swapped.set(1, changed.get(2)!);
+    expect(await openRecords(key, manifest, swapped)).toBeUndefined();
+    swapped.delete(1);
+    expect(await openRecords(key, manifest, swapped)).toBeUndefined();
+    const empty = await sealRecords(key, packet, manifest);
+    expect(empty.removed).toEqual([1, 2]);
+    expect(await openRecords(key, empty.manifest, empty.changed)).toEqual({
+        data: packet.buffer,
+        revision: null,
+    });
+    await expect(sealRecords(key, packet, undefined, "9223372036854775808")).rejects.toThrow(
+        "Invalid ledger revision",
+    );
+    const duplicate = original.slice();
+    duplicate[7] = 2;
+    await expect(sealRecords(key, duplicate)).rejects.toThrow("Duplicate");
 });

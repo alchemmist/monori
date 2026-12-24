@@ -1,3 +1,4 @@
+import type { LocalTable } from "./localTable.js";
 import type { Transaction } from "../types.js";
 import { z } from "zod";
 import type { Ledger } from "../../mfk/mfk_wasm.js";
@@ -24,10 +25,15 @@ const table = z.object({
     pairs: z.record(z.string(), z.string()),
 });
 type Item = TransferTableItem | { kind: "split"; key: string; tx: EffectiveTransaction };
-export function ledgerTable(ledger: Ledger, query: unknown, hidden: Transaction[] = []) {
-    const packed = ledger.table(query);
-    const summary: unknown = packed.summary();
-    const keys = packed.keys();
+export function ledgerTable(
+    ledger: Ledger,
+    query: unknown,
+    hidden: Transaction[] = [],
+    local?: LocalTable,
+) {
+    const packed = local ? undefined : ledger.table(query);
+    const summary: unknown = local ? local.header.summary : packed!.summary();
+    const keys = local ? local.keys : packed!.keys();
     const { pairs, amount, selectable, ...stats } = table.parse(summary);
     type Key = string | number;
     function at(index: number) {
@@ -75,10 +81,11 @@ export function ledgerTable(ledger: Ledger, query: unknown, hidden: Transaction[
     }
     function slice(start: number, end: number) {
         const rows: Item[] = [];
+        const visible = local?.window(start, end);
         for (let i = start; i < Math.min(end, selectionKeys.length); i++) {
             const id = number(keys[i * 2]!),
                 partner = number(keys[i * 2 + 1]!);
-            const tx = read(Math.abs(id));
+            const tx = visible?.get(id) ?? read(Math.abs(id));
             if (id < 0 && partner) {
                 const part = tx.splits![partner - 1]!;
                 rows.push({

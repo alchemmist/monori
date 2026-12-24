@@ -38,9 +38,26 @@ impl BudgetBasis {
 pub struct LedgerPage(mfk::ledger::Page);
 #[wasm_bindgen]
 impl LedgerPage {
+    /// Fixed-width storage directory: end offset, transaction ID, content digest.
+    pub fn record_layout(packet: &[u8]) -> Result<Vec<u8>, String> {
+        use sha2::{Digest, Sha256};
+        let rows = mfk::ledger::Page::record_layout(packet)?;
+        let mut layout = Vec::with_capacity(rows.len() * 44);
+        let mut start = 0;
+        for (id, end) in rows {
+            layout.extend(end.to_le_bytes());
+            layout.extend(id.to_le_bytes());
+            layout.extend(Sha256::digest(&packet[start..end as usize]));
+            start = end as usize;
+        }
+        Ok(layout)
+    }
     #[wasm_bindgen(constructor)]
     pub fn new(packet: &[u8]) -> Result<Self, String> {
         mfk::ledger::Page::load(packet).map(Self)
+    }
+    pub fn from_records(packet: &[u8], count: u32) -> Result<Self, String> {
+        mfk::ledger::Page::from_records(packet, count).map(Self)
     }
     pub fn total(&self) -> u32 {
         self.0.total
@@ -112,6 +129,9 @@ impl Ledger {
             .facets()
             .serialize(&serde_wasm_bindgen::Serializer::json_compatible())
             .map_err(Into::into)
+    }
+    pub fn positions(&self, keys: &[i64]) -> Result<Vec<u32>, String> {
+        self.0.physical_positions(keys)
     }
     pub fn category_usage(&self) -> Result<JsValue, JsValue> {
         serde_wasm_bindgen::to_value(&self.0.category_usage()).map_err(Into::into)

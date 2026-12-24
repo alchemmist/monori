@@ -1,9 +1,11 @@
+import { localTables, saveTable, restoreTable } from "./engine/localTable.js";
 import { stopReports, addReportPage } from "./engine/reportWorker.js";
 import {
     LedgerFill,
     nativeSnapshot,
     packets,
     takeSeed,
+    peekSeed,
     revisions,
     withBudgets,
 } from "./engine/ledger.js";
@@ -183,14 +185,22 @@ function warmLedger(owner: Snapshot, token: string | null) {
     const pages: Pages = new Map();
     const job = { first, pages, token, owner };
     void first.then(async (snapshot) => {
-        if (!snapshot) return;
+        // On SQLite, prefetch only the seed. A verified table can service
+        // navigation without reading or retaining any older pages.
+        if (!snapshot || localStorage.getItem("monori_ledger_storage") === "sqlite") return;
         let offset = snapshot.transactions.length;
         while (
             warming === job &&
             token === localStorage.getItem("monori_token") &&
             offset < (snapshot.transactionsTotal ?? offset)
         ) {
-            const pending = api.transactions({ limit: TX_CHUNK, offset }).catch(() => null);
+            const pending = api
+                .transactions({
+                    limit: TX_CHUNK,
+                    offset,
+                    ...(revisions.has(snapshot) ? { snapshot } : {}),
+                })
+                .catch(() => null);
             pages.set(offset, pending);
             const page = await pending;
             if (!page) break;
@@ -328,8 +338,11 @@ function sessionStamp() {
     return { epoch: sessionEpoch, token };
 }
 
+function currentSession(stamp: ReturnType<typeof sessionStamp>) {
+    return stamp.epoch === sessionEpoch && stamp.token === localStorage.getItem("monori_token");
+}
 function assertCurrentSession(stamp: ReturnType<typeof sessionStamp>) {
-    if (stamp.epoch !== sessionEpoch || stamp.token !== localStorage.getItem("monori_token")) {
+    if (!currentSession(stamp)) {
         throw new SessionChangedError("session changed before budget operation completed");
     }
 }
@@ -663,7 +676,9 @@ export const useStore = create<StoreState>((set, get) => ({
         } finally {
             request.pendingSnapshot = false;
         }
-        void get().fillTransactions((fillGeneration = {}), pages, true, retryRevision);
+        const fill = get().fillTransactions((fillGeneration = {}), pages, true, retryRevision);
+        // A revision retry is part of the original fill, including any edit awaiting it.
+        if (!retryRevision) await fill;
         return null;
     },
 
@@ -691,8 +706,41 @@ export const useStore = create<StoreState>((set, get) => ({
         // chunks wait here until a flush, so a fast link doesn't re-run the
         // derived math once per chunk
         const ownerToken = localStorage.getItem("monori_token");
+        const revision = revisions.get(snapshot);
+        const local =
+            ownerToken !== null &&
+            ownerToken !== "" &&
+            revision !== undefined &&
+            snapshot.transactions.length === firstRows.limit &&
+            peekSeed(snapshot.transactions) !== undefined &&
+            localStorage.getItem("monori_ledger_storage") === "sqlite";
+        if (
+            local &&
+            native === "staged" &&
+            !location.search &&
+            !get().tabs.length &&
+            !get().hiddenTx
+        ) {
+            const index = await restoreTable(ownerToken, revision, snapshot, TX_CHUNK, async () => {
+                if (generation !== fillGeneration || get().snapshot !== snapshot) return;
+                await get().fillTransactions(generation, pages, true, retryRevision);
+            }).catch(() => undefined);
+            if (
+                generation !== fillGeneration ||
+                ownerToken !== localStorage.getItem("monori_token")
+            )
+                return;
+            if (index && get().snapshot === snapshot) {
+                localTables.set(snapshot, index);
+                set({ txProgress: null });
+                return;
+            }
+        }
         let published = snapshot;
-        const direct = native !== false ? takeSeed(snapshot.transactions) : undefined;
+        const direct =
+            native !== false
+                ? takeSeed(snapshot.transactions, localTables.has(snapshot))
+                : undefined;
         const ledger = new LedgerFill(snapshot.transactions, total);
         const pending = new Map<Id, Transaction>();
         let flushedAt = now();
@@ -721,7 +769,13 @@ export const useStore = create<StoreState>((set, get) => ({
                 const queued = pages?.get(offset);
                 const cached = queued && (await queued);
                 if (generation !== fillGeneration) return;
-                const page = cached ?? (await api.transactions({ limit: TX_CHUNK, offset }));
+                const page =
+                    cached ??
+                    (await api.transactions({
+                        limit: TX_CHUNK,
+                        offset,
+                        ...(revisions.has(snapshot) ? { snapshot } : {}),
+                    }));
                 if (generation !== fillGeneration) return;
                 if (ownerToken !== localStorage.getItem("monori_token"))
                     throw new Error("Ledger session changed");
@@ -751,6 +805,10 @@ export const useStore = create<StoreState>((set, get) => ({
                     direct.append(packet);
                     offset += count;
                     if (offset === total) {
+                        if (local)
+                            void saveTable(ownerToken, revision, direct, total).catch(
+                                () => undefined,
+                            );
                         set({
                             snapshot: nativeSnapshot(snapshot, direct, total),
                             txProgress: null,
@@ -781,6 +839,7 @@ export const useStore = create<StoreState>((set, get) => ({
             }
         } catch (e) {
             if (generation !== fillGeneration) return;
+            localTables.get(snapshot)?.fail();
             set({ txProgress: null });
             get().notify({
                 title: "Failed to load older transactions",
@@ -1006,11 +1065,26 @@ export const useStore = create<StoreState>((set, get) => ({
      * budget on the page lying until the next reload. A changed date moves the
      * row, so the ledger is re-sorted into canonical order. */
     async updateTransaction(txId, patch) {
+        const local = get().snapshot && localTables.get(get().snapshot!);
+        if (local) {
+            const stamp = sessionStamp();
+            await local.resume();
+            if (!currentSession(stamp)) return;
+        }
+
         const stamp = sessionStamp();
         const replacementEpoch = snapshotReplacementEpoch;
         const snapshot = requireSnapshot(get().snapshot);
         const before = snapshot.transactions.find((t) => t.id === txId);
-        if (!before) return;
+        if (!before || (local && localTables.has(snapshot))) {
+            if (local)
+                get().notify({
+                    title: "Transaction was not saved",
+                    theme: "danger",
+                    content: "Reload the transaction history and retry the edit.",
+                });
+            return;
+        }
         if (before.refundOfId != null && patch.amount !== undefined && patch.amount <= 0) {
             set({
                 toast: {

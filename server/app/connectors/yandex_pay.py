@@ -11,14 +11,14 @@ import json
 import logging
 import os
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
 from html.parser import HTMLParser
 from time import monotonic
 from typing import TYPE_CHECKING, ClassVar, Literal, cast, override
 from zoneinfo import ZoneInfo
 
-from monori.server.app.connectors.bank_links import operation_ref
+from monori.server.app.connectors.bank_links import detail_url, operation_ref
 from monori.server.app.connectors.base import (
     ConnectorChallenge,
     ConnectorError,
@@ -142,7 +142,93 @@ CODE_RESEND = "__resend_yandex_code__"
 MIN_TITLES = 2
 HISTORY_VIEW_LIMIT = 200
 HISTORY_TIMEOUT_SECONDS = 120
+CARD_BUDGET_SECONDS = 90.0
 HISTORY_POLL_MS = (150, 300, 600, 1200, 2400)
+
+
+# Only follow a unique, visible history link from the selected source. Never
+# navigate to a URL supplied by the page or click a payment action in a dialog.
+_OPEN_DETAIL = """
+expected => {
+    const target = new URL(expected);
+    const current = new URL(location.href);
+    const filter = current.searchParams.get('filterId');
+    if (current.origin !== target.origin || current.pathname !== target.pathname ||
+        current.searchParams.has('modal') ||
+        (filter && filter !== target.searchParams.get('filterId')) ||
+        document.querySelector('dialog[open], [role="dialog"]:not([aria-hidden="true"])'))
+        return false;
+    const links = document.querySelectorAll('main a[aria-haspopup="true"][href]');
+    const matches = [...links].filter(a => {
+        if (!URL.canParse(a.href)) return false;
+        const url = new URL(a.href);
+        return a.getClientRects().length && !a.target && !a.hasAttribute('download') &&
+            url.origin === target.origin && url.pathname === target.pathname && !url.hash &&
+            url.searchParams.size === 2 && ['filterId', 'modal'].every(k =>
+                url.searchParams.get(k) === target.searchParams.get(k));
+    });
+    if (matches.length !== 1) return false;
+    matches[0].click();
+    return 'opened';
+}
+"""
+
+_DETAIL_CARD = r"""
+() => {
+    const selector = 'dialog[open], [role="dialog"], [aria-modal="true"]';
+    const dialogs = [...document.querySelectorAll(selector)]
+        .filter(el => el.getClientRects().length && el.getAttribute('aria-hidden') !== 'true');
+    if (dialogs.length !== 1 || dialogs[0].querySelector('[aria-busy="true"]')) return null;
+    const lines = dialogs[0].innerText.split(/\n+/).map(s => s.trim()).filter(Boolean);
+    const labels = ['способ оплаты', 'карта списания', 'откуда списали', 'источник списания',
+        '\u0441 карты', 'payment method', 'paid with', 'charged to'];
+    const source = new RegExp('^(?:' + labels.join('|') + ')(?:\\s*:\\s*|$)', 'i');
+    const tails = new Set();
+    for (const [i, line] of lines.entries()) {
+        const label = line.match(source);
+        if (!label) continue;
+        const value = line.slice(label[0].length).trim() || lines[i+1] || '';
+        for (const m of value.matchAll(/(?:[*•●]|[·xX]{2,})\s*([0-9]{4})(?!\d)/g)) tails.add(m[1]);
+    }
+    return tails.size === 1 ? '*' + [...tails][0] : '';
+}
+"""
+
+
+def _wait_for_card(page: Page, before: str, ref: str) -> str:
+    """Allow a short render delay without reading another operation's dialog."""
+    settled_poll = 3
+    for poll in range(12):
+        page.wait_for_timeout(100)
+        if page.url == before:
+            continue
+        if operation_ref("yandex_pay", page.url) != ref:
+            raise PublicConnectorError(HISTORY_READ_FAILED)
+        value = page.evaluate(_DETAIL_CARD)
+        if value == "" and poll >= settled_poll:
+            break
+        if isinstance(value, str) and re.fullmatch(r"\*[0-9]{4}", value):
+            return value
+    return ""
+
+
+def _detail_card(page: Page, ref: str) -> str:
+    """Require the requested modal and a complete return to the original history."""
+    before = page.url
+    target = detail_url(ref)
+    if not target or page.evaluate(_OPEN_DETAIL, target) != "opened":
+        return ""
+    card = _wait_for_card(page, before, ref)
+    if page.url == before:
+        return ""
+    if operation_ref("yandex_pay", page.url) != ref:
+        raise PublicConnectorError(HISTORY_READ_FAILED)
+    page.keyboard.press("Escape")
+    for _ in range(10):
+        page.wait_for_timeout(100)
+        if page.url == before:
+            return card
+    raise PublicConnectorError(HISTORY_READ_FAILED)
 
 
 class _HistoryHtmlParser(HTMLParser):
@@ -497,7 +583,7 @@ class _Feed:
             if self.window.contains(item.day):
                 if len(self.rows) >= MAX_BATCH_ROWS:
                     return "stop"
-                self.rows.append(item.row)
+                self.rows.append(replace(item.row))
         self.previous = current
         return "scroll"
 
@@ -1317,8 +1403,24 @@ class YandexPayConnector(PlaywrightConnector):
             self.journey.mark("feed_stalled" if feed.previous else "feed_no_items")
         logging.getLogger(__name__).info("Yandex Pay history: source_stalled")
 
+    def _read_cards(self, page: Page, rows: list[SyncRow], budget: float) -> float:
+        """Enrich fresh rows before virtualization recycles their anchors."""
+        for row in rows:
+            if budget <= 0 or self.cancelled.is_set():
+                break
+            ref = row.bank_operation
+            if row.card or not ref or not ref.startswith("yandex_pay:history:"):
+                continue
+            start = monotonic()
+            row.card = _detail_card(page, ref)
+            self._check_history(page)
+            self.journey.mark("pay_card_found" if row.card else "pay_card_missing")
+            budget -= monotonic() - start
+        return budget
+
     def _read_period(self, page: Page, plan: PullPlan, today: date) -> SyncBatch | None:
         feed = _Feed(plan.period)
+        card_budget = CARD_BUDGET_SECONDS
         deadline = monotonic() + HISTORY_TIMEOUT_SECONDS
         for view in range(HISTORY_VIEW_LIMIT):
             for delay in HISTORY_POLL_MS:
@@ -1329,9 +1431,13 @@ class YandexPayConnector(PlaywrightConnector):
                     self.journey.mark("feed_deadline")
                     return feed.result()
                 self.pause(page, delay)
+                first = len(feed.rows)
                 action = self._observe_history(page, feed, today, plan.capabilities.timezone)
                 if action == "midnight":
                     return None
+                remaining = self._read_cards(page, feed.rows[first:], card_budget)
+                deadline += card_budget - remaining
+                card_budget = remaining
                 if action == "stop":
                     return feed.result()
                 if action == "scroll":
@@ -1459,6 +1565,7 @@ class YandexPayConnector(PlaywrightConnector):
             rows.append(row)
         if not rows:
             raise PublicConnectorError(NO_TRANSACTIONS)
+        self._read_cards(page, rows, CARD_BUDGET_SECONDS)
         return rows
 
     @classmethod
