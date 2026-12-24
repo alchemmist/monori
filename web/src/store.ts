@@ -609,7 +609,9 @@ export const useStore = create<StoreState>((set, get) => ({
     async addTransaction(body) {
         const snapshot = requireSnapshot(get().snapshot);
         const account = snapshot.accounts.find((candidate) => candidate.id === body.accountId);
-        const currency = body.currency ?? account?.currency ?? DEFAULT_CURRENCY;
+        // canonicalize on the way in: a hand-typed " usd " must store like USD, or
+        // the normalizeCurrency() checks on refunds and edits will never match it
+        const currency = normalizeCurrency(body.currency ?? account?.currency);
         const row = {
             date: body.date,
             amount: body.amount,
@@ -710,7 +712,16 @@ export const useStore = create<StoreState>((set, get) => ({
             if (refundCategories.has(transaction.id))
                 return { ...transaction, categoryId: patch.categoryId ?? null };
             if (transaction.id !== txId) return transaction;
-            const updated = { ...transaction, ...patch };
+            // same canonicalization as addTransaction: a patch knows the code,
+            // but storing it verbatim would leak "usd" into refund comparisons
+            const updated = {
+                ...transaction,
+                ...patch,
+                currency:
+                    patch.currency === undefined
+                        ? transaction.currency
+                        : normalizeCurrency(patch.currency),
+            };
             if (!isDemo()) return updated;
             const account = snapshot.accounts.find(
                 (candidate) => candidate.id === updated.accountId,

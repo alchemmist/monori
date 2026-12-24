@@ -236,3 +236,24 @@ it("reloads server membership for a metadata edit when no fill is active", async
     await useStore.getState().updateTransaction(1, { hidden: true });
     expect(useStore.getState().snapshot!.transactions).toEqual([]);
 });
+
+it("canonicalizes a hand-typed currency on both entry and edit", async () => {
+    const store = useStore.getState();
+    const row = await store.addTransaction({
+        accountId: 1,
+        date: "2026-07-01",
+        amount: 100,
+        currency: " usd ",
+    });
+    expect(row).toMatchObject({
+        currency: "USD",
+        accountAmount: 8000,
+        baseAmount: 100,
+    });
+    await store.updateTransaction(row.id, { currency: "eur" });
+    expect(useStore.getState().snapshot!.transactions.find((t) => t.id === row.id)).toMatchObject({
+        currency: "EUR",
+        accountAmount: 12000,
+        baseAmount: 150,
+    });
+});
