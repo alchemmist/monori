@@ -54,6 +54,11 @@ def test_refund_upgrade(pg_target, pg_source):
             db.execute((migrations / "0042_ledger_revision.sql").read_text())
         if version < "0043":
             db.execute((migrations / "0043_fns_receipts.sql").read_text())
+        db.execute((migrations / "grants/0043.sql").read_text())
+        for privilege in ("SELECT", "INSERT", "UPDATE"):
+            assert db.execute(
+                "SELECT has_table_privilege('monori_app', 'public.fns_receipts', %s)", (privilege,)
+            ).fetchone() == (True,)
         db.commit()
         if version == "0036":
             link_refund(4, RefundBody(originalId=3, partUid=target), user_by_id(1))

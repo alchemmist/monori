@@ -394,6 +394,7 @@ export const api = {
                 z.array(
                     z.object({
                         linked: z.number().nullable(),
+                        transaction_uid: z.string().min(1),
                         manual: z.boolean(),
                         receipt: z.object({
                             key: z.string(),
@@ -410,13 +411,16 @@ export const api = {
             ),
         );
     },
-    importReceipts(file: File, commit: boolean) {
+    importReceipts(file: File, commit: boolean, autoLink = false) {
         const body = new FormData();
         body.append("file", file);
-        return apiFetch(`/api/fns-receipts?commit=${String(commit)}`, {
-            method: "POST",
-            body,
-        }).then(
+        return apiFetch(
+            `/api/fns-receipts?commit=${String(commit)}&auto_link=${String(autoLink)}`,
+            {
+                method: "POST",
+                body,
+            },
+        ).then(
             json(
                 z.object({
                     new: z.number(),
@@ -424,17 +428,24 @@ export const api = {
                     ambiguous: z.number(),
                     unmatched: z.number(),
                     skipped: z.number(),
+                    cash_only: z.number(),
                     windows: z.array(z.number()),
                     conflicts: z.array(z.number()),
                 }),
             ),
         );
     },
-    decideReceipt(id: Id, previous: string | null, key: string, link: boolean) {
+    decideReceipt(
+        id: Id,
+        previous: string | null,
+        key: string,
+        link: boolean,
+        transactionUid: string,
+    ) {
         return apiFetch(`/api/fns-receipts/${id}`, {
             method: "PUT",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ previous, key, link }),
+            body: JSON.stringify({ previous, key, link, transaction_uid: transactionUid }),
         }).then(json(z.boolean()));
     },
     createTransactionLink: (ids: Id[]) =>

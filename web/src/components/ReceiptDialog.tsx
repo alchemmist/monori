@@ -1,7 +1,7 @@
-import { Button, FileButton, Group, Stack, Table, Text } from "@mantine/core";
+import { Button, Checkbox, FileButton, Group, Stack, Table, Text } from "@mantine/core";
 import { FSelect } from "../ui/fields.jsx";
 import Txt from "../ui/Txt.jsx";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, readToken } from "../api.js";
 import { fmtDate, rubExact } from "../format.js";
 import type { Transaction } from "../types.js";
@@ -9,13 +9,27 @@ import AppDialog from "../ui/AppDialog.jsx";
 
 type Entries = Awaited<ReturnType<typeof api.receiptChoices>>;
 type Report = Awaited<ReturnType<typeof api.importReceipts>>;
-type Tx = Pick<Transaction, "id" | "description" | "amount" | "date">;
+type Tx = Pick<Transaction, "id" | "description" | "amount" | "date" | "currency">;
 
 function details({ receipt: r }: Entries[number]) {
     return `${fmtDate(r.issued)} ${r.issued.slice(11, 16)} · ${r.seller || r.place || r.inn} · ${rubExact(r.amount)} ₽`;
 }
 
-export default function ReceiptDialog({ tx, onClose }: { tx: Tx; onClose: () => void }) {
+export default function ReceiptDialog({
+    tx,
+    accountCurrency = "RUB",
+    onClose,
+}: {
+    tx: Tx;
+    accountCurrency?: string;
+    onClose: () => void;
+}) {
+    const currency = (tx.currency ?? "") || accountCurrency;
+    const eligible = currency === "RUB" && accountCurrency === "RUB";
+    const resetFile = useRef<() => void>(null);
+    const [autoLink, setAutoLink] = useState(false);
+    const [refresh, setRefresh] = useState(0);
+    const [readFailed, setReadFailed] = useState(false);
     const [session] = useState(readToken);
     const [entries, setEntries] = useState<Entries>([]);
     const [selected, select] = useState<string | null>(null);
@@ -34,7 +48,8 @@ export default function ReceiptDialog({ tx, onClose }: { tx: Tx; onClose: () => 
             },
             () => {
                 if (active) {
-                    setError("Could not load receipts. Reopen this dialog to retry.");
+                    setReadFailed(true);
+                    setError("Could not load receipts. Retry to see current links.");
                     setBusy(false);
                 }
             },
@@ -42,11 +57,18 @@ export default function ReceiptDialog({ tx, onClose }: { tx: Tx; onClose: () => 
         return () => {
             active = false;
         };
-    }, [tx.id]);
+    }, [tx.id, refresh]);
     const linked = entries.find((e) => e.linked === tx.id);
     const choice = entries.find((e) => e.receipt.key === selected);
     const shown = (choice ?? linked)?.receipt;
-    const available = entries.filter((e) => e.linked == null);
+    const available = eligible ? entries.filter((e) => e.linked == null) : [];
+    function reload() {
+        setEntries([]);
+        setError("");
+        setReadFailed(false);
+        setBusy(true);
+        setRefresh((n) => n + 1);
+    }
     const suggested = available.filter(
         ({ receipt: r, manual }) =>
             !manual &&
@@ -72,21 +94,26 @@ export default function ReceiptDialog({ tx, onClose }: { tx: Tx; onClose: () => 
                 setNotice(message);
                 setPreview(null);
                 select(null);
-                setEntries(await api.receiptChoices(tx.id));
-            }
+                reload();
+            } else setBusy(false);
         } catch (reason) {
             setError(
                 reason instanceof Error
                     ? reason.message
                     : "Could not update receipts. Please retry.",
             );
-        } finally {
             setBusy(false);
         }
     }
-    function decide(key: string, link: boolean) {
+    function decide(entry: Entries[number], link: boolean) {
         void run(async () => {
-            await api.decideReceipt(tx.id, linked?.receipt.key ?? null, key, link);
+            await api.decideReceipt(
+                tx.id,
+                linked?.receipt.key ?? null,
+                entry.receipt.key,
+                link,
+                entry.transaction_uid,
+            );
             return link ? "Receipt linked." : "Receipt excluded from automatic matching.";
         });
     }
@@ -94,8 +121,14 @@ export default function ReceiptDialog({ tx, onClose }: { tx: Tx; onClose: () => 
         <AppDialog title="FNS receipt" onClose={onClose}>
             <Stack gap="md">
                 <Text fw={500}>
-                    {tx.description} · {fmtDate(tx.date)} · {rubExact(tx.amount)} ₽
+                    {tx.description} · {fmtDate(tx.date)} · {rubExact(tx.amount)} {currency}
                 </Text>
+                {!eligible && (
+                    <Text size="sm">
+                        Receipt linking requires a RUB transaction on a RUB account.
+                    </Text>
+                )}
+                {readFailed && <Button onClick={reload}>Retry loading receipts</Button>}
                 {error && (
                     <Txt role="alert" tone="danger" block>
                         {error}
@@ -110,15 +143,18 @@ export default function ReceiptDialog({ tx, onClose }: { tx: Tx; onClose: () => 
                     <>
                         <Text fw={500}>Import preview for all accounts</Text>
                         <Text size="sm">
-                            {preview.report.new} new receipts · {preview.report.matched} automatic
-                            links · {preview.report.ambiguous} to review ·{" "}
-                            {preview.report.unmatched} without matches · {preview.report.skipped}{" "}
-                            skipped
+                            {preview.report.new} new receipts · {preview.report.matched} unique
+                            matches · {preview.report.cash_only} cash-only ·{" "}
+                            {preview.report.ambiguous} to review · {preview.report.unmatched}{" "}
+                            without matches · {preview.report.skipped} skipped
                         </Text>
-                        <Text size="sm">
-                            Only unique same-day pairs are linked automatically. Wider date ranges
-                            are for review only.
-                        </Text>
+                        <Checkbox
+                            checked={autoLink}
+                            disabled={busy}
+                            onChange={(event) => setAutoLink(event.currentTarget.checked)}
+                            label="Automatically link unique same-day matches"
+                            description="Leave unchecked to import receipts without linking. Wider date ranges always require manual review."
+                        />
                         <Table
                             data={{
                                 head: ["Date range", "With matches", "Conflicts"],
@@ -141,8 +177,12 @@ export default function ReceiptDialog({ tx, onClose }: { tx: Tx; onClose: () => 
                                 disabled={busy}
                                 onClick={() =>
                                     void run(async () => {
-                                        const saved = await api.importReceipts(preview.file, true);
-                                        return `${saved.new} receipts imported, ${saved.matched} linked.`;
+                                        const saved = await api.importReceipts(
+                                            preview.file,
+                                            true,
+                                            autoLink,
+                                        );
+                                        return `Imported: ${saved.new}. Linked: ${autoLink ? saved.matched : 0}.`;
                                     })
                                 }
                             >
@@ -196,7 +236,7 @@ export default function ReceiptDialog({ tx, onClose }: { tx: Tx; onClose: () => 
                             <Button
                                 variant="subtle"
                                 disabled={busy}
-                                onClick={() => decide(linked.receipt.key, false)}
+                                onClick={() => decide(linked, false)}
                             >
                                 Unlink receipt
                             </Button>
@@ -207,20 +247,17 @@ export default function ReceiptDialog({ tx, onClose }: { tx: Tx; onClose: () => 
                                     <Button
                                         disabled={busy}
                                         variant="subtle"
-                                        onClick={() => decide(choice.receipt.key, false)}
+                                        onClick={() => decide(choice, false)}
                                     >
                                         Exclude from auto-match
                                     </Button>
                                 )}
-                                <Button
-                                    disabled={busy}
-                                    onClick={() => decide(choice.receipt.key, true)}
-                                >
+                                <Button disabled={busy} onClick={() => decide(choice, true)}>
                                     {linked ? "Replace receipt" : "Link receipt"}
                                 </Button>
                             </Group>
                         )}
-                        {!busy && entries.length === 0 && !error && (
+                        {eligible && !busy && entries.length === 0 && !error && (
                             <Text>
                                 No available receipts. Choose receipts.csv from lkdr_parser to
                                 preview matches.
@@ -228,7 +265,10 @@ export default function ReceiptDialog({ tx, onClose }: { tx: Tx; onClose: () => 
                         )}
                         <FileButton
                             accept=".csv"
+                            resetRef={resetFile}
                             onChange={(file) => {
+                                resetFile.current?.();
+                                setAutoLink(false);
                                 if (file)
                                     void run(async () => {
                                         setPreview({
@@ -240,7 +280,7 @@ export default function ReceiptDialog({ tx, onClose }: { tx: Tx; onClose: () => 
                             }}
                         >
                             {(props) => (
-                                <Button {...props} variant="outline" disabled={busy}>
+                                <Button {...props} variant="outline" disabled={busy || readFailed}>
                                     Preview receipts CSV
                                 </Button>
                             )}

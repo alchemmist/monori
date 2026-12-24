@@ -1613,7 +1613,13 @@ function TransactionList({ createRule }: TransactionsProps) {
     // the viewport when it finishes (a countable layout shift on /transactions).
     return (
         <>
-            {receiptTx && <ReceiptDialog tx={receiptTx} onClose={() => setReceiptTx(null)} />}
+            {receiptTx && (
+                <ReceiptDialog
+                    tx={receiptTx}
+                    accountCurrency={currencyOf({ accountId: receiptTx.accountId })}
+                    onClose={() => setReceiptTx(null)}
+                />
+            )}
             <div className="fade-in tx-ledger">
                 <div className="budget-toolbar tx-toolbar">
                     <h1 className="page-title" style={{ margin: 0 }}>

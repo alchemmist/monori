@@ -1,6 +1,7 @@
 # Copyright (c) 2026
 """Receipt imports must never change ledger rows or cross accounts."""
 
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 
 import pytest
@@ -114,6 +115,22 @@ def test_match_after_transaction_arrives(api: Api, client: TestClient) -> None:
         },
     ).is_success
     assert client.post(upload, files=more).json()["skipped"] == 1
+
+
+def test_competing_decisions(api: Api, client: TestClient) -> None:
+    """Two writers seeing a free transaction must not overwrite each other."""
+    tx = api.tx("2026-03-01T10:00:00", -7250)
+    url = f"{URL}/{tx}"
+    assert client.post(URL + "?commit=true", files={"file": ("r.csv", HEADER + ROWS)}).is_success
+    identity = client.get(url).json()[0]["transaction_uid"]
+
+    def attach(key: str) -> int:
+        body = {"transaction_uid": identity, "key": key, "previous": None, "link": True}
+        return client.put(url, json=body).status_code
+
+    with ThreadPoolExecutor(max_workers=2) as workers:
+        assert sorted(workers.map(attach, ["a", "c"])) == [200, 409]
+    assert sum(e["linked"] == tx for e in client.get(url).json()) == 1
 
 
 def test_changed_reimport(api: Api, client: TestClient) -> None:

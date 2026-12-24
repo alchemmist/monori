@@ -114,16 +114,38 @@ to the server for comparison across your accounts without saving receipts.
 The table counts receipts with at least one match and, among those, receipts
 with competing matches in either direction. Wider date ranges are diagnostic.
 
-**Import receipts** saves receipt metadata only. It links at most one receipt
+**Import receipts** saves metadata without linking by default. To opt in for
+this import, check **Automatically link unique same-day matches**. This links at most one receipt
 per transaction when both sides have a unique match on the same calendar day
 and signed cashless amount in rubles. Purchases match debits, refunds match
-credits. Transfers, hidden transactions, and cash-only receipts are skipped
-for automatic matching. No transactions, balances, or categories change.
+credits. Transfers and hidden transactions are not matched automatically.
+Both the transaction and account must be in RUB to link a receipt. The preview
+counts cash-only receipts separately from linked or excluded receipts.
+No transactions, balances, or categories change.
 
 Use the same action to search available receipts, link or replace one, or
 exclude it from automatic matching. Unlinking also excludes the receipt;
 you can still select it manually. Reimporting the same receipt IDs preserves
-these decisions and can match previously unmatched receipts to new transactions.
+these decisions. If an existing ID has different metadata, both preview and
+import reject the entire batch. Check the conflicting export before retrying.
+
+### SQLite rollback across revision 0043
+
+Stop all writers. Use the SQLite CLI `.backup` command to take a full database
+backup in a private location. Record the row count in `fns_receipts` and the
+counts grouped by `manual` and `transaction_id IS NULL`. Verify `PRAGMA
+integrity_check` returns `ok` and `PRAGMA foreign_key_check` returns no rows
+on the backup. Only after verification, remove the live receipt rows and run
+the downgrade. Keep the backup: the CSV cannot restore manual decisions.
+
+After upgrading again, with writers stopped and the receipt table empty,
+attach the backup as `archive`. Before restoring, compare `users.email_canonical`
+for each archived user ID and `transactions.uid` for each linked transaction ID
+against the live database. Stop on missing rows or any mismatch, including
+changed account ownership. In one transaction run `INSERT INTO main.fns_receipts
+SELECT * FROM archive.fns_receipts`, repeat the counts and foreign-key check,
+and compare both directions with `EXCEPT`. Commit only if counts match and
+neither comparison nor the foreign-key check returns rows; otherwise roll back.
 
 ## Automatic sync
 
