@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { z } from "zod";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import { useMediaQuery } from "@mantine/hooks";
 import { Tooltip } from "@mantine/core";
 import { Sparkles, Grip, Plus, Play, Magnifier, TriangleExclamation } from "@gravity-ui/icons";
 import { api } from "../../api.js";
@@ -80,6 +81,7 @@ export default function RulesPage({
     const [params, setParams] = useSearchParams();
     const tab = pageActive ? (params.get("tab") ?? "All rules") : null;
     const navigate = useNavigate();
+    const compact = useMediaQuery("(max-width: 1166px)");
     const categories = snapshot.categories.filter((c) => !c.archived);
     const names = new Map(snapshot.categories.map((c) => [c.id, c.name]));
     const category = (id: number | null) =>
@@ -591,7 +593,7 @@ export default function RulesPage({
             {draft && (
                 <Tab
                     title={doc.rules.some((x) => x.id === draft.id) ? "Edit rule" : "New rule"}
-                    width={72}
+                    width={compact ? undefined : 36}
                     persistKey="rule-editor"
                     onClose={() => edit(undefined)}
                     footer={
