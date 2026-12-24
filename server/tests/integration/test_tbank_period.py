@@ -109,11 +109,12 @@ def _check_stage_errors(
     assert failed_export.json() == {
         "detail": "T-Bank did not download the CSV statement. Try a shorter period."
     }
+    page.url = "about:blank"
     page.goto.side_effect = playwright.PlaywrightTimeoutError("private login details")
     failed_login = client.post(path, json=choice)
     assert failed_login.status_code == 502
     assert failed_login.json() == {
-        "detail": "T-Bank sign-in did not reach the account page. Check your login and try again."
+        "detail": "T-Bank sign-in page could not be opened. Try again later."
     }
 
 

@@ -554,6 +554,10 @@ def test_linked_row_cannot_hide_a_distinct_reference_in_a_mixed_feed() -> None:
     connection = MagicMock()
     connection.execute.return_value = [
         {
+            "id": 1,
+            "account_currency": "RUB",
+            "card": "",
+            "currency": "RUB",
             "account_id": 1,
             "origin": 1,
             "date": "2024-02-29",
