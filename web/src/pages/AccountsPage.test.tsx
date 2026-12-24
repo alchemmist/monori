@@ -124,7 +124,7 @@ describe("AccountsPage", () => {
         expect(checkbox).toBeChecked();
     });
 
-    it("offers only compatible destinations for hidden history", async () => {
+    it.each(["Edit", "Delete"])("respects hidden history on %s", async (action) => {
         seed({
             accounts: [
                 account(1),
@@ -140,9 +140,20 @@ describe("AccountsPage", () => {
                 ],
             }).transactions,
         });
-        const { user } = renderUI(<AccountsPage />);
+        const { user } = renderUI(
+            <>
+                <AccountsPage />
+                <TabHost />
+            </>,
+        );
         await openMenu(user, "Vault");
-        await user.click(await screen.findByRole("menuitem", { name: "Delete" }));
+        await user.click(await screen.findByRole("menuitem", { name: action }));
+        if (action === "Edit") {
+            expect(
+                await screen.findByRole("checkbox", { name: "Exclude from budget" }),
+            ).toBeDisabled();
+            return;
+        }
         expect(await screen.findByRole("button", { name: /Move to.*Reserve/ })).toBeVisible();
     });
 

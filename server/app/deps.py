@@ -49,9 +49,6 @@ class AccountResponse:
     currency: str
     sort: int
     archived: bool
-    off_budget: bool = Field(
-        default=False, serialization_alias="offBudget", validation_alias="offBudget"
-    )
     icon_image: str | None = Field(
         ..., serialization_alias="iconImage", validation_alias="iconImage"
     )
@@ -67,6 +64,9 @@ class AccountResponse:
     bank_ref: str = Field(..., serialization_alias="bankRef", validation_alias="bankRef")
     card_tails: list[str] = Field(
         ..., serialization_alias="cardTails", validation_alias="cardTails"
+    )
+    off_budget: bool = Field(
+        default=False, serialization_alias="offBudget", validation_alias="offBudget"
     )
 
 

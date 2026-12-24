@@ -206,7 +206,17 @@ it("rejects a demo refund credited outside the budget", async () => {
     await store.linkRefund(2, 1);
     for (const id of [1, 2]) await store.updateTransaction(id, { accountId: 2 });
     expect(snapshot().transactions.map((t) => t.accountId)).toEqual([1, 1]);
-    expect(snapshot().transactions.find((t) => t.id === 2)?.refundOfId).toBe(1);
+    const refund = snapshot().transactions.find((t) => t.id === 2)!;
+    expect(refund.refundOfId).toBe(1);
+    useStore.setState({
+        hiddenTx: [{ ...refund, hidden: true }],
+        snapshot: {
+            ...snapshot(),
+            transactions: snapshot().transactions.filter((t) => t.id !== 2),
+        },
+    });
+    await store.updateTransaction(1, { accountId: 2 });
+    expect(snapshot().transactions[0]?.accountId).toBe(1);
 });
 
 it("rejects a missing or wrong category without creating demo rows", async () => {

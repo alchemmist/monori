@@ -207,10 +207,12 @@ def create_account(
         ).fetchone()
         max_sort = row_int(max_sort_row, "max_sort") if max_sort_row is not None else 0
         cur = c.execute(
-            """INSERT INTO accounts
-               (user_id, name, type, icon, color, icon_image, currency, opening_balance,
-                opening_date, sort, connection_id, bank_ref, card_tails, off_budget)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            """
+            INSERT INTO accounts
+                (user_id, name, type, icon, color, icon_image, currency, opening_balance,
+                 opening_date, sort, connection_id, bank_ref, card_tails, off_budget)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
             (
                 uid,
                 body.name,
