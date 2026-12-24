@@ -2165,3 +2165,34 @@ def test_replay_distinguishes_repeated_payments_by_card_or_time(
         for tx in api.snapshot().transactions
         if tx.bank_url
     ) == [("10", "*1234", "1"), ("11", "*1234", "2"), ("11", "*5678", "3")]
+
+
+def test_old_tbank_heading_does_not_duplicate_on_previous_day_replay(
+    cid: int, client: TestClient, api: Api, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stamp = int(datetime(2024, 2, 29, 20, 59, 59, tzinfo=UTC).timestamp()) * 1000
+    ref = f"tbank:detail:123:{stamp}"
+    runs = iter(
+        [
+            ("2024-03-01T00:00:00", ref),
+            ("2024-02-29T23:59:59", None),
+            ("2024-02-29T23:59:59", ref),
+            ("2024-02-29T12:00:00", None),
+        ]
+    )
+
+    class Runner:
+        def start(self, request: SyncRequest) -> PeriodResult:
+            assert request.scope is not None
+            when, link = next(runs)
+            row = SyncRow(when, -100, "Shop", "", "", "", bank_operation=link)
+            batch = SyncBatch(window=request.scope.plan.period, rows=(row,), evidence="export")
+            return PeriodResult(batch, None)
+
+    monkeypatch.setattr(connections, "get_runner", Runner)
+    path = f"/api/connections/{cid}/sync"
+    assert client.post(path, json=CUSTOM).json()["inserted"] == 1
+    previous = {"period": {"kind": "custom", "start": "2024-02-29", "end": "2024-02-29"}}
+    for inserted in (0, 0, 1):
+        assert client.post(path, json=previous).json()["inserted"] == inserted
+    assert len(api.snapshot().transactions) == 2

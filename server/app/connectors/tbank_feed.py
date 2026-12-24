@@ -12,7 +12,7 @@ from zoneinfo import ZoneInfo
 
 from pydantic import TypeAdapter
 
-from monori.server.app.connectors.bank_links import ROUTES, operation_ref
+from monori.server.app.connectors.bank_links import ROUTES, operation_ref, tbank_operation_stamp
 from monori.server.app.connectors.base import PublicConnectorError, SyncRow
 from monori.server.app.connectors.diagnostics import Stage
 from monori.server.app.connectors.periods import PullPlan
@@ -311,7 +311,12 @@ def _resolve_view(
             raise PublicConnectorError(msg)
         identity = key
         if key.startswith("anonymous:detail:") and (
-            plan is None or plan.period.contains(date.fromisoformat(row.date[:10]))
+            plan is None
+            or plan.period.contains(date.fromisoformat(row.date[:10]))
+            or (
+                row.date.endswith("T00:00:00")
+                and (date.fromisoformat(row.date[:10]) - plan.period.end).days == 1
+            )
         ):
             ref = _detail_ref(page, key)
             identity = ref.removeprefix("tbank:")
@@ -320,7 +325,8 @@ def _resolve_view(
             resolved_row = row
         if identity in resolved:
             raise PublicConnectorError(ERROR)
-        resolved[identity] = resolved_row
+        stamp = tbank_operation_stamp(resolved_row.date, resolved_row.bank_operation)
+        resolved[identity] = replace(resolved_row, date=stamp)
     return resolved
 
 

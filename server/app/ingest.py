@@ -10,7 +10,9 @@ import json
 from collections import Counter
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
+from datetime import date, timedelta
 
+from monori.server.app.connectors.bank_links import tbank_operation_stamp
 from monori.server.app.connectors.base import SyncRow
 from monori.server.app.db_records import db_int, db_optional_str, db_str
 from monori.server.app.db_types import DatabaseConnection
@@ -110,17 +112,19 @@ def historical_day_counts(
     """
     counts: dict[tuple[str, int, str], int] = {}
     for r in c.execute(
-        "SELECT substr(t.date, 1, 10) AS day, t.amount, t.description, COUNT(*) n"
+        "SELECT t.date AS day, t.bank_operation, t.amount, t.description, COUNT(*) n"
         " FROM transactions t JOIN accounts a ON a.id = t.account_id"
         " WHERE a.user_id=? AND t.source IN (SELECT value FROM json_each(?))"
         " AND NOT EXISTS (SELECT 1 FROM import_batches b"
         " JOIN bank_connections bc ON bc.id=b.connection_id"
         " WHERE b.id=t.batch_id AND bc.bank=?)"
-        " GROUP BY day, t.amount, t.description",
+        " GROUP BY day, t.bank_operation, t.amount, t.description",
         (uid, json.dumps(sources), exclude_bank),
     ):
         key = (
-            db_str(r["day"], "day"),
+            tbank_operation_stamp(db_str(r["day"], "day"), db_optional_str(r["bank_operation"]))[
+                :10
+            ],
             db_int(r["amount"], "amount"),
             dedup_text(db_str(r["description"], "description")),
         )
@@ -191,14 +195,22 @@ def _bank_id(row: SyncRow) -> str | None:
     return None if ref and ref.startswith("yandex_pay:history:") else ref
 
 
+def _posting_end(days: list[str]) -> str:
+    """Include legacy T-Bank rows stored under the next day's posting heading."""
+    end = date.fromisoformat(max(days))
+    return (end + timedelta(days=1)).isoformat() if end < date.max else end.isoformat()
+
+
 def _existing_operations(
     c: DatabaseConnection, pending: _Routed, *, uid: int, cid: int, source_id: int
-) -> tuple[set[str], Counter[_Occurrence], Counter[_Occurrence]]:
+) -> tuple[set[str], Counter[_Occurrence], Counter[_Occurrence], Counter[_Occurrence]]:
     """
     Reserve known bank identities before comparing anonymous occurrences.
     """
     days = [row.date[:10] for _, row in pending]
     incoming = {_bank_id(row) for _, row in pending}
+    destinations = {(target, _bank_id(row)) for target, row in pending}
+    shifted: Counter[_Occurrence] = Counter()
     reserved: Counter[_Occurrence] = Counter()
     linked: set[str] = set()
     exact: Counter[_Occurrence] = Counter()
@@ -215,7 +227,7 @@ def _existing_operations(
           AND (s.attempt_id IS NULL OR (s.user_id=? AND s.connection_id=? AND s.account_id=?))
         GROUP BY t.account_id, t.date, t.amount, t.description, s.account_id, t.bank_operation
         """,
-        (uid, min(days), max(days), uid, cid, source_id),
+        (uid, min(days), _posting_end(days), uid, cid, source_id),
     ):
         counts = exact
         reference = db_optional_str(r["bank_operation"])
@@ -230,8 +242,15 @@ def _existing_operations(
             counts = reserved
         target = db_int(r["account_id"])
         stamp, amount, text = db_str(r["date"]), db_int(r["amount"]), db_str(r["description"])
+        corrected = tbank_operation_stamp(stamp, reference)
+        if corrected != stamp and (target, reference) in destinations and reference:
+            linked.add(reference)
+            continue
+        if corrected[:10] != stamp[:10]:
+            counts = shifted
+            stamp = corrected
         counts[target, r["origin"] is not None, stamp, amount, text] += db_int(r["n"])
-    return linked, exact, reserved
+    return linked, exact, reserved, shifted
 
 
 def _compatible_card_ref(row: SyncRow, ref: str | None, linked: set[str]) -> bool:
@@ -309,14 +328,15 @@ def fill_missing_details(
           AND (i.connection_id IS NULL OR i.connection_id=?)
           AND (s.attempt_id IS NULL OR (s.user_id=? AND s.connection_id=? AND s.account_id=?))
         """,
-        (uid, min(days), max(days), cid, uid, cid, source_id),
+        (uid, min(days), _posting_end(days), cid, uid, cid, source_id),
     ):
         ref = db_optional_str(record["bank_operation"])
         if ref:
             frequencies[ref] += 1
+        stamp = tbank_operation_stamp(db_str(record["date"]), ref)
         key = (
             db_int(record["account_id"]),
-            db_str(record["date"])[:10],
+            stamp[:10],
             db_int(record["amount"]),
             dedup_text(db_str(record["description"])),
         )
@@ -326,7 +346,7 @@ def fill_missing_details(
         matches.setdefault(key, []).append(
             _StoredDetail(
                 db_int(record["id"]),
-                db_str(record["date"]),
+                stamp,
                 db_str(record["card"]),
                 ref,
                 db_optional_str(record["currency"]) or default,
@@ -376,12 +396,13 @@ def period_deltas(
     deltas = {target: PeriodDelta([], len(rows)) for target, rows in routed.items()}
     if not pending:
         return deltas
-    linked, exact, reserved = _existing_operations(
+    linked, exact, reserved, shifted = _existing_operations(
         c, pending, uid=uid, cid=cid, source_id=source_id
     )
     fill_missing_details(c, pending, linked, source=(uid, cid, source_id))
     explicit = [(t, r) for t, r in pending if _bank_id(r) and _bank_id(r) not in linked]
     anonymous = [(t, r) for t, r in pending if not _bank_id(r)]
+    anonymous = _match_destination(anonymous, shifted, normalized=False)
     unmatched = _discount(anonymous, reserved)
     for target, row in _discount(explicit + unmatched, exact):
         deltas[target].rows.append(row)

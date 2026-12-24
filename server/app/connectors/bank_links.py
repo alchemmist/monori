@@ -4,7 +4,9 @@ Opt-in transaction detail routes. Never persist browser URLs or session data.
 """
 
 import re
+from datetime import datetime
 from urllib.parse import parse_qsl, urlencode
+from zoneinfo import ZoneInfo
 
 MAX_QUERY_LENGTH = 16384
 ROUTES = {
@@ -88,3 +90,16 @@ def detail_url(ref: str | None) -> str | None:
     else:
         url = origin + path + key
     return url if operation_ref(bank, url) == ref else None
+
+
+def tbank_operation_stamp(stamp: str, ref: str | None) -> str:
+    """Refine a midnight posting heading only for same-day or prior-day operations."""
+    if not ref or not stamp.endswith("T00:00:00"):
+        return stamp
+    match = re.fullmatch(r"tbank:detail:[0-9]{1,32}:([0-9]{13})", ref)
+    if not match:
+        return stamp
+    local = datetime.fromtimestamp(int(match[1]) // 1000, ZoneInfo("Europe/Moscow"))
+    if (datetime.fromisoformat(stamp).date() - local.date()).days not in (0, 1):
+        return stamp
+    return local.replace(tzinfo=None).isoformat()

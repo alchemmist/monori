@@ -1,5 +1,6 @@
 import {
     useEffect,
+    useLayoutEffect,
     useMemo,
     useRef,
     useState,
@@ -16,7 +17,8 @@ import AccountBadge from "../components/AccountBadge.jsx";
 import { money } from "../format.js";
 import { AccountDeleteDialog } from "../components/AccountDialogs.jsx";
 import "./accounts.css";
-import type { Account, Connection, Id } from "../types.js";
+import PageLoader from "../components/PageLoader.jsx";
+import type { Account, Connection, Id, Snapshot } from "../types.js";
 
 const TYPE_LABEL: Record<string, string> = {
     card: "Card",
@@ -35,10 +37,21 @@ interface AccountDrag {
 
 export default function AccountsPage() {
     const snapshot = useStore((s) => s.snapshot);
+    const refreshing = useStore((s) => s.txProgress != null);
+    // Never calculate balances from a partially refreshed ledger.
+    const [complete, setComplete] = useState<Snapshot | null>(null);
+    useLayoutEffect(() => {
+        if (!refreshing) setComplete(snapshot);
+    }, [refreshing, snapshot]);
+    const visible = refreshing ? complete : snapshot;
+    if (!visible) return <PageLoader />;
+    return <AccountList snapshot={visible} refreshing={refreshing} />;
+}
+
+function AccountList({ snapshot, refreshing }: { snapshot: Snapshot; refreshing: boolean }) {
     const hidden = useStore((s) => s.hiddenTx);
     const notify = useStore((s) => s.notify);
     const openTab = useStore((s) => s.openTab);
-    if (!snapshot) throw new Error("accounts page requires a loaded snapshot");
     const [deleting, setDeleting] = useState<Account | null>(null);
 
     const accounts = snapshot.accounts;
@@ -62,6 +75,7 @@ export default function AccountsPage() {
     }, [snapshot.transactions, hidden]);
 
     const commitOrder = (ids: Id[]) => {
+        if (useStore.getState().snapshot !== snapshot) return;
         const reordered = ids
             .map((id) => accounts.find((account) => account.id === id))
             .filter((account): account is Account => account !== undefined);
@@ -145,7 +159,7 @@ export default function AccountsPage() {
     };
 
     return (
-        <div className="fade-in">
+        <div className="fade-in" inert={refreshing} aria-busy={refreshing}>
             <div className="budget-toolbar">
                 <h1 className="page-title" style={{ margin: 0 }}>
                     Accounts

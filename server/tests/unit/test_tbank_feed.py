@@ -306,3 +306,22 @@ def test_relative_pay_modal() -> None:
         operation_ref("yandex_pay", "?modal=detail%3A123&filterId=card")
         == "yandex_pay:history:card:detail:123"
     )
+
+
+def test_detail_timestamp_controls_period_before_filtering(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("MONORI_TBANK_RANGE_PILOT", "1")
+    caps = range_pilot_capabilities()
+    assert caps is not None
+    stamp = STAMP + 20 * 3600000 + 59999
+    ref = f"tbank:detail:99:{stamp}"
+    monkeypatch.setattr(tbank_feed, "_detail_ref", lambda _page, _key: ref)
+    item = _item() | {"stamp": "2024-03-01T00:00:00", "href": "", "key": "anonymous:detail:0"}
+    for day in (date(2024, 2, 29), date(2024, 3, 1)):
+        plan = PullPlan.resolve(
+            SyncPeriod(start=day, end=day), datetime(2024, 3, 2, tzinfo=UTC), caps
+        )
+        rows = read_feed(_page([item]), plan, URL)
+        assert [row.date for row in rows] == (["2024-02-29T23:00:59"] if day.day == 29 else [])
+    href = f"?operationId=99&operationTime={stamp}"
+    direct = item | {"href": href, "key": "99"}
+    assert read_feed(_page([direct]), None, URL)[0].date == "2024-02-29T23:00:59"
