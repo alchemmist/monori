@@ -197,3 +197,32 @@ def test_account_reassignment_rejects_invalid_target_without_changes(
     assert response.status_code == 400
     assert api.tx_by(tx_id).account_id == source
     assert any(account.id == source for account in api.snapshot().accounts)
+
+
+def test_a_comment_only_edit_skips_the_whole_account_valuation(
+    client: TestClient,
+    api: Api,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Pricing the guard per distinct day must not tax edits that cannot move it."""
+    from monori.server.app.routers import transactions as transactions_router
+
+    account_id = api.default_account()
+    tx_id = api.tx("2026-07-05T12:00:00", -100, TransactionOptions(comment="was empty"))
+    calls: list[list[int]] = []
+    real = transactions_router.validate_account_valuations
+
+    def spy(c, account_ids):
+        calls.append(list(account_ids))
+        return real(c, account_ids)
+
+    monkeypatch.setattr(transactions_router, "validate_account_valuations", spy)
+
+    commented = client.patch(f"/api/transactions/{tx_id}", json={"comment": "note to self"})
+    retagged = client.patch(f"/api/transactions/{tx_id}", json={"hidden": True})
+    repriced = client.patch(f"/api/transactions/{tx_id}", json={"amount": -200})
+
+    assert commented.status_code == 200, commented.text
+    assert retagged.status_code == 200, retagged.text
+    assert repriced.status_code == 200, repriced.text
+    assert calls == [[account_id, account_id]]

@@ -256,6 +256,8 @@ def patch_account(
     try:
         _require_account(c, account_id, uid)
         _validate_account_patch(patch)
+        if patch.currency is not None:
+            _reject_currency_relabel(c, account_id, uid, patch.currency)
         _update_account_fields(c, account_id, uid, patch)
         _update_account_connection(c, account_id, uid, patch.connection_id)
         _update_account_tails(c, account_id, patch.card_tails)
@@ -272,6 +274,34 @@ def _require_account(c: DatabaseConnection, account_id: int, uid: int) -> None:
         (account_id, uid),
     ).fetchone():
         raise HTTPException(404, "account not found")
+
+
+def _reject_currency_relabel(
+    c: DatabaseConnection, account_id: int, uid: int, currency: str
+) -> None:
+    """Refuse to re-denominate balances that are not covered anywhere else.
+
+    An opening balance is stored in minor units of the account currency, and a
+    reconcile receipt stores raw numbers with no units at all. Relabelling the
+    account would silently read them as the new currency, so decline the edit
+    and ask for a fresh account instead.
+    """
+    account = c.execute(
+        "SELECT currency, opening_balance FROM accounts WHERE id=? AND user_id=?",
+        (account_id, uid),
+    ).fetchone()
+    if account is None or row_str(account, "currency") == validate_currency(currency):
+        return
+    receipts = c.execute(
+        "SELECT 1 FROM reconcile_events WHERE account_id=? AND user_id=? LIMIT 1",
+        (account_id, uid),
+    ).fetchone()
+    if row_int(account, "opening_balance") != 0 or receipts:
+        raise HTTPException(
+            400,
+            "currency is a label on history, not a conversion: move any nonzero opening "
+            "balance or reconcile receipts to a fresh account instead of relabelling",
+        )
 
 
 def _validate_account_patch(patch: AccountPatch) -> None:

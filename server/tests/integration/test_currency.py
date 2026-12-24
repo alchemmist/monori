@@ -631,3 +631,50 @@ def test_refunds_only_link_amounts_in_the_same_currency(api: Api, client: TestCl
             ).status_code
             == 400
         )
+
+
+def test_a_linked_transfer_leg_refuses_to_change_currency(
+    admin: TestClient, api: Api, client: TestClient
+) -> None:
+    _set_rate(admin, "GEL", 30.0)
+    rubles = api.default_account()
+    lari = api.account("Lari", AccountOptions(currency="GEL"))
+    api.transfer(rubles, lari, 300000, date="2026-07-05T12:00:00")
+    legs = {t.account_id: t for t in api.snapshot().transactions}
+    before = {account: (t.amount, t.currency) for account, t in legs.items()}
+
+    failed = client.patch(f"/api/transactions/{legs[lari].id}", json={"currency": "RUB"})
+
+    assert failed.status_code == 400
+    assert failed.json()["detail"] == "a linked transfer leg keeps its currency; delete the transfer instead"
+    after = {t.account_id: (t.amount, t.currency) for t in api.snapshot().transactions}
+    assert after == before
+
+
+def test_an_account_with_a_nonzero_opening_balance_refuses_a_currency_relabel(
+    api: Api, client: TestClient
+) -> None:
+    dollars = api.account("Dollars", AccountOptions(currency="USD", opening_balance=1000))
+
+    relabel = client.patch(f"/api/accounts/{dollars}", json={"currency": "EUR"})
+    only_label = client.patch(f"/api/accounts/{dollars}", json={"icon": "bank"})
+
+    assert relabel.status_code == 400
+    assert "instead of relabelling" in relabel.json()["detail"]
+    assert only_label.status_code == 200
+    assert api.acct(dollars).currency == "USD"
+
+
+def test_an_account_with_a_reconcile_receipt_refuses_a_currency_relabel(
+    api: Api, client: TestClient
+) -> None:
+    lari = api.account("Lari", AccountOptions(currency="GEL"))
+    api.tx("2026-07-05T12:00:00", -10000, TransactionOptions(account_id=lari))
+    reconciled = client.post(f"/api/accounts/{lari}/reconcile", json={"actualBalance": -10000})
+    assert reconciled.status_code == 200, reconciled.text
+
+    relabel = client.patch(f"/api/accounts/{lari}", json={"currency": "USD"})
+
+    assert relabel.status_code == 400
+    assert "instead of relabelling" in relabel.json()["detail"]
+    assert api.acct(lari).currency == "GEL"

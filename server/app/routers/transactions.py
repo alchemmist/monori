@@ -514,6 +514,18 @@ def patch_transaction(
             ).fetchone()
         ):
             raise HTTPException(400, "unlink refunds before changing currency")
+        if (
+            currency != transaction.currency
+            and transaction.transfer_id
+            and c.execute(
+                "SELECT 1 FROM transactions WHERE transfer_id=? AND id<>? LIMIT 1",
+                (transaction.transfer_id, tx_id),
+            ).fetchone()
+        ):
+            raise HTTPException(
+                400,
+                "a linked transfer leg keeps its currency; delete the transfer instead",
+            )
         converted = to_base(c, amount, currency, base_currency(c, uid), date)
         c.execute(
             """
@@ -539,7 +551,16 @@ def patch_transaction(
                 tx_id,
             ),
         )
-        validate_account_valuations(c, [transaction.account_id, account])
+        # Only rows that can change what an account is worth need the whole
+        # account rechecked; a comment, category or visibility edit cannot move
+        # a rate lookup, and the guard is priced per distinct day.
+        if (
+            patch.date is not None
+            or patch.amount is not None
+            or patch.currency is not None
+            or patch.account_id is not None
+        ):
+            validate_account_valuations(c, [transaction.account_id, account])
         if not is_refund and category != transaction.category_id:
             c.execute(
                 "UPDATE transactions SET category_id=? WHERE id IN"
