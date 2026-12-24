@@ -133,7 +133,7 @@ def _windows(
     day: int,
     amount: int,
 ) -> int:
-    # Count both multiple transactions per receipt and competing receipts per transaction.
+    """Count both multiple transactions per receipt and competing receipts per transaction."""
     hits = 0
     for radius in range(4):
         days = range(day - radius, day + radius + 1)

@@ -423,6 +423,8 @@ def _finish_account(
 ) -> tuple[list[AccountSyncSummary], dict[str, int]]:
     """
     Stage the source batch and session. A scoped bank statement never follows card routes.
+
+    Redelivered rows can carry links missing from earlier syncs.
     """
     c, row, uid = context.connection, context.row, context.user_id
 

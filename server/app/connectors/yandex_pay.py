@@ -230,7 +230,12 @@ def _wait_for_card(page: Page, before: str, ref: str) -> tuple[str, Stage]:
 
 
 def _detail_card(page: Page, ref: str) -> tuple[str, Stage]:
-    """Require the requested modal and a complete return to the original history."""
+    """
+    Require the requested modal and a complete return to the original history.
+
+    Only follow a unique, visible history link from the selected source. Never
+    navigate to a URL supplied by the page or click a payment action in a dialog.
+    """
     before = page.url
     target = detail_url(ref)
     if not target:

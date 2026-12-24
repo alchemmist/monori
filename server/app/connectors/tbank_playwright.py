@@ -452,6 +452,11 @@ class TBankPlaywrightConnector(PlaywrightConnector):
         return False
 
     def _navigate_home(self, page: _Page) -> None:
+        """
+        Bound recovery from the caller thread as well as inside Playwright.
+
+        Firefox can stall even on a DOM query after a navigation timeout.
+        """
         try:
             page.goto(self.URL_HOME, wait_until="domcontentloaded")
         except PlaywrightTimeoutError:
