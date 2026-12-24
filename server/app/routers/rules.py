@@ -55,7 +55,6 @@ class Prediction:
     hits: list[str]
     pending: bool
     comment: str
-    # These fields already participate in the confirmation digest via facts and category.
     tx: PreviewTransaction = field(repr=False)
 
 
