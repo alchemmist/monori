@@ -6,6 +6,10 @@ Rules `snapshot-2` restate consumption without changing cash carry. No persisted
 
 `outflow`, `balance`, group totals and `overspent` reflect net consumption at the query cutoffs. `cash_outflow`, `cash_balance` and `cash_deficit` preserve the posting-period calculations of `snapshot-1`. Only `cash_deficit` feeds the next available pool. In the activity and legacy purchase responses `envelope_outflow` remains the cash charge; `net` or `net_expense` is consumption. See [budget examples](../docs/budgeting.md).
 
+### Legacy transaction index
+
+The standalone `activity` utility (`buildTxIndex` on the web) indexes the supplied transactions, not budget activity. It sums signed category amounts or split parts regardless of account participation, skips rows with a transfer ID, and puts later-month refunds in the refund bucket. It does not infer a budget boundary from transaction rows. For example, an excluded-account expense of 20 and a budget-to-excluded transfer of 50 in one category produce −20 in this index but −50 in the budget. Use a full snapshot projection for budget totals and `activity: true` on the projection context for economic rows.
+
 ## Boundary and construction
 
 `calculate` takes `{version:1,state,action,partial?:false}` as JSON. The CLI, web bindings and Python module return JSON text with version, kernel, rules and either a result or `error:{code,fact}`. Malformed JSON or an unknown wire shape returns the original unversioned `invalid_request` error. For repeated reads construct `new Session(JSON.stringify(state))` in JS or `monori_mfk.Session(json.dumps(state))` in Python; pass the serialized action to `execute`. The constructor accepts only a complete snapshot `State`, never a legacy purchase or the outer request. Invalid construction throws a diagnostic. In JS release the session with `free()`. Never send derived balances back as state.

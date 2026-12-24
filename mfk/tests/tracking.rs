@@ -156,6 +156,27 @@ fn workbook_keeps_legacy_allocations_and_counts_boundary_legs_once() {
     assert_eq!(workbook["value"]["totals"]["2026"], json!({"2":"-70"}));
 }
 
+#[test]
+fn legacy_activity_indexes_transactions_not_budget_allocations() {
+    let mut input = snapshot();
+    input["transactions"] = json!([
+        {"id":1,"accountId":2,"amount":-20,"date":"2026-01-02","categoryId":2},
+        {"id":2,"accountId":1,"amount":-50,"date":"2026-01-03","categoryId":2,"transferId":"a"},
+        {"id":3,"accountId":2,"amount":50,"date":"2026-01-03","transferId":"a"}
+    ]);
+    input["transfers"] = json!([{"outTxId":2,"inTxId":3}]);
+    let index: Value =
+        serde_json::from_str(&calculate(&json!({"activity":input}).to_string())).unwrap();
+    assert_eq!(index["value"], json!({"2026-1-2":"-20"}));
+    let mut expected = snapshot();
+    expected["transactions"] = json!([
+        {"id":2,"accountId":1,"amount":-50,"date":"2026-01-03","categoryId":2}
+    ]);
+    let budget = &project(&input)["effects"]["budget"];
+    assert!(budget.is_object());
+    assert_eq!(budget, &project(&expected)["effects"]["budget"]);
+}
+
 fn raw_state() -> Value {
     json!({
         "currency":"RUB","accounts":["included"],
