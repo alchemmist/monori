@@ -191,8 +191,8 @@ describe("patchAccount and deleteAccount in the demo", () => {
     });
 
     it("leaves the transactions exactly as they were with no reassign target", async () => {
-        await useStore.getState().deleteAccount(5);
-        expect(snap().accounts.map((a) => a.id)).toEqual([1]);
+        await expect(useStore.getState().deleteAccount(5)).rejects.toThrow(/existing transactions/);
+        expect(snap().accounts.map((a) => a.id)).toEqual([1, 5]);
         expect(snap().transactions).toEqual(base().transactions);
     });
 });

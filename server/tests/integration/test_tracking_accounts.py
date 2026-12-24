@@ -59,6 +59,19 @@ def test_budget_transfer_requires_matching_owned_category(
         == 400
     )
     assert client.delete(f"/api/categories/{correct}").status_code == 409
+    other = next(t for t in rows if t.account_id == tracking)
+    assert (
+        client.post(
+            "/api/transactions/bulk",
+            json={
+                "action": "categorize",
+                "ids": [other.id],
+                "categoryId": wrong,
+            },
+        ).status_code
+        == 400
+    )
+    assert api.tx_by(other.id).category_id is None
     assert (
         client.post(
             "/api/transactions/bulk",
@@ -118,6 +131,29 @@ def test_internal_tracking_transfer_needs_no_category(api: Api, client: TestClie
     rows = [t for t in api.snapshot().transactions if t.transfer_id == transfer]
     assert len(rows) == 2
     assert all(t.category_id is None for t in rows)
+
+
+@pytest.mark.parametrize("tracking_first", [False, True])
+def test_confident_pair_without_category_remains_reviewable(
+    api: Api, client: TestClient, *, tracking_first: bool
+) -> None:
+    tracking = api.account("Vault", AccountOptions(account_type="tracking"))
+    budget = api.default_account()
+    source, target = (tracking, budget) if tracking_first else (budget, tracking)
+    out = api.tx("2026-01-01", -300, TransactionOptions(account_id=source, description="Move"))
+    incoming = api.tx("2026-01-01", 300, TransactionOptions(account_id=target, description="Move"))
+    assert client.post("/api/transfers/detect").json() == {"merged": [], "suggested": 1}
+    for mode in ("true", "false"):
+        response = client.get(f"/api/transfers/suggestions?reviewAccounts={mode}")
+        assert {t["id"] for t in response.json()["transactions"]} == {out, incoming}
+    kind = "income" if tracking_first else "expense"
+    category = api.category("Boundary", api.group("Transfer", kind))
+    leg = incoming if tracking_first else out
+    assert (
+        client.patch(f"/api/transactions/{leg}", json={"categoryId": category}).status_code == 200
+    )
+    assert len(client.post("/api/transfers/detect").json()["merged"]) == 1
+    assert api.tx_by(leg).category_id == category
 
 
 def test_linking_bank_rows_preserves_budget_category(api: Api, client: TestClient) -> None:

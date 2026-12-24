@@ -171,6 +171,13 @@ impl Snapshot {
         first
     }
     pub fn book(self, floor: Period) -> Result<Book> {
+        self.compile_book(floor, None)
+    }
+    fn compile_book(
+        self,
+        floor: Period,
+        mut sheets: Option<&mut crate::workbook::Sheets>,
+    ) -> Result<Book> {
         self.require_complete()?;
         let currency = self
             .accounts
@@ -244,6 +251,7 @@ impl Snapshot {
             .filter_map(|t| t.id.map(|id| (id, (t.account_id, t.category_id))))
             .collect();
         let mut boundary_categories = Map::new();
+        let mut boundary_credits = BTreeSet::new();
         let mut pairs = Map::new();
         let mut manual_pairs = BTreeSet::new();
         for pair in self.transfers {
@@ -252,6 +260,7 @@ impl Snapshot {
                 transaction_accounts.get(&pair.in_tx_id),
             ) && tracking.contains(&out.0) != tracking.contains(&incoming.0)
             {
+                boundary_credits.insert(pair.in_tx_id);
                 boundary_categories.insert(
                     pair.out_tx_id,
                     if tracking.contains(&out.0) {
@@ -288,6 +297,27 @@ impl Snapshot {
                 .get(..10)
                 .ok_or_else(|| err("invalid_date", &id))?
                 .to_owned();
+            if let Some(sheet) = sheets.as_deref_mut()
+                && t.transfer_id.is_some()
+                && !t.hidden
+                && !t.id.is_some_and(|id| {
+                    boundary_categories.contains_key(&id) || boundary_credits.contains(&id)
+                })
+            {
+                let period = Period::of(day(&date)?);
+                if t.splits.is_empty()
+                    && let Some(category) = t.category_id
+                {
+                    sheet.record(&CategoryId(category.to_string()), period, t.amount);
+                }
+                for part in &t.splits {
+                    sheet.record(
+                        &CategoryId(part.category_id.to_string()),
+                        period,
+                        part.amount,
+                    );
+                }
+            }
             let operation = if let Some(j) = t.id.and_then(|n| pairs.get(&n)) {
                 Some(Operation::Transfer {
                     credit: FactId(j.to_string()),
@@ -469,24 +499,9 @@ impl Utility {
                         b.amount,
                     );
                 }
-                // The old workbook retained historical transfer allocations in the
-                // category grid but excluded transfers from the monthly cash flow.
-                for t in snapshot
-                    .transactions
-                    .iter()
-                    .filter(|t| t.transfer_id.is_some() && !t.hidden)
-                {
-                    let p = Period::of(day(t.date.get(..10).unwrap_or_default())?);
-                    if t.splits.is_empty()
-                        && let Some(id) = t.category_id
-                    {
-                        sheets.record(&CategoryId(id.to_string()), p, t.amount);
-                    }
-                    for part in &t.splits {
-                        sheets.record(&CategoryId(part.category_id.to_string()), p, part.amount);
-                    }
-                }
-                snapshot.book(Period::parse("0001-01")?)?.workbook(sheets)
+                snapshot
+                    .compile_book(Period::parse("0001-01")?, Some(&mut sheets))?
+                    .workbook(sheets)
             }
             Self::Balances { snapshot, actual } => {
                 snapshot.require_complete()?;

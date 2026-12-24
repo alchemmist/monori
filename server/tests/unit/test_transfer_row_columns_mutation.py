@@ -87,9 +87,7 @@ def record(columns: tuple[str, ...], values: Cells) -> FakeRecord:
 
 def linkable_row(**overrides: Cell | Renamed) -> FakeRecord:
     """Build a row from the linkable-transaction projection."""
-    names = ("id", "date", "amount", "description", "account_id", "transfer_id")
-    defaults: Cells = (11, "2026-03-10T09:00:00", -5000, "coffee", 7, None)
-    return build_row(names, defaults, overrides)
+    return build_row(LINKABLE_COLUMNS, LINKABLE_CELLS, overrides)
 
 
 def tx_row(**overrides: Cell | Renamed) -> FakeRecord:
@@ -180,8 +178,17 @@ REJECTIONS_SQL = (
 )
 
 
-LINKABLE_COLUMNS = ("id", "date", "amount", "description", "account_id", "transfer_id")
-LINKABLE_CELLS: Cells = (11, "2026-03-10T09:00:00", -5000, "coffee", 7, None)
+LINKABLE_COLUMNS = (
+    "id",
+    "date",
+    "amount",
+    "description",
+    "account_id",
+    "transfer_id",
+    "account_type",
+    "transaction_sign",
+)
+LINKABLE_CELLS: Cells = (11, "2026-03-10T09:00:00", -5000, "coffee", 7, None, "card", None)
 
 
 def read_linkable(row: FakeRecord) -> list[FakeRecord]:
@@ -222,6 +229,8 @@ LINKABLE_BAD_CELLS: tuple[tuple[str, Cell, str], ...] = (
     ("description", 42, "a str"),
     ("account_id", 7.0, "an int"),
     ("transfer_id", 3, "a str"),
+    ("account_type", 42, "a str"),
+    ("transaction_sign", "-1", "an int"),
 )
 
 

@@ -1111,6 +1111,47 @@ describe("TransactionsPage", () => {
         });
     });
 
+    it("shows and reassigns only the budget leg without a clear option", async () => {
+        seed({
+            accounts: [accounts[0]!, { ...accounts[1]!, type: "tracking" }],
+            groups: [...groups, { id: 3, name: "Goals", kind: "goal", sort: 2 }],
+            categories: [
+                ...categories,
+                { id: 5, groupId: 3, name: "Reserve", archived: false, sort: 1 },
+            ],
+            transactions: [
+                tx(1, {
+                    description: "To vault",
+                    amount: -1000,
+                    transferId: "11",
+                    accountId: 1,
+                    categoryId: 2,
+                }),
+                tx(2, {
+                    description: "Vault credit",
+                    amount: 1000,
+                    transferId: "11",
+                    accountId: 2,
+                    categoryId: null,
+                }),
+            ],
+        });
+        const change = vi.spyOn(useStore.getState(), "setTxCategory").mockImplementation(() => {});
+        const { user } = renderUI(<TransactionsPage />);
+        await user.click(screen.getByRole("button", { name: "Hide" }));
+        await user.click(screen.getByRole("checkbox", { name: "Transfers (1)" }));
+        await user.click(screen.getByRole("button", { name: "Show both transactions" }));
+        const outgoing = screen.getByText("To vault").closest<HTMLElement>("tr")!;
+        await user.click(within(outgoing).getByText("Food"));
+        const goal = await screen.findByRole("option", { name: "Reserve", hidden: true });
+        expect(screen.queryByText("Leave uncategorized")).not.toBeInTheDocument();
+        await user.click(goal);
+        expect(change).toHaveBeenCalledWith(1, 5);
+        expect(
+            within(screen.getByText("Vault credit").closest<HTMLElement>("tr")!).getByText("—"),
+        ).toBeInTheDocument();
+    });
+
     it("shows a neutral category for expanded transfer legs", async () => {
         seed({
             accounts,
@@ -1120,12 +1161,14 @@ describe("TransactionsPage", () => {
                 tx(1, {
                     description: "Transfer out",
                     amount: -1000,
+                    categoryId: null,
                     transferId: "11",
                     accountId: 1,
                 }),
                 tx(2, {
                     description: "Transfer in",
                     amount: 1000,
+                    categoryId: null,
                     transferId: "11",
                     accountId: 2,
                 }),

@@ -974,15 +974,14 @@ def delete_transaction(
 def _check_selection(c: dbmod.DatabaseConnection, uid: int, body: BulkBody) -> None:
     if (
         body.action in ("categorize", "move")
-        and body.category_id in (None, 0)
         and c.execute(
             "SELECT 1 FROM transactions t JOIN accounts a ON a.id=t.account_id"
             " WHERE a.user_id=? AND t.id IN (SELECT value FROM json_each(?))"
-            " AND t.transfer_id IS NOT NULL AND t.category_id IS NOT NULL LIMIT 1",
-            (uid, json.dumps(body.ids)),
+            " AND t.transfer_id IS NOT NULL AND (t.category_id IS NULL) != (?=0) LIMIT 1",
+            (uid, json.dumps(body.ids), body.category_id or 0),
         ).fetchone()
     ):
-        raise HTTPException(400, "budget transfers require a category")
+        raise HTTPException(400, "only the budget leg of a boundary transfer requires a category")
     if body.expected is None:
         return
     if len(body.expected) != len(body.ids):

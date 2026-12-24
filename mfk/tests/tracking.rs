@@ -59,6 +59,32 @@ fn tracking_openings_and_activity_stay_out_of_budget() {
 }
 
 #[test]
+fn removing_tracking_accounts_preserves_referential_integrity() {
+    let input = snapshot();
+    let session = Session::load(&json!({"floor":"2026-01","snapshot":input}).to_string()).unwrap();
+    let remove = |id: &str| -> Value {
+        serde_json::from_str(
+            &session.execute(
+                &json!({"apply":{
+                    "commands":[{"remove_account":id}],
+                    "context":{"from":"2026-01","known_at":"2026-01-31","as_of":"2026-01-31"}
+                }})
+                .to_string(),
+            ),
+        )
+        .unwrap()
+    };
+    let result = remove("3");
+    assert_eq!(
+        result["state"]["tracking_accounts"],
+        json!(["2"]),
+        "{result}"
+    );
+    assert_eq!(result["state"]["accounts"], json!(["1", "2"]));
+    assert_eq!(remove("2")["error"]["code"], "missing_account");
+}
+
+#[test]
 fn transfers_cross_the_budget_boundary_without_changing_total_cash() {
     let mut input = snapshot();
     input["transactions"] = json!([
@@ -74,6 +100,12 @@ fn transfers_cross_the_budget_boundary_without_changing_total_cash() {
         {"outTxId":3,"inTxId":4,"origin":"manual"},
         {"outTxId":5,"inTxId":6,"origin":"manual"}
     ]);
+    let workbook: Value =
+        serde_json::from_str(&calculate(&json!({"workbook":input}).to_string())).unwrap();
+    assert_eq!(
+        workbook["value"]["totals"]["2026"],
+        json!({"1":"100","2":"-500"})
+    );
     let output = project(&input);
     assert!(output.get("error").is_none(), "{output}");
     assert_eq!(output["effects"]["ledger"]["bank"], "15000");

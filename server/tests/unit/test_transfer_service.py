@@ -169,6 +169,19 @@ def test_refund_validation_rejects_either_direction_across_budget(
     _validate_links(ledger, 101)
 
 
+def test_stale_split_cannot_clear_a_replacement_transfer(ledger: sqlite3.Connection) -> None:
+    ledger.execute("UPDATE accounts SET type='tracking' WHERE id=12")
+    pair = add_pair(ledger)
+    request = service.LinkRequest(pair.out_tx_id, pair.in_tx_id, category_id=31)
+    first = service.link(ledger, 1, request)
+    assert service.split(ledger, 1, first)
+    replacement = service.link(ledger, 1, request)
+    ledger.commit()
+    assert not service.split(ledger, 1, first)
+    assert ledger.in_transaction
+    assert tx_state(ledger) == [(101, -5000, 31, replacement), (102, 5000, None, replacement)]
+
+
 def test_split_does_not_restore_category_moved_to_income(ledger: sqlite3.Connection) -> None:
     pair = add_pair(ledger)
     ledger.execute("UPDATE transactions SET category_id=31 WHERE id=101")

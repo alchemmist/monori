@@ -3,6 +3,8 @@
 Allow accounts outside the envelope budget.
 """
 
+import sqlite3
+
 from alembic import op
 
 revision = "0043"
@@ -13,11 +15,15 @@ depends_on = None
 
 def _replace_types(types: str) -> None:
     connection = op.get_bind()
+    driver = connection.connection.driver_connection
+    if isinstance(driver, sqlite3.Connection) and not driver.in_transaction:
+        connection.exec_driver_sql("BEGIN IMMEDIATE")
     triggers = connection.exec_driver_sql(
         "SELECT name, sql FROM sqlite_master WHERE type='trigger'"
     ).fetchall()
     for name, _ in triggers:
-        connection.exec_driver_sql(f'DROP TRIGGER "{name}"')
+        quoted = connection.dialect.identifier_preparer.quote_identifier(name)
+        connection.exec_driver_sql(f"DROP TRIGGER {quoted}")
     with op.batch_alter_table(
         "accounts", naming_convention={"ck": "ck_%(table_name)s_type"}
     ) as batch:

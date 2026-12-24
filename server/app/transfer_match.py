@@ -72,6 +72,7 @@ class TransferCandidate:
     days: int
     hint: bool
     mismatch: bool = False
+    requires_category: bool = False
 
 
 def day_number(date_iso: str) -> int:
@@ -215,6 +216,6 @@ def split_confident(
     auto: list[TransferCandidate] = []
     suggested: list[TransferCandidate] = []
     for p in pairs:
-        confident = p.days <= auto_days and not p.mismatch
+        confident = p.days <= auto_days and not p.mismatch and not p.requires_category
         (auto if confident else suggested).append(p)
     return auto, suggested

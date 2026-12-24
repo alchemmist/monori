@@ -6,6 +6,7 @@ import { computeRange } from "./engine/budget.js";
 beforeEach(() => {
     window.history.replaceState({}, "", "/demo");
     useStore.setState({
+        hiddenTx: null,
         snapshot: buildSnapshot({
             accounts: [
                 { id: 1, type: "savings", openingBalance: 5000, openingDate: "2026-01-01" },
@@ -121,7 +122,8 @@ it("renames tracking accounts and reassigns only to another tracking account", a
     await store.deleteAccount(2, target);
     expect(snapshot().transactions[0]?.accountId).toBe(target);
     const transactions = snapshot().transactions;
-    await store.deleteAccount(target);
+    await expect(store.deleteAccount(target)).rejects.toThrow(/existing transactions/);
+    expect(snapshot().accounts.some((a) => a.id === target)).toBe(true);
     expect(snapshot().transactions).toBe(transactions);
 });
 
@@ -140,6 +142,54 @@ it("converts an incoming budget transaction without borrowing a tracking categor
     await useStore.getState().convertToTransfer(1, 2);
     expect(snapshot().transactions.find((t) => t.id === 1)?.categoryId).toBe(1);
     await expect(useStore.getState().convertToTransfer(2, 1)).rejects.toThrow(/category/);
+});
+
+it("protects hidden history from scope changes and reassigns it within scope", async () => {
+    const store = useStore.getState();
+    const hiddenTx = buildSnapshot({
+        transactions: [
+            { id: 7, accountId: 2, categoryId: 2, amount: -100, hidden: true, transferId: "pair" },
+        ],
+    }).transactions;
+    useStore.setState({ hiddenTx });
+    await expect(store.patchAccount(2, { type: "cash" })).rejects.toThrow(/participation/);
+    await expect(store.deleteAccount(2, 1)).rejects.toThrow(/boundary/);
+    await expect(store.deleteCategory(2)).rejects.toThrow(/merge it first/);
+    const target = await store.createAccount({ name: "Other", type: "tracking" });
+    await store.deleteAccount(2, target);
+    expect(useStore.getState().hiddenTx?.[0]?.accountId).toBe(target);
+});
+
+it("keeps a transfer category until it is merged", async () => {
+    const store = useStore.getState();
+    await store.createTransfer({
+        fromAccountId: 1,
+        toAccountId: 2,
+        categoryId: 2,
+        amount: 50,
+        date: "2026-01-02",
+    });
+    await expect(store.deleteCategory(2)).rejects.toThrow(/merge it first/);
+    expect(snapshot().transactions[0]?.categoryId).toBe(2);
+    const target = await store.createCategory({ name: "Replacement", groupId: 2 });
+    await store.mergeCategory(2, target);
+    expect(snapshot().transactions[0]?.categoryId).toBe(target);
+});
+
+it("rejects a demo refund credited outside the budget", async () => {
+    useStore.setState({
+        snapshot: {
+            ...snapshot(),
+            transactions: buildSnapshot({
+                transactions: [
+                    { id: 1, accountId: 1, categoryId: 2, amount: -300, date: "2026-01-01" },
+                    { id: 2, accountId: 2, amount: 100, date: "2026-01-02" },
+                ],
+            }).transactions,
+        },
+    });
+    await expect(useStore.getState().linkRefund(2, 1)).rejects.toThrow();
+    expect(snapshot().transactions[1]?.refundOfId).toBeFalsy();
 });
 
 it("rejects a missing or wrong category without creating demo rows", async () => {

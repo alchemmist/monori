@@ -311,6 +311,7 @@ impl Book {
                         .position(|x| x == &a)
                         .ok_or_else(|| missing(&a.0))?;
                     state.accounts.remove(i);
+                    state.tracking_accounts.remove(&a.0);
                 }
                 Command::SetCategory(c) => {
                     state.categories.retain(|x| x.id != c.id);
