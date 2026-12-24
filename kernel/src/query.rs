@@ -346,15 +346,15 @@ impl Book {
             {
                 return Err(m.error("unavailable_target"));
             }
+            if e.budget_income {
+                months.entry(period).or_default().income += n;
+            }
             for post in self.postings(i)?.into_iter().flatten() {
                 balance[1] += post.bank;
                 match post.kind {
                     Kind::Transfer => transit += post.offset(),
-                    Kind::OpeningBalance if !self.state.off_budget(&m.account) => {
+                    Kind::OpeningBalance if !e.off_budget => {
                         months.entry(period).or_default().opening += post.bank;
-                    }
-                    Kind::Income if !self.state.off_budget(&m.account) => {
-                        months.entry(period).or_default().income += post.bank;
                     }
                     Kind::OpeningBalance
                     | Kind::Income
@@ -395,7 +395,7 @@ impl Book {
                 continue;
             }
             let f = &facts[i];
-            if self.state.off_budget(&f.movement.account) {
+            if entry.off_budget {
                 continue;
             }
             let p = Period::of(entry.date);
@@ -429,9 +429,7 @@ impl Book {
             if let Some(sheet) = sheets.as_deref_mut() {
                 sheet.record(&row.category, p, if row.income { net } else { -net });
             }
-            if row.income && entry.peer.is_some() {
-                months.entry(p).or_default().income += i128::from(row.gross.get());
-            } else if !row.income {
+            if !row.income {
                 let month = months.entry(p).or_default();
                 *month.cash_out.entry(row.category.clone()).or_default() -= i128::from(envelope);
                 *month.spent.entry(row.category.clone()).or_default() += i128::from(net);

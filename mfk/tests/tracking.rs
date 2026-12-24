@@ -177,6 +177,20 @@ fn legacy_activity_indexes_transactions_not_budget_allocations() {
     assert_eq!(budget, &project(&expected)["effects"]["budget"]);
 }
 
+#[test]
+fn ordinary_and_transfer_income_are_each_recognized_once() {
+    let mut input = snapshot();
+    input["transactions"] = json!([
+        {"id":1,"accountId":1,"amount":30,"date":"2026-02-01","categoryId":1},
+        {"id":2,"accountId":2,"amount":-50,"date":"2026-01-31","transferId":"a"},
+        {"id":3,"accountId":1,"amount":50,"date":"2026-02-01","categoryId":1,"transferId":"a"}
+    ]);
+    input["transfers"] = json!([{"outTxId":2,"inTxId":3}]);
+    let months = &project(&input)["effects"]["budget"]["months"];
+    assert_eq!(months["2026-01"]["income"], "0");
+    assert_eq!(months["2026-02"]["income"], "80");
+}
+
 fn raw_state() -> Value {
     json!({
         "currency":"RUB","accounts":["included"],

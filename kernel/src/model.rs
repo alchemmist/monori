@@ -173,9 +173,6 @@ impl State {
             .ok()
             .map(|index| &self.accounts[index])
     }
-    pub fn off_budget(&self, id: &str) -> bool {
-        self.account(id).is_some_and(|account| account.off_budget)
-    }
 }
 #[derive(Clone, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -224,6 +221,8 @@ pub(crate) struct Entry {
     pub date: Date,
     pub known: Date,
     pub amount: Money,
+    pub off_budget: bool,
+    pub budget_income: bool,
     pub peer: Option<usize>,
     pub isolated: bool,
     pub target: Option<usize>,
@@ -283,8 +282,11 @@ impl Book {
         state
             .assignments
             .sort_by(|a, b| (&a.period, &a.category).cmp(&(&b.period, &b.category)));
-        let accounts: BTreeSet<_> = state.accounts.iter().map(|a| &a.id.0).collect();
-        if accounts.len() != state.accounts.len() {
+        if state
+            .accounts
+            .windows(2)
+            .any(|pair| pair[0].id == pair[1].id)
+        {
             return Err(err("duplicate_account", "accounts"));
         }
         let mut categories = Map::new();
@@ -326,9 +328,9 @@ impl Book {
                 return Err(m.error("missing_identity"));
             }
 
-            if !accounts.contains(&m.account) {
-                return Err(m.error("missing_account"));
-            }
+            let account = state
+                .account(&m.account)
+                .ok_or_else(|| m.error("missing_account"))?;
             let (date, amount) = m.validate()?;
             if date.year() <= 0 || m.date.len() != 10 {
                 return Err(m.error("invalid_date"));
@@ -345,6 +347,9 @@ impl Book {
                 date,
                 known,
                 amount: Money(amount),
+                off_budget: account.off_budget,
+                budget_income: !account.off_budget
+                    && matches!(f.operation, Some(Operation::Income { .. })),
                 peer: None,
                 isolated: isolated.contains(&m.id),
                 target: None,
@@ -424,8 +429,8 @@ impl Book {
                     {
                         return Err(m.error("invalid_transfer"));
                     }
-                    let from_tracking = state.off_budget(&m.account);
-                    let to_tracking = state.off_budget(&peer.movement.account);
+                    let from_tracking = entries[i].off_budget;
+                    let to_tracking = entries[j].off_budget;
                     if from_tracking != to_tracking {
                         let category = category
                             .as_ref()
@@ -434,6 +439,7 @@ impl Book {
                             return Err(m.error("invalid_transfer"));
                         }
                         let budget_leg = if from_tracking { j } else { i };
+                        entries[budget_leg].budget_income = from_tracking;
                         let gross = entries[budget_leg]
                             .amount
                             .minor()
@@ -484,9 +490,7 @@ impl Book {
                 if row.income || row.reversed {
                     return Err(m.error("invalid_target"));
                 }
-                if state.off_budget(&m.account)
-                    != state.off_budget(&state.facts[row.fact].movement.account)
-                {
+                if entries[i].off_budget != entries[row.fact].off_budget {
                     return Err(m.error("refund_budget_boundary"));
                 }
                 let original = &entries[row.fact];
