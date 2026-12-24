@@ -4,6 +4,9 @@ Private rule sets and explicitly confirmed history runs.
 """
 
 import hashlib
+from collections import Counter
+from collections.abc import Iterator
+from dataclasses import field
 from datetime import UTC, datetime
 from typing import Annotated
 from uuid import uuid4
@@ -14,8 +17,8 @@ from pydantic.dataclasses import dataclass as validated
 
 from monori.server.app.auth import AuthenticatedUser, current_user
 from monori.server.app.db import DatabaseConnection, begin_write
-from monori.server.app.db_records import row_int, row_str
-from monori.server.app.deps import conn
+from monori.server.app.db_records import row_int, row_optional_int, row_str
+from monori.server.app.deps import LedgerCatalog, conn, ledger_catalog
 from monori.server.app.rules import (
     CONFIG,
     Condition,
@@ -32,6 +35,16 @@ User = Annotated[AuthenticatedUser, Depends(current_user)]
 
 
 @validated(config=CONFIG)
+class PreviewTransaction:
+    """Display fields for a prediction, independent of the client ledger."""
+
+    description: str
+    date: str
+    amount: int
+    category_id: int | None
+
+
+@validated(config=CONFIG)
 class Prediction:
     """
     One visible, unsplit, non-transfer, non-refund transaction.
@@ -42,6 +55,8 @@ class Prediction:
     hits: list[str]
     pending: bool
     comment: str
+    # These fields already participate in the confirmation digest via facts and category.
+    tx: PreviewTransaction = field(repr=False)
 
 
 @validated(config=CONFIG)
@@ -241,12 +256,10 @@ def save_rules(body: Rules, user: User) -> Rules:
         c.close()
 
 
-def predict(c: DatabaseConnection, uid: int, engine: Engine) -> Preview:
-    """
-    Never include protected ledger structures in a category update.
-    """
-    rows = []
-    digest = hashlib.sha256(TypeAdapter(Rules).dump_json(engine.document))
+def predictions(
+    c: DatabaseConnection, uid: int, engine: Engine
+) -> Iterator[tuple[str, int, int | None, Facts, list[Rule], int | None]]:
+    """Evaluate eligible rows without building a confirmation or a client ledger."""
     for r in c.execute(
         """
 SELECT t.id,t.description,t.amount,t.date,t.bank_category,t.mcc,
@@ -271,15 +284,96 @@ SELECT t.id,t.description,t.amount,t.date,t.bank_category,t.mcc,
         )
         hits = engine.hits(facts)
         category = hits[0].category if hits else engine.fallback(facts)
+        yield (
+            row_str(r, "uid"),
+            row_int(r, "id"),
+            row_optional_int(r, "category_id"),
+            facts,
+            hits,
+            category,
+        )
+
+
+@validated(config=CONFIG)
+class Summary:
+    """Small counters for the list, without transaction details."""
+
+    total: int
+    covered: int
+    pending: int
+    conflicts: int
+    conflicting: list[str]
+    counts: dict[str, int]
+    suggestions: int
+
+
+@router.get("/context")
+def rules_context(user: User) -> LedgerCatalog:
+    """Load only the editor choices on direct entry to Rules."""
+    c = conn()
+    try:
+        return ledger_catalog(c.cursor(), user.id)
+    finally:
+        c.close()
+
+
+@router.get("/summary")
+def summary(user: User) -> Summary:
+    """Count matches for saved rules without generating a run token."""
+    max_name = 100
+    c = conn()
+    try:
+        engine = load_engine(c, user.id)
+        counts: Counter[str] = Counter()
+        gaps: Counter[str] = Counter()
+        conflicting: set[str] = set()
+        total = covered = pending = conflicts = 0
+        for _, _, assigned, facts, hits, category in predictions(c, user.id, engine):
+            total += 1
+            counts.update(hit.id for hit in hits)
+            if category is not None:
+                covered += 1
+                pending += int(assigned is None)
+            else:
+                name = facts.description.strip().lower()
+                if 0 < len(name) <= max_name:
+                    gaps[name] += 1
+            if len({hit.category for hit in hits}) > 1:
+                conflicts += 1
+                conflicting.update(hit.id for hit in hits)
+        return Summary(
+            total=total,
+            covered=covered,
+            pending=pending,
+            conflicts=conflicts,
+            conflicting=sorted(conflicting),
+            counts=dict(counts),
+            suggestions=sum(n > 1 for n in gaps.values()),
+        )
+    finally:
+        c.close()
+
+
+def predict(c: DatabaseConnection, uid: int, engine: Engine) -> Preview:
+    """Bind confirmation to the eligible ledger and the stored rules."""
+    rows = []
+    digest = hashlib.sha256(TypeAdapter(Rules).dump_json(engine.document))
+    for key, tid, assigned, facts, hits, category in predictions(c, uid, engine):
         item = Prediction(
-            id=row_int(r, "id"),
+            id=tid,
             category=category,
             hits=[x.id for x in hits],
+            tx=PreviewTransaction(
+                description=facts.description,
+                date=facts.date,
+                amount=facts.amount,
+                category_id=assigned,
+            ),
             comment=next((x.comment for x in hits if x.comment), "") if not facts.comment else "",
-            pending=category is not None and r["category_id"] is None,
+            pending=category is not None and assigned is None,
         )
         rows.append(item)
-        digest.update(repr((row_str(r, "uid"), r["category_id"], facts, item)).encode())
+        digest.update(repr((key, assigned, facts, item)).encode())
     return Preview(rows=rows, token=digest.hexdigest())
 
 
