@@ -20,14 +20,21 @@
     background: var(--m-canvas);
 }
 
-/* Keep one coin spinning while the backdrop moves into the content area. */
-.layout:has(.page-loader) ~ .loader-overlay,
-.page-loader ~ .loader-overlay {
-    display: grid;
+/* Only the full-page bootstrap marker may activate the coin. */
+.layout .page-loader::after {
+    content: "Loading…";
+    visibility: hidden;
+    animation: show-loading 0s 400ms forwards;
 }
 
-.layout:has(.page-loader) ~ .loader-overlay::before {
-    display: none;
+@keyframes show-loading {
+    to {
+        visibility: visible;
+    }
+}
+
+.page-loader ~ .loader-overlay {
+    display: grid;
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -35,7 +42,6 @@
         transition: display 820ms allow-discrete;
     }
 
-    .layout:has(.page-loader) ~ .loader-overlay,
     .page-loader ~ .loader-overlay {
         transition: none;
     }
@@ -65,7 +71,6 @@
         transition: none;
     }
 
-    .layout:has(.page-loader) ~ .loader-overlay .mint,
     .page-loader ~ .loader-overlay .mint {
         opacity: 1;
 

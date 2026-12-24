@@ -391,7 +391,6 @@ export default function App({
                             />
                         </Suspense>
                     )}
-                <div className="loader-overlay" aria-hidden="true" />
             </main>
             {!loading && !kernelPending && !reloadView && !leaveWindow && <TabHost />}
         </div>

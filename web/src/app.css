@@ -252,16 +252,6 @@ a {
     padding: 24px var(--pad-x) var(--pad-b);
 }
 
-.content:has(> .loader-overlay) {
-    position: relative;
-}
-
-.content > .loader-overlay {
-    position: absolute;
-    inset: 0 0 auto;
-    height: calc(100dvh - var(--tab-bar-height, 0px));
-}
-
 .page-title {
     font-size: 21px;
     font-weight: var(--m-title-weight);
