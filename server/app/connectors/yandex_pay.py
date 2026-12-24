@@ -148,86 +148,115 @@ HISTORY_POLL_MS = (150, 300, 600, 1200, 2400)
 
 # Only follow a unique, visible history link from the selected source. Never
 # navigate to a URL supplied by the page or click a payment action in a dialog.
-_OPEN_DETAIL = """
-expected => {
+_VISIBLE_DETAILS = """
+    const selector = 'dialog[open], [role="dialog"], [aria-modal="true"], [popover]:popover-open';
+    const dialogs = [...document.querySelectorAll(selector)].filter(el =>
+        el.getClientRects().length && getComputedStyle(el).visibility === 'visible' &&
+        !el.closest('[aria-hidden="true"], [inert]'));
+"""
+
+_OPEN_DETAIL = (
+    "expected => {"
+    + _VISIBLE_DETAILS
+    + """
     const target = new URL(expected);
     const current = new URL(location.href);
     const filter = current.searchParams.get('filterId');
     if (current.origin !== target.origin || current.pathname !== target.pathname ||
-        current.searchParams.has('modal') ||
-        (filter && filter !== target.searchParams.get('filterId')) ||
-        document.querySelector('dialog[open], [role="dialog"]:not([aria-hidden="true"])'))
-        return false;
+        current.searchParams.has('modal') || current.searchParams.getAll('filterId').length > 1 ||
+        (filter && filter !== target.searchParams.get('filterId'))) return 'scope';
+    if (dialogs.length) return 'busy';
     const links = document.querySelectorAll('main a[aria-haspopup="true"][href]');
     const matches = [...links].filter(a => {
         if (!URL.canParse(a.href)) return false;
         const url = new URL(a.href);
-        return a.getClientRects().length && !a.target && !a.hasAttribute('download') &&
+        return a.getClientRects().length && getComputedStyle(a).visibility === 'visible' &&
+            (!a.target || a.target === '_self') && !a.hasAttribute('download') &&
             url.origin === target.origin && url.pathname === target.pathname && !url.hash &&
             url.searchParams.size === 2 && ['filterId', 'modal'].every(k =>
                 url.searchParams.get(k) === target.searchParams.get(k));
     });
-    if (matches.length !== 1) return false;
+    if (matches.length !== 1) return 'links';
     matches[0].click();
     return 'opened';
 }
 """
+)
 
-_DETAIL_CARD = r"""
-() => {
-    const selector = 'dialog[open], [role="dialog"], [aria-modal="true"]';
-    const dialogs = [...document.querySelectorAll(selector)]
-        .filter(el => el.getClientRects().length && el.getAttribute('aria-hidden') !== 'true');
-    if (dialogs.length !== 1 || dialogs[0].querySelector('[aria-busy="true"]')) return null;
-    const lines = dialogs[0].innerText.split(/\n+/).map(s => s.trim()).filter(Boolean);
+_DETAIL_CARD = (
+    "() => {"
+    + _VISIBLE_DETAILS
+    + r"""
+    const roots = dialogs.filter(el => !dialogs.some(other => other !== el && other.contains(el)));
+    if (roots.length !== 1 || roots[0].querySelector('[aria-busy="true"]')) return null;
+    const lines = roots[0].innerText.split(/\n+/).map(s => s.trim()).filter(Boolean);
     const labels = ['способ оплаты', 'карта списания', 'откуда списали', 'источник списания',
-        '\u0441 карты', 'payment method', 'paid with', 'charged to'];
-    const source = new RegExp('^(?:' + labels.join('|') + ')(?:\\s*:\\s*|$)', 'i');
+        'карта оплаты', 'чем оплачено', 'откуда списано', 'списано \u0441 карты',
+        '\u0441 карты', 'payment method', 'paid with', 'charged to', 'payment card'];
+    const source = new RegExp('^(?:' + labels.join('|') + ')(?:\\s*:\\s*|\\s+|$)', 'i');
     const tails = new Set();
+    let found = false;
     for (const [i, line] of lines.entries()) {
         const label = line.match(source);
         if (!label) continue;
+        found = true;
         const value = line.slice(label[0].length).trim() || lines[i+1] || '';
         for (const m of value.matchAll(/(?:[*•●]|[·xX]{2,})\s*([0-9]{4})(?!\d)/g)) tails.add(m[1]);
     }
-    return tails.size === 1 ? '*' + [...tails][0] : '';
+    if (tails.size === 1) return '*' + [...tails][0];
+    return found ? 'unmasked' : 'no_source';
 }
 """
+)
 
 
-def _wait_for_card(page: Page, before: str, ref: str) -> str:
-    """Allow a short render delay without reading another operation's dialog."""
-    settled_poll = 3
-    for poll in range(12):
+def _wait_for_card(page: Page, before: str, ref: str) -> tuple[str, Stage]:
+    """Allow an asynchronously populated dialog to settle before reporting a missing source."""
+    stage: Stage = "pay_card_no_navigation"
+    for _ in range(12):
         page.wait_for_timeout(100)
         if page.url == before:
             continue
         if operation_ref("yandex_pay", page.url) != ref:
             raise PublicConnectorError(HISTORY_READ_FAILED)
         value = page.evaluate(_DETAIL_CARD)
-        if value == "" and poll >= settled_poll:
-            break
         if isinstance(value, str) and re.fullmatch(r"\*[0-9]{4}", value):
-            return value
-    return ""
+            return value, "pay_card_found"
+        if value == "unmasked":
+            stage = "pay_card_missing"
+        elif value == "no_source":
+            stage = "pay_card_no_source"
+        else:
+            stage = "pay_card_no_dialog"
+    return "", stage
 
 
-def _detail_card(page: Page, ref: str) -> str:
+def _detail_card(page: Page, ref: str) -> tuple[str, Stage]:
     """Require the requested modal and a complete return to the original history."""
     before = page.url
     target = detail_url(ref)
-    if not target or page.evaluate(_OPEN_DETAIL, target) != "opened":
-        return ""
-    card = _wait_for_card(page, before, ref)
+    if not target:
+        return "", "pay_card_scope"
+    status = page.evaluate(_OPEN_DETAIL, target)
+    if status == "busy":
+        page.wait_for_timeout(350)
+        if page.url != before:
+            raise PublicConnectorError(HISTORY_READ_FAILED)
+        status = page.evaluate(_OPEN_DETAIL, target)
+    if status != "opened":
+        if status == "scope":
+            return "", "pay_card_scope"
+        return "", "pay_card_busy" if status == "busy" else "pay_card_link"
+    result = _wait_for_card(page, before, ref)
     if page.url == before:
-        return ""
+        return "", "pay_card_no_navigation"
     if operation_ref("yandex_pay", page.url) != ref:
         raise PublicConnectorError(HISTORY_READ_FAILED)
     page.keyboard.press("Escape")
     for _ in range(10):
         page.wait_for_timeout(100)
         if page.url == before:
-            return card
+            return result
     raise PublicConnectorError(HISTORY_READ_FAILED)
 
 
@@ -1412,9 +1441,9 @@ class YandexPayConnector(PlaywrightConnector):
             if row.card or not ref or not ref.startswith("yandex_pay:history:"):
                 continue
             start = monotonic()
-            row.card = _detail_card(page, ref)
+            row.card, stage = _detail_card(page, ref)
             self._check_history(page)
-            self.journey.mark("pay_card_found" if row.card else "pay_card_missing")
+            self.journey.mark(stage)
             budget -= monotonic() - start
         return budget
 

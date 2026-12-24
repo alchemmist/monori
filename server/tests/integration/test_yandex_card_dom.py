@@ -31,8 +31,10 @@ def test_payment_source_in_detail_only(
         <p>Shop</p><p>-100 ₽</p></a>
       <a aria-haspopup="true" href="/my/history?filterId=test&amp;modal=detail:two">
         <p>Other</p><p>-200 ₽</p></a>
+      <a aria-haspopup="true" target="_self" href="?filterId=test&amp;modal=detail:three">
+        <p>Third</p><p>-300 ₽</p></a>
       <h3>February 28, 2024</h3><a aria-haspopup="true" href="#old"><p>Old</p><p>-1 ₽</p></a>
-      </main><dialog></dialog><script>
+      </main><div role="dialog" hidden></div><dialog></dialog><script>
       const dialog = document.querySelector('dialog');
       const start = location.href;
       for (const link of document.links) link.onclick = e => {
@@ -40,6 +42,9 @@ def test_payment_source_in_detail_only(
         dialog.innerHTML = '<div>Получатель</div><div>Visa •• 9999</div>';
         if(link.href.endsWith('one'))
             dialog.innerHTML += '<div>Способ оплаты</div><div>Мир •• 0012</div>';
+        if(link.href.endsWith('three')) setTimeout(() => {
+            dialog.innerHTML += '<div>Карта оплаты: Visa •• 0042</div>';
+        }, 550);
         dialog.showModal();
       };
       dialog.onclose = () => history.replaceState(null,'',start);
@@ -52,5 +57,5 @@ def test_payment_source_in_detail_only(
         page.goto(start)
         batch = adapter({}).download_period(page, plan)
         assert page.url == start
-        assert [row.card for row in batch.rows] == ["*0012", ""]
+        assert [row.card for row in batch.rows] == ["*0012", "", "*0042"]
         browser.close()

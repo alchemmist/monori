@@ -2061,3 +2061,17 @@ def test_card_detail_requires_exact_modal_and_return(modal: str) -> None:
         page.keyboard.press.assert_not_called()
     else:
         page.keyboard.press.assert_called_once_with("Escape")
+
+
+@pytest.mark.parametrize(
+    ("status", "stage"),
+    [("busy", "pay_card_busy"), ("scope", "pay_card_scope"), ("links", "pay_card_link")],
+)
+def test_card_detail_diagnoses_skipped_link_without_dismissing_dialog(
+    status: str, stage: str
+) -> None:
+    page = Mock(url=YandexPayConnector.HISTORY_URL)
+    page.evaluate.return_value = status
+    assert _detail_card(page, "yandex_pay:history:test:expected") == ("", stage)
+    assert page.evaluate.call_count == (2 if status == "busy" else 1)
+    page.keyboard.press.assert_not_called()
