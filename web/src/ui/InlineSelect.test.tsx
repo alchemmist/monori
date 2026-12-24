@@ -3,6 +3,23 @@ import { fireEvent, renderUI, screen, waitFor } from "../test/render.jsx";
 import InlineSelect from "./InlineSelect.jsx";
 
 describe("InlineSelect", () => {
+    it("keeps a single selection when picked again without search", async () => {
+        const onChange = vi.fn();
+        const { user } = renderUI(
+            <InlineSelect
+                searchable={false}
+                value="One"
+                data={["One", "Two"]}
+                onChange={onChange}
+            />,
+        );
+        await user.click(screen.getByRole("button", { name: "One" }));
+        expect(screen.queryByRole("textbox")).toBeNull();
+        expect(screen.getAllByRole("option")).toHaveLength(2);
+        await user.click(screen.getByRole("option", { name: "One" }));
+        expect(onChange).toHaveBeenCalledExactlyOnceWith("One");
+    });
+
     it.each(["AI", "ai", "Ai"])(
         "prioritizes the exact category for %s across groups",
         async (query) => {

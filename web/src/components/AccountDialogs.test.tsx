@@ -439,7 +439,7 @@ describe("account dialogs", () => {
         await user.click(screen.getByLabelText("heart"));
         await user.click(screen.getByLabelText("#ef4444"));
         await user.clear(screen.getByLabelText("Opening date"));
-        await user.type(screen.getByLabelText("Opening date"), "2026-04-05");
+        await user.type(screen.getByLabelText("Opening date"), "05.04.2026");
         await user.type(screen.getByLabelText("Card tails"), " 1111, card-2222, ");
         await user.click(screen.getByRole("button", { name: "Save" }));
         await waitFor(() =>

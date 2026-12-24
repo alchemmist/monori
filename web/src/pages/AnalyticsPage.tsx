@@ -4,7 +4,7 @@ import { Fragment, useMemo, useState } from "react";
 import { Tooltip } from "@mantine/core";
 import { BarChart, LineChart } from "@mantine/charts";
 import { Rectangle, type BarShapeProps } from "recharts";
-import InlineSelect from "../ui/InlineSelect.jsx";
+import InlineSelect, { type SelectOption } from "../ui/InlineSelect.jsx";
 import { ChartBoundary, observeChartWidth } from "../components/ChartCard.jsx";
 import { MoneyChartTooltip } from "../components/ChartTooltip.jsx";
 import { useStore } from "../store.js";
@@ -138,6 +138,42 @@ function MerchantTick({
     );
 }
 
+function ChartCategorySelect({
+    value,
+    onChange,
+    data,
+}: {
+    value: string | null;
+    onChange: (value: string) => void;
+    data: SelectOption[];
+}) {
+    return (
+        <InlineSelect
+            small
+            searchable
+            placeholder="Category"
+            value={value}
+            onChange={onChange}
+            data={data}
+        />
+    );
+}
+
+// Least-squares fit over consecutive months, including zero-spending months.
+function withSpendingTrend(rows: { month: string; Spent: number }[]) {
+    if (rows.length < 2) return rows;
+    const center = (rows.length - 1) / 2;
+    const mean = rows.reduce((sum, row) => sum + row.Spent, 0) / rows.length;
+    let covariance = 0;
+    let variance = 0;
+    rows.forEach(({ Spent }, index) => {
+        covariance += (index - center) * (Spent - mean);
+        variance += (index - center) ** 2;
+    });
+    const slope = covariance / variance;
+    return rows.map((row, index) => ({ ...row, Trend: mean + slope * (index - center) }));
+}
+
 function useChartCategory(key: string) {
     const [category, setCategory] = useState(() => {
         try {
@@ -202,7 +238,7 @@ export function useAnalyticsCards({
                 )
                 .map((category) => ({
                     value: String(category.id),
-                    label: `${category.name} · ${snapshot.groups.find((group) => group.id === category.groupId)!.name}`,
+                    label: category.name,
                 })),
         [snapshot.categories, snapshot.groups],
     );
@@ -223,10 +259,12 @@ export function useAnalyticsCards({
     const categoryHistory = useMemo(
         () =>
             historyCategory
-                ? categoryMonthlySeries(snapshot, +historyCategory).map((row) => ({
-                      month: row.month,
-                      Spent: row.total / 100,
-                  }))
+                ? withSpendingTrend(
+                      categoryMonthlySeries(snapshot, +historyCategory).map((row) => ({
+                          month: row.month,
+                          Spent: row.total / 100,
+                      })),
+                  )
                 : [],
         [snapshot, historyCategory],
     );
@@ -728,10 +766,7 @@ export function useAnalyticsCards({
                 <div className="card chart-card chart-card_wide">
                     <div className="chart-card__head">
                         <div className="chart-card__title">Category spending · all time</div>
-                        <InlineSelect
-                            small
-                            searchable
-                            placeholder="Category"
+                        <ChartCategorySelect
                             value={selectedHistoryCategory?.value ?? null}
                             onChange={setHistoryCategory}
                             data={categoryOptions}
@@ -750,6 +785,15 @@ export function useAnalyticsCards({
                                             label: selectedHistoryCategory.label,
                                             color: SERIES.accent,
                                         },
+                                        ...(categoryHistory.length > 1
+                                            ? [
+                                                  {
+                                                      name: "Trend",
+                                                      color: SERIES.secondary,
+                                                      strokeDasharray: "6 4",
+                                                  },
+                                              ]
+                                            : []),
                                     ]}
                                     withDots={categoryHistory.length === 1}
                                     {...cartesian}
@@ -906,10 +950,7 @@ export function useAnalyticsCards({
                 <div className="card chart-card">
                     <div className="chart-card__head">
                         <div className="chart-card__title">Top merchants by category · {year}</div>
-                        <InlineSelect
-                            small
-                            searchable
-                            placeholder="Category"
+                        <ChartCategorySelect
                             value={selectedMerchantCategory?.value ?? null}
                             onChange={setMerchantCategory}
                             data={categoryOptions}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Button, MantineProvider, Menu, Modal, Select, Tooltip } from "@mantine/core";
+import { Button, MantineProvider, Menu, Modal, Tooltip } from "@mantine/core";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { theme } from "./theme.js";
@@ -59,38 +59,6 @@ describe("theme", () => {
         expect(plain.style.getPropertyValue("--button-height")).not.toBe(
             themed.style.getPropertyValue("--button-height"),
         );
-    });
-
-    // a select that clears itself when the chosen option is picked again loses
-    // the value silently, and the tick belongs after the label, not before it
-    it("keeps a select from deselecting and puts the check on the right", async () => {
-        const user = userEvent.setup({ delay: null });
-        wrap(<Select data={["One", "Two"]} label="Pick" defaultValue="One" />);
-        const input = screen.getByRole("combobox", { name: "Pick" });
-        await user.click(input);
-
-        const chosen = await waitFor(() => {
-            const el = document.querySelector<HTMLElement>('[role="option"][value="One"]')!;
-            expect(el).toBeInTheDocument();
-            return el;
-        });
-        expect(chosen).toHaveAttribute("data-checked", "true");
-        // Mantine flips the option's children to put the check last
-        expect(chosen).toHaveAttribute("data-reverse", "true");
-
-        await user.click(chosen);
-        // re-picking the selected option keeps it, rather than clearing the field
-        expect(input).toHaveValue("One");
-    });
-
-    it("renders the whole option list inline instead of inside a scroll area", async () => {
-        const user = userEvent.setup({ delay: null });
-        wrap(<Select data={["One", "Two"]} label="Pick" />);
-        await user.click(screen.getByRole("combobox", { name: "Pick" }));
-        await waitFor(() =>
-            expect(document.querySelectorAll<HTMLElement>('[role="option"]')).toHaveLength(2),
-        );
-        expect(document.querySelector<HTMLElement>(".mantine-ScrollArea-root")!).toBeNull();
     });
 
     it("centres modals and dims the page behind them", () => {

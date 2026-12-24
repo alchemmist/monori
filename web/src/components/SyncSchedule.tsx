@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
-import { Button, NativeSelect } from "@mantine/core";
+import { Button } from "@mantine/core";
 import { api } from "../api.js";
 import type { Id } from "../types.js";
+import { FSelect } from "../ui/fields.jsx";
 import Txt from "../ui/Txt.jsx";
 
 type Schedule = NonNullable<Awaited<ReturnType<typeof api.syncSchedule>>>;
@@ -100,22 +101,21 @@ export function SyncSchedule({
             </Txt>
             {available && (
                 <>
-                    <NativeSelect
+                    <FSelect
+                        searchable={false}
                         label="Automatic sync interval"
                         value={String(hours)}
                         disabled={locked}
-                        onChange={(e) => {
-                            const next = Number(e.currentTarget.value);
+                        onChange={(value) => {
+                            const next = Number(value);
                             if (next === 6 || next === 12 || next === 24)
                                 setDraft(next === schedule?.hours ? undefined : next);
                         }}
-                    >
-                        {[6, 12, 24].map((h) => (
-                            <option key={h} value={h}>
-                                Every {h} hours
-                            </option>
-                        ))}
-                    </NativeSelect>
+                        data={[6, 12, 24].map((h) => ({
+                            value: String(h),
+                            label: `Every ${h} hours`,
+                        }))}
+                    />
                     <Txt caption tone="secondary">
                         Refresh all linked accounts using the saved session. The first run waits one
                         full interval. Bank confirmation pauses the schedule.

@@ -83,7 +83,7 @@ Pick a year and get a structured review:
   monthly spending from its first transaction month to its last, across all years.
   The axis includes the year, and months without spending between those endpoints
   are zero. This chart is independent of the annual report's year selector.
-  Categories with the same name are distinguished by their group in both selectors.
+  A dashed linear trend includes zero months and appears for two or more months.
 - **Transaction stats** — count, median expense, and largest single transaction.
 
 The weekday and day-of-month charts share a desktop row and stack consecutively

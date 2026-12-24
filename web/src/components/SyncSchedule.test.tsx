@@ -13,7 +13,11 @@ const waiting = {
 } as const;
 const updated = { ...waiting, hours: 12, outcome: "scheduled" } as const;
 const advance = async (ms = 0) => act(() => vi.advanceTimersByTimeAsync(ms));
-const interval = () => screen.getByLabelText("Automatic sync interval");
+const interval = () => screen.getByRole("button", { name: /Automatic sync interval/ });
+function choose(hours: number) {
+    fireEvent.click(interval());
+    fireEvent.click(screen.getByRole("option", { name: `Every ${hours} hours` }));
+}
 const remove = () => screen.getByRole("button", { name: "Remove schedule" });
 const update = () => screen.getByRole("button", { name: "Update interval" });
 const panel = (id = 7) => <SyncSchedule id={id} available disabled={false} />;
@@ -44,7 +48,7 @@ describe("Automatic sync consent and retries", () => {
         await advance(1);
         expect(check.mock.calls).toEqual([[7], [8], [8]]);
         expect(screen.queryByRole("alert")).toBeNull();
-        expect(interval()).toHaveValue("12");
+        expect(interval()).toHaveTextContent("Every 12 hours");
     });
     it("cancels a failed status retry when the owner removes consent", async () => {
         const check = vi
@@ -82,13 +86,13 @@ describe("Automatic sync consent and retries", () => {
             const save = vi.spyOn(api, "setSyncSchedule");
             renderUI(panel());
             await advance();
-            expect(interval()).toHaveValue("6");
+            expect(interval()).toHaveTextContent("Every 6 hours");
             expect(update()).toBeDisabled();
-            fireEvent.change(interval(), { target: { value: "24" } });
-            if (!edited) fireEvent.change(interval(), { target: { value: "6" } });
+            choose(24);
+            if (!edited) choose(6);
             await advance(30000);
             expect(screen.getByRole("status")).toHaveTextContent("Every 12 hours");
-            expect(interval()).toHaveValue(edited ? "24" : "12");
+            expect(interval()).toHaveTextContent(edited ? "Every 24 hours" : "Every 12 hours");
             if (edited) expect(update()).toBeEnabled();
             else expect(update()).toBeDisabled();
             await advance(59999);
@@ -117,10 +121,10 @@ describe("Automatic sync consent and retries", () => {
         );
         renderUI(panel());
         await advance();
-        expect(interval()).toHaveValue("24");
+        expect(interval()).toHaveTextContent("Every 24 hours");
         expect(screen.queryByText("Remove schedule")).toBeNull();
-        fireEvent.change(interval(), { target: { value: "12" } });
-        fireEvent.change(interval(), { target: { value: "" } });
+        choose(12);
+
         const enable = screen.getByRole("button", { name: "Enable schedule" });
         fireEvent.click(enable);
         expect(save).toHaveBeenCalledExactlyOnceWith(7, 12);
@@ -129,13 +133,13 @@ describe("Automatic sync consent and retries", () => {
         await act(async () => confirm());
         expect(update()).toBeDisabled();
         expect(interval()).toBeEnabled();
-        fireEvent.change(interval(), { target: { value: "6" } });
-        expect(interval()).toHaveValue("6");
+        choose(6);
+        expect(interval()).toHaveTextContent("Every 6 hours");
         expect(update()).toBeEnabled();
         vi.spyOn(api, "deleteSyncSchedule").mockResolvedValue();
         fireEvent.click(remove());
         await advance();
-        expect(interval()).toHaveValue("24");
+        expect(interval()).toHaveTextContent("Every 24 hours");
     });
     it("locks edits while a scheduled pull is active but still allows revocation", async () => {
         vi.spyOn(api, "syncSchedule").mockResolvedValue({
@@ -153,7 +157,7 @@ describe("Automatic sync consent and retries", () => {
         fireEvent.click(remove());
         await advance();
         expect(revoke).toHaveBeenCalledWith(7);
-        expect(interval()).toHaveValue("24");
+        expect(interval()).toHaveTextContent("Every 24 hours");
         expect(screen.queryByText("Remove schedule")).toBeNull();
     });
     it.each(["success", "failure"])(
@@ -177,7 +181,7 @@ describe("Automatic sync consent and retries", () => {
             await act(async () => settle());
             expect(screen.queryByRole("alert")).toBeNull();
             expect(screen.getByRole("status")).toHaveTextContent("Every 12 hours");
-            expect(interval()).toHaveValue("12");
+            expect(interval()).toHaveTextContent("Every 12 hours");
         },
     );
     it.each(["success", "failure"])(

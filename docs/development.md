@@ -73,6 +73,13 @@ one-to-one — there is no separate CI script to drift out of sync.
 | `make analyze`        | bandit + semgrep security scans, plus Vulture for Python and Knip for JavaScript/TypeScript dead code.                                           |
 | `make audit`          | Dependency + secret scanning (`audit-deps`, `audit-deps-py`, `audit-secrets`).                                                                   |
 
+Quality Graph runs two independent UI checks over production JS/TS in `web/src` on PRs and pushes
+to `main`. Run `node ci/quality_graph/checks/shared-controls.mjs select` or replace `select` with
+`calendar`. Use `InlineSelect` (`FSelect` for forms) with `multiple`, `searchable`, grouped options
+and trigger props. Use `TransactionCalendar` with `type="default"` or `type="range"`; `DateField`
+adds editable single-date form input. The checks inspect JSX, imports, common control roles and
+named wrappers. They cannot infer the purpose of arbitrary unlabelled buttons or runtime values.
+
 Multiline Python strings keep both triple-quote delimiters on content-free lines:
 
 ```python

@@ -49,6 +49,18 @@
         },
         {
           "checkpoint": {},
+          "id": "shared-select",
+          "needs": [],
+          "operation": "shared-select"
+        },
+        {
+          "checkpoint": {},
+          "id": "shared-calendar",
+          "needs": [],
+          "operation": "shared-calendar"
+        },
+        {
+          "checkpoint": {},
           "id": "hardcoded-colors",
           "needs": [],
           "operation": "hardcoded-colors"
@@ -257,6 +269,22 @@
         },
         {
           "checkpoint": {},
+          "id": "shared-select",
+          "needs": [
+            "workflow-graph"
+          ],
+          "operation": "shared-select"
+        },
+        {
+          "checkpoint": {},
+          "id": "shared-calendar",
+          "needs": [
+            "workflow-graph"
+          ],
+          "operation": "shared-calendar"
+        },
+        {
+          "checkpoint": {},
           "id": "hardcoded-colors",
           "needs": [
             "workflow-graph"
@@ -407,7 +435,7 @@
       "trigger": "pull-request"
     }
   },
-  "graphDigest": "051b6d6516ba321a1a94fe7576613d54737963c401da29ba7df4eb427348825a",
+  "graphDigest": "54bd74fe59063e6ef3c02b20f9b028ebc41598ff160b1f78620dbcc1e7ac464c",
   "graphVersion": 0,
   "labels": {
     "enabled": true,
@@ -1037,6 +1065,54 @@
       },
       "title": "Rounded left accent gate"
     },
+    "shared-calendar": {
+      "diffOnly": false,
+      "env": {},
+      "id": "shared-calendar",
+      "policy": {
+        "approvals": {
+          "files": false,
+          "findings": true,
+          "node": false
+        },
+        "blocking": true,
+        "blockingSeverities": [
+          "error"
+        ]
+      },
+      "profile": "default",
+      "result": {
+        "adapter": "exit-code"
+      },
+      "step": {
+        "run": "node --test ci/tests/shared-controls.test.mjs\nnode ci/quality_graph/checks/shared-controls.mjs calendar\n"
+      },
+      "title": "Shared calendar gate"
+    },
+    "shared-select": {
+      "diffOnly": false,
+      "env": {},
+      "id": "shared-select",
+      "policy": {
+        "approvals": {
+          "files": false,
+          "findings": true,
+          "node": false
+        },
+        "blocking": true,
+        "blockingSeverities": [
+          "error"
+        ]
+      },
+      "profile": "default",
+      "result": {
+        "adapter": "exit-code"
+      },
+      "step": {
+        "run": "node --test ci/tests/shared-controls.test.mjs\nnode ci/quality_graph/checks/shared-controls.mjs select\n"
+      },
+      "title": "Shared select gate"
+    },
     "suppressions": {
       "diffOnly": false,
       "env": {
@@ -1518,6 +1594,6 @@
   "provider": "github",
   "resultSchemaVersion": 0,
   "runtime": {
-    "action": "alchemmist/quality-graph@8c0ef29e3de49a9511f4ec391621e3e66d19316e"
+    "action": "alchemmist/quality-graph@7f365677342b2b81ac66931a159fb13859f7c1d0"
   }
 }

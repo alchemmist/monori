@@ -291,3 +291,18 @@ def test_feed_can_recover_the_operation_key_but_not_an_ambiguous_amount() -> Non
 def test_masked_card_in_operation_subtitle() -> None:
     page = _page([_item() | {"card": "", "category": "Visa •• 0012"}])
     assert read_feed(page, None, URL)[0].card == "*0012"
+
+
+def test_feed_detail_with_explicit_key_and_reversed_query() -> None:
+    href = f"/mybank/operations/feed/?operationTime={STAMP}&operationId=1"
+    (row,) = read_feed(_page([_item() | {"href": href}]), None, URL)
+    assert row.bank_operation == f"tbank:detail:1:{STAMP}"
+    assert operation_ref("tbank", href + "&session=x") is None
+    assert operation_ref("tbank", "https://other.invalid" + href) is None
+
+
+def test_relative_pay_modal() -> None:
+    assert (
+        operation_ref("yandex_pay", "?modal=detail%3A123&filterId=card")
+        == "yandex_pay:history:card:detail:123"
+    )

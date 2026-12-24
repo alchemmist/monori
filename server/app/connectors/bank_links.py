@@ -33,19 +33,33 @@ def _pay_reference(local: str) -> str | None:
     return f"yandex_pay:history:{card}:{modal}"
 
 
+def _tbank_detail(query: str) -> str | None:
+    """Normalize the two allowed parameters without persisting the feed URL."""
+    match = re.fullmatch(r"operationId=([0-9]{1,32})&operationTime=([0-9]{13})", query)
+    if match:
+        return f"tbank:detail:{match[1]}:{match[2]}"
+    reverse = re.fullmatch(r"operationTime=([0-9]{13})&operationId=([0-9]{1,32})", query)
+    return f"tbank:detail:{reverse[2]}:{reverse[1]}" if reverse else None
+
+
 def operation_ref(bank: str, href: str) -> str | None:
     """
     Accept recognized operation links only on the bank's own path.
     """
     origin, path = ROUTES[bank]
     local = href.removeprefix(origin)
+    if bank == "yandex_pay" and href.startswith("?"):
+        local = "/my/history" + href
     if bank == "yandex_pay" and local.startswith("/my/history?"):
         return _pay_reference(local)
-    if bank == "tbank" and local.startswith(path + "?"):
-        match = re.fullmatch(
-            r"operationId=([0-9]{1,32})&operationTime=([0-9]{13})", local[len(path) + 1 :]
-        )
-        return f"tbank:detail:{match[1]}:{match[2]}" if match else None
+    if bank == "tbank" and "?" in local:
+        route, _, query = local.partition("?")
+        if route.removesuffix("/") not in (
+            path.removesuffix("/"),
+            path + "feed",
+        ) and not href.startswith("?"):
+            return None
+        return _tbank_detail(query)
     if not local.startswith(path):
         return None
     key = local[len(path) :].removesuffix("/")

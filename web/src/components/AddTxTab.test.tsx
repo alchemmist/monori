@@ -25,6 +25,21 @@ describe("AddTxTab", () => {
         await user.type(screen.getByLabelText("Amount"), amount);
     };
 
+    it("validates typed dates and uses the shared calendar to choose a day", async () => {
+        const { user } = renderUI(<AddTxTab onClose={vi.fn()} />);
+        await fillAmount(user);
+        const date = screen.getByLabelText("Date");
+        await user.clear(date);
+        await user.type(date, "31022025");
+        expect(screen.getByRole("button", { name: "Add" })).toBeDisabled();
+        await user.clear(date);
+        await user.type(date, "10032025");
+        await user.click(screen.getByRole("button", { name: "Choose Date" }));
+        await user.click(await screen.findByRole("button", { name: "20 March 2025" }));
+        expect(date).toHaveValue("20.03.2025");
+        expect(screen.getByRole("button", { name: "Add" })).toBeEnabled();
+    });
+
     it("renders the fields, preselects the first account, and disables an empty form", () => {
         renderUI(<AddTxTab onClose={vi.fn()} />);
         expect(screen.getByLabelText("Amount")).toBeInTheDocument();

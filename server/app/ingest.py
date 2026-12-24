@@ -242,24 +242,59 @@ def _compatible_card_ref(row: SyncRow, ref: str | None, linked: set[str]) -> boo
     return not incoming or not ref or ref.startswith("yandex_pay:history:") or incoming == ref
 
 
+_DetailKey = tuple[int, str, int, str]
+
+
+@dataclass(frozen=True)
+class _StoredDetail:
+    identity: int
+    stamp: str
+    card: str
+    ref: str | None
+    currency: str
+    default: str
+
+
+def _compatible_detail(row: SyncRow, stored: _StoredDetail, linked: set[str]) -> bool:
+    if (row.currency or stored.default) != stored.currency:
+        return False
+    if not _compatible_card_ref(row, stored.ref, linked):
+        return False
+    card = masked_card(row.card)
+    if card and stored.card and card != masked_card(stored.card):
+        return False
+    times = {row.date[11:19], stored.stamp[11:19]} - {"", "00:00:00"}
+    return len(times) <= 1
+
+
+def _unique_pairs(
+    rows: list[SyncRow], stored: list[_StoredDetail], linked: set[str]
+) -> list[tuple[SyncRow, _StoredDetail]]:
+    """Require a unique match in both directions, independent of feed order."""
+    counts: Counter[int] = Counter()
+    pairs: list[tuple[SyncRow, _StoredDetail]] = []
+    for row in rows:
+        options = [item for item in stored if _compatible_detail(row, item, linked)]
+        counts.update(item.identity for item in options)
+        if len(options) == 1:
+            pairs.append((row, options[0]))
+    return [(row, item) for row, item in pairs if counts[item.identity] == 1]
+
+
 def fill_missing_details(
     c: DatabaseConnection, pending: _Routed, linked: set[str], *, source: tuple[int, int, int]
 ) -> None:
     """Use the period dedup fingerprint, but never infer details across accounts or ties."""
     uid, cid, source_id = source
-    candidates: dict[tuple[int, str, int, str], SyncRow | None] = {}
+    candidates: dict[_DetailKey, list[SyncRow]] = {}
     for target, row in pending:
         key = (target, row.date[:10], row.amount, dedup_text(row.description))
-        candidates[key] = None if key in candidates else row
-    days = [
-        row.date[:10]
-        for row in candidates.values()
-        if row and (masked_card(row.card) or row.bank_operation)
-    ]
+        candidates.setdefault(key, []).append(row)
+    days = [row.date[:10] for _, row in pending if masked_card(row.card) or row.bank_operation]
     if not days:
         return
     frequencies = Counter(row.bank_operation for _, row in pending if row.bank_operation)
-    matches: dict[tuple[int, str, int, str], tuple[int, str, str | None] | None] = {}
+    matches: dict[_DetailKey, list[_StoredDetail]] = {}
     for record in c.execute(
         """
         SELECT t.id, t.account_id, t.date, t.amount, t.description, t.card, t.bank_operation,
@@ -285,45 +320,40 @@ def fill_missing_details(
             db_int(record["amount"]),
             dedup_text(db_str(record["description"])),
         )
-        candidate = candidates.get(key)
-        if not candidate:
+        if key not in candidates:
             continue
-        if key in matches:
-            matches[key] = None
-            continue
-        matches[key] = None
-        default = record["account_currency"]
-        same_currency = (candidate.currency or default) == (record["currency"] or default)
-        if same_currency and _compatible_card_ref(candidate, ref, linked):
-            matches[key] = (db_int(record["id"]), db_str(record["card"]), ref)
-    _apply_missing_details(c, candidates, matches, frequencies)
+        default = db_str(record["account_currency"])
+        matches.setdefault(key, []).append(
+            _StoredDetail(
+                db_int(record["id"]),
+                db_str(record["date"]),
+                db_str(record["card"]),
+                ref,
+                db_optional_str(record["currency"]) or default,
+                default,
+            )
+        )
+    pairs = [
+        pair
+        for key, stored in matches.items()
+        for pair in _unique_pairs(candidates[key], stored, linked)
+    ]
+    _apply_missing_details(c, pairs, frequencies)
 
 
 def _apply_missing_details(
-    c: DatabaseConnection,
-    candidates: dict[tuple[int, str, int, str], SyncRow | None],
-    matches: dict[tuple[int, str, int, str], tuple[int, str, str | None] | None],
-    frequencies: Counter[str],
+    c: DatabaseConnection, pairs: list[tuple[SyncRow, _StoredDetail]], frequencies: Counter[str]
 ) -> None:
     """Only attach references unique across the incoming and stored rows."""
     updates: dict[str, list[int]] = {}
     links: list[tuple[str, int]] = []
-    for key, match in matches.items():
-        candidate = candidates[key]
-        if not match or not candidate:
-            continue
-        identity, existing_card, existing_ref = match
+    for candidate, stored in pairs:
         card = masked_card(candidate.card)
-        if card and not existing_card:
-            updates.setdefault(card, []).append(identity)
+        if card and not stored.card:
+            updates.setdefault(card, []).append(stored.identity)
         link = candidate.bank_operation
-        if (
-            link
-            and not existing_ref
-            and frequencies[link] == 1
-            and (not card or not existing_card or masked_card(existing_card) == card)
-        ):
-            links.append((link, identity))
+        if link and not stored.ref and frequencies[link] == 1:
+            links.append((link, stored.identity))
     if links:
         c.executemany(
             "UPDATE transactions SET bank_operation=? WHERE id=? AND bank_operation IS NULL", links

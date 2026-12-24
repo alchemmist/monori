@@ -105,7 +105,8 @@ for (const archive of [false, true]) {
             await dialog.getByRole("button", { name: "Close Bank sync" }).press("Enter");
             await actions.press("Enter");
             await page.getByRole("menuitem", { name: "Bank sync" }).press("Enter");
-            await dialog.getByLabel("Automatic sync interval").selectOption("12");
+            await dialog.getByRole("button", { name: /Automatic sync interval/ }).click();
+            await page.getByRole("option", { name: "Every 12 hours" }).click();
             await dialog.getByRole("button", { name: "Enable schedule" }).press("Enter");
             await expect(dialog.getByText(/Every 12 hours · Next/)).toBeVisible();
             await checkWidth();

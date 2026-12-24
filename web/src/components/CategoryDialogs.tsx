@@ -1,6 +1,8 @@
 import { useMemo, useRef, useState } from "react";
 import { Button, Checkbox } from "@mantine/core";
 import { api } from "../api.js";
+import { DateField } from "./TransactionDateFilter.jsx";
+import { useDateField } from "./useDateField.js";
 import { isDemo, useStore } from "../store.js";
 import { orderedGroups, categoriesByGroup } from "../categoryOrder.js";
 import AppDialog from "../ui/AppDialog.jsx";
@@ -37,7 +39,8 @@ export function CategoryEditDialog({
             ? ""
             : String(category.goalTarget / 100),
     );
-    const [goalTargetDate, setGoalTargetDate] = useState(category.goalTargetDate ?? "");
+    const dateField = useDateField(category.goalTargetDate ?? "");
+    const goalTargetDate = dateField.value;
     const [busy, setBusy] = useState(false);
     const goalGroup = groups.find((g) => String(g.id) === groupId)?.kind === "goal";
     const targetKopecks = Math.round(Number(goalTarget.replace(",", ".")) * 100);
@@ -191,7 +194,7 @@ export function CategoryEditDialog({
     }
 
     const apply = async () => {
-        if (name.trim() === "") return;
+        if (name.trim() === "" || (goalGroup && dateField.invalid)) return;
         setBusy(true);
         try {
             let id = category.id;
@@ -235,7 +238,9 @@ export function CategoryEditDialog({
             applyText={isNew ? "Create" : "Save"}
             onApply={() => void apply()}
             applyLoading={busy}
-            applyDisabled={!name.trim() || (goalGroup && !(targetKopecks > 0))}
+            applyDisabled={
+                !name.trim() || (goalGroup && (dateField.invalid || !(targetKopecks > 0)))
+            }
         >
             <div style={{ display: "flex", flexDirection: "column", gap: 12, paddingTop: 4 }}>
                 <FTextInput
@@ -273,12 +278,7 @@ export function CategoryEditDialog({
                             onChange={(e) => setGoalTarget(e.target.value)}
                             inputMode="decimal"
                         />
-                        <FTextInput
-                            label="Deadline (optional)"
-                            type="date"
-                            value={goalTargetDate}
-                            onChange={(e) => setGoalTargetDate(e.target.value)}
-                        />
+                        <DateField label="Deadline (optional)" field={dateField} />
                     </>
                 )}
                 <Txt tone="secondary" caption>
@@ -300,11 +300,13 @@ export function GoalTargetDialog({
     onClose: () => void;
 }) {
     const [goalTarget, setGoalTarget] = useState("");
-    const [goalTargetDate, setGoalTargetDate] = useState("");
+    const dateField = useDateField("");
+    const goalTargetDate = dateField.value;
     const [busy, setBusy] = useState(false);
     const applyingRef = useRef(false);
     const targetKopecks = Math.round(Number(goalTarget.replace(",", ".")) * 100);
-    const validTarget = targetKopecks > 0 && Number.isSafeInteger(targetKopecks);
+    const validTarget =
+        !dateField.invalid && targetKopecks > 0 && Number.isSafeInteger(targetKopecks);
 
     const apply = async () => {
         if (!validTarget || applyingRef.current) return;
@@ -340,12 +342,7 @@ export function GoalTargetDialog({
                     inputMode="decimal"
                     autoFocus
                 />
-                <FTextInput
-                    label="Deadline (optional)"
-                    type="date"
-                    value={goalTargetDate}
-                    onChange={(e) => setGoalTargetDate(e.target.value)}
-                />
+                <DateField label="Deadline (optional)" field={dateField} />
             </div>
         </AppDialog>
     );

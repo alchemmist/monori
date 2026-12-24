@@ -3,12 +3,8 @@ import { Calendar } from "@gravity-ui/icons";
 import dayjs from "dayjs";
 import { Suspense, useState } from "react";
 import { fmtDate } from "../format.js";
-import {
-    TransactionCalendar,
-    maskDate,
-    dateHint,
-    parseDateInput,
-} from "./TransactionDateFilter.jsx";
+import { TransactionCalendar } from "./TransactionDateFilter.jsx";
+import { maskDate, dateHint, parseDateInput } from "./useDateField.js";
 import type { PeriodCalendar } from "../types.js";
 import Txt from "../ui/Txt.jsx";
 import { selectedRange, standard, validDay, type Selection } from "./syncPeriod.js";
