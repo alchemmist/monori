@@ -687,7 +687,6 @@ class TBankPlaywrightConnector(PlaywrightConnector):
         page.goto(direct, wait_until="domcontentloaded")
         self._raise_if_auth_error(page)
         self._raise_if_access_denied(page)
-        # Validate against the original URL, including account and both date bounds.
         try:
             return read_feed(page, plan, url)
         except FeedUnavailableError:
