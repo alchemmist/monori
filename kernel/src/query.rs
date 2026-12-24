@@ -242,7 +242,7 @@ impl Book {
         result["budget"] = budget;
         Ok(result)
     }
-    fn history(account: Option<Account>) -> Context {
+    fn history(account: Option<AccountId>) -> Context {
         Context {
             as_of: "9999-12-31".into(),
             known_at: "9999-12-31".into(),

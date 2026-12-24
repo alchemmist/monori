@@ -189,8 +189,8 @@ impl Snapshot {
         let first = self.earliest();
         for a in &self.accounts {
             let id = a.id.to_string();
-            let account = AccountRecord {
-                id: Account(id.clone()),
+            let account = Account {
+                id: AccountId(id.clone()),
                 off_budget: a.off_budget,
             };
             if accounts.insert(a.id, account).is_some() {
@@ -286,12 +286,10 @@ impl Snapshot {
         for (pos, t) in self.transactions.into_iter().enumerate() {
             let id = t.id.map_or_else(|| format!("row:{pos}"), |n| n.to_string());
             let account = t.account_id.to_string();
-            accounts
-                .entry(t.account_id)
-                .or_insert_with(|| AccountRecord {
-                    id: Account(account.clone()),
-                    off_budget: false,
-                });
+            accounts.entry(t.account_id).or_insert_with(|| Account {
+                id: AccountId(account.clone()),
+                off_budget: false,
+            });
             let date = t
                 .date
                 .get(..10)

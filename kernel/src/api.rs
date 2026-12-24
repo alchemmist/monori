@@ -59,7 +59,7 @@ enum Command {
     },
     Opening {
         id: FactId,
-        account: Account,
+        account: AccountId,
         amount: String,
         date: Option<String>,
         floor: String,
@@ -68,8 +68,8 @@ enum Command {
         category: CategoryId,
         period: String,
     },
-    AddAccount(AccountRecord),
-    RemoveAccount(Account),
+    AddAccount(Account),
+    RemoveAccount(AccountId),
     SetCategory(Category),
     RemoveCategory(CategoryId),
     SetGroup {
@@ -79,7 +79,7 @@ enum Command {
     RemoveGroup(GroupId),
     Reconcile {
         id: FactId,
-        account: Account,
+        account: AccountId,
         target: String,
     },
 }

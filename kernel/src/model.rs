@@ -56,22 +56,22 @@ macro_rules! identity {
         }
     )* }
 }
-identity!(Account, CategoryId, GroupId, FactId, PartId);
+identity!(AccountId, CategoryId, GroupId, FactId, PartId);
 #[derive(Clone, Serialize)]
-pub(crate) struct AccountRecord {
-    pub id: Account,
+pub(crate) struct Account {
+    pub id: AccountId,
     pub off_budget: bool,
 }
-impl<'de> Deserialize<'de> for AccountRecord {
+impl<'de> Deserialize<'de> for Account {
     fn deserialize<D: serde::Deserializer<'de>>(
         deserializer: D,
     ) -> std::result::Result<Self, D::Error> {
         #[derive(Deserialize)]
         #[serde(untagged, deny_unknown_fields)]
         enum Input {
-            Legacy(Account),
+            Legacy(AccountId),
             Record {
-                id: Account,
+                id: AccountId,
                 #[serde(default, alias = "offBudget")]
                 off_budget: bool,
             },
@@ -158,7 +158,7 @@ pub(crate) struct Assignment {
 #[serde(deny_unknown_fields)]
 pub(crate) struct State {
     pub currency: String,
-    pub accounts: Vec<AccountRecord>,
+    pub accounts: Vec<Account>,
     #[serde(deserialize_with = "groups")]
     pub groups: Map<GroupId, Group>,
     pub categories: Vec<Category>,
@@ -167,7 +167,7 @@ pub(crate) struct State {
     pub assignments: Vec<Assignment>,
 }
 impl State {
-    pub fn account(&self, id: &str) -> Option<&AccountRecord> {
+    pub fn account(&self, id: &str) -> Option<&Account> {
         self.accounts
             .binary_search_by(|account| account.id.0.as_str().cmp(id))
             .ok()
@@ -183,7 +183,7 @@ pub(crate) struct Context {
     pub as_of: String,
     pub known_at: String,
     pub from: String,
-    pub account: Option<Account>,
+    pub account: Option<AccountId>,
     pub category: Option<CategoryId>,
     #[serde(default)]
     pub explain: bool,
