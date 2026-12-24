@@ -158,6 +158,7 @@ export function AccountEditTab({
             onClose={onClose}
             footer={
                 <Button
+                    data-enter-submit
                     onClick={() => void apply()}
                     loading={busy}
                     disabled={!name.trim() || dateField.invalid}
@@ -443,7 +444,12 @@ function ReconcileForm({ account, balance, onClose }: ReconcileTabProps) {
             width={30}
             onClose={onClose}
             footer={
-                <Button loading={busy} disabled={delta == null} onClick={() => void apply()}>
+                <Button
+                    data-enter-submit
+                    loading={busy}
+                    disabled={delta == null}
+                    onClick={() => void apply()}
+                >
                     Reconcile
                 </Button>
             }

@@ -1,3 +1,4 @@
+import { submitOnEnter } from "../ui/submitOnEnter.js";
 import { useState } from "react";
 import { Bell } from "@gravity-ui/icons";
 import { Button, Group, Modal, Paper, Stack, Text, Textarea, TextInput } from "@mantine/core";
@@ -89,7 +90,7 @@ export function AnnouncementComposer({ users }: { users: number }) {
                 centered
                 size="lg"
             >
-                <Stack>
+                <Stack onKeyDown={submitOnEnter}>
                     <Text size="sm" c="dimmed">
                         All current users ({users}), including you. This will appear in their
                         notification center, not by email.
@@ -117,6 +118,7 @@ export function AnnouncementComposer({ users }: { users: number }) {
                             />
                             <Group justify="end">
                                 <Button
+                                    data-enter-submit
                                     disabled={!title.trim() || !message.trim()}
                                     onClick={() => {
                                         preview(

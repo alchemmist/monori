@@ -88,7 +88,7 @@ it("filters an inclusive period across years", async () => {
     await user.click(screen.getByRole("button", { name: "Date range" }));
     fireEvent.change(screen.getByLabelText("From date"), { target: { value: "2025-12-31" } });
     fireEvent.change(screen.getByLabelText("To date"), { target: { value: "2026-01-01" } });
-    await user.click(screen.getByRole("button", { name: "Apply dates" }));
+    fireEvent.keyDown(screen.getByLabelText("To date"), { key: "Enter" });
     expect(screen.getByText("Outgoing")).toBeInTheDocument();
     expect(screen.getByText("Zero")).toBeInTheDocument();
     expect(screen.queryByText("Incoming")).not.toBeInTheDocument();

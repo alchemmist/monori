@@ -1,3 +1,4 @@
+import { submitOnEnter } from "./submitOnEnter.js";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { CSSProperties, PointerEvent as ReactPointerEvent, ReactNode } from "react";
 import { ChevronLeft, ChevronRight, Xmark } from "@gravity-ui/icons";
@@ -184,6 +185,7 @@ export default function Tab({
     };
     return (
         <aside
+            onKeyDown={submitOnEnter}
             ref={ref}
             className={cls}
             style={
