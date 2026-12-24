@@ -542,6 +542,26 @@ def create_transaction(
         c.close()
 
 
+def _validate_transfer_patch(transaction: TransactionRecord, patch: TxPatch) -> None:
+    if transaction.transfer_id is None:
+        return
+    if patch.amount not in (None, transaction.amount):
+        raise HTTPException(400, "split the transfer before changing its amount")
+    if patch.account_id not in (None, transaction.account_id):
+        raise HTTPException(400, "split the transfer before changing its account")
+    if patch.hidden is not None and patch.hidden != transaction.hidden:
+        raise HTTPException(400, "split the transfer before changing its visibility")
+    if patch.category_id is not None and (
+        (transaction.category_id is None) != (patch.category_id == 0)
+    ):
+        raise HTTPException(
+            400,
+            "budget transfers require a category"
+            if transaction.category_id is not None
+            else "transfers must stay uncategorized",
+        )
+
+
 @router.patch("/{tx_id}")
 def patch_transaction(
     tx_id: int,
@@ -563,20 +583,7 @@ def patch_transaction(
         transaction = TransactionRecord.from_row(row)
         date = patch.date if patch.date is not None else transaction.date
         amount = patch.amount if patch.amount is not None else transaction.amount
-        if transaction.transfer_id is not None:
-            if amount != transaction.amount:
-                raise HTTPException(400, "split the transfer before changing its amount")
-            if patch.account_id not in (None, transaction.account_id):
-                raise HTTPException(400, "split the transfer before changing its account")
-            if patch.category_id is not None and (
-                (transaction.category_id is None) != (patch.category_id == 0)
-            ):
-                raise HTTPException(
-                    400,
-                    "budget transfers require a category"
-                    if transaction.category_id is not None
-                    else "transfers must stay uncategorized",
-                )
+        _validate_transfer_patch(transaction, patch)
         link = c.execute(
             "SELECT original_tx_id FROM refund_links WHERE refund_tx_id=?", (tx_id,)
         ).fetchone()

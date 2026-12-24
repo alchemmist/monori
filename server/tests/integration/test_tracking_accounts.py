@@ -103,6 +103,41 @@ def test_budget_transfer_requires_matching_owned_category(
     )
 
 
+@pytest.mark.parametrize("incoming", [False, True])
+def test_budget_transfer_rejects_independent_visibility_changes(
+    api: Api, client: TestClient, *, incoming: bool
+) -> None:
+    tracking = api.account("Tracking", AccountOptions(off_budget=True))
+    budget = api.default_account()
+    category = api.category("Boundary", api.group("Boundary", "income" if incoming else "expense"))
+    response = client.post(
+        "/api/transfers",
+        json={
+            "fromAccountId": tracking if incoming else budget,
+            "toAccountId": budget if incoming else tracking,
+            "amount": 500,
+            "date": "2026-01-01",
+            "categoryId": category,
+        },
+    )
+    assert response.status_code == 200, response.text
+    before = api.snapshot()
+    basis_url = "/api/budgets/basis?floor=2026-01"
+    basis = client.get(basis_url)
+    assert basis.status_code == 200, basis.text
+    for transaction in before.transactions:
+        url = f"/api/transactions/{transaction.id}"
+        rejected = client.patch(url, json={"hidden": True, "comment": "must not persist"})
+        assert rejected.status_code == 400
+        assert rejected.json() == {"detail": "split the transfer before changing its visibility"}
+        assert api.snapshot() == before
+        compiled = client.get(basis_url)
+        assert compiled.status_code == 200, compiled.text
+        assert compiled.content == basis.content
+        assert client.patch(url, json={"hidden": False}).status_code == 200
+        assert api.snapshot() == before
+
+
 @pytest.mark.parametrize("invalid", [42, "investment", "tracking"])
 def test_tracking_is_not_an_account_type(api: Api, client: TestClient, invalid: int | str) -> None:
     responses = [
