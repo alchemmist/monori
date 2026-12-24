@@ -293,6 +293,51 @@ def test_missing_days_lists_only_the_gaps(tmp_path: Path, row_mode: str) -> None
         c.close()
 
 
+@pytest.mark.parametrize("row_mode", ["sqlite", "postgres"])
+def test_a_manual_override_does_not_mark_a_day_published(tmp_path: Path, row_mode: str) -> None:
+    c = _db(tmp_path)
+    c.row_factory = postgres_row if row_mode == "postgres" else sqlite3.Row
+    try:
+        store_rates(c, "2026-07-24", {"USD": 80.0}, SOURCE_MANUAL)
+        assert missing_days(c, days_back=2, today="2026-07-25") == [
+            "2026-07-25",
+            "2026-07-24",
+            "2026-07-23",
+        ]
+    finally:
+        c.close()
+
+
+@pytest.mark.parametrize("row_mode", ["sqlite", "postgres"])
+def test_backfill_on_an_override_day_keeps_the_override_and_imports_the_rest(
+    tmp_path: Path, row_mode: str
+) -> None:
+    c = _db(tmp_path)
+    c.row_factory = postgres_row if row_mode == "postgres" else sqlite3.Row
+    try:
+        store_rates(c, "2026-07-24", {"USD": 90.5}, SOURCE_MANUAL)
+        feed = _Feed(FEED.replace("01.07.2025", "24.07.2026"))
+        # day 23 aborts the sweep (the feed publishes for the 24th) and the
+        # 24th itself is fetched because the override no longer marks it
+        # published; only day 23 is left unrepaired
+        assert backfill(c, days_back=2, today="2026-07-25", client=feed) == 2
+        assert "24/07/2026" in feed.asked
+        usd = c.execute(
+            "SELECT rub_per_unit, source FROM exchange_rates"
+            " WHERE day='2026-07-24' AND code='USD'"
+        ).fetchone()
+        assert usd[0] == 90.5  # the manually corrected quote survived the fetch
+        assert "EUR" in {
+            row[0]
+            for row in c.execute(
+                "SELECT code FROM exchange_rates WHERE day='2026-07-24' AND source<>?",
+                (SOURCE_MANUAL,),
+            )
+        }
+    finally:
+        c.close()
+
+
 def test_backfill_fetches_every_gap(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     c = _db(tmp_path)
     feed = _Feed()
