@@ -922,6 +922,36 @@ def test_0041_blocks_lossy_downgrade(tmp_path: pathlib.Path) -> None:
     command.downgrade(cfg, "0040")
 
 
+def test_fns_receipts_block_lossy_downgrade(tmp_path: pathlib.Path) -> None:
+    path = tmp_path / "receipts.db"
+    _make_old_db(path)
+    with closing(connect(path)) as db:
+        assert _revision(db) == HEAD
+        db.execute(
+            "INSERT INTO users(id,email,email_canonical,password_hash,created_at) "
+            "VALUES (1,'a@example.com','a@example.com','test','2026-01-01')"
+        )
+        db.execute(
+            "INSERT INTO fns_receipts(user_id, receipt_id, metadata, manual) "
+            "VALUES (1, 'receipt', '{}', 1)"
+        )
+        db.commit()
+    cfg = _alembic_config(path)
+    with pytest.raises(RuntimeError, match="Archive and remove FNS receipts"):
+        command.downgrade(cfg, "0042")
+    with closing(sqlite3.connect(path)) as db:
+        assert _revision(db) == "0043"
+        assert db.execute("SELECT receipt_id, manual FROM fns_receipts").fetchall() == [
+            ("receipt", 1)
+        ]
+        db.execute("DELETE FROM fns_receipts")
+        db.commit()
+    command.downgrade(cfg, "0042")
+    with closing(sqlite3.connect(path)) as db:
+        assert _revision(db) == "0042"
+        assert not db.execute("SELECT 1 FROM sqlite_schema WHERE name='fns_receipts'").fetchone()
+
+
 def test_ledger_revision_downgrade_removes_only_the_marker(tmp_path: pathlib.Path) -> None:
     path = tmp_path / "ledger.sqlite"
     cfg = _alembic_config(path)
