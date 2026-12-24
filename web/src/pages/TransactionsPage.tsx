@@ -60,6 +60,7 @@ import {
     Scissors,
     TrashBin,
     Check,
+    Database,
     CodeFork,
     CodeMerge,
     ArrowUpToLine,
@@ -1690,8 +1691,8 @@ function TransactionList({ createRule }: TransactionsProps) {
                         )}
                         <div style={{ display: "flex", alignItems: "center" }}>
                             <Button
-                                size="xs"
-                                variant={sql ? "filled" : "light"}
+                                variant={sql ? "light" : "default"}
+                                leftSection={<Database width={14} height={14} aria-hidden />}
                                 aria-pressed={Boolean(sql)}
                                 onClick={() => openTab("transaction-sql", {}, "transaction-sql")}
                             >
