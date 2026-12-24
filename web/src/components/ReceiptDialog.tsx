@@ -1,5 +1,6 @@
 import { Button, FileButton, Group, Stack, Table, Text } from "@mantine/core";
 import { FSelect } from "../ui/fields.jsx";
+import Txt from "../ui/Txt.jsx";
 import { useEffect, useState } from "react";
 import { api, readToken } from "../api.js";
 import { fmtDate, rubExact } from "../format.js";
@@ -97,9 +98,9 @@ export default function ReceiptDialog({ tx, onClose }: { tx: Tx; onClose: () => 
                     {tx.description} · {fmtDate(tx.date)} · {rubExact(tx.amount)} ₽
                 </Text>
                 {error && (
-                    <Text role="alert" c="red">
+                    <Txt role="alert" tone="danger" block>
                         {error}
-                    </Text>
+                    </Txt>
                 )}
                 {busy ? (
                     <Text role="status">Loading receipts…</Text>
