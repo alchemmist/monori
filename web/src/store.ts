@@ -1893,6 +1893,21 @@ export const useStore = create<StoreState>((set, get) => ({
             if (isTracking(before, id) !== isTracking(before, reassignTo)) {
                 throw new Error("Cannot reassign transactions across the budget boundary");
             }
+            if (isDemo()) {
+                const transactions = [...before.transactions, ...(get().hiddenTx ?? [])];
+                const sourceTransfers = new Set(
+                    transactions
+                        .filter((t) => t.accountId === id && t.transferId != null)
+                        .map((t) => t.transferId),
+                );
+                if (
+                    transactions.some(
+                        (t) => t.accountId === reassignTo && sourceTransfers.has(t.transferId),
+                    )
+                ) {
+                    throw new Error("Split transfers between these accounts first");
+                }
+            }
         }
         if (!isDemo()) await api.deleteAccount(id, reassignTo);
         const snapshot = requireSnapshot(get().snapshot);

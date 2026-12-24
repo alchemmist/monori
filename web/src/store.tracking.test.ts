@@ -138,6 +138,53 @@ it("renames tracking accounts and reassigns only to another tracking account", a
     expect(snapshot().transactions).toBe(transactions);
 });
 
+it.each([
+    { offBudget: false, storage: "visible" },
+    { offBudget: true, storage: "visible" },
+    { offBudget: false, storage: "hidden" },
+    { offBudget: true, storage: "hidden" },
+    { offBudget: false, storage: "mixed" },
+    { offBudget: true, storage: "mixed" },
+])(
+    "rejects demo account reassignment that would collapse a transfer ($storage, off budget: $offBudget)",
+    async ({ offBudget, storage }) => {
+        useStore.setState({
+            snapshot: {
+                ...snapshot(),
+                accounts: snapshot().accounts.map((account) => ({ ...account, offBudget })),
+            },
+        });
+        const store = useStore.getState();
+        await store.createTransfer({
+            fromAccountId: 1,
+            toAccountId: 2,
+            amount: 100,
+            date: "2026-01-02",
+        });
+        if (storage !== "visible") {
+            const transactions = snapshot().transactions.map((t) => ({
+                ...t,
+                hidden: storage === "hidden" || t.accountId === 1,
+            }));
+            useStore.setState({
+                snapshot: { ...snapshot(), transactions: transactions.filter((t) => !t.hidden) },
+                hiddenTx: transactions.filter((t) => t.hidden),
+            });
+        }
+        const before = snapshot();
+        const ledger = structuredClone(before);
+        const hidden = useStore.getState().hiddenTx;
+        const hiddenLedger = structuredClone(hidden);
+        await expect(store.deleteAccount(1, 2)).rejects.toThrow(
+            "Split transfers between these accounts first",
+        );
+        expect(snapshot()).toBe(before);
+        expect(snapshot()).toEqual(ledger);
+        expect(useStore.getState().hiddenTx).toBe(hidden);
+        expect(useStore.getState().hiddenTx).toEqual(hiddenLedger);
+    },
+);
+
 it("converts an incoming budget transaction without borrowing a tracking category", async () => {
     useStore.setState({
         snapshot: {
