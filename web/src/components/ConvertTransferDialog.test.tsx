@@ -287,6 +287,7 @@ it.each([
                 { id: 2, groupId: 2, name: "Groceries" },
                 { id: 3, groupId: 3, name: "Savings goal" },
                 { id: 4, groupId: amount < 0 ? 1 : 2, name: "Archived", archived: true },
+                { id: 5, groupId: 99, name: "Missing group" },
             ],
             transactions: [original],
         });
@@ -311,6 +312,9 @@ it.each([
                 name: amount < 0 ? /Income category/ : /Budget category/,
             }),
         );
+        expect(
+            screen.queryByRole("option", { name: "Missing group", hidden: true }),
+        ).not.toBeInTheDocument();
         expect(
             screen.queryByRole("option", { name: "Archived", hidden: true }),
         ).not.toBeInTheDocument();
