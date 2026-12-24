@@ -8,8 +8,10 @@ from datetime import datetime, timedelta, timezone, tzinfo
 from pathlib import Path
 
 import pytest
+from fastapi import HTTPException
 
 from monori.server.app import transfer_service as service
+from monori.server.app.routers.transactions import _validate_links
 from monori.server.app.transfer_match import TransferCandidate
 
 
@@ -76,6 +78,95 @@ def tx_state(c: sqlite3.Connection) -> list[tuple[int, int, int | None, str | No
             "SELECT id, amount, category_id, transfer_id FROM transactions ORDER BY id"
         )
     ]
+
+
+@pytest.mark.parametrize(("tracking", "category"), [(11, 32), (12, 31)])
+def test_boundary_transfer_preserves_only_the_budget_category(
+    ledger: sqlite3.Connection, tracking: int, category: int
+) -> None:
+    ledger.execute("UPDATE accounts SET type='tracking' WHERE id=?", (tracking,))
+    pair = add_pair(ledger)
+    ledger.execute("UPDATE transactions SET category_id=31 WHERE id=101")
+    ledger.execute("UPDATE transactions SET category_id=32 WHERE id=102")
+    original = tx_state(ledger)
+    transfer = service.link(ledger, 1, pair)
+    assert tx_state(ledger) == [
+        (101, -5000, None if tracking == 11 else category, transfer),
+        (102, 5000, None if tracking == 12 else category, transfer),
+    ]
+    assert service.split(ledger, 1, transfer)
+    assert tx_state(ledger) == original
+
+
+@pytest.mark.parametrize(("tracking", "category"), [(11, 31), (12, 32)])
+def test_boundary_transfer_uses_reviewed_accounts_and_explicit_category(
+    ledger: sqlite3.Connection, tracking: int, category: int
+) -> None:
+    ledger.execute("UPDATE accounts SET type='tracking' WHERE id=?", (tracking,))
+    add_pair(ledger)
+    request = service.LinkRequest(
+        101,
+        102,
+        original_accounts=(11, 12),
+        account_names=("Savings", "Checking"),
+        from_account_id=12,
+        to_account_id=11,
+        category_id=category,
+    )
+    transfer = service.link(ledger, 1, request)
+    assert tx_state(ledger) == [
+        (101, -5000, None if tracking == 12 else 31, transfer),
+        (102, 5000, None if tracking == 11 else 32, transfer),
+    ]
+    assert [r[0] for r in ledger.execute("SELECT account_id FROM transactions ORDER BY id")] == [
+        12,
+        11,
+    ]
+
+
+@pytest.mark.parametrize(("tracking", "wrong"), [(11, 31), (12, 32)])
+def test_boundary_transfer_rejects_missing_wrong_and_unowned_categories(
+    ledger: sqlite3.Connection, tracking: int, wrong: int
+) -> None:
+    ledger.execute("UPDATE accounts SET type='tracking' WHERE id=?", (tracking,))
+    ledger.execute(
+        "INSERT INTO category_groups (id,user_id,name,sort,type_id) VALUES (50,2,'Private',0,?)",
+        (1 if tracking == 11 else 2,),
+    )
+    ledger.execute("INSERT INTO categories (id,group_id,name) VALUES (51,50,'Private')")
+    add_pair(ledger)
+    original = tx_state(ledger)
+    for category in (None, wrong, 51, 999):
+        with pytest.raises(service.LinkError) as error:
+            service.link(ledger, 1, service.LinkRequest(101, 102, category_id=category))
+        assert str(error.value) == (
+            "select a matching category on the budget side before linking this transfer"
+        )
+        assert tx_state(ledger) == original
+    ledger.execute("UPDATE accounts SET type='tracking'")
+    with pytest.raises(service.LinkError) as error:
+        service.link(ledger, 1, service.LinkRequest(101, 102, category_id=wrong))
+    assert str(error.value) == "only transfers across the budget boundary need a category"
+    transfer = service.link(ledger, 1, service.LinkRequest(101, 102))
+    assert tx_state(ledger) == [(101, -5000, None, transfer), (102, 5000, None, transfer)]
+
+
+@pytest.mark.parametrize("tracking", [11, 12])
+def test_refund_validation_rejects_either_direction_across_budget(
+    ledger: sqlite3.Connection, tracking: int
+) -> None:
+    ledger.execute("UPDATE accounts SET type='tracking' WHERE id=?", (tracking,))
+    pair = add_pair(ledger)
+    ledger.execute("INSERT INTO refund_links (refund_tx_id,original_tx_id) VALUES (102,101)")
+    with pytest.raises(HTTPException) as error:
+        _validate_links(ledger, 101)
+    assert error.value.status_code == 400
+    assert error.value.detail == "refunds cannot cross the budget boundary; use a transfer"
+    with pytest.raises(service.LinkError) as invalid:
+        service.link(ledger, 1, pair)
+    assert str(invalid.value) == "adjustments and linked refunds cannot become transfers"
+    ledger.execute("UPDATE accounts SET type='tracking'")
+    _validate_links(ledger, 101)
 
 
 def test_split_does_not_restore_category_moved_to_income(ledger: sqlite3.Connection) -> None:
