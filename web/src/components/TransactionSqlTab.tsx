@@ -1,12 +1,20 @@
 import { useEffect, useRef, useState } from "react";
-import { Button, Group, Text, Textarea, Code, Stack } from "@mantine/core";
+import { Button, Table, Group, Text, Textarea, Code, Stack } from "@mantine/core";
 import { useStore } from "../store.js";
 import { historyIncomplete } from "../engine/kernel.js";
 import { localTables } from "../engine/localTable.js";
 import { mergeTransactions } from "../mergeTransactions.js";
 import Tab from "../ui/Tab.jsx";
 
+interface Result {
+    columns: string[];
+    rows: string[][];
+    truncated: boolean;
+}
 const samples = {
+    "Totals by currency": `SELECT currency, printf('%.2f', SUM(amount) / 100.0) AS total
+FROM transactions
+GROUP BY currency ORDER BY currency`,
     Expenses: "SELECT id FROM transactions\nWHERE amount < 0 AND is_transfer = 0",
     "Top 10 expenses":
         "SELECT id FROM transactions\nWHERE amount < 0 AND is_transfer = 0\nORDER BY amount, id LIMIT 10",
@@ -22,6 +30,7 @@ SELECT id FROM payments WHERE repeats >= 3`,
 export default function TransactionSqlTab({ onClose }: { onClose: () => void }) {
     const filter = useStore((s) => s.sqlFilter);
     const [sql, setSql] = useState(filter?.sql ?? samples.Expenses);
+    const [result, setResult] = useState<Result | null>(null);
     const [error, setError] = useState("");
     const [busy, setBusy] = useState(false);
     const current = useRef<AbortController | null>(null);
@@ -38,6 +47,7 @@ export default function TransactionSqlTab({ onClose }: { onClose: () => void }) 
         const { signal } = controller;
         setBusy(true);
         setError("");
+        setResult(null);
         function fail(message: string) {
             if (!signal.aborted) {
                 setError(message);
@@ -70,13 +80,14 @@ export default function TransactionSqlTab({ onClose }: { onClose: () => void }) 
             worker.onerror = () => fail("Unable to run SQLite. Try reloading the page.");
             worker.onmessage = ({
                 data,
-            }: MessageEvent<{ ids: Set<number> } | { error: string }>) => {
+            }: MessageEvent<Result | { ids: Set<number> } | { error: string }>) => {
                 if (current.current !== controller) return;
                 if ("error" in data) return fail(data.error);
                 const latest = useStore.getState();
                 if (latest.snapshot !== snapshot || latest.hiddenTx !== hiddenTx)
                     return fail("Transactions changed. Run again.");
-                useStore.setState({ sqlFilter: { sql, ids: data.ids } });
+                if ("ids" in data) useStore.setState({ sqlFilter: { sql, ids: data.ids } });
+                else setResult(data);
                 stop();
             };
             worker.postMessage({
@@ -93,7 +104,7 @@ export default function TransactionSqlTab({ onClose }: { onClose: () => void }) 
     }
     return (
         <Tab
-            title="SQL filter"
+            title="Transaction SQL"
             strip="SQL"
             width={44}
             onClose={onClose}
@@ -114,7 +125,7 @@ export default function TransactionSqlTab({ onClose }: { onClose: () => void }) 
                         </Button>
                     ) : (
                         <Button disabled={!sql.trim()} onClick={() => void run()}>
-                            Run filter
+                            Run SQL
                         </Button>
                     )}
                 </>
@@ -122,8 +133,8 @@ export default function TransactionSqlTab({ onClose }: { onClose: () => void }) 
         >
             <Stack gap="sm">
                 <Text size="sm">
-                    Select <Code>id</Code> or <Code>*</Code> from <Code>transactions</Code>. Runs
-                    locally on all transactions. Other filters still apply.
+                    Queries run locally on all transactions. Return <Code>id</Code> to filter the
+                    ledger, or omit it to view results here.
                 </Text>
                 <Group gap={4}>
                     {Object.entries(samples).map(([label, value]) => (
@@ -135,6 +146,7 @@ export default function TransactionSqlTab({ onClose }: { onClose: () => void }) 
                             onClick={() => {
                                 setSql(value);
                                 setError("");
+                                setResult(null);
                             }}
                         >
                             {label}
@@ -154,6 +166,7 @@ export default function TransactionSqlTab({ onClose }: { onClose: () => void }) 
                     onChange={(e) => {
                         setSql(e.currentTarget.value);
                         setError("");
+                        setResult(null);
                     }}
                     onKeyDown={(e) => {
                         if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
@@ -175,11 +188,29 @@ export default function TransactionSqlTab({ onClose }: { onClose: () => void }) 
                         {error}
                     </Text>
                 )}
+                {result && (
+                    <Stack gap={4}>
+                        <Text size="sm" fw={600}>
+                            {result.truncated
+                                ? "First 200 rows"
+                                : `Results · ${result.rows.length}`}{" "}
+                            · All transactions
+                        </Text>
+                        <div style={{ overflow: "auto", maxHeight: 240 }}>
+                            <Table
+                                aria-label="SQL results"
+                                striped
+                                stickyHeader
+                                data={{ head: result.columns, body: result.rows }}
+                            />
+                        </div>
+                    </Stack>
+                )}
                 <Text role="status" size="sm" fw={500}>
                     {busy
                         ? "Running…"
                         : filter
-                          ? `Active filter · ${filter.ids.size} matches before other filters${filter.sql !== sql ? " · Draft not applied" : ""}`
+                          ? `Active filter · ${filter.ids.size} matches before other filters${filter.sql !== sql && !result ? " · Draft not applied" : ""}`
                           : "No SQL filter applied"}
                 </Text>
                 <Text size="sm" fw={600}>

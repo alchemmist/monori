@@ -54,7 +54,7 @@ async function open() {
 it("applies worker IDs and keeps the previous selection through errors, cancel and stale replies", async () => {
     const user = await open();
     await user.click(screen.getByText("Top 10 expenses"));
-    await user.click(screen.getByText("Run filter"));
+    await user.click(screen.getByText("Run SQL"));
     await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
     expect(send).toHaveBeenCalledWith(expect.objectContaining({ rows: [tx(1), tx(2)] }));
     act(() => reply({ ids: new Set([2]) }));
@@ -65,14 +65,14 @@ it("applies worker IDs and keeps the previous selection through errors, cancel a
     await waitFor(() => expect(send).toHaveBeenCalledTimes(2));
     act(() => reply({ error: "Invalid statement" }));
     expect(screen.getByText("Invalid statement")).toBeVisible();
-    await user.click(screen.getByText("Run filter"));
+    await user.click(screen.getByText("Run SQL"));
     await user.click(screen.getByText("Cancel"));
     act(() => reply({ ids: new Set([1]) }));
     expect(screen.queryByText("tx 1")).not.toBeInTheDocument();
-    await user.click(screen.getByText("Run filter"));
+    await user.click(screen.getByText("Run SQL"));
     act(() => reject());
     expect(screen.getByText(/Unable to run SQLite/)).toBeVisible();
-    await user.click(screen.getByText("Run filter"));
+    await user.click(screen.getByText("Run SQL"));
     act(() => {
         useStore.setState({ hiddenTx: [tx(3, { hidden: true })] });
         reply({ ids: new Set([1]) });
@@ -85,12 +85,12 @@ it("applies worker IDs and keeps the previous selection through errors, cancel a
 it("refuses partial history and terminates expensive work", async () => {
     const user = await open();
     act(() => useStore.setState({ txProgress: { total: 20, loaded: 2 } }));
-    await user.click(screen.getByText("Run filter"));
+    await user.click(screen.getByText("Run SQL"));
     expect(await screen.findByText(/Full history/)).toBeVisible();
     expect(send).not.toHaveBeenCalled();
     act(() => useStore.setState({ txProgress: null }));
     vi.useFakeTimers();
-    fireEvent.click(screen.getByText("Run filter"));
+    fireEvent.click(screen.getByText("Run SQL"));
     await act(async () => vi.advanceTimersByTimeAsync(10001));
     expect(screen.getByText(/Query timed out/)).toBeVisible();
     expect(terminate).toHaveBeenCalledOnce();
@@ -98,6 +98,18 @@ it("refuses partial history and terminates expensive work", async () => {
 it("recovers when a worker cannot start", async () => {
     vi.stubGlobal("Worker", undefined);
     const user = await open();
-    await user.click(screen.getByText("Run filter"));
+    await user.click(screen.getByText("Run SQL"));
     expect(await screen.findByText(/Could not load/)).toBeVisible();
+});
+
+it("shows analytics separately from the ledger", async () => {
+    const user = await open();
+    await user.click(screen.getByText("Totals by currency"));
+    await user.click(screen.getByText("Run SQL"));
+    await waitFor(() => expect(send).toHaveBeenCalledOnce());
+    act(() =>
+        reply({ columns: ["currency", "total"], rows: [["RUB", "-20.00"]], truncated: false }),
+    );
+    expect(screen.getByText("-20.00")).toBeVisible();
+    expect(useStore.getState().sqlFilter).toBeNull();
 });

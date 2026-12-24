@@ -34,8 +34,29 @@ it("filters using actual in-memory SQLite, not the persistent cache", async () =
             ),
         ).toEqual({ ids: new Set([2]) });
         expect(await query("SELECT id FROM transactions WHERE 0")).toEqual({ ids: new Set() });
+        expect(await query("SELECT SUM(amount)/100.0 AS total FROM transactions")).toEqual({
+            columns: ["total"],
+            rows: [["-5"]],
+            truncated: false,
+        });
+        expect(
+            await query(
+                "SELECT category, SUM(amount) FROM transactions GROUP BY category ORDER BY category",
+            ),
+        ).toMatchObject({
+            rows: [
+                ["NULL", "500"],
+                ["Food", "-1000"],
+            ],
+        });
+        expect(
+            await query(
+                "WITH RECURSIVE n(i) AS (VALUES(0) UNION ALL SELECT i+1 FROM n WHERE i<300) SELECT i FROM n",
+            ),
+        ).toMatchObject({ truncated: true });
+        expect(await query("SELECT zeroblob(4) AS data")).toMatchObject({ rows: [["[4 bytes]"]] });
         for (const sql of [
-            "SELECT amount FROM transactions",
+            "SELECT id,id FROM transactions",
             "SELECT 42 AS id",
             "SELECT id FROM transactions; SELECT 1",
             "PRAGMA database_list",

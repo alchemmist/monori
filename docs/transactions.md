@@ -55,7 +55,7 @@ and sort order. The search text is part of the link.
 ### SQL filter
 
 Choose **SQL** beside Search. Write one SQLite `SELECT` (CTEs work too) and
-press **Run filter** or **Ctrl/⌘ + Enter**. For example, find the ten largest
+press **Run SQL** or **Ctrl/⌘ + Enter**. For example, find the ten largest
 expenses outside transfers:
 
 ```sql
@@ -70,7 +70,16 @@ It includes `id`, `date`, `amount` (signed minor units), `description`, `account
 0/1 flags `is_transfer`, `is_hidden`, `is_split`. Filter by currency before
 comparing amounts across accounts.
 
-Return exactly one column named `id` (other columns are fine, including `*`).
+For analytics, omit `id`. The tab displays the first 200 result rows without
+changing the ledger filter. Text cells are shortened after 256 characters.
+For example, get net totals for the entire history, including hidden transactions:
+
+```sql
+SELECT currency, SUM(amount) / 100.0 AS total
+FROM transactions GROUP BY currency;
+```
+
+To filter the ledger, return one `id` column (other columns are fine, including `*`).
 The query runs on all your transactions in a browser worker. SQL never goes to
 an application database. Duplicate IDs count once. Other filters, including Hide,
 still narrow these matches and the table keeps its own sort order. SQL ordering

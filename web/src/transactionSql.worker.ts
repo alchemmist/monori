@@ -69,12 +69,13 @@ async function execute({ sql, rows, categories, accounts }: Request) {
         const saveSql: string[] = [],
             columnNames: string[] = [];
         const matches = new Set<number>();
-        let index = -1;
+        const rowsOut: string[][] = [];
+        let truncated = false;
+        let index: number | undefined;
         function idColumn() {
             const names = columnNames.map((n) => n.toLowerCase());
             const i = names.indexOf("id");
-            if (i < 0 || names.lastIndexOf("id") !== i)
-                throw new Error("Return one id column, e.g. SELECT id FROM transactions.");
+            if (names.lastIndexOf("id") !== i) throw new Error("Return at most one id column.");
             return i;
         }
         db.exec({
@@ -83,7 +84,22 @@ async function execute({ sql, rows, categories, accounts }: Request) {
             columnNames,
             rowMode: "stmt",
             callback: (stmt) => {
-                if (index < 0) index = idColumn();
+                index ??= idColumn();
+                if (index < 0) {
+                    if (rowsOut.length === 200) {
+                        truncated = true;
+                        return false;
+                    }
+                    rowsOut.push(
+                        columnNames.map((_, i) => {
+                            const value = stmt.get(i);
+                            if (value instanceof Uint8Array) return `[${value.length} bytes]`;
+                            const text = typeof value === "object" ? "NULL" : String(value);
+                            return text.length > 256 ? text.slice(0, 256) + "…" : text;
+                        }),
+                    );
+                    return;
+                }
                 const id = stmt.get(index);
                 if (typeof id !== "number" || !ids.has(id))
                     throw new Error("Expected transaction IDs from this ledger.");
@@ -91,15 +107,16 @@ async function execute({ sql, rows, categories, accounts }: Request) {
             },
         });
         if (saveSql.length !== 1) throw new Error("Run one SELECT at a time.");
-        idColumn();
-        return matches;
+        return idColumn() < 0
+            ? { columns: columnNames, rows: rowsOut, truncated }
+            : { ids: matches };
     } finally {
         db.close();
     }
 }
 self.onmessage = (event: MessageEvent<Request>) => {
     void execute(event.data)
-        .then((ids) => self.postMessage({ ids }))
+        .then((result) => self.postMessage(result))
         .catch((error: unknown) =>
             self.postMessage({
                 error:
