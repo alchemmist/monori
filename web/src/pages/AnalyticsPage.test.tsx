@@ -1365,17 +1365,17 @@ describe("category analysis", () => {
         const { user, unmount } = render(snapshot);
         const [history, merchants] = screen.getAllByRole("button", { name: "Category" });
         await user.click(history!);
-        await user.click(screen.getByRole("option", { name: "Groceries · Living" }));
+        await user.click(screen.getByRole("option", { name: "Groceries" }));
         await user.click(merchants!);
-        await user.click(screen.getByRole("option", { name: "Groceries · Living" }));
+        await user.click(screen.getByRole("option", { name: "Groceries" }));
         const card = screen
             .getByText(`Top merchants by category · ${YEAR}`)
             .closest<HTMLElement>(".chart-card")!;
-        await user.click(within(card).getByRole("button", { name: "Groceries · Living" }));
-        await user.click(screen.getByRole("option", { name: "Rent · Living" }));
+        await user.click(within(card).getByRole("button", { name: "Groceries" }));
+        await user.click(screen.getByRole("option", { name: "Rent" }));
         unmount();
         render(snapshot);
-        expect(cardChart("Category spending").cols[0]!.label).toBe("Groceries · Living");
+        expect(cardChart("Category spending").cols[0]!.label).toBe("Groceries");
         expect(chartSeries("Top merchants by category")).toEqual([{ name: "SHOP", Spent: 40000 }]);
     });
     afterEach(() => vi.restoreAllMocks());
@@ -1413,18 +1413,18 @@ describe("category analysis", () => {
         expect(merchantsSpy).toHaveBeenCalledTimes(1);
         expect(merchantsSpy.mock.calls[0]).toHaveLength(3);
         await user.click(within(history).getByRole("button", { name: "Category" }));
-        expect(screen.queryByRole("option", { name: "Salary · Income" })).not.toBeInTheDocument();
-        await user.click(screen.getByRole("option", { name: "Groceries · Living" }));
+        expect(screen.queryByRole("option", { name: "Salary" })).not.toBeInTheDocument();
+        await user.click(screen.getByRole("option", { name: "Groceries" }));
         const expected = [
-            { month: `${PREV}-12`, Spent: 123.45 },
-            { month: `${YEAR}-01`, Spent: 0 },
-            { month: `${YEAR}-02`, Spent: 200 },
+            { month: `${PREV}-12`, Spent: 123.45, Trend: expect.closeTo(69.54) },
+            { month: `${YEAR}-01`, Spent: 0, Trend: expect.closeTo(107.82) },
+            { month: `${YEAR}-02`, Spent: 200, Trend: expect.closeTo(146.09) },
         ];
         expect(cardChart("Category spending").data).toEqual(expected);
         expect(within(history).getByTestId("line-chart")).toHaveAttribute("data-dots", "false");
-        expect(cardChart("Category spending").cols[0]!.label).toBe("Groceries · Living");
+        expect(cardChart("Category spending").cols[0]!.label).toBe("Groceries");
         await user.click(within(merchants).getByRole("button", { name: "Category" }));
-        await user.click(screen.getByRole("option", { name: "Groceries · Living" }));
+        await user.click(screen.getByRole("option", { name: "Groceries" }));
         expect(chartSeries("Top merchants by category")).toEqual([
             { name: "NEW SHOP", Spent: 200 },
         ]);
@@ -1435,13 +1435,13 @@ describe("category analysis", () => {
             { name: "OLD SHOP", Spent: 123.45 },
         ]);
         expect(cardChart("Category spending").data).toEqual(expected);
-        await user.click(within(merchants).getByRole("button", { name: "Groceries · Living" }));
-        await user.click(screen.getByRole("option", { name: "Rent · Living" }));
+        await user.click(within(merchants).getByRole("button", { name: "Groceries" }));
+        await user.click(screen.getByRole("option", { name: "Rent" }));
         expect(
             within(merchants).getByText(`No categorized expenses in this category in ${PREV}`),
         ).toBeVisible();
-        await user.click(within(history).getByRole("button", { name: "Groceries · Living" }));
-        await user.click(screen.getByRole("option", { name: "Rent · Living" }));
+        await user.click(within(history).getByRole("button", { name: "Groceries" }));
+        await user.click(screen.getByRole("option", { name: "Rent" }));
         expect(cardChart("Category spending").data).toEqual([{ month: `${YEAR}-02`, Spent: 900 }]);
         expect(within(history).getByTestId("line-chart")).toHaveAttribute("data-dots", "true");
     });
@@ -1452,7 +1452,7 @@ describe("category analysis", () => {
             .getByText("Category spending · all time")
             .closest<HTMLElement>(".chart-card")!;
         await user.click(within(card).getByRole("button", { name: "Category" }));
-        await user.click(screen.getByRole("option", { name: "Groceries · Living" }));
+        await user.click(screen.getByRole("option", { name: "Groceries" }));
         expect(within(card).getByText("No categorized expenses in this category")).toBeVisible();
     });
 });
