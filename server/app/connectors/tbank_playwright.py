@@ -63,7 +63,12 @@ from monori.server.app.connectors.playwright import (
     PlaywrightError,
     PlaywrightTimeoutError,
 )
-from monori.server.app.connectors.tbank_feed import FeedUnavailableError, read_feed, scope_issue
+from monori.server.app.connectors.tbank_feed import (
+    FeedUnavailableError,
+    MissingScopeError,
+    read_feed,
+    scope_issue,
+)
 from monori.server.app.connectors.tbank_feed import check_location as _check_location
 from monori.server.app.importer import (
     HEADER_ALIASES,
@@ -645,6 +650,17 @@ class TBankPlaywrightConnector(PlaywrightConnector):
             self.journey.mark(failure)
             _check_location(page, url)
 
+    def _period_feed(self, page: _Page, plan: PullPlan, url: str) -> list[SyncRow]:
+        """Discard a partial feed and restart once after a late filter reset."""
+        try:
+            return read_feed(page, plan, url)
+        except MissingScopeError:
+            self._raise_if_auth_error(page)
+            self._raise_if_access_denied(page)
+            self.journey.mark("scope_reopen")
+            self._open_period(page, url)
+            return read_feed(page, plan, url)
+
     @override
     def download_period(self, page: _Page, plan: PullPlan) -> SyncBatch:
         """
@@ -654,7 +670,7 @@ class TBankPlaywrightConnector(PlaywrightConnector):
         try:
             self._open_period(page, url)
             with contextlib.suppress(FeedUnavailableError):
-                return SyncBatch(window=plan.period, rows=tuple(read_feed(page, plan, url)))
+                return SyncBatch(window=plan.period, rows=tuple(self._period_feed(page, plan, url)))
             self._open_export(page, url)
         except PlaywrightError:
             self._raise_if_auth_error(page)

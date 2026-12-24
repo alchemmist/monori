@@ -1746,3 +1746,31 @@ def test_period_stops_after_second_missing_scope(pilot: SyncCapabilities) -> Non
         connector.download_period(page, PullPlan.resolve(LEAP_DAY, SNAPSHOT, pilot))
     assert sum(event.kind == "goto" for event in page.log) == 2
     assert not page.download_triggered
+
+
+@pytest.mark.parametrize("persistent", [False, True])
+def test_period_restarts_after_late_filter_reset(
+    pilot: SyncCapabilities, *, persistent: bool
+) -> None:
+    class Redirect(FakePage):
+        reset = False
+
+        @override
+        def evaluate(self, _script: str) -> list[dict[str, str]]:
+            if persistent or not self.reset:
+                self.reset = True
+                self.url = TBankConnector.URL_OPERATIONS
+            return []
+
+    page = Redirect(scenario="logged_in", csv=RANGE_HEADER + DEBIT)
+    connector = TBankConnector(CREDS, account_ref="test")
+    plan = PullPlan.resolve(LEAP_DAY, SNAPSHOT, pilot)
+    if persistent:
+        with pytest.raises(PublicConnectorError, match="did not retain"):
+            connector.download_period(page, plan)
+        assert not page.download_triggered
+    else:
+        assert len(connector.download_period(page, plan).rows) == 1
+    assert [event.argument for event in page.log if event.kind == "goto"] == [
+        connector.operations_url(plan)
+    ] * 2

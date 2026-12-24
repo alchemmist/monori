@@ -217,10 +217,16 @@ def scope_issue(current: str, expected: str) -> Stage | None:
     return "scope_missing" if params != requested else None
 
 
+class MissingScopeError(PublicConnectorError):
+    """The bank returned to its home page or dropped requested filters."""
+
+
 def check_location(page: Page, expected: str) -> None:
     """Reject unexpected redirects or changes in scope."""
-    if scope_issue(page.url, expected):
+    if issue := scope_issue(page.url, expected):
         msg = "T-Bank did not retain the requested account and dates."
+        if issue in ("scope_home", "scope_missing"):
+            raise MissingScopeError(msg)
         raise PublicConnectorError(msg)
 
 
