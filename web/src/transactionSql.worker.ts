@@ -4,7 +4,7 @@ import type { Transaction } from "./types.js";
 interface Request {
     sql: string;
     rows: Transaction[];
-    categories: Map<number, string>;
+    categories: ReadonlyMap<number | null, string>;
     accounts: Map<number, { name: string; currency: string }>;
 }
 
@@ -30,7 +30,7 @@ async function execute({ sql, rows, categories, accounts }: Request) {
                             t.amount,
                             t.description,
                             a?.name ?? "",
-                            t.categoryId == null ? null : (categories.get(t.categoryId) ?? null),
+                            categories.get(t.categoryId) ?? null,
                             t.bankCategory,
                             t.comment,
                             (t.currency ?? "") || (a?.currency ?? ""),
@@ -101,8 +101,8 @@ async function execute({ sql, rows, categories, accounts }: Request) {
                     return;
                 }
                 const id = stmt.get(index);
-                if (typeof id !== "number" || !ids.has(id))
-                    throw new Error("Expected transaction IDs from this ledger.");
+                if (typeof id !== "number") throw new Error("Expected integer transaction IDs.");
+                if (!ids.has(id)) throw new Error("Expected transaction IDs from this ledger.");
                 matches.add(id);
             },
         });

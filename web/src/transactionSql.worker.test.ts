@@ -17,7 +17,13 @@ it("filters using actual in-memory SQLite, not the persistent cache", async () =
         } = sqlite;
         const prepare = vi.spyOn(DB.prototype, "prepare");
         const close = vi.spyOn(DB.prototype, "close");
-        const setPolicy = vi.spyOn(c, "sqlite3_set_authorizer");
+        const register = c.sqlite3_set_authorizer.bind(c);
+        const setPolicy = vi
+            .spyOn(c, "sqlite3_set_authorizer")
+            .mockImplementationOnce((...args) => {
+                expect(prepare.mock.results[0]?.value).toHaveProperty("pointer", undefined);
+                return register(...args);
+            });
         const limit = vi.spyOn(c, "sqlite3_limit");
         const exec = vi.spyOn(DB.prototype, "exec");
         await import("./transactionSql.worker.js");
@@ -37,7 +43,7 @@ it("filters using actual in-memory SQLite, not the persistent cache", async () =
                             categoryId: null,
                             transferId: "2",
                             card: "4321",
-                            currency: "",
+                            currency: "EUR",
                             splits: [{ id: 1, categoryId: 2, amount: 500, comment: "" }],
                         }),
                     ],
@@ -53,7 +59,6 @@ it("filters using actual in-memory SQLite, not the persistent cache", async () =
             ),
         ).toEqual({ ids: new Set([1]) });
         expect(close).toHaveBeenCalledOnce();
-        expect(prepare.mock.results[0]?.value).toHaveProperty("pointer", undefined);
         expect(exec).toHaveBeenCalledWith("PRAGMA query_only=ON");
         expect(limit.mock.calls.map((args) => args.slice(1))).toEqual([
             [c.SQLITE_LIMIT_LENGTH, 1000000],
@@ -61,6 +66,10 @@ it("filters using actual in-memory SQLite, not the persistent cache", async () =
         ]);
         const policy = setPolicy.mock.calls[0]![1];
         expect(policy(0, c.SQLITE_READ, "records", 0, 0, 0)).toEqual(c.SQLITE_DENY);
+        expect(policy(0, c.SQLITE_UPDATE, "transactions", "amount", 0, 0)).toEqual(c.SQLITE_DENY);
+        expect(await query("SELECT '1' AS id")).toEqual({
+            error: "Expected integer transaction IDs.",
+        });
         for (const name of [0 as const, "LoAd_Extension", "READFILE", "writefile"])
             expect(policy(0, c.SQLITE_FUNCTION, 0, name, 0, 0)).toBe(c.SQLITE_DENY);
         expect(
@@ -97,14 +106,13 @@ it("filters using actual in-memory SQLite, not the persistent cache", async () =
         ).toMatchObject({
             rows: [
                 ["Wallet", "USD", "", "0", "0", "0"],
-                ["", "", "4321", "1", "1", "1"],
+                ["", "EUR", "4321", "1", "1", "1"],
             ],
         });
         expect(await query("SELECT printf('%0256d',0), printf('%0257d',0)")).toMatchObject({
             rows: [["0".repeat(256), "0".repeat(256) + "…"]],
         });
         for (const sql of [
-            "SELECT '1' AS id",
             "SELECT id,id FROM transactions",
             "SELECT 42 AS id",
             "SELECT id FROM transactions; SELECT 1",

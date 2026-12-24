@@ -61,7 +61,9 @@ export default function TransactionSqlTab({ onClose }: { onClose: () => void }) 
         }
         try {
             const state = useStore.getState();
-            if (state.snapshot) await localTables.get(state.snapshot)?.resume();
+            if (!state.snapshot)
+                return fail("Full history is not available yet. Try again after loading.");
+            await localTables.get(state.snapshot)?.resume();
             signal.throwIfAborted();
             if (!useStore.getState().hiddenTx) await state.loadHiddenTx();
             signal.throwIfAborted();

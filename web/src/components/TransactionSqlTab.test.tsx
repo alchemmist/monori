@@ -118,6 +118,7 @@ it("shows analytics separately from the ledger", async () => {
 it("handles shortcuts, draft state, and resting a filter while inspecting results", async () => {
     const user = await open();
     const editor = screen.getByLabelText("SQL filter query");
+    expect(editor).toHaveAttribute("spellcheck", "false");
     const change = (value: string) => fireEvent.change(editor, { target: { value } });
     const shortcut = (key = "Enter", ctrlKey = true) => fireEvent.keyDown(editor, { key, ctrlKey });
     change("   ");
@@ -202,9 +203,12 @@ it("waits for the local index, loads hidden rows once and drops cancelled reques
         reply({ ids: new Set([1]) });
     });
     expect(screen.getByText(/Transactions changed/)).toBeVisible();
+    const lookup = vi.spyOn(localTables, "get");
     useStore.setState({ snapshot: null });
     await user.click(screen.getByText("Run SQL"));
     expect(await screen.findByText(/Full history/)).toBeVisible();
+    expect(lookup).not.toHaveBeenCalled();
+    lookup.mockRestore();
 });
 it("stops loading hidden rows on cancel", async () => {
     let finish!: () => void;
@@ -220,4 +224,31 @@ it("stops loading hidden rows on cancel", async () => {
     await act(async () => finish());
     expect(send).not.toHaveBeenCalled();
     expect(screen.queryByRole("alert")).toBeNull();
+});
+it("does not request hidden rows after cancelling index hydration", async () => {
+    const snapshot = useStore.getState().snapshot!;
+    let finish!: () => void;
+    const pending = new Promise<void>((resolve) => {
+        finish = resolve;
+    });
+    localTables.set(
+        snapshot,
+        new LocalTable(
+            { total: 2, facets: null, summary: null, bounds: [] },
+            new BigInt64Array(),
+            new Uint32Array(),
+            "",
+            "",
+            [],
+            1,
+            () => pending,
+        ),
+    );
+    const loadHiddenTx = vi.fn(async () => {});
+    useStore.setState({ hiddenTx: null, loadHiddenTx });
+    const { user } = renderUI(<TransactionSqlTab onClose={vi.fn()} />);
+    await user.click(screen.getByText("Run SQL"));
+    await user.click(screen.getByText("Cancel"));
+    await act(async () => finish());
+    expect(loadHiddenTx).not.toHaveBeenCalled();
 });
