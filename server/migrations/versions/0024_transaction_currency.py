@@ -13,8 +13,9 @@ they were.
 
 ``transactions.base_amount`` is the same money in the owner's reporting
 currency, frozen at the rate for the transaction's date. It is the only column
-aggregation may sum. All existing data is single-currency, so it backfills to
-``amount``.
+aggregation may sum. Pure-ruble data backfills to ``amount``; a database with
+foreign-currency history aborts with an actionable preflight instead, because
+relabelling it would either report foreign money as rubles or invent history.
 
 ``exchange_rates`` holds rubles per unit per day — one pivot, so any pair of
 currencies is two lookups — and ``users.base_currency`` says what to report in.
@@ -96,8 +97,34 @@ def _rehash(conn: Connection) -> None:
         last_id = rows[-1][0]
 
 
+def _preflight_foreign_history(conn: Connection) -> None:
+    """
+    Refuse to relabel foreign-currency history as rubles.
+
+    Legacy upgrades never interpreted ``accounts.currency``: amounts were plain
+    rubles whatever the label said. Guessing that a foreign label proves a real
+    foreign denomination would invent history, and copying such an amount into
+    the ruble reporting column would hide it, so the operator must decide
+    before the migration runs.
+    """
+    count = conn.exec_driver_sql(
+        "SELECT COUNT(*) FROM transactions t JOIN accounts a ON a.id = t.account_id"
+        " WHERE UPPER(TRIM(a.currency)) NOT IN ('', 'RUB')"
+    ).fetchone()[0]
+    if count:
+        raise RuntimeError(
+            f"migration 0024 found {count} transaction(s) on accounts whose legacy"
+            " currency label is not RUB. Before 0024 the label was ignored and every"
+            " amount was reported in rubles, so the migration cannot tell whether the"
+            " money really is foreign. Correct the account labels (if the money is"
+            " rubles) or export, reprice and re-import the history (docs/currencies.md)"
+            " before running this migration."
+        )
+
+
 def upgrade() -> None:
     """Add dated transaction currencies and reporting amounts."""
+    _preflight_foreign_history(op.get_bind())
     op.execute("ALTER TABLE users ADD COLUMN base_currency TEXT NOT NULL DEFAULT 'RUB'")
     op.execute("ALTER TABLE transactions ADD COLUMN currency TEXT NOT NULL DEFAULT ''")
     op.execute("ALTER TABLE transactions ADD COLUMN base_amount INTEGER NOT NULL DEFAULT 0")

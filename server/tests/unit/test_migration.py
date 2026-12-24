@@ -658,9 +658,7 @@ def test_connection_conversion_to_user_level(tmp_path: pathlib.Path) -> None:
     c.close()
 
 
-@pytest.mark.parametrize(
-    ("legacy_currency", "expected_currency"), [("RUB", "RUB"), (" usd ", "USD"), ("   ", "RUB")]
-)
+@pytest.mark.parametrize(("legacy_currency", "expected_currency"), [("RUB", "RUB"), ("   ", "RUB")])
 def test_currency_migration_backfills_history_and_dedup_hash(
     tmp_path: pathlib.Path, legacy_currency: str, expected_currency: str
 ) -> None:
@@ -704,6 +702,69 @@ def test_currency_migration_backfills_history_and_dedup_hash(
                     " VALUES ('2026-01-06', -1, ?, 991, 'new-hash')",
                     (invalid,),
                 )
+    finally:
+        connection.close()
+
+
+def _memory_of_rubles(
+    db_path: pathlib.Path,
+    accounts: list[tuple[int, str]],
+    transactions: list[tuple[int, int]],
+) -> None:
+    """Build a 0023 database from (account_id, currency) and (account_id, amount)."""
+    command.upgrade(_alembic_config(db_path), "0023")
+    with sqlite3.connect(db_path) as connection:
+        connection.execute(
+            "INSERT INTO users (id, email, email_canonical, password_hash, created_at)"
+            " VALUES (1, 'currency@example.com', 'currency@example.com', 'hash', '2026-01-01')"
+        )
+        for account_id, currency in accounts:
+            connection.execute(
+                "INSERT INTO accounts (id, user_id, name, type, currency, sort)"
+                " VALUES (?, 1, ?, 'card', ?, ?)",
+                (account_id, f"Account {account_id}", currency, account_id),
+            )
+        for account_id, amount in transactions:
+            connection.execute(
+                "INSERT INTO transactions (id, date, amount, description, account_id, hash)"
+                " VALUES (?, '2026-01-05T12:00:00', ?, 'Purchase', ?, 'old-hash')",
+                (account_id, amount, account_id),
+            )
+
+
+def test_mixed_currency_history_stops_with_an_actionable_preflight(
+    tmp_path: pathlib.Path,
+) -> None:
+    """A USD purchase must not silently enter RUB totals as 1:1 (issue #201)."""
+    db_path = tmp_path / "mixed-upgrade.db"
+    _memory_of_rubles(
+        db_path,
+        accounts=[(991, "RUB"), (992, "usd")],
+        transactions=[(991, -250), (992, -100)],
+    )
+    with pytest.raises(RuntimeError, match="legacy currency label is not RUB"):
+        command.upgrade(_alembic_config(db_path), "head")
+    check = sqlite3.connect(db_path)
+    try:
+        assert check.execute("SELECT version_num FROM alembic_version").fetchone()[0] == "0023"
+        added = check.execute(
+            "SELECT COUNT(*) FROM pragma_table_info('transactions')"
+            " WHERE name IN ('currency', 'base_amount')"
+        ).fetchone()[0]
+        assert added == 0  # the ledger was left exactly as it was
+    finally:
+        check.close()
+
+
+def test_a_foreign_label_without_history_migrates(tmp_path: pathlib.Path) -> None:
+    """An empty account is only a label, so it is kept for history to adopt."""
+    db_path = tmp_path / "label-upgrade.db"
+    _memory_of_rubles(db_path, accounts=[(991, "usd"), (992, "RUB")], transactions=[(992, -250)])
+    command.upgrade(_alembic_config(db_path), "head")
+    connection = connect(db_path)
+    try:
+        assert _row(connection, "SELECT currency FROM accounts WHERE id=991")["currency"] == "USD"
+        assert _revision(connection) == HEAD
     finally:
         connection.close()
 

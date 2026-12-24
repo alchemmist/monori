@@ -1,4 +1,19 @@
 ALTER TABLE users ADD COLUMN base_currency TEXT NOT NULL DEFAULT 'RUB';
+DO $preflight$
+DECLARE foreign_rows BIGINT;
+BEGIN
+  SELECT COUNT(*) INTO foreign_rows
+  FROM transactions t JOIN accounts a ON a.id = t.account_id
+  WHERE UPPER(TRIM(a.currency)) NOT IN ('', 'RUB');
+  IF foreign_rows > 0 THEN
+    RAISE EXCEPTION USING ERRCODE = 'check_violation',
+      MESSAGE = 'postgres 0024 found ' || foreign_rows
+                || ' transaction(s) on accounts whose legacy currency label is not RUB',
+      HINT = 'Before 0024 the label was ignored and every amount was reported in rubles;'
+             || ' correct the labels or reprice the history (docs/currencies.md) first';
+  END IF;
+END
+$preflight$;
 ALTER TABLE transactions ADD COLUMN currency TEXT NOT NULL DEFAULT '';
 ALTER TABLE transactions ADD COLUMN base_amount BIGINT NOT NULL DEFAULT 0;
 UPDATE accounts SET currency = COALESCE(NULLIF(UPPER(TRIM(currency)), ''), 'RUB');
