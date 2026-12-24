@@ -101,6 +101,15 @@ describe("TransactionsPage", () => {
         return setData.mock.calls[0]?.[1] as string | undefined;
     }
 
+    it("clears selected transactions on Escape", async () => {
+        seed({ accounts, transactions: [tx(1), tx(2)] });
+        const { user } = renderUI(<TransactionsPage />);
+        await user.click(screen.getByLabelText("Select all transactions"));
+        expect(screen.getByLabelText("Deselect all transactions")).toBeChecked();
+        await user.keyboard("{Escape}");
+        expect(screen.getByLabelText("Select all transactions")).not.toBeChecked();
+    });
+
     it("selects and copies the full filtered ledger across virtual windows", async () => {
         seed({
             accounts,

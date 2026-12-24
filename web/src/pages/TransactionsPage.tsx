@@ -970,7 +970,11 @@ function TransactionList({ createRule }: TransactionsProps) {
         (!native && snapshot.transactions.length < (snapshot.transactionsTotal ?? 0));
     const restoring = useLedgerReloadScroll(pending, incomplete);
 
-    const selectAll = useEffectEvent((event: KeyboardEvent) => {
+    const handleSelectionKey = useEffectEvent((event: KeyboardEvent) => {
+        if (event.key === "Escape") {
+            if (hasSelection && !event.repeat && ledgerShortcut(event)) setSelected(new Set());
+            return;
+        }
         if (
             !(event.ctrlKey || event.metaKey) ||
             event.altKey ||
@@ -1020,10 +1024,10 @@ function TransactionList({ createRule }: TransactionsProps) {
         event.preventDefault();
     });
     useEffect(() => {
-        document.addEventListener("keydown", selectAll);
+        document.addEventListener("keydown", handleSelectionKey);
         document.addEventListener("copy", copySelected);
         return () => {
-            document.removeEventListener("keydown", selectAll);
+            document.removeEventListener("keydown", handleSelectionKey);
             document.removeEventListener("copy", copySelected);
         };
     }, []);
