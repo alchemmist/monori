@@ -37,14 +37,14 @@ def _responses(monkeypatch: pytest.MonkeyPatch, *replies: JsonObject | int) -> l
     pending = iter(replies)
     requests: list[httpx.Request] = []
 
-    def send(_client: httpx.Client, request: httpx.Request, **_kwargs: object) -> httpx.Response:
+    def send(_transport: httpx.HTTPTransport, request: httpx.Request) -> httpx.Response:
         requests.append(request)
         reply = next(pending)
         if isinstance(reply, int):
             return httpx.Response(reply, text="private provider error", request=request)
         return httpx.Response(HTTPStatus.OK, json=reply, request=request)
 
-    monkeypatch.setattr(httpx.Client, "send", send)
+    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", send)
     return requests
 
 

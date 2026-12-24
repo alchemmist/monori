@@ -108,8 +108,7 @@ still T-Bank-shaped; pluggable per-bank parsers are planned in issue #1.
 ## FNS receipts (My Receipts Online)
 
 Open **Transactions → FNS receipts**. Enter the phone number you use for
-[My Receipts Online](https://lkdr.nalog.ru/login), review the consent and
-start sync. Complete the CAPTCHA and enter the SMS code in Monori. Sign-in
+My Receipts Online, review the FNS consent linked in the dialog and start sync. Complete the CAPTCHA and enter the SMS code in Monori. Sign-in
 runs in the sync worker's browser. The server stores the phone number and
 session encrypted. No external exporter or file upload is needed. This is
 one connection across your accounts, not a replacement for a bank login.

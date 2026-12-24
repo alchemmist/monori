@@ -46,11 +46,13 @@ _DIGIT = 'input[type="tel"][maxlength="1"]'
 _SUBMIT = 'button[type="submit"]'
 _CAPTCHA = 'iframe[src^="https://captcha-api.yandex.ru/"][title="SmartCaptcha {}"]:visible'
 _SMS_LENGTH = 6
-_STORAGE = """() => {
+_STORAGE = """
+() => {
     const read = key => localStorage.getItem(key) || sessionStorage.getItem(key);
     return {token: read('auth.token'), refreshToken: read('refresh.token'),
             sourceDeviceId: read('sourceDeviceId')};
-}"""
+}
+"""
 
 
 def _phone(credentials: JsonObject) -> str:

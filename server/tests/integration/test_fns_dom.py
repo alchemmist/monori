@@ -17,7 +17,8 @@ pytestmark = pytest.mark.skipif(
     os.getenv("MONORI_TEST_CHROMIUM") != "1", reason="Requires Playwright Chromium"
 )
 
-_LOGIN = """<form><input type="tel"><label><input type="checkbox">Consent</label>
+_LOGIN = """
+<form><input type="tel"><label><input type="checkbox">Consent</label>
 <div id="captcha-container"><iframe title="SmartCaptcha checkbox" width="180" height="70"
     src="https://captcha-api.yandex.ru/checkbox.html"></iframe></div>
 <button type="submit" disabled>Send SMS</button></form>
@@ -51,7 +52,8 @@ form.onsubmit = event => {
         }
     };
 };
-</script>"""
+</script>
+"""
 
 
 def _intercept(monkeypatch: pytest.MonkeyPatch, *, redirect: bool = False) -> list[str]:
@@ -68,15 +70,19 @@ def _intercept(monkeypatch: pytest.MonkeyPatch, *, redirect: bool = False) -> li
         elif url.endswith("/checkbox.html"):
             handler.fulfill(
                 content_type="text/html",
-                body="""<button style="width:140px;height:40px"
-                    onclick="parent.postMessage('clicked','*')">Click</button>""",
+                body="""
+                    <button style="width:140px;height:40px"
+                    onclick="parent.postMessage('clicked','*')">Click</button>
+                """,
             )
         elif url.endswith("/advanced.html"):
             handler.fulfill(
                 content_type="text/html",
-                body="""<input type="submit" role="checkbox">
+                body="""
+                    <input type="submit" role="checkbox">
                     <input onkeydown="if (event.key === 'Enter')
-                    parent.postMessage(this.value,'*')">""",
+                    parent.postMessage(this.value,'*')">
+                """,
             )
         elif url.endswith("/verify"):
             codes.append(handler.request.post_data or "")
@@ -84,16 +90,16 @@ def _intercept(monkeypatch: pytest.MonkeyPatch, *, redirect: bool = False) -> li
         else:
             handler.abort()
 
-    def offline(browser: "Browser", **kwargs: object) -> "Page":
-        page: Page = new_page(browser, **kwargs)
+    def offline(browser: "Browser", *, user_agent: str) -> "Page":
+        page: Page = new_page(browser, user_agent=user_agent)
         page.route("**/*", route)
         return page
 
-    def send(_client: httpx.Client, request: httpx.Request, **_kwargs: object) -> httpx.Response:
+    def send(_transport: httpx.HTTPTransport, request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, json={"hasMore": False, "receipts": []}, request=request)
 
     monkeypatch.setattr(playwright.Browser, "new_page", offline)
-    monkeypatch.setattr(httpx.Client, "send", send)
+    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", send)
     return codes
 
 
