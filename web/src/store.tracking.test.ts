@@ -120,6 +120,9 @@ it("renames tracking accounts and reassigns only to another tracking account", a
     await store.patchAccount(2, { type: "tracking" });
     await store.deleteAccount(2, target);
     expect(snapshot().transactions[0]?.accountId).toBe(target);
+    const transactions = snapshot().transactions;
+    await store.deleteAccount(target);
+    expect(snapshot().transactions).toBe(transactions);
 });
 
 it("converts an incoming budget transaction without borrowing a tracking category", async () => {
