@@ -1,3 +1,4 @@
+import { useStore } from "../store.js";
 import { beforeEach, expect, it } from "vitest";
 import { fireEvent, renderUI, resetStore, screen, seed, tx, within } from "../test/render.jsx";
 import TransactionsPage from "./TransactionsPage.jsx";
@@ -473,4 +474,19 @@ it("restores exact amount and search from the saved URL", async () => {
     expect(screen.getByText("Outgoing")).toBeInTheDocument();
     await user.click(screen.getByTitle("Filter by amount"));
     expect(screen.getByLabelText("Exact amount")).toHaveValue("-123.45");
+});
+
+it("keeps SQL matches independent of search and clears only SQL", async () => {
+    useStore.setState({
+        sqlFilter: { sql: "SELECT id FROM transactions WHERE amount < 0", ids: new Set([1]) },
+    });
+    const { user } = renderUI(<TransactionsPage />);
+    expect(screen.getByText("Outgoing")).toBeInTheDocument();
+    expect(screen.queryByText("Incoming")).not.toBeInTheDocument();
+    await user.type(screen.getByLabelText("Search description or comment"), "Incoming");
+    expect(screen.queryByText("Outgoing")).not.toBeInTheDocument();
+    expect(screen.queryByText("Incoming")).not.toBeInTheDocument();
+    await user.click(screen.getByLabelText("Clear SQL filter"));
+    expect(screen.queryByText("Outgoing")).not.toBeInTheDocument();
+    expect(screen.getByText("Incoming")).toBeInTheDocument();
 });

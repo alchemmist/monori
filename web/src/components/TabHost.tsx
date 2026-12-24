@@ -1,3 +1,4 @@
+import TransactionSqlTab from "./TransactionSqlTab.jsx";
 import { historyIncomplete } from "../engine/kernel.js";
 import { lazy, memo, Suspense, useEffect, useLayoutEffect, useSyncExternalStore } from "react";
 import { syncTabOrder, TAB_STRIP_WIDTH } from "../ui/tabStack.js";
@@ -135,6 +136,7 @@ const HostedTab = memo(function HostedTab({ tab: t }: { tab: TabDescriptor }) {
             <AccountEditHost {...(accountId === undefined ? {} : { accountId })} onClose={close} />
         );
     }
+    if (t.kind === "transaction-sql") return <TransactionSqlTab onClose={close} />;
     if (t.kind === "find-transfers") return <TransferSuggestions onClose={close} />;
     if (t.kind === "tx-new") {
         return <AddTxTab onClose={close} />;

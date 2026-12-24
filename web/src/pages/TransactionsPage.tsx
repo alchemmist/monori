@@ -460,11 +460,21 @@ function TransactionList({ createRule }: TransactionsProps) {
         return [uncategorized, ...clone];
     };
 
+    const sql = useStore((s) => s.sqlFilter);
+    const previousSql = useRef(sql);
+    useEffect(() => {
+        if (previousSql.current !== sql) {
+            previousSql.current = sql;
+            window.scrollTo({ top: 0 });
+            setSelected(new Set());
+        }
+    }, [sql]);
     const local = localTables.get(snapshot);
     local?.waitForRecovery();
     if (
         local &&
-        (query !== "" ||
+        (sql ||
+            query !== "" ||
             link !== null ||
             dateRange ||
             sort ||
@@ -484,11 +494,14 @@ function TransactionList({ createRule }: TransactionsProps) {
         const ledger = local ? peekSeed(snapshot.transactions) : nativeSnapshots.get(snapshot);
         return partial ?? (ledger ? { ledger } : undefined);
     }, [partial, snapshot, local]);
-    const native = [...catFilter, ...acctFilter].every(
-        (id) => id === "none" || (Number.isSafeInteger(Number(id)) && String(Number(id)) === id),
-    )
-        ? source
-        : undefined;
+    const native =
+        !sql &&
+        [...catFilter, ...acctFilter].every(
+            (id) =>
+                id === "none" || (Number.isSafeInteger(Number(id)) && String(Number(id)) === id),
+        )
+            ? source
+            : undefined;
     const info = useMemo(
         () => (native ? facets.parse(local ? local.header.facets : native.ledger.facets()) : null),
         [native, local],
@@ -583,6 +596,10 @@ function TransactionList({ createRule }: TransactionsProps) {
         [combined, info],
     );
 
+    const sqlRows = useMemo(
+        () => (sql ? combined.filter((t) => sql.ids.has(t.id)) : combined),
+        [combined, sql],
+    );
     const amountSourceRows = useMemo(() => {
         const q = query.trim().toLowerCase();
         const ledger =
@@ -592,7 +609,7 @@ function TransactionList({ createRule }: TransactionsProps) {
                     id === "none" ||
                     (Number.isSafeInteger(Number(id)) && String(Number(id)) === id),
             )
-                ? ledgers.get(combined)
+                ? ledgers.get(sqlRows)
                 : undefined;
         if (ledger) {
             const hits = ledger.select({
@@ -605,12 +622,12 @@ function TransactionList({ createRule }: TransactionsProps) {
                 categories: catFilter.filter((id) => id !== "none").map(Number),
                 uncategorized: catFilter.includes("none"),
             });
-            return Array.from(hits, (i) => combined[i]!);
+            return Array.from(hits, (i) => sqlRows[i]!);
         }
         let rows =
             link !== null && linkedRows?.size !== 1
-                ? combined.filter((t) => linkedRows?.ids.has(t.id) === true)
-                : combined;
+                ? sqlRows.filter((t) => linkedRows?.ids.has(t.id) === true)
+                : sqlRows;
         if (dateRange !== null) {
             rows = rows.filter((t) => {
                 const date = t.date.slice(0, 10);
@@ -647,7 +664,7 @@ function TransactionList({ createRule }: TransactionsProps) {
     }, [
         link,
         linkedRows,
-        combined,
+        sqlRows,
         accounts,
         query,
         catFilter,
@@ -692,7 +709,12 @@ function TransactionList({ createRule }: TransactionsProps) {
     // one row tall, so the windowing math below stays on a fixed row height
     const items = useMemo<LedgerItem[]>(() => {
         if (view) return [];
-        const merged = mergeTransferRows(filtered, snapshot.transactions, expanded, sort);
+        const merged = mergeTransferRows(
+            filtered,
+            sql ? sqlRows : snapshot.transactions,
+            expanded,
+            sort,
+        );
         const result: LedgerItem[] = [];
         for (const item of merged) {
             result.push(item);
@@ -712,7 +734,7 @@ function TransactionList({ createRule }: TransactionsProps) {
             );
         }
         return result;
-    }, [filtered, snapshot, expanded, sort, view]);
+    }, [filtered, snapshot, expanded, sort, view, sql, sqlRows]);
 
     // Numeric keys select ordinary transactions; string keys select whole pairs.
     const { selectionKeys, selectionMembers } = useMemo(() => {
@@ -1503,6 +1525,23 @@ function TransactionList({ createRule }: TransactionsProps) {
                         Transactions
                     </h1>
                     <div className="tx-filters">
+                        <div style={{ display: "flex", alignItems: "center" }}>
+                            <Button
+                                size="xs"
+                                variant={sql ? "filled" : "light"}
+                                aria-pressed={!!sql}
+                                onClick={() => openTab("transaction-sql", {}, "transaction-sql")}
+                            >
+                                SQL{sql ? ` · ${sql.ids.size}` : ""}
+                            </Button>
+                            {sql && (
+                                <CloseButton
+                                    aria-label="Clear SQL filter"
+                                    size="sm"
+                                    onClick={() => useStore.setState({ sqlFilter: null })}
+                                />
+                            )}
+                        </div>
                         <FTextInput
                             value={query}
                             onChange={(e) => resetScroll(setQuery)(e.target.value)}

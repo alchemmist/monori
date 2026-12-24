@@ -11,7 +11,7 @@ from httpx2 import Response
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 
-from monori.common.json_values import JsonObject
+from monori.common.json_values import JsonObject, object_value
 from monori.server.app.main import app
 from monori.server.tests.conftest import Api, login_as
 
@@ -236,3 +236,36 @@ def test_mcp_split_target_obeys_the_same_cap_as_http(client: TestClient, api: Ap
         ).json()["result"]
         assert result["isError"] is (index == 0), result
         assert api.tx_by(credit).refund_part_id == (None if index == 0 else parts[1]["uid"])
+
+
+def test_sql_filter(client: TestClient, api: Api) -> None:
+    token = client.post("/api/mcp-token").json()["token"]
+    expense = api.tx("2026-03-01", -1000)
+    api.tx("2026-03-02", 450)
+    other = login_as(client, "another@example.com")
+    second = client.post("/api/mcp-token", headers=other).json()["token"]
+
+    def run(sql: str, key: str = token, *, error: bool = False) -> JsonObject:
+        result = _rpc(
+            client,
+            key,
+            "tools/call",
+            {"name": "filter_transactions_sql", "arguments": {"sql": sql}},
+        ).json()["result"]
+        assert result["isError"] is error, result
+        return object_value(json.loads(result["content"][0]["text"]), "SQL filter")
+
+    query = "WITH expenses AS (SELECT * FROM transactions WHERE amount<0) SELECT * FROM expenses"
+    assert run(query) == {"total": 1, "ids": [expense]}
+    assert run(query, second) == {"total": 0, "ids": []}
+    for statement in (
+        "DELETE FROM transactions",
+        "PRAGMA query_only=OFF",
+        "SELECT * FROM sqlite_master",
+        "ATTACH ':memory:' AS other",
+        "SELECT amount FROM transactions",
+        "SELECT id FROM transactions; SELECT 1",
+        "SELECT id FROM users",
+    ):
+        run(statement, error=True)
+    assert run(query) == {"total": 1, "ids": [expense]}
