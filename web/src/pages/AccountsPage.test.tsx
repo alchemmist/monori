@@ -51,6 +51,25 @@ describe("AccountsPage", () => {
         vi.spyOn(api, "reconcileHistory").mockResolvedValue([]);
     });
 
+    it("keeps the account list mounted until a refresh completes", () => {
+        atDemo();
+        const snapshot = demo();
+        renderUI(<AccountsPage />);
+        const first = row(snapshot.accounts[0]!.name);
+        act(() => {
+            useStore.setState({
+                snapshot: { ...snapshot, accounts: [] },
+                txProgress: { loaded: 1, total: 2 },
+            });
+        });
+        expect(first).toBeVisible();
+        expect(first.closest("[inert]")).not.toBeNull();
+        act(() => {
+            useStore.setState({ txProgress: null });
+        });
+        expect(first).not.toBeInTheDocument();
+    });
+
     it("lists the demo accounts under the page heading", () => {
         atDemo();
         const data = demo();

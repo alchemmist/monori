@@ -566,6 +566,8 @@ it.each([
         ...snapshot,
         transactionsTotal: mode === "mixed" ? 0 : 10,
     });
+    // Exercise cold entry, not a refresh of the complete list installed by seed().
+    if (mode === "loading") useStore.setState({ snapshot: null, loading: true });
     if (mode === "loading" || mode === "budgetLoading")
         vi.mocked(api.transactions).mockReturnValue(new Promise(() => {}));
     else vi.mocked(api.transactions).mockRejectedValue(new Error("offline"));
@@ -578,6 +580,8 @@ it.each([
                 ? "/accounts"
                 : "/budget",
     );
+    if (mode === "loading")
+        await waitFor(() => expect(useStore.getState().txProgress).not.toBeNull());
     if (mode === "budgetLoading") {
         await waitFor(() => expect(useStore.getState().txProgress).not.toBeNull());
         act(() => useStore.setState({ snapshot: { ...snapshot, transactionsTotal: 0 } }));

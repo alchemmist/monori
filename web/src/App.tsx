@@ -334,7 +334,7 @@ export default function App({
                         {txProgress?.start && (page !== "transactions" || TransactionsPage) && (
                             <BeginPaging start={txProgress.start} />
                         )}
-                        {needsHistory && txProgress && <PageLoader />}
+                        {needsHistory && page !== "accounts" && txProgress && <PageLoader />}
                         {needsHistory && incomplete && !txProgress && (
                             <p role="alert">
                                 Transaction history is incomplete. Reload to calculate balances.
@@ -362,7 +362,9 @@ export default function App({
                             ) : (
                                 waiting
                             ))}
-                        {page === "accounts" && !txProgress && !incomplete && <AccountsPage />}
+                        {page === "accounts" && (!incomplete || txProgress) && (
+                            <AccountsPage key={user?.id} />
+                        )}
                         {page === "categories" && <CategoriesPage />}
                         {page === "admin" && user?.isAdmin === true && <AdminPage />}
                         {page === "settings" && (
