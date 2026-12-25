@@ -32,10 +32,10 @@
 
 body:not(:has(.covering)) .layout .page-loader > .mint {
     display: grid;
-    animation: appear 150ms ease-out both;
+    animation: mint-appear 150ms ease-out both;
 }
 
-@keyframes appear {
+@keyframes mint-appear {
     from {
         opacity: 0;
     }

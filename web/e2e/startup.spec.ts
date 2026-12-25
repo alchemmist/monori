@@ -44,7 +44,7 @@ test("the cover paints before JS, survives dashboard staging and blocks clicks",
                 !document.elementFromPoint(10, 10)?.closest(".loader-overlay")
             )
                 document.body.dataset["leak"] = "yes";
-            if (document.querySelector(".loader-overlay")?.getClientRects().length)
+            if (document.querySelector(".loader-overlay")?.getClientRects().length === 1)
                 requestAnimationFrame(check);
         };
         check();
