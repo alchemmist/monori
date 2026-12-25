@@ -47,9 +47,7 @@ def _cutoff(days: int) -> str:
     return (datetime.now(UTC) - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%S")
 
 
-def _count(
-    c: dbmod.DatabaseConnection, sql: str, params: tuple[str, ...] = ()
-) -> int:
+def _count(c: dbmod.DatabaseConnection, sql: str, params: tuple[str, ...] = ()) -> int:
     row = c.execute(sql, params).fetchone()
     if row is None:
         msg = "count query did not return an integer"
