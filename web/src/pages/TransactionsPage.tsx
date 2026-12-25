@@ -735,7 +735,7 @@ function TransactionList({ createRule }: TransactionsProps) {
         return result;
     }, [filtered, snapshot, expanded, sort, view, sql, sqlRows]);
 
-    // Numeric keys select ordinary transactions; string keys select whole pairs.
+    // Numeric keys select single rows, including expanded legs. String keys select whole pairs.
     const { selectionKeys, selectionMembers } = useMemo(() => {
         if (view) return view;
         const selectionMembers = new Map<Id | string, Id | Id[]>();
@@ -752,10 +752,27 @@ function TransactionList({ createRule }: TransactionsProps) {
         });
         return { selectionKeys, selectionMembers };
     }, [items, view]);
+    const legParents = useMemo(() => {
+        const parents = new Map<number, string>();
+        for (const pair of expanded) {
+            if (!selectionMembers.has(pair)) continue;
+            const legs = selectionMembers.get(pair);
+            if (Array.isArray(legs)) for (const id of legs) parents.set(id, pair);
+        }
+        return parents;
+    }, [expanded, selectionMembers]);
     const selected = useMemo(() => {
-        const visible = new Set([...selection].filter((id) => selectionMembers.has(id)));
+        const visible = new Set(
+            [...selection].filter((id) => {
+                const parent = typeof id === "number" ? legParents.get(id) : undefined;
+                return parent !== undefined ? !selection.has(parent) : selectionMembers.has(id);
+            }),
+        );
         return visible.size === selection.size ? selection : visible;
-    }, [selection, selectionMembers]);
+    }, [selection, selectionMembers, legParents]);
+    const partialTransfer = [...selected].some(
+        (id) => typeof id === "number" && legParents.has(id),
+    );
     if (selected !== selection) setSelected(selected);
     const transferIds = useMemo(
         () => [...selected].filter((id) => typeof id === "string"),
@@ -855,7 +872,9 @@ function TransactionList({ createRule }: TransactionsProps) {
         setSelected(new Set());
     };
     const copyLink = async () => {
-        const ids = [...selected].flatMap((id) => selectionMembers.get(id)!);
+        const ids = [...selected].flatMap((id) =>
+            typeof id === "number" ? id : selectionMembers.get(id)!,
+        );
         try {
             const { link: key } = await api.createTransactionLink(ids);
             const url = new URL("/transactions", window.location.origin);
@@ -888,18 +907,7 @@ function TransactionList({ createRule }: TransactionsProps) {
         rowH,
         setMenuId,
     );
-    const selectionBox = (index: number) => {
-        const id = selectionKeys.at(index);
-        if (id == null) return null;
-        const checkbox = (
-            <input
-                type="checkbox"
-                data-selection-index={index}
-                aria-label={`Select ${typeof id === "string" ? "transfer" : "transaction"} ${id}`}
-                checked={selected.has(id)}
-                onChange={(event) => onCheckboxChange(id, event.nativeEvent)}
-            />
-        );
+    const withMenu = (id: Id | string, checkbox: React.ReactNode) => {
         return (
             <>
                 {checkbox}
@@ -924,6 +932,52 @@ function TransactionList({ createRule }: TransactionsProps) {
                 )}
             </>
         );
+    };
+    const legBox = (id: number, pair: string) =>
+        withMenu(
+            id,
+            <input
+                type="checkbox"
+                aria-label={`Select transaction ${id}`}
+                checked={selected.has(pair) || selected.has(id)}
+                onChange={() => {
+                    const legs = selectionMembers.get(pair);
+                    if (!Array.isArray(legs)) return;
+                    const next = new Set(selected);
+                    if (next.delete(pair)) {
+                        for (const other of legs) if (other !== id) next.add(other);
+                    } else if (!next.delete(id)) {
+                        next.add(id);
+                        if (legs.every((leg) => next.has(leg))) {
+                            for (const leg of legs) next.delete(leg);
+                            next.add(pair);
+                        }
+                    }
+                    setSelected(next);
+                    if (!selected.size) setMenuId(id);
+                }}
+            />,
+        );
+    const selectionBox = (index: number) => {
+        const id = selectionKeys.at(index);
+        if (id == null) return null;
+        const checkbox = (
+            <input
+                type="checkbox"
+                data-selection-index={index}
+                aria-label={`Select ${typeof id === "string" ? "transfer" : "transaction"} ${id}`}
+                checked={selected.has(id)}
+                ref={(node) => {
+                    if (node && typeof id === "string" && expanded.has(id)) {
+                        const legs = selectionMembers.get(id);
+                        node.indeterminate =
+                            Array.isArray(legs) && legs.some((leg) => selected.has(leg));
+                    }
+                }}
+                onChange={(event) => onCheckboxChange(id, event.nativeEvent)}
+            />
+        );
+        return withMenu(id, checkbox);
     };
 
     const unmerge = async () => {
@@ -1021,7 +1075,8 @@ function TransactionList({ createRule }: TransactionsProps) {
         for (const item of items) {
             if (item.kind === "transfer" && selected.has(item.transferId))
                 rows.push(item.out, item.in);
-            if (item.kind === "tx" && selected.has(item.tx.id)) rows.push(item.tx);
+            if ((item.kind === "tx" || item.kind === "leg") && selected.has(item.tx.id))
+                rows.push(item.tx);
         }
         return rows;
     }, [filtered, items, selected, nativeSelection]);
@@ -1145,7 +1200,11 @@ function TransactionList({ createRule }: TransactionsProps) {
                 }
                 className={`cat-row${leg ? " tx-row_leg" : ""}${splitPart ? " tx-row_leg" : ""}${t.hidden === true ? " tx-hidden-row" : ""}`}
             >
-                <td className="tx-selection">{selectionBox(index)}</td>
+                <td className="tx-selection">
+                    {leg && !splitPart && t.transferId != null
+                        ? legBox(transactionId, t.transferId)
+                        : selectionBox(index)}
+                </td>
                 {visible.includes("Date") && (
                     <td style={{ textAlign: "left" }} className="tx-cell num tx-date">
                         {editable ? (
@@ -1427,100 +1486,110 @@ function TransactionList({ createRule }: TransactionsProps) {
                         onClick={() => void copyLink()}
                     />
                 )}
-                {transferIds.length === 0 && !mixedVisibility && (
-                    <Action
-                        label={`${restore ? "Unhide" : "Hide"} transaction${selected.size === 1 ? "" : "s"}`}
-                        icon={restore ? Eye : EyeSlash}
-                        onClick={changeVisibility}
-                    />
-                )}
-                {canSplit && (
-                    <Action
-                        label={
-                            single
-                                ? (single.splits?.length ?? 0) > 0
-                                    ? "Edit split"
-                                    : "Split transaction"
-                                : "Split transactions"
-                        }
-                        tooltip={single ? undefined : "Open a split tab for each transaction"}
-                        icon={Scissors}
-                        onClick={() => {
-                            if (openSplitTabs(bulkSelection?.ids ?? chosen.map((t) => t.id)))
-                                setSelected(new Set());
-                        }}
-                    />
-                )}
-                {canConvert && (
-                    <Action
-                        label="Convert to transfer"
-                        tooltip="Create a matching transfer entry"
-                        icon={Shuffle}
-                        onClick={() => setConverting(single)}
-                    />
-                )}
-                {single && (single.splits?.length ?? 0) === 0 && single.amount > 0 && (
+                {!partialTransfer && (
                     <>
-                        <Action
-                            label={
-                                single.refundOfId != null ? "Change refund link" : "Mark as refund"
-                            }
-                            icon={ArrowUturnCcwLeft}
-                            onClick={() => setRefunding(single)}
-                        />
-                        {single.refundOfId != null && (
+                        {transferIds.length === 0 && !mixedVisibility && (
                             <Action
-                                label="Unlink refund"
-                                icon={LinkSlash}
-                                onClick={() =>
-                                    void unlinkRefund(single.id).catch((error: unknown) =>
-                                        notify({
-                                            title: "Failed to unlink refund",
-                                            theme: "danger",
-                                            content: String(error),
-                                        }),
-                                    )
-                                }
+                                label={`${restore ? "Unhide" : "Hide"} transaction${selected.size === 1 ? "" : "s"}`}
+                                icon={restore ? Eye : EyeSlash}
+                                onClick={changeVisibility}
                             />
                         )}
+                        {canSplit && (
+                            <Action
+                                label={
+                                    single
+                                        ? (single.splits?.length ?? 0) > 0
+                                            ? "Edit split"
+                                            : "Split transaction"
+                                        : "Split transactions"
+                                }
+                                tooltip={
+                                    single ? undefined : "Open a split tab for each transaction"
+                                }
+                                icon={Scissors}
+                                onClick={() => {
+                                    if (
+                                        openSplitTabs(bulkSelection?.ids ?? chosen.map((t) => t.id))
+                                    )
+                                        setSelected(new Set());
+                                }}
+                            />
+                        )}
+                        {canConvert && (
+                            <Action
+                                label="Convert to transfer"
+                                tooltip="Create a matching transfer entry"
+                                icon={Shuffle}
+                                onClick={() => setConverting(single)}
+                            />
+                        )}
+                        {single && (single.splits?.length ?? 0) === 0 && single.amount > 0 && (
+                            <>
+                                <Action
+                                    label={
+                                        single.refundOfId != null
+                                            ? "Change refund link"
+                                            : "Mark as refund"
+                                    }
+                                    icon={ArrowUturnCcwLeft}
+                                    onClick={() => setRefunding(single)}
+                                />
+                                {single.refundOfId != null && (
+                                    <Action
+                                        label="Unlink refund"
+                                        icon={LinkSlash}
+                                        onClick={() =>
+                                            void unlinkRefund(single.id).catch((error: unknown) =>
+                                                notify({
+                                                    title: "Failed to unlink refund",
+                                                    theme: "danger",
+                                                    content: String(error),
+                                                }),
+                                            )
+                                        }
+                                    />
+                                )}
+                            </>
+                        )}
+                        {transferIds.length === selected.size && (
+                            <Action
+                                label="Unmerge"
+                                tooltip="Separate transfers into individual transactions"
+                                icon={CodeFork}
+                                onClick={() => void unmerge()}
+                            />
+                        )}
+                        {canMerge && (
+                            <Action
+                                label="Merge as transfer"
+                                icon={CodeMerge}
+                                onClick={() => setMerging(true)}
+                            />
+                        )}
+                        <Action
+                            label={
+                                transferIds.length === 1 && selected.size === 1
+                                    ? "Delete both transactions"
+                                    : selected.size === 1
+                                      ? "Delete transaction"
+                                      : "Delete transactions"
+                            }
+                            icon={TrashBin}
+                            danger
+                            onClick={() => {
+                                const legs =
+                                    nativeSelection?.filter((t) => t.transferId != null) ??
+                                    items.flatMap((item) =>
+                                        item.kind === "transfer" && selected.has(item.transferId)
+                                            ? [item.out, item.in]
+                                            : [],
+                                    );
+                                setDeleting(bulkSelection?.read() ?? [...chosen, ...legs]);
+                            }}
+                        />
                     </>
                 )}
-                {transferIds.length === selected.size && (
-                    <Action
-                        label="Unmerge"
-                        tooltip="Separate transfers into individual transactions"
-                        icon={CodeFork}
-                        onClick={() => void unmerge()}
-                    />
-                )}
-                {canMerge && (
-                    <Action
-                        label="Merge as transfer"
-                        icon={CodeMerge}
-                        onClick={() => setMerging(true)}
-                    />
-                )}
-                <Action
-                    label={
-                        transferIds.length === 1 && selected.size === 1
-                            ? "Delete both transactions"
-                            : selected.size === 1
-                              ? "Delete transaction"
-                              : "Delete transactions"
-                    }
-                    icon={TrashBin}
-                    danger
-                    onClick={() => {
-                        const legs =
-                            nativeSelection?.filter((t) => t.transferId != null) ??
-                            items.flatMap((item) =>
-                                item.kind === "transfer" && selected.has(item.transferId)
-                                    ? [item.out, item.in]
-                                    : [],
-                            );
-                        setDeleting(bulkSelection?.read() ?? [...chosen, ...legs]);
-                    }}
-                />
             </>
         );
     }
@@ -1780,13 +1849,16 @@ function TransactionList({ createRule }: TransactionsProps) {
                                     }
                                     disabled={!selectionMembers.size}
                                     checked={
-                                        hasSelection && selected.size === selectionMembers.size
+                                        hasSelection &&
+                                        !partialTransfer &&
+                                        selected.size === selectionMembers.size
                                     }
                                     ref={(node) => {
                                         if (node)
                                             node.indeterminate =
                                                 hasSelection &&
-                                                selected.size < selectionMembers.size;
+                                                (partialTransfer ||
+                                                    selected.size < selectionMembers.size);
                                     }}
                                     onChange={() =>
                                         setSelected(

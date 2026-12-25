@@ -202,6 +202,30 @@ describe("TransactionsPage", () => {
         expect(
             dock.getByRole("link", { name: "Open transaction in Yandex Pay — Savings" }),
         ).toHaveAttribute("href", credit);
+        await user.keyboard("{Escape}");
+        await user.click(screen.getByLabelText("Show both transactions"));
+        const out = screen.getByLabelText("Select transaction 1");
+        const incoming = screen.getByLabelText("Select transaction 2");
+        const pair = screen.getByLabelText("Select transfer a");
+        expect(pair).not.toBeChecked();
+        await user.click(out);
+        expect(pair).toBePartiallyChecked();
+        expect(
+            within(await screen.findByRole("menu")).getByRole("menuitem", {
+                name: /Open transaction in T-Bank/,
+            }),
+        ).toHaveAttribute("href", debit);
+        expect(dock.getByRole("link")).toHaveAttribute("href", debit);
+        expect(dock.queryByRole("button", { name: /Delete|Unmerge|Split/ })).toBeNull();
+        await user.click(incoming);
+        expect(pair).toBeChecked();
+        expect(dock.getAllByRole("link")).toHaveLength(2);
+        await user.click(out);
+        expect(incoming).toBeChecked();
+        expect(dock.getByRole("link")).toHaveAttribute("href", credit);
+        await user.click(pair);
+        expect(out).toBeChecked();
+        expect(incoming).toBeChecked();
     });
 
     it("shows a bank action in the dock only for a single linked transaction", async () => {
