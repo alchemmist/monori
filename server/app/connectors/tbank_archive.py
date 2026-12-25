@@ -3,6 +3,7 @@
 
 import json
 import re
+from collections import Counter
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from time import monotonic
@@ -11,9 +12,9 @@ from urllib.parse import urlsplit
 
 from monori.server.app.connectors.bank_links import operation_ref, tbank_operation_stamp
 from monori.server.app.connectors.base import SyncRow
+from monori.server.app.connectors.diagnostics import log
 from monori.server.app.connectors.playwright import Page, PlaywrightError
 from monori.server.app.connectors.tbank_feed import (
-    MAX_SECONDS,
     SCROLL_BOTTOM,
     check_location,
     scope_issue,
@@ -24,23 +25,35 @@ from monori.server.app.value_types import bank_amount
 if TYPE_CHECKING:
     from playwright.sync_api import Request
 
-_IDLE_POLLS = 12
+_START_POLLS = 40
+_IDLE_POLLS = 20
+_ARCHIVE_SECONDS = 360
 
 
-def _detail(item: object, account: str) -> SyncRow | None:
-    if (
-        not isinstance(item, dict)
-        or str(item.get("account", "")) != account
-        or item.get("status") != "OK"
-    ):
+def _detail(item: dict[str, object], account: str, stats: Counter[str]) -> SyncRow | None:
+    stats["candidates"] += 1
+    if str(item.get("account", item.get("accountId", ""))) != account:
+        stats["account"] += 1
+        return None
+    if item.get("status") != "OK":
+        stats["status"] += 1
         return None
     stamp = item.get("operationTime")
     if isinstance(stamp, dict):
         stamp = stamp.get("milliseconds")
-    ref = operation_ref("tbank", f"?operationId={item.get('id')}&operationTime={stamp}")
+    identity = item.get("operationId", item.get("id"))
+    ref = operation_ref("tbank", f"?operationId={identity}&operationTime={stamp}")
     money = item.get("accountAmount") or item.get("amount")
     if not ref or not isinstance(money, dict):
+        stats["identity_or_amount"] += 1
         return None
+    row = _posting(item, money, ref)
+    if row is None:
+        stats["posting"] += 1
+    return row
+
+
+def _posting(item: dict[str, object], money: dict[str, object], ref: str) -> SyncRow | None:
     currency = money.get("currency")
     if isinstance(currency, dict):
         currency = currency.get("name")
@@ -67,46 +80,51 @@ def _detail(item: object, account: str) -> SyncRow | None:
     )
 
 
-def _operations(data: object) -> list[object]:
-    if not isinstance(data, dict) or data.get("resultCode", "OK") != "OK":
-        return []
-    payload = data.get("payload")
-    if isinstance(payload, dict):
-        payload = payload.get("operations")
-    return payload if isinstance(payload, list) else []
+def _operations(data: object) -> Iterator[dict[str, object]]:
+    """Walk batched results and grouped pages without depending on an endpoint name."""
+    if isinstance(data, dict):
+        if data.get("resultCode", "OK") != "OK":
+            return
+        if "operationTime" in data:
+            yield data
+        for value in data.values():
+            yield from _operations(value)
+    elif isinstance(data, list):
+        for value in data:
+            yield from _operations(value)
 
 
-def _items(request: "Request") -> list[object]:
-    if request.resource_type not in ("xhr", "fetch") or "operations" not in urlsplit(
-        request.url
-    ).path.split("/"):
-        return []
+def _bank_json(request: "Request", stats: Counter[str]) -> object:
+    if request.resource_type not in ("xhr", "fetch"):
+        return None
     url = urlsplit(request.url)
-    if url.scheme != "https" or url.hostname not in (
-        "www.tbank.ru",
-        "api.tbank.ru",
-        "tbank.ru",
+    if url.scheme != "https" or url.hostname not in ("www.tbank.ru", "api.tbank.ru", "tbank.ru"):
+        return None
+    stats["requests"] += 1
+    response = request.response()
+    if (
+        not response
+        or not response.ok
+        or "json" not in response.headers.get("content-type", "").lower()
     ):
-        return []
-    try:
-        response = request.response()
-        if not response or not response.ok:
-            return []
-        body = response.body()
-        if len(body) > MAX_BATCH_BYTES:
-            return []
-        return _operations(json.loads(body, parse_float=str))
-    except (PlaywrightError, ValueError, RecursionError):
-        return []
+        return None
+    body = response.body()
+    if len(body) > MAX_BATCH_BYTES:
+        return None
+    stats["json"] += 1
+    return json.loads(body, parse_float=str)
 
 
-def _merge(rows: dict[str, SyncRow | None], items: list[object], account: str) -> None:
-    for item in items:
+def _merge(
+    rows: dict[str, SyncRow | None], data: object, account: str, stats: Counter[str]
+) -> None:
+    for item in _operations(data):
         if len(rows) >= MAX_BATCH_ROWS:
             break
-        row = _detail(item, account)
+        row = _detail(item, account, stats)
         if row and row.bank_operation and rows.setdefault(row.bank_operation, row) != row:
             rows[row.bank_operation] = None
+            stats["conflicts"] += 1
 
 
 @contextmanager
@@ -120,29 +138,43 @@ def archive_links(
         yield lambda: ()
         return
     rows: dict[str, SyncRow | None] = {}
+    stats: Counter[str] = Counter()
 
     def finished(request: "Request") -> None:
-        if not scope_issue(page.url, expected):
-            _merge(rows, _items(request), account)
-
-    def collect() -> tuple[SyncRow, ...]:
-        deadline = monotonic() + MAX_SECONDS
-        for _ in range(_IDLE_POLLS):
-            if rows or cancelled():
-                break
-            page.wait_for_timeout(250)
-        idle = 0
-        while rows and idle < _IDLE_POLLS and monotonic() < deadline and not cancelled():
-            check_location(page, expected)
-            before = len(rows)
-            moved = page.evaluate(SCROLL_BOTTOM)
-            page.wait_for_timeout(250)
-            idle = idle + 1 if not moved and len(rows) == before else 0
-        check_location(page, expected)
-        return tuple(row for row in rows.values() if row is not None)
+        if scope_issue(page.url, expected):
+            stats["out_of_scope"] += 1
+            return
+        try:
+            data = _bank_json(request, stats)
+            if not scope_issue(page.url, expected):
+                _merge(rows, data, account, stats)
+        except (PlaywrightError, ValueError, RecursionError):
+            stats["unreadable"] += 1
 
     listen("requestfinished", finished)
     try:
-        yield collect
+        yield lambda: _collect(page, expected, rows, cancelled)
     finally:
         remove("requestfinished", finished)
+        log.info(
+            "bank_sync bank=tbank stage=archive_scan unique=%d counts=%s", len(rows), dict(stats)
+        )
+
+
+def _collect(
+    page: Page, expected: str, rows: dict[str, SyncRow | None], cancelled: Callable[[], bool]
+) -> tuple[SyncRow, ...]:
+    deadline = monotonic() + _ARCHIVE_SECONDS
+    for _ in range(_START_POLLS):
+        if rows or cancelled():
+            break
+        page.wait_for_timeout(250)
+    idle = 0
+    while rows and idle < _IDLE_POLLS and monotonic() < deadline and not cancelled():
+        check_location(page, expected)
+        before = len(rows)
+        moved = page.evaluate(SCROLL_BOTTOM)
+        page.wait_for_timeout(250)
+        idle = idle + 1 if not moved and len(rows) == before else 0
+    check_location(page, expected)
+    return tuple(row for row in rows.values() if row is not None)
