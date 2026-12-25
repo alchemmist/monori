@@ -83,8 +83,10 @@ For English Qwen highlights, set the Actions secret `RELEASE_LITELLM_API_KEY`
 and variables `RELEASE_LITELLM_BASE_URL` (HTTPS API root including `/v1`) and
 `RELEASE_LITELLM_MODEL` (Qwen alias). Use a dedicated key and a trusted endpoint:
 the latest 40 first-parent commit messages and associated PR and closing issue
-titles and descriptions may be sent there. Without configuration or on inference
-failure, highlights use PR titles and direct commit subjects. The collapsed
+titles and descriptions may be sent there. Each PR (or commit without a PR)
+gets its own bounded model request and a level-four heading with one to three
+bullets. If a request fails, only that section falls back to the PR title or
+commit subject. The collapsed
 commit list links to the full history if the release body would be too large.
 
 Run `python3 -m unittest discover -s scripts/release` to test publication offline.
