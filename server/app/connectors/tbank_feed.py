@@ -97,7 +97,7 @@ READ = (
 }
 """.replace("__OPERATIONS_PATH__", ROUTES["tbank"][1])
 )
-SCROLL = (
+_SCROLL = (
     "() => {"
     + _SELECTORS
     + """
@@ -106,10 +106,17 @@ SCROLL = (
     /auto|scroll/.test(getComputedStyle(box).overflowY))) box = box.parentElement;
  box ||= document.scrollingElement;
  const start = box.scrollTop;
- box.scrollBy({top: Math.max(1, Math.floor(box.clientHeight * 0.7)), behavior: "instant"});
+ __ADVANCE__
  return box.scrollTop > start;
 }
 """
+)
+SCROLL = _SCROLL.replace(
+    "__ADVANCE__",
+    'box.scrollBy({top: Math.max(1, Math.floor(box.clientHeight * 0.7)), behavior: "instant"});',
+)
+SCROLL_BOTTOM = _SCROLL.replace(
+    "__ADVANCE__", 'box.scrollTo({top: box.scrollHeight, behavior: "instant"});'
 )
 _MOSCOW = ZoneInfo("Europe/Moscow")
 _MONTHS = [

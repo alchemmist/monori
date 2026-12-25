@@ -63,6 +63,7 @@ from monori.server.app.connectors.playwright import (
     PlaywrightError,
     PlaywrightTimeoutError,
 )
+from monori.server.app.connectors.tbank_archive import archive_links
 from monori.server.app.connectors.tbank_feed import (
     FeedLimitError,
     FeedUnavailableError,
@@ -251,7 +252,12 @@ def _attach_statement_links(rows: tuple[SyncRow, ...], details: tuple[SyncRow, .
     """Use only one-to-one matches. Never append a partial feed to the statement."""
 
     def key(row: SyncRow) -> tuple[str, int, str, str]:
-        return row.date, row.amount, row.currency or "RUB", row.description
+        return (
+            row.date,
+            row.amount,
+            row.currency or "RUB",
+            " ".join(row.description.casefold().split()),
+        )
 
     counts = Counter(map(key, rows))
     counts_feed = Counter(map(key, details))
@@ -754,8 +760,23 @@ class TBankPlaywrightConnector(PlaywrightConnector):
         for attempt in range(2):
             try:
                 self.journey.mark("operations_open")
-                self._open_period(page, url)
-                self.journey.mark("operations_read")
+                account = (
+                    (self.account_ref or "").strip() if plan.period.start == ALL_TIME_START else ""
+                )
+                with archive_links(page, url, account, self.cancelled.is_set) as collect:
+                    self._open_period(page, url)
+                    self.journey.mark("operations_read")
+                    archive = collect() if account else ()
+                if archive:
+                    self.journey.mark("feed_transactions")
+                    return SyncBatch(
+                        window=plan.period,
+                        rows=tuple(
+                            row
+                            for row in archive
+                            if plan.period.contains(date.fromisoformat(row.date[:10]))
+                        ),
+                    )
                 rows = self._period_feed(page, plan, url)
             except FeedUnavailableError:
                 return None
@@ -826,6 +847,12 @@ class TBankPlaywrightConnector(PlaywrightConnector):
             statement = _range_statement(decode_statement(path.read_bytes()), plan, self.journey)
             if details:
                 _attach_statement_links(statement.rows, details)
+                logging.getLogger(__name__).info(
+                    "T-Bank statement links: collected=%d matched=%d rows=%d",
+                    len(details),
+                    sum(bool(row.bank_operation) for row in statement.rows),
+                    len(statement.rows),
+                )
             return statement
 
     def _open_export(self, page: _Page, url: str) -> None:

@@ -19,18 +19,18 @@ profiles:
     default:
         runner: ubuntu-latest
         setup:
-            - uses: actions/checkout@v7
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
               with:
                   fetch-depth: "0"
                   persist-credentials: "false"
-            - uses: actions/setup-node@v7
+            - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
               with:
                   node-version: "22"
                   cache: npm
                   cache-dependency-path: |
                       web/package.json
                       tools/frontend-perf/package.json
-            - uses: astral-sh/setup-uv@v7
+            - uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9
               with:
                   enable-cache: "true"
                   cache-dependency-glob: |
@@ -78,7 +78,8 @@ operations:
             make MFK_PYTHON="$(uv python find 3.15)" mfk-parity
             scripts/release/package-mfk.sh "$RUNNER_TEMP/mfk"
             make mfk-compare
-            export PATH="$(pg_config --bindir):$PATH"
+            pg_bin=$(pg_config --bindir)
+            export PATH="$pg_bin:$PATH"
             bash scripts/pgtests/run.sh -k 'test_refund_upgrade or test_financial_writes or test_refund_part or test_mcp_split or test_load_trace'
     workflow-graph:
         title: Workflow graph validation
@@ -223,6 +224,15 @@ operations:
     audit:
         title: Dependency and security audit
         run: make audit
+    coverage-full:
+        title: Full coverage
+        steps:
+            - run: make coverage
+            - run: make coverage-baseline
+            - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+              with:
+                  path: coverage-baseline
+                  key: coverage-baseline-v1-${{ github.sha }}
     release-accept:
         profile: release
         steps:
@@ -387,37 +397,6 @@ flows:
             audit:
                 needs:
                     - build
-    main:
-        trigger:
-            push:
-                branches:
-                    - main
-        nodes:
-            workflow-graph: {}
-            finance-kernel: {}
-            fmt-check: {}
-            triple-quotes: {}
-            suppressions: {}
-            shared-select: {}
-            shared-calendar: {}
-            hardcoded-colors: {}
-            docs-links: {}
-            lint: {}
-            object-annotations: {}
-            type-casts: {}
-            type: {}
-            analyze: {}
-            time-bombs: {}
-            test-fast: {}
-            test-medium: {}
-            test-slow: {}
-            flaky-tests: {}
-            build: {}
-            coverage: {}
-            mutation: {}
-            bundle-size: {}
-            frontend-performance: {}
-            audit: {}
     release:
         trigger:
             push:
@@ -427,8 +406,42 @@ flows:
         presentation: release
         concurrency: monori-production
         nodes:
+            workflow-graph: {}
+            finance-kernel: {}
+            fmt-check: {}
+            shared-select: {}
+            shared-calendar: {}
+            docs-links: {}
+            lint: {}
+            type-casts: {}
+            type: {}
+            analyze: {}
+            test-fast: {}
+            test-medium: {}
+            test-slow: {}
+            frontend-build:
+                operation: build
+            coverage-full: {}
+            audit: {}
             accept:
                 operation: release-accept
+                needs:
+                    - workflow-graph
+                    - finance-kernel
+                    - fmt-check
+                    - shared-select
+                    - shared-calendar
+                    - docs-links
+                    - lint
+                    - type-casts
+                    - type
+                    - analyze
+                    - test-fast
+                    - test-medium
+                    - test-slow
+                    - frontend-build
+                    - coverage-full
+                    - audit
             build:
                 operation: release-build
                 needs:
