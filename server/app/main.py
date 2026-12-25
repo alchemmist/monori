@@ -19,7 +19,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
 from starlette.responses import Response
 
-from monori.server.app import live, load_trace, mcp_server, pg_runtime, sync_schedule
+from monori.server.app import live, load_trace, mcp_server, mcp_tbank, pg_runtime, sync_schedule
 from monori.server.app.admin import record_api_usage
 from monori.server.app.auth import AuthenticatedUser, current_user
 from monori.server.app.deps import (
@@ -235,6 +235,7 @@ def get_snapshot(
 app.include_router(mcp_access.router)
 for _financial in (accounts, groups, categories, transactions, transfers, budgets, imports):
     mcp_server.finance.include_router(_financial.router)
+mcp_server.finance.post("/api/merge-tbank-duplicates")(mcp_tbank.merge_tbank_duplicates)
 mcp_server.finance.get("/api/transaction-links/{link}")(transaction_links.inspect_transaction_link)
 mcp_server.finance.get("/api/snapshot", response_model=SnapshotResponse)(get_snapshot)
 app.add_api_route("/api/mcp", mcp_server.endpoint, methods=["POST"], include_in_schema=False)
