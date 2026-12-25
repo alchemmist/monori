@@ -68,10 +68,23 @@ def test_unequal_mcc_is_ignored_when_either_side_has_no_mcc_or_mcc_agrees() -> N
     assert two[0].bank_operation == "tbank:2"
 
 
-def test_day_headers_without_titles_are_noise_for_the_stamp_parser() -> None:
-    # Sanity guard for the fixture helpers: a row carrying no description never
-    # reaches the matcher, so the link layer stays deterministic.
-    assert _row(STAMP, 0, "Blank").description
+def test_blank_titles_are_skipped_before_the_day_stamp_is_parsed() -> None:
+    # A day heading with no operation title reaches the reader as an empty
+    # title; the reader drops it before _timestamp() ever sees the label.
+    from monori.server.app.connectors.base import PublicConnectorError
+    from monori.server.app.connectors.tbank_feed import _Entry
+
+    import pytest
+
+    day = date(2024, 2, 29)
+    noise = _Entry("", "k", "29 февраля", "", "-5,00 ₽", "", "", "", "")
+    with pytest.raises(PublicConnectorError):
+        noise.parse(day, day)
+
+    # A titled row on the same heading parses, so the label is not the problem.
+    key, row = _Entry("", "k", "29 февраля", "Cafe", "-5,00 ₽", "", "", "", "").parse(day, day)
+    assert key == "k"
+    assert row.date == "2024-02-29T00:00:00"
 
 
 def test_stamp_helper_rejects_a_plain_non_date_label_for_the_feed() -> None:
