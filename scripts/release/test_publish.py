@@ -32,6 +32,12 @@ class ReleaseTest(unittest.TestCase):
             ).encode()
         )
         self.assertEqual(publish.summary(changes), "Fixed totals.")
+        sent = request.call_args.args[0]
+        self.assertNotIn("Authorization", sent.headers)
+        self.assertEqual(sent.get_header("Authorization"), "Bearer test")
+        with patch.dict(os.environ, LITELLM_BASE_URL="http://example.org"):
+            self.assertIn("Fix totals (#42)", publish.summary(changes))
+        request.assert_called_once()
         request.side_effect = TimeoutError
         self.assertIn("Fix totals (#42)", publish.summary(changes))
 

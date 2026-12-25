@@ -73,7 +73,7 @@ def fallback(changes):
 
 def summary(changes):
     key, base, model = (os.getenv("LITELLM_" + field) for field in ("API_KEY", "BASE_URL", "MODEL"))
-    if not (key and base and model):
+    if not (key and base and model and base.startswith("https://")):
         return fallback(changes)
     prompt = (
         "Write concise English Markdown release notes for Monori. Lead with user impact, "
@@ -90,8 +90,9 @@ def summary(changes):
     request = urllib.request.Request(
         base.rstrip("/") + "/chat/completions",
         data=json.dumps(payload).encode(),
-        headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
+        headers={"Content-Type": "application/json"},
     )
+    request.add_unredirected_header("Authorization", f"Bearer {key}")
     try:
         with urllib.request.urlopen(request, timeout=90) as response:
             text = json.load(response)["choices"][0]["message"]["content"]
