@@ -419,19 +419,23 @@ def test_require_account_refs_rejects_missing_bank_ref_when_required(
     )
 
 
-def _db(tmp_path: Path) -> dbmod.DatabaseConnection:
+def _connection_db(tmp_path: Path) -> dbmod.DatabaseConnection:
     c = dbmod.connect(str(tmp_path / "connections.db"))
     c.execute(
         "INSERT INTO users (email, email_canonical, password_hash, created_at)"
         " VALUES ('u@e.co', 'u@e.co', 'h', 't')",
     )
     c.execute(
-        "INSERT INTO accounts (id, user_id, name, sort) VALUES (2, 1, 'acc', 1)",
-    )
-    c.execute(
         "INSERT INTO bank_connections (id, user_id, bank, kind, created_at, updated_at)"
         " VALUES (1, 1, 'tbank', 'playwright', 't', 't')",
     )
+    c.commit()
+    return c
+
+
+def _db(tmp_path: Path) -> dbmod.DatabaseConnection:
+    c = _connection_db(tmp_path)
+    c.execute("INSERT INTO accounts (id, user_id, name, sort) VALUES (2, 1, 'acc', 1)")
     c.commit()
     return c
 
@@ -460,14 +464,13 @@ def test_account_since_reuses_cursor_only_after_a_prior_sync(tmp_path: Path) -> 
 
 
 def test_currency_routing_preserves_overrides_batches_and_redelivery_counts(tmp_path: Path) -> None:
-    c = _db(tmp_path)
+    c = _connection_db(tmp_path)
     try:
         c.row_factory = postgres_row
         c.execute("UPDATE users SET base_currency='EUR'")
-        c.execute("UPDATE accounts SET currency='USD', card_tails='1111,2222' WHERE id=2")
         c.execute(
             "INSERT INTO accounts (id,user_id,name,currency,card_tails,sort)"
-            " VALUES (1,1,'Lari','GEL','3333',0)"
+            " VALUES (2,1,'Dollars','USD','1111,2222',1), (1,1,'Lari','GEL','3333',0)"
         )
         store_rates(c, "2026-07-01", {"USD": 80, "GEL": 20, "EUR": 160})
         c.executemany(

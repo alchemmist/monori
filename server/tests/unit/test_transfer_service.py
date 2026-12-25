@@ -53,10 +53,12 @@ def add_tx(
     **details: str,
 ) -> int:
     c.execute(
-        "INSERT INTO transactions (currency, id, amount, account_id, date, description, hash)"
-        " VALUES ('RUB', ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO transactions"
+        " (currency, id, amount, base_amount, account_id, date, description, hash)"
+        " VALUES ('RUB', ?, ?, ?, ?, ?, ?, ?)",
         (
             tx_id,
+            amount,
             amount,
             account,
             details.get("date", "2026-03-10T09:00:00"),

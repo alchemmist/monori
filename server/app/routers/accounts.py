@@ -12,6 +12,7 @@ from typing_extensions import TypedDict
 
 from monori.common import JsonValue
 from monori.server.app.auth import AuthenticatedUser, current_user
+from monori.server.app.currencies import normalize
 from monori.server.app.currencies import validate as validate_currency
 from monori.server.app.db import DatabaseConnection, begin_write
 from monori.server.app.db_records import AccountRecord, db_int, row_int, row_optional_int, row_str
@@ -291,7 +292,7 @@ def _reject_currency_relabel(
         "SELECT currency, opening_balance FROM accounts WHERE id=? AND user_id=?",
         (account_id, uid),
     ).fetchone()
-    if account is None or row_str(account, "currency") == validate_currency(currency):
+    if account is None or normalize(row_str(account, "currency")) == validate_currency(currency):
         return
     receipts = c.execute(
         "SELECT 1 FROM reconcile_events WHERE account_id=? AND user_id=? LIMIT 1",

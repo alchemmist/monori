@@ -251,6 +251,16 @@ def test_partial_refunds_link_to_purchase_and_inherit_category(
     assert api.tx_by(first).category_id == food
     assert api.tx_by(second).category_id == food
 
+    for ids, target in (([first, purchase], shopping), ([purchase, first], food)):
+        response = client.post(
+            "/api/transactions/bulk",
+            json={"action": "categorize", "ids": ids, "categoryId": target},
+        )
+        assert response.status_code == 200
+        assert api.tx_by(purchase).category_id == target
+        assert api.tx_by(first).category_id == target
+        assert api.tx_by(second).category_id == target
+
     too_much = api.tx("2026-02-06T10:00:00", 1, TransactionOptions(description="Lenta refund"))
     response = client.put(f"/api/transactions/{too_much}/refund", json={"originalId": purchase})
     assert response.status_code == 400

@@ -6,6 +6,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
+from monori.server.app import db
 from monori.server.app.rates import store_rates
 from monori.server.app.routers import auth_router
 from monori.server.app.routers import rates as rates_router
@@ -652,6 +653,21 @@ def test_a_linked_transfer_leg_refuses_to_change_currency(
     )
     after = {t.account_id: (t.amount, t.currency) for t in api.snapshot().transactions}
     assert after == before
+
+
+def test_normalizing_a_legacy_currency_does_not_relabel_the_opening_balance(
+    api: Api, client: TestClient
+) -> None:
+    account = api.account("Dollars", AccountOptions(currency="USD", opening_balance=1000))
+    c = db.connect()
+    try:
+        c.execute("UPDATE accounts SET currency=' usd ' WHERE id=?", (account,))
+        c.commit()
+    finally:
+        c.close()
+    response = client.patch(f"/api/accounts/{account}", json={"currency": "USD"})
+    assert response.status_code == 200, response.text
+    assert api.acct(account).currency == "USD"
 
 
 def test_an_account_with_a_nonzero_opening_balance_refuses_a_currency_relabel(
