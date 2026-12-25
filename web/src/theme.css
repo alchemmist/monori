@@ -122,6 +122,11 @@
     --m-border: #403840;
     --m-border-soft: #2c252c;
     --ledger-divider-opacity: 16%;
+    --ledger-divider: color-mix(
+        in srgb,
+        var(--m-text) var(--ledger-divider-opacity),
+        var(--m-surface)
+    );
     --m-text: #f2f1f6;
     --m-text-dim: #a3a0b0;
     --m-text-faint: #aaa7b8;
