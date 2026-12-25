@@ -12,12 +12,19 @@ from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 import monori.server.app.connectors.fake
-from monori.server.app.connectors.base import ConnectorChallenge, SmsRequiredError, SyncResult
+from monori.server.app.connectors.base import (
+    ConnectorChallenge,
+    ConnectorError,
+    PublicConnectorError,
+    SmsRequiredError,
+    SyncResult,
+)
+from monori.server.app.connectors.fns import FnsConnector
 from monori.server.app.deps import conn
 from monori.server.app.fns import Receipt
 from monori.server.app.routers import connections
 from monori.server.app.routers.connections import _claim_fns, _load
-from monori.server.app.sync_runner import NoPendingLoginError
+from monori.server.app.sync_runner import NoPendingLoginError, SyncRequest
 from monori.server.tests.conftest import Api, login_as
 
 pytestmark = pytest.mark.integration
@@ -91,8 +98,50 @@ def test_fns_login_and_incremental_sync(client: TestClient, api: Api, runner: Mo
     assert runner.start.call_count == 2
 
 
-def test_fns_validation_and_conflict(client: TestClient, api: Api, runner: Mock) -> None:
-    """A failed pull must not advance the session or write a partial receipt batch."""
+def test_mixed_fiscal_operations_advance_cursor(
+    client: TestClient, api: Api, runner: Mock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Run the connector's incremental parser and commit a mixed fiscal page atomically."""
+    url = _connect(client) + "/sync"
+    tx = api.tx("2026-03-01T10:00:00", -7250)
+    runner.start.return_value = SyncResult([], session=SESSION, receipts=[])
+    assert client.post(url).is_success
+    baseline = client.get("/api/snapshot").json()["connections"][0]["lastSync"]
+    later = "2030-01-02T00:00:00"
+    monkeypatch.setattr(connections, "_now", lambda: later)
+    operations = [1, 3, 4]
+    page = {"receipts": [{"key": str(op)} for op in operations], "hasMore": False}
+    records = [
+        {
+            "fiscalDriveNumber": "001",
+            "fiscalDocumentNumber": op,
+            "fiscalSign": "03",
+            "operationType": op,
+            "dateTime": "2026-03-01T10:00:00",
+            "totalSum": 100,
+            "ecashTotalSum": 72.50,
+        }
+        for op in operations
+    ]
+    monkeypatch.setattr(FnsConnector, "_post", Mock(side_effect=[page, *records]))
+
+    def pull(request: SyncRequest) -> SyncResult:
+        assert request.since == baseline
+        return FnsConnector(request.credentials, request.session).sync(request.since)
+
+    runner.start.side_effect = pull
+    response = client.post(url)
+    assert response.status_code == 200, response.text
+    assert response.json()["inserted"] == 3
+    items = [entry["receipt"] for entry in client.get(f"/api/fns-receipts/{tx}").json()]
+    assert {item["operation"]: item["amount"] for item in items} == {1: -7250, 3: 7250, 4: -7250}
+    assert client.get("/api/snapshot").json()["connections"][0]["lastSync"] == later
+
+
+def test_fns_validation_and_conflict(
+    client: TestClient, api: Api, runner: Mock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Keep the rotated session on conflict without advancing the cursor or saving receipts."""
     body = {"bank": "fns", "kind": "playwright", "credentials": {"phone": LOGIN["phone"]}}
     assert client.post(URL, json=body).status_code == 400
     url = _connect(client)
@@ -103,9 +152,11 @@ def test_fns_validation_and_conflict(client: TestClient, api: Api, runner: Mock)
     assert client.post(url + "/sync", json=period).status_code == 422
     tx = api.tx("2026-03-01T10:00:00", -7250)
     assert client.post(url + "/sync").is_success
+    baseline = client.get("/api/snapshot").json()["connections"][0]["lastSync"]
+    monkeypatch.setattr(connections, "_now", lambda: "2030-01-02T00:00:00")
     runner.start.return_value = SyncResult(
         rows=[],
-        session={"token": "changed"},
+        session={"refreshToken": "changed"},
         receipts=[replace(ITEM, key="new"), replace(ITEM, amount=-1)],
     )
     conflict = client.post(url + "/sync")
@@ -120,7 +171,8 @@ def test_fns_validation_and_conflict(client: TestClient, api: Api, runner: Mock)
     runner.start.return_value = SyncResult(rows=[])
     assert client.post(url + "/sync").status_code == 502
     assert client.get("/api/snapshot").json()["connections"][0]["status"] == "error"
-    assert runner.start.call_args.args[0].session == SESSION
+    assert runner.start.call_args.args[0].session == {"refreshToken": "changed"}
+    assert runner.start.call_args.args[0].since == baseline
     assert client.delete(url).is_success
     assert client.get(f"/api/fns-receipts/{tx}").json() == entries
 
@@ -141,6 +193,32 @@ def test_bank_rejects_receipt_payload(client: TestClient, api: Api, runner: Mock
     ).is_success
     assert client.post(f"{URL}/{cid}/sync").status_code == 502
     runner.start.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    ("error", "outcome"),
+    [
+        (ConnectorError("timeout"), "failed"),
+        (
+            PublicConnectorError("Sign in to FNS manually to confirm this connection."),
+            "confirmation_required",
+        ),
+    ],
+)
+def test_scheduled_failure(
+    client: TestClient, runner: Mock, error: ConnectorError, outcome: str
+) -> None:
+    """A provider outage does not mean that credentials need replacing."""
+    url = _connect(client)
+    path = url + "/sync/schedule"
+    assert client.post(url + "/sync").is_success
+    assert client.put(path, json={"hours": 6}).is_success
+    with closing(conn()) as db:
+        db.execute("UPDATE sync_schedules SET next_at=1")
+        db.commit()
+    runner.start.side_effect = error
+    connections.schedule_tick()
+    assert client.get(path).json()["outcome"] == outcome
 
 
 def test_fns_schedule(client: TestClient, runner: Mock) -> None:

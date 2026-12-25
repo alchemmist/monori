@@ -8,6 +8,8 @@ from decimal import Decimal
 
 from monori.common import JsonObject, JsonValue
 
+FNS_CONFIRMATION_REQUIRED = "Sign in to FNS manually to confirm this connection."
+
 
 @dataclass(frozen=True)
 class Receipt:
@@ -48,7 +50,7 @@ def receipt_from_fiscal(data: JsonObject) -> Receipt:
     key = ":".join(
         _component(data[k]) for k in ("fiscalDriveNumber", "fiscalDocumentNumber", "fiscalSign")
     )
-    op = {"1": 1, "2": 2}[str(data["operationType"])]
+    op = {"1": 1, "2": 2, "3": 3, "4": 4}[str(data["operationType"])]
     total = _kopecks(data["totalSum"])
     cashless = _kopecks(data["ecashTotalSum"])
     if cashless > total:
@@ -57,7 +59,7 @@ def receipt_from_fiscal(data: JsonObject) -> Receipt:
         key=key,
         issued=datetime.fromisoformat(_text(data["dateTime"])).isoformat(),
         total=total,
-        amount=-cashless if op == 1 else cashless,
+        amount=-cashless if op in (1, 4) else cashless,
         operation=op,
         seller=_text(data.get("user", "")),
         inn=_text(data.get("userInn", "")),

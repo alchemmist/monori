@@ -37,7 +37,7 @@ def test_fns_normalization() -> None:
         ("totalSum", -1),
         ("ecashTotalSum", 100.01),
         ("ecashTotalSum", 0.001),
-        ("operationType", 3),
+        ("operationType", 5),
         ("dateTime", "2026-02-29"),
         ("user", {}),
     ],

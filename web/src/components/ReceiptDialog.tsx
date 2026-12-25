@@ -7,6 +7,8 @@ import { fmtDate, rubExact } from "../format.js";
 import type { Transaction } from "../types.js";
 import AppDialog from "../ui/AppDialog.jsx";
 
+const operationLabels = ["", "Purchase", "Refund", "Expense", "Expense return"];
+
 type Entries = Awaited<ReturnType<typeof api.receiptChoices>>;
 type Tx = Pick<Transaction, "id" | "description" | "amount" | "date" | "currency">;
 
@@ -156,8 +158,7 @@ export default function ReceiptDialog({
                 )}
                 {shown && (
                     <Text size="sm" style={{ overflowWrap: "anywhere" }}>
-                        {shown.operation === 1 ? "Purchase" : "Refund"} · Total{" "}
-                        {rubExact(shown.total)} ₽
+                        {operationLabels[shown.operation]} · Total {rubExact(shown.total)} ₽
                         <br />
                         Cashless {rubExact(Math.abs(shown.amount))} ₽
                         <br />

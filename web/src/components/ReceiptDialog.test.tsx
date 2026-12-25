@@ -51,6 +51,22 @@ it("preserves the previous link on unlink", async () => {
     expect(document.querySelector('input[type="file"]')).toBeNull();
 });
 
+it.each([
+    [3, "Expense", 7250],
+    [4, "Expense return", -7250],
+] as const)("shows the fiscal label for operation %i", async (operation, label, amount) => {
+    vi.spyOn(api, "receiptChoices").mockResolvedValue([
+        {
+            receipt: { ...receipt, operation, amount },
+            linked: tx.id,
+            transaction_uid: "uid",
+            manual: false,
+        },
+    ]);
+    renderUI(<ReceiptDialog tx={{ ...tx, amount }} onClose={vi.fn()} />);
+    expect(await screen.findByText(/· Total/)).toHaveTextContent(`${label} · Total`);
+});
+
 it("keeps the refund visible if unlinking fails without an error message", async () => {
     vi.spyOn(api, "receiptChoices").mockResolvedValue([
         {

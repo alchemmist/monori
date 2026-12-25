@@ -27,7 +27,7 @@ from monori.server.app.connectors.playwright import (
     PlaywrightError,
     load_sync_playwright,
 )
-from monori.server.app.fns import Receipt, receipt_from_fiscal
+from monori.server.app.fns import FNS_CONFIRMATION_REQUIRED, Receipt, receipt_from_fiscal
 
 if TYPE_CHECKING:
     from playwright import sync_api
@@ -39,7 +39,6 @@ _LOGIN = _ORIGIN + "/login"
 _API = _ORIGIN + "/api/v1/"
 _UNAUTHORIZED = {HTTPStatus.UNAUTHORIZED, HTTPStatus.FORBIDDEN}
 _REJECTED = _UNAUTHORIZED | {HTTPStatus.BAD_REQUEST}
-_MANUAL = "Sign in to FNS manually to confirm this connection."
 _FAILED = "FNS receipt sync failed. Please try again later."
 _LOGIN_FAILED = "FNS sign-in failed. Please check the phone number and try again."
 _UNSUPPORTED = "This FNS CAPTCHA is unavailable or unsupported. Please retry sign-in."
@@ -177,7 +176,7 @@ class FnsConnector(PlaywrightConnector):
 
     def _login(self) -> JsonObject:
         if not self.credentials:
-            raise PublicConnectorError(_MANUAL)
+            raise PublicConnectorError(FNS_CONFIRMATION_REQUIRED)
         phone = _phone(self.credentials)
         self.journey.mark("login")
         try:
@@ -231,11 +230,11 @@ class FnsConnector(PlaywrightConnector):
         self.session = self._renew(client)
         token = string_value(self.session["token"], "FNS token")
         if not token:
-            raise PublicConnectorError(_MANUAL)
+            raise PublicConnectorError(FNS_CONFIRMATION_REQUIRED)
         self._checkpoint = self.session
         response = client.post(path, json=payload, headers={"Authorization": "Bearer " + token})
         if response.status_code in _UNAUTHORIZED:
-            raise PublicConnectorError(_MANUAL)
+            raise PublicConnectorError(FNS_CONFIRMATION_REQUIRED)
         return _json(response)
 
     def _receipts(self, client: httpx.Client, since: str | None) -> list[Receipt]:

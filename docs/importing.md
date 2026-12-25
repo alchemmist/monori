@@ -123,8 +123,9 @@ schedule. Disconnecting removes the login, not your saved receipt decisions.
 Monori saves receipt metadata without linking by default. To opt in, check
 **Automatically link unique same-day matches**. This links at most one receipt
 per transaction when both sides have a unique match on the same calendar day
-and signed cashless amount in rubles. Purchases match debits, refunds match
-credits. Transfers and hidden transactions are not matched automatically.
+and signed cashless amount in rubles. FNS reports operations from the seller's
+perspective: purchases (1) and expense returns (4) debit the customer's account;
+purchase refunds (2) and expenses paid out by the seller (3) credit it. Transfers and hidden transactions are not matched automatically.
 Both the transaction and account must be in RUB to link a receipt. The sync
 summary counts cash-only receipts separately. Wider date ranges are diagnostic
 only. A later sync can match a saved receipt after the bank transaction arrives.

@@ -59,6 +59,7 @@ from monori.server.app.db_records import (
 from monori.server.app.db_types import DatabaseRow
 from monori.server.app.deps import conn
 from monori.server.app.domain_types import ConnectionStatus, TransactionSource
+from monori.server.app.fns import FNS_CONFIRMATION_REQUIRED
 from monori.server.app.ingest import (
     commit_rows,
     drop_already_present,
@@ -1782,6 +1783,44 @@ def _claim_fns(c: dbmod.DatabaseConnection, uid: int, row: ConnectionRow, slot: 
     return token
 
 
+def _stage_fns_result(context: SyncContext, token: str, result: SyncResult) -> SyncResponse:
+    """Keep a rotated session on matching conflicts without committing any receipt changes."""
+    if result.rows or result.receipts is None or not result.session:
+        message = "Invalid FNS sync result"
+        raise PublicConnectorError(message)
+    c, cid, uid = context.connection, context.row.id, context.user_id
+    encrypted = crypto.encrypt(result.session)
+
+    def save_session() -> None:
+        dbmod.begin_write(c)
+        sync_lease.renew(c, cid, token)
+        c.execute(
+            "UPDATE bank_connections SET session_encrypted=? WHERE id=? AND user_id=?",
+            (encrypted, cid, uid),
+        )
+
+    try:
+        report = fns_receipts.match_receipts(
+            c, uid, result.receipts, auto_link=context.credentials.get("auto_link") == "yes"
+        )
+    except HTTPException:
+        c.rollback()
+        save_session()
+        c.commit()
+        raise
+    save_session()
+    return SyncResponse(
+        status=ConnectionStatus.CONNECTED,
+        inserted=report.new,
+        skipped=len(result.receipts) - report.new,
+        accounts=[],
+        date_from=None,
+        date_to=None,
+        unmapped_tails=[],
+        receipts=report,
+    )
+
+
 def _sync_fns(
     c: dbmod.DatabaseConnection,
     uid: int,
@@ -1797,6 +1836,7 @@ def _sync_fns(
     creds = _creds(row)
     session = crypto.decrypt(row.session_encrypted)
     token = _claim_fns(c, uid, row, slot)
+    outcome = "failed"
     try:
         with sync_lease.heartbeat(cid, token):
             request = SyncRequest(
@@ -1807,32 +1847,12 @@ def _sync_fns(
                 if answer is None
                 else get_runner().resume(cid, answer.code)
             )
-            if result.rows or result.receipts is None or not result.session:
-                message = "Invalid FNS sync result"
-                raise PublicConnectorError(message)
-            report = fns_receipts.match_receipts(
-                c, uid, result.receipts, auto_link=creds.get("auto_link") == "yes"
-            )
-            dbmod.begin_write(c)
-            sync_lease.renew(c, cid, token)
-            c.execute(
-                "UPDATE bank_connections SET session_encrypted=? WHERE id=? AND user_id=?",
-                (crypto.encrypt(result.session), cid, uid),
-            )
+            response = _stage_fns_result(SyncContext(c, row, creds, session, uid), token, result)
             if slot is not None:
                 sync_schedule.finish(c, slot, "completed", claimed=True)
                 slot = None
             _mark_connected(c, cid)
-            return SyncResponse(
-                status=ConnectionStatus.CONNECTED,
-                inserted=report.new,
-                skipped=len(result.receipts) - report.new,
-                accounts=[],
-                date_from=None,
-                date_to=None,
-                unmapped_tails=[],
-                receipts=report,
-            )
+            return response
     except NoPendingLoginError as error:
         raise HTTPException(409, "no login awaiting confirmation") from error
     except SmsRequiredError as challenge:
@@ -1840,7 +1860,8 @@ def _sync_fns(
         sync_lease.renew(c, cid, token)
         _stage_checkpoint(c, row, challenge)
         if slot is not None:
-            _mark_error(c, cid, "Sync FNS manually to confirm your connection.")
+            outcome = "confirmation_required"
+            _mark_error(c, cid, FNS_CONFIRMATION_REQUIRED)
             get_runner().cancel(cid)
             raise HTTPException(409, "confirmation required") from challenge
         c.execute(
@@ -1857,12 +1878,14 @@ def _sync_fns(
     except ConnectorError as error:
         dbmod.begin_write(c)
         sync_lease.renew(c, cid, token)
+        if isinstance(error, PublicConnectorError) and str(error) == FNS_CONFIRMATION_REQUIRED:
+            outcome = "confirmation_required"
         _fail(c, row, error)
     finally:
         c.rollback()
         dbmod.begin_write(c)
         if slot is not None:
-            sync_schedule.finish(c, slot, "confirmation_required", claimed=True)
+            sync_schedule.finish(c, slot, outcome, claimed=True)
         sync_lease.release(c, cid, token)
         c.commit()
 
