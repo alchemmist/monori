@@ -52,6 +52,7 @@ type InlineSelectProps = (
 ) & {
     data: SelectDatum[];
     label?: string;
+    leftSection?: ReactNode;
     iconTrigger?: { label: string; icon: ReactNode };
     field?: boolean;
     searchable?: boolean;
@@ -218,6 +219,7 @@ export default function InlineSelect(props: InlineSelectProps) {
                         iconTrigger.icon
                     ) : (
                         <>
+                            {props.leftSection}
                             {label != null && label !== "" && (
                                 <span className="gsel__label">{label}</span>
                             )}
