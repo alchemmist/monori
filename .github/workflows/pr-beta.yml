@@ -104,8 +104,8 @@ jobs:
                   host=harbor.socrat.alchemmist.xyz
                   target="$host/monori-beta/monori-pr-$PR:$SHA"
                   ctl="$RUNNER_TEMP/regctl"
-                  "$ctl" registry set "$host" --blob-chunk 4194304 --blob-max 4194304
-                  printf '%s' "$PASSWORD" | "$ctl" registry login "$host" -u "$USERNAME" --pass-stdin
+                  "$ctl" registry set "$host" --skip-check --blob-chunk 4194304 --blob-max 4194304
+                  printf '%s' "$PASSWORD" | "$ctl" registry login "$host" --skip-check -u "$USERNAME" --pass-stdin
                   for delay in 10 30 60; do
                       if "$ctl" image import "$target" "$RUNNER_TEMP/incoming/beta.tar" && "$ctl" manifest digest "$target"; then exit 0; fi
                       sleep "$delay"
