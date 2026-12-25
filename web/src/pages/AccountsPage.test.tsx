@@ -109,11 +109,12 @@ describe("AccountsPage", () => {
         );
     });
 
-    it("identifies tracking balances in the list and explains them in the editor", async () => {
+    it("identifies tracking balances and lets users include accounts with past transactions", async () => {
         seed({
             accounts: [account(1, { name: "Vault", type: "cash", offBudget: true }), account(2)],
             transactions: [{ id: 1, accountId: 1, amount: 100, date: "2026-01-01" }],
         });
+        const patchAccount = vi.spyOn(useStore.getState(), "patchAccount").mockResolvedValue();
         const { user } = renderUI(
             <>
                 <AccountsPage />
@@ -128,7 +129,10 @@ describe("AccountsPage", () => {
         await user.click(await screen.findByRole("menuitem", { name: "Edit" }));
         const checkbox = await screen.findByRole("checkbox", { name: "Exclude from budget" });
         expect(checkbox).toBeChecked();
-        expect(checkbox).toBeDisabled();
+        expect(checkbox).toHaveAccessibleDescription(/applies to past and future transactions/);
+        await user.click(checkbox);
+        await user.click(screen.getByRole("button", { name: "Save" }));
+        expect(patchAccount).toHaveBeenCalledWith(1, expect.objectContaining({ offBudget: false }));
     });
 
     it("allows a new savings account to be excluded without changing its type", async () => {
@@ -204,7 +208,7 @@ describe("AccountsPage", () => {
         if (action === "Edit") {
             expect(
                 await screen.findByRole("checkbox", { name: "Exclude from budget" }),
-            ).toBeDisabled();
+            ).toBeEnabled();
             return;
         }
         await user.click(await screen.findByRole("button", { name: /Move to/ }));

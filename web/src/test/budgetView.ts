@@ -18,7 +18,7 @@ export function budgetFixture(): Snapshot {
         transactionsTotal: 1,
     });
     const packet = Uint8Array.from(
-        atob("TUZLQgEC4PoCA1JVQgEBMgEBATIBMgAAAAEBMgcyMDI2LTAxAzU1NQHw+wIAwJoMAAEBMvkBAQEy+gE="),
+        atob("TUZLQgID4PoCA1JVQgEBMgEBATIBMgAAAAEBMgcyMDI2LTAxAzU1NQHw+wIAwJoMAAABATL5AQEBMvoB"),
         (c) => c.charCodeAt(0),
     );
     return {

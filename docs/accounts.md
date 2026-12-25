@@ -63,27 +63,20 @@ stay outside the envelope budget and budget income/expense analytics. Account
 balances still include them, so tracking assets remain visible alongside your other
 balances. A dedicated net-worth history chart remains tracked in issue #19.
 
-Transfers across the budget boundary need a category on the budget side:
+Transfers never count as income or expenses. Moving 500 from a budget account
+into a tracking account reduces **Available to budget** by 500. Moving it back
+adds 500. The change applies on the date of the budget account's transaction.
+Transfers between two budget accounts or two tracking accounts have no budget effect.
 
-| Direction | Budget effect |
-| --- | --- |
-| Budget → tracking | Expense from the selected expense or goal category |
-| Tracking → budget | Income added to Available to budget |
-| Tracking → tracking | None; no category |
-
-A transfer preserves total account balances. For example, moving 500 from a
-budget account to a tracking account spends 500 from the selected savings category
-and adds 500 to the tracking balance; it does not destroy 500 of your assets.
-
-Budget participation cannot change once an account has transactions. Create a new
-account and transfer money instead. Account deletion cannot reassign transactions
-across the budget boundary. Categories used by budget transfers can be merged into
-another category of the same kind, but cannot be deleted or cleared. Refund links
-must stay on the same side of the boundary; use a transfer for cross-boundary moves.
+You can change **Exclude from budget** even after recording transactions. The
+budget and reports update for the account's entire history. Account balances
+and transfer links stay intact. A refund and its purchase must stay on the same
+side of the budget boundary. Account deletion cannot reassign transactions
+across that boundary.
 
 ## Transfers
 
-Moving money between two of your own **budget** accounts is a **transfer**, not spending.
+Moving money between two of your own accounts is a **transfer**, not spending.
 Use the **Transfer** button on the Transactions page: pick the source and
 destination accounts, an amount, and a date.
 
@@ -91,8 +84,7 @@ Under the hood a transfer is two rows — money out of the source, the same amou
 into the destination — merged into one transfer entity. **Both rows stay real
 transactions**, which is the point: the bank sends them itself, and keeping them
 means a re-sync recognizes them instead of importing them again. Both legs are
-uncategorized when both accounts have the same budget participation. Transfers
-across the budget boundary retain a category on the budget side, as described above.
+uncategorized, regardless of which accounts participate in the budget.
 Total account balances are unchanged, since the two legs cancel out.
 
 ### Transfers monori finds for you
@@ -102,9 +94,7 @@ pairs them up. After every import and every sync it looks for an outflow and an
 inflow of exactly the same amount on two different accounts. A pair a day or
 less apart is merged straight away; a looser match is offered under **Find
 transfers** on the Transactions page, where it can be confirmed or dismissed —
-and a dismissed pair is never offered again. Across the budget boundary, a matching
-category must already be assigned to the budget-side transaction before linking;
-automatic detection does not guess that category.
+and a dismissed pair is never offered again.
 
 A transfer with a fee (1000 out, 995 in) is never matched automatically, because
 guessing which difference is a fee and which is a coincidence is not something

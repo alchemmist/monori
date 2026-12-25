@@ -6,6 +6,7 @@ import pytest
 from alembic import command
 
 from monori.server.app.db import _alembic_config
+from monori.server.tests.refund_history import seed_refund_history
 
 
 def test_budget_flag_preserves_existing_accounts_and_types(tmp_path: Path) -> None:
@@ -46,3 +47,30 @@ def test_budget_flag_preserves_existing_accounts_and_types(tmp_path: Path) -> No
         assert "off_budget" not in {
             row[1] for row in connection.execute("PRAGMA table_info(accounts)")
         }
+
+
+def test_upgrade_clears_only_live_transfer_categories(tmp_path: Path) -> None:
+    path = tmp_path / "transfers.db"
+    seed_refund_history(path)
+    config = _alembic_config(path)
+    command.upgrade(config, "0043")
+    with sqlite3.connect(path) as connection:
+        connection.executescript("""
+            INSERT INTO accounts (id,user_id,name,off_budget) VALUES (11,1,'Vault',1);
+            INSERT INTO transactions (id,date,amount,account_id,category_id,transfer_id,hash)
+            VALUES (5,'2026-01-03',-100,10,1,'legacy','out'),
+                   (6,'2026-01-03',100,11,NULL,'legacy','in');
+            INSERT INTO transfers (id,user_id,out_tx_id,in_tx_id,out_category_id,created_at)
+            VALUES ('legacy',1,5,6,2,'2026-01-03');
+        """)
+    command.upgrade(config, "head")
+    with sqlite3.connect(path) as connection:
+        assert connection.execute(
+            "SELECT id,amount,category_id,transfer_id FROM transactions WHERE id IN (1,5,6)"
+            " ORDER BY id"
+        ).fetchall() == [(1, -500, 1, None), (5, -100, None, "legacy"), (6, 100, None, "legacy")]
+        assert connection.execute(
+            "SELECT out_category_id,in_category_id FROM transfers WHERE id='legacy'"
+        ).fetchone() == (2, None)
+    with pytest.raises(RuntimeError, match="Split transfers across the budget boundary"):
+        command.downgrade(config, "0043")

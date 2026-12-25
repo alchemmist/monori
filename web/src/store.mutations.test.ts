@@ -602,6 +602,17 @@ describe("store remote mutations", () => {
         expect(refreshCount()).toBe(0);
     });
 
+    it("sends budget switches with history to the server and only applies accepted edits", async () => {
+        const patch = vi.spyOn(api, "patchAccount").mockResolvedValue({});
+        const store = useStore.getState();
+        await store.patchAccount(1, { offBudget: true });
+        expect(patch).toHaveBeenCalledExactlyOnceWith(1, { offBudget: true });
+        expect(useStore.getState().snapshot!.accounts[0]?.offBudget).toBe(true);
+        patch.mockRejectedValue(new Error("Refunds cannot cross the budget boundary"));
+        await expect(store.patchAccount(1, { offBudget: false })).rejects.toThrow(/Refunds/);
+        expect(useStore.getState().snapshot!.accounts[0]?.offBudget).toBe(true);
+    });
+
     it("loads remote reconciliation receipts for the selected account", async () => {
         const history = vi.spyOn(api, "reconcileHistory").mockResolvedValue([]);
         expect(await useStore.getState().reconcileHistory(42)).toEqual([]);

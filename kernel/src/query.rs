@@ -7,6 +7,7 @@ use time::Date;
 struct Month {
     income: i128,
     opening: i128,
+    transfers: i128,
     late: i128,
     cash_out: Map<CategoryId, i128>,
     spent: Map<CategoryId, i128>,
@@ -352,7 +353,12 @@ impl Book {
             for post in self.postings(i)?.into_iter().flatten() {
                 balance[1] += post.bank;
                 match post.kind {
-                    Kind::Transfer => transit += post.offset(),
+                    Kind::Transfer => {
+                        transit += post.offset();
+                        if !e.off_budget && e.peer.is_some_and(|j| self.entries[j].off_budget) {
+                            months.entry(period).or_default().transfers += post.bank;
+                        }
+                    }
                     Kind::OpeningBalance if !e.off_budget => {
                         months.entry(period).or_default().opening += post.bank;
                     }
@@ -682,7 +688,7 @@ impl Book {
                 }
                 cells.insert(id, cell);
             }
-            available += debt + m.income + m.opening + m.late - assigned;
+            available += debt + m.income + m.opening + m.transfers + m.late - assigned;
             checked(available)?;
             checked(cash_deficit)?;
             if let Some(v) = trace.as_deref_mut() {
@@ -768,7 +774,7 @@ pub(crate) fn annual(series: Map<String, [i64; 2]>) -> Result<Value> {
     Ok(report.output(&state, 0)?["annual"].take())
 }
 
-const HEADER: &[u8] = b"MFKB\x01\x02";
+const HEADER: &[u8] = b"MFKB\x02\x03";
 const MAX_BYTES: usize = 16 << 20;
 #[derive(serde::Serialize, serde::Deserialize)]
 struct Packet {
@@ -783,12 +789,12 @@ struct Packet {
 impl Packet {
     fn validate_amounts(&self) -> Result<()> {
         for m in self.months.values() {
-            for &n in m
-                .cash_out
-                .values()
-                .chain(m.spent.values())
-                .chain([&m.income, &m.opening, &m.late])
-            {
+            for &n in m.cash_out.values().chain(m.spent.values()).chain([
+                &m.income,
+                &m.opening,
+                &m.transfers,
+                &m.late,
+            ]) {
                 checked(n)?;
             }
         }

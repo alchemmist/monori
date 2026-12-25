@@ -47,7 +47,6 @@ class TransferBody:
     date: TransactionDate
     from_account_id: int = Field(alias="fromAccountId")
     to_account_id: int = Field(alias="toAccountId")
-    category_id: int | None = Field(default=None, alias="categoryId")
     comment: str = ""
 
 
@@ -68,7 +67,6 @@ class LinkBody(PairBody):
     account_names: tuple[str, str] | None = Field(default=None, alias="accountNames")
     from_account_id: int | None = Field(default=None, alias="fromAccountId")
     to_account_id: int | None = Field(default=None, alias="toAccountId")
-    category_id: int | None = Field(default=None, alias="categoryId")
 
 
 @pydantic_dataclass(config=ConfigDict(extra="forbid", populate_by_name=True))
@@ -78,7 +76,6 @@ class ConvertBody:
     """
 
     account_id: int = Field(alias="accountId")
-    category_id: int | None = Field(default=None, alias="categoryId")
 
 
 @pydantic_dataclass(config=ConfigDict(extra="forbid"))
@@ -212,7 +209,6 @@ def create_transfer(
     Handle A transfer is two linked transactions: a negative row on the source account.
 
     and a positive row on the destination, merged into one ``transfers`` entity.
-    Transfers across the budget boundary retain a category on the budget leg.
     """
     uid = user.id
     if body.amount <= 0:
@@ -251,9 +247,7 @@ def create_transfer(
                 msg = "transaction insert did not return an id"
                 raise RuntimeError(msg)
             legs.append(cur.lastrowid)
-        transfer_id = link_pair(
-            c, uid, LinkRequest(legs[0], legs[1], note=body.comment, category_id=body.category_id)
-        )
+        transfer_id = link_pair(c, uid, LinkRequest(legs[0], legs[1], note=body.comment))
         c.commit()
         return TransferIdResponse(transfer_id=transfer_id)
     except LinkError as e:
@@ -310,7 +304,7 @@ def convert_transaction(
         transfer_id = link_pair(
             c,
             user.id,
-            LinkRequest(out_id, in_id, note=original.comment, category_id=body.category_id),
+            LinkRequest(out_id, in_id, note=original.comment),
         )
         c.commit()
         return TransferIdResponse(transfer_id=transfer_id)
@@ -344,7 +338,6 @@ def link_transactions(
                 account_names=body.account_names,
                 from_account_id=body.from_account_id,
                 to_account_id=body.to_account_id,
-                category_id=body.category_id,
             ),
         )
         c.commit()

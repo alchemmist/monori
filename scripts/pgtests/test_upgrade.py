@@ -16,7 +16,7 @@ from monori.server.app.workbook.export import build_workbook
 from monori.server.tests.refund_history import add_part_link, seed_refund_history
 
 
-@pytest.fixture(params=["0036", "0037", "0038", "0039", "0040", "0041", "0042", "0043"])
+@pytest.fixture(params=["0036", "0037", "0038", "0039", "0040", "0041", "0042", "0043", "0044"])
 def pg_source(tmp_path, request):
     path = tmp_path / "history.sqlite"
     target = seed_refund_history(path)
@@ -54,11 +54,24 @@ def test_refund_upgrade(pg_target, pg_source):
             db.execute((migrations / "0042_ledger_revision.sql").read_text())
         if version < "0043":
             db.execute((migrations / "0043_tracking_accounts.sql").read_text())
-        db.execute("INSERT INTO accounts (user_id,name,type,off_budget) VALUES (1,'Vault','savings',1)")
+        db.execute("INSERT INTO accounts (id,user_id,name,type,off_budget) VALUES (11,1,'Vault','savings',1)")
+        if version < "0044":
+            db.execute("""
+                INSERT INTO transactions (id,date,amount,account_id,category_id,transfer_id,hash)
+                VALUES (5,'2026-01-03',-100,10,1,'legacy','out'),
+                       (6,'2026-01-03',100,11,NULL,'legacy','in');
+                INSERT INTO transfers (id,user_id,out_tx_id,in_tx_id,out_category_id,created_at)
+                VALUES ('legacy',1,5,6,2,'2026-01-03');
+            """)
+            db.execute((migrations / "0044_uncategorized_transfers.sql").read_text())
+            assert db.execute(
+                "SELECT t.category_id,x.out_category_id FROM transactions t"
+                " JOIN transfers x ON x.out_tx_id=t.id WHERE t.id=5"
+            ).fetchone() == (None, 2)
         db.commit()
         if version == "0036":
             link_refund(4, RefundBody(originalId=3, partUid=target), user_by_id(1))
-        assert db.execute("SELECT version_num FROM alembic_version").fetchone() == ("0043",)
+        assert db.execute("SELECT version_num FROM alembic_version").fetchone() == ("0044",)
         metadata = db.execute("SELECT currency,card FROM transactions WHERE id=3").fetchone()
         assert metadata == (("RUB", "1234") if version >= "0038" else ("", ""))
         assert db.execute(

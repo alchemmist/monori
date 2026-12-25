@@ -80,9 +80,9 @@ def tx_state(c: sqlite3.Connection) -> list[tuple[int, int, int | None, str | No
     ]
 
 
-@pytest.mark.parametrize(("tracking", "category"), [(11, 32), (12, 31)])
-def test_boundary_transfer_preserves_only_the_budget_category(
-    ledger: sqlite3.Connection, tracking: int, category: int
+@pytest.mark.parametrize("tracking", [11, 12])
+def test_boundary_transfer_restores_both_categories_only_on_split(
+    ledger: sqlite3.Connection, tracking: int
 ) -> None:
     ledger.execute("UPDATE accounts SET off_budget=1 WHERE id=?", (tracking,))
     pair = add_pair(ledger)
@@ -91,16 +91,16 @@ def test_boundary_transfer_preserves_only_the_budget_category(
     original = tx_state(ledger)
     transfer = service.link(ledger, 1, pair)
     assert tx_state(ledger) == [
-        (101, -5000, None if tracking == 11 else category, transfer),
-        (102, 5000, None if tracking == 12 else category, transfer),
+        (101, -5000, None, transfer),
+        (102, 5000, None, transfer),
     ]
     assert service.split(ledger, 1, transfer)
     assert tx_state(ledger) == original
 
 
-@pytest.mark.parametrize(("tracking", "category"), [(11, 31), (12, 32)])
-def test_boundary_transfer_uses_reviewed_accounts_and_explicit_category(
-    ledger: sqlite3.Connection, tracking: int, category: int
+@pytest.mark.parametrize("tracking", [11, 12])
+def test_boundary_transfer_uses_reviewed_accounts_without_category(
+    ledger: sqlite3.Connection, tracking: int
 ) -> None:
     ledger.execute("UPDATE accounts SET off_budget=1 WHERE id=?", (tracking,))
     add_pair(ledger)
@@ -111,44 +111,16 @@ def test_boundary_transfer_uses_reviewed_accounts_and_explicit_category(
         account_names=("Savings", "Checking"),
         from_account_id=12,
         to_account_id=11,
-        category_id=category,
     )
     transfer = service.link(ledger, 1, request)
     assert tx_state(ledger) == [
-        (101, -5000, None if tracking == 12 else 31, transfer),
-        (102, 5000, None if tracking == 11 else 32, transfer),
+        (101, -5000, None, transfer),
+        (102, 5000, None, transfer),
     ]
     assert [r[0] for r in ledger.execute("SELECT account_id FROM transactions ORDER BY id")] == [
         12,
         11,
     ]
-
-
-@pytest.mark.parametrize(("tracking", "wrong"), [(11, 31), (12, 32)])
-def test_boundary_transfer_rejects_missing_wrong_and_unowned_categories(
-    ledger: sqlite3.Connection, tracking: int, wrong: int
-) -> None:
-    ledger.execute("UPDATE accounts SET off_budget=1 WHERE id=?", (tracking,))
-    ledger.execute(
-        "INSERT INTO category_groups (id,user_id,name,sort,type_id) VALUES (50,2,'Private',0,?)",
-        (1 if tracking == 11 else 2,),
-    )
-    ledger.execute("INSERT INTO categories (id,group_id,name) VALUES (51,50,'Private')")
-    add_pair(ledger)
-    original = tx_state(ledger)
-    for category in (None, wrong, 51, 999):
-        with pytest.raises(service.LinkError) as error:
-            service.link(ledger, 1, service.LinkRequest(101, 102, category_id=category))
-        assert str(error.value) == (
-            "select a matching category on the budget side before linking this transfer"
-        )
-        assert tx_state(ledger) == original
-    ledger.execute("UPDATE accounts SET off_budget=1")
-    with pytest.raises(service.LinkError) as error:
-        service.link(ledger, 1, service.LinkRequest(101, 102, category_id=wrong))
-    assert str(error.value) == "only transfers across the budget boundary need a category"
-    transfer = service.link(ledger, 1, service.LinkRequest(101, 102))
-    assert tx_state(ledger) == [(101, -5000, None, transfer), (102, 5000, None, transfer)]
 
 
 @pytest.mark.parametrize("tracking", [11, 12])
@@ -171,15 +143,14 @@ def test_refund_validation_rejects_either_direction_across_budget(
 
 def test_stale_split_cannot_clear_a_replacement_transfer(ledger: sqlite3.Connection) -> None:
     ledger.execute("UPDATE accounts SET off_budget=1 WHERE id=12")
-    pair = add_pair(ledger)
-    request = service.LinkRequest(pair.out_tx_id, pair.in_tx_id, category_id=31)
+    request = add_pair(ledger)
     first = service.link(ledger, 1, request)
     assert service.split(ledger, 1, first)
     replacement = service.link(ledger, 1, request)
     ledger.commit()
     assert not service.split(ledger, 1, first)
     assert ledger.in_transaction
-    assert tx_state(ledger) == [(101, -5000, 31, replacement), (102, 5000, None, replacement)]
+    assert tx_state(ledger) == [(101, -5000, None, replacement), (102, 5000, None, replacement)]
 
 
 def test_split_does_not_restore_category_moved_to_income(ledger: sqlite3.Connection) -> None:

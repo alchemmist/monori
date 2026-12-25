@@ -356,11 +356,6 @@ def delete_category(
             raise HTTPException(404, "category not found")
         if c.execute("SELECT 1 FROM splits WHERE category_id=? LIMIT 1", (cat_id,)).fetchone():
             raise HTTPException(409, "category is used by transaction splits; merge it first")
-        if c.execute(
-            "SELECT 1 FROM transactions WHERE category_id=? AND transfer_id IS NOT NULL LIMIT 1",
-            (cat_id,),
-        ).fetchone():
-            raise HTTPException(409, "category is used by budget transfers; merge it first")
         if any(r.category == cat_id for r in load_engine(c, uid).document.rules):
             raise HTTPException(409, "Reassign this category in Rules first.")
         c.execute("DELETE FROM categories WHERE id=?", (cat_id,))
