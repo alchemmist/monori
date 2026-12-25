@@ -7,9 +7,6 @@ import socket
 import threading
 import time
 
-import sys
-from pathlib import Path
-
 import httpx
 import jwt
 import pytest
@@ -18,9 +15,7 @@ from fastapi.testclient import TestClient
 
 import monori.server.app.db as dbmod
 from monori.server.app.routers import oidc
-
-sys.path.insert(0, str(Path(__file__).parent))
-from test_oidc_flow_mutation import CLIENT, ISS, ROOT, _configure  # noqa: E402
+from monori.server.tests.unit.test_oidc_flow_mutation import CLIENT, ISS, ROOT, _configure
 
 
 def test_discovery_retries_once_when_the_endpoint_stalls(

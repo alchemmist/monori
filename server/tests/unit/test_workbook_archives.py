@@ -1,3 +1,4 @@
+# Copyright (c) 2026
 """Coverage survivors for workbook parser edge branches, built on real xlsx bytes."""
 
 import pytest
@@ -9,7 +10,6 @@ from monori.server.app.workbook.parser import (
     _parse_year_sheets,
     parse_workbook,
 )
-
 from monori.server.tests.unit.test_workbook_parser import (
     TransactionFixture,
     YearOptions,
