@@ -264,3 +264,55 @@ def test_click_unmarked_rows_without_a_visible_day(monkeypatch: pytest.MonkeyPat
         browser.close()
     assert [r.bank_operation for r in rows] == [f"tbank:detail:{n}:1709240400000" for n in (11, 12)]
     assert {r.date for r in rows} == {"2024-03-01T00:00:00"}
+
+
+@pytest.mark.skipif(os.getenv("MONORI_TEST_CHROMIUM") != "1", reason="Requires Playwright Chromium")
+def test_feed_with_an_out_of_range_iso_day_header_is_rejected(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("MONORI_TBANK_RANGE_PILOT", "1")
+    html = """<meta charset="utf-8"><main style="overflow: auto; height: 160px">
+    <ul>
+      <li><div data-qa-type="atom-operations-feed-header">
+        <div><h2 style="margin:0">2024-99-99</h2></div></div></li>
+      <li><a style="display:block;height:120px" data-qa-type="atom-operations-feed-operation-root"
+        href="/mybank/operations/11">
+        <span data-qa-type="atom-operations-feed-operation-title">Cafe</span>
+        <h4><span data-qa-type="atom-operations-feed-operation-amount">−2,00 ₽</span></h4>
+        <span data-qa-type="atom-operations-feed-operation-card">*0123</span>
+        <span data-qa-type="atom-operations-feed-operation-subtitle">Food</span>
+      </a></li>
+    </ul></main>"""
+    with pytest.importorskip("playwright.sync_api").sync_playwright() as runtime:
+        browser = runtime.chromium.launch()
+        page = browser.new_page()
+        page.route("**/*", lambda route: route.fulfill(content_type="text/html", body=html))
+        page.goto(TBankPlaywrightConnector({}, account_ref="fixture").operations_url())
+        from monori.server.app.connectors.base import PublicConnectorError
+        from monori.server.app.connectors.tbank_feed import read_feed
+
+        with pytest.raises(PublicConnectorError):
+            read_feed(page, None, page.url)
+        browser.close()
+
+
+@pytest.mark.skipif(os.getenv("MONORI_TEST_CHROMIUM") != "1", reason="Requires Playwright Chromium")
+def test_missing_credential_and_quick_code_are_reported(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(TBankPlaywrightConnector, "STEP_PAUSE_MS", 10)
+    html = """<meta charset="utf-8">
+    <form><input automation-id="phone-input"><input automation-id="pin-input"></form>"""
+    with pytest.importorskip("playwright.sync_api").sync_playwright() as runtime:
+        browser = runtime.chromium.launch()
+        page = browser.new_page()
+        page.route("**/*", lambda route: route.fulfill(content_type="text/html", body=html))
+        connector = TBankPlaywrightConnector({})
+        page.goto("https://id.tbank.ru/auth/")
+        from monori.server.app.connectors.base import ConnectorError
+        from monori.server.app.connectors.tbank_playwright import _LoginState
+
+        with pytest.raises(ConnectorError, match="missing phone"):
+            connector._fill_credential(page, connector.SEL_PHONE, "phone")
+        state = _LoginState(None)
+        with pytest.raises(ConnectorError, match="missing quick-login code"):
+            connector._enter_quick_code(page, state)
+        browser.close()

@@ -1,12 +1,17 @@
 # Copyright (c) 2026
 """Directly drive router helpers against real SQLite for internal guards."""
 
+import os
 import sqlite3
 from contextlib import closing
 from pathlib import Path
 
 import pytest
 from fastapi import HTTPException
+
+pytestmark = pytest.mark.skipif(
+    "MONORI_TEST_CLUSTER" in os.environ, reason="SQLite connector guards only"
+)
 
 import monori.server.app.db as dbmod
 from monori.server.app.auth import AuthenticatedUser

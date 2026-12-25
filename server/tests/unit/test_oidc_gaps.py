@@ -2,6 +2,7 @@
 """Second-side OIDC survivors: retry on a stalled discovery endpoint, vanishing user."""
 
 import json
+import os
 import socket
 import threading
 import time
@@ -67,6 +68,7 @@ def test_discovery_retries_once_when_the_endpoint_stalls(
         staller.join(10)
 
 
+@pytest.mark.skipif("MONORI_TEST_CLUSTER" in os.environ, reason="SQLite trigger only")
 def test_sso_finish_survives_a_new_user_vanishing_mid_link(
     anon: TestClient,
     monkeypatch: pytest.MonkeyPatch,

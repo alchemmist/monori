@@ -6,7 +6,15 @@ from typing import ClassVar, override
 import pytest
 from fastapi.testclient import TestClient
 
+import os
+
+import pytest as _pytest
+
 import monori.server.app.connectors.fake  # noqa: F401  (registers the fake connector)
+
+_SQLITE_ONLY = _pytest.mark.skipif(
+    "MONORI_TEST_CLUSTER" in os.environ, reason="SQLite credential storage only"
+)
 import monori.server.app.db as dbmod
 from monori.server.app import crypto
 from monori.server.app.connectors import base
@@ -85,6 +93,7 @@ def _create(client: TestClient, bank: str, credentials: dict[str, str]) -> int:
     return r.json()["id"]
 
 
+@_SQLITE_ONLY
 def test_legacy_sync_rewrites_pre_code_credentials(
     api: Api, client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -129,6 +138,7 @@ def test_sms_without_linked_accounts_is_rejected(api: Api, client: TestClient) -
     assert r.json()["detail"] == "no accounts are linked to this connection"
 
 
+@_SQLITE_ONLY
 def test_conflicting_sync_ancestry_is_captured_before_commit(
     api: Api, client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
