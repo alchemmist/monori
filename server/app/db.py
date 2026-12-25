@@ -100,7 +100,6 @@ def _adopt_unversioned(
         try:
             if _schema_signature(conn, current_tables) != current_schema:
                 raise RuntimeError(INCOMPATIBLE_SCHEMA_MESSAGE)
-            # Stamping the current schema skips the data-only migration 0045.
             conn.execute(
                 "UPDATE transactions SET category_id=NULL"
                 " WHERE transfer_id IS NOT NULL AND category_id IS NOT NULL"
