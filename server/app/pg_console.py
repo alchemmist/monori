@@ -325,7 +325,7 @@ def _parse_tree(statement: str) -> tuple[_RawNode, dict[str, object]]:
     if len(parsed) != 1:
         raise ValueError(EXPECTED_ONE_STATEMENT)
     root = parsed[0].stmt
-    return root, cast(dict[str, object], root())
+    return root, cast("dict[str, object]", root())
 
 
 def plan(statement: str, scratch: set[str]) -> tuple[bool, str]:
