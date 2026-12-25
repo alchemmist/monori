@@ -286,6 +286,32 @@ def test_login_parks_for_each_human_action(
         connector.close()
 
 
+def test_fns_ignores_stale_human_actions_when_captcha_advances(login_page: MagicMock) -> None:
+    checkbox = login_page.locator(_CHECKBOX)
+    advanced = login_page.locator(_ADVANCED)
+    submit = login_page.locator(_SUBMIT)
+    connector = FnsConnector(_CREDENTIALS)
+    try:
+        with pytest.raises(SmsRequiredError) as first:
+            connector.sync()
+        assert first.value.challenge.kind == "captcha_checkbox"
+        checkbox.is_visible.return_value = False
+        advanced.count.return_value = 1
+        advanced.content_frame.locator.return_value.screenshot.return_value = b"puzzle"
+        with pytest.raises(SmsRequiredError) as puzzle:
+            connector.resume_sync("click:23:15")
+        checkbox.click.assert_not_called()
+        assert puzzle.value.challenge.kind == "captcha"
+        submit.is_enabled.return_value = True
+        with pytest.raises(SmsRequiredError) as sms:
+            connector.resume_sync("__refresh_captcha__")
+        advanced.content_frame.get_by_role.assert_not_called()
+        submit.click.assert_called_once()
+        assert sms.value.challenge.kind == "code"
+    finally:
+        connector.close()
+
+
 @pytest.mark.parametrize("reason", ["offsite", "mask", "consent", "browser"])
 def test_login_fails_closed_before_submission(login_page: MagicMock, reason: str) -> None:
     if reason == "offsite":
