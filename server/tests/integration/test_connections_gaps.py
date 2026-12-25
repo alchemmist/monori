@@ -103,7 +103,6 @@ def test_legacy_sync_rewrites_pre_code_credentials(
     account = api.default_account()
     cid = _create(client, "retry", {"phone": "+79990001122"})
 
-    # Rewrite the row the way older databases kept it: encrypted creds with no code.
     db = dbmod.connect(db_path := dbmod.DB_PATH)
     stored = db.execute("SELECT credentials_encrypted FROM bank_connections").fetchone()[0]
     creds = crypto.decrypt(stored)

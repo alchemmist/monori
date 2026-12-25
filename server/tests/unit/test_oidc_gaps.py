@@ -37,7 +37,7 @@ def test_discovery_retries_once_when_the_endpoint_stalls(
             with listener.accept()[0]:
                 served.set()
                 responder.start()
-                time.sleep(8)  # longer than httpx's 5s read timeout
+                time.sleep(8)
 
         responder_done = threading.Event()
 

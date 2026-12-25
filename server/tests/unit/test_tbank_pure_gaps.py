@@ -37,12 +37,9 @@ def test_one_to_one_link_survives_a_card_and_mcc_mismatch() -> None:
         _row(STAMP, -100, "Taxi", mcc="1234", bank_operation="tbank:12"),
     )
     _attach_statement_links(statement, details)
-    # The Cafe row keeps no link: the feed card disagrees with the statement card.
-    assert statement[0].bank_operation is None
-    # The Taxi pair is ambiguous in the statement itself, even though each feed
-    # row is unique. The one with a conflicting mcc is also skipped explicitly.
-    assert statement[1].bank_operation is None
-    assert statement[2].bank_operation is None
+    assert statement[0].bank_operation is None, "feed card mismatch keeps no link"
+    assert statement[1].bank_operation is None, "conflicting mcc is skipped explicitly"
+    assert statement[2].bank_operation is None, "ambiguous pair keeps no link"
 
 
 def test_link_lands_when_the_statement_card_is_blank_but_the_mcc_matches() -> None:
@@ -59,9 +56,9 @@ def test_unequal_mcc_is_ignored_when_either_side_has_no_mcc_or_mcc_agrees() -> N
     others = (_row(STAMP, -5, "Refund", mcc="1234", bank_operation="tbank:2"),)
     _attach_statement_links(one, details)
     _attach_statement_links(two, others)
-    _attach_statement_links(two, details)  # statement mcc conflicts with feed mcc
+    _attach_statement_links(two, details)
     assert one[0].bank_operation == "tbank:1"
-    assert two[0].bank_operation == "tbank:2"
+    assert two[0].bank_operation == "tbank:2", "conflicting mcc keeps the matching link"
 
 
 def test_blank_titles_are_skipped_before_the_day_stamp_is_parsed() -> None:

@@ -411,6 +411,9 @@ def _sheet_sections(ws: Worksheet, layout: LayoutRow) -> list[YearSection]:
         if kind is not None or (in_gap and current is None) or (in_gap and current is not None):
             current = YearSection(name=name, kind=kind or "expense", rows=[])
             sections.append(current)
+        elif current is None:
+            current = YearSection(name=name, kind="expense", rows=[])
+            sections.append(current)
         else:
             current.rows.append((r, label))
         in_gap = False
@@ -944,6 +947,9 @@ def _parse_sheets(
     tx_ws = _transaction_sheet(wb)
     tx_idx = _tx_header_index(tx_ws)
     transactions = _parse_transactions(tx_ws, warnings, errors)
+    if tx_idx is None:
+        msg = "Transactions sheet is missing required columns"
+        raise WorkbookError(msg)
     archive_years, plain_sheets = _parse_year_sheets(wb, warnings)
     live_years = {
         year: parsed for year, parsed in plain_sheets.items() if year not in archive_years
