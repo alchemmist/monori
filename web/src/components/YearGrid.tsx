@@ -207,7 +207,7 @@ export default function YearGrid({
                                         />
                                         <BreakLine
                                             value={prevDeficit}
-                                            label={`Cash shortfall in ${prevName}`}
+                                            label={`Overspend in ${prevName}`}
                                         />
                                         <BreakLine
                                             value={res.income[i]!}
