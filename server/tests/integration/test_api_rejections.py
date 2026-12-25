@@ -196,8 +196,6 @@ def test_import_commit_accepts_an_explicit_body_account(client: TestClient, api:
 
 
 def test_workbook_preview_serializes_row_parse_errors(client: TestClient) -> None:
-    # a fresh library workbook whose Transactions sheet lacks the required
-    # columns parses far enough to report per-row parse errors verbatim
     wb = Workbook()
     ws = wb.active
     assert ws is not None
@@ -205,9 +203,13 @@ def test_workbook_preview_serializes_row_parse_errors(client: TestClient) -> Non
     ws["A1"] = "Date"
     ws["B1"] = "Operation amount"
     ws["C1"] = "Description"
-    ws["A2"] = "nonsense"
-    ws["B2"] = "not-an-amount"
-    ws["C2"] = "Lenta"
+    # row 2 is blank, so the two bad rows must be reported as 3 and 4
+    ws["A3"] = "nonsense"
+    ws["B3"] = "not-an-amount"
+    ws["C3"] = "Lenta"
+    ws["A4"] = "2026-01-05T10:00:00"
+    ws["B4"] = "not-an-amount"
+    ws["C4"] = "Ozon"
     data = BytesIO()
     wb.save(data)
     r = client.post(
@@ -216,8 +218,11 @@ def test_workbook_preview_serializes_row_parse_errors(client: TestClient) -> Non
     )
     assert r.status_code == 200, r.text
     errors = r.json()["errors"]
-    assert errors
-    assert {"row", "error"} <= set(errors[0])
+    assert [(error["row"], error["error"]) for error in errors] == [
+        (3, "unparseable date or amount"),
+        (4, "unparseable date or amount"),
+    ]
+    assert r.json()["transactions"] == 0
 
 
 def test_mcp_duplicate_pairs_must_be_disjoint(client: TestClient, api: Api) -> None:
