@@ -1,12 +1,11 @@
 # Copyright (c) 2026
 from uuid import uuid4
 
-import monori.server.app.connectors.fake  # register the fake bank for connection tests
-
 import pytest
 from fastapi.testclient import TestClient
 from pydantic import TypeAdapter
 
+import monori.server.app.connectors.fake  # register the fake bank for connection tests
 from monori.server.app.deps import IdResponse, SnapshotResponse
 from monori.server.tests.conftest import Api, login_as
 
