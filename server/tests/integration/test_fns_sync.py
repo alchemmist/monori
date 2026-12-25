@@ -6,6 +6,7 @@ from dataclasses import replace
 from unittest.mock import Mock
 from uuid import uuid4
 
+import httpx
 import pytest
 from cryptography.fernet import Fernet
 from fastapi import HTTPException
@@ -26,6 +27,7 @@ from monori.server.app.routers import connections
 from monori.server.app.routers.connections import _claim_fns, _load
 from monori.server.app.sync_runner import NoPendingLoginError, SyncRequest
 from monori.server.tests.conftest import Api, login_as
+from monori.server.tests.sync_worker import remote_runner
 
 pytestmark = pytest.mark.integration
 URL = "/api/connections"
@@ -139,7 +141,11 @@ def test_mixed_fiscal_operations_advance_cursor(
 
 
 def test_fns_validation_and_conflict(
-    client: TestClient, api: Api, runner: Mock, monkeypatch: pytest.MonkeyPatch
+    client: TestClient,
+    api: Api,
+    runner: Mock,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     """Keep the rotated session on conflict without advancing the cursor or saving receipts."""
     body = {"bank": "fns", "kind": "playwright", "credentials": {"phone": LOGIN["phone"]}}
@@ -161,15 +167,18 @@ def test_fns_validation_and_conflict(
     )
     conflict = client.post(url + "/sync")
     assert conflict.status_code == 409
-    assert (
-        conflict.json()["detail"]
-        == f"Receipt {ITEM.key} has different metadata. Sync was not saved."
-    )
+    assert "FNS receipt has different metadata" in conflict.json()["detail"]
+    assert "try again" in conflict.json()["detail"]
+    assert "bank=fns stage=match_receipts status=409" in caplog.text
+    assert ITEM.key not in conflict.text + caplog.text
     entries = client.get(f"/api/fns-receipts/{tx}").json()
     assert len(entries) == 1
     assert entries[0]["linked"] is None
     runner.start.return_value = SyncResult(rows=[])
-    assert client.post(url + "/sync").status_code == 502
+    invalid = client.post(url + "/sync")
+    assert invalid.status_code == 502
+    assert "process an FNS receipt" in invalid.text
+    assert "bank=fns stage=validate_result" in caplog.text
     assert client.get("/api/snapshot").json()["connections"][0]["status"] == "error"
     assert runner.start.call_args.args[0].session == {"refreshToken": "changed"}
     assert runner.start.call_args.args[0].since == baseline
@@ -274,10 +283,99 @@ def test_fns_stale_claim(client: TestClient) -> None:
         db.rollback()
 
 
-def test_fns_expired_challenge(client: TestClient, runner: Mock) -> None:
+def test_fns_expired_challenge(
+    client: TestClient, runner: Mock, caplog: pytest.LogCaptureFixture
+) -> None:
     """A discarded worker cannot accept a code from an older login."""
     url = _connect(client)
     runner.start.side_effect = SmsRequiredError(ConnectorChallenge(kind="code", prompt="Code"))
     assert client.post(url + "/sync").is_success
     runner.resume.side_effect = NoPendingLoginError
-    assert client.post(url + "/sms", json={"code": "012345"}).status_code == 409
+    expired = client.post(url + "/sms", json={"code": "012345"})
+    assert expired.status_code == 409
+    assert "FNS" in expired.text
+    assert "sign in again" in expired.text
+    assert "bank=fns stage=resume" in caplog.text
+    assert "012345" not in expired.text + caplog.text
+
+
+_PAGE = {"receipts": [{"key": "private-key"}], "hasMore": False}
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        (
+            [
+                httpx.Response(401),
+                httpx.Response(200, json={"token": "private-rotated"}),
+                httpx.Response(403),
+            ],
+            "fns_receipts error=PublicConnectorError",
+            "Sign in to FNS manually",
+        ),
+        (
+            [httpx.Response(401), httpx.Response(503, text="private-body")],
+            "fns_renew error=HTTPStatusError status=503",
+            "FNS is unavailable. Try syncing again later",
+        ),
+        (
+            [httpx.Response(200, json=_PAGE), httpx.ReadTimeout("private-timeout")],
+            "fns_fiscal_data error=ReadTimeout",
+            "FNS sync timed out. Check your connection",
+        ),
+        (
+            [httpx.Response(200, json=_PAGE), httpx.Response(200, json={"user": "private-seller"})],
+            "fns_fiscal_data error=KeyError",
+            "process an FNS receipt. Try syncing again",
+        ),
+    ],
+    ids=["expired", "outage", "timeout", "invalid"],
+)
+def test_fns_failure_through_worker(
+    client: TestClient,
+    runner: Mock,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    case: tuple[list[httpx.Response | httpx.ReadTimeout], str, str],
+) -> None:
+    """Only recovery guidance and content-free diagnostics may cross the worker boundary."""
+    replies, stage, guidance = case
+    caplog.set_level("INFO", logger="uvicorn.error.monori")
+    url = _connect(client) + "/sync"
+    session = {
+        "token": "private-token",
+        "refreshToken": "private-refresh",
+        "sourceDeviceId": "private-device",
+    }
+    runner.start.return_value = SyncResult([], session=session, receipts=[])
+    assert client.post(url).is_success
+    worker = remote_runner()
+    monkeypatch.setattr(connections, "get_runner", lambda: worker)
+    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", Mock(side_effect=replies))
+    response = client.post(url)
+    assert response.status_code == 502, response.text
+    assert guidance in response.json()["detail"]
+    saved = client.get("/api/snapshot").json()["connections"][0]
+    assert saved["lastError"] == response.json()["detail"]
+    assert "bank=fns stage=launch" in caplog.text
+    assert f"bank=fns stage={stage}" in caplog.text
+    for secret in ("private-", LOGIN["phone"]):
+        assert secret not in caplog.text + response.text
+
+
+@pytest.mark.parametrize("timeout", [False, True])
+def test_fns_private_worker_failure(
+    client: TestClient, runner: Mock, caplog: pytest.LogCaptureFixture, *, timeout: bool
+) -> None:
+    url = _connect(client) + "/sync"
+    error = ConnectorError("private-worker-message")
+    if timeout:
+        error.__cause__ = httpx.ReadTimeout("private-worker-message")
+    runner.start.side_effect = error
+    response = client.post(url)
+    assert response.status_code == 502
+    assert ("FNS sync timed out" if timeout else "FNS receipt sync failed") in response.text
+    assert "try again" in response.text
+    assert "bank=fns stage=worker" in caplog.text
+    assert "private-worker-message" not in response.text + caplog.text
