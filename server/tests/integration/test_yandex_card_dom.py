@@ -1,5 +1,7 @@
 # Copyright (c) 2026
-"""Exercise payment details in an offline, fully intercepted browser."""
+"""
+Exercise payment details in an offline, fully intercepted browser.
+"""
 
 import os
 from datetime import UTC, datetime
@@ -78,7 +80,8 @@ _BASE_HTML = """
 def test_detail_waits_for_a_late_dialog_and_a_masked_card() -> None:
     from monori.server.app.connectors.yandex_pay import _detail_card
 
-    script = """<script>
+    script = """
+    <script>
     const dialog = document.querySelector('dialog');
     const start = location.href;
     for (const link of document.links) link.onclick = e => {
@@ -90,7 +93,8 @@ def test_detail_waits_for_a_late_dialog_and_a_masked_card() -> None:
       }, 450);
     };
     dialog.onclose = () => history.replaceState(null,'',start);
-    </script>"""
+    </script>
+    """
     with pytest.importorskip("playwright.sync_api").sync_playwright() as runtime:
         browser = runtime.chromium.launch()
         page = browser.new_page()
@@ -105,7 +109,8 @@ def test_detail_waits_for_a_late_dialog_and_a_masked_card() -> None:
 def test_detail_reports_an_unmasked_source() -> None:
     from monori.server.app.connectors.yandex_pay import _detail_card
 
-    script = """<script>
+    script = """
+    <script>
     const dialog = document.querySelector('dialog');
     const start = location.href;
     for (const link of document.links) link.onclick = e => {
@@ -115,7 +120,8 @@ def test_detail_reports_an_unmasked_source() -> None:
       dialog.showModal();
     };
     dialog.onclose = () => history.replaceState(null,'',start);
-    </script>"""
+    </script>
+    """
     with pytest.importorskip("playwright.sync_api").sync_playwright() as runtime:
         browser = runtime.chromium.launch()
         page = browser.new_page()
@@ -130,14 +136,16 @@ def test_detail_reports_an_unmasked_source() -> None:
 def test_detail_without_a_navigation_is_reported() -> None:
     from monori.server.app.connectors.yandex_pay import _detail_card
 
-    script = """<script>
+    script = """
+    <script>
     const dialog = document.querySelector('dialog');
     for (const link of document.links) link.onclick = e => {
       e.preventDefault();
       dialog.innerHTML = '<div>Способ оплаты</div><div>Мир •• 0012</div>';
       dialog.showModal();
     };
-    </script>"""
+    </script>
+    """
     with pytest.importorskip("playwright.sync_api").sync_playwright() as runtime:
         browser = runtime.chromium.launch()
         page = browser.new_page()
@@ -153,7 +161,8 @@ def test_detail_never_coming_back_is_a_read_failure() -> None:
     from monori.server.app.connectors.base import PublicConnectorError
     from monori.server.app.connectors.yandex_pay import _detail_card
 
-    script = """<script>
+    script = """
+    <script>
     const dialog = document.querySelector('dialog');
     for (const link of document.links) link.onclick = e => {
       e.preventDefault();
@@ -161,7 +170,8 @@ def test_detail_never_coming_back_is_a_read_failure() -> None:
       dialog.innerHTML = '<div>Способ оплаты</div><div>Мир •• 0012</div>';
       dialog.showModal();
     };
-    </script>"""
+    </script>
+    """
     with pytest.importorskip("playwright.sync_api").sync_playwright() as runtime:
         browser = runtime.chromium.launch()
         page = browser.new_page()
@@ -193,7 +203,8 @@ def test_detail_reports_a_scoped_history_url() -> None:
 def test_detail_retries_once_while_a_dialog_is_busy() -> None:
     from monori.server.app.connectors.yandex_pay import _detail_card
 
-    script = """<script>
+    script = """
+    <script>
     const dialog = document.querySelector('dialog');
     const start = location.href;
     dialog.innerHTML = '<div>loading</div>';
@@ -206,7 +217,8 @@ def test_detail_retries_once_while_a_dialog_is_busy() -> None:
       dialog.showModal();
     };
     dialog.onclose = () => history.replaceState(null,'',start);
-    </script>"""
+    </script>
+    """
     with pytest.importorskip("playwright.sync_api").sync_playwright() as runtime:
         browser = runtime.chromium.launch()
         page = browser.new_page()
@@ -301,7 +313,8 @@ def test_detail_drifting_to_another_operation_is_a_read_failure() -> None:
     from monori.server.app.connectors.base import PublicConnectorError
     from monori.server.app.connectors.yandex_pay import _detail_card
 
-    script = """<script>
+    script = """
+    <script>
     const dialog = document.querySelector('dialog');
     for (const link of document.links) link.onclick = e => {
       e.preventDefault();
@@ -314,7 +327,8 @@ def test_detail_drifting_to_another_operation_is_a_read_failure() -> None:
         dialog.innerHTML = '<div>Способ оплаты</div><div>Мир •• 0012</div>';
       }, 700);
     };
-    </script>"""
+    </script>
+    """
     with pytest.importorskip("playwright.sync_api").sync_playwright() as runtime:
         browser = runtime.chromium.launch()
         page = browser.new_page()
@@ -330,7 +344,8 @@ def test_detail_returning_the_wrong_operation_is_a_read_failure() -> None:
     from monori.server.app.connectors.base import PublicConnectorError
     from monori.server.app.connectors.yandex_pay import _detail_card
 
-    script = """<script>
+    script = """
+    <script>
     const dialog = document.querySelector('dialog');
     for (const link of document.links) link.onclick = e => {
       e.preventDefault();
@@ -342,7 +357,8 @@ def test_detail_returning_the_wrong_operation_is_a_read_failure() -> None:
       }});
       dialog.showModal();
     };
-    </script>"""
+    </script>
+    """
     with pytest.importorskip("playwright.sync_api").sync_playwright() as runtime:
         browser = runtime.chromium.launch()
         page = browser.new_page()
@@ -358,13 +374,15 @@ def test_busy_dialog_that_steals_the_url_is_a_read_failure() -> None:
     from monori.server.app.connectors.base import PublicConnectorError
     from monori.server.app.connectors.yandex_pay import _detail_card
 
-    script = """<script>
+    script = """
+    <script>
     const dialog = document.querySelector('dialog');
     dialog.innerHTML = '<div>loading</div>';
     dialog.showModal();
     setTimeout(() => history.pushState(null,'',
         location.pathname + '?filterId=test&modal=detail:one'), 150);
-    </script>"""
+    </script>
+    """
     with pytest.importorskip("playwright.sync_api").sync_playwright() as runtime:
         browser = runtime.chromium.launch()
         page = browser.new_page()
@@ -379,12 +397,14 @@ def test_busy_dialog_that_steals_the_url_is_a_read_failure() -> None:
 def test_detail_with_a_dialog_that_stays_busy_reports_pay_card_busy() -> None:
     from monori.server.app.connectors.yandex_pay import _detail_card
 
-    script = """<script>
+    script = """
+    <script>
     const dialog = document.querySelector('dialog');
     dialog.innerHTML = '<div>loading</div>';
     dialog.showModal();
     for (const link of document.links) link.onclick = e => e.preventDefault();
-    </script>"""
+    </script>
+    """
     with pytest.importorskip("playwright.sync_api").sync_playwright() as runtime:
         browser = runtime.chromium.launch()
         page = browser.new_page()
@@ -399,7 +419,8 @@ def test_detail_with_a_dialog_that_stays_busy_reports_pay_card_busy() -> None:
 def test_detail_with_a_permanently_busy_dialog_reports_no_dialog() -> None:
     from monori.server.app.connectors.yandex_pay import _detail_card
 
-    script = """<script>
+    script = """
+    <script>
     const dialog = document.querySelector('dialog');
     const start = location.href;
     dialog.onclose = () => history.replaceState(null,'',start);
@@ -410,7 +431,8 @@ def test_detail_with_a_permanently_busy_dialog_reports_no_dialog() -> None:
       dialog.innerHTML = '<div aria-busy="true">loading…</div>';
       dialog.showModal();
     };
-    </script>"""
+    </script>
+    """
     with pytest.importorskip("playwright.sync_api").sync_playwright() as runtime:
         browser = runtime.chromium.launch()
         page = browser.new_page()

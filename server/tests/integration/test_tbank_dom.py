@@ -179,15 +179,19 @@ def test_statement_replay_recovers_bank_link_from_direct_feed(
     monkeypatch.setattr(connections, "get_runner", lambda: runner)
     fixture = (Path(__file__).parents[1] / "fixtures" / "tbank_period.csv").read_text().splitlines()
     csv = quote(fixture[0] + "\n" + fixture[4] + "\n")
-    export = f"""<div data-qa-type="desktop-pumba-export-operations">
+    export = f"""
+<div data-qa-type="desktop-pumba-export-operations">
       <a download="fixture.csv" href="data:text/csv,{csv}">
       <button data-qa-type="molecule-export-buttons-operations-menuItem-csv">CSV</button>
-      </a></div>"""
-    feed = """<meta charset="utf-8"><main>
+      </a></div>
+"""
+    feed = """
+<meta charset="utf-8"><main>
       <div data-qa-type="atom-operations-feed-header"><h2>29 февраля 2024</h2></div>
       <a data-qa-type="atom-operations-feed-operation-root" href="/mybank/operations/123">
       <span data-qa-type="atom-operations-feed-operation-title">Refund</span>
-      <span data-qa-type="atom-operations-feed-operation-amount">+5 ₽</span></a></main>"""
+      <span data-qa-type="atom-operations-feed-operation-amount">+5 ₽</span></a></main>
+"""
     if archive:
         feed = feed.replace("<a data-qa-type=", '<a data-date="2024-02-29T23:59:59" data-qa-type=')
     replay = False
@@ -237,7 +241,8 @@ def test_statement_replay_recovers_bank_link_from_direct_feed(
 def test_click_unmarked_rows_without_a_visible_day(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(tbank_feed, "INITIAL_POLLS", 2)
     monkeypatch.setattr(tbank_feed, "POLL_MS", 10)
-    html = """<meta charset="utf-8"><section>
+    html = """
+<meta charset="utf-8"><section>
     <div data-qa-type="atom-operations-feed-operation-root">
       <span data-qa-type="atom-operations-feed-operation-title">Cafe</span>
       <span data-qa-type="atom-operations-feed-operation-amount">-2 ₽</span></div>
@@ -252,7 +257,8 @@ def test_click_unmarked_rows_without_a_visible_day(monkeypatch: pytest.MonkeyPat
       history.replaceState(null, '', u);
     };
     document.onkeydown = e => {if (e.key === 'Escape') history.replaceState(null, '', base)};
-    </script></section>"""
+    </script></section>
+"""
     with pytest.importorskip("playwright.sync_api").sync_playwright() as runtime:
         browser = runtime.chromium.launch()
         page = browser.new_page()
@@ -271,7 +277,8 @@ def test_feed_with_an_out_of_range_iso_day_header_is_rejected(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv("MONORI_TBANK_RANGE_PILOT", "1")
-    html = """<meta charset="utf-8"><main style="overflow: auto; height: 160px">
+    html = """
+<meta charset="utf-8"><main style="overflow: auto; height: 160px">
     <ul>
       <li><div data-qa-type="atom-operations-feed-header">
         <div><h2 style="margin:0">2024-99-99</h2></div></div></li>
@@ -282,7 +289,8 @@ def test_feed_with_an_out_of_range_iso_day_header_is_rejected(
         <span data-qa-type="atom-operations-feed-operation-card">*0123</span>
         <span data-qa-type="atom-operations-feed-operation-subtitle">Food</span>
       </a></li>
-    </ul></main>"""
+    </ul></main>
+"""
     with pytest.importorskip("playwright.sync_api").sync_playwright() as runtime:
         browser = runtime.chromium.launch()
         page = browser.new_page()
@@ -299,8 +307,10 @@ def test_feed_with_an_out_of_range_iso_day_header_is_rejected(
 @pytest.mark.skipif(os.getenv("MONORI_TEST_CHROMIUM") != "1", reason="Requires Playwright Chromium")
 def test_missing_credential_and_quick_code_are_reported(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(TBankPlaywrightConnector, "STEP_PAUSE_MS", 10)
-    html = """<meta charset="utf-8">
-    <form><input automation-id="phone-input"><input automation-id="pin-input"></form>"""
+    html = """
+<meta charset="utf-8">
+    <form><input automation-id="phone-input"><input automation-id="pin-input"></form>
+"""
     with pytest.importorskip("playwright.sync_api").sync_playwright() as runtime:
         browser = runtime.chromium.launch()
         page = browser.new_page()
