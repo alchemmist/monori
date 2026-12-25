@@ -4,13 +4,9 @@
     z-index: 130;
     display: none;
     place-items: center;
-    background: var(--m-canvas, #fff);
+    background: var(--m-canvas);
     opacity: 0;
     clip-path: circle(0%);
-}
-
-.theme-dark .loader-overlay {
-    background: var(--m-canvas, #221d22);
 }
 
 .loader-overlay.covering {
@@ -47,7 +43,7 @@ body:not(:has(.covering)) .layout .page-loader > .mint {
     place-items: center;
     width: 112px;
     height: 112px;
-    --gold: var(--m-accent, #ef5a17);
+    --gold: var(--m-accent);
 }
 
 .mint::before {
@@ -105,8 +101,8 @@ body:not(:has(.covering)) .layout .page-loader > .mint {
 }
 
 .mint__coin::after {
-    background: var(--m-text, #0a0a0a);
-    color: var(--m-bg, white);
+    background: var(--m-text);
+    color: var(--m-bg);
     transform: rotateY(180deg) translateZ(3.5px);
 }
 
