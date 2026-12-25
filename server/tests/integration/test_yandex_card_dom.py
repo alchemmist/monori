@@ -8,10 +8,12 @@ from datetime import UTC, datetime
 
 import pytest
 
+from monori.server.app.connectors.base import PublicConnectorError, SyncRow
 from monori.server.app.connectors.periods import PullPlan
 from monori.server.app.connectors.yandex_pay import (
     SplitConnector,
     YandexPayConnector,
+    _detail_card,
     history_pilot_capabilities,
 )
 
@@ -78,7 +80,6 @@ _BASE_HTML = """
 
 @pytest.mark.skipif(os.getenv("MONORI_TEST_CHROMIUM") != "1", reason="Requires Playwright Chromium")
 def test_detail_waits_for_a_late_dialog_and_a_masked_card() -> None:
-    from monori.server.app.connectors.yandex_pay import _detail_card
 
     script = """
     <script>
@@ -112,7 +113,6 @@ def test_detail_waits_for_a_late_dialog_and_a_masked_card() -> None:
 
 @pytest.mark.skipif(os.getenv("MONORI_TEST_CHROMIUM") != "1", reason="Requires Playwright Chromium")
 def test_detail_reports_an_unmasked_source() -> None:
-    from monori.server.app.connectors.yandex_pay import _detail_card
 
     script = """
     <script>
@@ -144,7 +144,6 @@ def test_detail_reports_an_unmasked_source() -> None:
 
 @pytest.mark.skipif(os.getenv("MONORI_TEST_CHROMIUM") != "1", reason="Requires Playwright Chromium")
 def test_detail_without_a_navigation_is_reported() -> None:
-    from monori.server.app.connectors.yandex_pay import _detail_card
 
     script = """
     <script>
@@ -173,8 +172,6 @@ def test_detail_without_a_navigation_is_reported() -> None:
 
 @pytest.mark.skipif(os.getenv("MONORI_TEST_CHROMIUM") != "1", reason="Requires Playwright Chromium")
 def test_detail_never_coming_back_is_a_read_failure() -> None:
-    from monori.server.app.connectors.base import PublicConnectorError
-    from monori.server.app.connectors.yandex_pay import _detail_card
 
     script = """
     <script>
@@ -204,7 +201,6 @@ def test_detail_never_coming_back_is_a_read_failure() -> None:
 
 @pytest.mark.skipif(os.getenv("MONORI_TEST_CHROMIUM") != "1", reason="Requires Playwright Chromium")
 def test_detail_reports_a_scoped_history_url() -> None:
-    from monori.server.app.connectors.yandex_pay import _detail_card
 
     with pytest.importorskip("playwright.sync_api").sync_playwright() as runtime:
         browser = runtime.chromium.launch()
@@ -226,7 +222,6 @@ def test_detail_reports_a_scoped_history_url() -> None:
 
 @pytest.mark.skipif(os.getenv("MONORI_TEST_CHROMIUM") != "1", reason="Requires Playwright Chromium")
 def test_detail_retries_once_while_a_dialog_is_busy() -> None:
-    from monori.server.app.connectors.yandex_pay import _detail_card
 
     script = """
     <script>
@@ -262,12 +257,9 @@ def test_detail_retries_once_while_a_dialog_is_busy() -> None:
 @pytest.mark.skipif(os.getenv("MONORI_TEST_CHROMIUM") != "1", reason="Requires Playwright Chromium")
 def test_card_enrichment_stops_when_the_budget_is_spent() -> None:
     """Skip card enrichment once the detail budget is gone, without opening a detail."""
-    from monori.server.app.connectors.base import SyncRow
-    from monori.server.app.connectors.yandex_pay import YandexPayConnector as Adapter
-
     rows = [SyncRow("2024-03-05T09:00:00", -100, "Shop", "", "", "")]
     rows[-1].bank_operation = "yandex_pay:history:test:detail:one"
-    connector = Adapter({})
+    connector = YandexPayConnector({})
     with pytest.importorskip("playwright.sync_api").sync_playwright() as runtime:
         browser = runtime.chromium.launch()
         page = browser.new_page()
@@ -299,7 +291,6 @@ def test_panel_pin_answer_fails_when_the_field_never_clears() -> None:
         page.goto(YandexPayConnector.HISTORY_URL + "?filterId=test", wait_until="domcontentloaded")
         connector = YandexPayConnector({}, session={"pay_pin": "0347"})
         connector.to_worker.put(("sms", "1234"))
-        from monori.server.app.connectors.base import PublicConnectorError
 
         with pytest.raises(PublicConnectorError):
             connector._panel_answer(page, "heading")
@@ -322,7 +313,6 @@ def test_panel_pin_answer_refuses_a_repeated_pin() -> None:
         page.goto(YandexPayConnector.HISTORY_URL + "?filterId=test", wait_until="domcontentloaded")
         connector = YandexPayConnector({})
         connector._submitted_pin = True
-        from monori.server.app.connectors.base import PublicConnectorError
 
         with pytest.raises(PublicConnectorError):
             connector._panel_answer(page, "heading")
@@ -331,7 +321,6 @@ def test_panel_pin_answer_refuses_a_repeated_pin() -> None:
 
 @pytest.mark.skipif(os.getenv("MONORI_TEST_CHROMIUM") != "1", reason="Requires Playwright Chromium")
 def test_detail_rejects_an_unroutable_reference() -> None:
-    from monori.server.app.connectors.yandex_pay import _detail_card
 
     with pytest.importorskip("playwright.sync_api").sync_playwright() as runtime:
         browser = runtime.chromium.launch()
@@ -350,8 +339,6 @@ def test_detail_rejects_an_unroutable_reference() -> None:
 
 @pytest.mark.skipif(os.getenv("MONORI_TEST_CHROMIUM") != "1", reason="Requires Playwright Chromium")
 def test_detail_drifting_to_another_operation_is_a_read_failure() -> None:
-    from monori.server.app.connectors.base import PublicConnectorError
-    from monori.server.app.connectors.yandex_pay import _detail_card
 
     script = """
     <script>
@@ -386,8 +373,6 @@ def test_detail_drifting_to_another_operation_is_a_read_failure() -> None:
 
 @pytest.mark.skipif(os.getenv("MONORI_TEST_CHROMIUM") != "1", reason="Requires Playwright Chromium")
 def test_detail_returning_the_wrong_operation_is_a_read_failure() -> None:
-    from monori.server.app.connectors.base import PublicConnectorError
-    from monori.server.app.connectors.yandex_pay import _detail_card
 
     script = """
     <script>
@@ -421,8 +406,6 @@ def test_detail_returning_the_wrong_operation_is_a_read_failure() -> None:
 
 @pytest.mark.skipif(os.getenv("MONORI_TEST_CHROMIUM") != "1", reason="Requires Playwright Chromium")
 def test_busy_dialog_that_steals_the_url_is_a_read_failure() -> None:
-    from monori.server.app.connectors.base import PublicConnectorError
-    from monori.server.app.connectors.yandex_pay import _detail_card
 
     script = """
     <script>
@@ -450,7 +433,6 @@ def test_busy_dialog_that_steals_the_url_is_a_read_failure() -> None:
 
 @pytest.mark.skipif(os.getenv("MONORI_TEST_CHROMIUM") != "1", reason="Requires Playwright Chromium")
 def test_detail_with_a_dialog_that_stays_busy_reports_pay_card_busy() -> None:
-    from monori.server.app.connectors.yandex_pay import _detail_card
 
     script = """
     <script>
@@ -477,7 +459,6 @@ def test_detail_with_a_dialog_that_stays_busy_reports_pay_card_busy() -> None:
 
 @pytest.mark.skipif(os.getenv("MONORI_TEST_CHROMIUM") != "1", reason="Requires Playwright Chromium")
 def test_detail_with_a_permanently_busy_dialog_reports_no_dialog() -> None:
-    from monori.server.app.connectors.yandex_pay import _detail_card
 
     script = """
     <script>

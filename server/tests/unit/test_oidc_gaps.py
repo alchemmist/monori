@@ -6,6 +6,8 @@ import os
 import socket
 import threading
 import time
+from types import SimpleNamespace
+from urllib.parse import parse_qs, urlsplit
 
 import httpx
 import jwt
@@ -15,6 +17,7 @@ from fastapi.testclient import TestClient
 
 import monori.server.app.db as dbmod
 from monori.server.app.routers import oidc
+from monori.server.app.routers.oidc import _discovery_document
 from monori.server.tests.unit.test_oidc_flow_mutation import CLIENT, ISS, ROOT, _configure
 
 
@@ -31,7 +34,7 @@ def test_discovery_retries_once_when_the_endpoint_stalls(
         url = f"http://127.0.0.1:{port}"
 
         def stall_first() -> None:
-            with listener.accept()[0] as first:
+            with listener.accept()[0]:
                 served.set()
                 responder.start()
                 time.sleep(8)  # longer than httpx's 5s read timeout
@@ -53,7 +56,7 @@ def test_discovery_retries_once_when_the_endpoint_stalls(
         staller.start()
         served.wait(5)
 
-        response = oidc._discovery_document(url + "/.well-known/openid-configuration")
+        response = _discovery_document(url + "/.well-known/openid-configuration")
         assert response.status_code == 200
         assert response.json()["token_endpoint"] == url + "/token"
         assert responder_done.wait(10)
@@ -68,8 +71,6 @@ def test_sso_finish_survives_a_new_user_vanishing_mid_link(
     _configure(monkeypatch)
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     start = anon.post(ROOT + "start").json()
-    from urllib.parse import parse_qs, urlsplit
-
     query = parse_qs(urlsplit(start["url"]).query)
     claims = {
         "iss": ISS,
@@ -81,8 +82,6 @@ def test_sso_finish_survives_a_new_user_vanishing_mid_link(
         "email": "ghost@example.org",
         "email_verified": True,
     }
-
-    from types import SimpleNamespace
 
     monkeypatch.setattr(
         jwt.PyJWKClient,

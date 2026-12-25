@@ -6,7 +6,10 @@ from openpyxl import Workbook
 
 from monori.server.app.workbook import spec
 from monori.server.app.workbook.parser import (
+    INCOME_GROUP,
     WorkbookError,
+    _add_transaction_category,
+    _CategoryCatalog,
     _parse_year_sheets,
     parse_workbook,
 )
@@ -189,11 +192,9 @@ def test_archive_year_gap_settles_the_running_balance_of_a_dormant_category() ->
 
 
 def test_transaction_only_category_seeds_the_income_group_when_none_exists() -> None:
-    from monori.server.app.workbook import parser as parser_mod
-
-    catalog = parser_mod._CategoryCatalog(keywords={})
-    group, expense = parser_mod._add_transaction_category("Bonus", [100, 50], catalog, None, None)
-    assert group == parser_mod.INCOME_GROUP
+    catalog = _CategoryCatalog(keywords={})
+    group, expense = _add_transaction_category("Bonus", [100, 50], catalog, None, None)
+    assert group == INCOME_GROUP
     assert expense is None
-    assert catalog.group_names == {parser_mod.INCOME_GROUP}
-    assert catalog.categories[-1].group == parser_mod.INCOME_GROUP
+    assert catalog.group_names == {INCOME_GROUP}
+    assert catalog.categories[-1].group == INCOME_GROUP

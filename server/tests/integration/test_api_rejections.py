@@ -17,7 +17,7 @@ from pydantic import TypeAdapter
 
 from monori.common import JsonObject, object_value
 from monori.server.app.deps import IdResponse
-from monori.server.tests.conftest import Api
+from monori.server.tests.conftest import Api, login_as
 
 pytestmark = pytest.mark.integration
 
@@ -169,6 +169,13 @@ def test_import_commit_rejections(client: TestClient, api: Api) -> None:
     r = client.post("/api/import/commit", json={"rows": [dict(row, accountId=None)]})
     assert r.status_code == 400
     assert r.json()["detail"] == "every import row needs an account"
+    stranger = login_as(client, "stranger@example.com")
+    r = client.post("/api/accounts", json={"name": "Stranger"}, headers=stranger)
+    assert r.status_code == 200, r.text
+    foreign = TypeAdapter(IdResponse).validate_python(r.json()).id
+    r = client.post("/api/import/commit", json={"rows": [dict(row, accountId=foreign)]})
+    assert r.status_code == 400
+    assert r.json()["detail"] == "unknown account"
     r = client.post(
         "/api/import/duplicates",
         json={"rows": [dict(row, accountId=999999)]},
