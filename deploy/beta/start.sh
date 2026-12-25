@@ -7,11 +7,10 @@ mkdir -p /tmp/monori
 env -u KOSM_POSTGRES_DSN -u MONORI_DATABASE_URL .venv/bin/uvicorn monori.server.app.sync_service:app --host 127.0.0.1 --port 8010 &
 worker=$!
 api=''
-stop() {
+trap '
     kill "$worker" ${api:+"$api"} 2>/dev/null || true
     wait || true
-}
-trap stop EXIT
+' EXIT
 trap 'exit 143' TERM INT
 .venv/bin/python - <<'PYTHON'
 import json
