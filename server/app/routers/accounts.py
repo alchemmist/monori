@@ -279,7 +279,8 @@ def _require_account(c: DatabaseConnection, account_id: int, uid: int) -> None:
 def _reject_currency_relabel(
     c: DatabaseConnection, account_id: int, uid: int, currency: str
 ) -> None:
-    """Refuse to re-denominate balances that are not covered anywhere else.
+    """
+    Refuse to re-denominate balances that are not covered anywhere else.
 
     An opening balance is stored in minor units of the account currency, and a
     reconcile receipt stores raw numbers with no units at all. Relabelling the

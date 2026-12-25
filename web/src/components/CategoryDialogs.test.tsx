@@ -237,7 +237,10 @@ describe("category and group dialogs", () => {
 describe("goal target currency", () => {
     beforeEach(() => {
         resetStore();
-        seed({ groups: groups.concat([{ id: 3, name: "Goals", kind: "goal", sort: 3 }]), categories: [food, rent] });
+        seed({
+            groups: groups.concat([{ id: 3, name: "Goals", kind: "goal", sort: 3 }]),
+            categories: [food, rent],
+        });
     });
 
     it("labels the target input with the owner's reporting currency", async () => {

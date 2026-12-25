@@ -323,8 +323,7 @@ def test_backfill_on_an_override_day_keeps_the_override_and_imports_the_rest(
         assert backfill(c, days_back=2, today="2026-07-25", client=feed) == 2
         assert "24/07/2026" in feed.asked
         usd = c.execute(
-            "SELECT rub_per_unit, source FROM exchange_rates"
-            " WHERE day='2026-07-24' AND code='USD'"
+            "SELECT rub_per_unit, source FROM exchange_rates WHERE day='2026-07-24' AND code='USD'"
         ).fetchone()
         assert usd[0] == 90.5  # the manually corrected quote survived the fetch
         assert "EUR" in {

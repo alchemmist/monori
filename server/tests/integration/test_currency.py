@@ -646,7 +646,10 @@ def test_a_linked_transfer_leg_refuses_to_change_currency(
     failed = client.patch(f"/api/transactions/{legs[lari].id}", json={"currency": "RUB"})
 
     assert failed.status_code == 400
-    assert failed.json()["detail"] == "a linked transfer leg keeps its currency; delete the transfer instead"
+    assert (
+        failed.json()["detail"]
+        == "a linked transfer leg keeps its currency; delete the transfer instead"
+    )
     after = {t.account_id: (t.amount, t.currency) for t in api.snapshot().transactions}
     assert after == before
 

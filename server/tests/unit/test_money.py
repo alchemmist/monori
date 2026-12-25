@@ -57,6 +57,23 @@ def _add_tx(
     return c.execute("SELECT MAX(id) FROM transactions").fetchone()[0]
 
 
+def test_shared_valuation_target_needs_one_quote_per_currency_and_day(tmp_path: Path) -> None:
+    c, _ = _db(tmp_path)
+    try:
+        account = _account(c, "Rubles")
+        store_rates(c, "2020-01-01", {"USD": 70.0, "EUR": 80.0}, source="manual")
+        _add_tx(c, account, 1, "USD", "2020-01-01T10:00:00")
+        _add_tx(c, account, -2, "USD", "2020-01-01T15:00:00")
+        _add_tx(c, account, 3, "EUR", "2020-01-01T15:00:00")
+        _add_tx(c, account, 4, "USD", "2020-01-02T10:00:00")
+        queries: list[str] = []
+        c.set_trace_callback(queries.append)
+        validate_account_valuations(c, [account])
+        assert sum("exchange_rates" in sql for sql in queries) == 3
+    finally:
+        c.close()
+
+
 def test_reads_the_currency_off_an_account_and_its_owner(tmp_path: Path) -> None:
     c, uid = _db(tmp_path, base="EUR")
     try:
