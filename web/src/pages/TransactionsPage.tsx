@@ -52,7 +52,7 @@ import {
     Tags,
     CreditCard,
     CircleDollar,
-    TagDollar,
+    Calculator,
     BranchesRight,
     ChevronDown,
     ChevronRight,
@@ -1743,7 +1743,7 @@ function TransactionList({ createRule }: TransactionsProps) {
         },
         {
             name: "Amount",
-            icon: TagDollar,
+            icon: Calculator,
             active: amountRange.some((n) => n !== null),
             clear: () => resetScroll(setAmountRange)([null, null]),
             control: (
