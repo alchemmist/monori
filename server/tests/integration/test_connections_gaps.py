@@ -89,9 +89,8 @@ class RefConnector(base.Connector):
 
 
 def _create(client: TestClient, bank: str, credentials: dict[str, str]) -> int:
-    r = client.post(
-        "/api/connections", json={"bank": bank, "kind": bank, "credentials": credentials}
-    )
+    body = {"bank": bank, "kind": bank, "credentials": credentials}
+    r = client.post("/api/connections", json=body)
     assert r.status_code == 200, r.text
     return r.json()["id"]
 
@@ -104,10 +103,10 @@ def test_legacy_sync_rewrites_pre_code_credentials(
     account = api.default_account()
     cid = _create(client, "retry", {"phone": "+79990001122"})
 
+    # Rewrite the row the way older databases kept it: encrypted creds with no code.
     db = dbmod.connect(db_path := dbmod.DB_PATH)
-    creds = crypto.decrypt(
-        db.execute("SELECT credentials_encrypted FROM bank_connections").fetchone()[0]
-    )
+    stored = db.execute("SELECT credentials_encrypted FROM bank_connections").fetchone()[0]
+    creds = crypto.decrypt(stored)
     creds.pop("code")
     db.execute(
         "UPDATE bank_connections SET credentials_encrypted=? WHERE id=?",
@@ -123,11 +122,8 @@ def test_legacy_sync_rewrites_pre_code_credentials(
     assert body["status"] == "awaiting_sms"
 
     db = dbmod.connect(db_path)
-    restored = crypto.decrypt(
-        db.execute(
-            "SELECT credentials_encrypted FROM bank_connections WHERE id=?", (cid,)
-        ).fetchone()[0]
-    )
+    cursor = db.execute("SELECT credentials_encrypted FROM bank_connections WHERE id=?", (cid,))
+    restored = crypto.decrypt(cursor.fetchone()[0])
     db.close()
     assert restored["code"].isdigit()
 
@@ -176,10 +172,9 @@ def test_conflicting_sync_ancestry_is_captured_before_commit(
     assert sync["inserted"] == 0
 
     db = dbmod.connect(dbmod.DB_PATH)
-    refs = [
-        row[0] for row in db.execute("SELECT description FROM transactions ORDER BY id").fetchall()
-    ]
+    ordered = db.execute("SELECT description FROM transactions ORDER BY id").fetchall()
     db.close()
+    refs = [row[0] for row in ordered]
     assert "Lenta" in refs[0]
 
 
