@@ -54,12 +54,15 @@ export function ledgerTable(
     // Avoid allocating a Map and an array per transaction on every partial fill.
     // Only selection gestures need the reverse mapping.
     let positions: Map<Key, number> | undefined;
+    const expandedLegs = new Map<number, number>();
     function index() {
         if (!positions) {
             positions = new Map();
             for (let i = 0; i < selectionKeys.length; i++) {
                 const key = at(i);
                 if (key !== null) positions.set(key, i);
+                else if (keys[i * 2]! < 0n && keys[i * 2 + 1] === 0n)
+                    expandedLegs.set(-number(keys[i * 2]!), i);
             }
         }
         return positions;
@@ -110,7 +113,8 @@ export function ledgerTable(
     }
     function selectedIds(selected: Set<number | string>) {
         const ids: number[] = [];
-        const ordered = Array.from(selected).sort((a, b) => index().get(a)! - index().get(b)!);
+        const position = (key: Key) => index().get(key) ?? expandedLegs.get(Number(key))!;
+        const ordered = Array.from(selected).sort((a, b) => position(a) - position(b));
         for (const key of ordered) {
             const member = selectionMembers.get(key);
             if (Array.isArray(member)) ids.push(...member);

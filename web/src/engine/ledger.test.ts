@@ -246,6 +246,7 @@ it("sorts expanded pairs and splits as units and resolves off-window selections"
         "leg",
     ]);
     expect(view.selectedRows(new Set(["pair"])).map((t) => t.id)).toEqual([3, 2]);
+    expect(view.selectedRows(new Set([2, 1])).map((t) => t.id)).toEqual([1, 2]);
     expect(view.amount).toBe(-73);
     expect(view.selectionKeys.indexOf(1)).toBe(0);
     expect(view.selectionKeys.indexOf(3)).toBe(-1);

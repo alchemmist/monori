@@ -17,7 +17,7 @@ from pydantic.dataclasses import dataclass as pydantic_dataclass
 
 from monori.server.app.auth import AuthenticatedUser, current_user
 from monori.server.app.db import begin_write
-from monori.server.app.db_records import row_int, row_str
+from monori.server.app.db_records import row_int, row_optional_int, row_optional_str, row_str
 from monori.server.app.deps import conn
 
 router = APIRouter(prefix="/api/transaction-links", tags=["transactions"])
@@ -135,5 +135,32 @@ def resolve_link(link: str, user: User) -> dict[str, list[int] | int]:
         return {"size": size, "ids": [row_int(r, "id") for r in rows]}
     except ValueError as exc:
         raise HTTPException(404, "Link unavailable") from exc
+    finally:
+        c.close()
+
+
+def inspect_transaction_link(link: str, user: User) -> list[dict[str, int | str | None]]:
+    """List the owner's selected transaction IDs and originating import batches."""
+    ids = resolve_link(link, user)["ids"]
+    c = conn()
+    try:
+        return [
+            {
+                "id": row_int(row, "id"),
+                "source": row_str(row, "source"),
+                "batchId": row_optional_int(row, "batch_id"),
+                "importedAt": row_optional_str(row, "created_at"),
+                "method": row_optional_str(row, "method"),
+                "bank": row_optional_str(row, "bank"),
+            }
+            for row in c.execute(
+                "SELECT t.id,t.source,b.id AS batch_id,b.created_at,b.source AS method,bc.bank"
+                " FROM transactions t JOIN accounts a ON a.id=t.account_id"
+                " LEFT JOIN import_batches b ON b.id=t.batch_id AND b.account_id=t.account_id"
+                " LEFT JOIN bank_connections bc ON bc.id=b.connection_id AND bc.user_id=a.user_id"
+                " WHERE a.user_id=? AND t.id IN (SELECT value FROM json_each(?)) ORDER BY t.id",
+                (user.id, json.dumps(ids)),
+            )
+        ]
     finally:
         c.close()

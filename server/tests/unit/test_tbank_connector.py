@@ -27,6 +27,7 @@ import pytest
 
 from monori.common import JsonObject
 from monori.server.app.connectors import playwright as playwright_mod
+from monori.server.app.connectors import tbank_feed
 from monori.server.app.connectors import tbank_playwright as tbank_mod
 from monori.server.app.connectors.base import (
     ConnectorChallenge,
@@ -1916,3 +1917,69 @@ def test_operations_redirect_can_start_skipped_login_once(
     connector.download_period(page, plan)
     assert visits == [url, url]
     assert page.url == url
+
+
+@pytest.mark.parametrize("stop", ["mid_view", "between_views", "view_limit", "idle"])
+def test_archive_uses_whole_statement_and_preserves_resolved_details(
+    pilot: SyncCapabilities, monkeypatch: pytest.MonkeyPatch, stop: str
+) -> None:
+    period = SyncPeriod(start=date(2000, 1, 1), end=LEAP_DAY.end)
+    plan = PullPlan.resolve(period, SNAPSHOT, pilot)
+    connector = TBankConnector(CREDS, account_ref="fixture")
+    page = FakePage(scenario="logged_in", csv=RANGE_HEADER + DEBIT + DEBIT + CREDIT)
+    refund = SyncRow("2024-02-29T00:00:00", 500, "Refund", "", "", "", currency="RUB")
+    cafe = SyncRow("2024-02-29T00:00:00", -200, "Cafe", "", "", "", currency="RUB")
+    view = {"anonymous:detail:0": refund, "anonymous:detail:1": cafe}
+    clock = [0.0]
+    ref = "tbank:detail:99:1709240399000"
+
+    def detail(_page: object, key: str) -> str:
+        if key.endswith(":0"):
+            if stop == "mid_view":
+                clock[0] += 121
+            return ref
+        if stop == "between_views":
+            clock[0] += 121
+        return "tbank:detail:11:1709154000000"
+
+    if stop == "view_limit":
+        monkeypatch.setattr(tbank_feed, "MAX_VIEWS", 1)
+    monkeypatch.setattr(tbank_feed, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(tbank_feed, "_detail_ref", detail)
+    monkeypatch.setattr(tbank_feed, "_read_view", lambda *_args: view.copy())
+    batch = connector.download_period(page, plan)
+    assert batch.window == period
+    assert batch.evidence is None
+    assert page.download_triggered
+    assert [row.amount for row in batch.rows] == [-200, -200, 500]
+    assert [row.bank_operation for row in batch.rows] == [None, None, ref]
+    assert page.url == connector.operations_url(plan)
+
+
+def test_detail_deadline_exports_large_history_once(
+    pilot: SyncCapabilities, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    plan = PullPlan.resolve(SyncPeriod(start=date(2000, 1, 1), end=LEAP_DAY.end), SNAPSHOT, pilot)
+    connector = TBankConnector(CREDS, account_ref="fixture")
+    page = FakePage(scenario="logged_in", csv=RANGE_HEADER + DEBIT * 7999 + CREDIT)
+    monkeypatch.setattr(tbank_feed, "MAX_SECONDS", 0)
+    batch = connector.download_period(page, plan)
+    assert len(batch.rows) == 8000
+    assert batch.rows[-1].description == "Refund"
+    assert batch.status == "partial"
+
+
+def test_standard_detail_limit_keeps_statement_and_exact_link(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    connector = TBankConnector(CREDS, account_ref="fixture")
+    page = FakePage(scenario="logged_in", csv=RANGE_HEADER + DEBIT + CREDIT)
+    ref = "tbank:detail:99:1709240399000"
+    refund = SyncRow("2024-02-29T23:59:59", 500, "Refund", "", "", "", bank_operation=ref)
+
+    def limit(*_args: object) -> None:
+        raise tbank_feed.FeedLimitError({"refund": refund})
+
+    monkeypatch.setattr(tbank_mod, "read_feed", limit)
+    rows = connector.download_and_parse(page, None)
+    assert [r.bank_operation for r in rows] == [None, ref]

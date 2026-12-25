@@ -3,6 +3,7 @@
 
 import asyncio
 import json
+from contextlib import closing
 from pathlib import Path
 from threading import BoundedSemaphore
 
@@ -14,7 +15,7 @@ from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 
 from monori.common.json_values import JsonObject, object_value
-from monori.server.app import mcp_sql
+from monori.server.app import db, mcp_sql
 from monori.server.app.main import app
 from monori.server.tests.conftest import Api, login_as
 
@@ -330,3 +331,83 @@ def test_sql_filter_limits(
     assert json.loads(
         run(error=False, sql="SELECT amount FROM transactions UNION ALL SELECT 300 ORDER BY amount")
     ) == {"columns": ["amount"], "rows": [[200]], "truncated": True}
+
+
+def test_inspect_private_transaction_link(client: TestClient, api: Api) -> None:
+    ids = [api.tx("2026-03-01", -100), api.tx("2026-03-02", 100)]
+    link = client.post("/api/transaction-links", json={"ids": ids}).json()["link"]
+    token = client.post("/api/mcp-token").json()["token"]
+    args: JsonObject = {"name": "inspect_transaction_link", "arguments": {"link": link}}
+    result = _rpc(client, token, "tools/call", args).json()["result"]
+    assert [r["id"] for r in json.loads(result["content"][0]["text"])] == ids
+    other = login_as(client, "other@example.com")
+    second = client.post("/api/mcp-token", headers=other).json()["token"]
+    assert _rpc(client, second, "tools/call", args).json()["result"]["isError"]
+
+
+def test_merge_tbank_duplicates_is_scoped_and_atomic(client: TestClient, api: Api) -> None:
+    account = api.default_account()
+    keep = api.tx("2024-02-29T23:59:59", -100)
+    remove = api.tx("2024-03-01T00:00:00", -100)
+    other = api.tx("2024-02-29T23:59:58", -200)
+    wrong = api.tx("2024-03-01T00:00:00", -200)
+    credit = api.tx("2024-02-29", 100)
+    with closing(db.connect()) as c:
+        c.execute(
+            "INSERT INTO bank_connections(id,user_id,bank,kind,created_at,updated_at)"
+            " SELECT 88,user_id,'tbank','playwright','2024-03-01','2024-03-01'"
+            " FROM accounts WHERE id=?",
+            (account,),
+        )
+        for batch, ids in [(91, (remove, wrong)), (128, (keep, other))]:
+            c.execute(
+                "INSERT INTO import_batches(id,account_id,connection_id,source,created_at)"
+                " VALUES (?,?,88,'manual_period','2024-03-01')",
+                (batch, account),
+            )
+            c.execute(
+                "UPDATE transactions SET source='sync',batch_id=? WHERE id IN (?,?)", (batch, *ids)
+            )
+        c.execute("UPDATE transactions SET mcc='1234',card='*1234' WHERE id=?", (keep,))
+        c.execute(
+            "UPDATE transactions SET bank_operation='tbank:detail:12:1709240399000' WHERE id=?",
+            (remove,),
+        )
+        c.execute(
+            "UPDATE transactions SET bank_operation='tbank:detail:13:1709240399000' WHERE id=?",
+            (wrong,),
+        )
+        c.execute(
+            "INSERT INTO transfer_rejections(out_tx_id,in_tx_id) VALUES (?,?)", (remove, credit)
+        )
+        c.commit()
+    token = client.post("/api/mcp-token").json()["token"]
+    pairs: list[JsonObject] = [{"keep": keep, "remove": remove}]
+
+    def merge(bearer: str, *, apply: bool) -> JsonObject:
+        args: JsonObject = {
+            "name": "merge_tbank_duplicates",
+            "arguments": {"body": {"pairs": [*pairs], "apply": apply}},
+        }
+        return object_value(_rpc(client, bearer, "tools/call", args).json()["result"], "repair")
+
+    assert not merge(token, apply=False)["isError"]
+    headers = login_as(client, "another@example.com")
+    second = client.post("/api/mcp-token", headers=headers).json()["token"]
+    assert merge(second, apply=True)["isError"]
+    pairs.append({"keep": other, "remove": wrong})
+    assert merge(token, apply=True)["isError"]
+    pairs.pop()
+    assert api.tx_by(keep).bank_url is None
+    assert api.tx_by(remove).bank_url
+    assert not merge(token, apply=True)["isError"]
+    assert merge(token, apply=True)["isError"]
+    row = api.tx_by(keep)
+    assert row.bank_url
+    assert "operationId=12" in row.bank_url
+    assert (row.card, row.mcc, row.date) == ("*1234", "1234", "2024-02-29T23:59:59")
+    assert remove not in {tx.id for tx in api.snapshot().transactions}
+    with closing(db.connect()) as c:
+        assert c.execute(
+            "SELECT 1 FROM transfer_rejections WHERE out_tx_id=? AND in_tx_id=?", (keep, credit)
+        ).fetchone()

@@ -64,6 +64,7 @@ from monori.server.app.connectors.playwright import (
     PlaywrightTimeoutError,
 )
 from monori.server.app.connectors.tbank_feed import (
+    FeedLimitError,
     FeedUnavailableError,
     MissingScopeError,
     read_feed,
@@ -76,6 +77,7 @@ from monori.server.app.importer import (
     MIN_STATEMENT_COLUMNS,
     ImportRow,
     ParseError,
+    masked_card,
     parse_statement,
 )
 from monori.server.app.sync_protocol import MAX_BATCH_BYTES
@@ -99,6 +101,7 @@ TLS_ERRORS: dict[str, tuple[Stage, str]] = {
     "ERR_SSL_PROTOCOL_ERROR": ("tls_protocol", "TLS protocol error"),
     "ERR_SSL_VERSION_OR_CIPHER_MISMATCH": ("tls_version", "TLS version or cipher mismatch"),
 }
+ALL_TIME_START = date(2000, 1, 1)
 ENTRY_FAILED = "T-Bank sign-in page could not be opened. Try again later."
 LOGIN_BLOCKED = "T-Bank blocked sign-in. Check access in the bank app before retrying."
 LOGIN_FAILED = "T-Bank sign-in did not reach the account page. Check your login and try again."
@@ -242,6 +245,27 @@ def _range_statement(text: str, plan: PullPlan, journey: Journey) -> SyncBatch:
     if len(selected) != len(rows):
         logging.getLogger(__name__).warning("T-Bank returned rows outside the requested period")
     return SyncBatch(window=plan.period, rows=selected)
+
+
+def _attach_statement_links(rows: tuple[SyncRow, ...], details: tuple[SyncRow, ...]) -> None:
+    """Use only one-to-one matches. Never append a partial feed to the statement."""
+
+    def key(row: SyncRow) -> tuple[str, int, str, str]:
+        return row.date, row.amount, row.currency or "RUB", row.description
+
+    counts = Counter(map(key, rows))
+    counts_feed = Counter(map(key, details))
+    links = {key(row): row for row in details if row.bank_operation and counts_feed[key(row)] == 1}
+    for row in rows:
+        detail = links.get(key(row))
+        if detail is None or counts[key(row)] != 1:
+            continue
+        card = masked_card(detail.card)
+        if card and masked_card(row.card) not in ("", card):
+            continue
+        if detail.mcc and row.mcc and detail.mcc != row.mcc:
+            continue
+        row.bank_operation = detail.bank_operation
 
 
 @register
@@ -772,9 +796,20 @@ class TBankPlaywrightConnector(PlaywrightConnector):
         """
         url = self.operations_url(plan)
         try:
-            batch = self._read_period(page, plan, url)
-            if batch is not None:
-                return batch
+            try:
+                batch = self._read_period(page, plan, url)
+            except FeedLimitError as limit:
+                self.journey.mark("feed_deadline")
+                details = tuple(limit.resolved.values())
+            else:
+                if batch is not None and plan.period.start != ALL_TIME_START:
+                    return batch
+                details = batch.rows if batch is not None else ()
+            _check_location(page, url)
+            if self.cancelled.is_set():
+                raise PublicConnectorError(OPERATIONS_FAILED)
+            if details or page.url != url:
+                self._open_period(page, url)
             self.journey.mark("operations_export")
             self._open_export(page, url)
         except PlaywrightError:
@@ -788,7 +823,10 @@ class TBankPlaywrightConnector(PlaywrightConnector):
                 raise PublicConnectorError(EXPORT_FAILED) from None
             if path.stat().st_size > MAX_BATCH_BYTES:
                 return SyncBatch(window=plan.period, rows=())
-            return _range_statement(decode_statement(path.read_bytes()), plan, self.journey)
+            statement = _range_statement(decode_statement(path.read_bytes()), plan, self.journey)
+            if details:
+                _attach_statement_links(statement.rows, details)
+            return statement
 
     def _open_export(self, page: _Page, url: str) -> None:
         ready = page.locator(self.SEL_EXPORT_READY).first
@@ -823,8 +861,19 @@ class TBankPlaywrightConnector(PlaywrightConnector):
         with contextlib.suppress(Exception):
             page.wait_for_load_state("networkidle", timeout=self.LOGIN_TIMEOUT_MS)
         self.pause(page, 2_500)
-        with contextlib.suppress(FeedUnavailableError):
+        details: tuple[SyncRow, ...] = ()
+        try:
             return self._read_operations(page, None, url)
+        except FeedLimitError as limit:
+            self.journey.mark("feed_deadline")
+            _check_location(page, url)
+            if self.cancelled.is_set():
+                raise PublicConnectorError(OPERATIONS_FAILED) from None
+            details = tuple(limit.resolved.values())
+            page.goto(url, wait_until="domcontentloaded")
+            _check_location(page, url)
+        except FeedUnavailableError:
+            pass
         self.shot(page, "08-operations")
 
         self._open_export(page, url)
@@ -845,7 +894,10 @@ class TBankPlaywrightConnector(PlaywrightConnector):
             raise PublicConnectorError(message)
         if not rows:
             raise PublicConnectorError(STATEMENT_EMPTY)
-        return [row.to_sync_dict() for row in rows]
+        result = [row.to_sync_dict() for row in rows]
+        if details:
+            _attach_statement_links(tuple(result), details)
+        return result
 
     def click_export_format(self, page: _Page) -> bool:
         """Try to choose CSV export in dropdown and report whether it was found."""

@@ -165,8 +165,9 @@ def test_optional_phrase_after_sms(monkeypatch: pytest.MonkeyPatch, tmp_path: Pa
 
 
 @pytest.mark.skipif(os.getenv("MONORI_TEST_CHROMIUM") != "1", reason="Requires Playwright Chromium")
+@pytest.mark.parametrize("archive", [False, True])
 def test_statement_replay_recovers_bank_link_from_direct_feed(
-    client: TestClient, api: Api, monkeypatch: pytest.MonkeyPatch
+    client: TestClient, api: Api, monkeypatch: pytest.MonkeyPatch, *, archive: bool
 ) -> None:
     monkeypatch.setenv("MONORI_MANUAL_PERIODS", "1")
     monkeypatch.setenv("MONORI_TBANK_RANGE_PILOT", "1")
@@ -187,6 +188,8 @@ def test_statement_replay_recovers_bank_link_from_direct_feed(
       <a data-qa-type="atom-operations-feed-operation-root" href="/mybank/operations/123">
       <span data-qa-type="atom-operations-feed-operation-title">Refund</span>
       <span data-qa-type="atom-operations-feed-operation-amount">+5 ₽</span></a></main>"""
+    if archive:
+        feed = feed.replace("<a data-qa-type=", '<a data-date="2024-02-29T23:59:59" data-qa-type=')
     replay = False
 
     def offline(_connector: TBankPlaywrightConnector, page: "Page") -> None:
@@ -214,12 +217,17 @@ def test_statement_replay_recovers_bank_link_from_direct_feed(
         "period": {"kind": "custom", "start": "2024-02-29", "end": "2024-02-29"},
     }
     path = f"/api/connections/{cid}/sync"
+    if archive:
+        choice["period"] = {"kind": "custom", "start": "2000-01-01", "end": "2024-02-29"}
     assert client.post(path, json=choice).json()["inserted"] == 1
     (original,) = api.snapshot().transactions
     assert original.bank_url is None
     replay = True
-    assert client.post(path, json=choice).json()["inserted"] == 0
-    (updated,) = api.snapshot().transactions
+    if archive:
+        monkeypatch.setattr(tbank_feed, "MAX_VIEWS", 4)
+        export = export.replace(csv, quote("\n".join(fixture[:5]) + "\n"))
+    assert client.post(path, json=choice).json()["inserted"] == (3 if archive else 0)
+    updated = api.tx_by(original.id)
     assert updated.id == original.id
     assert updated.date == original.date
     assert updated.bank_url == "https://www.tbank.ru/mybank/operations/123"
