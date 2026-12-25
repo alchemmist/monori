@@ -239,8 +239,12 @@ def test_login_parks_for_each_human_action(
     checkbox = login_page.locator(_CHECKBOX)
     advanced = login_page.locator(_ADVANCED)
     advanced.count.side_effect = [0, 0, 0, 1]
-    advanced.screenshot.return_value = b"puzzle"
-    text = advanced.content_frame.locator.return_value
+    image = Mock()
+    image.screenshot.return_value = b"puzzle"
+    text = Mock()
+    advanced.content_frame.locator.side_effect = lambda selector: (
+        image if selector.startswith("img") else text
+    )
     text.count.return_value = 1
     verify = login_page.expect_response.return_value.__enter__.return_value.value
     verify.status = 400
@@ -250,7 +254,7 @@ def test_login_parks_for_each_human_action(
             connector.sync()
         login_page.locator(_PHONE).fill.assert_called_once_with("0000000000")
         login_page.locator('label:has(input[type="checkbox"])').click.assert_called_once()
-        assert first.value.challenge.kind == "captcha"
+        assert first.value.challenge.kind == "captcha_checkbox"
         assert first.value.challenge.image_url == "data:image/png;base64,cG5n"
         for action in ("__refresh_captcha__", "click:464:10"):
             with pytest.raises(SmsRequiredError):
@@ -307,10 +311,34 @@ def test_unsupported_captcha_stops_without_submitting(
     connector = FnsConnector(_CREDENTIALS)
     if reason == "missing":
         login_page.locator(_CHECKBOX).screenshot.side_effect = PlaywrightError("missing")
+    elif reason == "unsupported":
+        advanced = login_page.locator(_ADVANCED)
+        advanced.count.return_value = 1
+        control = advanced.content_frame.locator.return_value
+        control.screenshot.return_value = b"puzzle"
+        control.count.return_value = 0
     answer = "text" if reason == "unsupported" else "__refresh_captcha__"
     monkeypatch.setattr(connector, "ask_sms", Mock(return_value=answer))
     with pytest.raises(PublicConnectorError, match="unsupported"):
         connector.sync()
+    login_page.locator(_SUBMIT).click.assert_not_called()
+
+
+def test_fns_refresh_does_not_reissue_a_stale_image(
+    login_page: MagicMock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    advanced = login_page.locator(_ADVANCED)
+    advanced.count.return_value = 1
+    image = advanced.content_frame.locator.return_value
+    image.screenshot.return_value = b"unchanged"
+    monkeypatch.setattr(fns, "monotonic", Mock(side_effect=[0, 0, 0, 0, 9]))
+    connector = FnsConnector(_CREDENTIALS)
+    ask = Mock(return_value="__refresh_captcha__")
+    monkeypatch.setattr(connector, "ask_sms", ask)
+    with pytest.raises(PublicConnectorError, match="unsupported"):
+        connector.sync()
+    ask.assert_called_once()
+    advanced.screenshot.assert_not_called()
     login_page.locator(_SUBMIT).click.assert_not_called()
 
 

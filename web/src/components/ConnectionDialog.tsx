@@ -497,6 +497,7 @@ export default function ConnectionDialog({
 
     // Background questions survive closing; legacy logins must release the browser.
     const signIn = typeof step === "object" ? step : null;
+    const isCaptchaCheckbox = signIn !== null && challenge?.kind === "captcha_checkbox";
     useEffect(() => {
         if (!signIn || !canRememberPin || busy || pinAttempt.current === signIn) return;
         const key = pinKey(signIn.connectionId);
@@ -806,6 +807,20 @@ export default function ConnectionDialog({
             onApply: () => confirmSms(signIn, CODE_RESEND),
             applyProps: { loading: busy },
         };
+    } else if (isCaptchaCheckbox) {
+        body = (
+            <>
+                <Txt tone="secondary" caption>
+                    {challenge.prompt}
+                </Txt>
+                <FnsCaptcha
+                    imageUrl={captchaUrl}
+                    answer={(value) => {
+                        if (!busy) void confirmSms(signIn, value);
+                    }}
+                />
+            </>
+        );
     } else if (signIn && isChoice) {
         body = (
             <Radio.Group label={challenge.prompt} value={code} onChange={setCode}>
@@ -831,21 +846,14 @@ export default function ConnectionDialog({
                             ? challenge.prompt
                             : "Enter the code the bank sent to your phone."}
                 </Txt>
-                {isCaptcha &&
-                    captchaUrl !== "" &&
-                    (isFns ? (
-                        <FnsCaptcha
-                            imageUrl={captchaUrl}
-                            answer={(value) => void confirmSms(signIn, value)}
-                        />
-                    ) : (
-                        <img
-                            key={captchaUrl}
-                            src={captchaUrl}
-                            alt="Yandex CAPTCHA"
-                            style={{ maxWidth: "100%" }}
-                        />
-                    ))}
+                {isCaptcha && captchaUrl !== "" && (
+                    <img
+                        key={captchaUrl}
+                        src={captchaUrl}
+                        alt={isFns ? "FNS CAPTCHA" : "Yandex CAPTCHA"}
+                        style={{ maxWidth: "100%" }}
+                    />
+                )}
                 {error !== "" && (
                     <Txt tone="danger" caption>
                         {error}
@@ -1035,16 +1043,18 @@ export default function ConnectionDialog({
                     <Button variant="subtle" onClick={handleClose}>
                         {active || signIn?.background === true ? "Close" : "Cancel"}
                     </Button>
-                    <Button
-                        data-enter-submit={!(active && tracking) || undefined}
-                        variant={active && tracking ? "outline" : "filled"}
-                        data-tone={active && tracking ? "danger" : undefined}
-                        loading={footer.applyProps.loading ?? false}
-                        disabled={!apply || footer.applyProps.disabled === true}
-                        onClick={apply ? () => void apply() : undefined}
-                    >
-                        {footer.apply}
-                    </Button>
+                    {!isCaptchaCheckbox && (
+                        <Button
+                            data-enter-submit={!(active && tracking) || undefined}
+                            variant={active && tracking ? "outline" : "filled"}
+                            data-tone={active && tracking ? "danger" : undefined}
+                            loading={footer.applyProps.loading ?? false}
+                            disabled={!apply || footer.applyProps.disabled === true}
+                            onClick={apply ? () => void apply() : undefined}
+                        >
+                            {footer.apply}
+                        </Button>
+                    )}
                 </div>
             }
         >

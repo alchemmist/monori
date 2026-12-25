@@ -4,9 +4,11 @@
 from __future__ import annotations
 
 import base64
+import contextlib
 import re
 from datetime import datetime, timedelta
 from http import HTTPStatus
+from time import monotonic
 from typing import TYPE_CHECKING, ClassVar, cast, override
 from zoneinfo import ZoneInfo
 
@@ -14,6 +16,7 @@ import httpx
 
 from monori.common import JsonObject, array_value, decode_json, object_value, string_value
 from monori.server.app.connectors.base import (
+    CAPTCHA_REFRESH,
     ConnectorChallenge,
     ConnectorError,
     ConnectorParam,
@@ -46,6 +49,15 @@ _PHONE = 'input[type="tel"]:not([maxlength="1"])'
 _DIGIT = 'input[type="tel"][maxlength="1"]'
 _SUBMIT = 'button[type="submit"]'
 _CAPTCHA = 'iframe[src^="https://captcha-api.yandex.ru/"][title="SmartCaptcha {}"]:visible'
+_CAPTCHA_IMAGE = (
+    "img:is(.AdvancedCaptcha-Image, .AdvancedCaptcha-ImageWrapper img, "
+    '.Captcha-img, [src^="https://ext.captcha.yandex.net/image"]):visible'
+)
+_REFRESH_NAME = re.compile(
+    r"^(?:Another code|Refresh(?: CAPTCHA)?|Reload(?: CAPTCHA)?|New challenge|"
+    r"Другое задание|Другой код|Обновить(?: задание| картинку| капчу)?)$",
+    re.IGNORECASE,
+)
 _SMS_LENGTH = 6
 _STORAGE = """
 () => {
@@ -74,15 +86,38 @@ def _require_origin(page: sync_api.Page) -> None:
         raise PublicConnectorError(_LOGIN_FAILED)
 
 
-def _answer_captcha(widget: sync_api.Locator, answer: str) -> None:
-    if answer == "__refresh_captcha__" or not widget.is_visible():
-        return
+def _click_checkbox(widget: sync_api.Locator, answer: str) -> None:
     click = re.fullmatch(r"click:([0-9]{1,5}):([0-9]{1,5})", answer)
     if click:
         x, y = int(click[1]), int(click[2])
         box = widget.bounding_box()
         if box and x < box["width"] and y < box["height"]:
             widget.click(position={"x": x, "y": y}, timeout=3000)
+
+
+def _captcha_image(widget: sync_api.Locator, previous: bytes | None) -> bytes:
+    image = widget.content_frame.locator(_CAPTCHA_IMAGE)
+    deadline = monotonic() + 8
+    while monotonic() < deadline:
+        # Refresh can replace the image node between the load check and the capture.
+        with contextlib.suppress(PlaywrightError):
+            if image.evaluate("img => img.complete && img.naturalWidth > 0", timeout=2000):
+                png = image.screenshot(
+                    mask=[widget.page.locator(_PHONE)], scale="css", timeout=2000
+                )
+                if png != previous:
+                    return png
+        widget.page.wait_for_timeout(100)
+    raise PublicConnectorError(_UNSUPPORTED)
+
+
+def _answer_captcha(widget: sync_api.Locator, answer: str) -> None:
+    if answer == CAPTCHA_REFRESH:
+        frame = widget.content_frame
+        refresh = frame.get_by_role("button", name=_REFRESH_NAME).or_(
+            frame.locator("button.AdvancedCaptcha-ReloadButton:visible")
+        )
+        refresh.click(timeout=3000)
         return
     field = widget.content_frame.locator('input:is([type="text"], :not([type])):visible')
     if field.count() != 1:
@@ -113,26 +148,46 @@ class FnsConnector(PlaywrightConnector):
         checkbox = page.locator("#captcha-container " + _CAPTCHA.format("checkbox"))
         advanced = page.locator(_CAPTCHA.format("advanced"))
         submit = page.locator(_SUBMIT)
+        previous = None
         for _ in range(32):
             _require_origin(page)
             if submit.is_enabled():
                 return
-            widget = advanced if advanced.count() else checkbox
+            puzzle = previous is not None or bool(advanced.count())
+            widget = advanced if puzzle else checkbox
             try:
-                image = widget.screenshot(mask=[page.locator(_PHONE)], scale="css", timeout=8000)
+                image = (
+                    _captcha_image(advanced, previous)
+                    if puzzle
+                    else checkbox.screenshot(mask=[page.locator(_PHONE)], scale="css", timeout=8000)
+                )
+                answer = self.ask_sms(
+                    ConnectorChallenge(
+                        kind="captcha" if puzzle else "captcha_checkbox",
+                        prompt=(
+                            "Enter the characters exactly as shown."
+                            if puzzle
+                            else "Click the FNS CAPTCHA checkbox."
+                        ),
+                        image_url="data:image/png;base64," + base64.b64encode(image).decode(),
+                    )
+                )
+                _require_origin(page)
+                if submit.is_enabled():
+                    return
+                if not widget.is_visible():
+                    continue
+                if puzzle:
+                    _answer_captcha(advanced, answer)
+                    if answer == CAPTCHA_REFRESH:
+                        previous = image
+                        continue
+                else:
+                    _click_checkbox(checkbox, answer)
+                previous = None
+                page.wait_for_timeout(700)
             except PlaywrightError:
                 raise PublicConnectorError(_UNSUPPORTED) from None
-            answer = self.ask_sms(
-                ConnectorChallenge(
-                    kind="captcha",
-                    prompt="Click the FNS CAPTCHA image or enter the characters shown.",
-                    image_url="data:image/png;base64," + base64.b64encode(image).decode("ascii"),
-                )
-            )
-            _require_origin(page)
-            if not submit.is_enabled():
-                _answer_captcha(widget, answer)
-                page.wait_for_timeout(700)
         raise PublicConnectorError(_UNSUPPORTED)
 
     def _sign_in(self, page: sync_api.Page, phone: str) -> JsonObject:

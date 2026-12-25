@@ -1,7 +1,9 @@
 # Copyright (c) 2026
 """Run the live Playwright worker against fully intercepted, synthetic FNS pages."""
 
+import base64
 import os
+import struct
 from typing import TYPE_CHECKING
 
 import httpx
@@ -32,7 +34,7 @@ window.onmessage = event => {
         advanced.title = 'SmartCaptcha advanced';
         advanced.src = 'https://captcha-api.yandex.ru/advanced.html';
         document.body.appendChild(advanced);
-    } else if (event.data === 'test-answer' && form.elements[0].value === '+70000000000'
+    } else if (event.data === 'test-answer:2' && form.elements[0].value === '+70000000000'
             && form.elements[1].checked) form.querySelector('button').disabled = false;
 };
 form.onsubmit = event => {
@@ -79,9 +81,23 @@ def _intercept(monkeypatch: pytest.MonkeyPatch, *, redirect: bool = False) -> li
             handler.fulfill(
                 content_type="text/html",
                 body="""
-                    <input type="submit" role="checkbox">
+                    <img alt="Logo" width="10" height="10">
+                    <img class="AdvancedCaptcha-Image" width="120" height="40">
+                    <button aria-label="Another code" onclick="setTimeout(replace, 900)">↻</button>
                     <input onkeydown="if (event.key === 'Enter')
-                    parent.postMessage(this.value,'*')">
+                    parent.postMessage(this.value + ':' + version,'*')">
+                    <script>
+                    let version = -1;
+                    function replace() {
+                        const image = document.querySelector('.AdvancedCaptcha-Image');
+                        const next = image.cloneNode();
+                        next.src = 'data:image/svg+xml,' + encodeURIComponent(
+                            `<svg xmlns="http://www.w3.org/2000/svg" width="120" height="40">
+                            <text y="25">Fixture ${++version}</text></svg>`);
+                        image.replaceWith(next);
+                    }
+                    replace();
+                    </script>
                 """,
             )
         elif url.endswith("/verify"):
@@ -110,7 +126,7 @@ def test_fns_human_click_text_and_sms_retry(monkeypatch: pytest.MonkeyPatch) -> 
         with pytest.raises(SmsRequiredError) as first:
             connector.sync()
         challenge = first.value.challenge
-        assert challenge.kind == "captcha"
+        assert challenge.kind == "captcha_checkbox"
         assert (challenge.image_url or "").startswith("data:image/png;base64,")
         with pytest.raises(SmsRequiredError) as retry:
             connector.resume_sync("click:9999:9999")
@@ -118,7 +134,16 @@ def test_fns_human_click_text_and_sms_retry(monkeypatch: pytest.MonkeyPatch) -> 
         with pytest.raises(SmsRequiredError) as puzzle:
             connector.resume_sync("click:20:20")
         assert puzzle.value.challenge.kind == "captcha"
-        assert puzzle.value.challenge.image_url != challenge.image_url
+        images = [puzzle.value.challenge.image_url]
+        for _ in range(2):
+            with pytest.raises(SmsRequiredError) as refreshed:
+                connector.resume_sync("__refresh_captcha__")
+            images.append(refreshed.value.challenge.image_url)
+        assert len(set(images)) == 3
+        for image in images:
+            assert image is not None
+            png = base64.b64decode(image.removeprefix("data:image/png;base64,"))
+            assert struct.unpack(">II", png[16:24]) == (120, 40)
         with pytest.raises(SmsRequiredError) as sms:
             connector.resume_sync("test-answer")
         assert sms.value.challenge.kind == "code"

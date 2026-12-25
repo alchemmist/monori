@@ -81,28 +81,39 @@ it("does not fall back to a bank login when FNS is unavailable", async () => {
     expect(screen.queryByLabelText("Phone number")).toBeNull();
 });
 
-it("relays human CAPTCHA clicks at original resolution, refreshes, accepts text and SMS, and reports matches", async () => {
-    const captcha = {
+it("relays the checkbox click, refreshes the CAPTCHA twice, accepts text and SMS, and reports matches", async () => {
+    const captcha = (image: string) => ({
         status: "awaiting_sms",
         challenge: {
             kind: "captcha" as const,
-            prompt: "Click the FNS CAPTCHA image or enter the characters shown.",
-            imageUrl: "data:image/png;base64,AAAA",
+            prompt: "Enter the characters exactly as shown.",
+            imageUrl: `data:image/png;base64,${image}`,
             codeLength: null,
             canResend: false,
             accounts: [],
         },
-    };
+    });
     const state = useStore.getState();
-    vi.spyOn(state, "syncConnection").mockResolvedValue(captcha);
+    vi.spyOn(state, "syncConnection").mockResolvedValue(
+        syncResultSchema.parse({
+            ...captcha("AAAA"),
+            message: null,
+            challenge: {
+                ...captcha("AAAA").challenge,
+                kind: "captcha_checkbox",
+                prompt: "Click the FNS CAPTCHA checkbox.",
+            },
+        }),
+    );
     const submit = vi
         .spyOn(state, "submitConnectionSms")
-        .mockResolvedValueOnce(captcha)
-        .mockResolvedValueOnce(captcha)
+        .mockResolvedValueOnce(captcha("BBBB"))
+        .mockResolvedValueOnce(captcha("CCCC"))
+        .mockResolvedValueOnce(captcha("DDDD"))
         .mockResolvedValueOnce({
             status: "awaiting_sms",
             challenge: {
-                ...captcha.challenge,
+                ...captcha("DDDD").challenge,
                 kind: "code",
                 prompt: "FNS confirmation",
                 imageUrl: null,
@@ -132,16 +143,26 @@ it("relays human CAPTCHA clicks at original resolution, refreshes, accepts text 
     Object.defineProperties(image, { naturalWidth: { value: 800 }, naturalHeight: { value: 600 } });
     vi.spyOn(image, "getBoundingClientRect").mockReturnValue(new DOMRect(10, 20, 400, 300));
     expect(submit).not.toHaveBeenCalled();
+    expect(screen.queryByText("Show another CAPTCHA")).toBeNull();
+    expect(screen.queryByLabelText("CAPTCHA")).toBeNull();
     fireEvent.click(image, { clientX: 85, clientY: 70 });
     expect(submit).toHaveBeenNthCalledWith(1, 8, "click:150:100");
-    await user.click(await screen.findByText("Show another CAPTCHA"));
-    expect(submit).toHaveBeenNthCalledWith(2, 8, "__refresh_captcha__");
+    await user.type(await screen.findByLabelText("CAPTCHA"), "stale");
+    for (const [i, next] of ["CCCC", "DDDD"].entries()) {
+        await user.click(screen.getByText("Show another CAPTCHA"));
+        expect(submit).toHaveBeenNthCalledWith(i + 2, 8, "__refresh_captcha__");
+        expect(screen.getByRole("img", { name: "FNS CAPTCHA" })).toHaveAttribute(
+            "src",
+            `data:image/png;base64,${next}`,
+        );
+        expect(screen.getByLabelText("CAPTCHA")).toHaveValue("");
+    }
     await user.type(await screen.findByLabelText("CAPTCHA"), "Ab-2");
     await user.click(screen.getByText("Confirm"));
-    expect(submit).toHaveBeenNthCalledWith(3, 8, "Ab-2");
+    expect(submit).toHaveBeenNthCalledWith(4, 8, "Ab-2");
     await user.type(await screen.findByLabelText("SMS code"), "0123");
     await user.click(screen.getByText("Confirm"));
-    expect(submit).toHaveBeenNthCalledWith(4, 8, "0123");
+    expect(submit).toHaveBeenNthCalledWith(5, 8, "0123");
     expect(await screen.findByText(/1 unique match/)).toHaveTextContent("1 to review");
     expect(screen.getByText("±3 days")).toBeVisible();
 });
