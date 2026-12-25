@@ -388,6 +388,42 @@ export const api = {
         if (!response.ok) return json(z.never())(response);
         return new Uint8Array(await response.arrayBuffer());
     },
+    receiptChoices(id: Id) {
+        return apiFetch(`/api/fns-receipts/${id}`).then(
+            json(
+                z.array(
+                    z.object({
+                        linked: z.number().nullable(),
+                        transaction_uid: z.string().min(1),
+                        manual: z.boolean(),
+                        receipt: z.object({
+                            key: z.string(),
+                            issued: z.string(),
+                            operation: z.number(),
+                            total: z.number(),
+                            amount: z.number(),
+                            seller: z.string(),
+                            inn: z.string(),
+                            place: z.string(),
+                        }),
+                    }),
+                ),
+            ),
+        );
+    },
+    decideReceipt(
+        id: Id,
+        previous: string | null,
+        key: string,
+        link: boolean,
+        transactionUid: string,
+    ) {
+        return apiFetch(`/api/fns-receipts/${id}`, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ previous, key, link, transaction_uid: transactionUid }),
+        }).then(json(z.boolean()));
+    },
     createTransactionLink: (ids: Id[]) =>
         apiFetch("/api/transaction-links", {
             method: "POST",

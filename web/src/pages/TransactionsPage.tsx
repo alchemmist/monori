@@ -16,6 +16,7 @@ import {
 } from "../components/transactionColumns.js";
 import { SlidersVertical } from "@gravity-ui/icons";
 import { reserveRefunds } from "../engine/refunds.js";
+import ReceiptDialog from "../components/ReceiptDialog.jsx";
 import BankOperationLink from "../components/BankOperationLink.jsx";
 import { useTimeout } from "@mantine/hooks";
 import MergeTransferDialog from "../components/MergeTransferDialog.jsx";
@@ -51,6 +52,8 @@ import {
     ChevronDown,
     ChevronRight,
     FileArrowDown,
+    ArrowsRotateRight,
+    Receipt,
     ArrowRightArrowLeft,
     ArrowUturnCcwLeft,
     Shuffle,
@@ -353,6 +356,7 @@ function TransactionList({ createRule }: TransactionsProps) {
     const [expanded, setExpanded] = useState(() => new Set<string>());
     const [deleting, setDeleting] = useState<Transaction[] | null>(null);
     const [bulkBusy, setBulkBusy] = useState(false);
+    const [receiptTx, setReceiptTx] = useState<Transaction | null>(null);
     const [converting, setConverting] = useState<Transaction | null>(null);
     const [refunding, setRefunding] = useState<Transaction | null>(null);
     const bodyRef = useRef<HTMLTableSectionElement>(null);
@@ -1475,6 +1479,13 @@ function TransactionList({ createRule }: TransactionsProps) {
                             account={tx.transferId != null ? acctName.get(tx.accountId) : undefined}
                         />
                     ))}
+                {!isDemo() && selected.size === 1 && chosen.length === 1 && (
+                    <Action
+                        label="FNS receipt"
+                        icon={Receipt}
+                        onClick={() => setReceiptTx(chosen[0] ?? null)}
+                    />
+                )}
                 {!isDemo() && (
                     <Action
                         label={copied ? "Transaction link copied" : "Copy transaction link"}
@@ -1595,6 +1606,13 @@ function TransactionList({ createRule }: TransactionsProps) {
     // the viewport when it finishes (a countable layout shift on /transactions).
     return (
         <>
+            {receiptTx && (
+                <ReceiptDialog
+                    tx={receiptTx}
+                    accountCurrency={currencyOf({ accountId: receiptTx.accountId })}
+                    onClose={() => setReceiptTx(null)}
+                />
+            )}
             <div className="fade-in tx-ledger">
                 <div className="budget-toolbar tx-toolbar">
                     <h1 className="page-title" style={{ margin: 0 }}>
@@ -2026,6 +2044,14 @@ function TransactionList({ createRule }: TransactionsProps) {
                     icon={FileArrowDown}
                     onClick={() => openTab("statement-import", {}, "statement-import")}
                 />
+                {!isDemo() && (
+                    <DockAction
+                        label="FNS receipts"
+                        tooltip="Connect and sync FNS receipts"
+                        icon={ArrowsRotateRight}
+                        onClick={() => openTab("fns-sync", {}, "fns-sync")}
+                    />
+                )}
                 {hasSelection && !bulkBusy && !unmerging && (
                     <div className="tx-dock-context">{selectionActions(false)}</div>
                 )}

@@ -6,6 +6,7 @@ import type {
     categoryGroupSchema,
     categorySchema,
     connectionSchema,
+    receiptReportSchema,
     snapshotSchema,
     transactionPageSchema,
     transactionSchema,
@@ -424,6 +425,7 @@ export interface SyncProgress {
 }
 
 export interface SyncResult {
+    receipts?: z.infer<typeof receiptReportSchema>;
     cancelRunId?: string;
     challengeId?: string;
     periods?: Array<{

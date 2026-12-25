@@ -84,7 +84,15 @@ describe("ConnectionDialog", () => {
     });
 
     it("creates a login, links the account and enters the SMS confirmation step", async () => {
-        vi.spyOn(api, "connectionsAvailable").mockResolvedValue([connector]);
+        vi.spyOn(api, "connectionsAvailable").mockResolvedValue([
+            {
+                ...connector,
+                connectionParams: [
+                    ...connector.connectionParams,
+                    { name: "alias", label: "Alias", required: false },
+                ],
+            },
+        ]);
         const create = vi
             .spyOn(useStore.getState(), "createConnection")
             .mockResolvedValue({ id: 7 });
@@ -104,7 +112,7 @@ describe("ConnectionDialog", () => {
             expect(create).toHaveBeenCalledWith({
                 bank: "demo",
                 kind: "web",
-                credentials: { login: "alice" },
+                credentials: { login: "alice", alias: "" },
             }),
         );
         expect(patch).toHaveBeenCalledWith(1, { connectionId: 7, bankRef: "40817" });

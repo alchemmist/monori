@@ -102,7 +102,7 @@ class AccountIdResponse:
 
 def _owned_connection(c: DatabaseConnection, connection_id: int, uid: int) -> None:
     if not c.execute(
-        "SELECT id FROM bank_connections WHERE id=? AND user_id=?",
+        "SELECT id FROM bank_connections WHERE id=? AND user_id=? AND bank<>'fns'",
         (connection_id, uid),
     ).fetchone():
         raise HTTPException(400, "unknown connection")

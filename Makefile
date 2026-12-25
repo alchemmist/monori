@@ -559,3 +559,7 @@ mfk-compare: mfk-wasm
 mfk-web: mfk-wasm
 	mkdir -p web/mfk
 	cp target/mfk-web/mfk_wasm* web/mfk/
+
+.PHONY: release-patch release-minor release-major
+release-patch release-minor release-major:
+	gh workflow run github-release.yml --ref main -f bump=$(@:release-%=%)

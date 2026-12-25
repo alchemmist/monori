@@ -23,6 +23,7 @@ from monori.server.app.connectors.base import (
     SyncResult,
 )
 from monori.server.app.connectors.periods import PullPlan, SyncBatch, SyncCapabilities, SyncPeriod
+from monori.server.app.fns import Receipt
 from monori.server.app.sync_protocol import PeriodChallengeError, PeriodResult, Scope
 from monori.server.app.sync_runner import (
     LocalRunner,
@@ -57,6 +58,35 @@ def test_otp_flow(runner: Runner) -> None:
 def test_cached_session_skips_otp(runner: Runner) -> None:
     result = runner.start(SyncRequest(1, "fake", "fake", CREDS, {"token": "ok"}, None))
     assert len(result.rows) == 2
+
+
+@pytest.mark.parametrize(
+    "receipts",
+    [[], [Receipt("1:2:3", "2026-02-01T09:00:00", 5000, -4500, 1, "Shop", "123", "Market")]],
+)
+def test_receipts_survive_start_and_resume(
+    runner: Runner, monkeypatch: pytest.MonkeyPatch, receipts: list[Receipt]
+) -> None:
+    class ReceiptConnector(base.Connector):
+        @override
+        def sync(self, since: str | None = None) -> SyncResult:
+            if self.session is None:
+                raise SmsRequiredError(ConnectorChallenge(kind="code", prompt="Enter code"))
+            return SyncResult([], session=self.session, receipts=receipts)
+
+        @override
+        def resume_sync(self, code: str) -> SyncResult:
+            return SyncResult([], session={"token": "ok"}, receipts=receipts)
+
+    monkeypatch.setitem(base.REGISTRY, ("test", "receipts"), ReceiptConnector)
+    request = SyncRequest(1, "test", "receipts", {}, None, None)
+    with pytest.raises(SmsRequiredError):
+        runner.start(request)
+    resumed = runner.resume(1, "0000")
+    assert resumed.rows == []
+    assert resumed.session == {"token": "ok"}
+    assert resumed.receipts == receipts
+    assert runner.start(replace(request, session=resumed.session)) == resumed
 
 
 def test_connector_error(runner: Runner) -> None:
