@@ -1,20 +1,13 @@
 # Copyright (c) 2026
 """Integration survivors for connection sync edge branches, on real HTTP."""
 
+import os
 from typing import ClassVar, override
 
 import pytest
 from fastapi.testclient import TestClient
 
-import os
-
-import pytest as _pytest
-
-import monori.server.app.connectors.fake  # noqa: F401  (registers the fake connector)
-
-_SQLITE_ONLY = _pytest.mark.skipif(
-    "MONORI_TEST_CLUSTER" in os.environ, reason="SQLite credential storage only"
-)
+import monori.server.app.connectors.fake
 import monori.server.app.db as dbmod
 from monori.server.app import crypto
 from monori.server.app.connectors import base
@@ -26,6 +19,10 @@ from monori.server.app.connectors.base import (
     SyncRow,
 )
 from monori.server.tests.conftest import AccountOptions, Api
+
+_SQLITE_ONLY = pytest.mark.skipif(
+    "MONORI_TEST_CLUSTER" in os.environ, reason="SQLite credential storage only"
+)
 
 
 class RetryConnector(base.Connector):
@@ -92,7 +89,9 @@ class RefConnector(base.Connector):
 
 
 def _create(client: TestClient, bank: str, credentials: dict[str, str]) -> int:
-    r = client.post("/api/connections", json={"bank": bank, "kind": bank, "credentials": credentials})
+    r = client.post(
+        "/api/connections", json={"bank": bank, "kind": bank, "credentials": credentials}
+    )
     assert r.status_code == 200, r.text
     return r.json()["id"]
 
@@ -106,7 +105,9 @@ def test_legacy_sync_rewrites_pre_code_credentials(
     cid = _create(client, "retry", {"phone": "+79990001122"})
 
     db = dbmod.connect(db_path := dbmod.DB_PATH)
-    creds = crypto.decrypt(db.execute("SELECT credentials_encrypted FROM bank_connections").fetchone()[0])
+    creds = crypto.decrypt(
+        db.execute("SELECT credentials_encrypted FROM bank_connections").fetchone()[0]
+    )
     creds.pop("code")
     db.execute(
         "UPDATE bank_connections SET credentials_encrypted=? WHERE id=?",
@@ -123,7 +124,9 @@ def test_legacy_sync_rewrites_pre_code_credentials(
 
     db = dbmod.connect(db_path)
     restored = crypto.decrypt(
-        db.execute("SELECT credentials_encrypted FROM bank_connections WHERE id=?", (cid,)).fetchone()[0]
+        db.execute(
+            "SELECT credentials_encrypted FROM bank_connections WHERE id=?", (cid,)
+        ).fetchone()[0]
     )
     db.close()
     assert restored["code"].isdigit()
@@ -144,7 +147,7 @@ def test_legacy_sync_rewrites_pre_code_credentials(
     assert replay.json()["detail"] == "connection has no credentials"
 
 
-def test_sms_without_linked_accounts_is_rejected(api: Api, client: TestClient) -> None:
+def test_sms_without_linked_accounts_is_rejected(client: TestClient) -> None:
     _create(client, "fake", {"phone": "+79990001122", "password": "pw"})
     cid = _create(client, "fake", {"phone": "+70000000000", "password": "pw"})
     r = client.post(f"/api/connections/{cid}/sms", json={"code": "0000"})
@@ -174,10 +177,7 @@ def test_conflicting_sync_ancestry_is_captured_before_commit(
 
     db = dbmod.connect(dbmod.DB_PATH)
     refs = [
-        row[0]
-        for row in db.execute(
-            "SELECT description FROM transactions ORDER BY id"
-        ).fetchall()
+        row[0] for row in db.execute("SELECT description FROM transactions ORDER BY id").fetchall()
     ]
     db.close()
     assert "Lenta" in refs[0]

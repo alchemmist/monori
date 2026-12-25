@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from monori.server.app import sql_filter_worker
+from monori.server.app.sql_filter_worker import _cell
 
 if TYPE_CHECKING:
     from monori.server.app.sql_filter_worker import Cell
@@ -116,10 +117,10 @@ def test_limits_before_first_query(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_cell_masks_blobs_infinities_and_overlong_text() -> None:
-    assert sql_filter_worker._cell(b"12345") == "[5 bytes]"
-    assert sql_filter_worker._cell(float("inf")) == "inf"
+    assert _cell(b"12345") == "[5 bytes]"
+    assert _cell(float("inf")) == "inf"
     long_text = "a" * 300
-    truncated = sql_filter_worker._cell(long_text)
+    truncated = _cell(long_text)
     assert truncated == "a" * 255 + "…"
 
 
@@ -149,8 +150,9 @@ def test_worker_protocol_columnar_page_for_queries_without_an_id(
         "rows": [[-20]],
         "truncated": True,
     }
-    assert sql_filter_worker.select_transactions(
-        "SELECT amount FROM transactions", rows, 1, 0
-    ) == expected
+    assert (
+        sql_filter_worker.select_transactions("SELECT amount FROM transactions", rows, 1, 0)
+        == expected
+    )
     page = sql_filter_worker.select_transactions("SELECT amount FROM transactions", rows, 10, 1)
     assert page == {"columns": ["amount"], "rows": [[-30]], "truncated": False}

@@ -19,7 +19,9 @@ def test_parse_error_to_api_dict_round_trips_every_field() -> None:
 
 
 def _row() -> ImportRow:
-    return ImportRow(date="2026-01-05", amount=-100, description="Lenta", bank_category="", mcc="", card="")
+    return ImportRow(
+        date="2026-01-05", amount=-100, description="Lenta", bank_category="", mcc="", card=""
+    )
 
 
 def test_import_row_setitem_assigns_by_api_and_internal_keys() -> None:

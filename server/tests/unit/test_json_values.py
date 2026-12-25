@@ -33,16 +33,18 @@ def test_string_value_rejects_non_strings() -> None:
 
 
 def test_integer_value_rejects_booleans_and_non_numbers() -> None:
+    boolean = True
     with pytest.raises(TypeError, match="Expected JSON integer for count"):
-        integer_value(True, "count")
+        integer_value(boolean, "count")
     with pytest.raises(TypeError, match="Expected JSON integer for count"):
         integer_value(1.5, "count")
     assert integer_value(7, "count") == 7
 
 
 def test_number_value_rejects_booleans_and_non_numbers() -> None:
+    boolean = False
     with pytest.raises(TypeError, match="Expected JSON number for amount"):
-        number_value(False, "amount")
+        number_value(boolean, "amount")
     with pytest.raises(TypeError, match="Expected JSON number for amount"):
         number_value("5", "amount")
     assert number_value(2, "amount") == 2

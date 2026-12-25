@@ -26,8 +26,7 @@ def test_connector_info_unknown_attribute_is_an_attribute_error() -> None:
         account_params=[],
     )
     assert info.connectionParams == []
-    with pytest.raises(AttributeError):
-        getattr(info, "noParam")
+    assert not hasattr(info, "noParam")
 
 
 def test_fake_connector_resume_without_a_pending_login() -> None:

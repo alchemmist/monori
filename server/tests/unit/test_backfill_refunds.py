@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 from alembic import command
 
-from monori.server.app.backfill_refunds import Operation, Statement, migrate, plan
+from monori.server.app.backfill_refunds import Operation, Statement, main, migrate, plan
 from monori.server.app.db import _alembic_config
 from monori.server.app.importer import tx_hash
 
@@ -145,9 +145,7 @@ def test_plan_is_empty_when_no_statement_row_is_a_refund(
     plain = Statement(
         user_id=1,
         account_id=10,
-        operations=[
-            Operation(bank_id="1", ledger_hash=tx_hash(10, "2026-01-01", -100, "Shop"))
-        ],
+        operations=[Operation(bank_id="1", ledger_hash=tx_hash(10, "2026-01-01", -100, "Shop"))],
     )
     assert plan(c, plain) == []
 
@@ -199,9 +197,7 @@ def test_cli_rejects_a_malformed_statement_file(
     c, _ = history
     del c
     broken = tmp_path / "broken.json"
-    broken.write_text(
-        json.dumps({"user_id": 1, "account_id": 10, "operations": [{}]})
-    )
+    broken.write_text(json.dumps({"user_id": 1, "account_id": 10, "operations": [{}]}))
     monkeypatch.delenv("MONORI_DATABASE_URL", raising=False)
     monkeypatch.setenv("MONORI_DB", str(tmp_path / "ledger.db"))
     with pytest.raises(SystemExit) as exit_info:
@@ -223,9 +219,7 @@ def test_cli_requires_exactly_one_database_target(
     c, _ = history
     del c
     statement_file = tmp_path / "statement.json"
-    statement_file.write_text(
-        json.dumps({"user_id": 1, "account_id": 10, "operations": []})
-    )
+    statement_file.write_text(json.dumps({"user_id": 1, "account_id": 10, "operations": []}))
     monkeypatch.setenv("MONORI_DB", str(tmp_path / "ledger.db"))
     monkeypatch.setenv("MONORI_DATABASE_URL", "postgresql://127.0.0.1:1/none")
     with pytest.raises(SystemExit) as exit_info:
@@ -238,9 +232,7 @@ def test_cli_rejects_a_run_without_any_database_target(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     statement_file = tmp_path / "statement.json"
-    statement_file.write_text(
-        json.dumps({"user_id": 1, "account_id": 10, "operations": []})
-    )
+    statement_file.write_text(json.dumps({"user_id": 1, "account_id": 10, "operations": []}))
     monkeypatch.delenv("MONORI_DB", raising=False)
     monkeypatch.delenv("MONORI_DATABASE_URL", raising=False)
     with pytest.raises(SystemExit) as exit_info:
@@ -252,17 +244,11 @@ def test_cli_rejects_a_run_without_any_database_target(
 def test_cli_reports_against_a_postgres_url(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    from monori.server.app import backfill_refunds
-
     root = Path(os.environ["MONORI_TEST_CLUSTER"])
     statement = tmp_path / "statement.json"
-    statement.write_text(
-        json.dumps({"user_id": 1, "account_id": 10, "operations": []})
-    )
-    monkeypatch.setenv(
-        "MONORI_DATABASE_URL", f"postgresql:///monori_test?host={root}&port=55442"
-    )
+    statement.write_text(json.dumps({"user_id": 1, "account_id": 10, "operations": []}))
+    monkeypatch.setenv("MONORI_DATABASE_URL", f"postgresql:///monori_test?host={root}&port=55442")
     monkeypatch.delenv("MONORI_DB", raising=False)
     monkeypatch.setattr(sys, "argv", ["backfill_refunds", str(statement)])
-    backfill_refunds.main()
+    main()
     assert capsys.readouterr().out.splitlines() == ["Would link: 0"]

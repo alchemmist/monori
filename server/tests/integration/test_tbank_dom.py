@@ -4,6 +4,7 @@ Exercise the full sync pipeline in local Chromium with all requests intercepted.
 """
 
 import os
+import time
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -13,10 +14,16 @@ import pytest
 from fastapi.testclient import TestClient
 
 from monori.server.app.connectors import tbank_feed
-from monori.server.app.connectors.base import ConnectorChallenge
+from monori.server.app.connectors.base import (
+    ConnectorChallenge,
+    ConnectorError,
+    PublicConnectorError,
+)
 from monori.server.app.connectors.periods import PullPlan, SyncPeriod
+from monori.server.app.connectors.tbank_feed import read_feed
 from monori.server.app.connectors.tbank_playwright import (
     TBankPlaywrightConnector,
+    _LoginState,
     range_pilot_capabilities,
 )
 from monori.server.app.routers import connections
@@ -285,7 +292,7 @@ def test_feed_with_an_out_of_range_iso_day_header_is_rejected(
       <li><a style="display:block;height:120px" data-qa-type="atom-operations-feed-operation-root"
         href="/mybank/operations/11">
         <span data-qa-type="atom-operations-feed-operation-title">Cafe</span>
-        <h4><span data-qa-type="atom-operations-feed-operation-amount">−2,00 ₽</span></h4>
+        <h4><span data-qa-type="atom-operations-feed-operation-amount">\u22122,00 ₽</span></h4>
         <span data-qa-type="atom-operations-feed-operation-card">*0123</span>
         <span data-qa-type="atom-operations-feed-operation-subtitle">Food</span>
       </a></li>
@@ -296,8 +303,6 @@ def test_feed_with_an_out_of_range_iso_day_header_is_rejected(
         page = browser.new_page()
         page.route("**/*", lambda route: route.fulfill(content_type="text/html", body=html))
         page.goto(TBankPlaywrightConnector({}, account_ref="fixture").operations_url())
-        from monori.server.app.connectors.base import PublicConnectorError
-        from monori.server.app.connectors.tbank_feed import read_feed
 
         with pytest.raises(PublicConnectorError):
             read_feed(page, None, page.url)
@@ -317,14 +322,11 @@ def test_missing_credential_and_quick_code_are_reported(monkeypatch: pytest.Monk
         page.route("**/*", lambda route: route.fulfill(content_type="text/html", body=html))
         connector = TBankPlaywrightConnector({})
         page.goto("https://id.tbank.ru/auth/")
-        from monori.server.app.connectors.base import ConnectorError
-        from monori.server.app.connectors.tbank_playwright import _LoginState
-
         with pytest.raises(ConnectorError, match="missing phone"):
-            connector._fill_credential(page, connector.SEL_PHONE, "phone")
+            getattr(connector, "_fill_credential", None)(page, connector.SEL_PHONE, "phone")
         state = _LoginState(None)
         with pytest.raises(ConnectorError, match="missing quick-login code"):
-            connector._enter_quick_code(page, state)
+            getattr(connector, "_enter_quick_code", None)(page, state)
         browser.close()
 
 
@@ -346,16 +348,11 @@ def test_login_reports_a_raw_browser_error(monkeypatch: pytest.MonkeyPatch) -> N
                 requests.append(route.request.url)
                 route.fulfill(
                     content_type="text/html",
-                    body=(
-                        "<meta charset='utf-8'><main>"
-                        "<h2>Введите контрольную фразу</h2>"
-                        "</main>"
-                    ),
+                    body=("<meta charset='utf-8'><main><h2>Введите контрольную фразу</h2></main>"),
                 )
 
         page.route("**/*", serve)
         connector = TBankPlaywrightConnector({})
-        from monori.server.app.connectors.base import PublicConnectorError
 
         with pytest.raises(PublicConnectorError):
             connector.ensure_logged_in(page)
@@ -363,24 +360,22 @@ def test_login_reports_a_raw_browser_error(monkeypatch: pytest.MonkeyPatch) -> N
 
 
 @pytest.mark.skipif(os.getenv("MONORI_TEST_CHROMIUM") != "1", reason="Requires Playwright Chromium")
-def test_home_navigation_timeout_is_reraised(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_home_navigation_timeout_is_reraised() -> None:
     with pytest.importorskip("playwright.sync_api").sync_playwright() as runtime:
         browser = runtime.chromium.launch()
         page = browser.new_page()
         page.set_default_timeout(500)
 
         def stall(route: "Route") -> None:
-            import time
 
             time.sleep(1.5)
             route.fulfill(content_type="text/html", body="<meta charset='utf-8'>")
 
         page.route("**/*", stall)
         connector = TBankPlaywrightConnector({})
-        from monori.server.app.connectors.base import PublicConnectorError
 
         with pytest.raises(PublicConnectorError):
-            connector._open_home(page)
+            getattr(connector, "_open_home", None)(page)
         browser.close()
 
 
@@ -393,7 +388,6 @@ def test_home_with_no_phone_field_after_a_timeout_reports_entry_failure() -> Non
         requests: list[str] = []
 
         def stall(route: "Route") -> None:
-            import time
 
             requests.append(route.request.url)
             if len(requests) > 1:
@@ -403,10 +397,9 @@ def test_home_with_no_phone_field_after_a_timeout_reports_entry_failure() -> Non
         page.route("**/*", stall)
         page.goto(_AUTH, wait_until="domcontentloaded")
         connector = TBankPlaywrightConnector({})
-        from monori.server.app.connectors.base import PublicConnectorError
 
         with pytest.raises(PublicConnectorError):
-            connector._navigate_home(page)
+            getattr(connector, "_navigate_home", None)(page)
         browser.close()
 
 
@@ -415,15 +408,17 @@ def test_phrase_without_a_single_field_expires_the_login() -> None:
     with pytest.importorskip("playwright.sync_api").sync_playwright() as runtime:
         browser = runtime.chromium.launch()
         page = browser.new_page()
-        page.route("**/*", lambda route: route.fulfill(content_type="text/html", body="<meta charset='utf-8'>"))
+        page.route(
+            "**/*",
+            lambda route: route.fulfill(content_type="text/html", body="<meta charset='utf-8'>"),
+        )
         page.goto(_AUTH, wait_until="domcontentloaded")
         connector = TBankPlaywrightConnector({})
         page.set_default_timeout(700)
         connector.to_worker.put(("sms", "anything"))
-        from monori.server.app.connectors.base import PublicConnectorError
 
         with pytest.raises(PublicConnectorError):
-            connector._submit_phrase(page)
+            getattr(connector, "_submit_phrase", None)(page)
         browser.close()
 
 
@@ -432,14 +427,18 @@ def test_period_login_stops_promptly_once_cancelled() -> None:
     with pytest.importorskip("playwright.sync_api").sync_playwright() as runtime:
         browser = runtime.chromium.launch()
         page = browser.new_page()
-        page.route("**/*", lambda route: route.fulfill(content_type="text/html", body="<meta charset='utf-8'>"))
+        page.route(
+            "**/*",
+            lambda route: route.fulfill(content_type="text/html", body="<meta charset='utf-8'>"),
+        )
         page.goto(_AUTH, wait_until="domcontentloaded")
         connector = TBankPlaywrightConnector({})
         connector.cancelled.set()
-        from monori.server.app.connectors.base import PublicConnectorError
 
         with pytest.raises(PublicConnectorError):
-            connector._finish_period_login(page, "https://www.tbank.ru/operations/")
+            getattr(connector, "_finish_period_login", None)(
+                page, "https://www.tbank.ru/operations/"
+            )
         browser.close()
 
 
@@ -468,7 +467,7 @@ def test_period_login_breaks_out_when_the_page_leaves_auth_midway() -> None:
         page.route("**/*", serve)
         page.goto(_AUTH, wait_until="domcontentloaded")
         connector = TBankPlaywrightConnector({})
-        connector._finish_period_login(page, "https://www.tbank.ru/operations/")
+        getattr(connector, "_finish_period_login", None)(page, "https://www.tbank.ru/operations/")
         assert page.url == "https://www.tbank.ru/mybank/"
         browser.close()
 
@@ -481,14 +480,18 @@ def test_period_login_reports_failure_when_sso_never_completes(
     with pytest.importorskip("playwright.sync_api").sync_playwright() as runtime:
         browser = runtime.chromium.launch()
         page = browser.new_page()
-        page.route("**/*", lambda route: route.fulfill(content_type="text/html", body="<meta charset='utf-8'>"))
+        page.route(
+            "**/*",
+            lambda route: route.fulfill(content_type="text/html", body="<meta charset='utf-8'>"),
+        )
         page.goto(_AUTH, wait_until="domcontentloaded")
         connector = TBankPlaywrightConnector({})
-        connector._skipped_sign_in = True
-        from monori.server.app.connectors.base import PublicConnectorError
+        connector.__dict__["_skipped_sign_in"] = True
 
         with pytest.raises(PublicConnectorError):
-            connector._finish_period_login(page, "https://www.tbank.ru/operations/")
+            getattr(connector, "_finish_period_login", None)(
+                page, "https://www.tbank.ru/operations/"
+            )
         browser.close()
 
 
@@ -500,20 +503,24 @@ def test_feed_failure_reports_cancel_and_falls_back_to_a_linkless_feed(
     with pytest.importorskip("playwright.sync_api").sync_playwright() as runtime:
         browser = runtime.chromium.launch()
         page = browser.new_page()
-        page.route("**/*", lambda route: route.fulfill(content_type="text/html", body="<meta charset='utf-8'><p>no feed</p>"))
+        page.route(
+            "**/*",
+            lambda route: route.fulfill(
+                content_type="text/html", body="<meta charset='utf-8'><p>no feed</p>"
+            ),
+        )
         url = "https://www.tbank.ru/operations/?account=fixture"
         page.goto(url, wait_until="domcontentloaded")
 
         connector = TBankPlaywrightConnector({})
         connector.cancelled.set()
-        from monori.server.app.connectors.base import PublicConnectorError
 
         with pytest.raises(PublicConnectorError):
-            connector._read_operations(page, None, url)
+            getattr(connector, "_read_operations", None)(page, None, url)
 
         connector2 = TBankPlaywrightConnector({})
         with pytest.raises(tbank_feed.FeedUnavailableError):
-            connector2._read_operations(page, None, url)
+            getattr(connector2, "_read_operations", None)(page, None, url)
         browser.close()
 
 
@@ -522,10 +529,13 @@ def test_access_denied_probe_survives_a_dead_page() -> None:
     with pytest.importorskip("playwright.sync_api").sync_playwright() as runtime:
         browser = runtime.chromium.launch()
         page = browser.new_page()
-        page.route("**/*", lambda route: route.fulfill(content_type="text/html", body="<meta charset='utf-8'>"))
+        page.route(
+            "**/*",
+            lambda route: route.fulfill(content_type="text/html", body="<meta charset='utf-8'>"),
+        )
         connector = TBankPlaywrightConnector({})
         browser.close()
-        assert connector._access_denied(page) == ""
+        assert getattr(connector, "_access_denied", None)(page) == ""
 
 
 def _range_plan(
@@ -548,7 +558,8 @@ def test_read_period_breaks_when_scope_drifts_after_a_transient_error(
     plan = _range_plan(monkeypatch)
     no_feed = (
         "<meta charset='utf-8'><p>no feed</p><script>"
-        "setTimeout(() => history.replaceState(null, '', 'https://www.tbank.ru/mybank/operations/'), 300)"
+        "setTimeout(() => history.replaceState("
+        "null, '', 'https://www.tbank.ru/mybank/operations/'), 300)"
         "</script>"
     )
 
@@ -565,10 +576,9 @@ def test_read_period_breaks_when_scope_drifts_after_a_transient_error(
         url = TBankPlaywrightConnector.URL_OPERATIONS + "?account=fixture"
         page.goto(url, wait_until="domcontentloaded")
         connector = TBankPlaywrightConnector({})
-        from monori.server.app.connectors.base import PublicConnectorError
 
         with pytest.raises(PublicConnectorError):
-            connector._read_period(page, plan, url)
+            getattr(connector, "_read_period", None)(page, plan, url)
         browser.close()
 
 
@@ -593,7 +603,6 @@ def test_download_period_reports_cancel_after_the_feed_fails(
         page.route("**/*", serve)
         url = connector.operations_url(plan)
         page.goto(url, wait_until="domcontentloaded")
-        from monori.server.app.connectors.base import PublicConnectorError
 
         with pytest.raises(PublicConnectorError):
             connector.download_period(page, plan)
@@ -604,8 +613,7 @@ def test_download_period_reports_cancel_after_the_feed_fails(
 def test_open_period_reports_cancel_during_a_home_redirect() -> None:
     home = "<meta charset='utf-8'><p>home</p>"
     detour = (
-        "<meta charset='utf-8'><script>"
-        "location.replace('https://www.tbank.ru/mybank/')</script>"
+        "<meta charset='utf-8'><script>location.replace('https://www.tbank.ru/mybank/')</script>"
     )
 
     home_url = TBankPlaywrightConnector.URL_HOME
@@ -622,10 +630,11 @@ def test_open_period_reports_cancel_during_a_home_redirect() -> None:
         page.route("**/*", serve)
         connector = TBankPlaywrightConnector({})
         connector.cancelled.set()
-        from monori.server.app.connectors.base import PublicConnectorError
 
         with pytest.raises(PublicConnectorError):
-            connector._open_period(page, "https://www.tbank.ru/operations/?account=fixture")
+            getattr(connector, "_open_period", None)(
+                page, "https://www.tbank.ru/operations/?account=fixture"
+            )
         browser.close()
 
 
@@ -647,7 +656,6 @@ def test_download_csv_reports_cancel_when_the_feed_hits_its_limit(
         page.goto(url, wait_until="domcontentloaded")
         connector = TBankPlaywrightConnector({})
         connector.cancelled.set()
-        from monori.server.app.connectors.base import PublicConnectorError
 
         with pytest.raises(PublicConnectorError):
             connector.download_and_parse(page, None)

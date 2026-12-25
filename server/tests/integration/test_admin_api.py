@@ -439,9 +439,7 @@ def test_users_list_includes_the_bank_connection_summary(
     assert created.status_code == 200, created.text
     anon.headers.clear()
     anon.headers.update(_make_admin(anon, monkeypatch))
-    users = {
-        u["email"]: u for u in anon.get("/api/admin/users").json()
-    }
+    users = {u["email"]: u for u in anon.get("/api/admin/users").json()}
     assert users["conn-holder@example.com"]["connection"] == {
         "status": "disconnected",
         "lastSync": None,
