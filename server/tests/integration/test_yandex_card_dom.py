@@ -229,7 +229,9 @@ def test_detail_retries_once_while_a_dialog_is_busy() -> None:
         browser.close()
 
 
-def test_card_enrichment_stops_when_the_budget_is_spent(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.skipif(os.getenv("MONORI_TEST_CHROMIUM") != "1", reason="Requires Playwright Chromium")
+def test_card_enrichment_stops_when_the_budget_is_spent() -> None:
+    """Skip card enrichment once the detail budget is gone, without opening a detail."""
     from monori.server.app.connectors.base import SyncRow
     from monori.server.app.connectors.yandex_pay import YandexPayConnector as Adapter
 
@@ -242,6 +244,7 @@ def test_card_enrichment_stops_when_the_budget_is_spent(monkeypatch: pytest.Monk
         page.route("**/*", lambda route: route.fulfill(content_type="text/html", body=_BASE_HTML.replace("SCRIPT", "")))
         page.goto(YandexPayConnector.HISTORY_URL + "?filterId=test")
         assert connector._read_cards(page, list(rows), 0.0) == 0.0
+        assert rows[-1].card == ""
         browser.close()
 
 
