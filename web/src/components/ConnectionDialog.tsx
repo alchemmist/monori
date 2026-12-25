@@ -213,7 +213,7 @@ export default function ConnectionDialog({
     const [draftPeriod, setSelection] = useState<typeof standard>();
     const selection =
         (scoped && draftPeriod?.choice === "standard" ? undefined : draftPeriod) ??
-        (calendar
+        (calendar && !isFns
             ? { choice: "custom" as const, start: calendar.today, end: calendar.today }
             : standard);
     const range = scoped && !calendar ? null : selectedRange(calendar, selection, archiveSync);
@@ -555,7 +555,7 @@ export default function ConnectionDialog({
             onApply: connect,
             applyProps: {
                 loading: busy,
-                disabled: !connector || !fnsCredentials,
+                disabled: !connector || !fnsCredentials || range === null,
             },
         };
     } else if (step === "credentials") {
@@ -1081,6 +1081,7 @@ export default function ConnectionDialog({
                         calendar={calendar}
                         selection={selection}
                         longHistory={
+                            isFns ||
                             source.bank === "tbank" ||
                             source.bank === "yandex_pay" ||
                             source.bank === "split"

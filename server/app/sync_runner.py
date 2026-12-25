@@ -25,7 +25,7 @@ from uuid import UUID
 
 import httpx
 from cryptography.fernet import Fernet, InvalidToken
-from pydantic import ValidationError
+from pydantic import TypeAdapter, ValidationError
 
 from monori.common import JsonObject
 from monori.server.app.connectors import base as connectors
@@ -39,6 +39,8 @@ from monori.server.app.connectors.base import (
     SmsRequiredError,
     SyncResult,
 )
+from monori.server.app.connectors.fns import FnsConnector
+from monori.server.app.connectors.periods import PullPlan
 from monori.server.app.connectors.playwright import PlaywrightConnector
 from monori.server.app.connectors.preview import (
     MAX_PREVIEW_BYTES,
@@ -63,6 +65,7 @@ from monori.server.app.sync_protocol import (
 )
 
 HTTP_CONFLICT = 409
+RECEIPT_PLAN = TypeAdapter(PullPlan)
 
 
 class NoPendingLoginError(Exception):
@@ -81,9 +84,13 @@ class SyncRequest:
     since: str | None
     account_ref: str | None = None
     scope: Scope | None = None
+    receipt_plan: PullPlan | None = None
 
     def __post_init__(self) -> None:
         """Keep legacy and typed selection mutually exclusive."""
+        if self.receipt_plan is not None and (self.since is not None or self.scope is not None):
+            msg = "Cannot combine a receipt period with another selection"
+            raise ValueError(msg)
         if self.scope is not None and self.since is not None:
             msg = "Cannot combine since and a period"
             raise ValueError(msg)
@@ -99,6 +106,18 @@ class _LocalRun:
         """Do not mask the run outcome with browser cleanup failures."""
         with contextlib.suppress(Exception):
             self.connector.close()
+
+
+def start_connector(
+    connector: connectors.Connector, since: str | None, receipt_plan: PullPlan | None
+) -> SyncResult:
+    """Receipt periods use the account-independent login and result flow."""
+    if receipt_plan is None:
+        return connector.sync(since)
+    if since is not None or not isinstance(connector, FnsConnector):
+        msg = "Invalid receipt period"
+        raise ConnectorError(msg)
+    return connector.sync_receipts(receipt_plan)
 
 
 def browser_preview(connector: connectors.Connector) -> bytes | None:
@@ -158,7 +177,9 @@ class LocalRunner:
             self._pending[request.connection_id] = run
         if old is not None:
             old.close()
-        return self._advance(request.connection_id, run, since=request.since)
+        return self._advance(
+            request.connection_id, run, since=request.since, receipt_plan=request.receipt_plan
+        )
 
     def resume(self, cid: int, code: str, key: AnswerKey | None = None) -> SyncResult:
         """Claim the parked challenge exactly once."""
@@ -204,7 +225,13 @@ class LocalRunner:
         run.close()
 
     def _advance(
-        self, cid: int, run: _LocalRun, *, since: str | None = None, code: str | None = None
+        self,
+        cid: int,
+        run: _LocalRun,
+        *,
+        since: str | None = None,
+        code: str | None = None,
+        receipt_plan: PullPlan | None = None,
     ) -> SyncResult:
         parked = False
         streaming = (
@@ -218,7 +245,7 @@ class LocalRunner:
                     parked = True
                 return result
             if code is None:
-                return run.connector.sync(since)
+                return start_connector(run.connector, since, receipt_plan)
             return run.connector.resume_sync(code)
         except SmsRequiredError:
             parked = True
@@ -338,6 +365,7 @@ class RemoteRunner:
                     "rows": payload.get("rows") or [],
                     "session": payload.get("session"),
                     "receipts": payload.get("receipts"),
+                    "manual_receipts": payload.get("manual_receipts", False),
                 },
             )
         error: ConnectorError | SmsRequiredError
@@ -419,6 +447,10 @@ class RemoteRunner:
             "since": request.since,
             "accountRef": request.account_ref,
         }
+        if request.receipt_plan is not None:
+            body["receipt_plan"] = JSON_OBJECT_ADAPTER.validate_json(
+                RECEIPT_PLAN.dump_json(request.receipt_plan)
+            )
         path = f"/runs/{request.connection_id}"
         try:
             if request.scope is not None:

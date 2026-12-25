@@ -158,6 +158,7 @@ class SyncResult:
     rows: list[SyncRow]
     session: JsonObject | None = None
     receipts: list[Receipt] | None = Field(default=None, exclude_if=lambda value: value is None)
+    manual_receipts: bool = Field(default=False, exclude_if=lambda value: not value)
 
 
 JSON_OBJECT_ADAPTER: TypeAdapter[JsonObject] = TypeAdapter(JsonObject)

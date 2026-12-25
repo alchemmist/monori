@@ -46,7 +46,7 @@ from monori.server.app.connectors.base import (
     SyncResult,
     SyncRow,
 )
-from monori.server.app.connectors.periods import SyncCapabilities
+from monori.server.app.connectors.periods import PullPlan, SyncCapabilities
 from monori.server.app.connectors.preview import PREVIEW_HEADERS, preview_cipher, preview_key
 from monori.server.app.db_records import (
     RowTypeError,
@@ -500,11 +500,11 @@ def _finish_account(
     return summaries, unmapped
 
 
-def _mark_connected(c: dbmod.DatabaseConnection, cid: int) -> None:
+def _mark_connected(c: dbmod.DatabaseConnection, cid: int, *, advance: bool = True) -> None:
     c.execute(
-        "UPDATE bank_connections SET status='connected', last_sync=?, last_error=NULL,"
-        " pending_account_id=NULL, updated_at=? WHERE id=?",
-        (_now(), _now(), cid),
+        "UPDATE bank_connections SET status='connected', last_sync=COALESCE(?, last_sync),"
+        " last_error=NULL, pending_account_id=NULL, updated_at=? WHERE id=?",
+        (_now() if advance else None, _now(), cid),
     )
     c.commit()
 
@@ -1618,10 +1618,9 @@ def sync_connection(
     with closing(conn()) as c, ExitStack() as dispatch:
         row = _load(c, cid, uid)
         if row.bank == "fns":
-            if body is not None:
-                raise HTTPException(422, "FNS manages its own sync window")
             dispatch.enter_context(_legacy_dispatch(c, (uid, cid), response, answer=False))
-            return _sync_fns(c, uid, row)
+            plan = _fns_plan(c, uid, row, body, background=background) if body else None
+            return _sync_fns(c, uid, row, manual=plan)
         accounts = _linked_accounts(c, cid, uid)
         if not accounts:
             raise HTTPException(400, "no accounts are linked to this connection")
@@ -1694,7 +1693,7 @@ def submit_sms(
         row = _load(c, cid, uid)
         if row.bank == "fns":
             dispatch.enter_context(_legacy_dispatch(c, (uid, cid), response, answer=True))
-            return _sync_fns(c, uid, row, answer=body)
+            return _sync_fns(c, uid, row, manual=body)
         accounts = _linked_accounts(c, cid, uid)
         if body.challenge_id is not None:
             return _manual_sync(
@@ -1768,6 +1767,25 @@ def _fns_source(uid: int, row: ConnectionRow) -> manual_sync.Sources:
     return manual_sync.Sources(uid, row.id, [], binding)
 
 
+def _fns_plan(
+    c: dbmod.DatabaseConnection,
+    uid: int,
+    row: ConnectionRow,
+    body: manual_sync.ManualBody,
+    *,
+    background: bool,
+) -> PullPlan:
+    if (
+        background
+        or body.account_id is not None
+        or not isinstance(body.period, (manual_sync.Custom, manual_sync.Preset))
+    ):
+        raise HTTPException(422, "FNS requires a foreground date range without an account")
+    caps = manual_sync.capabilities(body, row.bank, row.kind, 0)
+    dbmod.begin_write(c)
+    return manual_sync.resolve(c, _fns_source(uid, row), body, caps).plan
+
+
 def _claim_fns(c: dbmod.DatabaseConnection, uid: int, row: ConnectionRow, slot: UUID | None) -> str:
     dbmod.begin_write(c)
     if _load(c, row.id, uid) != row:
@@ -1824,12 +1842,14 @@ def _sync_fns(
     uid: int,
     row: ConnectionRow,
     *,
-    answer: SmsBody | None = None,
+    manual: SmsBody | PullPlan | None = None,
     slot: UUID | None = None,
 ) -> SyncResponse | SyncStatusResponse:
     """Fence one account-independent pull. Never hold a database lock during FNS I/O."""
     cid = row.id
-    if answer and (answer.challenge_id is not None or row.status != ConnectionStatus.AWAITING_SMS):
+    if isinstance(manual, SmsBody) and (
+        manual.challenge_id is not None or row.status != ConnectionStatus.AWAITING_SMS
+    ):
         raise HTTPException(409, "no login awaiting confirmation")
     creds = _creds(row)
     session = crypto.decrypt(row.session_encrypted)
@@ -1837,19 +1857,26 @@ def _sync_fns(
     outcome = "failed"
     try:
         with sync_lease.heartbeat(cid, token):
-            request = SyncRequest(
-                cid, row.bank, row.kind, {} if slot else creds, session, row.last_sync
-            )
-            result = (
-                get_runner().start(request)
-                if answer is None
-                else get_runner().resume(cid, answer.code)
-            )
+            if isinstance(manual, SmsBody):
+                result = get_runner().resume(cid, manual.code)
+                advance = not result.manual_receipts
+            else:
+                request = SyncRequest(
+                    cid,
+                    row.bank,
+                    row.kind,
+                    {} if slot else creds,
+                    session,
+                    None if manual else row.last_sync,
+                    receipt_plan=manual,
+                )
+                result = get_runner().start(request)
+                advance = manual is None
             response = _stage_fns_result(SyncContext(c, row, creds, session, uid), token, result)
             if slot is not None:
                 sync_schedule.finish(c, slot, "completed", claimed=True)
                 slot = None
-            _mark_connected(c, cid)
+            _mark_connected(c, cid, advance=advance)
             return response
     except NoPendingLoginError as error:
         raise HTTPException(409, "no login awaiting confirmation") from error
