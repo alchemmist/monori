@@ -108,7 +108,12 @@ def test_fns_validation_and_conflict(client: TestClient, api: Api, runner: Mock)
         session={"token": "changed"},
         receipts=[replace(ITEM, key="new"), replace(ITEM, amount=-1)],
     )
-    assert client.post(url + "/sync").status_code == 409
+    conflict = client.post(url + "/sync")
+    assert conflict.status_code == 409
+    assert (
+        conflict.json()["detail"]
+        == f"Receipt {ITEM.key} has different metadata. Sync was not saved."
+    )
     entries = client.get(f"/api/fns-receipts/{tx}").json()
     assert len(entries) == 1
     assert entries[0]["linked"] is None

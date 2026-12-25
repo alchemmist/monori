@@ -134,7 +134,8 @@ Select a transaction and choose **FNS receipt** in the dock or row menu to
 search receipts, link or replace one, or exclude it from automatic matching.
 Unlinking also excludes the receipt; you can still select it manually.
 Sync preserves these decisions. If an existing ID has different metadata,
-Monori rejects the entire batch without advancing the last sync time.
+Monori rejects the entire batch without advancing the last sync time. Run a
+manual sync to see the conflicting receipt ID and check it in My Receipts Online.
 
 ### SQLite rollback across revision 0044
 

@@ -157,7 +157,9 @@ def match_receipts(
     report = Report(new=len(keys - entries.keys()))
     for receipt in incoming:
         if entries.setdefault(receipt.key, Entry(receipt=receipt)).receipt != receipt:
-            raise HTTPException(409, "A receipt ID has different metadata. Sync was not saved.")
+            raise HTTPException(
+                409, f"Receipt {receipt.key} has different metadata. Sync was not saved."
+            )
     occupied = {e.linked for e in entries.values() if e.linked is not None}
     counts = Counter(
         (_day(e.receipt.issued), e.receipt.amount)
