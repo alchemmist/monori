@@ -92,7 +92,7 @@ it("refuses partial history and terminates expensive work", async () => {
     expect(await screen.findByText(/Full history/)).toBeVisible();
     expect(send).not.toHaveBeenCalled();
     act(() => useStore.setState({ txProgress: null }));
-    vi.useFakeTimers();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     fireEvent.click(screen.getByText("Run SQL"));
     await act(async () => vi.advanceTimersByTimeAsync(10001));
     expect(screen.getByText(/Query timed out/)).toBeVisible();
@@ -166,7 +166,7 @@ it("handles shortcuts, draft state, and resting a filter while inspecting result
 });
 it("terminates on unmount, clears the timer and ignores a late worker error", async () => {
     const { unmount } = renderUI(<TransactionSqlTab onClose={vi.fn()} />);
-    vi.useFakeTimers();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     await act(async () => {
         fireEvent.click(screen.getByText("Run SQL"));
     });
