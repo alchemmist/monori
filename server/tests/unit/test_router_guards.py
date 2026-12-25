@@ -15,7 +15,11 @@ pytestmark = pytest.mark.skipif(
 
 import monori.server.app.db as dbmod
 from monori.server.app.auth import AuthenticatedUser
-from monori.server.app.routers.auth_router import create_user, patch_me
+from monori.server.app.routers.auth_router import (
+    MePatch,
+    create_user,
+    patch_me,
+)
 from monori.server.app.routers.groups import GroupBody, GroupPatch, create_group, patch_group
 from monori.server.app.routers.sync_progress import Counters, checkpoint
 
@@ -78,12 +82,7 @@ def test_patch_me_rejects_a_user_vanishing_under_the_update(
     db.close()
     monkeypatch.setattr(dbmod, "DB_PATH", str(tmp_path / "t.db"))
     with pytest.raises(RuntimeError, match="updated user was not found"):
-        patch_me(
-            __import__(
-                "monori.server.app.routers.auth_router", fromlist=["MePatch"]
-            ).MePatch(),
-            user,
-        )
+        patch_me(MePatch(), user)
 
 
 def test_group_kinds_are_rejected_when_the_seed_types_are_missing(
