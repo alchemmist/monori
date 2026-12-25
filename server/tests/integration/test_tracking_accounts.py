@@ -36,7 +36,10 @@ def test_tracking_account_round_trip_and_scope_change(api: Api, client: TestClie
         assert api.snapshot().transfers == before.transfers
         basis = client.get(basis_url)
         assert basis.status_code == 200, basis.text
-        assert (basis.content == original_basis.content) is flag
+        if flag:
+            assert basis.content == original_basis.content
+        else:
+            assert basis.content != original_basis.content
     assert client.patch(f"/api/accounts/{account}", json={"name": "Investments"}).status_code == 200
     assert (
         client.delete(f"/api/accounts/{account}?reassignTo={api.default_account()}").status_code

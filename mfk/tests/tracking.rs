@@ -228,6 +228,27 @@ fn execute(state: &Value, action: Value) -> Value {
 }
 
 #[test]
+fn native_transfer_operations_reject_live_categories() {
+    let mut state = raw_state();
+    state["accounts"] = json!(["included", {"id":"vault","off_budget":true}]);
+    state["facts"] = json!([
+        {"movement":{"id":"out","account":"included","currency":"RUB","date":"2026-01-02","amount":"-100"},
+         "operation":{"transfer":{"credit":"in","category":"expense"}}},
+        {"movement":{"id":"in","account":"vault","currency":"RUB","date":"2026-01-02","amount":"100"}}
+    ]);
+    let action = json!({"project":context()});
+    assert_eq!(
+        execute(&state, action.clone())["error"]["code"],
+        "invalid_transfer_category"
+    );
+    state["facts"][0]["operation"]["transfer"]["category"] = Value::Null;
+    assert_eq!(
+        execute(&state, action)["effects"]["budget"]["months"]["2026-01"]["available"],
+        "-100"
+    );
+}
+
+#[test]
 fn legacy_account_ids_and_records_default_to_budget_inclusion() {
     let legacy = raw_state();
     let baseline = execute(&legacy, json!({"project":context()}));

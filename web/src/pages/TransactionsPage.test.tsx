@@ -1472,11 +1472,30 @@ describe("TransactionsPage", () => {
             categories,
             transactions: [tx(1, { accountId: 3, categoryId: 3 })],
         });
-        renderUI(<TransactionsPage />);
+        const { user } = renderUI(<TransactionsPage />);
         const row = screen.getByText("tx 1").closest<HTMLElement>("tr")!;
         expect(row).toHaveTextContent("Old card");
-        expect(row).toHaveTextContent("Archived");
         expect(row.querySelectorAll<HTMLElement>("button.gsel")).toHaveLength(2);
+        await user.click(within(row).getByRole("button", { name: "Archived" }));
+        expect(
+            screen.getByRole("option", { name: "Archived", selected: true, hidden: true }),
+        ).toBeInTheDocument();
+    });
+
+    it.each([
+        { groupId: 4, group: "an income group" },
+        { groupId: 5, group: "a missing group" },
+    ])("omits archived categories from $group in the expense picker", async ({ groupId }) => {
+        seed({
+            accounts,
+            groups: [...groups, { id: 4, name: "Income", kind: "income" }],
+            categories: [...categories, { id: 4, groupId, name: "Old salary", archived: true }],
+            transactions: [tx(1, { amount: -1000, categoryId: 4 })],
+        });
+        const { user } = renderUI(<TransactionsPage />);
+        await user.click(screen.getByRole("button", { name: "Old salary" }));
+        expect(screen.getByRole("option", { name: "Food", hidden: true })).toBeInTheDocument();
+        expect(screen.queryByRole("option", { name: "Old salary", hidden: true })).toBeNull();
     });
 
     it("changes an ordinary row's account and category", async () => {
@@ -1849,6 +1868,7 @@ describe("TransactionsPage", () => {
                     source: "manual",
                     hidden: true,
                 },
+                tx(3, { hidden: true, categoryId: 2 }),
             ],
         });
         useStore.setState({ hiddenTx: [] });
@@ -1863,7 +1883,10 @@ describe("TransactionsPage", () => {
         expect(screen.getByText("Visible")).toBeInTheDocument();
         const row = screen.getByText("Hidden tx").closest("tr")!;
         expect(within(row).getByText("—")).toBeVisible();
-        expect(screen.getByRole("checkbox", { name: "Hidden (1)" })).not.toBeChecked();
+        const categorized = screen.getByText("tx 3").closest("tr")!;
+        const category = within(categorized).getByRole("cell", { name: "Food" });
+        expect(within(category).queryByRole("button")).toBeNull();
+        expect(screen.getByRole("checkbox", { name: "Hidden (2)" })).not.toBeChecked();
     });
 
     it("expands a split transaction and shows its parts", async () => {
@@ -1945,6 +1968,7 @@ describe("TransactionsPage", () => {
         });
         renderUI(<TransactionsPage />);
         expect(screen.getByRole("button", { name: /split · 1/i })).toBeInTheDocument();
+        expect(screen.getByRole("cell", { name: "Split" })).toBeVisible();
     });
 
     it("renders transactions with correct date formatting", () => {

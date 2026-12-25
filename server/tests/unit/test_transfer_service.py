@@ -162,6 +162,26 @@ def test_split_does_not_restore_category_moved_to_income(ledger: sqlite3.Connect
     assert tx_state(ledger)[0] == (101, -5000, None, None)
 
 
+@pytest.mark.parametrize(
+    ("linked_refund", "saved_category", "expected"),
+    [(True, 31, 31), (True, 32, None), (False, 31, None)],
+)
+def test_split_restores_legacy_credit_category_only_when_sign_allows(
+    ledger: sqlite3.Connection, *, linked_refund: bool, saved_category: int, expected: int | None
+) -> None:
+    transfer_id = service.link(ledger, 1, add_pair(ledger))
+    ledger.execute(
+        "UPDATE transfers SET in_category_id=? WHERE id=?", (saved_category, transfer_id)
+    )
+    if linked_refund:
+        add_tx(ledger, 103, -5000, 12, date="2026-03-09")
+        ledger.execute("UPDATE transactions SET category_id=31 WHERE id=103")
+        ledger.execute("INSERT INTO refund_links (refund_tx_id,original_tx_id) VALUES (102,103)")
+
+    assert service.split(ledger, 1, transfer_id)
+    assert tx_state(ledger)[1] == (102, 5000, expected, None)
+
+
 def test_link_and_split_preserve_legs_categories_and_metadata(
     ledger: sqlite3.Connection,
     monkeypatch: pytest.MonkeyPatch,
@@ -456,6 +476,7 @@ def test_detect_honors_custom_auto_and_suggestion_windows(ledger: sqlite3.Connec
     add_pair(ledger)
     ledger.execute("UPDATE transactions SET date='2026-03-13' WHERE id=102")
     assert service.detect(ledger, 1, auto_days=3, max_days=2) == ([], [])
+    assert service.detect(ledger, 1, auto_days=1, max_days=2) == ([], [])
     assert service.detect(ledger, 1, auto_days=2, max_days=3) == (
         [],
         [TransferCandidate(101, 102, 5000, 3, hint=False)],
@@ -479,15 +500,56 @@ def test_detect_skips_stale_candidate_after_split(
     assert service.detect(ledger, 1) == ([], [])
     assert service.rejections(ledger, 1) == {(101, 102)}
     assert tx_state(ledger) == [(101, -5000, None, None), (102, 5000, None, None)]
+    with pytest.raises(service.LinkError, match="^transfer pair was rejected$"):
+        service.link(ledger, 1, service.LinkRequest(101, 102, origin="matched"))
 
     service.link(ledger, 1, pair)
     assert service.rejections(ledger, 1) == set()
 
 
-def test_detect_skips_unlinkable_pair_and_continues(ledger: sqlite3.Connection) -> None:
+@pytest.mark.parametrize(
+    ("amount", "date", "windows"),
+    [
+        (4999, "2026-03-10", (1, 5)),
+        (5000, "2026-03-08", (1, 5)),
+        (5000, "2026-03-12", (1, 5)),
+        (5000, "2026-03-11", (0, 5)),
+        (5000, "2026-03-11", (1, 0)),
+    ],
+)
+def test_detect_rechecks_stale_amount_and_dates_without_restricting_manual_links(
+    ledger: sqlite3.Connection,
+    monkeypatch: pytest.MonkeyPatch,
+    amount: int,
+    date: str,
+    windows: tuple[int, int],
+) -> None:
+    auto_days, max_days = windows
+    pair = add_pair(ledger)
+    stale = service.candidates(ledger, 1, max_days)
+    ledger.execute("UPDATE transactions SET amount=?, date=? WHERE id=102", (amount, date))
+    ledger.commit()
+    monkeypatch.setattr(service, "candidates", lambda *_args: stale)
+
+    assert service.detect(ledger, 1, auto_days, max_days) == ([], [])
+    assert ledger.in_transaction
+    assert service.list_transfers(ledger, 1) == []
+    assert tx_state(ledger) == [(101, -5000, None, None), (102, amount, None, None)]
+    with pytest.raises(service.LinkError, match="^transfer amount or date no longer matches$"):
+        service.link(
+            ledger, 1, service.LinkRequest(101, 102, origin="matched", auto_days=min(windows))
+        )
+    assert service.link(ledger, 1, pair)
+
+
+def test_detect_skips_unlinkable_pair_and_continues(
+    ledger: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
     add_pair(ledger)
     add_tx(ledger, 103, -7000, 11)
     add_tx(ledger, 104, 7000, 12)
+    stale = service.candidates(ledger, 1)
+    monkeypatch.setattr(service, "candidates", lambda *_args: stale)
     ledger.execute(
         "INSERT INTO splits (transaction_id, category_id, amount) VALUES (101, 31, -5000)",
     )

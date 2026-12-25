@@ -244,14 +244,56 @@ it.each([false, true])(
     },
 );
 
-it("allows a switch that reunites a hidden purchase with its refund", async () => {
-    const purchase = tx(1, { accountId: 1, amount: -300, hidden: true });
-    const refund = tx(2, { accountId: 2, amount: 100, refundOfId: 1, hidden: true });
-    useStore.setState({ hiddenTx: [purchase, refund] });
-    await useStore.getState().patchAccount(2, { offBudget: false });
-    expect(snapshot().accounts[1]?.offBudget).toBe(false);
-    expect(useStore.getState().hiddenTx).toEqual([purchase, refund]);
+it("allows account edits that leave an existing cross-scope refund unchanged", async () => {
+    const transactions = [
+        tx(1, { accountId: 1, amount: -300 }),
+        tx(2, { accountId: 2, amount: 100, refundOfId: 1 }),
+    ];
+    useStore.setState({ snapshot: { ...snapshot(), transactions } });
+    const store = useStore.getState();
+    await store.patchAccount(1, { name: "Card" });
+    await store.patchAccount(2, { name: "Vault", offBudget: true });
+    expect(snapshot().accounts[0]?.name).toBe("Card");
+    expect(snapshot().accounts[1]).toMatchObject({ name: "Vault", offBudget: true });
+    expect(snapshot().transactions).toEqual(transactions);
 });
+
+it("does not block a switch because of a refund between two other accounts", async () => {
+    const store = useStore.getState();
+    await store.patchAccount(2, { offBudget: false });
+    const other = await store.createAccount({ name: "Vault" });
+    const transactions = [
+        tx(1, { accountId: 1, amount: -300 }),
+        tx(2, { accountId: 2, amount: 100, refundOfId: 1 }),
+    ];
+    useStore.setState({ snapshot: { ...snapshot(), transactions } });
+    await store.patchAccount(other, { offBudget: true });
+    expect(snapshot().accounts.find((a) => a.id === other)?.offBudget).toBe(true);
+    expect(snapshot().transactions).toEqual(transactions);
+});
+
+it("does not infer a budget boundary from an unloaded purchase", async () => {
+    const refund = tx(2, { accountId: 1, amount: 100, refundOfId: 1 });
+    useStore.setState({ snapshot: { ...snapshot(), transactions: [refund] } });
+    await useStore.getState().patchAccount(1, { offBudget: true });
+    expect(snapshot().accounts[0]?.offBudget).toBe(true);
+    expect(snapshot().transactions).toEqual([refund]);
+});
+
+it.each([
+    { id: 1, offBudget: true },
+    { id: 2, offBudget: false },
+])(
+    "allows switching account $id to reunite a hidden purchase with its refund",
+    async ({ id, offBudget }) => {
+        const purchase = tx(1, { accountId: 1, amount: -300, hidden: true });
+        const refund = tx(2, { accountId: 2, amount: 100, refundOfId: 1, hidden: true });
+        useStore.setState({ hiddenTx: [purchase, refund] });
+        await useStore.getState().patchAccount(id, { offBudget });
+        expect(snapshot().accounts.find((a) => a.id === id)?.offBudget).toBe(offBudget);
+        expect(useStore.getState().hiddenTx).toEqual([purchase, refund]);
+    },
+);
 
 it("allows switching both sides of a same-account refund together", async () => {
     const transactions = [

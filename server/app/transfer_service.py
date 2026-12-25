@@ -32,6 +32,7 @@ from monori.server.app.transfer_match import (
     SUGGEST_DAYS,
     TransferCandidate,
     TransferMatchRow,
+    day_number,
     find_pairs,
     has_hint,
     split_confident,
@@ -124,6 +125,23 @@ class LinkRequest:
     account_names: tuple[str, str] | None = None
     from_account_id: int | None = None
     to_account_id: int | None = None
+    auto_days: int = AUTO_DAYS
+
+
+def _validate_match(
+    c: DatabaseConnection, out_row: TransactionRecord, in_row: TransactionRecord, auto_days: int
+) -> None:
+    """Recheck automatic matches against the locked rows, not the earlier scan."""
+    if c.execute(
+        "SELECT 1 FROM transfer_rejections WHERE out_tx_id=? AND in_tx_id=?",
+        (out_row.id, in_row.id),
+    ).fetchone():
+        msg = "transfer pair was rejected"
+        raise LinkError(msg)
+    days = abs(day_number(in_row.date) - day_number(out_row.date))
+    if out_row.amount != -in_row.amount or days > auto_days:
+        msg = "transfer amount or date no longer matches"
+        raise LinkError(msg)
 
 
 def _validate_review(
@@ -175,15 +193,8 @@ def link(
     if out_row is None or in_row is None:
         msg = "unknown transaction"
         raise LinkError(msg)
-    if (
-        request.origin == "matched"
-        and c.execute(
-            "SELECT 1 FROM transfer_rejections WHERE out_tx_id=? AND in_tx_id=?",
-            (request.out_tx_id, request.in_tx_id),
-        ).fetchone()
-    ):
-        msg = "transfer pair was rejected"
-        raise LinkError(msg)
+    if request.origin == "matched":
+        _validate_match(c, out_row, in_row, request.auto_days)
     if out_row.amount >= 0 or in_row.amount <= 0:
         msg = "a transfer needs one outflow and one inflow"
         raise LinkError(msg)
@@ -266,16 +277,22 @@ def split(c: DatabaseConnection, uid: int, transfer_id: str, *, reject_pair: boo
     row = TransferSplitRecord.from_row(raw_row)
     if reject_pair:
         reject(c, uid, row.out_tx_id, row.in_tx_id)
-    for category, tx_id, sign in (
-        (row.out_category_id, row.out_tx_id, -1),
-        (row.in_category_id, row.in_tx_id, 1),
+    for category, tx_id in (
+        (row.out_category_id, row.out_tx_id),
+        (row.in_category_id, row.in_tx_id),
     ):
         c.execute(
-            "UPDATE transactions SET transfer_id=NULL, category_id=("
-            " SELECT c.id FROM categories c JOIN category_groups g ON g.id=c.group_id"
-            " JOIN category_group_types t ON t.id=g.type_id"
-            " WHERE c.id=? AND g.user_id=? AND t.transaction_sign=?) WHERE id=? AND transfer_id=?",
-            (category, uid, sign, tx_id, transfer_id),
+            """
+            UPDATE transactions SET transfer_id=NULL, category_id=(
+                SELECT c.id FROM categories c JOIN category_groups g ON g.id=c.group_id
+                JOIN category_group_types t ON t.id=g.type_id
+                WHERE c.id=? AND g.user_id=? AND t.transaction_sign=CASE
+                    WHEN transactions.amount < 0 OR EXISTS (
+                        SELECT 1 FROM refund_links WHERE refund_tx_id=transactions.id
+                    ) THEN -1 ELSE 1 END
+            ) WHERE id=? AND transfer_id=?
+            """,
+            (category, uid, tx_id, transfer_id),
         )
     c.execute("DELETE FROM transfers WHERE id=?", (transfer_id,))
     return True
@@ -392,7 +409,12 @@ def detect(
             transfer_id = link(
                 c,
                 uid,
-                LinkRequest(pair.out_tx_id, pair.in_tx_id, origin="matched"),
+                LinkRequest(
+                    pair.out_tx_id,
+                    pair.in_tx_id,
+                    origin="matched",
+                    auto_days=min(auto_days, max_days),
+                ),
             )
         except LinkError:
             continue

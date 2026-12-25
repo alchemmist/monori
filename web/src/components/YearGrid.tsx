@@ -178,8 +178,8 @@ export default function YearGrid({
                             const previous = i === 0 ? prevRes : res;
                             const prevMonth = i === 0 ? 11 : i - 1;
                             const prevName = MONTHS_SHORT[prevMonth];
-                            const prevAvail = previous ? previous.available[prevMonth] : 0;
-                            const prevDeficit = previous ? previous.cashDeficit[prevMonth] : 0;
+                            const prevAvail = previous?.available[prevMonth];
+                            const prevDeficit = previous?.cashDeficit[prevMonth];
                             // The budget table includes boundary transfers only in Available.
                             const transfers =
                                 prevAvail == null || prevDeficit == null

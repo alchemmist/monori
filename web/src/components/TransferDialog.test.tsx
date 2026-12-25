@@ -64,6 +64,21 @@ describe("TransferDialog", () => {
         expect(screen.getByRole("button", { name: "Transfer" })).toBeDisabled();
     });
 
+    it("requires a valid date even when the accounts and amount are ready", async () => {
+        const { user } = renderDialog();
+        await fillAmount(user);
+        const transfer = screen.getByRole("button", { name: "Transfer" });
+        const date = screen.getByLabelText("Date");
+        expect(transfer).toBeEnabled();
+        await user.clear(date);
+        expect(transfer).toBeDisabled();
+        await user.type(date, "31.02.2026");
+        expect(transfer).toBeDisabled();
+        await user.clear(date);
+        await user.type(date, "28.02.2026");
+        expect(transfer).toBeEnabled();
+    });
+
     it("prevents choosing the same account and explains why", async () => {
         const { user } = renderDialog();
         await user.click(screen.getByRole("button", { name: /to.*cash/i }));

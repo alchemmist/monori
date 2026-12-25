@@ -209,29 +209,45 @@ describe("YearGrid", () => {
         expect(props.setCollapsed).not.toHaveBeenCalled();
     });
 
-    it("separates net transfers from income starting with the first January", () => {
+    it("does not label an unknown January carry as a transfer", () => {
         const { props, rerender } = renderGrid();
-        props.res.income[0] = 4_550_00;
+        props.res.available.fill(100_00);
+        rerender(<YearGrid {...props} prevRes={null} />);
+        expect(screen.queryByText("Net transfers in Jan")).not.toBeInTheDocument();
+    });
+
+    it("subtracts December carry before explaining January transfers", () => {
+        const { props, rerender } = renderGrid();
+        const prevRes = { ...props.res, year: year - 1, available: Array<number>(12).fill(100_00) };
+        props.res.available.fill(125_00);
+        rerender(<YearGrid {...props} prevRes={prevRes} />);
+        expect(screen.getByText("Net transfers in Jan").previousSibling).toHaveTextContent(/^25$/);
+    });
+
+    it("separates net transfers from income when the previous month is known", () => {
+        const { props, rerender } = renderGrid();
         props.res.available[0] = 4_500_00;
         props.res.available.fill(4_580_00, 1);
         props.res.income[1] = 30_00;
 
         rerender(<YearGrid {...props} />);
 
-        expect(screen.getByText("Net transfers in Jan").previousSibling).toHaveTextContent(/^-50$/);
         expect(screen.getByText("Income for Feb").previousSibling).toHaveTextContent(/^30$/);
         expect(screen.getByText("Net transfers in Feb").previousSibling).toHaveTextContent(/^50$/);
     });
 
-    it("does not infer a transfer from an incomplete December", () => {
-        const { props, rerender } = renderGrid();
-        props.res.available.fill(600_00);
-        const prevRes = { ...props.res, year: year - 1, available: [], cashDeficit: [] };
+    it.each(["available", "cashDeficit"] as const)(
+        "does not infer a transfer without December %s",
+        (field) => {
+            const { props, rerender } = renderGrid();
+            props.res.available.fill(600_00);
+            const prevRes = { ...props.res, year: year - 1, [field]: [] };
 
-        rerender(<YearGrid {...props} prevRes={prevRes} />);
+            rerender(<YearGrid {...props} prevRes={prevRes} />);
 
-        expect(screen.queryByText("Net transfers in Jan")).not.toBeInTheDocument();
-    });
+            expect(screen.queryByText("Net transfers in Jan")).not.toBeInTheDocument();
+        },
+    );
 
     it("explains January from the previous year and later months from this year", () => {
         const { props, rerender } = renderGrid();

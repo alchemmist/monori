@@ -1,4 +1,5 @@
 # Copyright (c) 2026
+import os
 from pathlib import Path
 
 import yaml
@@ -9,7 +10,8 @@ def test_generated_release_ends_with_one_gitops_commit() -> None:
     release = yaml.safe_load((root / "release.yml").read_text())
     assert release["on"] == {"push": {"branches": ["main"]}}
     jobs = release["jobs"]
-    graph = yaml.safe_load(Path("qg.yaml").read_text())
+    repository = Path(os.environ.get("MONORI_REPOSITORY_ROOT", "."))
+    graph = yaml.safe_load((repository / "qg.yaml").read_text())
     review = graph["flows"]["review"]["nodes"]
     checks = {node for node in review if "BASE" not in graph["operations"][node].get("env", {})}
     checks.remove("build")

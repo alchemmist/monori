@@ -1,9 +1,11 @@
 # Copyright (c) 2026
 import sqlite3
+from contextlib import closing
 
 import pytest
 from fastapi.testclient import TestClient
 
+from monori.server.app import db
 from monori.server.app.db_records import CategoryOwnershipRecord
 from monori.server.app.routers import categories as categories_router
 from monori.server.tests.conftest import Api, TransactionOptions
@@ -149,7 +151,17 @@ def test_category_delete_clears_saved_transfer_category_before_id_reuse(
     transfer = _link_categorized_pair(api, client, expense, income)
 
     assert client.delete(f"/api/categories/{deleted}").status_code == 200
-    assert api.category("Unrelated", group) == deleted
+    with closing(db.connect()) as c:
+        saved = c.execute(
+            "SELECT out_category_id, in_category_id FROM transfers WHERE id=?", (transfer,)
+        ).fetchone()
+        assert saved is not None
+        assert tuple(saved) == ((None, other) if kind == "expense" else (other, None))
+        is_sqlite = isinstance(c, sqlite3.Connection)
+
+    replacement = api.category("Unrelated", group)
+    if is_sqlite:
+        assert replacement == deleted
     assert client.delete(f"/api/transfers/{transfer}").status_code == 200
     assert {tx.category_id for tx in api.snapshot().transactions} == {None, other}
 

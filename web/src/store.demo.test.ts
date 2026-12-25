@@ -422,6 +422,7 @@ describe("categories saved on demo transfers", () => {
         await expect(store.patchGroup(2, { kind: "income" })).rejects.toThrow("direction");
         await expect(store.patchGroup(1, { kind: "expense" })).rejects.toThrow("direction");
         await expect(store.mergeCategory(4, 1)).rejects.toThrow("direction");
+        await expect(store.mergeCategory(1, 4)).rejects.toThrow("direction");
         expect(snap()).toBe(before);
 
         await store.patchGroup(2, { kind: "goal" });
@@ -430,6 +431,30 @@ describe("categories saved on demo transfers", () => {
         expect(snap().categories.find((c) => c.id === 4)?.groupId).toBe(groupId);
         await store.splitTransfer(transfer);
         expect(snap().transactions.map((t) => t.categoryId)).toEqual([1, 4]);
+    });
+
+    it("allows renaming saved income and changing the direction of unrelated categories", async () => {
+        const store = useStore.getState();
+        const transfer = await store.linkTransfer(7, 2);
+        const other = await store.createCategory({ name: "Other", groupId: 2 });
+        await store.patchCategory(1, { name: "Wages" });
+        await store.patchCategory(other, { groupId: 1 });
+        expect(snap().categories.find((c) => c.id === 1)).toMatchObject({
+            name: "Wages",
+            groupId: 1,
+        });
+        expect(snap().categories.find((c) => c.id === other)?.groupId).toBe(1);
+        await store.splitTransfer(transfer);
+        expect(snap().transactions.map((t) => t.categoryId)).toEqual([1, 4]);
+    });
+
+    it("ignores a merge if either category disappeared before confirmation", async () => {
+        const store = useStore.getState();
+        await store.linkTransfer(7, 2);
+        const before = snap();
+        await store.mergeCategory(1, 404);
+        await store.mergeCategory(404, 1);
+        expect(snap()).toBe(before);
     });
 });
 
@@ -452,6 +477,14 @@ describe("deleteCategory in the demo", () => {
 });
 
 describe("moveCategory in the demo", () => {
+    it("still reorders the remaining cards after the dragged card and group disappear", async () => {
+        await useStore.getState().moveCategory(404, 405, [4, 1]);
+        expect(snap().categories).toEqual([
+            { ...base().categories[0], sort: 2 },
+            { ...base().categories[1], sort: 1 },
+        ]);
+    });
+
     it("regroups the dropped card and renumbers sort by the given order", async () => {
         await useStore.getState().moveCategory(4, 1, [4, 1]);
         expect(snap().categories).toEqual([

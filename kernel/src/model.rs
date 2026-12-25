@@ -413,7 +413,14 @@ impl Book {
                         _ => return Err(m.error("invalid_split")),
                     }
                 }
-                Operation::Transfer { credit, fee, .. } => {
+                Operation::Transfer {
+                    credit,
+                    fee,
+                    category,
+                } => {
+                    if category.is_some() {
+                        return Err(m.error("invalid_transfer_category"));
+                    }
                     let j = *ids.get(&credit.0).ok_or_else(|| m.error("missing_leg"))?;
                     let peer = &state.facts[j];
                     if amount >= 0
