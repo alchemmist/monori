@@ -146,6 +146,40 @@ it("relays human CAPTCHA clicks at original resolution, refreshes, accepts text 
     expect(screen.getByText("±3 days")).toBeVisible();
 });
 
+it("keeps FNS instructions on a bare SMS retry and counts late matches separately", async () => {
+    const state = useStore.getState();
+    const pending = { status: "awaiting_sms" };
+    vi.spyOn(state, "syncConnection").mockResolvedValue(pending);
+    vi.spyOn(state, "submitConnectionSms")
+        .mockResolvedValueOnce(pending)
+        .mockResolvedValueOnce({
+            ...complete,
+            inserted: 1,
+            receipts: {
+                new: 1,
+                matched: 2,
+                skipped: 0,
+                ambiguous: 0,
+                unmatched: 0,
+                cash_only: 0,
+                windows: [1, 1, 1, 1],
+                conflicts: [0, 0, 0, 0],
+            },
+        });
+    const { user } = renderUI(
+        <ConnectionDialog account={null} connection={connection} onClose={vi.fn()} />,
+    );
+    await user.click(screen.getByText("Sync now"));
+    expect(await screen.findByText("Enter the code FNS sent to your phone.")).toBeVisible();
+    await user.type(screen.getByLabelText("SMS code"), "123456");
+    await user.click(screen.getByText("Confirm"));
+    expect(await screen.findByText("FNS rejected the code — try again.")).toBeVisible();
+    await user.type(screen.getByLabelText("SMS code"), "654321");
+    await user.click(screen.getByText("Confirm"));
+    expect(await screen.findByText("1 new receipt · 3 skipped")).toBeVisible();
+    expect(screen.getByText(/2 unique matches/)).toBeVisible();
+});
+
 it("uses the existing FNS connection for scheduling and disconnect, not the bank login", async () => {
     seed({
         accounts: [{ id: 1, connectionId: 5 }],
