@@ -85,7 +85,8 @@ export function AccountEditTab({
 
     const [name, setName] = useState(account.name ?? "");
     const [type, setType] = useState(account.type ?? "other");
-    const [offBudget, setOffBudget] = useState(account.offBudget ?? false);
+    const [initialOffBudget] = useState(account.offBudget ?? false);
+    const [offBudget, setOffBudget] = useState(initialOffBudget);
     const [icon, setIcon] = useState(account.icon ?? "wallet");
     const [color, setColor] = useState(account.color ?? DEFAULT_ACCOUNT_COLOR);
     const [image, setImage] = useState(account.iconImage ?? "");
@@ -121,7 +122,7 @@ export function AccountEditTab({
             const body = {
                 name: name.trim(),
                 type,
-                offBudget,
+                ...(isNew || offBudget !== initialOffBudget ? { offBudget } : {}),
                 icon,
                 color,
                 iconImage: image,

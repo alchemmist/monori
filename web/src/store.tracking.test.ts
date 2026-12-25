@@ -61,8 +61,10 @@ it("moves available funds without categorizing transfers in either direction", a
 
     const history = snapshot().transactions;
     await store.patchAccount(2, { offBudget: false });
+    expect(snapshot().accounts[1]?.offBudget).toBe(false);
     expect(budget().available.slice(0, 2)).toEqual([14500, 14500]);
     await store.patchAccount(2, { offBudget: true });
+    expect(snapshot().accounts[1]?.offBudget).toBe(true);
     expect(budget().available.slice(0, 2)).toEqual([4000, 4100]);
     expect(snapshot().transactions).toBe(history);
 });
