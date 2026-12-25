@@ -23,7 +23,7 @@ jobs:
             - name: Build and verify PostgreSQL preview
               run: |
                   docker build -f deploy/Dockerfile.front -t preview-front .
-                  docker build -f deploy/Dockerfile.back -t preview-back .
+                  docker build --build-arg BROWSER_DIR=/opt/browsers -f deploy/Dockerfile.sync -t preview-sync .
                   docker build -f deploy/beta/Dockerfile --build-arg SOURCE_SHA="$HEAD_SHA" -t "beta:$HEAD_SHA" .
                   docker network create --internal preview
                   trap 'docker rm -f beta db >/dev/null 2>&1 || true; docker network rm preview >/dev/null' EXIT
@@ -38,6 +38,7 @@ jobs:
                   done
                   test "$(docker exec beta .venv/bin/python -c 'from urllib.request import urlopen; print(urlopen("http://localhost:8000/beta-revision.txt").read().decode().strip())')" = "$HEAD_SHA"
                   docker exec beta .venv/bin/python -c 'from urllib.request import urlopen; assert b"<title>monori</title>" in urlopen("http://localhost:8000/").read()'
+                  docker exec beta .venv/bin/python -c 'import json, os; from urllib.request import urlopen; assert json.load(urlopen(os.environ["MONORI_SYNC_URL"] + "/v2/capabilities"))["protocol"] == 2'
                   docker exec beta .venv/bin/python prepare.py
                   test "$(docker exec db psql -U kosm_test -Atc "SELECT count(*) FROM accounts WHERE name='Synthetic cash'")" = 1
                   docker save "beta:$HEAD_SHA" -o "$RUNNER_TEMP/beta.tar"
