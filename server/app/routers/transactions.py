@@ -4,6 +4,7 @@
 import hashlib
 import json
 import sqlite3
+from dataclasses import replace
 from threading import Lock
 from typing import Annotated, NamedTuple
 
@@ -107,6 +108,8 @@ class RefundBody:
     """
 
     original_id: int = Field(alias="originalId")
+    source_uid: str | None = Field(default=None, alias="sourceUid")
+    source_amount: Money | None = Field(default=None, alias="sourceAmount")
     part_uid: str | None = Field(default=None, alias="partUid")
 
 
@@ -676,12 +679,77 @@ def _eligible_parts(
     return TypeAdapter(dict[str, list[str | None]]).validate_python(result["value"])
 
 
+def _source_part(c: dbmod.DatabaseConnection, tx_id: int, source_uid: str) -> SplitResponse:
+    for part in _serialized_splits(c, tx_id):
+        if part.uid == source_uid and part.amount > 0:
+            return part
+    raise HTTPException(409, "refund part changed; reload the transaction")
+
+
+def _extract_credit(c: dbmod.DatabaseConnection, tx: TransactionRecord, body: RefundBody) -> int:
+    """Move a saved allocation to its own credit within the link transaction."""
+    if body.source_uid is None:
+        if body.source_amount is not None:
+            raise HTTPException(400, "select a refund part")
+        return tx.id
+    part = _source_part(c, tx.id, body.source_uid)
+    if part.amount != body.source_amount or part.amount >= tx.amount:
+        raise HTTPException(409, "refund amount changed; reload the transaction")
+    deleted = c.execute(
+        "DELETE FROM splits WHERE id=? AND transaction_id=? AND amount=?",
+        (part.id, tx.id, part.amount),
+    )
+    if deleted.rowcount != 1:
+        raise HTTPException(409, "refund part changed; reload the transaction")
+    remaining = _serialized_splits(c, tx.id)
+    if not remaining or sum(p.amount for p in remaining) != tx.amount - part.amount:
+        raise HTTPException(409, "split changed; reload the transaction")
+    if len(remaining) == 1:
+        last = remaining[0]
+        c.execute("DELETE FROM splits WHERE transaction_id=?", (tx.id,))
+        c.execute(
+            "UPDATE transactions SET category_id=?, comment=? WHERE id=?",
+            (last.category_id, "\n".join(filter(None, [tx.comment, last.comment])), tx.id),
+        )
+    # Retain the original import hash so re-importing the bank posting stays idempotent.
+    c.execute("UPDATE transactions SET amount=amount-? WHERE id=?", (part.amount, tx.id))
+    cur = c.execute(
+        "INSERT INTO transactions (date, amount, description, bank_category, mcc, account_id,"
+        " comment, hash, source, currency, card, hidden) VALUES (?,?,?,?,?,?,?,?,'manual',?,?,?)",
+        (
+            tx.date,
+            part.amount,
+            tx.description,
+            tx.bank_category,
+            tx.mcc,
+            tx.account_id,
+            part.comment,
+            tx_hash(tx.account_id, tx.date, part.amount, tx.description),
+            tx.currency,
+            tx.card,
+            int(tx.hidden),
+        ),
+    )
+    return cur.lastrowid
+
+
+def _suggestion_credit(
+    c: dbmod.DatabaseConnection, refund: TransactionRecord, source_uid: str | None
+) -> TransactionRecord:
+    if source_uid is not None:
+        return replace(refund, amount=_source_part(c, refund.id, source_uid).amount)
+    if c.execute("SELECT 1 FROM splits WHERE transaction_id=? LIMIT 1", (refund.id,)).fetchone():
+        raise HTTPException(400, "split transactions cannot be refunds")
+    return refund
+
+
 @router.get("/{refund_tx_id}/refund-suggestions")
 def refund_suggestions(
     refund_tx_id: int,
     user: Annotated[AuthenticatedUser, Depends(current_user)],
     *,
     include_all: bool = False,
+    source_uid: str | None = None,
 ) -> RefundSuggestionsResponse:
     """
     Suggest purchases, or return every eligible purchase for manual selection.
@@ -696,11 +764,7 @@ def refund_suggestions(
             raise HTTPException(400, "only a positive transaction can be a refund")
         if refund.transfer_id is not None:
             raise HTTPException(400, "transfer transactions cannot be refunds")
-        if c.execute(
-            "SELECT 1 FROM splits WHERE transaction_id=? LIMIT 1",
-            (refund_tx_id,),
-        ).fetchone():
-            raise HTTPException(400, "split transactions cannot be refunds")
+        refund = _suggestion_credit(c, refund, source_uid)
         current = c.execute(
             "SELECT original_tx_id FROM refund_links WHERE refund_tx_id=?",
             (refund_tx_id,),
@@ -768,6 +832,7 @@ def link_refund(
             raise HTTPException(400, "a refund must link a positive transaction to a purchase")
         if refund.transfer_id is not None or original.transfer_id is not None:
             raise HTTPException(400, "transfer transactions cannot be refunds")
+        refund_tx_id = _extract_credit(c, refund, body)
         if c.execute("SELECT 1 FROM splits WHERE transaction_id=?", (refund_tx_id,)).fetchone():
             raise HTTPException(400, "split transactions cannot be refunds")
         parts = {

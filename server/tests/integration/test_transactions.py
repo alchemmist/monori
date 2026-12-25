@@ -1076,3 +1076,46 @@ def test_missing_transaction_count_is_not_an_empty_ledger(
     with pytest.raises(RuntimeError, match="transaction count query returned no row"):
         client.get("/api/transactions")
     connection.close.assert_called_once_with()
+
+
+def test_refund_one_income_part(api: Api, client: TestClient) -> None:
+    """Only the selected amount counts against the purchase."""
+    salary = api.category("Salary", api.group("Income", "income"))
+    purchase = api.tx("2026-01-03", -400)
+    credit = api.tx("2026-01-04", 1000)
+    url = f"/api/transactions/{credit}"
+    parts = [{"categoryId": salary, "amount": n} for n in (400, 600)]
+    saved = client.put(f"{url}/splits", json={"parts": parts}).json()["splits"]
+    uid = saved[0]["uid"]
+    rows = client.get(f"{url}/refund-suggestions?source_uid={uid}").json()["rows"]
+    assert purchase in [row["id"] for row in rows]
+    body = {"originalId": purchase, "sourceUid": uid, "sourceAmount": 400}
+    too_small = api.tx("2026-01-02", -399)
+    assert client.put(f"{url}/refund", json={**body, "originalId": too_small}).status_code == 400
+    assert api.tx_by(credit).amount == 1000
+    assert client.put(f"{url}/refund", json=body).status_code == 200
+    remainder = api.tx_by(credit)
+    assert remainder.amount == 600
+    assert remainder.category_id == salary
+    assert not remainder.splits
+    (refund_id,) = api.tx_by(purchase).refund_ids
+    assert api.tx_by(refund_id).amount == 400
+    assert client.put(f"{url}/refund", json=body).status_code == 409
+
+
+def test_split_refund_preserves_other_allocations(api: Api, client: TestClient) -> None:
+    """A stale amount cannot extract a different credit."""
+    salary = api.category("Salary", api.group("Income", "income"))
+    food = api.category("Food", api.group("Expenses"))
+    purchase = api.tx("2026-01-03", -400, TransactionOptions(category_id=food))
+    credit = api.tx("2026-01-04", 1000)
+    url = f"/api/transactions/{credit}"
+    parts = [{"categoryId": salary, "amount": n} for n in (100, 400, 500)]
+    saved = client.put(f"{url}/splits", json={"parts": parts}).json()["splits"]
+    body = {"originalId": purchase, "sourceUid": saved[1]["uid"], "sourceAmount": 399}
+    assert client.put(f"{url}/refund", json=body).status_code == 409
+    body["sourceAmount"] = 400
+    assert client.put(f"{url}/refund", json=body).status_code == 200
+    assert [p.amount for p in api.tx_by(credit).splits] == [100, 500]
+    (refund_id,) = api.tx_by(purchase).refund_ids
+    assert api.tx_by(refund_id).category_id == food

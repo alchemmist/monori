@@ -30,6 +30,27 @@ describe("RefundDialog", () => {
         await waitFor(() => expect(useStore.getState().refundSuggestions).toHaveBeenCalled());
     });
 
+    it("uses the selected income part for suggestions and linking", async () => {
+        const suggestions = vi
+            .spyOn(useStore.getState(), "refundSuggestions")
+            .mockResolvedValue([purchase]);
+        const link = vi.spyOn(useStore.getState(), "linkRefund").mockResolvedValue();
+        const splits = [
+            { id: 8, uid: "salary", categoryId: 4, amount: 2000, comment: "Salary" },
+            { id: 9, uid: "return", categoryId: 4, amount: 400, comment: "Return" },
+        ];
+        const { user } = renderUI(
+            <RefundDialog transaction={{ ...refund, splits }} onClose={vi.fn()} />,
+        );
+        await user.click(screen.getByRole("button", { name: /refund part/i }));
+        await user.click(await screen.findByRole("option", { name: /Return/ }));
+        expect(suggestions).toHaveBeenLastCalledWith(2, false, "return");
+        await user.click(screen.getByRole("button", { name: /original purchase/i }));
+        await user.click(await screen.findByRole("option", { name: /Shop/ }));
+        await user.click(screen.getByRole("button", { name: "Link refund" }));
+        expect(link).toHaveBeenCalledWith(2, 1, undefined, splits[1]);
+    });
+
     it("loads a suggestion, links it and closes", async () => {
         vi.spyOn(useStore.getState(), "refundSuggestions").mockResolvedValue([purchase]);
         const link = vi.spyOn(useStore.getState(), "linkRefund").mockResolvedValue();

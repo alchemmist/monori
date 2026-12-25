@@ -16,6 +16,8 @@ export default function RefundDialog({
 }) {
     const { refundSuggestions, linkRefund, notify } = useStore();
     const categories = useStore((state) => state.snapshot?.categories);
+    const [sourceUid, setSourceUid] = useState(transaction.splits?.[0]?.uid ?? "");
+    const source = transaction.splits?.find((p) => p.uid === sourceUid);
     const [rows, setRows] = useState<Transaction[]>([]);
     const [originalId, setOriginalId] = useState(
         [transaction.refundOfId, transaction.refundPartId].filter(Boolean).join(":"),
@@ -26,7 +28,11 @@ export default function RefundDialog({
 
     useEffect(() => {
         let active = true;
-        void refundSuggestions(transaction.id, includeAll)
+        void (
+            sourceUid
+                ? refundSuggestions(transaction.id, includeAll, sourceUid)
+                : refundSuggestions(transaction.id, includeAll)
+        )
             .then((suggestions) => {
                 if (active) setRows(suggestions);
             })
@@ -46,14 +52,16 @@ export default function RefundDialog({
         return () => {
             active = false;
         };
-    }, [includeAll, notify, refundSuggestions, transaction.id]);
+    }, [includeAll, notify, refundSuggestions, transaction.id, sourceUid]);
 
     const apply = async () => {
         if (originalId === "") return;
         setBusy(true);
         try {
             const [purchase, part] = originalId.split(":");
-            if (part !== undefined) await linkRefund(transaction.id, Number(purchase) as Id, part);
+            if (source) await linkRefund(transaction.id, Number(purchase) as Id, part, source);
+            else if (part !== undefined)
+                await linkRefund(transaction.id, Number(purchase) as Id, part);
             else await linkRefund(transaction.id, Number(purchase) as Id);
             notify({ title: "Refund linked", theme: "success" });
             onClose();
@@ -78,6 +86,29 @@ export default function RefundDialog({
                     {fmtDate(transaction.date)} · {transaction.description || "no description"} ·{" "}
                     {money(transaction.amount)}
                 </Txt>
+                {source && (
+                    <>
+                        <FSelect
+                            label="Refund part"
+                            value={sourceUid}
+                            onChange={(uid) => {
+                                setOriginalId("");
+                                setRows([]);
+                                setLoading(true);
+                                setSourceUid(uid);
+                            }}
+                            data={(transaction.splits ?? []).map((p, index) => ({
+                                value: p.uid ?? "",
+                                label: `#${index + 1} · ${categories?.find((c) => c.id === p.categoryId)?.name ?? p.categoryId} · ${p.comment} · ${money(p.amount)}`,
+                            }))}
+                        />
+                        <Txt block>
+                            Linking moves {money(source.amount)} to a separate refund transaction
+                            and leaves {money(transaction.amount - source.amount)} in this one.
+                            Unlinking will not merge them.
+                        </Txt>
+                    </>
+                )}
                 <FSelect
                     label="Original purchase"
                     value={originalId === "" ? null : originalId}
