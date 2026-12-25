@@ -42,6 +42,7 @@ export default function TransactionDateFilter({ value, onChange, latestDate }: P
         <Popover
             position="bottom-start"
             shadow="md"
+            width={286}
             withinPortal
             trapFocus
             opened={opened}
@@ -66,6 +67,7 @@ export default function TransactionDateFilter({ value, onChange, latestDate }: P
                     {([0, 1] as const).map((index) => (
                         <TextInput
                             key={index}
+                            size="xs"
                             inputMode="numeric"
                             autoComplete="off"
                             placeholder="dd.mm.yyyy"

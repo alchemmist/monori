@@ -15,6 +15,7 @@ import sys
 import tarfile
 import threading
 import types
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
@@ -41,8 +42,10 @@ from monori.server.app.connectors.base import (
 from monori.server.app.connectors.fake import FIXTURE_ROWS, _rows
 from monori.server.app.connectors.periods import PullPlan, SyncCapabilities, SyncPeriod
 from monori.server.app.connectors.playwright import Locator
+from monori.server.app.connectors.tbank_archive import _merge
 from monori.server.app.connectors.tbank_feed import INITIAL_POLLS, POLL_MS
 from monori.server.app.connectors.tbank_playwright import TBankPlaywrightConnector as TBankConnector
+from monori.server.app.connectors.tbank_playwright import _attach_statement_links
 from monori.server.app.importer import tx_hash
 
 STATEMENT = (
@@ -1893,8 +1896,9 @@ def test_retry_interrupted_operations_before_export(
     assert not page.download_triggered
 
 
+@pytest.mark.parametrize("failure", ["redirect", "interrupted_sso", "home"])
 def test_operations_redirect_can_start_skipped_login_once(
-    pilot: SyncCapabilities, monkeypatch: pytest.MonkeyPatch
+    pilot: SyncCapabilities, monkeypatch: pytest.MonkeyPatch, failure: str
 ) -> None:
     plan = PullPlan.resolve(LEAP_DAY, SNAPSHOT, pilot)
     connector = TBankConnector(CREDS, account_ref="test")
@@ -1908,7 +1912,13 @@ def test_operations_redirect_can_start_skipped_login_once(
             if dest == url:
                 visits.append(dest)
                 if len(visits) == 1:
-                    super().goto(TBankConnector.URL_LOGIN, wait_until)
+                    super().goto(
+                        TBankConnector.URL_HOME if failure == "home" else TBankConnector.URL_LOGIN,
+                        wait_until,
+                    )
+                    if failure != "redirect":
+                        msg = "Page.goto: private browser failure"
+                        raise tbank_mod.PlaywrightError(msg)
 
     page = Redirect(scenario="logged_in")
     connector.to_worker.put(("sms", "9999"))
@@ -1983,3 +1993,45 @@ def test_standard_detail_limit_keeps_statement_and_exact_link(
     monkeypatch.setattr(tbank_mod, "read_feed", limit)
     rows = connector.download_and_parse(page, None)
     assert [r.bank_operation for r in rows] == [None, ref]
+
+
+def test_all_time_matches_large_nested_archive_without_reusing_conflicting_links() -> None:
+    count = 8000
+    rows: dict[str, SyncRow | None] = {}
+    stats: Counter[str] = Counter()
+    statement: list[SyncRow] = []
+    item: dict[str, object] = {}
+    for index in range(count):
+        stamp = 1709154000000 + index * 1000
+        item = {
+            "operationId": str(index),
+            "accountId": "fixture",
+            "status": "OK",
+            "type": "Debit",
+            "amount": {"value": "2.00", "currency": "RUB"},
+            "operationTime": stamp,
+            "description": "Cafe",
+        }
+        _merge(rows, [{"payload": {"items": [item, item]}}], "fixture", stats)
+        statement.append(
+            SyncRow(
+                f"2024-02-29T{index // 3600:02}:{index // 60 % 60:02}:{index % 60:02}",
+                -200,
+                "Cafe",
+                "",
+                "",
+                "",
+            )
+        )
+    _merge(
+        rows,
+        [{**item, "accountId": "other"}, {**item, "description": "Different"}],
+        "fixture",
+        stats,
+    )
+    _attach_statement_links(tuple(statement), tuple(row for row in rows.values() if row))
+    assert stats["account"] == stats["conflicts"] == 1
+    assert statement[-1].bank_operation is None
+    assert [row.bank_operation for row in statement[:-1]] == [
+        f"tbank:detail:{i}:{1709154000000 + i * 1000}" for i in range(count - 1)
+    ]

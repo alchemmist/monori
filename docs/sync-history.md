@@ -122,6 +122,15 @@ See [operator setup](configuration.md#bank-sync-connectors), the
 For a local test deployment with schema 0036, set `MONORI_MANUAL_PERIODS=1`
 and `MONORI_TBANK_RANGE_PILOT=1` on the API and worker.
 
+For **All time**, the worker first observes completed operations responses while
+scrolling the bank's own history page. Both history routes support grouped
+and batched JSON results. The scan is bounded to six minutes with a five-second
+idle stop. Aggregate counters in `archive_scan` and `statement_links` distinguish
+missing responses, rejected rows and unmatched statement entries. It does not replay requests or store response
+bodies. Only posted operations for the requested account with a valid ID and
+timestamp can supply links. Overlapping pages are deduplicated and conflicting
+references discarded. If no supported operations appear, it falls back to the DOM.
+
 T-Bank sync reads the operation list in the browser by default. If no rows
 appear, it opens the dedicated `/mybank/operations/feed/` route once with
 the same account and dates. If both views are empty it returns to the original

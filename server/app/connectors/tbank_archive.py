@@ -1,0 +1,180 @@
+# Copyright (c) 2026
+"""Collect operation identities from the bank's own paginated history responses."""
+
+import json
+import re
+from collections import Counter
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from time import monotonic
+from typing import TYPE_CHECKING
+from urllib.parse import urlsplit
+
+from monori.server.app.connectors.bank_links import operation_ref, tbank_operation_stamp
+from monori.server.app.connectors.base import SyncRow
+from monori.server.app.connectors.diagnostics import log
+from monori.server.app.connectors.playwright import Page, PlaywrightError
+from monori.server.app.connectors.tbank_feed import (
+    SCROLL_BOTTOM,
+    check_location,
+    scope_issue,
+)
+from monori.server.app.sync_protocol import MAX_BATCH_BYTES, MAX_BATCH_ROWS
+from monori.server.app.value_types import bank_amount
+
+if TYPE_CHECKING:
+    from playwright.sync_api import Request
+
+_START_POLLS = 40
+_IDLE_POLLS = 20
+_ARCHIVE_SECONDS = 360
+
+
+def _detail(item: dict[str, object], account: str, stats: Counter[str]) -> SyncRow | None:
+    stats["candidates"] += 1
+    if str(item.get("account", item.get("accountId", ""))) != account:
+        stats["account"] += 1
+        return None
+    if item.get("status") != "OK":
+        stats["status"] += 1
+        return None
+    stamp = item.get("operationTime")
+    if isinstance(stamp, dict):
+        stamp = stamp.get("milliseconds")
+    identity = item.get("operationId", item.get("id"))
+    ref = operation_ref("tbank", f"?operationId={identity}&operationTime={stamp}")
+    money = item.get("accountAmount") or item.get("amount")
+    if not ref or not isinstance(money, dict):
+        stats["identity_or_amount"] += 1
+        return None
+    row = _posting(item, money, ref)
+    if row is None:
+        stats["posting"] += 1
+    return row
+
+
+def _posting(item: dict[str, object], money: dict[str, object], ref: str) -> SyncRow | None:
+    currency = money.get("currency")
+    if isinstance(currency, dict):
+        currency = currency.get("name")
+    title = item.get("description")
+    if currency != "RUB" or not isinstance(title, str) or not title.strip():
+        return None
+    value = str(money.get("value"))
+    if not re.fullmatch(r"-?[0-9]{1,14}(?:\.[0-9]{1,2})?", value):
+        return None
+    cents = bank_amount(value)
+    direction = str(item.get("type")).lower()
+    if not cents or direction not in ("debit", "credit"):
+        return None
+    card = str(item.get("cardNumber", ""))
+    return SyncRow(
+        tbank_operation_stamp("", ref),
+        -abs(cents) if direction == "debit" else abs(cents),
+        title.strip(),
+        "",
+        str(item.get("mcc") or ""),
+        card[-4:] if re.search(r"[0-9]{4}$", card) else "",
+        currency="RUB",
+        bank_operation=ref,
+    )
+
+
+def _operations(data: object) -> Iterator[dict[str, object]]:
+    """Walk batched results and grouped pages without depending on an endpoint name."""
+    if isinstance(data, dict):
+        if data.get("resultCode", "OK") != "OK":
+            return
+        if "operationTime" in data:
+            yield data
+        for value in data.values():
+            yield from _operations(value)
+    elif isinstance(data, list):
+        for value in data:
+            yield from _operations(value)
+
+
+def _bank_json(request: "Request", stats: Counter[str]) -> object:
+    if request.resource_type not in ("xhr", "fetch"):
+        return None
+    url = urlsplit(request.url)
+    if url.scheme != "https" or url.hostname not in ("www.tbank.ru", "api.tbank.ru", "tbank.ru"):
+        return None
+    stats["requests"] += 1
+    response = request.response()
+    if (
+        not response
+        or not response.ok
+        or "json" not in response.headers.get("content-type", "").lower()
+    ):
+        return None
+    body = response.body()
+    if len(body) > MAX_BATCH_BYTES:
+        return None
+    stats["json"] += 1
+    return json.loads(body, parse_float=str)
+
+
+def _merge(
+    rows: dict[str, SyncRow | None], data: object, account: str, stats: Counter[str]
+) -> None:
+    for item in _operations(data):
+        if len(rows) >= MAX_BATCH_ROWS:
+            break
+        row = _detail(item, account, stats)
+        if row and row.bank_operation and rows.setdefault(row.bank_operation, row) != row:
+            rows[row.bank_operation] = None
+            stats["conflicts"] += 1
+
+
+@contextmanager
+def archive_links(
+    page: Page, expected: str, account: str, cancelled: Callable[[], bool]
+) -> Iterator[Callable[[], tuple[SyncRow, ...]]]:
+    """Observe only this page's completed bank requests. Never replay requests or retain bodies."""
+    listen = getattr(page, "on", None)
+    remove = getattr(page, "remove_listener", None)
+    if not account or not (listen and remove):
+        yield lambda: ()
+        return
+    rows: dict[str, SyncRow | None] = {}
+    stats: Counter[str] = Counter()
+
+    def finished(request: "Request") -> None:
+        if scope_issue(page.url, expected):
+            stats["out_of_scope"] += 1
+            return
+        try:
+            data = _bank_json(request, stats)
+            if not scope_issue(page.url, expected):
+                _merge(rows, data, account, stats)
+        except (PlaywrightError, ValueError, RecursionError):
+            stats["unreadable"] += 1
+
+    listen("requestfinished", finished)
+    try:
+        yield lambda: _collect(page, expected, rows, cancelled)
+    finally:
+        remove("requestfinished", finished)
+        log.info(
+            "bank_sync bank=tbank stage=archive_scan unique=%d counts=%s", len(rows), dict(stats)
+        )
+
+
+def _collect(
+    page: Page, expected: str, rows: dict[str, SyncRow | None], cancelled: Callable[[], bool]
+) -> tuple[SyncRow, ...]:
+    deadline = monotonic() + _ARCHIVE_SECONDS
+    for _ in range(_START_POLLS):
+        if rows or cancelled():
+            break
+        page.wait_for_timeout(250)
+    idle = 0
+    while rows and idle < _IDLE_POLLS and monotonic() < deadline and not cancelled():
+        check_location(page, expected)
+        before = len(rows)
+        moved = page.evaluate(SCROLL_BOTTOM)
+        page.wait_for_timeout(250)
+        idle = idle + 1 if not moved and len(rows) == before else 0
+    check_location(page, expected)
+    return tuple(row for row in rows.values() if row is not None)

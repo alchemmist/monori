@@ -1,3 +1,4 @@
+import { addFilter } from "../test/transactionFilter.js";
 import { Ledger } from "../../mfk/mfk_wasm.js";
 import { nativeSnapshot } from "../engine/ledger.js";
 import { act } from "../test/render.jsx";
@@ -21,7 +22,7 @@ beforeEach(() => {
 
 it("filters by exact signed amounts entered with the keyboard", async () => {
     const { user } = renderUI(<TransactionsPage />);
-    await user.click(screen.getByTitle("Filter by amount"));
+    await openAmount(user);
     await user.type(screen.getByLabelText("Minimum amount"), "-123,45");
     await user.type(screen.getByLabelText("Maximum amount"), "-123.45");
     expect(screen.getByText("Outgoing")).toBeInTheDocument();
@@ -37,14 +38,14 @@ it.each([
 ])("preserves every kopeck when entering and reopening %s", async (text, amount) => {
     seed({ transactions: [tx(1, { description: "Exact row", amount }), tx(2, { amount: 0 })] });
     const { user } = renderUI(<TransactionsPage />);
-    await user.click(screen.getByTitle("Filter by amount"));
+    await openAmount(user);
     fireEvent.change(screen.getByLabelText("Minimum amount"), { target: { value: text } });
     fireEvent.change(screen.getByLabelText("Maximum amount"), { target: { value: text } });
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(screen.getByText("Exact row")).toBeInTheDocument();
     expect(screen.queryByText("tx 2")).not.toBeInTheDocument();
     await user.keyboard("{Escape}");
-    await user.click(screen.getByTitle("Filter by amount"));
+    await openAmount(user);
     expect(screen.getByLabelText("Minimum amount")).toHaveValue(text);
     expect(screen.getByLabelText("Maximum amount")).toHaveValue(text);
 });
@@ -58,7 +59,7 @@ it("uses inclusive presets and releases the sign when a handle crosses zero", as
         ],
     });
     const { user } = renderUI(<TransactionsPage />);
-    await user.click(screen.getByTitle("Filter by amount"));
+    await openAmount(user);
     await user.click(screen.getByRole("button", { name: "Positive" }));
     expect(screen.getByLabelText("Minimum amount")).toHaveValue("0.00");
     expect(screen.getByLabelText("Maximum amount")).toHaveValue("123.45");
@@ -90,7 +91,7 @@ it("uses inclusive presets and releases the sign when a handle crosses zero", as
 
 it("filters an inclusive period across years", async () => {
     const { user } = renderUI(<TransactionsPage />);
-    await user.click(screen.getByRole("button", { name: "Date range" }));
+    await openDate(user);
     fireEvent.change(screen.getByLabelText("From date"), { target: { value: "2025-12-31" } });
     fireEvent.change(screen.getByLabelText("To date"), { target: { value: "2026-01-01" } });
     fireEvent.keyDown(screen.getByLabelText("To date"), { key: "Enter" });
@@ -101,7 +102,7 @@ it("filters an inclusive period across years", async () => {
 
 it("keeps exact limits when other filters no longer overlap and can reset an empty result", async () => {
     const { user } = renderUI(<TransactionsPage />);
-    await user.click(screen.getByTitle("Filter by amount"));
+    await openAmount(user);
     fireEvent.change(screen.getByLabelText("Minimum amount"), { target: { value: "200" } });
     expect(screen.getByText("Nothing found")).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Search description or comment"), {
@@ -116,7 +117,7 @@ it("keeps exact limits when other filters no longer overlap and can reset an emp
 
 it("rejects malformed, unsafe and reversed amounts without silently clearing the last valid filter", async () => {
     const { user } = renderUI(<TransactionsPage />);
-    await user.click(screen.getByTitle("Filter by amount"));
+    await openAmount(user);
     const minimum = screen.getByLabelText("Minimum amount");
     const maximum = screen.getByLabelText("Maximum amount");
     fireEvent.change(minimum, { target: { value: "0" } });
@@ -154,7 +155,7 @@ it("rejects malformed, unsafe and reversed amounts without silently clearing the
 
 it("synchronizes keyboard slider movement with exact input values", async () => {
     const { user } = renderUI(<TransactionsPage />);
-    await user.click(screen.getByTitle("Filter by amount"));
+    await openAmount(user);
     const lower = screen.getByRole("slider", { name: "Minimum amount slider" });
     lower.focus();
     await user.keyboard("{ArrowRight}");
@@ -172,7 +173,7 @@ it.each([
 ])("uses a practical keyboard step across a %i kopeck range", async (amount, expected) => {
     seed({ transactions: [tx(1, { amount: 0 }), tx(2, { amount })] });
     const { user } = renderUI(<TransactionsPage />);
-    await user.click(screen.getByTitle("Filter by amount"));
+    await openAmount(user);
     screen.getByRole("slider", { name: "Minimum amount slider" }).focus();
     await user.keyboard("{ArrowRight}");
     expect(screen.getByLabelText("Minimum amount")).toHaveValue(expected);
@@ -185,7 +186,7 @@ it.each([{ transactions: [] }, { transactions: [tx(1, { description: "Only row",
     async ({ transactions }) => {
         seed({ transactions });
         const { user } = renderUI(<TransactionsPage />);
-        await user.click(screen.getByTitle("Filter by amount"));
+        await openAmount(user);
         expect(screen.getByLabelText("Minimum amount")).toBeEnabled();
         expect(screen.queryByRole("slider")).not.toBeInTheDocument();
         await user.click(screen.getByRole("button", { name: "Positive" }));
@@ -203,11 +204,11 @@ it.each([{ transactions: [] }, { transactions: [tx(1, { description: "Only row",
 
 it("selects and resets a single day in the actual calendar", async () => {
     const { user } = renderUI(<TransactionsPage />);
+    await openDate(user);
     expect(screen.getByRole("button", { name: "Date range" })).toHaveAttribute(
         "data-variant",
         "default",
     );
-    await user.click(screen.getByRole("button", { name: "Date range" }));
     expect(screen.getByRole("button", { name: "Apply dates" })).toBeDisabled();
     await user.click(await screen.findByRole("button", { name: "1 January 2026" }));
     expect(screen.getByRole("button", { name: "Apply dates" })).toBeDisabled();
@@ -232,14 +233,14 @@ it("selects and resets a single day in the actual calendar", async () => {
 
 it("disables reversed dates and discards an unfinished period when dismissed", async () => {
     const { user } = renderUI(<TransactionsPage />);
-    await user.click(screen.getByRole("button", { name: "Date range" }));
+    await openDate(user);
     fireEvent.change(screen.getByLabelText("From date"), { target: { value: "2026-02-01" } });
     fireEvent.change(screen.getByLabelText("To date"), { target: { value: "2026-01-01" } });
     expect(screen.getByRole("alert")).toHaveTextContent("Start date must not be after end date");
     expect(screen.getByRole("button", { name: "Apply dates" })).toBeDisabled();
     await user.keyboard("{Escape}");
     expect(screen.getByText("3 transactions")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Date range" }));
+    await openDate(user);
     expect(screen.getByLabelText("From date")).toHaveValue("");
     expect(screen.getByLabelText("To date")).toHaveValue("");
 });
@@ -254,7 +255,7 @@ it("presets replace previous limits while typed limits preserve kopecks around z
         ],
     });
     const { user } = renderUI(<TransactionsPage />);
-    await user.click(screen.getByTitle("Filter by amount"));
+    await openAmount(user);
     fireEvent.change(screen.getByLabelText("Maximum amount"), { target: { value: ".01" } });
     await user.click(screen.getByRole("button", { name: "Positive" }));
     expect(screen.getByText("tx 2")).toBeInTheDocument();
@@ -276,7 +277,7 @@ it("presets replace previous limits while typed limits preserve kopecks around z
 
 it("navigates months and selects calendar endpoints inclusively", async () => {
     const { user } = renderUI(<TransactionsPage />);
-    await user.click(screen.getByRole("button", { name: "Date range" }));
+    await openDate(user);
     await user.click(await screen.findByRole("button", { name: "Previous month" }));
     await user.click(await screen.findByRole("button", { name: "31 December 2025" }));
     await user.click(await screen.findByRole("button", { name: "Next month" }));
@@ -295,20 +296,20 @@ it("navigates months and selects calendar endpoints inclusively", async () => {
 it("allows clearing either date and reopening an empty ledger calendar", async () => {
     seed({ transactions: [] });
     const { user } = renderUI(<TransactionsPage />);
-    await user.click(screen.getByRole("button", { name: "Date range" }));
+    await openDate(user);
     fireEvent.change(screen.getByLabelText("From date"), { target: { value: "2026-01-01" } });
     fireEvent.change(screen.getByLabelText("To date"), { target: { value: "2026-01-02" } });
     fireEvent.change(screen.getByLabelText("From date"), { target: { value: "" } });
     expect(screen.getByRole("button", { name: "Apply dates" })).toBeDisabled();
     fireEvent.change(screen.getByLabelText("To date"), { target: { value: "" } });
     expect(screen.getByLabelText("To date")).toHaveValue("");
-    await user.click(screen.getByRole("button", { name: "Date range" }));
+    await openDate(user);
     expect(screen.queryByLabelText("From date")).not.toBeInTheDocument();
 });
 
 it("keeps the toolbar label compact while accepting grouped numbers and empty bounds", async () => {
     const { user } = renderUI(<TransactionsPage />);
-    await user.click(screen.getByTitle("Filter by amount"));
+    await openAmount(user);
     const minimum = screen.getByLabelText("Minimum amount");
     const maximum = screen.getByLabelText("Maximum amount");
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
@@ -356,7 +357,7 @@ it.each([
     { field: "Maximum amount", value: "200", min: "-12345", max: "20000" },
 ])("keeps a typed $field of $value reachable on the slider", async ({ field, value, min, max }) => {
     const { user } = renderUI(<TransactionsPage />);
-    await user.click(screen.getByTitle("Filter by amount"));
+    await openAmount(user);
     fireEvent.change(screen.getByLabelText(field), { target: { value } });
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     for (const slider of screen.getAllByRole("slider")) {
@@ -374,7 +375,7 @@ it.each([
 ])("marks zero only inside a range from $min to $max", async ({ min, max, zeroMark }) => {
     seed({ transactions: [tx(1, { amount: min }), tx(2, { amount: max })] });
     const { user } = renderUI(<TransactionsPage />);
-    await user.click(screen.getByTitle("Filter by amount"));
+    await openAmount(user);
     expect(document.querySelector(".mantine-RangeSlider-markLabel")?.textContent ?? null).toBe(
         zeroMark ? "0" : null,
     );
@@ -389,7 +390,7 @@ it("keeps the calendar aligned with a typed start date and does not treat an inc
         ],
     });
     const { user } = renderUI(<TransactionsPage />);
-    await user.click(screen.getByRole("button", { name: "Date range" }));
+    await openDate(user);
     expect(await screen.findByRole("button", { name: "Choose month" })).toHaveTextContent(
         "January 2026",
     );
@@ -424,7 +425,7 @@ it("includes the full first and last calendar days for timestamped transactions"
         ],
     });
     const { user } = renderUI(<TransactionsPage />);
-    await user.click(screen.getByRole("button", { name: "Date range" }));
+    await openDate(user);
     fireEvent.change(screen.getByLabelText("From date"), { target: { value: "2025-12-31" } });
     fireEvent.change(screen.getByLabelText("To date"), { target: { value: "2026-01-01" } });
     await user.click(screen.getByRole("button", { name: "Apply dates" }));
@@ -439,7 +440,7 @@ it.each(["2026-03-01T00:30:00+14:00", "2026-03-31T23:30:00-12:00"])(
     async (date) => {
         seed({ transactions: [tx(1, { date })] });
         const { user } = renderUI(<TransactionsPage />);
-        await user.click(screen.getByRole("button", { name: "Date range" }));
+        await openDate(user);
         expect(await screen.findByRole("button", { name: "Choose month" })).toHaveTextContent(
             "March 2026",
         );
@@ -448,7 +449,7 @@ it.each(["2026-03-01T00:30:00+14:00", "2026-03-31T23:30:00-12:00"])(
 
 it("restores the applied amount bounds when reopening after an invalid edit", async () => {
     const { user } = renderUI(<TransactionsPage />);
-    await user.click(screen.getByTitle("Filter by amount"));
+    await openAmount(user);
     fireEvent.change(screen.getByLabelText("Minimum amount"), { target: { value: "-200" } });
     fireEvent.change(screen.getByLabelText("Maximum amount"), { target: { value: "-100" } });
     fireEvent.change(screen.getByLabelText("Maximum amount"), { target: { value: "-300" } });
@@ -457,7 +458,7 @@ it("restores the applied amount bounds when reopening after an invalid edit", as
         /Minimum must not exceed maximum/,
     );
     await user.keyboard("{Escape}");
-    await user.click(screen.getByTitle("Filter by amount"));
+    await openAmount(user);
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(screen.getByLabelText("Minimum amount")).toHaveValue("-200.00");
     expect(screen.getByLabelText("Maximum amount")).toHaveValue("-100.00");
@@ -468,7 +469,7 @@ it("restores the applied amount bounds when reopening after an invalid edit", as
 it("restores exact amount and search from the saved URL", async () => {
     const { user, unmount } = renderUI(<TransactionsPage />);
     await user.type(screen.getByPlaceholderText("Search description or comment"), "go");
-    await user.click(screen.getByTitle("Filter by amount"));
+    await openAmount(user);
     await user.click(screen.getByText("Exact"));
     await user.type(screen.getByLabelText("Exact amount"), "-123,45");
     expect(screen.queryByText("Incoming")).not.toBeInTheDocument();
@@ -476,7 +477,7 @@ it("restores exact amount and search from the saved URL", async () => {
     renderUI(<TransactionsPage />);
     expect(screen.getByPlaceholderText("Search description or comment")).toHaveValue("go");
     expect(screen.getByText("Outgoing")).toBeInTheDocument();
-    await user.click(screen.getByTitle("Filter by amount"));
+    await openAmount(user);
     expect(screen.getByLabelText("Exact amount")).toHaveValue("-123.45");
 });
 
@@ -494,8 +495,8 @@ it("keeps SQL matches independent of search and clears only SQL", async () => {
         "data-variant",
         "light",
     );
-    await user.click(screen.getByLabelText("Clear SQL filter"));
-    expect(screen.getByRole("button", { name: "SQL" })).toHaveAttribute("data-variant", "default");
+    await user.click(screen.getByLabelText("Remove SQL filter"));
+    expect(screen.queryByRole("button", { name: "SQL" })).toBeNull();
     expect(screen.queryByText("Outgoing")).not.toBeInTheDocument();
     expect(screen.getByText("Incoming")).toBeInTheDocument();
 });
@@ -529,3 +530,15 @@ it("replaces native windows and clears selection when applying SQL", async () =>
     expect(screen.getByText("Outgoing")).toBeVisible();
     expect(screen.getByRole("button", { name: /SQL · 1/ })).toHaveAttribute("aria-pressed", "true");
 });
+
+async function openDate(user: Parameters<typeof addFilter>[0]) {
+    if (screen.queryByRole("button", { name: "Date range" }))
+        await user.click(screen.getByRole("button", { name: "Date range" }));
+    else await addFilter(user, "Date");
+}
+
+async function openAmount(user: Parameters<typeof addFilter>[0]) {
+    if (screen.queryByTitle("Filter by amount"))
+        await user.click(screen.getByTitle("Filter by amount"));
+    else await addFilter(user, "Amount");
+}

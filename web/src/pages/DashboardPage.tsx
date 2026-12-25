@@ -1,6 +1,7 @@
+import { useReportFilter } from "./useReportFilter.js";
 import { scopedReport } from "../engine/ledger.js";
 import { fitNumber, widgetCard } from "./widgetCard.js";
-import { Fragment, useMemo, useState } from "react";
+import { Fragment, startTransition, useMemo, useState } from "react";
 import {
     AreaChart,
     BarChart,
@@ -101,16 +102,16 @@ export function useDashboardCards({
     const snapshot = useStore((s) => s.snapshot);
     if (!snapshot) throw new Error("Dashboard requires a loaded snapshot");
     const now = useMemo(() => new Date(), []);
-    const [donutYear, setDonutYear] = useState(String(now.getFullYear()));
+    const [donutYear, setDonutYear] = useReportFilter(String(now.getFullYear()));
     const [donutActive, setDonutActive] = useState<string | null>(null); // legend-hovered category name
     const [incomeDonutActive, setIncomeDonutActive] = useState<string | null>(null);
-    const [incomeYear, setIncomeYear] = useState(String(now.getFullYear()));
-    const [drillCat, setDrillCat] = useState(() =>
+    const [incomeYear, setIncomeYear] = useReportFilter(String(now.getFullYear()));
+    const [drillCat, setDrillCat] = useReportFilter(() =>
         String(snapshot.categories.find((c) => c.name === "Groceries")?.id ?? ""),
     );
-    const [drillYear, setDrillYear] = useState(String(now.getFullYear()));
-    const [netPeriod, setNetPeriod] = useState({ year: "all", month: "all" });
-    const [stackPeriod, setStackPeriod] = useState({
+    const [drillYear, setDrillYear] = useReportFilter(String(now.getFullYear()));
+    const [netPeriod, setNetPeriod] = useReportFilter({ year: "all", month: "all" });
+    const [stackPeriod, setStackPeriod] = useReportFilter({
         year: String(now.getFullYear()),
         month: "all",
     });
@@ -215,10 +216,12 @@ export function useDashboardCards({
         filter: accounts.length > 1 && (
             <InlineSelect
                 value={acctFilter}
-                onChange={(value) => {
-                    setAcctFilter(value);
-                    setTrendRange(null);
-                }}
+                onChange={(value) =>
+                    startTransition(() => {
+                        setAcctFilter(value);
+                        setTrendRange(null);
+                    })
+                }
                 data={[
                     { value: "all", label: "All accounts" },
                     ...accounts.map((a) => ({ value: String(a.id), label: a.name })),

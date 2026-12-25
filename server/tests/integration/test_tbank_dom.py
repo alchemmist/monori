@@ -13,7 +13,7 @@ from urllib.parse import quote
 import pytest
 from fastapi.testclient import TestClient
 
-from monori.server.app.connectors import tbank_feed
+from monori.server.app.connectors import tbank_archive, tbank_feed
 from monori.server.app.connectors.base import (
     ConnectorChallenge,
     ConnectorError,
@@ -171,16 +171,60 @@ def test_optional_phrase_after_sms(monkeypatch: pytest.MonkeyPatch, tmp_path: Pa
         assert challenge.kind == expected
 
 
+def _serve_archive(route: "Route", export: str) -> None:
+    if "/api/history/batch" in route.request.url:
+        item: dict[str, object] = {
+            "id": "123",
+            "account": "fixture",
+            "status": "OK",
+            "type": "Credit",
+            "operationTime": {"milliseconds": 1709240399000},
+            "description": "Refund",
+            "accountAmount": {"value": 5, "currency": {"name": "RUB"}},
+        }
+        if "older" not in route.request.url:
+            item = {
+                **item,
+                "id": "111",
+                "description": "Before",
+                "type": "Debit",
+                "operationTime": 1709153999000,
+                "accountAmount": {"value": 1, "currency": "RUB"},
+            }
+        route.fulfill(
+            json=[
+                {
+                    "payload": {
+                        "groups": [
+                            {"items": [item, item, {**item, "account": "other", "id": "456"}]}
+                        ]
+                    }
+                }
+            ]
+        )
+        return
+    route.fulfill(
+        content_type="text/html",
+        body=export
+        + """<main style="height:4000px"></main>
+        <script>fetch('/api/history/batch');
+        window.onscroll=()=>fetch('/api/history/batch?older')</script>""",
+    )
+    return
+
+
 @pytest.mark.skipif(os.getenv("MONORI_TEST_CHROMIUM") != "1", reason="Requires Playwright Chromium")
-@pytest.mark.parametrize("archive", [False, True])
+@pytest.mark.parametrize(("archive", "bulk"), [(False, False), (True, False), (True, True)])
 def test_statement_replay_recovers_bank_link_from_direct_feed(
-    client: TestClient, api: Api, monkeypatch: pytest.MonkeyPatch, *, archive: bool
+    client: TestClient, api: Api, monkeypatch: pytest.MonkeyPatch, *, archive: bool, bulk: bool
 ) -> None:
     monkeypatch.setenv("MONORI_MANUAL_PERIODS", "1")
     monkeypatch.setenv("MONORI_TBANK_RANGE_PILOT", "1")
     monkeypatch.delenv("MONORI_TBANK_FIREFOX_CERT_DB", raising=False)
     monkeypatch.setattr(TBankPlaywrightConnector, "capabilities", range_pilot_capabilities())
     monkeypatch.setattr(tbank_feed, "INITIAL_POLLS", 3)
+    monkeypatch.setattr(tbank_archive, "_START_POLLS", 4)
+    monkeypatch.setattr(tbank_archive, "_IDLE_POLLS", 4)
     monkeypatch.setattr(tbank_feed, "POLL_MS", 20)
     runner = LocalRunner()
     monkeypatch.setattr(connections, "get_runner", lambda: runner)
@@ -205,6 +249,9 @@ def test_statement_replay_recovers_bank_link_from_direct_feed(
 
     def offline(_connector: TBankPlaywrightConnector, page: "Page") -> None:
         def serve(route: "Route") -> None:
+            if bulk and replay:
+                _serve_archive(route, export)
+                return
             direct = "/operations/feed/?" in route.request.url
             route.fulfill(content_type="text/html", body=feed if direct and replay else export)
 
@@ -241,7 +288,14 @@ def test_statement_replay_recovers_bank_link_from_direct_feed(
     updated = api.tx_by(original.id)
     assert updated.id == original.id
     assert updated.date == original.date
-    assert updated.bank_url == "https://www.tbank.ru/mybank/operations/123"
+    if bulk:
+        assert (
+            updated.bank_url
+            == "https://www.tbank.ru/mybank/operations/?operationId=123&operationTime=1709240399000"
+        )
+        assert sum(bool(tx.bank_url) for tx in api.snapshot().transactions) == 2
+    else:
+        assert updated.bank_url == "https://www.tbank.ru/mybank/operations/123"
 
 
 @pytest.mark.skipif(os.getenv("MONORI_TEST_CHROMIUM") != "1", reason="Requires Playwright Chromium")

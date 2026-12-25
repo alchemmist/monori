@@ -1,3 +1,4 @@
+import { useReportFilter } from "./useReportFilter.js";
 import { scopedReport } from "../engine/ledger.js";
 import { fitNumber, widgetCard } from "./widgetCard.js";
 import { Fragment, useMemo, useState } from "react";
@@ -175,7 +176,7 @@ function withSpendingTrend(rows: { month: string; Spent: number }[]) {
 }
 
 function useChartCategory(key: string) {
-    const [category, setCategory] = useState(() => {
+    const [category, setCategory] = useReportFilter(() => {
         try {
             return localStorage.getItem(key) ?? "";
         } catch {
@@ -208,7 +209,7 @@ export function useAnalyticsCards({
     const ledger = useStore((s) => s.snapshot);
     if (!ledger) throw new Error("Analytics requires a loaded snapshot");
     const now = useMemo(() => new Date(), []);
-    const [year, setYear] = useState(String(now.getFullYear()));
+    const [year, setYear] = useReportFilter(String(now.getFullYear()));
     const fullHistory = year === ALL_TIME;
     // Align all history queries with the final month included in the budget.
     const snapshot = useMemo(() => {

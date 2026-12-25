@@ -25,21 +25,57 @@ class ReleaseTest(unittest.TestCase):
     )
     @patch("urllib.request.urlopen")
     def test_summary(self, request):
-        changes = [{"message": "Merge", "prs": [{"number": 42, "title": "Fix totals"}]}]
-        request.return_value = io.BytesIO(
-            json.dumps(
-                {"choices": [{"message": {"content": "<think>private</think>Fixed totals."}}]}
-            ).encode()
+        pr = {"number": 42, "title": "Fix totals"}
+        changes = [{"message": "Merge", "prs": [pr]}, {"message": "Adjust rounding", "prs": [pr]}]
+        content = json.dumps(
+            {"title": "Totals", "bullets": ["Fixed rounding.", "Updated reports."]}
         )
-        self.assertEqual(publish.summary(changes), "Fixed totals.")
+        request.return_value = io.BytesIO(
+            json.dumps({"choices": [{"message": {"content": content}}]}).encode()
+        )
+        self.assertEqual(
+            publish.summary(changes), "#### Totals (#42)\n\n- Fixed rounding.\n- Updated reports."
+        )
         sent = request.call_args.args[0]
         self.assertNotIn("Authorization", sent.headers)
         self.assertEqual(sent.get_header("Authorization"), "Bearer test")
         with patch.dict(os.environ, LITELLM_BASE_URL="http://example.org"):
-            self.assertIn("Fix totals (#42)", publish.summary(changes))
+            self.assertIn("#### Pull request #42\n\n- Fix totals", publish.summary(changes))
         request.assert_called_once()
         request.side_effect = TimeoutError
-        self.assertIn("Fix totals (#42)", publish.summary(changes))
+        changes.append({"message": "Refresh ledger", "prs": []})
+        self.assertIn("#### Direct change\n\n- Refresh ledger", publish.summary(changes))
+        first, second = [
+            json.loads(call.args[0].data)["messages"][1]["content"]
+            for call in request.call_args_list[-2:]
+        ]
+        self.assertIn("Adjust rounding", first)
+        self.assertNotIn("Refresh ledger", first)
+        self.assertNotIn("Fix totals", second)
+        self.assertIn("Refresh ledger", second)
+
+    @patch.dict(
+        os.environ,
+        LITELLM_API_KEY="test",
+        LITELLM_MODEL="qwen",
+        LITELLM_BASE_URL="https://example.org/v1",
+    )
+    @patch("urllib.request.urlopen")
+    def test_direct_commits_have_independent_sessions(self, request):
+        subjects = ["Fix divider contrast\n\nKeep frozen columns opaque.", "Restore calendar focus"]
+        content = json.dumps({"title": "Calendar", "bullets": ["Restored focus."]})
+        request.side_effect = [
+            TimeoutError,
+            io.BytesIO(json.dumps({"choices": [{"message": {"content": content}}]}).encode()),
+        ]
+        notes = publish.summary([{"message": subject, "prs": []} for subject in subjects])
+        self.assertIn("- Fix divider contrast", notes)
+        self.assertIn("#### Calendar\n\n- Restored focus.", notes)
+        self.assertEqual(request.call_count, 2)
+        for call, subject in zip(request.call_args_list, subjects, strict=True):
+            system, user = json.loads(call.args[0].data)["messages"]
+            self.assertEqual(system["role"], "system")
+            self.assertEqual(json.loads(user["content"]), {"pr": None, "commits": subject})
 
     @patch("publish.run", return_value="abc </details>\ndef Fix totals")
     def test_collapsed(self, _run):
