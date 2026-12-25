@@ -303,6 +303,15 @@ def _read_view(page: Page, today: date, end: date) -> dict[str, SyncRow]:
     return current
 
 
+class FeedLimitError(PublicConnectorError):
+    """The feed is incomplete. Only use its references to enrich a statement."""
+
+    def __init__(self, resolved: dict[str, SyncRow]) -> None:
+        """Keep already validated identities out of the public error text."""
+        super().__init__("T-Bank operation feed reached its time limit or scroll limit.")
+        self.resolved = resolved
+
+
 def _resolve_view(
     page: Page, view: dict[str, SyncRow], plan: PullPlan | None, deadline: float
 ) -> dict[str, SyncRow]:
@@ -312,8 +321,7 @@ def _resolve_view(
     resolved: dict[str, SyncRow] = {}
     for key, row in view.items():
         if monotonic() >= deadline:
-            msg = "T-Bank detail time limit reached. Retry with a shorter period."
-            raise PublicConnectorError(msg)
+            raise FeedLimitError(resolved)
         identity = key
         if key.startswith("anonymous:detail:") and (
             not row.date
@@ -379,15 +387,24 @@ def read_feed(page: Page, plan: PullPlan | None, expected: str) -> list[SyncRow]
             view = {}
         else:
             previous = view
-            view = _resolve_view(page, view, plan, deadline)
+            try:
+                view = _resolve_view(page, view, plan, deadline)
+            except FeedLimitError as cutoff:
+                check_location(page, expected)
+                _merge_view(cutoff.resolved, seen, set())
+                raise FeedLimitError(seen) from None
             check_location(page, expected)
         prior = _merge_view(view, seen, prior)
         advanced = bool(prior) and page.evaluate(SCROLL) is True
         idle = idle + 1 if before == len(seen) and not advanced else 0
         limit = MAX_IDLE if seen else INITIAL_POLLS
-        if idle >= limit or monotonic() >= deadline:
+        if idle >= limit:
             break
+        if monotonic() >= deadline:
+            raise FeedLimitError(seen)
         page.wait_for_timeout(POLL_MS)
+    else:
+        raise FeedLimitError(seen)
     if not seen:
         raise FeedUnavailableError(NOT_READY)
     return [

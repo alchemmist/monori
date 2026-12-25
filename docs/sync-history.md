@@ -133,9 +133,13 @@ is not clicked. Rows missing a day require a validated detail timestamp.
 An initial SSO error before credentials are submitted allows one fresh home
 navigation; submitted login challenges are never automatically replayed. For anonymous rows the reader retains the largest number of
 identical occurrences seen together; repeats split across views can be missed.
-It stops after five reads without new rows or scroll progress, 200 views or a
-120-second budget. It never
-claims complete coverage.
+The reader stops after five idle reads, 200 views or 120 seconds. For **All time**
+(the calendar range starting on January 1, 2000), or if a period hits the view or
+time budget, the worker exports the statement with the original account and dates.
+Only statement rows are imported. Links already read are attached to unique matches
+by timestamp, amount, currency and description with compatible card and MCC.
+A clipped statement cannot prove complete coverage. Transactions whose details
+were not opened can still lack links.
 
 T-Bank and Yandex Pay links are available automatically when the bank provides
 a recognized operation reference. Select one linked transaction to see the bank
