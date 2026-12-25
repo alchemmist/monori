@@ -244,3 +244,4 @@ def test_mcp_duplicate_pairs_must_be_disjoint(client: TestClient, api: Api) -> N
     repair = object_value(result, "repair")
     assert json.dumps(repair)
     assert repair["isError"]
+    assert "Duplicate pairs must be disjoint" in repair["content"][0]["text"]
