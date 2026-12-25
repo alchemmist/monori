@@ -1,3 +1,4 @@
+import { addFilter } from "./test/transactionFilter.js";
 import { budgetFixture, budgetBootstrapFixture } from "./test/budgetView.js";
 import { revisions } from "./engine/ledger.js";
 import * as kernel from "./engine/kernel.js";
@@ -163,9 +164,8 @@ describe("App", () => {
         expect(budget).not.toHaveClass("sidebar__item_active");
         expect(screen.queryByRole("heading", { name: "Budget" })).not.toBeInTheDocument();
         expect(screen.queryByRole("status", { name: "Loading" })).not.toBeInTheDocument();
-        await user.click(screen.getByRole("button", { name: "Add filter" }));
-        await user.click(await screen.findByRole("menuitem", { name: "Amount" }));
-        await user.type(await screen.findByLabelText("Minimum amount"), "123.45");
+        await addFilter(user, "Amount");
+        await user.type(screen.getByLabelText("Minimum amount"), "123.45");
         expect(screen.getByTitle("Filter by amount")).toHaveAttribute("data-variant", "light");
     });
 

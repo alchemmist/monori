@@ -12,7 +12,7 @@ from urllib.parse import quote
 import pytest
 from fastapi.testclient import TestClient
 
-from monori.server.app.connectors import tbank_feed
+from monori.server.app.connectors import tbank_archive, tbank_feed
 from monori.server.app.connectors.base import ConnectorChallenge
 from monori.server.app.connectors.periods import PullPlan, SyncPeriod
 from monori.server.app.connectors.tbank_playwright import (
@@ -165,7 +165,7 @@ def test_optional_phrase_after_sms(monkeypatch: pytest.MonkeyPatch, tmp_path: Pa
 
 
 def _serve_archive(route: "Route", export: str) -> None:
-    if "/api/operations" in route.request.url:
+    if "/api/history/batch" in route.request.url:
         item: dict[str, object] = {
             "id": "123",
             "account": "fixture",
@@ -184,14 +184,24 @@ def _serve_archive(route: "Route", export: str) -> None:
                 "operationTime": 1709153999000,
                 "accountAmount": {"value": 1, "currency": "RUB"},
             }
-        route.fulfill(json={"payload": [item, item, {**item, "account": "other", "id": "456"}]})
+        route.fulfill(
+            json=[
+                {
+                    "payload": {
+                        "groups": [
+                            {"items": [item, item, {**item, "account": "other", "id": "456"}]}
+                        ]
+                    }
+                }
+            ]
+        )
         return
     route.fulfill(
         content_type="text/html",
         body=export
         + """<main style="height:4000px"></main>
-        <script>fetch('/api/operations');
-        window.onscroll=()=>fetch('/api/operations?older')</script>""",
+        <script>fetch('/api/history/batch');
+        window.onscroll=()=>fetch('/api/history/batch?older')</script>""",
     )
     return
 
@@ -206,6 +216,8 @@ def test_statement_replay_recovers_bank_link_from_direct_feed(
     monkeypatch.delenv("MONORI_TBANK_FIREFOX_CERT_DB", raising=False)
     monkeypatch.setattr(TBankPlaywrightConnector, "capabilities", range_pilot_capabilities())
     monkeypatch.setattr(tbank_feed, "INITIAL_POLLS", 3)
+    monkeypatch.setattr(tbank_archive, "_START_POLLS", 4)
+    monkeypatch.setattr(tbank_archive, "_IDLE_POLLS", 4)
     monkeypatch.setattr(tbank_feed, "POLL_MS", 20)
     runner = LocalRunner()
     monkeypatch.setattr(connections, "get_runner", lambda: runner)
