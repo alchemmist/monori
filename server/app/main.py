@@ -235,6 +235,7 @@ def get_snapshot(
 app.include_router(mcp_access.router)
 for _financial in (accounts, groups, categories, transactions, transfers, budgets, imports):
     mcp_server.finance.include_router(_financial.router)
+mcp_server.finance.get("/api/transaction-links/{link}")(transaction_links.inspect_transaction_link)
 mcp_server.finance.get("/api/snapshot", response_model=SnapshotResponse)(get_snapshot)
 app.add_api_route("/api/mcp", mcp_server.endpoint, methods=["POST"], include_in_schema=False)
 

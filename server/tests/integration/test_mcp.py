@@ -330,3 +330,15 @@ def test_sql_filter_limits(
     assert json.loads(
         run(error=False, sql="SELECT amount FROM transactions UNION ALL SELECT 300 ORDER BY amount")
     ) == {"columns": ["amount"], "rows": [[200]], "truncated": True}
+
+
+def test_inspect_private_transaction_link(client: TestClient, api: Api) -> None:
+    ids = [api.tx("2026-03-01", -100), api.tx("2026-03-02", 100)]
+    link = client.post("/api/transaction-links", json={"ids": ids}).json()["link"]
+    token = client.post("/api/mcp-token").json()["token"]
+    args: JsonObject = {"name": "inspect_transaction_link", "arguments": {"link": link}}
+    result = _rpc(client, token, "tools/call", args).json()["result"]
+    assert [r["id"] for r in json.loads(result["content"][0]["text"])] == ids
+    other = login_as(client, "other@example.com")
+    second = client.post("/api/mcp-token", headers=other).json()["token"]
+    assert _rpc(client, second, "tools/call", args).json()["result"]["isError"]
