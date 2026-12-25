@@ -78,6 +78,17 @@ it("stops polling when authorization expires", async () => {
     stop();
 });
 
+it("stops polling when the session is forbidden", async () => {
+    vi.useFakeTimers();
+    localStorage.setItem("monori_token", "session");
+    const poll = vi.fn<typeof fetch>().mockResolvedValue(new Response(null, { status: 403 }));
+    vi.stubGlobal("fetch", poll);
+    const stop = watchChanges("a", refreshLive);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(poll).toHaveBeenCalledTimes(1);
+    stop();
+});
+
 it("uses the same tab for an early authorized write and the initial poll", async () => {
     localStorage.setItem("monori_token", "session");
     const poll = vi.fn<typeof fetch>().mockResolvedValue(new Response(null, { status: 403 }));
