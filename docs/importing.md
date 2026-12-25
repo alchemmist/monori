@@ -105,6 +105,57 @@ An import run targets a single account. To load a second card or a cash export,
 run the importer again with that account selected. Statement parsing itself is
 still T-Bank-shaped; pluggable per-bank parsers are planned in issue #1.
 
+## FNS receipts (My Receipts Online)
+
+Open **Transactions → FNS receipts**. Enter the phone number you use for
+My Receipts Online, review the FNS consent linked in the dialog and start sync. Complete the CAPTCHA and enter the SMS code in Monori. Sign-in
+runs in the sync worker's browser. The server stores the phone number and
+session encrypted. No external exporter or file upload is needed. This is
+one connection across your accounts, not a replacement for a bank login.
+
+The first sync requests the last 30 calendar days. Sync again to fetch newer
+receipts. Monori also checks the previous seven days for late arrivals. If
+scheduled sync is enabled on your server, you can opt in after a successful
+sync. Scheduled reads use the saved session without sending your phone number
+to the worker. If sign-in is required again, sync manually and re-enable the
+schedule. Disconnecting removes the login, not your saved receipt decisions.
+
+Monori saves receipt metadata without linking by default. To opt in, check
+**Automatically link unique same-day matches**. This links at most one receipt
+per transaction when both sides have a unique match on the same calendar day
+and signed cashless amount in rubles. FNS reports operations from the seller's
+perspective: purchases (1) and expense returns (4) debit the customer's account;
+purchase refunds (2) and expenses paid out by the seller (3) credit it. Transfers and hidden transactions are not matched automatically.
+Both the transaction and account must be in RUB to link a receipt. The sync
+summary counts cash-only receipts separately. Wider date ranges are diagnostic
+only. A later sync can match a saved receipt after the bank transaction arrives.
+No transactions, balances, or categories change.
+
+Select a transaction and choose **FNS receipt** in the dock or row menu to
+search receipts, link or replace one, or exclude it from automatic matching.
+Unlinking also excludes the receipt; you can still select it manually.
+Sync preserves these decisions. If an existing ID has different metadata,
+Monori rejects the entire batch without advancing the last sync time. Run a
+manual sync to see the conflicting receipt ID and check it in My Receipts Online.
+
+### SQLite rollback across revision 0044
+
+Stop all writers. Use the SQLite CLI `.backup` command to take a full database
+backup in a private location. Record the row count in `fns_receipts` and the
+counts grouped by `manual` and `transaction_id IS NULL`. Verify `PRAGMA
+integrity_check` returns `ok` and `PRAGMA foreign_key_check` returns no rows
+on the backup. Only after verification, remove the live receipt rows and run
+the downgrade. Keep the backup: a new sync cannot restore manual decisions.
+
+After upgrading again, with writers stopped and the receipt table empty,
+attach the backup as `archive`. Before restoring, compare `users.email_canonical`
+for each archived user ID and `transactions.uid` for each linked transaction ID
+against the live database. Stop on missing rows or any mismatch, including
+changed account ownership. In one transaction run `INSERT INTO main.fns_receipts
+SELECT * FROM archive.fns_receipts`, repeat the counts and foreign-key check,
+and compare both directions with `EXCEPT`. Commit only if counts match and
+neither comparison nor the foreign-key check returns rows; otherwise roll back.
+
 ## Automatic sync
 
 Instead of pasting, an account can be connected to a **bank connector** and

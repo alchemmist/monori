@@ -3,7 +3,7 @@ import { historyIncomplete } from "../engine/kernel.js";
 import { lazy, memo, Suspense, useEffect, useLayoutEffect, useSyncExternalStore } from "react";
 import { syncTabOrder, TAB_STRIP_WIDTH } from "../ui/tabStack.js";
 import Tab, { type TabCollapse } from "../ui/Tab.jsx";
-import { useStore } from "../store.js";
+import { isDemo, useStore } from "../store.js";
 import { accountBalances } from "../engine/analytics.js";
 import { AccountReconcileTab, AccountEditTab } from "./AccountDialogs.jsx";
 import TransferSuggestions from "./TransferSuggestions.jsx";
@@ -22,7 +22,9 @@ function BankSyncHost({ id, onClose }: { id: unknown; onClose: () => void }) {
     const account = snapshot?.accounts.find((a) => a.id === id);
     if (!snapshot) return null;
     if (!account) return <UnknownTab onClose={onClose} />;
-    const connection = snapshot.connections?.find((c) => c.id === account.connectionId);
+    const connection = snapshot.connections?.find(
+        (c) => c.bank !== "fns" && c.id === account.connectionId,
+    );
     const close = () => {
         onClose();
         const trigger = document.querySelector<HTMLButtonElement>(
@@ -39,6 +41,26 @@ function BankSyncHost({ id, onClose }: { id: unknown; onClose: () => void }) {
             }
         >
             <ConnectionDialog account={account} connection={connection ?? null} onClose={close} />
+        </Suspense>
+    );
+}
+
+function FnsSyncHost({ onClose }: { onClose: () => void }) {
+    const snapshot = useStore((s) => s.snapshot);
+    if (!snapshot) return null;
+    if (isDemo()) return <UnknownTab onClose={onClose} />;
+    const connection = snapshot.connections?.find(
+        (c) => c.bank === "fns" && c.kind === "playwright",
+    );
+    return (
+        <Suspense
+            fallback={
+                <Tab title="FNS receipts" onClose={onClose}>
+                    <div role="status">Loading FNS sync…</div>
+                </Tab>
+            }
+        >
+            <ConnectionDialog account={null} connection={connection ?? null} onClose={onClose} />
         </Suspense>
     );
 }
@@ -126,6 +148,7 @@ function TransactionSplitHost({
 const HostedTab = memo(function HostedTab({ tab: t }: { tab: TabDescriptor }) {
     const closeTab = useStore((s) => s.closeTab);
     const close = () => closeTab(t.id);
+    if (t.kind === "fns-sync") return <FnsSyncHost onClose={close} />;
     if (t.kind === "bank-sync") return <BankSyncHost id={t.props["accountId"]} onClose={close} />;
     if (t.kind === "account-reconcile")
         return <ReconcileHost id={t.props["accountId"]} onClose={close} />;

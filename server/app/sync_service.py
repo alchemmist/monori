@@ -33,6 +33,7 @@ from monori.server.app.connectors.base import (
 )
 from monori.server.app.connectors.periods import UnsupportedPeriodError
 from monori.server.app.connectors.preview import PREVIEW_HEADERS, authorized_preview, preview_cipher
+from monori.server.app.fns import Receipt
 from monori.server.app.sync_protocol import (
     SCOPE,
     AnswerKey,
@@ -100,6 +101,7 @@ class RunDoneResponse:
     status: str
     rows: list[connectors.SyncRow]
     session: JsonObject | None
+    receipts: list[Receipt] | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 def _error(cid: int, error: Exception) -> RunStatusResponse:
@@ -193,7 +195,9 @@ def shutdown() -> None:
 
 
 def _done(result: SyncResult) -> RunDoneResponse:
-    return RunDoneResponse(status="done", rows=result.rows, session=result.session)
+    return RunDoneResponse(
+        status="done", rows=result.rows, session=result.session, receipts=result.receipts
+    )
 
 
 @app.get("/health")

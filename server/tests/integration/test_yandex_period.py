@@ -294,9 +294,11 @@ def _enable_deployed_preview(
     if mode == "encrypted":
         monkeypatch.setenv("MONORI_BANK_PREVIEW_KEY", Fernet.generate_key().decode())
         monkeypatch.setenv("MONORI_LOCAL_PREVIEW_UNMASKED", "1")
-        assert all(
-            item["browserPreview"] for item in client.get("/api/connections/available").json()
-        )
+        for item in client.get("/api/connections/available").json():
+            if item["bank"] == "fns":
+                assert "browserPreview" not in item
+            else:
+                assert item["browserPreview"] is True
 
 
 def _park_preview(monkeypatch: pytest.MonkeyPatch) -> MagicMock:

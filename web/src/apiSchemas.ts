@@ -402,7 +402,18 @@ export const syncProgressSchema = z
             .exactOptional(),
     })
     .refine((p) => p.committedSources <= p.sourceCount);
+export const receiptReportSchema = z.strictObject({
+    new: count,
+    matched: count,
+    ambiguous: count,
+    unmatched: count,
+    skipped: count,
+    cash_only: count,
+    windows: z.array(count),
+    conflicts: z.array(count),
+});
 const syncCompleteSchema = z.strictObject({
+    receipts: receiptReportSchema.exactOptional(),
     periods: z.array(sourceResult).min(1).exactOptional(),
     status: connectionStatusSchema,
     inserted: z.number().int().nonnegative(),

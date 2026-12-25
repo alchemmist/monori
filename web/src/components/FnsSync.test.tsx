@@ -1,0 +1,217 @@
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { api } from "../api.js";
+import { syncResultSchema } from "../apiSchemas.js";
+import { useStore } from "../store.js";
+import { fireEvent, renderUI, resetStore, screen, seed } from "../test/render.jsx";
+import ConnectionDialog from "./ConnectionDialog.jsx";
+import TabHost from "./TabHost.jsx";
+
+const fns = {
+    bank: "fns",
+    kind: "playwright",
+    label: "FNS",
+    browserPreview: true,
+    connectionParams: [
+        { name: "phone", label: "Phone number", required: true },
+        { name: "consent", label: "Consent", required: true },
+    ],
+    accountParams: [],
+};
+const bank = { ...fns, bank: "bank", label: "Demo Bank", connectionParams: [] };
+const connection = { id: 8, bank: fns.bank, kind: fns.kind, status: "connected", lastSync: null };
+const complete = {
+    status: "connected",
+    inserted: 2,
+    skipped: 3,
+    accounts: [],
+    unmappedTails: [],
+    dateFrom: null,
+    dateTo: null,
+};
+
+beforeEach(() => {
+    resetStore();
+    seed({ accounts: [] });
+    vi.spyOn(api, "connectionsAvailable").mockResolvedValue([bank, fns]);
+});
+afterEach(() => vi.restoreAllMocks());
+
+it.each(["no", "yes"])(
+    "requires consent without binding an account (auto_link: %s)",
+    async (autoLink) => {
+        const state = useStore.getState();
+        const patch = vi.spyOn(state, "patchAccount").mockResolvedValue();
+        const create = vi.spyOn(state, "createConnection").mockResolvedValue({ id: 8 });
+        const sync = vi.spyOn(state, "syncConnection").mockResolvedValue(complete);
+        state.openTab("fns-sync", {}, "fns-sync");
+        const { user } = renderUI(<TabHost />);
+        const phone = await screen.findByLabelText("Phone number");
+        expect(screen.queryByText("Bank")).toBeNull();
+        const connect = screen.getByRole("button", { name: "Connect & sync" });
+        expect(connect).toBeDisabled();
+        await user.type(phone, "  +70000000000  ");
+        expect(connect).toBeDisabled();
+        expect(screen.getByRole("link", { name: "FNS My Receipts Online" })).toHaveAttribute(
+            "href",
+            "https://lkdr.nalog.ru/login",
+        );
+        await user.click(
+            screen.getByRole("checkbox", { name: /I consent to FNS processing my personal data/ }),
+        );
+        const automatic = screen.getByRole("checkbox", { name: /Automatically link/ });
+        expect(automatic).not.toBeChecked();
+        if (autoLink === "yes") await user.click(automatic);
+        await user.click(connect);
+        expect(create).toHaveBeenCalledExactlyOnceWith({
+            bank: "fns",
+            kind: "playwright",
+            credentials: { phone: "+70000000000", consent: "yes", auto_link: autoLink },
+        });
+        expect(patch).not.toHaveBeenCalled();
+        expect(sync).toHaveBeenCalledExactlyOnceWith(8);
+        expect(await screen.findByText("2 new receipts · 3 skipped")).toBeVisible();
+    },
+);
+
+it("does not fall back to a bank login when FNS is unavailable", async () => {
+    vi.mocked(api.connectionsAvailable).mockResolvedValue([bank]);
+    renderUI(<ConnectionDialog account={null} onClose={vi.fn()} />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("FNS sync is unavailable");
+    expect(screen.getByRole("button", { name: "Connect & sync" })).toBeDisabled();
+    expect(screen.queryByLabelText("Phone number")).toBeNull();
+});
+
+it("relays human CAPTCHA clicks at original resolution, refreshes, accepts text and SMS, and reports matches", async () => {
+    const captcha = {
+        status: "awaiting_sms",
+        challenge: {
+            kind: "captcha" as const,
+            prompt: "Click the FNS CAPTCHA image or enter the characters shown.",
+            imageUrl: "data:image/png;base64,AAAA",
+            codeLength: null,
+            canResend: false,
+            accounts: [],
+        },
+    };
+    const state = useStore.getState();
+    vi.spyOn(state, "syncConnection").mockResolvedValue(captcha);
+    const submit = vi
+        .spyOn(state, "submitConnectionSms")
+        .mockResolvedValueOnce(captcha)
+        .mockResolvedValueOnce(captcha)
+        .mockResolvedValueOnce({
+            status: "awaiting_sms",
+            challenge: {
+                ...captcha.challenge,
+                kind: "code",
+                prompt: "FNS confirmation",
+                imageUrl: null,
+                codeLength: 4,
+            },
+        })
+        .mockResolvedValueOnce(
+            syncResultSchema.parse({
+                ...complete,
+                receipts: {
+                    new: 2,
+                    skipped: 3,
+                    matched: 1,
+                    ambiguous: 1,
+                    unmatched: 0,
+                    cash_only: 0,
+                    windows: [1, 2, 2, 2],
+                    conflicts: [0, 1, 1, 1],
+                },
+            }),
+        );
+    const { user } = renderUI(
+        <ConnectionDialog account={null} connection={connection} onClose={vi.fn()} />,
+    );
+    await user.click(screen.getByText("Sync now"));
+    const image = await screen.findByRole("img", { name: "FNS CAPTCHA" });
+    Object.defineProperties(image, { naturalWidth: { value: 800 }, naturalHeight: { value: 600 } });
+    vi.spyOn(image, "getBoundingClientRect").mockReturnValue(new DOMRect(10, 20, 400, 300));
+    expect(submit).not.toHaveBeenCalled();
+    fireEvent.click(image, { clientX: 85, clientY: 70 });
+    expect(submit).toHaveBeenNthCalledWith(1, 8, "click:150:100");
+    await user.click(await screen.findByText("Show another CAPTCHA"));
+    expect(submit).toHaveBeenNthCalledWith(2, 8, "__refresh_captcha__");
+    await user.type(await screen.findByLabelText("CAPTCHA"), "Ab-2");
+    await user.click(screen.getByText("Confirm"));
+    expect(submit).toHaveBeenNthCalledWith(3, 8, "Ab-2");
+    await user.type(await screen.findByLabelText("SMS code"), "0123");
+    await user.click(screen.getByText("Confirm"));
+    expect(submit).toHaveBeenNthCalledWith(4, 8, "0123");
+    expect(await screen.findByText(/1 unique match/)).toHaveTextContent("1 to review");
+    expect(screen.getByText("±3 days")).toBeVisible();
+});
+
+it("keeps FNS instructions on a bare SMS retry and counts late matches separately", async () => {
+    const state = useStore.getState();
+    const pending = { status: "awaiting_sms" };
+    vi.spyOn(state, "syncConnection").mockResolvedValue(pending);
+    vi.spyOn(state, "submitConnectionSms")
+        .mockResolvedValueOnce(pending)
+        .mockResolvedValueOnce({
+            ...complete,
+            inserted: 1,
+            receipts: {
+                new: 1,
+                matched: 2,
+                skipped: 0,
+                ambiguous: 0,
+                unmatched: 0,
+                cash_only: 0,
+                windows: [1, 1, 1, 1],
+                conflicts: [0, 0, 0, 0],
+            },
+        });
+    const { user } = renderUI(
+        <ConnectionDialog account={null} connection={connection} onClose={vi.fn()} />,
+    );
+    await user.click(screen.getByText("Sync now"));
+    expect(await screen.findByText("Enter the code FNS sent to your phone.")).toBeVisible();
+    await user.type(screen.getByLabelText("SMS code"), "123456");
+    await user.click(screen.getByText("Confirm"));
+    expect(await screen.findByText("FNS rejected the code — try again.")).toBeVisible();
+    await user.type(screen.getByLabelText("SMS code"), "654321");
+    await user.click(screen.getByText("Confirm"));
+    expect(await screen.findByText("1 new receipt · 3 skipped")).toBeVisible();
+    expect(screen.getByText(/2 unique matches/)).toBeVisible();
+});
+
+it("uses the existing FNS connection for scheduling and disconnect, not the bank login", async () => {
+    seed({
+        accounts: [{ id: 1, connectionId: 5 }],
+        connections: [{ id: 5, bank: "bank" }, connection],
+    });
+    vi.mocked(api.connectionsAvailable).mockResolvedValue([{ ...fns, scheduleSync: true }]);
+    vi.spyOn(api, "syncSchedule").mockResolvedValue(null);
+    const schedule = vi.spyOn(api, "setSyncSchedule").mockResolvedValue({
+        hours: 24,
+        timezone: "UTC",
+        enabled: true,
+        outcome: "scheduled",
+        nextAt: "2026-03-01T12:00:00Z",
+    });
+    const state = useStore.getState();
+    const remove = vi.spyOn(state, "deleteConnection").mockResolvedValue();
+    const patch = vi.spyOn(state, "patchAccount").mockResolvedValue();
+    state.openTab("fns-sync", {}, "fns-sync");
+    const { user } = renderUI(<TabHost />);
+    await screen.findByText("Automatic sync is off.");
+    expect(screen.queryByText("Unlink account")).toBeNull();
+    expect(schedule).not.toHaveBeenCalled();
+    await user.click(screen.getByText("Enable schedule"));
+    expect(schedule).toHaveBeenCalledExactlyOnceWith(8, 24);
+    await user.click(screen.getByText("Disconnect FNS"));
+    expect(remove).toHaveBeenCalledExactlyOnceWith(8);
+    expect(patch).not.toHaveBeenCalled();
+    expect(useStore.getState().tabs).toHaveLength(0);
+});
+
+it("keeps FNS out of the bank picker and auto-selects the sole bank", async () => {
+    renderUI(<ConnectionDialog account={{ id: 1, name: "Card" }} onClose={vi.fn()} />);
+    expect(await screen.findByText(/Connects to Demo Bank/)).toBeVisible();
+    expect(screen.queryByLabelText("Phone number")).toBeNull();
+});

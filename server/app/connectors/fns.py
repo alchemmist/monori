@@ -1,0 +1,304 @@
+# Copyright (c) 2026
+"""FNS My Receipts: interactive sign-in, then read-only fiscal receipt sync."""
+
+from __future__ import annotations
+
+import base64
+import re
+from datetime import datetime, timedelta
+from http import HTTPStatus
+from typing import TYPE_CHECKING, ClassVar, cast, override
+from zoneinfo import ZoneInfo
+
+import httpx
+
+from monori.common import JsonObject, array_value, decode_json, object_value, string_value
+from monori.server.app.connectors.base import (
+    ConnectorChallenge,
+    ConnectorError,
+    ConnectorParam,
+    PublicConnectorError,
+    SyncResult,
+    register,
+)
+from monori.server.app.connectors.playwright import (
+    USER_AGENT,
+    PlaywrightConnector,
+    PlaywrightError,
+    load_sync_playwright,
+)
+from monori.server.app.fns import FNS_CONFIRMATION_REQUIRED, Receipt, receipt_from_fiscal
+
+if TYPE_CHECKING:
+    from playwright import sync_api
+
+    from monori.server.app.connectors.periods import PullPlan
+
+_ORIGIN = "https://lkdr.nalog.ru"
+_LOGIN = _ORIGIN + "/login"
+_API = _ORIGIN + "/api/v1/"
+_UNAUTHORIZED = {HTTPStatus.UNAUTHORIZED, HTTPStatus.FORBIDDEN}
+_REJECTED = _UNAUTHORIZED | {HTTPStatus.BAD_REQUEST}
+_FAILED = "FNS receipt sync failed. Please try again later."
+_LOGIN_FAILED = "FNS sign-in failed. Please check the phone number and try again."
+_UNSUPPORTED = "This FNS CAPTCHA is unavailable or unsupported. Please retry sign-in."
+_PHONE = 'input[type="tel"]:not([maxlength="1"])'
+_DIGIT = 'input[type="tel"][maxlength="1"]'
+_SUBMIT = 'button[type="submit"]'
+_CAPTCHA = 'iframe[src^="https://captcha-api.yandex.ru/"][title="SmartCaptcha {}"]:visible'
+_SMS_LENGTH = 6
+_STORAGE = """
+() => {
+    const read = key => localStorage.getItem(key) || sessionStorage.getItem(key);
+    return {token: read('auth.token'), refreshToken: read('refresh.token'),
+            sourceDeviceId: read('sourceDeviceId')};
+}
+"""
+
+
+def _phone(credentials: JsonObject) -> str:
+    phone = credentials.get("phone")
+    if credentials.get("consent") != "yes":
+        msg = "Confirm consent to FNS personal data processing before signing in."
+        raise PublicConnectorError(msg)
+    digits = re.sub(r"[ ()-]", "", phone) if isinstance(phone, str) else ""
+    match = re.fullmatch(r"(?:\+?7|8)?([0-9]{10})", digits)
+    if not match:
+        msg = "Enter a valid Russian phone number for FNS."
+        raise PublicConnectorError(msg)
+    return match[1]
+
+
+def _require_origin(page: sync_api.Page) -> None:
+    if not page.url.startswith(_ORIGIN + "/"):
+        raise PublicConnectorError(_LOGIN_FAILED)
+
+
+def _answer_captcha(widget: sync_api.Locator, answer: str) -> None:
+    if answer == "__refresh_captcha__" or not widget.is_visible():
+        return
+    click = re.fullmatch(r"click:([0-9]{1,5}):([0-9]{1,5})", answer)
+    if click:
+        x, y = int(click[1]), int(click[2])
+        box = widget.bounding_box()
+        if box and x < box["width"] and y < box["height"]:
+            widget.click(position={"x": x, "y": y}, timeout=3000)
+        return
+    field = widget.content_frame.locator('input:is([type="text"], :not([type])):visible')
+    if field.count() != 1:
+        raise PublicConnectorError(_UNSUPPORTED)
+    field.fill(answer)
+    field.press("Enter")
+
+
+def _json(response: httpx.Response) -> JsonObject:
+    response.raise_for_status()
+    return object_value(decode_json(response.content), "FNS response")
+
+
+@register
+class FnsConnector(PlaywrightConnector):
+    """Keep the browser only for a human login; cache tokens in Monori's encrypted session."""
+
+    bank = "fns"
+    kind = "playwright"
+    label = "FNS My Receipts"
+    scheduled_session = True
+    connection_params: ClassVar[list[ConnectorParam]] = [
+        ConnectorParam(name="phone", label="Phone", required=True),
+        ConnectorParam(name="consent", label="Consent to FNS data processing", required=True),
+    ]
+
+    def _captcha(self, page: sync_api.Page) -> None:
+        checkbox = page.locator("#captcha-container " + _CAPTCHA.format("checkbox"))
+        advanced = page.locator(_CAPTCHA.format("advanced"))
+        submit = page.locator(_SUBMIT)
+        for _ in range(32):
+            _require_origin(page)
+            if submit.is_enabled():
+                return
+            widget = advanced if advanced.count() else checkbox
+            try:
+                image = widget.screenshot(mask=[page.locator(_PHONE)], scale="css", timeout=8000)
+            except PlaywrightError:
+                raise PublicConnectorError(_UNSUPPORTED) from None
+            answer = self.ask_sms(
+                ConnectorChallenge(
+                    kind="captcha",
+                    prompt="Click the FNS CAPTCHA image or enter the characters shown.",
+                    image_url="data:image/png;base64," + base64.b64encode(image).decode("ascii"),
+                )
+            )
+            _require_origin(page)
+            if not submit.is_enabled():
+                _answer_captcha(widget, answer)
+                page.wait_for_timeout(700)
+        raise PublicConnectorError(_UNSUPPORTED)
+
+    def _sign_in(self, page: sync_api.Page, phone: str) -> JsonObject:
+        page.goto(_LOGIN, wait_until="domcontentloaded")
+        _require_origin(page)
+        field = page.locator(_PHONE)
+        field.fill(phone)
+        if re.sub(r"\D", "", field.input_value()) != "7" + phone:
+            raise PublicConnectorError(_LOGIN_FAILED)
+        checkbox = page.locator('input[type="checkbox"]')
+        if not checkbox.is_checked():
+            page.locator('label:has(input[type="checkbox"])').click()
+        if not checkbox.is_checked():
+            raise PublicConnectorError(_LOGIN_FAILED)
+        self._captcha(page)
+        page.locator(_SUBMIT).click()
+        digits = page.locator(_DIGIT)
+        digits.nth(_SMS_LENGTH - 1).wait_for(state="visible")
+        for _ in range(3):
+            _require_origin(page)
+            code = self.ask_sms(
+                ConnectorChallenge(
+                    kind="code", prompt="Enter the SMS code from FNS.", code_length=_SMS_LENGTH
+                )
+            )
+            _require_origin(page)
+            if not re.fullmatch(r"[0-9]{6}", code):
+                continue
+            for i, digit in enumerate(code):
+                digits.nth(i).fill(digit)
+            with page.expect_response(_API + "auth/challenge/phone/verify") as verified:
+                page.locator(_SUBMIT).click()
+            if verified.value.status in _REJECTED:
+                continue
+            if not verified.value.ok:
+                break
+            page.wait_for_function("() => (" + _STORAGE + ")().token")
+            _require_origin(page)
+            return object_value(page.evaluate(_STORAGE), "FNS session")
+        raise PublicConnectorError(_LOGIN_FAILED)
+
+    def _login(self) -> JsonObject:
+        if not self.credentials:
+            raise PublicConnectorError(FNS_CONFIRMATION_REQUIRED)
+        phone = _phone(self.credentials)
+        self.journey.mark("login")
+        try:
+            with (
+                load_sync_playwright()() as runtime,
+                cast("sync_api.Playwright", runtime).chromium.launch(
+                    headless=self.headless()
+                ) as browser,
+            ):
+                page = browser.new_page(user_agent=USER_AGENT)
+                page.set_default_timeout(self.LOGIN_TIMEOUT_MS)
+                return self._sign_in(page, phone)
+        except PlaywrightError:
+            raise PublicConnectorError(_LOGIN_FAILED) from None
+
+    def _renew(self, client: httpx.Client) -> JsonObject:
+        saved = self.session or {}
+        refresh = saved.get("refreshToken")
+        device = saved.get("sourceDeviceId")
+        if not refresh or not device:
+            return self._login()
+        response = client.post(
+            "auth/token",
+            json={
+                "refreshToken": refresh,
+                "deviceInfo": {
+                    "sourceDeviceId": device,
+                    "sourceType": "WEB",
+                    "appVersion": "1.0.0",
+                    "metaDetails": {"userAgent": USER_AGENT},
+                },
+            },
+        )
+        if response.status_code in _REJECTED:
+            return self._login()
+        data = _json(response)
+        return {
+            "token": data["token"],
+            "refreshToken": data.get("refreshToken") or refresh,
+            "sourceDeviceId": device,
+        }
+
+    def _post(self, client: httpx.Client, path: str, payload: JsonObject) -> JsonObject:
+        if self.cancelled.is_set():
+            raise ConnectorError(_FAILED)
+        token = (self.session or {}).get("token")
+        if isinstance(token, str) and token:
+            response = client.post(path, json=payload, headers={"Authorization": "Bearer " + token})
+            if response.status_code not in _UNAUTHORIZED:
+                return _json(response)
+        self.session = self._renew(client)
+        token = string_value(self.session["token"], "FNS token")
+        if not token:
+            raise PublicConnectorError(FNS_CONFIRMATION_REQUIRED)
+        self._checkpoint = self.session
+        response = client.post(path, json=payload, headers={"Authorization": "Bearer " + token})
+        if response.status_code in _UNAUTHORIZED:
+            raise PublicConnectorError(FNS_CONFIRMATION_REQUIRED)
+        return _json(response)
+
+    def _receipts(self, client: httpx.Client, since: str | None) -> list[Receipt]:
+        """Import 30 days initially; overlap the previous sync by a week for late receipts."""
+        today = datetime.now(ZoneInfo("Europe/Moscow")).date()
+        start = (
+            datetime.fromisoformat(since).date() - timedelta(days=7)
+            if since
+            else today - timedelta(days=29)
+        )
+        query: JsonObject = {
+            "limit": 1000,
+            "dateFrom": start.isoformat(),
+            "dateTo": today.isoformat(),
+            "orderBy": "CREATED_DATE:ASC",
+            "inn": None,
+            "kktOwner": None,
+        }
+        seen: set[str] = set()
+        receipts: dict[str, Receipt] = {}
+        offset = 0
+        while True:
+            page = self._post(client, "receipt", {**query, "offset": offset})
+            entries = array_value(page["receipts"], "FNS receipts")
+            previous = len(seen)
+            for entry in entries:
+                row = object_value(entry, "FNS receipt")
+                key = string_value(row["key"], "FNS receipt key")
+                if not key:
+                    raise ConnectorError(_FAILED)
+                if key in seen:
+                    continue
+                seen.add(key)
+                data = self._post(client, "receipt/fiscal_data", {"key": key})
+                receipt = receipt_from_fiscal(data)
+                for name in ("fiscalDriveNumber", "fiscalDocumentNumber"):
+                    if name in row and str(row[name]) != str(data[name]):
+                        raise ConnectorError(_FAILED)
+                if receipts.setdefault(receipt.key, receipt) != receipt:
+                    raise ConnectorError(_FAILED)
+            if page["hasMore"] is False:
+                return list(receipts.values())
+            if page["hasMore"] is not True or len(seen) == previous:
+                raise ConnectorError(_FAILED)
+            offset += len(entries)
+
+    @override
+    def _browse(self, request: str | PullPlan | None) -> None:
+        if request is not None and not isinstance(request, str):
+            self.from_worker.put(("error", _FAILED))
+            return
+        try:
+            if self.credentials:
+                _phone(self.credentials)
+            with httpx.Client(
+                base_url=_API,
+                headers={"Origin": _ORIGIN, "Referer": _ORIGIN + "/", "User-Agent": USER_AGENT},
+                timeout=30,
+            ) as client:
+                receipts = self._receipts(client, request)
+            result = SyncResult(rows=[], session=self.session, receipts=receipts)
+            self.journey.mark("finished")
+            self.from_worker.put(("result", result))
+        except PublicConnectorError as error:
+            self.from_worker.put(("public_error", str(error)))
+        except (ConnectorError, httpx.HTTPError, KeyError, TypeError, ValueError, OSError):
+            self.from_worker.put(("error", _FAILED))
