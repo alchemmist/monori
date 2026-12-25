@@ -93,9 +93,10 @@ export default function YearGrid({
             }
             wrap.style.setProperty("--yg-top", `${top}px`);
         };
-        fit();
+        // The initial observer delivery runs after layout, before paint.
         const ro = new ResizeObserver(fit);
         ro.observe(document.body);
+        ro.observe(wrap);
         // Hiding the demo banner moves the grid without resizing the body.
         const banner = wrap.closest(".content")?.querySelector(".demo-banner");
         if (banner) ro.observe(banner);

@@ -33,6 +33,7 @@
         />
         <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=2" />
         <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <link rel="stylesheet" href="/src/components/PageLoader.css" />
         <title>monori</title>
     </head>
     <body>
@@ -55,6 +56,14 @@
                 /* storage unavailable — Root syncs the class on mount */
             }
         </script>
+        <div class="loader-overlay covering" aria-hidden="true">
+            <div class="mint">
+                <span class="mint__coin"><i></i><i></i><i></i></span>
+                <span class="mint__star"></span>
+                <span class="mint__star"></span>
+                <span class="mint__star"></span>
+            </div>
+        </div>
         <script type="module" src="/src/main.jsx"></script>
     </body>
 </html>

@@ -1,3 +1,4 @@
+import AuthPending from "./components/AuthPending.jsx";
 import { localTables } from "./engine/localTable.js";
 import { PendingReport } from "./engine/reportWorker.js";
 import { readToken } from "./api.js";
@@ -266,14 +267,19 @@ export default function App({
         transactionsRoute && "default" in transactionsRoute ? transactionsRoute.default : null;
 
     if (!isDemo() && !authChecked) {
-        return <PageLoader />;
+        return <AuthPending />;
     }
     if (!demo && !user) {
         if (location.pathname === "/") return <Navigate to="/welcome" replace />;
         return <Navigate to="/login" state={{ from: location }} replace />;
     }
     if (location.pathname === "/" || location.pathname === "/demo") {
-        return <Navigate to={`${basePath}/budget`} replace />;
+        return (
+            <>
+                <PageLoader />
+                <Navigate to={`${basePath}/budget`} replace />
+            </>
+        );
     }
     if (page == null) return <NotFound />;
     if (page === "admin" && user?.isAdmin !== true) return <NotFound />;

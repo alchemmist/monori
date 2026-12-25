@@ -1,23 +1,23 @@
-@property --reveal-radius {
-    syntax: "<percentage>";
-    inherits: false;
-    initial-value: -55%;
-}
-
 .loader-overlay {
-    display: none;
     position: fixed;
     inset: 0;
     z-index: 130;
+    display: none;
     place-items: center;
-    pointer-events: none;
+    background: var(--m-canvas, #fff);
+    opacity: 0;
+    clip-path: circle(0%);
 }
 
-.loader-overlay::before {
-    content: "";
-    position: absolute;
-    inset: 0;
-    background: var(--m-canvas);
+.theme-dark .loader-overlay {
+    background: var(--m-canvas, #221d22);
+}
+
+.loader-overlay.covering {
+    display: grid;
+    opacity: 1;
+    clip-path: circle(72%);
+    transition: none;
 }
 
 .page-loader > .mint {
@@ -28,80 +28,26 @@
     display: grid;
     place-items: center;
     min-height: 80dvh;
-    visibility: hidden;
-    animation: show-loading 0s 150ms forwards;
 }
 
-.layout .page-loader > .mint {
+body:not(:has(.covering)) .layout .page-loader > .mint {
     display: grid;
+    animation: appear 150ms ease-out both;
 }
 
-@keyframes show-loading {
-    to {
-        visibility: visible;
-    }
-}
-
-.page-loader ~ .loader-overlay {
-    display: grid;
-}
-
-@media (prefers-reduced-motion: no-preference) {
-    .loader-overlay {
-        transition: display 820ms allow-discrete;
-    }
-
-    .page-loader ~ .loader-overlay {
-        transition: none;
-    }
-
-    .loader-overlay::before {
-        --exit: 820ms cubic-bezier(0.33, 0, 0.18, 1);
-        mask-image: radial-gradient(
-            circle farthest-corner,
-            transparent var(--reveal-radius),
-            black calc(var(--reveal-radius) + 55%)
-        );
-        --reveal-radius: 100%;
+@keyframes appear {
+    from {
         opacity: 0;
-        transition:
-            opacity var(--exit),
-            --reveal-radius var(--exit);
     }
-
-    .loader-overlay .mint {
-        opacity: 0;
-        transition: opacity 520ms cubic-bezier(0.33, 0, 0.18, 1);
-    }
-
-    .page-loader ~ .loader-overlay::before {
-        --reveal-radius: -55%;
-        opacity: 1;
-        transition: none;
-    }
-
-    .page-loader ~ .loader-overlay .mint {
-        opacity: 1;
-
-        @starting-style {
-            opacity: 0;
-        }
-    }
-}
-
-@property --mint-angle {
-    syntax: "<angle>";
-    inherits: true;
-    initial-value: 0deg;
 }
 
 .mint {
-    --mint-angle: 0deg;
     position: relative;
     display: grid;
     place-items: center;
     width: 112px;
     height: 112px;
+    --gold: var(--m-accent, #ef5a17);
 }
 
 .mint::before {
@@ -110,53 +56,61 @@
     bottom: 2px;
     width: 66px;
     height: 7px;
-    background: var(--m-accent);
+    background: var(--gold);
     opacity: 0.13;
     border-radius: 50%;
-    transform: scaleX(calc(1 + 0.21 * cos(var(--mint-angle))));
 }
 
-/* Project the circular face and the 7px rim at the same angle. */
 .mint__coin {
-    --face: calc(68px * abs(cos(var(--mint-angle))));
-    --rim: calc(7px * abs(sin(var(--mint-angle))));
-    display: grid;
-    place-items: center;
-    width: calc(var(--face) + var(--rim));
+    width: 68px;
     height: 68px;
-    border-radius: calc(var(--face) / 2) / 50%;
+    transform-style: preserve-3d;
+}
+
+.mint__coin i,
+.mint__coin::before,
+.mint__coin::after {
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
     background: #da4010;
-    transform: translateY(calc(4px + 13px * cos(var(--mint-angle))))
-        rotate(calc(7.5deg * sin(var(--mint-angle))));
+}
+
+.mint__coin i:nth-child(2) {
+    inset: 0 30.5px;
+    border-radius: 2px;
+    transform: rotateY(90deg);
+}
+
+.mint__coin i:first-child {
+    transform: translateZ(-2px);
+}
+
+.mint__coin i:last-child {
+    transform: translateZ(2px);
 }
 
 .mint__coin::before,
 .mint__coin::after {
     content: "も";
-    position: absolute;
     display: grid;
     place-items: center;
-    width: 68px;
-    height: 68px;
-    border-radius: 50%;
     font:
         800 37px/1 "M PLUS Rounded 1c",
         sans-serif;
-    background: var(--m-accent);
+    background: var(--gold);
     color: white;
     backface-visibility: hidden;
-    transform: rotateY(var(--mint-angle)) translateZ(3.5px);
+    transform: translateZ(3.5px);
 }
 
 .mint__coin::after {
-    background: var(--m-text);
-    color: var(--m-bg);
-    transform: rotateY(calc(var(--mint-angle) + 180deg)) translateZ(3.5px);
+    background: var(--m-text, #0a0a0a);
+    color: var(--m-bg, white);
+    transform: rotateY(180deg) translateZ(3.5px);
 }
 
 .mint__star {
-    --phase: 0deg;
-    --pulse: calc(0.5 + 0.5 * sin(var(--mint-angle) + var(--phase)));
     position: absolute;
     top: 16px;
     right: 2px;
@@ -165,29 +119,89 @@
     background:
         linear-gradient(#ffb344 0 0) center / 100% 2px no-repeat,
         linear-gradient(#ffb344 0 0) center / 2px 100% no-repeat;
-    transform: rotate(calc(var(--mint-angle) / 3))
-        scale(calc(var(--pulse) * var(--pulse) * var(--pulse)));
 }
 
 .mint__star:nth-last-child(2) {
-    --phase: 2rad;
     inset: 37px auto auto 0;
 }
 
 .mint__star:last-child {
-    --phase: 4rad;
     inset: auto 12px 20px auto;
 }
 
 @media (prefers-reduced-motion: no-preference) {
-    .mint {
-        /* Three coin turns per revolution of the stars. */
-        animation: mint-turn 6.283s linear infinite;
+    .loader-overlay:not(.covering) {
+        transition:
+            opacity 360ms ease-out,
+            clip-path 360ms ease-in,
+            display 360ms allow-discrete;
+    }
+
+    .mint__coin {
+        animation: mint-turn 2094ms linear infinite;
+    }
+
+    .mint::before {
+        animation: mint-shadow 2094ms ease-in-out infinite;
+    }
+
+    .mint__star {
+        animation: mint-star 2094ms ease-in-out infinite;
+    }
+
+    .mint__star:nth-last-child(2) {
+        animation-delay: -666ms;
+    }
+
+    .mint__star:last-child {
+        animation-delay: -1333ms;
     }
 }
 
 @keyframes mint-turn {
-    to {
-        --mint-angle: 1080deg;
+    0% {
+        transform: translateY(17px) rotate(0deg) rotateY(0deg);
+    }
+
+    25% {
+        transform: translateY(4px) rotate(7.5deg) rotateY(90deg);
+    }
+
+    50% {
+        transform: translateY(-9px) rotate(0deg) rotateY(180deg);
+    }
+
+    75% {
+        transform: translateY(4px) rotate(-7.5deg) rotateY(270deg);
+    }
+
+    100% {
+        transform: translateY(17px) rotate(0deg) rotateY(360deg);
+    }
+}
+
+@keyframes mint-shadow {
+    0%,
+    100% {
+        transform: scaleX(1.21);
+    }
+
+    50% {
+        transform: scaleX(0.79);
+    }
+}
+
+@keyframes mint-star {
+    0%,
+    100% {
+        transform: rotate(-60deg) scale(0);
+    }
+
+    25% {
+        transform: rotate(0deg) scale(1);
+    }
+
+    60% {
+        transform: rotate(60deg) scale(0);
     }
 }

@@ -150,7 +150,7 @@ const json =
             } catch {
                 detail = `${response.status} ${response.statusText}`;
             }
-            throw new Error(detail);
+            throw new Error(detail, { cause: response.status });
         }
         return schema.parse(await response.json());
     };
@@ -895,12 +895,13 @@ export const api = {
         }).then(json(authTokenSchema));
     },
     authMe: (token: string): Promise<User> =>
-        apiFetch("/api/auth/me", { headers: { Authorization: `Bearer ${token}` } }).then(
-            (response) => {
-                beginLoad(response, token);
-                return json(userSchema)(response);
-            },
-        ),
+        apiFetch("/api/auth/me", {
+            signal: AbortSignal.timeout(15000),
+            headers: { Authorization: `Bearer ${token}` },
+        }).then((response) => {
+            beginLoad(response, token);
+            return json(userSchema)(response);
+        }),
     authPatchMe: (patch: Partial<Pick<User, "defaultAccountId">>): Promise<User> =>
         apiFetch("/api/auth/me", {
             method: "PATCH",

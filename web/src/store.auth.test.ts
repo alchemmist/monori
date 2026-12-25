@@ -98,8 +98,23 @@ describe("checkAuth", () => {
         expect(localStorage.getItem("monori_token")).toBe("t-1");
     });
 
+    it("keeps the session and tabs through a timeout and retry", async () => {
+        vi.spyOn(api, "authMe")
+            .mockRejectedValueOnce(new DOMException("timeout", "TimeoutError"))
+            .mockResolvedValueOnce({ id: 3, email: "a@b.c" });
+        localStorage.setItem("monori_token", "valid");
+        useStore.setState({ tabs: [tab(1, "a")] });
+        await useStore.getState().checkAuth();
+        expect(useStore.getState().authError).toContain("Cannot verify");
+        expect(localStorage.getItem("monori_token")).toBe("valid");
+        await useStore.getState().checkAuth();
+        expect(useStore.getState().authError).toBeNull();
+        expect(useStore.getState().user?.id).toBe(3);
+        expect(useStore.getState().tabs).toEqual([tab(1, "a")]);
+    });
+
     it("drops the stale token and the tabs when the token no longer resolves", async () => {
-        vi.spyOn(api, "authMe").mockRejectedValue(new Error("401"));
+        vi.spyOn(api, "authMe").mockRejectedValue(new Error("401", { cause: 401 }));
         localStorage.setItem("monori_token", "stale");
         useStore.setState({ user: { id: 3, email: "a@b.c" }, tabs: [tab(1, "a")] });
 

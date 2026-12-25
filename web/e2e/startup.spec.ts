@@ -1,0 +1,90 @@
+import { expect, test } from "@playwright/test";
+
+test("the cover paints before JS, survives dashboard staging and blocks clicks", async ({
+    page,
+}) => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+        release = resolve;
+    });
+    await page.route(/\/assets\/index-.*\.js$|\/src\/main\.[jt]sx$/, async (route) => {
+        await gate;
+        await route.continue();
+    });
+    await page.goto("/demo/dashboard", { waitUntil: "commit" });
+    const coin = page.locator(".loader-overlay .mint__coin");
+    await expect(coin).toBeVisible();
+    await expect(page.locator("#root")).toBeEmpty();
+    const client = await page.context().newCDPSession(page);
+    await client.send("Performance.enable");
+    const layouts = async () =>
+        (await client.send("Performance.getMetrics")).metrics.find(
+            (metric) => metric.name === "LayoutCount",
+        )!.value;
+    await page.evaluate(() => document.fonts.ready.then(() => undefined));
+    const before = await layouts();
+    await coin.evaluate(async (el) => {
+        const turn = el.getAnimations()[0]!;
+        await turn.ready;
+        const start = Number(turn.currentTime);
+        for (let i = 0; i < 15; i++) await new Promise(requestAnimationFrame);
+        if (Number(turn.currentTime) <= start) throw new Error("Coin is not rotating");
+    });
+    expect((await layouts()) - before).toBeLessThan(3);
+    await page.evaluate(() => {
+        const check = () => {
+            if (
+                Array.from(document.querySelectorAll(".mint")).filter(
+                    (el) => el.getClientRects().length,
+                ).length > 1
+            )
+                document.body.dataset["duplicate"] = "yes";
+            if (
+                document.querySelector(".covering") &&
+                !document.elementFromPoint(10, 10)?.closest(".loader-overlay")
+            )
+                document.body.dataset["leak"] = "yes";
+            if (document.querySelector(".loader-overlay")?.getClientRects().length)
+                requestAnimationFrame(check);
+        };
+        check();
+    });
+    release();
+    await expect(page.getByRole("heading", { name: "Dashboard" }).first()).toBeVisible();
+    await expect(coin).toBeHidden();
+    await expect(page.locator("body")).not.toHaveAttribute("data-duplicate", "yes");
+    await expect(page.locator("body")).not.toHaveAttribute("data-leak", "yes");
+    await expect(page.locator(".recharts-surface").first()).toBeVisible();
+});
+
+test("blocked storage offers recovery instead of an endless cover", async ({ page }) => {
+    await page.addInitScript(() =>
+        Object.defineProperty(window, "localStorage", {
+            get() {
+                throw new DOMException("disabled", "SecurityError");
+            },
+        }),
+    );
+    await page.goto("/budget");
+    await expect(page.getByText("Allow browser storage to sign in.")).toBeVisible();
+    await expect(page.locator(".loader-overlay")).toBeHidden();
+});
+
+test("a transient session failure permits retry and reduced motion stays static", async ({
+    page,
+}) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.addInitScript(() => localStorage.setItem("monori_token", "test"));
+    let calls = 0;
+    await page.route("**/api/auth/me", (route) =>
+        route.fulfill({ status: ++calls === 1 ? 503 : 401, json: { detail: "unavailable" } }),
+    );
+    await page.goto("/budget");
+    const retry = page.getByRole("button", { name: "Retry" });
+    await expect(retry).toBeVisible();
+    expect(await page.evaluate(() => localStorage.getItem("monori_token"))).toBe("test");
+    await expect(page.locator(".loader-overlay .mint__coin")).toHaveCSS("animation-name", "none");
+    await retry.click();
+    await expect(page).toHaveURL(/\/login$/);
+    expect(await page.evaluate(() => localStorage.getItem("monori_token"))).toBeNull();
+});
