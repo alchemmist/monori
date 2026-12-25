@@ -57,14 +57,30 @@
                 /* storage unavailable — Root syncs the class on mount */
             }
         </script>
-        <div class="loader-overlay covering" aria-hidden="true">
-            <div class="mint">
-                <span class="mint__coin"><i></i><i></i><i></i></span>
-                <span class="mint__star"></span>
-                <span class="mint__star"></span>
-                <span class="mint__star"></span>
+        <template id="startup-cover">
+            <div class="loader-overlay covering" aria-hidden="true">
+                <div class="mint">
+                    <span class="mint__coin"><i></i><i></i><i></i></span>
+                    <span class="mint__star"></span>
+                    <span class="mint__star"></span>
+                    <span class="mint__star"></span>
+                </div>
             </div>
-        </div>
+        </template>
+        <script>
+            // the themed cover only masks the heavy app shell; public pages render
+            // fast on their own and must not pay the uncover animation
+            try {
+                const publicRoute =
+                    /^\/(?:login|logout|welcome|docs(?:\/|$)|oidc\/callback)\/?$/.test(
+                        window.location.pathname,
+                    );
+                if (!publicRoute)
+                    document.body.append(document.getElementById("startup-cover").content);
+            } catch (e) {
+                /* the app renders its own loading state on mount */
+            }
+        </script>
         <script type="module" src="/src/main.jsx"></script>
     </body>
 </html>

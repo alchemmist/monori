@@ -125,6 +125,34 @@ describe("checkAuth", () => {
         expect(useStore.getState().authChecked).toBe(true);
         expect(useStore.getState().tabs).toEqual([]);
     });
+
+    it("asks for browser storage when reading the token throws", async () => {
+        const getItem = vi.spyOn(window.localStorage, "getItem").mockImplementation(() => {
+            throw new DOMException("blocked", "SecurityError");
+        });
+        try {
+            await useStore.getState().checkAuth();
+        } finally {
+            getItem.mockRestore();
+        }
+        expect(useStore.getState().authError).toBe("Allow browser storage to sign in.");
+        expect(useStore.getState().authChecked).toBe(false);
+    });
+
+    it("asks for browser storage when dropping the stale token throws", async () => {
+        vi.spyOn(api, "authMe").mockRejectedValue(new Error("401", { cause: 401 }));
+        localStorage.setItem("monori_token", "stale");
+        const removeItem = vi.spyOn(window.localStorage, "removeItem").mockImplementation(() => {
+            throw new DOMException("blocked", "SecurityError");
+        });
+        try {
+            await useStore.getState().checkAuth();
+        } finally {
+            removeItem.mockRestore();
+        }
+        expect(useStore.getState().authError).toBe("Allow browser storage to sign in.");
+        expect(useStore.getState().authChecked).toBe(false);
+    });
 });
 
 describe("login, register and logout", () => {
