@@ -37,9 +37,16 @@ const seed = async (user: TestUser) => {
 const row = (page: Page, text: string) => page.locator(".tx-grid .cat-row", { hasText: text });
 const rowCount = (page: Page) => page.locator(".tx-grid .cat-row");
 
+async function addFilter(page: Page, name: string) {
+    await page.getByRole("button", { name: "Add filter" }).click();
+    await page.getByRole("menuitem", { name, exact: true }).click();
+}
+
 // the toolbar selects are InlineSelect buttons (.gsel) with a shared dropdown
 const pickFilter = async (page: Page, current: string, option: string) => {
-    await page.locator(".budget-toolbar .gsel", { hasText: current }).click();
+    if (current.startsWith("All "))
+        await addFilter(page, current === "All accounts" ? "Account" : "Category");
+    else await page.locator(".budget-toolbar .gsel", { hasText: current }).click();
     await page.locator(".gsel__drop").getByRole("option", { name: option, exact: true }).click();
     await page.keyboard.press("Escape");
 };
@@ -78,7 +85,7 @@ test("search, category, date range and account each narrow the ledger on their o
     await expect(row(page, "RENT JUNE")).toHaveCount(0);
     await pickFilter(page, "Uncategorized", "All categories");
 
-    await page.getByRole("button", { name: "Date range", exact: true }).click();
+    await addFilter(page, "Date");
     await page.getByLabel("From date").fill(`${YEAR - 1}-11-20`);
     await page.getByLabel("To date").fill(`${YEAR - 1}-11-20`);
     await page.getByRole("button", { name: "Apply dates" }).click();
@@ -108,7 +115,7 @@ test("the amount range covers both signs and rescales as other filters narrow", 
     await gotoSection(page, "Transactions");
 
     // the scale spans the largest expense to the largest income
-    await page.locator(".tx-amount-filter__button").click();
+    await addFilter(page, "Amount");
     const panel = page.locator(".tx-amount-filter");
     const scale = panel.locator(".tx-amount-filter__scale");
     await expect(scale).toContainText("-90000.00 ₽");
@@ -184,7 +191,7 @@ test("filters stack, and hidden rows join the ledger only when asked", async ({ 
     await page.getByRole("checkbox", { name: /^Hidden/ }).click();
     await page.keyboard.press("Escape");
     await expect(page.locator(".tx-grid .tx-hidden-row", { hasText: "SALARY" })).toBeVisible();
-    await page.locator(".tx-amount-filter__button").click();
+    await addFilter(page, "Amount");
     await expect(page.locator(".tx-amount-filter__scale")).toContainText("150000.00 ₽");
     await page.keyboard.press("Escape");
 
@@ -207,7 +214,7 @@ test("calendar endpoints, exact keyboard amounts and signs compose", async ({ pa
     await seed(user);
     await openApp(page, user);
     await gotoSection(page, "Transactions");
-    await page.getByRole("button", { name: "Date range", exact: true }).click();
+    await addFilter(page, "Date");
     await page.getByRole("button", { name: `1 June ${YEAR}`, exact: true }).click();
     await page.getByRole("button", { name: `10 June ${YEAR}`, exact: true }).click();
     await page.getByRole("button", { name: "Apply dates" }).click();
@@ -216,7 +223,7 @@ test("calendar endpoints, exact keyboard amounts and signs compose", async ({ pa
     await expect(row(page, "COFFEE POINT")).toBeVisible();
     await expect(row(page, "OLD PURCHASE")).toHaveCount(0);
 
-    await page.locator(".tx-amount-filter__button").click();
+    await addFilter(page, "Amount");
     const panel = page.locator(".tx-amount-filter");
     await panel.getByLabel("Minimum amount", { exact: true }).fill("-350,00");
     await panel.getByLabel("Maximum amount", { exact: true }).fill("-350.00");
@@ -260,7 +267,7 @@ test("a failed calendar download preserves the ledger and typed dates until relo
     await openApp(page, user);
     await gotoSection(page, "Transactions");
     await expect(rowCount(page)).toHaveCount(5);
-    await page.getByRole("button", { name: "Date range", exact: true }).click();
+    await addFilter(page, "Date");
     await expect(page.getByRole("alert")).toContainText("Calendar could not load");
     await page.getByLabel("From date").fill(`${YEAR}-06-01`);
     await page.getByLabel("To date").fill(`${YEAR}-06-10`);
@@ -294,7 +301,7 @@ test("Shift resizes both amount handles around the midpoint and clamps them toge
     }
     await openApp(page, user);
     await gotoSection(page, "Transactions");
-    await page.getByTitle("Filter by amount").click();
+    await addFilter(page, "Amount");
     const panel = page.locator(".tx-amount-filter");
     await expect(
         panel.getByText("Hold Shift while dragging to resize around the midpoint."),

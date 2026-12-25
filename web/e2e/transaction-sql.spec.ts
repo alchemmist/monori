@@ -4,7 +4,8 @@ test("SQL matches intersect ledger filters and survive an invalid draft", async 
     await page.goto("/demo/transactions");
     const rows = page.locator(".tx-grid .cat-row");
     await expect(rows.first()).toBeVisible();
-    await page.getByRole("button", { name: "SQL", exact: true }).click();
+    await page.getByRole("button", { name: "Add filter" }).click();
+    await page.getByRole("menuitem", { name: "SQL", exact: true }).click();
     const editor = page.getByLabel("SQL filter query");
     const run = async (sql: string) => {
         await editor.fill(sql);
@@ -29,7 +30,7 @@ test("SQL matches intersect ledger filters and survive an invalid draft", async 
     const search = page.getByLabel("Search description or comment");
     await search.fill("no-matching-description-in-demo");
     await expect(rows).toHaveCount(0);
-    await page.getByLabel("Clear SQL filter").click();
+    await page.getByLabel("Remove SQL filter").click();
     await expect(rows).toHaveCount(0);
     await search.fill("");
     await expect(rows.first()).toBeVisible();

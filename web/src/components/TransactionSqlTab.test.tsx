@@ -1,3 +1,4 @@
+import { addFilter } from "../test/transactionFilter.js";
 import TransactionSqlTab from "./TransactionSqlTab.jsx";
 import { localTables, LocalTable } from "../engine/localTable.js";
 import { expect, it, vi, beforeEach, afterEach } from "vitest";
@@ -50,7 +51,7 @@ async function open() {
             <TabHost />
         </>,
     );
-    await user.click(screen.getByRole("button", { name: "SQL" }));
+    await addFilter(user, "SQL");
     return user;
 }
 it("applies worker IDs and keeps the previous selection through errors, cancel and stale replies", async () => {

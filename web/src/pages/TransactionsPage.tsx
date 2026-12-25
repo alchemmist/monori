@@ -1,3 +1,4 @@
+import TransactionCount from "../components/TransactionCount.jsx";
 import { localTables } from "../engine/localTable.js";
 import { facets, ledgerTable } from "../engine/ledgerTable.js";
 import {
@@ -1797,7 +1798,7 @@ function TransactionList({ createRule }: TransactionsProps) {
             clear: () => useStore.setState({ sqlFilter: null }),
             control: (
                 <Button
-                    variant="default"
+                    variant={sql ? "light" : "default"}
                     leftSection={<Database width={14} height={14} aria-hidden />}
                     aria-pressed={Boolean(sql)}
                     onClick={() => openTab("transaction-sql", {}, "transaction-sql")}
@@ -1870,6 +1871,27 @@ function TransactionList({ createRule }: TransactionsProps) {
                     <h1 className="page-title" style={{ margin: 0 }}>
                         Transactions
                     </h1>
+                    <TransactionCount
+                        count={view?.count ?? filtered.length}
+                        rows={
+                            partial?.loaded ??
+                            (native ? snapshot.transactionsTotal! : snapshot.transactions.length)
+                        }
+                        progress={txProgress}
+                        live={link !== null}
+                        message={
+                            linkFailed
+                                ? "Link unavailable"
+                                : loadingLink
+                                  ? "Loading selection…"
+                                  : null
+                        }
+                    >
+                        {collection && linkedRows.ids.size < linkedRows.size && (
+                            <span>· {linkedRows.size - linkedRows.ids.size} unavailable</span>
+                        )}
+                        {showHidden && hiddenCount > 0 && <span>· {hiddenCount} hidden</span>}
+                    </TransactionCount>
                     <div className="tx-actions">
                         <FTextInput
                             value={query}
