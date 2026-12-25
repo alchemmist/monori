@@ -50,8 +50,8 @@ from monori.server.app.connectors.periods import SyncCapabilities
 from monori.server.app.connectors.preview import PREVIEW_HEADERS, preview_cipher, preview_key
 from monori.server.app.db_records import (
     RowTypeError,
-    row_enum,
     db_int,
+    row_enum,
     row_int,
     row_optional_int,
     row_optional_str,

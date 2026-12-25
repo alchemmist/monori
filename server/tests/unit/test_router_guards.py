@@ -9,10 +9,6 @@ from pathlib import Path
 import pytest
 from fastapi import HTTPException
 
-pytestmark = pytest.mark.skipif(
-    "MONORI_TEST_CLUSTER" in os.environ, reason="SQLite connector guards only"
-)
-
 import monori.server.app.db as dbmod
 from monori.server.app.auth import AuthenticatedUser
 from monori.server.app.routers.auth_router import (
@@ -22,6 +18,10 @@ from monori.server.app.routers.auth_router import (
 )
 from monori.server.app.routers.groups import GroupBody, GroupPatch, create_group, patch_group
 from monori.server.app.routers.sync_progress import Counters, checkpoint
+
+pytestmark = pytest.mark.skipif(
+    "MONORI_TEST_CLUSTER" in os.environ, reason="SQLite connector guards only"
+)
 
 
 def _tmp_db(tmp_path: Path) -> sqlite3.Connection:
@@ -72,11 +72,11 @@ def test_patch_me_rejects_a_user_vanishing_under_the_update(
     db.execute(
         f"""
         CREATE TRIGGER erase_patched_user AFTER UPDATE ON users
-        WHEN new.id = {user.id}
+        WHEN new.id = {int(user.id)}
         BEGIN
             DELETE FROM users WHERE id = new.id;
         END
-        """
+        """  # noqa: S608 - test-generated trigger interpolates an int user id only
     )
     db.commit()
     db.close()

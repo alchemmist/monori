@@ -12,6 +12,7 @@ from io import BytesIO
 import httpx2
 import pytest
 from fastapi.testclient import TestClient
+from openpyxl import Workbook
 from pydantic import TypeAdapter
 
 from monori.common import JsonObject, object_value
@@ -32,9 +33,7 @@ def _rpc(client: TestClient, bearer: str, method: str, params: JsonObject) -> ht
     )
 
 
-def test_account_type_null_falls_through_to_the_default(
-    client: TestClient, api: Api
-) -> None:
+def test_account_type_null_falls_through_to_the_default(client: TestClient) -> None:
     r = client.post("/api/accounts", json={"name": "Nullish", "type": None})
     assert r.status_code == 200, r.text
     account_id = TypeAdapter(IdResponse).validate_python(r.json()).id
@@ -199,8 +198,6 @@ def test_import_commit_accepts_an_explicit_body_account(client: TestClient, api:
 def test_workbook_preview_serializes_row_parse_errors(client: TestClient) -> None:
     # a fresh library workbook whose Transactions sheet lacks the required
     # columns parses far enough to report per-row parse errors verbatim
-    from openpyxl import Workbook
-
     wb = Workbook()
     ws = wb.active
     assert ws is not None
@@ -219,7 +216,8 @@ def test_workbook_preview_serializes_row_parse_errors(client: TestClient) -> Non
     )
     assert r.status_code == 200, r.text
     errors = r.json()["errors"]
-    assert errors and {"row", "error"} <= set(errors[0])
+    assert errors
+    assert {"row", "error"} <= set(errors[0])
 
 
 def test_mcp_duplicate_pairs_must_be_disjoint(client: TestClient, api: Api) -> None:
