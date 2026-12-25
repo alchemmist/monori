@@ -109,3 +109,44 @@ def test_limits_before_first_query(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(sqlite3, "connect", lambda _: db)
     assert sql_filter_worker.select_transactions("SELECT id FROM transactions", [], 100, 0) == []
     assert seen == [1000000, 64, 0]
+
+
+def test_cell_masks_blobs_infinities_and_overlong_text() -> None:
+    assert sql_filter_worker._cell(b"12345") == "[5 bytes]"
+    assert sql_filter_worker._cell(float("inf")) == "inf"
+    long_text = "a" * 300
+    truncated = sql_filter_worker._cell(long_text)
+    assert truncated == "a" * 255 + "…"
+
+
+def test_worker_protocol_columnar_page_for_queries_without_an_id(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    connect = sqlite3.connect
+
+    def isolated(path: str) -> sqlite3.Connection:
+        db = connect(path)
+        db.set_authorizer(
+            lambda action, name, *_: (
+                sqlite3.SQLITE_IGNORE
+                if action == sqlite3.SQLITE_PRAGMA and name == "hard_heap_limit"
+                else sqlite3.SQLITE_OK
+            )
+        )
+        return db
+
+    monkeypatch.setattr(sqlite3, "connect", isolated)
+    rows: list[list[int | str | None]] = [
+        [1, "2026-03-01", -20, "Coffee", "Bank", None, "", "", "USD", "", 0, 0, 0],
+        [2, "2026-03-02", -30, "Tea", "Bank", None, "", "", "USD", "", 0, 0, 0],
+    ]
+    expected: dict[str, object] = {
+        "columns": ["amount"],
+        "rows": [[-20]],
+        "truncated": True,
+    }
+    assert sql_filter_worker.select_transactions(
+        "SELECT amount FROM transactions", rows, 1, 0
+    ) == expected
+    page = sql_filter_worker.select_transactions("SELECT amount FROM transactions", rows, 10, 1)
+    assert page == {"columns": ["amount"], "rows": [[-30]], "truncated": False}

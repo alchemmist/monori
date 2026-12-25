@@ -47,8 +47,10 @@ def _cutoff(days: int) -> str:
     return (datetime.now(UTC) - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%S")
 
 
-def _count(c: dbmod.DatabaseConnection, sql: str) -> int:
-    row = c.execute(sql).fetchone()
+def _count(
+    c: dbmod.DatabaseConnection, sql: str, params: tuple[str, ...] = ()
+) -> int:
+    row = c.execute(sql, params).fetchone()
     if row is None:
         msg = "count query did not return an integer"
         raise RuntimeError(msg)
@@ -56,11 +58,7 @@ def _count(c: dbmod.DatabaseConnection, sql: str) -> int:
 
 
 def _count_since(c: dbmod.DatabaseConnection, sql: str, since: str) -> int:
-    row = c.execute(sql, (since,)).fetchone()
-    if row is None:
-        msg = "count query did not return an integer"
-        raise RuntimeError(msg)
-    return db_int(row[0], "count")
+    return _count(c, sql, (since,))
 
 
 @pydantic_dataclass(config=_CONFIG)
@@ -204,14 +202,6 @@ def overview() -> OverviewResponse:
     c = conn()
     try:
         cutoff7, cutoff30 = _cutoff(7), _cutoff(30)
-        active_row = c.execute(
-            "SELECT COUNT(*) FROM (SELECT user_id FROM feature_usage WHERE day >= ?"
-            " UNION SELECT user_id FROM activity_events WHERE created_at >= ?)",
-            (cutoff7[:10], cutoff7),
-        ).fetchone()
-        if active_row is None:
-            msg = "active user query did not return an integer"
-            raise RuntimeError(msg)
         return OverviewResponse(
             totals=AdminTotals(
                 users=_count(c, "SELECT COUNT(*) FROM users"),
@@ -230,7 +220,12 @@ def overview() -> OverviewResponse:
                 "SELECT COUNT(*) FROM users WHERE created_at >= ?",
                 cutoff30,
             ),
-            active_users_7d=db_int(active_row[0], "active_users"),
+            active_users_7d=_count(
+                c,
+                "SELECT COUNT(*) FROM (SELECT user_id FROM feature_usage WHERE day >= ?"
+                " UNION SELECT user_id FROM activity_events WHERE created_at >= ?)",
+                (cutoff7[:10], cutoff7),
+            ),
             registrations=[
                 RegistrationCount(month=row_str(r, "m"), count=row_int(r, "n"))
                 for r in c.execute(
