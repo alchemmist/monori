@@ -10,6 +10,7 @@ an in-process HTTP client: the index fallback, hashed assets under
 """
 
 import importlib
+import os
 from pathlib import Path
 
 import pytest
@@ -29,6 +30,7 @@ def test_spa_is_served_when_a_build_is_present(
     assets.mkdir(parents=True)
     (static / "index.html").write_text("<html>monori</html>", encoding="utf-8")
     (assets / "app.js").write_text("console.log('monori')", encoding="utf-8")
+    original_static_dir = os.environ.get("MONORI_STATIC_DIR")
     monkeypatch.setenv("MONORI_STATIC_DIR", str(static))
     try:
         reloaded = importlib.reload(main)
@@ -39,5 +41,8 @@ def test_spa_is_served_when_a_build_is_present(
         assert spa_client.get("/api/nope").status_code == 404
         assert spa_client.get("/api/nope").json() == {"detail": "Not Found"}
     finally:
-        monkeypatch.delenv("MONORI_STATIC_DIR")
+        if original_static_dir is None:
+            monkeypatch.delenv("MONORI_STATIC_DIR")
+        else:
+            monkeypatch.setenv("MONORI_STATIC_DIR", original_static_dir)
         importlib.reload(main)
