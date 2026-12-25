@@ -1796,7 +1796,7 @@ describe("TransactionsPage", () => {
                     description: "Hidden tx",
                     bankCategory: "",
                     mcc: "",
-                    categoryId: 2,
+                    categoryId: null,
                     accountId: 1,
                     transferId: null,
                     comment: "",
@@ -1815,7 +1815,8 @@ describe("TransactionsPage", () => {
         await user.click(screen.getByRole("checkbox", { name: /^Hidden/ }));
 
         expect(screen.getByText("Visible")).toBeInTheDocument();
-        expect(screen.getByText("Hidden tx")).toBeInTheDocument();
+        const row = screen.getByText("Hidden tx").closest("tr")!;
+        expect(within(row).getByText("—")).toBeVisible();
         expect(screen.getByRole("checkbox", { name: "Hidden (1)" })).not.toBeChecked();
     });
 
