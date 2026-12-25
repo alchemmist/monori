@@ -194,12 +194,15 @@ def test_link_and_split_preserve_legs_categories_and_metadata(
     assert service.list_transfers(ledger, 2) == []
 
     assert service.split(ledger, 2, transfer_id) is False
+    assert service.rejections(ledger, 1) == {(102, 101)}
     assert tx_state(ledger) == [(101, -5000, None, transfer_id), (102, 5000, None, transfer_id)]
     assert service.split(ledger, 1, transfer_id) is True
+    assert service.rejections(ledger, 1) == {(101, 102), (102, 101)}
     assert tx_state(ledger) == before
     assert service.list_transfers(ledger, 1) == []
     assert service.split(ledger, 1, transfer_id) is False
     assert service.link(ledger, 1, pair) != transfer_id
+    assert service.rejections(ledger, 1) == {(102, 101)}
 
 
 @pytest.mark.parametrize(
@@ -344,6 +347,7 @@ def test_detach_either_leg_restores_both_and_is_user_scoped(
     assert service.detach_leg(ledger, 2, leg) is False
     assert len(service.list_transfers(ledger, 1)) == 1
     assert service.detach_leg(ledger, 1, leg) is True
+    assert service.rejections(ledger, 1) == set()
     assert tx_state(ledger) == [(101, -5000, None, None), (102, 5000, 32, None)]
     assert service.list_transfers(ledger, 1) == []
     assert service.detach_leg(ledger, 1, leg) is False

@@ -695,7 +695,7 @@ impl Book {
                 v.push(json!({
                     "rule": "B1", "period": p.label(), "previous": money(previous)?,
                     "debt": money(debt)?, "income": money(m.income)?,"inflow":money(m.income+m.opening)?,
-                    "opening": money(m.opening)?, "late": money(m.late)?,
+                    "opening": money(m.opening)?, "transfers": money(m.transfers)?, "late": money(m.late)?,
                     "assigned": money(assigned)?, "available": money(available)?
                 }));
             }

@@ -71,7 +71,9 @@ Transfers between two budget accounts or two tracking accounts have no budget ef
 You can change **Exclude from budget** even after recording transactions. The
 budget and reports update for the account's entire history. Account balances
 and transfer links stay intact. A refund and its purchase must stay on the same
-side of the budget boundary. Account deletion cannot reassign transactions
+side of the budget boundary. If a change would separate them, Monori rejects
+it. To remove the link, select the refund on the Transactions page, choose
+**Unlink refund**, then retry the account change. Account deletion cannot reassign transactions
 across that boundary.
 
 ## Transfers
@@ -103,8 +105,10 @@ worth being wrong about. Merge those yourself from **Find transfers**.
 ### Splitting one apart
 
 Select the transfer and click **Unmerge** in the dock to undo the merge:
-both transactions stay in the ledger and get back whatever categories they
-carried before. Removing the money as well is **Delete both transactions**,
+both transactions stay in the ledger and recover their original categories
+if those categories still exist. Deleting a category also removes it from the
+saved classification, so that leg returns uncategorized. Automatic detection
+will not merge the same pair again. Removing the money as well is **Delete both transactions**,
 which is deliberately a separate action.
 
 ## Reconcile

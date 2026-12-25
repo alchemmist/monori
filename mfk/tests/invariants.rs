@@ -182,6 +182,7 @@ fn available_witness() {
                 assert_eq!(num(&step["late"]), late.remove(period).unwrap_or_default());
                 carried += num(&step["income"])
                     + num(&step["opening"])
+                    + num(&step["transfers"])
                     + num(&step["debt"])
                     + num(&step["late"])
                     - num(&step["assigned"]);

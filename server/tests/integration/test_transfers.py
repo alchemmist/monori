@@ -243,14 +243,20 @@ def test_delete_transfer_with_legs_rejects_an_incomplete_pair(api: Api, client: 
     assert client.delete(f"/api/transfers/{transfer_id}/with-legs").status_code == 409
 
 
-def test_split_frees_the_legs_to_be_linked_again(api: Api, client: TestClient) -> None:
+def test_split_prevents_automatic_but_not_manual_relink(api: Api, client: TestClient) -> None:
     a = api.default_account()
     b = api.account("Vault")
     out_id, in_id = pair(api, a, b)
-    first = client.post("/api/transfers/link", json={"outTxId": out_id, "inTxId": in_id}).json()
-    client.delete(f"/api/transfers/{first['transfer_id']}")
+    [first] = client.post("/api/transfers/detect").json()["merged"]
+
+    assert client.delete(f"/api/transfers/{first['id']}").status_code == 200
+    assert client.post("/api/transfers/detect").json() == {"merged": [], "suggested": 0}
+    assert api.tx_by(out_id).transfer_id is None
+    assert api.tx_by(in_id).transfer_id is None
+
     second = client.post("/api/transfers/link", json={"outTxId": out_id, "inTxId": in_id})
     assert second.status_code == 200
+    assert {row.id for row in legs(api, second.json()["transfer_id"])} == {out_id, in_id}
 
 
 @pytest.mark.parametrize(

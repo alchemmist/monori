@@ -465,6 +465,5 @@ def test_reject_hides_a_pair_from_both_sides_and_link_clears_it(
     assert service.candidates(ledger, USER_ID, 0) == []
 
     assert service.split(ledger, USER_ID, transfer_id) is True
-    assert [(row.out_tx_id, row.in_tx_id) for row in service.candidates(ledger, USER_ID, 0)] == [
-        (11, 12)
-    ]
+    assert service.rejections(ledger, USER_ID) == {(11, 12)}
+    assert service.detect(ledger, USER_ID) == ([], [])

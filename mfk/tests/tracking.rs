@@ -21,7 +21,7 @@ fn project(snapshot: &Value) -> Value {
     serde_json::from_str(
         &session.execute(
             &json!({"project":{
-                "from":"2026-01","as_of":"2026-02-28","known_at":"2026-02-28"
+                "from":"2026-01","as_of":"2026-02-28","known_at":"2026-02-28","explain":true
             }})
             .to_string(),
         ),
@@ -176,8 +176,17 @@ fn legacy_activity_indexes_transactions_not_budget_allocations() {
     let index: Value =
         serde_json::from_str(&calculate(&json!({"activity":input}).to_string())).unwrap();
     assert_eq!(index["value"], json!({"2026-1-2":"-20"}));
-    let budget = &project(&input)["effects"]["budget"];
-    assert_eq!(budget["months"]["2026-01"]["available"], "4450");
+    let effects = &project(&input)["effects"];
+    let step = effects["derivation"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|step| step["rule"] == "B1" && step["period"] == "2026-01")
+        .unwrap();
+    assert_eq!(step["transfers"], "-50");
+    assert_eq!(step["income"], "0");
+    assert_eq!(step["available"], "4450");
+    assert_eq!(effects["budget"]["months"]["2026-01"]["available"], "4450");
 }
 
 #[test]

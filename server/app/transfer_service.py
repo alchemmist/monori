@@ -239,11 +239,12 @@ def link(
     return transfer_id
 
 
-def split(c: DatabaseConnection, uid: int, transfer_id: str) -> bool:
+def split(c: DatabaseConnection, uid: int, transfer_id: str, *, reject_pair: bool = True) -> bool:
     """
-    Undo a merge: both transactions stay, get their categories back and stop.
+    Restore both transactions and their categories after undoing a merge.
 
-    pointing at the transfer. Returns False when the transfer is not the user's.
+    An explicit split rejects the pair so detection cannot undo the user's choice.
+    Detaching a leg for deletion is not a rejection.
     """
     begin_write(c)
     raw_row = c.execute(
@@ -254,6 +255,8 @@ def split(c: DatabaseConnection, uid: int, transfer_id: str) -> bool:
     if raw_row is None:
         return False
     row = TransferSplitRecord.from_row(raw_row)
+    if reject_pair:
+        reject(c, uid, row.out_tx_id, row.in_tx_id)
     for category, tx_id, sign in (
         (row.out_category_id, row.out_tx_id, -1),
         (row.in_category_id, row.in_tx_id, 1),
@@ -283,7 +286,7 @@ def detach_leg(c: DatabaseConnection, uid: int, tx_id: int) -> bool:
     ).fetchone()
     if row is None:
         return False
-    return split(c, uid, db_str(row["id"], "id"))
+    return split(c, uid, db_str(row["id"], "id"), reject_pair=False)
 
 
 def reject(c: DatabaseConnection, uid: int, out_tx_id: int, in_tx_id: int) -> None:
