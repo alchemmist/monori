@@ -1,0 +1,14 @@
+query($owner:String!, $repo:String!, $sha:String!) {
+  repository(owner:$owner, name:$repo) {
+    object(expression:$sha) {
+      ... on Commit {
+        associatedPullRequests(first:5) {
+          nodes {
+            number title body merged baseRefName
+            closingIssuesReferences(first:5) { nodes { number title body url } }
+          }
+        }
+      }
+    }
+  }
+}
