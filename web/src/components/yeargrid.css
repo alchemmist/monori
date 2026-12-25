@@ -9,7 +9,11 @@
    --yg-top (the pane's document offset) is measured in YearGrid.jsx. */
 .year-grid-wrap {
     --yg-bottom-inset: 0px;
-    --ledger-divider: color-mix(in srgb, var(--m-text) var(--ledger-divider-opacity), var(--m-surface));
+    --ledger-divider: color-mix(
+        in srgb,
+        var(--m-text) var(--ledger-divider-opacity),
+        var(--m-surface)
+    );
     --yg-name-width: 210px;
 
     box-sizing: border-box;
