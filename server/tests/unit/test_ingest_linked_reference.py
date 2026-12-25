@@ -9,7 +9,7 @@ from monori.server.app.connectors.base import SyncRow
 from monori.server.app.ingest import period_deltas
 
 
-def _first_id(c: sqlite3.Connection, sql: str, params: tuple[object, ...] = ()) -> int:
+def _first_id(c: sqlite3.Connection, sql: str, params: tuple[str | int, ...] = ()) -> int:
     row = c.execute(sql, params).fetchone()
     assert row is not None
     return int(row[0])
@@ -68,7 +68,6 @@ def test_midnight_detail_reference_without_receipt_refines_the_stored_stamp(
     assert delta[account].rows == [fresh]
     assert delta[account].skipped == 0
 
-    # detail references far outside the midnight window keep the sheet stamp
     far_epoch_ms = str(int(dt.datetime(2026, 1, 1, 12, 0, tzinfo=dt.UTC).timestamp() * 1000))
     far_ref = f"tbank:detail:9:{far_epoch_ms}"
     assert tbank_operation_stamp("2026-01-05T00:00:00", far_ref) == "2026-01-05T00:00:00"

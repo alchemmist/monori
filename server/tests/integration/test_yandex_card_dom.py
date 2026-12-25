@@ -98,7 +98,12 @@ def test_detail_waits_for_a_late_dialog_and_a_masked_card() -> None:
     with pytest.importorskip("playwright.sync_api").sync_playwright() as runtime:
         browser = runtime.chromium.launch()
         page = browser.new_page()
-        page.route("**/*", lambda route: route.fulfill(content_type="text/html", body=_BASE_HTML.replace("SCRIPT", script)))
+        page.route(
+            "**/*",
+            lambda route: route.fulfill(
+                content_type="text/html", body=_BASE_HTML.replace("SCRIPT", script)
+            ),
+        )
         page.goto(YandexPayConnector.HISTORY_URL + "?filterId=test")
         card, stage = _detail_card(page, "yandex_pay:history:test:detail:one")
         assert (card, stage) == ("*0012", "pay_card_found")
@@ -125,7 +130,12 @@ def test_detail_reports_an_unmasked_source() -> None:
     with pytest.importorskip("playwright.sync_api").sync_playwright() as runtime:
         browser = runtime.chromium.launch()
         page = browser.new_page()
-        page.route("**/*", lambda route: route.fulfill(content_type="text/html", body=_BASE_HTML.replace("SCRIPT", script)))
+        page.route(
+            "**/*",
+            lambda route: route.fulfill(
+                content_type="text/html", body=_BASE_HTML.replace("SCRIPT", script)
+            ),
+        )
         page.goto(YandexPayConnector.HISTORY_URL + "?filterId=test")
         card, stage = _detail_card(page, "yandex_pay:history:test:detail:one")
         assert (card, stage) == ("", "pay_card_missing")
@@ -149,7 +159,12 @@ def test_detail_without_a_navigation_is_reported() -> None:
     with pytest.importorskip("playwright.sync_api").sync_playwright() as runtime:
         browser = runtime.chromium.launch()
         page = browser.new_page()
-        page.route("**/*", lambda route: route.fulfill(content_type="text/html", body=_BASE_HTML.replace("SCRIPT", script)))
+        page.route(
+            "**/*",
+            lambda route: route.fulfill(
+                content_type="text/html", body=_BASE_HTML.replace("SCRIPT", script)
+            ),
+        )
         page.goto(YandexPayConnector.HISTORY_URL + "?filterId=test")
         card, stage = _detail_card(page, "yandex_pay:history:test:detail:one")
         assert (card, stage) == ("", "pay_card_no_navigation")
@@ -175,7 +190,12 @@ def test_detail_never_coming_back_is_a_read_failure() -> None:
     with pytest.importorskip("playwright.sync_api").sync_playwright() as runtime:
         browser = runtime.chromium.launch()
         page = browser.new_page()
-        page.route("**/*", lambda route: route.fulfill(content_type="text/html", body=_BASE_HTML.replace("SCRIPT", script)))
+        page.route(
+            "**/*",
+            lambda route: route.fulfill(
+                content_type="text/html", body=_BASE_HTML.replace("SCRIPT", script)
+            ),
+        )
         page.goto(YandexPayConnector.HISTORY_URL + "?filterId=test")
         with pytest.raises(PublicConnectorError):
             _detail_card(page, "yandex_pay:history:test:detail:one")
@@ -189,7 +209,12 @@ def test_detail_reports_a_scoped_history_url() -> None:
     with pytest.importorskip("playwright.sync_api").sync_playwright() as runtime:
         browser = runtime.chromium.launch()
         page = browser.new_page()
-        page.route("**/*", lambda route: route.fulfill(content_type="text/html", body=_BASE_HTML.replace("SCRIPT", "")))
+        page.route(
+            "**/*",
+            lambda route: route.fulfill(
+                content_type="text/html", body=_BASE_HTML.replace("SCRIPT", "")
+            ),
+        )
         page.goto(
             YandexPayConnector.HISTORY_URL + "?filterId=test&modal=detail:one",
             wait_until="domcontentloaded",
@@ -222,7 +247,12 @@ def test_detail_retries_once_while_a_dialog_is_busy() -> None:
     with pytest.importorskip("playwright.sync_api").sync_playwright() as runtime:
         browser = runtime.chromium.launch()
         page = browser.new_page()
-        page.route("**/*", lambda route: route.fulfill(content_type="text/html", body=_BASE_HTML.replace("SCRIPT", script)))
+        page.route(
+            "**/*",
+            lambda route: route.fulfill(
+                content_type="text/html", body=_BASE_HTML.replace("SCRIPT", script)
+            ),
+        )
         page.goto(YandexPayConnector.HISTORY_URL + "?filterId=test")
         card, stage = _detail_card(page, "yandex_pay:history:test:detail:one")
         assert (card, stage) == ("*0012", "pay_card_found")
@@ -241,7 +271,12 @@ def test_card_enrichment_stops_when_the_budget_is_spent() -> None:
     with pytest.importorskip("playwright.sync_api").sync_playwright() as runtime:
         browser = runtime.chromium.launch()
         page = browser.new_page()
-        page.route("**/*", lambda route: route.fulfill(content_type="text/html", body=_BASE_HTML.replace("SCRIPT", "")))
+        page.route(
+            "**/*",
+            lambda route: route.fulfill(
+                content_type="text/html", body=_BASE_HTML.replace("SCRIPT", "")
+            ),
+        )
         page.goto(YandexPayConnector.HISTORY_URL + "?filterId=test")
         assert connector._read_cards(page, list(rows), 0.0) == 0.0
         assert rows[-1].card == ""
@@ -303,7 +338,9 @@ def test_detail_rejects_an_unroutable_reference() -> None:
         page = browser.new_page()
         page.route(
             "**/*",
-            lambda route: route.fulfill(content_type="text/html", body=_BASE_HTML.replace("SCRIPT", "")),
+            lambda route: route.fulfill(
+                content_type="text/html", body=_BASE_HTML.replace("SCRIPT", "")
+            ),
         )
         page.goto(YandexPayConnector.HISTORY_URL + "?filterId=test")
         card, stage = _detail_card(page, "yandex_pay:history::detail:")
@@ -335,7 +372,12 @@ def test_detail_drifting_to_another_operation_is_a_read_failure() -> None:
     with pytest.importorskip("playwright.sync_api").sync_playwright() as runtime:
         browser = runtime.chromium.launch()
         page = browser.new_page()
-        page.route("**/*", lambda route: route.fulfill(content_type="text/html", body=_BASE_HTML.replace("SCRIPT", script)))
+        page.route(
+            "**/*",
+            lambda route: route.fulfill(
+                content_type="text/html", body=_BASE_HTML.replace("SCRIPT", script)
+            ),
+        )
         page.goto(YandexPayConnector.HISTORY_URL + "?filterId=test")
         with pytest.raises(PublicConnectorError):
             _detail_card(page, "yandex_pay:history:test:detail:one")
@@ -365,7 +407,12 @@ def test_detail_returning_the_wrong_operation_is_a_read_failure() -> None:
     with pytest.importorskip("playwright.sync_api").sync_playwright() as runtime:
         browser = runtime.chromium.launch()
         page = browser.new_page()
-        page.route("**/*", lambda route: route.fulfill(content_type="text/html", body=_BASE_HTML.replace("SCRIPT", script)))
+        page.route(
+            "**/*",
+            lambda route: route.fulfill(
+                content_type="text/html", body=_BASE_HTML.replace("SCRIPT", script)
+            ),
+        )
         page.goto(YandexPayConnector.HISTORY_URL + "?filterId=test")
         with pytest.raises(PublicConnectorError):
             _detail_card(page, "yandex_pay:history:test:detail:one")
@@ -389,7 +436,12 @@ def test_busy_dialog_that_steals_the_url_is_a_read_failure() -> None:
     with pytest.importorskip("playwright.sync_api").sync_playwright() as runtime:
         browser = runtime.chromium.launch()
         page = browser.new_page()
-        page.route("**/*", lambda route: route.fulfill(content_type="text/html", body=_BASE_HTML.replace("SCRIPT", script)))
+        page.route(
+            "**/*",
+            lambda route: route.fulfill(
+                content_type="text/html", body=_BASE_HTML.replace("SCRIPT", script)
+            ),
+        )
         page.goto(YandexPayConnector.HISTORY_URL + "?filterId=test")
         with pytest.raises(PublicConnectorError):
             _detail_card(page, "yandex_pay:history:test:detail:one")
@@ -411,7 +463,12 @@ def test_detail_with_a_dialog_that_stays_busy_reports_pay_card_busy() -> None:
     with pytest.importorskip("playwright.sync_api").sync_playwright() as runtime:
         browser = runtime.chromium.launch()
         page = browser.new_page()
-        page.route("**/*", lambda route: route.fulfill(content_type="text/html", body=_BASE_HTML.replace("SCRIPT", script)))
+        page.route(
+            "**/*",
+            lambda route: route.fulfill(
+                content_type="text/html", body=_BASE_HTML.replace("SCRIPT", script)
+            ),
+        )
         page.goto(YandexPayConnector.HISTORY_URL + "?filterId=test")
         card, stage = _detail_card(page, "yandex_pay:history:test:detail:one")
         assert (card, stage) == ("", "pay_card_busy")
@@ -439,7 +496,12 @@ def test_detail_with_a_permanently_busy_dialog_reports_no_dialog() -> None:
     with pytest.importorskip("playwright.sync_api").sync_playwright() as runtime:
         browser = runtime.chromium.launch()
         page = browser.new_page()
-        page.route("**/*", lambda route: route.fulfill(content_type="text/html", body=_BASE_HTML.replace("SCRIPT", script)))
+        page.route(
+            "**/*",
+            lambda route: route.fulfill(
+                content_type="text/html", body=_BASE_HTML.replace("SCRIPT", script)
+            ),
+        )
         page.goto(YandexPayConnector.HISTORY_URL + "?filterId=test")
         card, stage = _detail_card(page, "yandex_pay:history:test:detail:one")
         assert (card, stage) == ("", "pay_card_no_dialog")

@@ -82,12 +82,10 @@ def test_goal_status_patch_rejects_archived_and_applies_achieved(
     assert r.status_code == 200, r.text
     category = TypeAdapter(IdResponse).validate_python(r.json()).id
     assert category is not None
-    r = client.patch(
-        f"/api/categories/{category}", json={"goalStatus": "archived"})
+    r = client.patch(f"/api/categories/{category}", json={"goalStatus": "archived"})
     assert r.status_code == 400
     assert r.json()["detail"] == "goalStatus must be 'active' or 'achieved'"
-    r = client.patch(
-        f"/api/categories/{category}", json={"goalStatus": "achieved"})
+    r = client.patch(f"/api/categories/{category}", json={"goalStatus": "achieved"})
     assert r.status_code == 200, r.text
 
 
@@ -118,19 +116,13 @@ def test_delete_category_used_by_splits_is_refused(client: TestClient, api: Api)
     assert r.json()["detail"] == "category is used by transaction splits; merge it first"
 
 
-def test_split_rejections_report_missing_and_transfer_parents(
-    client: TestClient, api: Api
-) -> None:
+def test_split_rejections_report_missing_and_transfer_parents(client: TestClient, api: Api) -> None:
     other = api.account("Second")
     r = client.put("/api/transactions/999999/splits", json={"parts": []})
     assert r.status_code == 404
     assert r.json()["detail"] == "transaction not found"
     api.transfer(other, api.default_account(), 500, date="2026-01-02T09:00:00")
-    legs = [
-        t.id
-        for t in api.snapshot().transactions
-        if t.transfer_id is not None
-    ]
+    legs = [t.id for t in api.snapshot().transactions if t.transfer_id is not None]
     assert legs
     r = client.put(f"/api/transactions/{legs[0]}/splits", json={"parts": []})
     assert r.status_code == 400
@@ -203,7 +195,6 @@ def test_workbook_preview_serializes_row_parse_errors(client: TestClient) -> Non
     ws["A1"] = "Date"
     ws["B1"] = "Operation amount"
     ws["C1"] = "Description"
-    # row 2 is blank, so the two bad rows must be reported as 3 and 4
     ws["A3"] = "nonsense"
     ws["B3"] = "not-an-amount"
     ws["C3"] = "Lenta"

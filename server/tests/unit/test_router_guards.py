@@ -69,15 +69,14 @@ def test_patch_me_rejects_a_user_vanishing_under_the_update(
 ) -> None:
     db = _tmp_db(tmp_path)
     user = _user(db)
-    db.execute(
-        f"""
+    erase_patched_user = """
         CREATE TRIGGER erase_patched_user AFTER UPDATE ON users
-        WHEN new.id = {int(user.id)}
+        WHEN new.email = 'u@e.co'
         BEGIN
             DELETE FROM users WHERE id = new.id;
         END
-        """  # noqa: S608 - test-generated trigger interpolates an int user id only
-    )
+        """
+    db.execute(erase_patched_user)
     db.commit()
     db.close()
     monkeypatch.setattr(dbmod, "DB_PATH", str(tmp_path / "t.db"))

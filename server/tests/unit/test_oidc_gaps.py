@@ -44,10 +44,7 @@ def test_discovery_retries_once_when_the_endpoint_stalls(
                 body = json.dumps({"token_endpoint": url + "/token"}).encode()
                 second.sendall(
                     b"HTTP/1.0 200 OK\r\nContent-Type: application/json\r\n"
-                    b"Content-Length: "
-                    + str(len(body)).encode()
-                    + b"\r\n\r\n"
-                    + body
+                    b"Content-Length: " + str(len(body)).encode() + b"\r\n\r\n" + body
                 )
             responder_done.set()
 

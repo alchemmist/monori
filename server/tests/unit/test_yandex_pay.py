@@ -2088,7 +2088,7 @@ def test_card_detail_diagnoses_skipped_link_without_dismissing_dialog(
     ],
 )
 def test_wait_for_card_maps_dialog_states_to_diagnostic_stages(
-    value: object, card: str, stage: str
+    value: str | None, card: str, stage: str
 ) -> None:
     before = YandexPayConnector.HISTORY_URL + "?filterId=test"
     page = Mock(url=before + "&modal=expected")

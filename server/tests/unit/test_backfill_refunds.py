@@ -210,11 +210,12 @@ def test_cli_requires_exactly_one_database_target(
     monkeypatch: pytest.MonkeyPatch,
     history: tuple[sqlite3.Connection, Statement],
 ) -> None:
-    """Refuse to run when both database targets are set.
+    """
+    Refuse to run when both database targets are set.
 
-    The target-count check in ``main`` runs before any connection is opened,
-    so ``MONORI_DATABASE_URL`` never points at a live host here; this is not
-    a connectivity test.
+    The target-count check in ``main`` runs before any connection is opened, so
+    ``MONORI_DATABASE_URL`` never points at a live host here; this is not a
+    connectivity test.
     """
     c, _ = history
     del c
