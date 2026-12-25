@@ -6,6 +6,7 @@ from collections.abc import Iterator
 
 import pytest
 
+from monori.server.app import sync_lease
 from monori.server.app.db_records import RowTypeError, RowValueError
 from monori.server.app.deps import serialize_transactions, snapshot
 
@@ -191,8 +192,9 @@ def test_serialize_transactions_refund_link_round_trips() -> None:
     assert by_id[1].refund_amounts == {2: 750}
 
 
-def test_snapshot_validates_count_under_the_count_label() -> None:
+def test_snapshot_validates_count_under_the_count_label(monkeypatch: pytest.MonkeyPatch) -> None:
     """transactions_total must be a validated int; the COUNT label must be ``count``."""
+    monkeypatch.setattr(sync_lease, "database_time", lambda _conn: 1_800_000_000)
     assert snapshot(_SnapshotConn("int"), 1, tx_limit=0).transactions_total == 7
     with pytest.raises(RowTypeError) as excinfo:
         snapshot(_SnapshotConn("text"), 1, tx_limit=0)
