@@ -1,5 +1,5 @@
 """
-Transfer Monori revisions 0021 through 0043 into an empty PostgreSQL database atomically.
+Transfer Monori revisions 0021 through 0044 into an empty PostgreSQL database atomically.
 
 Usage: DATABASE_URL (from secret) python scripts/import_postgres_0021.py /path/to/monori.db
 The source is opened read-only. Use a cold source for the final switch.
@@ -73,7 +73,8 @@ def transfer(src, dst):
         "0040_announcements.sql",
         "0041_dashboard_layouts.sql",
         "0042_ledger_revision.sql",
-        "0043_fns_receipts.sql",
+        "0043_tracking_accounts.sql",
+        "0044_fns_receipts.sql",
     )
     supported = {name[:4] for name in (SCHEMA.name, *migrations, after_copy)}
     if len(versions) != 1 or versions[0][0] not in supported:

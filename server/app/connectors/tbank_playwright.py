@@ -452,11 +452,6 @@ class TBankPlaywrightConnector(PlaywrightConnector):
         return False
 
     def _navigate_home(self, page: _Page) -> None:
-        """
-        Bound recovery from the caller thread as well as inside Playwright.
-
-        Firefox can stall even on a DOM query after a navigation timeout.
-        """
         try:
             page.goto(self.URL_HOME, wait_until="domcontentloaded")
         except PlaywrightTimeoutError:
@@ -721,11 +716,7 @@ class TBankPlaywrightConnector(PlaywrightConnector):
             _check_location(page, url)
 
     def _read_operations(self, page: _Page, plan: PullPlan | None, url: str) -> list[SyncRow]:
-        """
-        Try the dedicated feed before a linkless export.
-
-        Validate against the original URL, including account and both date bounds.
-        """
+        """Try the dedicated feed with the original filters before a linkless export."""
         try:
             return read_feed(page, plan, url)
         except FeedUnavailableError:

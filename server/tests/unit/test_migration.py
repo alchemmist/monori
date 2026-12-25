@@ -20,7 +20,7 @@ from monori.server.tests.refund_history import add_part_link, seed_refund_histor
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-HEAD = "0043"
+HEAD = "0044"
 assert LEGACY_REVISIONS[-1] == "0006"
 
 OLD_SCHEMA = """
@@ -938,17 +938,18 @@ def test_fns_receipts_block_lossy_downgrade(tmp_path: pathlib.Path) -> None:
         db.commit()
     cfg = _alembic_config(path)
     with pytest.raises(RuntimeError, match="Archive and remove FNS receipts"):
-        command.downgrade(cfg, "0042")
+        command.downgrade(cfg, "0043")
     with closing(sqlite3.connect(path)) as db:
-        assert _revision(db) == "0043"
+        assert _revision(db) == HEAD
         assert db.execute("SELECT receipt_id, manual FROM fns_receipts").fetchall() == [
             ("receipt", 1)
         ]
         db.execute("DELETE FROM fns_receipts")
         db.commit()
-    command.downgrade(cfg, "0042")
+    command.downgrade(cfg, "0043")
     with closing(sqlite3.connect(path)) as db:
-        assert _revision(db) == "0042"
+        assert _revision(db) == "0043"
+        assert "off_budget" in {row[1] for row in db.execute("PRAGMA table_info(accounts)")}
         assert not db.execute("SELECT 1 FROM sqlite_schema WHERE name='fns_receipts'").fetchone()
 
 

@@ -275,7 +275,6 @@ class _StoredDetail:
 
 
 def _compatible_detail(row: SyncRow, stored: _StoredDetail, linked: set[str]) -> bool:
-    """Treat midnight in date-only bank headings as an unknown time."""
     if (row.currency or stored.default) != stored.currency:
         return False
     if not _compatible_card_ref(row, stored.ref, linked):

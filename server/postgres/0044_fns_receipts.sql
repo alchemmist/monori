@@ -7,4 +7,4 @@ CREATE TABLE IF NOT EXISTS fns_receipts (
   PRIMARY KEY (user_id, receipt_id),
   UNIQUE (user_id, transaction_id)
 );
-UPDATE alembic_version SET version_num = '0043' WHERE version_num = '0042';
+UPDATE alembic_version SET version_num = '0044' WHERE version_num = '0043';

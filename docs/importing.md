@@ -136,7 +136,7 @@ Unlinking also excludes the receipt; you can still select it manually.
 Sync preserves these decisions. If an existing ID has different metadata,
 Monori rejects the entire batch without advancing the last sync time.
 
-### SQLite rollback across revision 0043
+### SQLite rollback across revision 0044
 
 Stop all writers. Use the SQLite CLI `.backup` command to take a full database
 backup in a private location. Record the row count in `fns_receipts` and the

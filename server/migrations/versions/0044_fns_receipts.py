@@ -3,8 +3,8 @@
 
 from alembic import op
 
-revision = "0043"
-down_revision = "0042"
+revision = "0044"
+down_revision = "0043"
 branch_labels = None
 depends_on = None
 
@@ -27,6 +27,6 @@ CREATE TABLE IF NOT EXISTS fns_receipts (
 def downgrade() -> None:
     """Protect manually confirmed links."""
     if op.get_bind().exec_driver_sql("SELECT 1 FROM fns_receipts LIMIT 1").first():
-        msg = "Archive and remove FNS receipts before downgrading to 0042"
+        msg = "Archive and remove FNS receipts before downgrading to 0043"
         raise RuntimeError(msg)
     op.execute("DROP TABLE fns_receipts")

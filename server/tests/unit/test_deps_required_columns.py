@@ -162,9 +162,7 @@ class _SnapshotConn:
     def cursor(self) -> _SnapshotCursor:
         return _SnapshotCursor(self._count_mode)
 
-    def execute(self, sql: str, _params: tuple = ()) -> _EmptyResult | sqlite3.Cursor:
-        if "AS epoch" in sql:
-            return _new_conn().execute("SELECT 1 AS epoch")
+    def execute(self, _sql: str, _params: tuple) -> _EmptyResult:
         return _EmptyResult()
 
 
