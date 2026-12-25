@@ -6,10 +6,14 @@ import json
 import runpy
 import sqlite3
 import sys
+from typing import TYPE_CHECKING
 
 import pytest
 
 from monori.server.app import sql_filter_worker
+
+if TYPE_CHECKING:
+    from monori.server.app.sql_filter_worker import Cell
 
 
 @pytest.mark.parametrize(
@@ -140,7 +144,7 @@ def test_worker_protocol_columnar_page_for_queries_without_an_id(
         [1, "2026-03-01", -20, "Coffee", "Bank", None, "", "", "USD", "", 0, 0, 0],
         [2, "2026-03-02", -30, "Tea", "Bank", None, "", "", "USD", "", 0, 0, 0],
     ]
-    expected: dict[str, object] = {
+    expected: dict[str, list[str] | list[list[Cell]] | bool] = {
         "columns": ["amount"],
         "rows": [[-20]],
         "truncated": True,
