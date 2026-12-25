@@ -98,11 +98,16 @@ def _adopt_unversioned(
     if current_tables <= tables:
         conn = sqlite3.connect(path)
         try:
-            actual_schema = _schema_signature(conn, current_tables)
+            if _schema_signature(conn, current_tables) != current_schema:
+                raise RuntimeError(INCOMPATIBLE_SCHEMA_MESSAGE)
+            # Stamping the current schema skips the data-only migration 0045.
+            conn.execute(
+                "UPDATE transactions SET category_id=NULL"
+                " WHERE transfer_id IS NOT NULL AND category_id IS NOT NULL"
+            )
+            conn.commit()
         finally:
             conn.close()
-        if actual_schema != current_schema:
-            raise RuntimeError(INCOMPATIBLE_SCHEMA_MESSAGE)
         command.stamp(cfg, "head")
         return
     if 0 <= user_version < len(LEGACY_REVISIONS):

@@ -191,6 +191,39 @@ def test_bootstrap_recovers_after_schema_creation_before_stamp(
         conn.close()
 
 
+def test_adopting_current_schema_clears_only_live_transfer_categories(
+    tmp_path: pathlib.Path,
+) -> None:
+    path = tmp_path / "unstamped.db"
+    raw = sqlite3.connect(path)
+    try:
+        raw.executescript(SCHEMA_PATH.read_text())
+        raw.executescript("""
+            INSERT INTO accounts (id,name) VALUES (10,'Cash'),(11,'Vault');
+            INSERT INTO transactions (id,date,amount,account_id,category_id,transfer_id,hash)
+            VALUES (1,'2026-01-03',-100,10,1,'legacy','out'),
+                   (2,'2026-01-03',100,11,NULL,'legacy','in'),
+                   (3,'2026-01-04',-50,10,1,NULL,'purchase');
+            INSERT INTO transfers (id,user_id,out_tx_id,in_tx_id,out_category_id,created_at)
+            VALUES ('legacy',1,1,2,2,'2026-01-03');
+        """)
+    finally:
+        raw.close()
+    conn = connect(path)
+    try:
+        assert _revision(conn) == HEAD
+        assert [
+            row[0] for row in conn.execute("SELECT category_id FROM transactions ORDER BY id")
+        ] == [
+            None,
+            None,
+            1,
+        ]
+        assert conn.execute("SELECT out_category_id FROM transfers").fetchone()[0] == 2
+    finally:
+        conn.close()
+
+
 def test_bootstrap_rejects_current_schema_missing_an_index(tmp_path: pathlib.Path) -> None:
     db_path = tmp_path / "missing-index.db"
     raw = sqlite3.connect(db_path)

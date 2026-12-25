@@ -10,6 +10,8 @@ The importer preserves SQLite revisions 0021–0045. An existing PostgreSQL depl
 
 Complete migrations and grants first. Deploy the API with its native kernel and the matching web bundle together while access is paused. Both must use MFKB v2 (`02 03`); a stale WASM decoder rejects new budget packets. Ask users to reload open tabs when access resumes.
 
+Update independent API clients before resuming writes. Omit `categoryId` entirely (even when null) from requests to `POST /api/transfers`, `POST /api/transfers/link` and `POST /api/transfers/from-transaction/{transaction_id}`. These endpoints reject the old field with HTTP 422. Transfers no longer accept a budget category.
+
 ### Upgrading from 0042, 0043 or 0044 and recovering from a failed deployment
 
 1. Stop all writers, including sync workers. Take a consistent backup and test restoring it to an isolated database. Check `SELECT version_num FROM alembic_version`, compare ledger counts and account balances, and smoke-test the matching application there with sync disabled.

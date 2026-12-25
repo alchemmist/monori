@@ -175,6 +175,15 @@ def link(
     if out_row is None or in_row is None:
         msg = "unknown transaction"
         raise LinkError(msg)
+    if (
+        request.origin == "matched"
+        and c.execute(
+            "SELECT 1 FROM transfer_rejections WHERE out_tx_id=? AND in_tx_id=?",
+            (request.out_tx_id, request.in_tx_id),
+        ).fetchone()
+    ):
+        msg = "transfer pair was rejected"
+        raise LinkError(msg)
     if out_row.amount >= 0 or in_row.amount <= 0:
         msg = "a transfer needs one outflow and one inflow"
         raise LinkError(msg)

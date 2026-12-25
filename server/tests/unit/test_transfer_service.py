@@ -466,6 +466,24 @@ def test_detect_honors_custom_auto_and_suggestion_windows(ledger: sqlite3.Connec
     assert suggested == []
 
 
+def test_detect_skips_stale_candidate_after_split(
+    ledger: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pair = add_pair(ledger)
+    stale = service.candidates(ledger, 1)
+    [first], _ = service.detect(ledger, 1)
+    assert service.split(ledger, 1, first.id)
+    ledger.commit()
+
+    monkeypatch.setattr(service, "candidates", lambda *_args: stale)
+    assert service.detect(ledger, 1) == ([], [])
+    assert service.rejections(ledger, 1) == {(101, 102)}
+    assert tx_state(ledger) == [(101, -5000, None, None), (102, 5000, None, None)]
+
+    service.link(ledger, 1, pair)
+    assert service.rejections(ledger, 1) == set()
+
+
 def test_detect_skips_unlinkable_pair_and_continues(ledger: sqlite3.Connection) -> None:
     add_pair(ledger)
     add_tx(ledger, 103, -7000, 11)

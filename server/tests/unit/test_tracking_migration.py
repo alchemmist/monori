@@ -1,5 +1,6 @@
 # Copyright (c) 2026
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -54,7 +55,7 @@ def test_upgrade_clears_only_live_transfer_categories(tmp_path: Path) -> None:
     seed_refund_history(path)
     config = _alembic_config(path)
     command.upgrade(config, "0044")
-    with sqlite3.connect(path) as connection:
+    with closing(sqlite3.connect(path)) as connection, connection:
         connection.executescript("""
             INSERT INTO accounts (id,user_id,name,off_budget) VALUES (11,1,'Vault',1);
             INSERT INTO transactions (id,date,amount,account_id,category_id,transfer_id,hash)
@@ -64,7 +65,7 @@ def test_upgrade_clears_only_live_transfer_categories(tmp_path: Path) -> None:
             VALUES ('legacy',1,5,6,2,'2026-01-03');
         """)
     command.upgrade(config, "head")
-    with sqlite3.connect(path) as connection:
+    with closing(sqlite3.connect(path)) as connection:
         assert connection.execute(
             "SELECT id,amount,category_id,transfer_id FROM transactions WHERE id IN (1,5,6)"
             " ORDER BY id"

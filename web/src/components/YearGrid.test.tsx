@@ -209,10 +209,34 @@ describe("YearGrid", () => {
         expect(props.setCollapsed).not.toHaveBeenCalled();
     });
 
+    it("separates net transfers from income starting with the first January", () => {
+        const { props, rerender } = renderGrid();
+        props.res.income[0] = 4_550_00;
+        props.res.available[0] = 4_500_00;
+        props.res.available.fill(4_580_00, 1);
+        props.res.income[1] = 30_00;
+
+        rerender(<YearGrid {...props} />);
+
+        expect(screen.getByText("Net transfers in Jan").previousSibling).toHaveTextContent(/^-50$/);
+        expect(screen.getByText("Income for Feb").previousSibling).toHaveTextContent(/^30$/);
+        expect(screen.getByText("Net transfers in Feb").previousSibling).toHaveTextContent(/^50$/);
+    });
+
+    it("does not infer a transfer from an incomplete December", () => {
+        const { props, rerender } = renderGrid();
+        props.res.available.fill(600_00);
+        const prevRes = { ...props.res, year: year - 1, available: [], cashDeficit: [] };
+
+        rerender(<YearGrid {...props} prevRes={prevRes} />);
+
+        expect(screen.queryByText("Net transfers in Jan")).not.toBeInTheDocument();
+    });
+
     it("explains January from the previous year and later months from this year", () => {
         const { props, rerender } = renderGrid();
-        props.res.available[0] = 1_100_00;
-        props.res.available[1] = 2_200_00;
+        props.res.available[0] = 910_00;
+        props.res.available.fill(1_570_00, 1);
         props.res.cashDeficit[0] = -90_00;
         props.res.income[0] = 700_00;
         props.res.budgetedTotal[0] = 300_00;
@@ -236,7 +260,9 @@ describe("YearGrid", () => {
 
         expect(screen.getByText("Not budgeted in Dec").previousSibling).toHaveTextContent("600");
         expect(screen.getByText("Cash shortfall in Dec").previousSibling).toHaveTextContent("-40");
-        expect(screen.getByText("Not budgeted in Jan").previousSibling).toHaveTextContent("1 100");
+        expect(screen.getByText("Net transfers in Jan").previousSibling).toHaveTextContent(/^-50$/);
+        expect(screen.getByText("Not budgeted in Jan").previousSibling).toHaveTextContent("910");
+        expect(screen.queryByText("Net transfers in Feb")).not.toBeInTheDocument();
         expect(screen.getByText("Prior purchase refunds in Feb").previousSibling).toHaveTextContent(
             "350",
         );

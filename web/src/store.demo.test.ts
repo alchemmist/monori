@@ -412,6 +412,27 @@ describe("patchCategory", () => {
     });
 });
 
+describe("categories saved on demo transfers", () => {
+    it("keeps both directions restorable through category and group edits", async () => {
+        const store = useStore.getState();
+        const transfer = await store.linkTransfer(7, 2);
+        const before = snap();
+        await expect(store.patchCategory(4, { groupId: 1 })).rejects.toThrow("direction");
+        await expect(store.moveCategory(1, 2, [4, 1])).rejects.toThrow("direction");
+        await expect(store.patchGroup(2, { kind: "income" })).rejects.toThrow("direction");
+        await expect(store.patchGroup(1, { kind: "expense" })).rejects.toThrow("direction");
+        await expect(store.mergeCategory(4, 1)).rejects.toThrow("direction");
+        expect(snap()).toBe(before);
+
+        await store.patchGroup(2, { kind: "goal" });
+        const groupId = await store.createGroup({ name: "Living", kind: "expense" });
+        await store.moveCategory(4, groupId, [4, 1]);
+        expect(snap().categories.find((c) => c.id === 4)?.groupId).toBe(groupId);
+        await store.splitTransfer(transfer);
+        expect(snap().transactions.map((t) => t.categoryId)).toEqual([1, 4]);
+    });
+});
+
 describe("deleteCategory in the demo", () => {
     it("removes the category, its budgets and unfiles only its transactions", async () => {
         await useStore.getState().deleteCategory(4);

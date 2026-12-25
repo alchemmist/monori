@@ -175,21 +175,21 @@ export default function YearGrid({
                                     : normalized < 0
                                       ? "yg-num_neg"
                                       : "yg-num_zero";
-                            // the pieces that sum to Available: carry-in + last month's cash shortfall
-                            // + income + refunds from earlier purchases − this month's budgeted
-                            const prevName = i > 0 ? MONTHS_SHORT[i - 1] : "Dec";
-                            const prevAvail =
-                                i > 0
-                                    ? res.available[i - 1]!
-                                    : prevRes
-                                      ? prevRes.available[11]!
-                                      : 0;
-                            const prevDeficit =
-                                i > 0
-                                    ? res.cashDeficit[i - 1]!
-                                    : prevRes
-                                      ? prevRes.cashDeficit[11]!
-                                      : 0;
+                            const previous = i === 0 ? prevRes : res;
+                            const prevMonth = i === 0 ? 11 : i - 1;
+                            const prevName = MONTHS_SHORT[prevMonth];
+                            const prevAvail = previous ? previous.available[prevMonth] : 0;
+                            const prevDeficit = previous ? previous.cashDeficit[prevMonth] : 0;
+                            // The budget table includes boundary transfers only in Available.
+                            const transfers =
+                                prevAvail == null || prevDeficit == null
+                                    ? 0
+                                    : a -
+                                      prevAvail -
+                                      prevDeficit -
+                                      res.income[i]! -
+                                      res.refunds[i]! +
+                                      res.budgetedTotal[i]!;
                             return (
                                 <th
                                     key={m}
@@ -202,17 +202,23 @@ export default function YearGrid({
                                     <div className={`yg-msum__av ${cls}`}>{rub(a)} ₽</div>
                                     <div className="yg-msum__break">
                                         <BreakLine
-                                            value={prevAvail}
+                                            value={prevAvail ?? 0}
                                             label={`Not budgeted in ${prevName}`}
                                         />
                                         <BreakLine
-                                            value={prevDeficit}
+                                            value={prevDeficit ?? 0}
                                             label={`Cash shortfall in ${prevName}`}
                                         />
                                         <BreakLine
                                             value={res.income[i]!}
                                             label={`Income for ${m}`}
                                         />
+                                        {normalizeKop(transfers) !== 0 && (
+                                            <BreakLine
+                                                value={transfers}
+                                                label={`Net transfers in ${m}`}
+                                            />
+                                        )}
                                         {res.refunds[i]! > 0 && (
                                             <BreakLine
                                                 value={res.refunds[i]!}

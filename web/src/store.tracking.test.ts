@@ -244,6 +244,15 @@ it.each([false, true])(
     },
 );
 
+it("allows a switch that reunites a hidden purchase with its refund", async () => {
+    const purchase = tx(1, { accountId: 1, amount: -300, hidden: true });
+    const refund = tx(2, { accountId: 2, amount: 100, refundOfId: 1, hidden: true });
+    useStore.setState({ hiddenTx: [purchase, refund] });
+    await useStore.getState().patchAccount(2, { offBudget: false });
+    expect(snapshot().accounts[1]?.offBudget).toBe(false);
+    expect(useStore.getState().hiddenTx).toEqual([purchase, refund]);
+});
+
 it("allows switching both sides of a same-account refund together", async () => {
     const transactions = [
         tx(1, { accountId: 2, amount: -300 }),
