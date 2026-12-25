@@ -18,6 +18,8 @@ pub(crate) struct Snapshot {
 #[serde(rename_all = "camelCase")]
 struct Bank {
     id: i64,
+    #[serde(default)]
+    off_budget: bool,
     currency: Option<String>,
     opening_balance: Option<i64>,
     opening_date: Option<String>,
@@ -168,19 +170,64 @@ impl Snapshot {
         }
         first
     }
-    pub fn book(self, floor: Period) -> Result<Book> {
+    fn resolved_pairs(&self) -> Result<Map<i64, (i64, Option<i64>)>> {
         self.require_complete()?;
+        let mut pairs = Map::new();
+        if self.transfers.is_empty() {
+            return Ok(pairs);
+        }
+        let accounts: Map<_, _> = self.accounts.iter().map(|a| (a.id, a)).collect();
+        let off_budget =
+            |t: &Transaction| accounts.get(&t.account_id).is_some_and(|a| a.off_budget);
+        let mut legs: Map<_, _> = self
+            .transfers
+            .iter()
+            .flat_map(|p| [p.out_tx_id, p.in_tx_id])
+            .map(|id| (id, None))
+            .collect();
+        for t in &self.transactions {
+            if let Some(slot) = t.id.and_then(|id| legs.get_mut(&id)) {
+                *slot = Some(t);
+            }
+        }
+        for pair in &self.transfers {
+            let category = match (legs[&pair.out_tx_id], legs[&pair.in_tx_id]) {
+                (Some(out), Some(credit)) => match (off_budget(out), off_budget(credit)) {
+                    (true, false) => credit.category_id,
+                    (false, true) => out.category_id,
+                    _ => None,
+                },
+                _ => None,
+            };
+            if pairs
+                .insert(pair.out_tx_id, (pair.in_tx_id, category))
+                .is_some()
+            {
+                return Err(err("duplicate_transfer", &pair.out_tx_id.to_string()));
+            }
+        }
+        Ok(pairs)
+    }
+    pub fn book(self, floor: Period) -> Result<Book> {
+        let pairs = self.resolved_pairs()?;
+        self.compile_book(floor, pairs)
+    }
+    fn compile_book(self, floor: Period, pairs: Map<i64, (i64, Option<i64>)>) -> Result<Book> {
         let currency = self
             .accounts
             .iter()
             .find_map(|a| a.currency.clone())
             .unwrap_or_else(|| "RUB".into());
-        let mut accounts = BTreeSet::new();
+        let mut accounts = Map::new();
         let mut facts = Vec::new();
         let first = self.earliest();
         for a in &self.accounts {
             let id = a.id.to_string();
-            if !accounts.insert(Account(id.clone())) {
+            let account = Account {
+                id: AccountId(id.clone()),
+                off_budget: a.off_budget,
+            };
+            if accounts.insert(a.id, account).is_some() {
                 return Err(err("duplicate_account", &id));
             }
             if a.currency.as_ref().is_some_and(|s| s != &currency) {
@@ -230,19 +277,15 @@ impl Snapshot {
             });
         }
         let assignments = budget_assignments(self.budgets, |id| kinds.get(&id).copied());
-        let mut pairs = Map::new();
-        let mut manual_pairs = BTreeSet::new();
-        for pair in self.transfers {
-            if pairs.insert(pair.out_tx_id, pair.in_tx_id).is_some() {
-                return Err(err("duplicate_transfer", &pair.out_tx_id.to_string()));
-            }
-            if pair.origin.as_deref() == Some("manual") {
-                manual_pairs.insert(pair.out_tx_id.to_string());
-            }
-        }
+        let manual_pairs = self
+            .transfers
+            .iter()
+            .filter(|pair| pair.origin.as_deref() == Some("manual"))
+            .map(|pair| pair.out_tx_id.to_string())
+            .collect();
         let mut isolated = BTreeSet::new();
         let mut legacy = BTreeSet::new();
-        let linked: BTreeSet<_> = pairs.values().copied().collect();
+        let linked: BTreeSet<_> = pairs.values().map(|&(credit, _)| credit).collect();
         let accepted: BTreeSet<_> = self
             .transactions
             .iter()
@@ -254,16 +297,20 @@ impl Snapshot {
         for (pos, t) in self.transactions.into_iter().enumerate() {
             let id = t.id.map_or_else(|| format!("row:{pos}"), |n| n.to_string());
             let account = t.account_id.to_string();
-            accounts.insert(Account(account.clone()));
+            accounts.entry(t.account_id).or_insert_with(|| Account {
+                id: AccountId(account.clone()),
+                off_budget: false,
+            });
             let date = t
                 .date
                 .get(..10)
                 .ok_or_else(|| err("invalid_date", &id))?
                 .to_owned();
-            let operation = if let Some(j) = t.id.and_then(|n| pairs.get(&n)) {
+            let operation = if let Some(&(j, category)) = t.id.and_then(|n| pairs.get(&n)) {
                 Some(Operation::Transfer {
                     credit: FactId(j.to_string()),
                     fee: None,
+                    category: category.map(|id| CategoryId(id.to_string())),
                 })
             } else if t.id.is_some_and(|n| linked.contains(&n)) {
                 None
@@ -342,7 +389,7 @@ impl Snapshot {
             State {
                 facts,
                 currency,
-                accounts: accounts.into_iter().collect(),
+                accounts: accounts.into_values().collect(),
                 groups,
                 categories,
                 assignments,
@@ -434,24 +481,34 @@ impl Utility {
                         b.amount,
                     );
                 }
-                // The old workbook retained historical transfer allocations in the
-                // category grid but excluded transfers from the monthly cash flow.
-                for t in snapshot
-                    .transactions
+                let pairs = snapshot.resolved_pairs()?;
+                let boundary: BTreeSet<_> = pairs
                     .iter()
-                    .filter(|t| t.transfer_id.is_some() && !t.hidden)
-                {
-                    let p = Period::of(day(t.date.get(..10).unwrap_or_default())?);
+                    .filter(|(_, (_, category))| category.is_some())
+                    .flat_map(|(&out, &(credit, _))| [out, credit])
+                    .collect();
+                for t in snapshot.transactions.iter().filter(|t| {
+                    t.transfer_id.is_some()
+                        && !t.hidden
+                        && !t.id.is_some_and(|id| boundary.contains(&id))
+                }) {
+                    let period = Period::of(day(t.date.get(..10).unwrap_or_default())?);
                     if t.splits.is_empty()
-                        && let Some(id) = t.category_id
+                        && let Some(category) = t.category_id
                     {
-                        sheets.record(&CategoryId(id.to_string()), p, t.amount);
+                        sheets.record(&CategoryId(category.to_string()), period, t.amount);
                     }
                     for part in &t.splits {
-                        sheets.record(&CategoryId(part.category_id.to_string()), p, part.amount);
+                        sheets.record(
+                            &CategoryId(part.category_id.to_string()),
+                            period,
+                            part.amount,
+                        );
                     }
                 }
-                snapshot.book(Period::parse("0001-01")?)?.workbook(sheets)
+                snapshot
+                    .compile_book(Period::parse("0001-01")?, pairs)?
+                    .workbook(sheets)
             }
             Self::Balances { snapshot, actual } => {
                 snapshot.require_complete()?;
@@ -706,6 +763,9 @@ impl Utility {
                 let mut sums = Map::<String, i128>::new();
                 let p = Period::parse(&floor)?;
                 for a in &snapshot.accounts {
+                    if a.off_budget {
+                        continue;
+                    }
                     if let Some(v) = a.opening_balance.filter(|n| *n != 0) {
                         let period = opening(a, first.get(&a.id).copied(), p);
                         *sums

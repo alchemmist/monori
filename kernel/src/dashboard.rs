@@ -8,7 +8,7 @@ use std::collections::BTreeMap as Map;
 #[serde(deny_unknown_fields)]
 pub(crate) struct Dashboard {
     pub today: String,
-    pub account: Option<Account>,
+    pub account: Option<AccountId>,
     pub cumulative: Vec<String>,
     pub stack: Vec<String>,
 }

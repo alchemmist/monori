@@ -19,10 +19,10 @@ members = ["common", "ci", "server", "mfk/bindings/python"]
 format = ["monori-ci", "ruff==0.17.6"]
 ci = ["monori-ci", "pytest>=8"]
 quality-graph = [
-  "quality-graph-core==0.2.13",
-  "quality-graph-cli==0.2.13",
-  "quality-graph-github==0.2.13",
-  "quality-graph-python==0.2.13",
+  "quality-graph-core==0.2.17",
+  "quality-graph-cli==0.2.17",
+  "quality-graph-github==0.2.17",
+  "quality-graph-python==0.2.17",
 ]
 lint = ["monori-ci", "ruff==0.17.6"]
 test = [

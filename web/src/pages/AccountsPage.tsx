@@ -65,11 +65,6 @@ function AccountList({ snapshot, refreshing }: { snapshot: Snapshot; refreshing:
         return m;
     }, [snapshot.connections, snapshot.accounts]);
     const balances = useMemo(() => accountBalances(snapshot), [snapshot]);
-    const txCounts = useMemo(() => {
-        const m = new Map<Id, number>();
-        for (const t of snapshot.transactions) m.set(t.accountId, (m.get(t.accountId) ?? 0) + 1);
-        return m;
-    }, [snapshot.transactions]);
 
     const commitOrder = (ids: Id[]) => {
         if (useStore.getState().snapshot !== snapshot) return;
@@ -185,6 +180,9 @@ function AccountList({ snapshot, refreshing }: { snapshot: Snapshot; refreshing:
                             <div className="account-row__main">
                                 <span className="account-row__name">{a.name}</span>
                                 <Tag theme="unknown">{TYPE_LABEL[a.type] ?? a.type}</Tag>
+                                <Tag theme={a.offBudget === true ? "info" : "unknown"}>
+                                    {a.offBudget === true ? "Off budget" : "On budget"}
+                                </Tag>
                                 {a.archived && <Tag theme="warning">archived</Tag>}
                                 {connection && (
                                     <Tag
@@ -277,7 +275,6 @@ function AccountList({ snapshot, refreshing }: { snapshot: Snapshot; refreshing:
                 <AccountDeleteDialog
                     account={deleting}
                     accounts={accounts}
-                    txCount={txCounts.get(deleting.id) ?? 0}
                     onClose={() => setDeleting(null)}
                 />
             )}

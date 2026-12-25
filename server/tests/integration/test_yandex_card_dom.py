@@ -25,7 +25,8 @@ def test_payment_source_in_detail_only(
     caps = history_pilot_capabilities()
     assert caps is not None
     plan = PullPlan.resolve("last_7_days", datetime(2024, 3, 6, 12, tzinfo=UTC), caps)
-    html = """<meta charset="utf-8"><main><button class="isActive">LABEL</button>
+    html = """
+      <meta charset="utf-8"><main><button class="isActive">LABEL</button>
       <h3>March 5, 2024</h3>
       <a aria-haspopup="true" href="/my/history?filterId=test&amp;modal=detail:one">
         <p>Shop</p><p>-100 ₽</p></a>
@@ -48,7 +49,9 @@ def test_payment_source_in_detail_only(
         dialog.showModal();
       };
       dialog.onclose = () => history.replaceState(null,'',start);
-      </script>""".replace("LABEL", label)
+      </script>
+    """
+    html = html.replace("LABEL", label)
     with pytest.importorskip("playwright.sync_api").sync_playwright() as runtime:
         browser = runtime.chromium.launch()
         page = browser.new_page()

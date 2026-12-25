@@ -243,6 +243,7 @@ def _validate_links(c: dbmod.DatabaseConnection, purchase: int) -> None:
         SELECT p.date AS purchased, COALESCE(s.amount,p.amount) AS debit,
         p.account_id AS bank, a.currency AS currency, CAST(r.part_uid AS TEXT) AS part,
         t.id, t.date, t.amount, t.account_id, b.currency AS credit_currency,
+        a.off_budget AS purchase_off_budget, b.off_budget AS refund_off_budget,
         s.id AS split_id FROM refund_links r
         JOIN transactions p ON p.id=r.original_tx_id JOIN accounts a ON a.id=p.account_id
         JOIN transactions t ON t.id=r.refund_tx_id JOIN accounts b ON b.id=t.account_id
@@ -251,6 +252,8 @@ def _validate_links(c: dbmod.DatabaseConnection, purchase: int) -> None:
         """,
         (purchase,),
     ):
+        if row["purchase_off_budget"] != row["refund_off_budget"]:
+            raise HTTPException(400, "refunds cannot cross the budget boundary; use a transfer")
         if row["part"] is not None and row["split_id"] is None:
             raise HTTPException(409, "linked split part no longer exists")
         part = row_str(row, "part") if row["part"] is not None else "whole"
@@ -539,6 +542,26 @@ def create_transaction(
         c.close()
 
 
+def _validate_transfer_patch(transaction: TransactionRecord, patch: TxPatch) -> None:
+    if transaction.transfer_id is None:
+        return
+    if patch.amount not in (None, transaction.amount):
+        raise HTTPException(400, "split the transfer before changing its amount")
+    if patch.account_id not in (None, transaction.account_id):
+        raise HTTPException(400, "split the transfer before changing its account")
+    if patch.hidden is not None and patch.hidden != transaction.hidden:
+        raise HTTPException(400, "split the transfer before changing its visibility")
+    if patch.category_id is not None and (
+        (transaction.category_id is None) != (patch.category_id == 0)
+    ):
+        raise HTTPException(
+            400,
+            "budget transfers require a category"
+            if transaction.category_id is not None
+            else "transfers must stay uncategorized",
+        )
+
+
 @router.patch("/{tx_id}")
 def patch_transaction(
     tx_id: int,
@@ -560,13 +583,7 @@ def patch_transaction(
         transaction = TransactionRecord.from_row(row)
         date = patch.date if patch.date is not None else transaction.date
         amount = patch.amount if patch.amount is not None else transaction.amount
-        if transaction.transfer_id is not None:
-            if amount != transaction.amount:
-                raise HTTPException(400, "split the transfer before changing its amount")
-            if patch.account_id not in (None, transaction.account_id):
-                raise HTTPException(400, "split the transfer before changing its account")
-            if patch.category_id not in (None, 0):
-                raise HTTPException(400, "transfers must stay uncategorized")
+        _validate_transfer_patch(transaction, patch)
         link = c.execute(
             "SELECT original_tx_id FROM refund_links WHERE refund_tx_id=?", (tx_id,)
         ).fetchone()
@@ -692,6 +709,7 @@ def refund_suggestions(
         rows = c.execute(
             "SELECT t.* FROM transactions t JOIN accounts a ON a.id=t.account_id"
             " JOIN accounts b ON b.id=? AND b.currency=a.currency"
+            " AND a.off_budget=b.off_budget"
             " WHERE a.user_id=? AND t.amount<0 AND t.date<=? AND t.transfer_id IS NULL"
             " AND (t.category_id IS NULL OR EXISTS (SELECT 1 FROM categories c"
             " JOIN category_groups g ON g.id=c.group_id"
@@ -961,6 +979,16 @@ def delete_transaction(
 
 
 def _check_selection(c: dbmod.DatabaseConnection, uid: int, body: BulkBody) -> None:
+    if (
+        body.action in ("categorize", "move")
+        and c.execute(
+            "SELECT 1 FROM transactions t JOIN accounts a ON a.id=t.account_id"
+            " WHERE a.user_id=? AND t.id IN (SELECT value FROM json_each(?))"
+            " AND t.transfer_id IS NOT NULL AND (t.category_id IS NULL) != (?=0) LIMIT 1",
+            (uid, json.dumps(body.ids), body.category_id or 0),
+        ).fetchone()
+    ):
+        raise HTTPException(400, "only the budget leg of a boundary transfer requires a category")
     if body.expected is None:
         return
     if len(body.expected) != len(body.ids):

@@ -66,6 +66,7 @@
 
 .account-row__main {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 8px;
     flex: 1;
@@ -73,6 +74,7 @@
 }
 
 .account-row__name {
+    overflow-wrap: anywhere;
     font-weight: 600;
 }
 

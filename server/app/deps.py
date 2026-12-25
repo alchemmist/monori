@@ -66,6 +66,9 @@ class AccountResponse:
     card_tails: list[str] = Field(
         ..., serialization_alias="cardTails", validation_alias="cardTails"
     )
+    off_budget: bool = Field(
+        default=False, serialization_alias="offBudget", validation_alias="offBudget"
+    )
 
 
 @pydantic_dataclass(config=_DTO_CONFIG)
@@ -282,6 +285,7 @@ def serialize_account(account: AccountRecord) -> AccountResponse:
         currency=account.currency,
         sort=account.sort,
         archived=account.archived,
+        off_budget=account.off_budget,
         opening_balance=account.opening_balance,
         opening_date=account.opening_date,
         connection_id=account.connection_id,
@@ -463,7 +467,7 @@ def ledger_catalog(cur: DatabaseCursor, user_id: int) -> LedgerCatalog:
             serialize_account(AccountRecord.from_row(r))
             for r in cur.execute(
                 "SELECT id, name, type, icon, color, icon_image, currency, sort, archived,"
-                " opening_balance, opening_date, connection_id, bank_ref, card_tails"
+                " off_budget, opening_balance, opening_date, connection_id, bank_ref, card_tails"
                 " FROM accounts WHERE user_id=? ORDER BY sort, id",
                 uid,
             )

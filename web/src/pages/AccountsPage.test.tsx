@@ -4,6 +4,7 @@ import TabHost from "../components/TabHost.jsx";
 import AccountsPage from "./AccountsPage.jsx";
 import {
     atDemo,
+    buildSnapshot,
     demo,
     fireEvent,
     renderUI,
@@ -49,6 +50,12 @@ describe("AccountsPage", () => {
         vi.clearAllMocks();
         vi.mocked(api.connectionsAvailable).mockResolvedValue([]);
         vi.spyOn(api, "reconcileHistory").mockResolvedValue([]);
+        vi.mocked(api.accountTransactionCount).mockImplementation(async (id) => {
+            const { snapshot, hiddenTx } = useStore.getState();
+            return [...snapshot!.transactions, ...(hiddenTx ?? [])].filter(
+                (t) => t.accountId === id,
+            ).length;
+        });
     });
 
     it("keeps the account list mounted until a refresh completes", () => {
@@ -102,6 +109,109 @@ describe("AccountsPage", () => {
         );
     });
 
+    it("identifies tracking balances in the list and explains them in the editor", async () => {
+        seed({
+            accounts: [account(1, { name: "Vault", type: "cash", offBudget: true }), account(2)],
+            transactions: [{ id: 1, accountId: 1, amount: 100, date: "2026-01-01" }],
+        });
+        const { user } = renderUI(
+            <>
+                <AccountsPage />
+                <TabHost />
+            </>,
+        );
+        expect(screen.getByText("Off budget")).toHaveClass("tag_info");
+        expect(screen.getByText("Cash")).toBeVisible();
+        expect(screen.getByText("On budget")).toBeVisible();
+        expect(screen.getByText("Card")).toHaveClass("tag_unknown");
+        await openMenu(user, "Vault");
+        await user.click(await screen.findByRole("menuitem", { name: "Edit" }));
+        const checkbox = await screen.findByRole("checkbox", { name: "Exclude from budget" });
+        expect(checkbox).toBeChecked();
+        expect(checkbox).toBeDisabled();
+    });
+
+    it("allows a new savings account to be excluded without changing its type", async () => {
+        seed();
+        const { user } = renderUI(
+            <>
+                <AccountsPage />
+                <TabHost />
+            </>,
+        );
+        await user.click(screen.getByRole("button", { name: /New account/ }));
+        const checkbox = await screen.findByRole("checkbox", { name: "Exclude from budget" });
+        expect(checkbox).not.toBeChecked();
+        await user.click(checkbox);
+        await user.click(screen.getByRole("button", { name: /Type.*Other/ }));
+        expect(screen.queryByRole("option", { name: /tracking/i })).not.toBeInTheDocument();
+        await user.click(screen.getByRole("option", { name: "Savings" }));
+        expect(checkbox).toBeChecked();
+    });
+
+    it("does not delete before counting unloaded hidden history", async () => {
+        seed({ accounts: [account(1), account(2)], transactions: [] });
+        useStore.setState({ hiddenTx: null });
+        const remove = vi.spyOn(useStore.getState(), "deleteAccount").mockResolvedValue();
+        let resolveCount!: (total: number) => void;
+        vi.mocked(api.accountTransactionCount).mockReturnValue(
+            new Promise((resolve) => {
+                resolveCount = resolve;
+            }),
+        );
+        const { user } = renderUI(<AccountsPage />);
+        await openMenu(user, "Account 1");
+        await user.click(await screen.findByRole("menuitem", { name: "Delete" }));
+        expect(screen.getByRole("button", { name: "Delete" })).toBeDisabled();
+        await user.click(screen.getByRole("button", { name: "Delete" }));
+        expect(remove).not.toHaveBeenCalled();
+        expect(screen.getByText("Counting transactions…")).toBeVisible();
+        expect(api.accountTransactionCount).toHaveBeenCalledExactlyOnceWith(1);
+        await act(async () => resolveCount(1001));
+        expect(screen.getByText(/1001 transactions belong/)).toBeVisible();
+        expect(screen.getByRole("button", { name: "Delete" })).toBeDisabled();
+        expect(useStore.getState().hiddenTx).toBeNull();
+        await user.click(screen.getByRole("button", { name: /Move to/ }));
+        await user.click(screen.getByRole("option", { name: "Account 2" }));
+        await user.click(screen.getByRole("button", { name: "Delete" }));
+        expect(remove).toHaveBeenCalledExactlyOnceWith(1, 2);
+    });
+
+    it.each(["Edit", "Delete"])("respects hidden history on %s", async (action) => {
+        seed({
+            accounts: [
+                account(1),
+                account(2, { name: "Vault", offBudget: true }),
+                account(3, { name: "Reserve", offBudget: true }),
+            ],
+            transactions: [],
+        });
+        useStore.setState({
+            hiddenTx: buildSnapshot({
+                transactions: [
+                    { id: 7, accountId: 2, date: "2026-01-02", amount: 300, hidden: true },
+                ],
+            }).transactions,
+        });
+        const { user } = renderUI(
+            <>
+                <AccountsPage />
+                <TabHost />
+            </>,
+        );
+        await openMenu(user, "Vault");
+        await user.click(await screen.findByRole("menuitem", { name: action }));
+        if (action === "Edit") {
+            expect(
+                await screen.findByRole("checkbox", { name: "Exclude from budget" }),
+            ).toBeDisabled();
+            return;
+        }
+        await user.click(await screen.findByRole("button", { name: /Move to/ }));
+        expect(screen.getByRole("option", { name: "Reserve" })).toBeVisible();
+        expect(screen.queryByRole("option", { name: "Account 1" })).not.toBeInTheDocument();
+    });
+
     describe("balances", () => {
         it("adds each account's transactions to its opening balance", () => {
             seed({
@@ -136,8 +246,8 @@ describe("AccountsPage", () => {
 
             const tags = (name: string) =>
                 [...row(name).querySelectorAll<HTMLElement>(".tag")].map((t) => t.textContent);
-            expect(tags("Everyday")).toEqual(["Card"]);
-            expect(tags("Rainy day")).toEqual(["Savings", "archived"]);
+            expect(tags("Everyday")).toEqual(["Card", "On budget"]);
+            expect(tags("Rainy day")).toEqual(["Savings", "On budget", "archived"]);
         });
 
         it("only calls a connection synced when it really is connected", () => {
@@ -156,7 +266,7 @@ describe("AccountsPage", () => {
             });
             renderUI(<AccountsPage />);
 
-            const connTag = (name: string) => row(name).querySelectorAll<HTMLElement>(".tag")[1];
+            const connTag = (name: string) => row(name).querySelectorAll<HTMLElement>(".tag")[2];
             expect(connTag("Working")).toHaveTextContent("synced");
             expect(connTag("Working")).toHaveClass("tag_success");
             expect(connTag("Broken")).toHaveTextContent("error");
@@ -642,7 +752,7 @@ describe("AccountsPage", () => {
             });
             renderUI(<AccountsPage />);
 
-            expect(row("Orphan").querySelectorAll<HTMLElement>(".tag")).toHaveLength(1);
+            expect(row("Orphan").querySelectorAll<HTMLElement>(".tag")).toHaveLength(2);
             expect(
                 row("Orphan").querySelector<HTMLElement>(".account-row__main")!,
             ).not.toHaveTextContent("synced");
@@ -655,7 +765,7 @@ describe("AccountsPage", () => {
             });
             renderUI(<AccountsPage />);
 
-            expect(row("Manual").querySelectorAll<HTMLElement>(".tag")).toHaveLength(1);
+            expect(row("Manual").querySelectorAll<HTMLElement>(".tag")).toHaveLength(2);
         });
 
         it("falls back to the raw type when it has no friendly label", () => {
@@ -664,7 +774,7 @@ describe("AccountsPage", () => {
 
             expect(
                 [...row("Odd").querySelectorAll<HTMLElement>(".tag")].map((t) => t.textContent),
-            ).toEqual(["crypto"]);
+            ).toEqual(["crypto", "On budget"]);
         });
 
         it("labels each known account type", () => {

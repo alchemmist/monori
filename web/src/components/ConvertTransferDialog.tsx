@@ -16,7 +16,7 @@ export default function ConvertTransferDialog({
     accounts: Account[];
     onClose: () => void;
 }) {
-    const { convertToTransfer, load, notify } = useStore();
+    const { convertToTransfer, load, notify, snapshot } = useStore();
     const close = useRef<(() => void) | null>(null);
     useEffect(() => {
         close.current = onClose;
@@ -26,15 +26,35 @@ export default function ConvertTransferDialog({
     }, [onClose]);
     const options = accounts.filter((a) => !a.archived && a.id !== transaction.accountId);
     const [accountId, setAccountId] = useState("");
+    const [category, setCategory] = useState("");
     const [busy, setBusy] = useState(false);
     const [created, setCreated] = useState(false);
     const [refreshError, setRefreshError] = useState<string | null>(null);
-    const valid = options.some((a) => String(a.id) === accountId);
+    const selectedAccount = options.find((a) => String(a.id) === accountId);
+    const needsCategory =
+        accounts.find((a) => a.id === transaction.accountId)?.offBudget === true &&
+        selectedAccount !== undefined &&
+        selectedAccount.offBudget !== true;
     const incoming = Math.sign(transaction.amount) === 1;
+    const groups = new Map(snapshot?.groups.map((g) => [g.id, g.kind]));
+    const categories = (snapshot?.categories ?? []).filter(
+        (c) =>
+            !c.archived &&
+            (incoming
+                ? ["expense", "goal"].includes(groups.get(c.groupId) ?? "")
+                : groups.get(c.groupId) === "income"),
+    );
+    const categoryValid = categories.some((c) => String(c.id) === category);
+    const valid = selectedAccount !== undefined && (!needsCategory || categoryValid);
     const apply = async () => {
+        if (!valid) return;
         setBusy(true);
         try {
-            const result = await convertToTransfer(transaction.id, Number(accountId));
+            const result = await convertToTransfer(
+                transaction.id,
+                Number(accountId),
+                needsCategory ? Number(category) : undefined,
+            );
             if (!close.current) return;
             setCreated(true);
             setRefreshError(result.refreshError);
@@ -105,6 +125,24 @@ export default function ConvertTransferDialog({
                             placeholder="Choose an account"
                             searchable
                         />
+                        {needsCategory && (
+                            <>
+                                <FSelect
+                                    label={incoming ? "Budget category" : "Income category"}
+                                    value={categoryValid ? category : null}
+                                    onChange={setCategory}
+                                    data={categories.map((c) => ({
+                                        value: String(c.id),
+                                        label: c.name,
+                                    }))}
+                                />
+                                <Txt tone="secondary" caption>
+                                    {incoming
+                                        ? "This transfer spends from the selected budget category."
+                                        : "This transfer adds income to your available budget."}
+                                </Txt>
+                            </>
+                        )}
                         <Txt tone="secondary" block>
                             {options.length === 0
                                 ? "Add another active account to create a transfer."

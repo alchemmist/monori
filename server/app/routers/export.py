@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
 
 from monori.server.app.auth import AuthenticatedUser, current_user
-from monori.server.app.deps import conn, snapshot
+from monori.server.app.deps import begin_ledger_read, conn, snapshot
 from monori.server.app.workbook.export import ExportError, workbook_bytes
 
 router = APIRouter(prefix="/api/export", tags=["export"])
@@ -20,6 +20,7 @@ def export_xlsx(user: Annotated[AuthenticatedUser, Depends(current_user)]) -> Re
     """Handle export xlsx."""
     c = conn()
     try:
+        begin_ledger_read(c, user.id)
         snap = snapshot(c, user.id)
     finally:
         c.close()

@@ -34,6 +34,7 @@ class AccountBody:
 
     name: str
     type: AccountType | None = None
+    off_budget: bool = Field(default=False, alias="offBudget")
     icon: str | None = None
     color: str | None = None
     icon_image: str | None = Field(default=None, alias="iconImage")
@@ -64,6 +65,7 @@ class AccountPatch:
 
     name: str | None = None
     type: AccountType | None = None
+    off_budget: bool | None = Field(default=None, alias="offBudget")
     icon: str | None = None
     color: str | None = None
 
@@ -165,7 +167,7 @@ def list_accounts(
             serialize_account(AccountRecord.from_row(r))
             for r in c.execute(
                 "SELECT id, name, type, icon, color, icon_image, currency, sort, archived,"
-                " opening_balance, opening_date, connection_id, bank_ref, card_tails"
+                " off_budget, opening_balance, opening_date, connection_id, bank_ref, card_tails"
                 " FROM accounts WHERE user_id=? ORDER BY sort, id",
                 (uid,),
             )
@@ -205,10 +207,12 @@ def create_account(
         ).fetchone()
         max_sort = row_int(max_sort_row, "max_sort") if max_sort_row is not None else 0
         cur = c.execute(
-            """INSERT INTO accounts
-               (user_id, name, type, icon, color, icon_image, currency, opening_balance,
-                opening_date, sort, connection_id, bank_ref, card_tails)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            """
+            INSERT INTO accounts
+                (user_id, name, type, icon, color, icon_image, currency, opening_balance,
+                 opening_date, sort, connection_id, bank_ref, card_tails, off_budget)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
             (
                 uid,
                 body.name,
@@ -223,6 +227,7 @@ def create_account(
                 connection_id or None,
                 bank_ref,
                 _clean_tails(body.card_tails or []),
+                int(body.off_budget),
             ),
         )
         c.commit()
@@ -244,6 +249,15 @@ def patch_account(
         begin_write(c)
         _require_account(c, account_id, uid)
         _validate_account_patch(patch)
+        if (
+            patch.off_budget is not None
+            and c.execute(
+                "SELECT 1 FROM accounts WHERE id=? AND off_budget != ?"
+                " AND EXISTS (SELECT 1 FROM transactions WHERE account_id=?)",
+                (account_id, int(patch.off_budget), account_id),
+            ).fetchone()
+        ):
+            raise HTTPException(400, "budget participation cannot change after transactions exist")
         _update_account_fields(c, account_id, uid, patch)
         _update_account_connection(c, account_id, uid, patch.connection_id)
         _update_account_tails(c, account_id, patch.card_tails)
@@ -278,6 +292,10 @@ def _update_account_fields(
     fields = (
         ("UPDATE accounts SET name=? WHERE id=?", patch.name),
         ("UPDATE accounts SET type=? WHERE id=?", patch.type),
+        (
+            "UPDATE accounts SET off_budget=? WHERE id=?",
+            None if patch.off_budget is None else int(patch.off_budget),
+        ),
         ("UPDATE accounts SET icon=? WHERE id=?", patch.icon),
         ("UPDATE accounts SET color=? WHERE id=?", patch.color),
         ("UPDATE accounts SET currency=? WHERE id=?", patch.currency),
@@ -387,7 +405,8 @@ def delete_account(
             if reassign_to is None:
                 raise HTTPException(400, "account has transactions; a reassign target is required")
             target = c.execute(
-                "SELECT a.currency AS source_currency, b.currency AS target_currency"
+                "SELECT a.currency AS source_currency, b.currency AS target_currency,"
+                " a.off_budget AS source_off_budget, b.off_budget AS target_off_budget"
                 " FROM accounts a JOIN accounts b ON b.user_id=a.user_id"
                 " WHERE a.id=? AND b.id=? AND a.id<>b.id AND a.user_id=?",
                 (account_id, reassign_to, uid),
@@ -396,6 +415,8 @@ def delete_account(
                 raise HTTPException(400, "unknown reassign target")
             if row_str(target, "source_currency") != row_str(target, "target_currency"):
                 raise HTTPException(409, "cannot reassign transactions across currencies")
+            if target["source_off_budget"] != target["target_off_budget"]:
+                raise HTTPException(409, "cannot reassign transactions across the budget boundary")
             if c.execute(
                 "SELECT 1 FROM transactions a JOIN transactions b ON a.transfer_id=b.transfer_id"
                 " WHERE a.account_id=? AND b.account_id=? LIMIT 1",

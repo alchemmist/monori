@@ -59,7 +59,7 @@ enum Command {
     },
     Opening {
         id: FactId,
-        account: Account,
+        account: AccountId,
         amount: String,
         date: Option<String>,
         floor: String,
@@ -69,7 +69,7 @@ enum Command {
         period: String,
     },
     AddAccount(Account),
-    RemoveAccount(Account),
+    RemoveAccount(AccountId),
     SetCategory(Category),
     RemoveCategory(CategoryId),
     SetGroup {
@@ -79,7 +79,7 @@ enum Command {
     RemoveGroup(GroupId),
     Reconcile {
         id: FactId,
-        account: Account,
+        account: AccountId,
         target: String,
     },
 }
@@ -307,7 +307,7 @@ impl Book {
                     let i = state
                         .accounts
                         .iter()
-                        .position(|x| x == &a)
+                        .position(|x| x.id == a)
                         .ok_or_else(|| missing(&a.0))?;
                     state.accounts.remove(i);
                 }

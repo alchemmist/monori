@@ -74,6 +74,7 @@ export const accountSchema = z.strictObject({
     currency: z.string(),
     sort: z.number(),
     archived: z.boolean(),
+    offBudget: z.boolean().default(false),
     openingBalance: z.number(),
     openingDate: z.string().nullable(),
     connectionId: nullableId,

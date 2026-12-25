@@ -59,6 +59,7 @@ erDiagram
         INTEGER user_id FK "-> users.id"
         TEXT name "required"
         TEXT type "required"
+        INTEGER off_budget "required"
         TEXT currency "required"
         INTEGER sort "required"
         INTEGER archived "required"

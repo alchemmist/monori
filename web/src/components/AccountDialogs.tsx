@@ -1,8 +1,9 @@
 import { Link } from "react-router-dom";
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type CSSProperties } from "react";
-import { Button } from "@mantine/core";
+import { Button, Checkbox } from "@mantine/core";
 import { TrashBin } from "@gravity-ui/icons";
 import { isDemo, useStore } from "../store.js";
+import { api } from "../api.js";
 import { DateField } from "./TransactionDateFilter.jsx";
 import { useDateField } from "./useDateField.js";
 import { reconciliationDelta } from "../engine/kernel.js";
@@ -84,6 +85,12 @@ export function AccountEditTab({
 
     const [name, setName] = useState(account.name ?? "");
     const [type, setType] = useState(account.type ?? "other");
+    const [offBudget, setOffBudget] = useState(account.offBudget ?? false);
+    const hidden = useStore((s) => s.hiddenTx);
+    const hasHistory =
+        !isNew &&
+        (snapshot.transactions.some((t) => t.accountId === account.id) ||
+            hidden?.some((t) => t.accountId === account.id) === true);
     const [icon, setIcon] = useState(account.icon ?? "wallet");
     const [color, setColor] = useState(account.color ?? DEFAULT_ACCOUNT_COLOR);
     const [image, setImage] = useState(account.iconImage ?? "");
@@ -119,6 +126,7 @@ export function AccountEditTab({
             const body = {
                 name: name.trim(),
                 type,
+                offBudget,
                 icon,
                 color,
                 iconImage: image,
@@ -168,6 +176,17 @@ export function AccountEditTab({
                     autoFocus
                 />
                 <FSelect label="Type" value={type} onChange={setType} data={ACCOUNT_TYPES} />
+                <Checkbox
+                    label="Exclude from budget"
+                    checked={offBudget}
+                    disabled={hasHistory}
+                    onChange={(event) => setOffBudget(event.currentTarget.checked)}
+                    description={
+                        hasHistory
+                            ? "Budget participation cannot change after transactions exist."
+                            : "Keep the balance visible without adding it to Available to budget."
+                    }
+                />
                 <div>
                     <div className="appearance-head">
                         <Txt tone="secondary" caption>
@@ -265,7 +284,7 @@ export function AccountEditTab({
                 <DateField
                     label="Opening date"
                     field={dateField}
-                    title="When the account was opened — its opening balance counts as income of that month on the Budget page"
+                    title="When the account was opened"
                 />
                 <FTextInput
                     label="Card tails"
@@ -287,24 +306,51 @@ export function AccountEditTab({
 export function AccountDeleteDialog({
     account,
     accounts,
-    txCount,
     onClose,
 }: {
     account: Account;
     accounts: Account[];
-    txCount: number;
     onClose: () => void;
 }) {
-    const { deleteAccount, notify } = useStore();
-    const others = accounts.filter((a) => a.id !== account.id);
-    const [target, setTarget] = useState(others[0] ? String(others[0].id) : "");
+    const { deleteAccount, notify, snapshot, hiddenTx } = useStore();
+    const [txCount, setTxCount] = useState<number | "failed" | null>(null);
+    useEffect(() => {
+        setTxCount(null);
+        if (isDemo()) {
+            if (snapshot) {
+                setTxCount(
+                    [...snapshot.transactions, ...(hiddenTx ?? [])].filter(
+                        (t) => t.accountId === account.id,
+                    ).length,
+                );
+            }
+            return;
+        }
+        let current = true;
+        void api.accountTransactionCount(account.id).then(
+            (total) => {
+                if (current) setTxCount(total);
+            },
+            () => {
+                if (current) setTxCount("failed");
+            },
+        );
+        return () => {
+            current = false;
+        };
+    }, [account.id, snapshot, hiddenTx]);
+    const others = accounts.filter(
+        (a) => a.id !== account.id && (a.offBudget ?? false) === (account.offBudget ?? false),
+    );
+    const [target, setTarget] = useState("");
     const [busy, setBusy] = useState(false);
+    const canDelete = typeof txCount === "number" && (txCount === 0 || target !== "");
 
     const apply = async () => {
-        if (txCount > 0 && !target) return;
+        if (!canDelete) return;
         setBusy(true);
         try {
-            await deleteAccount(account.id, target ? +target : undefined);
+            await deleteAccount(account.id, txCount === 0 ? undefined : +target);
             onClose();
         } catch (e) {
             notify({ title: "Failed to delete account", theme: "danger", content: String(e) });
@@ -320,16 +366,20 @@ export function AccountDeleteDialog({
             applyText="Delete"
             onApply={() => void apply()}
             applyLoading={busy}
-            applyDisabled={txCount > 0 && !target}
+            applyDisabled={!canDelete}
             applyDanger
         >
             <div style={{ display: "flex", flexDirection: "column", gap: 12, paddingTop: 4 }}>
                 <Txt block>
-                    {txCount > 0
-                        ? `${txCount} transactions belong to this account. Move them where?`
-                        : "No transactions belong to this account."}
+                    {txCount === null
+                        ? "Counting transactions…"
+                        : txCount === "failed"
+                          ? "Could not count transactions. Close this dialog and try again."
+                          : txCount > 0
+                            ? `${txCount} transactions belong to this account. Move them where?`
+                            : "No transactions belong to this account."}
                 </Txt>
-                {txCount > 0 && (
+                {typeof txCount === "number" && txCount > 0 && (
                     <FSelect
                         label="Move to"
                         value={target === "" ? null : target}

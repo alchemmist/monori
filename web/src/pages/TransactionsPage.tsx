@@ -441,14 +441,18 @@ function TransactionList({ createRule }: TransactionsProps) {
                 ? [{ value: String(cur.id), label: cur.name }]
                 : [{ value: "", label: "Uncategorized" }];
         const kind = t.amount < 0 ? "expense" : t.amount > 0 ? "income" : null;
+        const optional = t.transferId == null ? [uncategorized] : [];
+        const matches = (groupKind: string | undefined) =>
+            groupKind === kind ||
+            (t.transferId != null && kind === "expense" && groupKind === "goal");
         const matchingSections = kind
-            ? catSections.filter((section) => section.kind === kind)
+            ? catSections.filter((section) => matches(section.kind))
             : catSections;
-        if (!cur || !cur.archived) return [uncategorized, ...matchingSections];
+        if (!cur || !cur.archived) return [...optional, ...matchingSections];
         const g = groupById.get(cur.groupId);
         const opt = { value: String(cur.id), label: cur.name };
         const clone = matchingSections.map((s) => ({ ...s, options: [...s.options] }));
-        if (kind && g?.kind !== kind) return [uncategorized, ...clone];
+        if (kind && !matches(g?.kind)) return [...optional, ...clone];
         const sec = clone.find((s) => s.id === cur.groupId);
         if (sec) sec.options.push(opt);
         else
@@ -458,7 +462,7 @@ function TransactionList({ createRule }: TransactionsProps) {
                 ...(g?.kind === undefined ? {} : { kind: g.kind }),
                 options: [opt],
             });
-        return [uncategorized, ...clone];
+        return [...optional, ...clone];
     };
 
     const sql = useStore((s) => s.sqlFilter);
@@ -1365,7 +1369,7 @@ function TransactionList({ createRule }: TransactionsProps) {
                                 }}
                                 data={catSectionsFor(t)}
                             />
-                        ) : t.transferId != null ||
+                        ) : (t.transferId != null && t.categoryId == null) ||
                           t.hidden === true ||
                           (t.splits != null && t.splits.length > 0) ? (
                             <span style={{ color: "var(--m-text-faint)", paddingLeft: 4 }}>

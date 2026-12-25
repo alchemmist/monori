@@ -10,7 +10,7 @@ ingested rows through exactly the same code path the UI uses.
 
 import sqlite3
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 
 from pydantic import ConfigDict
@@ -22,8 +22,10 @@ from monori.server.app.db_records import (
     TransferRecord,
     TransferSplitRecord,
     db_int,
+    db_optional_int,
     db_optional_str,
     db_str,
+    row_int,
 )
 from monori.server.app.db_types import DatabaseConnection
 from monori.server.app.importer import tx_hash
@@ -40,8 +42,12 @@ from monori.server.app.transfer_match import (
 PAIR_SIZE = 2
 
 LINKABLE_COLUMNS = (
-    "SELECT t.id, t.date, t.amount, t.description, t.account_id, t.transfer_id"
+    "SELECT t.id, t.date, t.amount, t.description, t.account_id, t.transfer_id,"
+    " a.off_budget, gt.transaction_sign"
     " FROM transactions t JOIN accounts a ON a.id = t.account_id"
+    " LEFT JOIN categories cat ON cat.id=t.category_id"
+    " LEFT JOIN category_groups g ON g.id=cat.group_id AND g.user_id=a.user_id"
+    " LEFT JOIN category_group_types gt ON gt.id=g.type_id"
     " WHERE a.user_id=? AND t.transfer_id IS NULL"
     " AND t.source != 'adjustment'"
     " AND NOT EXISTS (SELECT 1 FROM splits WHERE transaction_id=t.id)"
@@ -124,6 +130,43 @@ class LinkRequest:
     account_names: tuple[str, str] | None = None
     from_account_id: int | None = None
     to_account_id: int | None = None
+    category_id: int | None = None
+
+
+def _budget_category(
+    c: DatabaseConnection,
+    uid: int,
+    request: LinkRequest,
+    targets: tuple[int, int],
+    rows: tuple[TransactionRecord, TransactionRecord],
+) -> tuple[int, int] | None:
+    source, target = targets
+    out_row, in_row = rows
+    accounts = c.execute(
+        "SELECT id, off_budget FROM accounts WHERE user_id=? AND id IN (?, ?)",
+        (uid, source, target),
+    ).fetchall()
+    tracking = {row_int(row, "id") for row in accounts if row_int(row, "off_budget")}
+    if (source in tracking) == (target in tracking):
+        if request.category_id is not None:
+            msg = "only transfers across the budget boundary need a category"
+            raise LinkError(msg)
+        return None
+    budget_leg = in_row if source in tracking else out_row
+    category = request.category_id if request.category_id is not None else budget_leg.category_id
+    sign = 1 if source in tracking else -1
+    if (
+        category is None
+        or not c.execute(
+            "SELECT 1 FROM categories cat JOIN category_groups g ON g.id=cat.group_id"
+            " JOIN category_group_types t ON t.id=g.type_id"
+            " WHERE cat.id=? AND g.user_id=? AND t.transaction_sign=?",
+            (category, uid, sign),
+        ).fetchone()
+    ):
+        msg = "select a matching category on the budget side before linking this transfer"
+        raise LinkError(msg)
+    return budget_leg.id, category
 
 
 def _validate_review(
@@ -203,6 +246,7 @@ def link(
         msg = "adjustments and linked refunds cannot become transfers"
         raise LinkError(msg)
     _validate_review(c, uid, request, (out_row.account_id, in_row.account_id), (source, target))
+    budget_category = _budget_category(c, uid, request, (source, target), (out_row, in_row))
     _move_leg(c, out_row, source)
     _move_leg(c, in_row, target)
     transfer_id = uuid.uuid4().hex
@@ -232,6 +276,9 @@ def link(
         "UPDATE transactions SET transfer_id=?, category_id=NULL WHERE id IN (?, ?)",
         (transfer_id, request.out_tx_id, request.in_tx_id),
     )
+    if budget_category is not None:
+        transaction, category = budget_category
+        c.execute("UPDATE transactions SET category_id=? WHERE id=?", (category, transaction))
     c.execute(
         "DELETE FROM transfer_rejections WHERE out_tx_id=? AND in_tx_id=?",
         (request.out_tx_id, request.in_tx_id),
@@ -245,6 +292,7 @@ def split(c: DatabaseConnection, uid: int, transfer_id: str) -> bool:
 
     pointing at the transfer. Returns False when the transfer is not the user's.
     """
+    begin_write(c)
     raw_row = c.execute(
         "SELECT out_tx_id, in_tx_id, out_category_id, in_category_id FROM transfers"
         " WHERE id=? AND user_id=?",
@@ -261,8 +309,8 @@ def split(c: DatabaseConnection, uid: int, transfer_id: str) -> bool:
             "UPDATE transactions SET transfer_id=NULL, category_id=("
             " SELECT c.id FROM categories c JOIN category_groups g ON g.id=c.group_id"
             " JOIN category_group_types t ON t.id=g.type_id"
-            " WHERE c.id=? AND g.user_id=? AND t.transaction_sign=?) WHERE id=?",
-            (category, uid, sign, tx_id),
+            " WHERE c.id=? AND g.user_id=? AND t.transaction_sign=?) WHERE id=? AND transfer_id=?",
+            (category, uid, sign, tx_id, transfer_id),
         )
     c.execute("DELETE FROM transfers WHERE id=?", (transfer_id,))
     return True
@@ -337,6 +385,12 @@ def candidates(
     review: bool = False,
 ) -> list[TransferCandidate]:
     """Handle candidates."""
+    records = list(c.execute(LINKABLE_COLUMNS, (uid,)))
+    tracking = {db_int(r["id"], "id") for r in records if db_int(r["off_budget"], "off_budget")}
+    signs = {
+        db_int(r["id"], "id"): db_optional_int(r["transaction_sign"], "transaction_sign")
+        for r in records
+    }
     rows = [
         TransferMatchRow(
             id=db_int(row["id"], "id"),
@@ -346,10 +400,16 @@ def candidates(
             account_id=db_int(row["account_id"], "account_id"),
             transfer_id=db_optional_str(row["transfer_id"], "transfer_id"),
         )
-        for row in c.execute(LINKABLE_COLUMNS, (uid,))
+        for row in records
     ]
     rejected = rejections(c, uid)
     pairs = find_pairs(rows, max_days, rejected)
+    for index, pair in enumerate(pairs):
+        outgoing, incoming = pair.out_tx_id, pair.in_tx_id
+        if (outgoing in tracking) != (incoming in tracking):
+            sign = signs[incoming] if outgoing in tracking else signs[outgoing]
+            if sign != (1 if outgoing in tracking else -1):
+                pairs[index] = replace(pair, requires_category=True)
     if not review:
         return pairs
     used = {leg for pair in pairs for leg in (pair.out_tx_id, pair.in_tx_id)}

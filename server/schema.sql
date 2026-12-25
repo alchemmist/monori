@@ -46,6 +46,7 @@ CREATE TABLE IF NOT EXISTS accounts (
   user_id INTEGER REFERENCES users (id),
   name TEXT NOT NULL,
   type TEXT NOT NULL DEFAULT 'other' CHECK (type IN ('card', 'cash', 'savings', 'other')),
+  off_budget INTEGER NOT NULL DEFAULT 0 CHECK (off_budget IN (0, 1)),
   currency TEXT NOT NULL DEFAULT 'RUB',
   sort INTEGER NOT NULL DEFAULT 0,
   archived INTEGER NOT NULL DEFAULT 0,

@@ -242,7 +242,7 @@ impl Book {
         result["budget"] = budget;
         Ok(result)
     }
-    fn history(account: Option<Account>) -> Context {
+    fn history(account: Option<AccountId>) -> Context {
         Context {
             as_of: "9999-12-31".into(),
             known_at: "9999-12-31".into(),
@@ -288,7 +288,7 @@ impl Book {
             return Err(err("invalid_range", &c.from));
         }
         if let Some(a) = &c.account
-            && self.state.accounts.binary_search(a).is_err()
+            && self.state.account(&a.0).is_none()
         {
             return Err(err("missing_account", &a.0));
         }
@@ -313,7 +313,7 @@ impl Book {
             .state
             .accounts
             .iter()
-            .map(|id| (&id.0, [0i128; 2]))
+            .map(|account| (&account.id.0, [0i128; 2]))
             .collect();
         let mut journal = Vec::new();
         let mut activity = vec![];
@@ -346,13 +346,21 @@ impl Book {
             {
                 return Err(m.error("unavailable_target"));
             }
+            if e.budget_income {
+                months.entry(period).or_default().income += n;
+            }
             for post in self.postings(i)?.into_iter().flatten() {
                 balance[1] += post.bank;
                 match post.kind {
                     Kind::Transfer => transit += post.offset(),
-                    Kind::OpeningBalance => months.entry(period).or_default().opening += post.bank,
-                    Kind::Income => months.entry(period).or_default().income += post.bank,
-                    Kind::Expense | Kind::Adjustment | Kind::Refund => (),
+                    Kind::OpeningBalance if !e.off_budget => {
+                        months.entry(period).or_default().opening += post.bank;
+                    }
+                    Kind::OpeningBalance
+                    | Kind::Income
+                    | Kind::Expense
+                    | Kind::Adjustment
+                    | Kind::Refund => (),
                 }
                 if c.journal {
                     journal.push(json!({
@@ -387,6 +395,9 @@ impl Book {
                 continue;
             }
             let f = &facts[i];
+            if entry.off_budget {
+                continue;
+            }
             let p = Period::of(entry.date);
             let mut net = row.gross.get();
             let mut envelope = row.gross.get();

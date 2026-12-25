@@ -56,7 +56,35 @@ macro_rules! identity {
         }
     )* }
 }
-identity!(Account, CategoryId, GroupId, FactId, PartId);
+identity!(AccountId, CategoryId, GroupId, FactId, PartId);
+#[derive(Clone, Serialize)]
+pub(crate) struct Account {
+    pub id: AccountId,
+    pub off_budget: bool,
+}
+impl<'de> Deserialize<'de> for Account {
+    fn deserialize<D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> std::result::Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(untagged, deny_unknown_fields)]
+        enum Input {
+            Legacy(AccountId),
+            Record {
+                id: AccountId,
+                #[serde(default, alias = "offBudget")]
+                off_budget: bool,
+            },
+        }
+        Ok(match Input::deserialize(deserializer)? {
+            Input::Legacy(id) => Self {
+                id,
+                off_budget: false,
+            },
+            Input::Record { id, off_budget } => Self { id, off_budget },
+        })
+    }
+}
 #[derive(Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum Group {
@@ -101,6 +129,8 @@ pub(crate) enum Operation {
     Transfer {
         credit: FactId,
         fee: Option<Allocation>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        category: Option<CategoryId>,
     },
     Adjustment,
     OpeningBalance,
@@ -136,13 +166,21 @@ pub(crate) struct State {
     #[serde(default)]
     pub assignments: Vec<Assignment>,
 }
+impl State {
+    pub fn account(&self, id: &str) -> Option<&Account> {
+        self.accounts
+            .binary_search_by(|account| account.id.0.as_str().cmp(id))
+            .ok()
+            .map(|index| &self.accounts[index])
+    }
+}
 #[derive(Clone, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Context {
     pub as_of: String,
     pub known_at: String,
     pub from: String,
-    pub account: Option<Account>,
+    pub account: Option<AccountId>,
     pub category: Option<CategoryId>,
     #[serde(default)]
     pub explain: bool,
@@ -183,6 +221,8 @@ pub(crate) struct Entry {
     pub date: Date,
     pub known: Date,
     pub amount: Money,
+    pub off_budget: bool,
+    pub budget_income: bool,
     pub peer: Option<usize>,
     pub isolated: bool,
     pub target: Option<usize>,
@@ -234,7 +274,7 @@ impl Book {
         if !crate::currency(&state.currency) {
             return Err(err("invalid_currency", &state.currency));
         }
-        state.accounts.sort();
+        state.accounts.sort_by(|a, b| a.id.cmp(&b.id));
         state.categories.sort_by_key(|c| c.id.clone());
         state.facts.sort_by(|a, b| {
             (&a.movement.date, &a.movement.id).cmp(&(&b.movement.date, &b.movement.id))
@@ -242,8 +282,11 @@ impl Book {
         state
             .assignments
             .sort_by(|a, b| (&a.period, &a.category).cmp(&(&b.period, &b.category)));
-        let accounts: BTreeSet<_> = state.accounts.iter().map(|a| &a.0).collect();
-        if accounts.len() != state.accounts.len() {
+        if state
+            .accounts
+            .windows(2)
+            .any(|pair| pair[0].id == pair[1].id)
+        {
             return Err(err("duplicate_account", "accounts"));
         }
         let mut categories = Map::new();
@@ -285,9 +328,9 @@ impl Book {
                 return Err(m.error("missing_identity"));
             }
 
-            if !accounts.contains(&m.account) {
-                return Err(m.error("missing_account"));
-            }
+            let account = state
+                .account(&m.account)
+                .ok_or_else(|| m.error("missing_account"))?;
             let (date, amount) = m.validate()?;
             if date.year() <= 0 || m.date.len() != 10 {
                 return Err(m.error("invalid_date"));
@@ -304,6 +347,9 @@ impl Book {
                 date,
                 known,
                 amount: Money(amount),
+                off_budget: account.off_budget,
+                budget_income: !account.off_budget
+                    && matches!(f.operation, Some(Operation::Income { .. })),
                 peer: None,
                 isolated: isolated.contains(&m.id),
                 target: None,
@@ -317,7 +363,8 @@ impl Book {
             let m = &f.movement;
             let amount = entries[i].amount.minor();
             let Some(op) = &f.operation else { continue };
-            let mut add = |category: &CategoryId,
+            let mut add = |fact: usize,
+                           category: &CategoryId,
                            part: Option<PartId>,
                            income: bool,
                            gross: i64|
@@ -332,7 +379,7 @@ impl Book {
                     return Err(m.error("duplicate_part"));
                 }
                 rows.push(Row {
-                    fact: i,
+                    fact,
                     part,
                     category: category.clone(),
                     income,
@@ -351,12 +398,12 @@ impl Book {
                     }
                     let gross = amount.checked_abs().ok_or_else(|| m.error("overflow"))?;
                     match (category, parts.len()) {
-                        (Some(c), 0) => add(c, None, income, gross)?,
+                        (Some(c), 0) => add(i, c, None, income, gross)?,
                         (None, 2..) => {
                             let mut total = 0i128;
                             for part in parts {
                                 let value = minor(&part.amount, &m.id)?;
-                                add(&part.category, Some(part.id.clone()), income, value)?;
+                                add(i, &part.category, Some(part.id.clone()), income, value)?;
                                 total += i128::from(value);
                             }
                             if total != i128::from(gross) {
@@ -366,7 +413,11 @@ impl Book {
                         _ => return Err(m.error("invalid_split")),
                     }
                 }
-                Operation::Transfer { credit, fee } => {
+                Operation::Transfer {
+                    credit,
+                    fee,
+                    category,
+                } => {
                     let j = *ids.get(&credit.0).ok_or_else(|| m.error("missing_leg"))?;
                     let peer = &state.facts[j];
                     if amount >= 0
@@ -378,9 +429,29 @@ impl Book {
                     {
                         return Err(m.error("invalid_transfer"));
                     }
+                    let from_tracking = entries[i].off_budget;
+                    let to_tracking = entries[j].off_budget;
+                    if from_tracking != to_tracking {
+                        let category = category
+                            .as_ref()
+                            .ok_or_else(|| m.error("missing_transfer_category"))?;
+                        if fee.is_some() {
+                            return Err(m.error("invalid_transfer"));
+                        }
+                        let budget_leg = if from_tracking { j } else { i };
+                        entries[budget_leg].budget_income = from_tracking;
+                        let gross = entries[budget_leg]
+                            .amount
+                            .minor()
+                            .checked_abs()
+                            .ok_or_else(|| m.error("overflow"))?;
+                        add(budget_leg, category, None, from_tracking, gross)?;
+                    } else if category.is_some() {
+                        return Err(m.error("invalid_transfer_category"));
+                    }
                     if let Some(part) = fee {
                         let value = minor(&part.amount, &m.id)?;
-                        add(&part.category, Some(part.id.clone()), false, value)?;
+                        add(i, &part.category, Some(part.id.clone()), false, value)?;
                         entries[i].fee = value;
                     }
                     if i128::from(amount)
@@ -418,6 +489,9 @@ impl Book {
                 }
                 if row.income || row.reversed {
                     return Err(m.error("invalid_target"));
+                }
+                if entries[i].off_budget != entries[row.fact].off_budget {
+                    return Err(m.error("refund_budget_boundary"));
                 }
                 let original = &entries[row.fact];
                 let credit = &entries[i];

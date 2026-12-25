@@ -55,7 +55,7 @@ jobs:
       - name: Collect Workflow graph validation result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@16acf2f73af9e1c89d61e20758efe26c7fd74c1e
+        uses: alchemmist/quality-graph@44a810901d8bfe29c4b88fc14a97a9d70690bc39
         with:
           operation: collect
           node-id: workflow-graph
@@ -63,7 +63,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: fe175e4af4b6e19e27f6d2bf261d2847ccc77231d75e12db087d437727c88daa
+          graph-digest: b114a3c6661b01c2fe8bcc953f73679e59f3bced073e34fd2294b52602f22523
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -89,7 +89,7 @@ jobs:
       QG_OPERATION_ID: workflow-graph
       QG_NODE_ID: workflow-graph
       QG_NODE_TITLE: Workflow graph validation
-      QG_GRAPH_DIGEST: fe175e4af4b6e19e27f6d2bf261d2847ccc77231d75e12db087d437727c88daa
+      QG_GRAPH_DIGEST: b114a3c6661b01c2fe8bcc953f73679e59f3bced073e34fd2294b52602f22523
   finance-kernel:
     name: Finance kernel verification
     runs-on: ubuntu-latest
@@ -150,7 +150,7 @@ jobs:
       - name: Collect Finance kernel verification result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@16acf2f73af9e1c89d61e20758efe26c7fd74c1e
+        uses: alchemmist/quality-graph@44a810901d8bfe29c4b88fc14a97a9d70690bc39
         with:
           operation: collect
           node-id: finance-kernel
@@ -158,7 +158,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: fe175e4af4b6e19e27f6d2bf261d2847ccc77231d75e12db087d437727c88daa
+          graph-digest: b114a3c6661b01c2fe8bcc953f73679e59f3bced073e34fd2294b52602f22523
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -184,7 +184,7 @@ jobs:
       QG_OPERATION_ID: finance-kernel
       QG_NODE_ID: finance-kernel
       QG_NODE_TITLE: Finance kernel verification
-      QG_GRAPH_DIGEST: fe175e4af4b6e19e27f6d2bf261d2847ccc77231d75e12db087d437727c88daa
+      QG_GRAPH_DIGEST: b114a3c6661b01c2fe8bcc953f73679e59f3bced073e34fd2294b52602f22523
   fmt-check:
     name: Format check
     runs-on: ubuntu-latest
@@ -229,7 +229,7 @@ jobs:
       - name: Collect Format check result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@16acf2f73af9e1c89d61e20758efe26c7fd74c1e
+        uses: alchemmist/quality-graph@44a810901d8bfe29c4b88fc14a97a9d70690bc39
         with:
           operation: collect
           node-id: fmt-check
@@ -237,7 +237,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: fe175e4af4b6e19e27f6d2bf261d2847ccc77231d75e12db087d437727c88daa
+          graph-digest: b114a3c6661b01c2fe8bcc953f73679e59f3bced073e34fd2294b52602f22523
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -263,7 +263,7 @@ jobs:
       QG_OPERATION_ID: fmt-check
       QG_NODE_ID: fmt-check
       QG_NODE_TITLE: Format check
-      QG_GRAPH_DIGEST: fe175e4af4b6e19e27f6d2bf261d2847ccc77231d75e12db087d437727c88daa
+      QG_GRAPH_DIGEST: b114a3c6661b01c2fe8bcc953f73679e59f3bced073e34fd2294b52602f22523
   triple-quotes:
     name: Triple-quoted string style
     runs-on: ubuntu-latest
@@ -310,7 +310,7 @@ jobs:
       - name: Collect Triple-quoted string style result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@16acf2f73af9e1c89d61e20758efe26c7fd74c1e
+        uses: alchemmist/quality-graph@44a810901d8bfe29c4b88fc14a97a9d70690bc39
         with:
           operation: collect
           node-id: triple-quotes
@@ -318,7 +318,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: fe175e4af4b6e19e27f6d2bf261d2847ccc77231d75e12db087d437727c88daa
+          graph-digest: b114a3c6661b01c2fe8bcc953f73679e59f3bced073e34fd2294b52602f22523
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -345,7 +345,7 @@ jobs:
       QG_OPERATION_ID: triple-quotes
       QG_NODE_ID: triple-quotes
       QG_NODE_TITLE: Triple-quoted string style
-      QG_GRAPH_DIGEST: fe175e4af4b6e19e27f6d2bf261d2847ccc77231d75e12db087d437727c88daa
+      QG_GRAPH_DIGEST: b114a3c6661b01c2fe8bcc953f73679e59f3bced073e34fd2294b52602f22523
   suppressions:
     name: Lint suppression gate
     runs-on: ubuntu-latest
@@ -392,7 +392,7 @@ jobs:
       - name: Collect Lint suppression gate result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@16acf2f73af9e1c89d61e20758efe26c7fd74c1e
+        uses: alchemmist/quality-graph@44a810901d8bfe29c4b88fc14a97a9d70690bc39
         with:
           operation: collect
           node-id: suppressions
@@ -400,7 +400,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: fe175e4af4b6e19e27f6d2bf261d2847ccc77231d75e12db087d437727c88daa
+          graph-digest: b114a3c6661b01c2fe8bcc953f73679e59f3bced073e34fd2294b52602f22523
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -427,7 +427,7 @@ jobs:
       QG_OPERATION_ID: suppressions
       QG_NODE_ID: suppressions
       QG_NODE_TITLE: Lint suppression gate
-      QG_GRAPH_DIGEST: fe175e4af4b6e19e27f6d2bf261d2847ccc77231d75e12db087d437727c88daa
+      QG_GRAPH_DIGEST: b114a3c6661b01c2fe8bcc953f73679e59f3bced073e34fd2294b52602f22523
   shared-select:
     name: Shared select gate
     runs-on: ubuntu-latest
@@ -476,7 +476,7 @@ jobs:
       - name: Collect Shared select gate result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@16acf2f73af9e1c89d61e20758efe26c7fd74c1e
+        uses: alchemmist/quality-graph@44a810901d8bfe29c4b88fc14a97a9d70690bc39
         with:
           operation: collect
           node-id: shared-select
@@ -484,7 +484,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: fe175e4af4b6e19e27f6d2bf261d2847ccc77231d75e12db087d437727c88daa
+          graph-digest: b114a3c6661b01c2fe8bcc953f73679e59f3bced073e34fd2294b52602f22523
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -510,7 +510,7 @@ jobs:
       QG_OPERATION_ID: shared-select
       QG_NODE_ID: shared-select
       QG_NODE_TITLE: Shared select gate
-      QG_GRAPH_DIGEST: fe175e4af4b6e19e27f6d2bf261d2847ccc77231d75e12db087d437727c88daa
+      QG_GRAPH_DIGEST: b114a3c6661b01c2fe8bcc953f73679e59f3bced073e34fd2294b52602f22523
   shared-calendar:
     name: Shared calendar gate
     runs-on: ubuntu-latest
@@ -559,7 +559,7 @@ jobs:
       - name: Collect Shared calendar gate result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@16acf2f73af9e1c89d61e20758efe26c7fd74c1e
+        uses: alchemmist/quality-graph@44a810901d8bfe29c4b88fc14a97a9d70690bc39
         with:
           operation: collect
           node-id: shared-calendar
@@ -567,7 +567,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: fe175e4af4b6e19e27f6d2bf261d2847ccc77231d75e12db087d437727c88daa
+          graph-digest: b114a3c6661b01c2fe8bcc953f73679e59f3bced073e34fd2294b52602f22523
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -593,7 +593,7 @@ jobs:
       QG_OPERATION_ID: shared-calendar
       QG_NODE_ID: shared-calendar
       QG_NODE_TITLE: Shared calendar gate
-      QG_GRAPH_DIGEST: fe175e4af4b6e19e27f6d2bf261d2847ccc77231d75e12db087d437727c88daa
+      QG_GRAPH_DIGEST: b114a3c6661b01c2fe8bcc953f73679e59f3bced073e34fd2294b52602f22523
   hardcoded-colors:
     name: Hardcoded color gate
     runs-on: ubuntu-latest
@@ -642,7 +642,7 @@ jobs:
       - name: Collect Hardcoded color gate result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@16acf2f73af9e1c89d61e20758efe26c7fd74c1e
+        uses: alchemmist/quality-graph@44a810901d8bfe29c4b88fc14a97a9d70690bc39
         with:
           operation: collect
           node-id: hardcoded-colors
@@ -650,7 +650,7 @@ jobs:
           adapter: native
           report-path: reports/hardcoded-colors.json
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: fe175e4af4b6e19e27f6d2bf261d2847ccc77231d75e12db087d437727c88daa
+          graph-digest: b114a3c6661b01c2fe8bcc953f73679e59f3bced073e34fd2294b52602f22523
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -679,7 +679,7 @@ jobs:
       QG_OPERATION_ID: hardcoded-colors
       QG_NODE_ID: hardcoded-colors
       QG_NODE_TITLE: Hardcoded color gate
-      QG_GRAPH_DIGEST: fe175e4af4b6e19e27f6d2bf261d2847ccc77231d75e12db087d437727c88daa
+      QG_GRAPH_DIGEST: b114a3c6661b01c2fe8bcc953f73679e59f3bced073e34fd2294b52602f22523
   docs-links:
     name: Documentation links
     runs-on: ubuntu-latest
@@ -726,7 +726,7 @@ jobs:
       - name: Collect Documentation links result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@16acf2f73af9e1c89d61e20758efe26c7fd74c1e
+        uses: alchemmist/quality-graph@44a810901d8bfe29c4b88fc14a97a9d70690bc39
         with:
           operation: collect
           node-id: docs-links
@@ -734,7 +734,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: fe175e4af4b6e19e27f6d2bf261d2847ccc77231d75e12db087d437727c88daa
+          graph-digest: b114a3c6661b01c2fe8bcc953f73679e59f3bced073e34fd2294b52602f22523
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -760,7 +760,7 @@ jobs:
       QG_OPERATION_ID: docs-links
       QG_NODE_ID: docs-links
       QG_NODE_TITLE: Documentation links
-      QG_GRAPH_DIGEST: fe175e4af4b6e19e27f6d2bf261d2847ccc77231d75e12db087d437727c88daa
+      QG_GRAPH_DIGEST: b114a3c6661b01c2fe8bcc953f73679e59f3bced073e34fd2294b52602f22523
   lint:
     name: Lint
     runs-on: ubuntu-latest
@@ -807,7 +807,7 @@ jobs:
       - name: Collect Lint result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@16acf2f73af9e1c89d61e20758efe26c7fd74c1e
+        uses: alchemmist/quality-graph@44a810901d8bfe29c4b88fc14a97a9d70690bc39
         with:
           operation: collect
           node-id: lint
@@ -815,7 +815,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: fe175e4af4b6e19e27f6d2bf261d2847ccc77231d75e12db087d437727c88daa
+          graph-digest: b114a3c6661b01c2fe8bcc953f73679e59f3bced073e34fd2294b52602f22523
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -841,7 +841,7 @@ jobs:
       QG_OPERATION_ID: lint
       QG_NODE_ID: lint
       QG_NODE_TITLE: Lint
-      QG_GRAPH_DIGEST: fe175e4af4b6e19e27f6d2bf261d2847ccc77231d75e12db087d437727c88daa
+      QG_GRAPH_DIGEST: b114a3c6661b01c2fe8bcc953f73679e59f3bced073e34fd2294b52602f22523
   object-annotations:
     name: Python object annotation gate
     runs-on: ubuntu-latest
@@ -888,7 +888,7 @@ jobs:
       - name: Collect Python object annotation gate result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@16acf2f73af9e1c89d61e20758efe26c7fd74c1e
+        uses: alchemmist/quality-graph@44a810901d8bfe29c4b88fc14a97a9d70690bc39
         with:
           operation: collect
           node-id: object-annotations
@@ -896,7 +896,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: fe175e4af4b6e19e27f6d2bf261d2847ccc77231d75e12db087d437727c88daa
+          graph-digest: b114a3c6661b01c2fe8bcc953f73679e59f3bced073e34fd2294b52602f22523
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -923,7 +923,7 @@ jobs:
       QG_OPERATION_ID: object-annotations
       QG_NODE_ID: object-annotations
       QG_NODE_TITLE: Python object annotation gate
-      QG_GRAPH_DIGEST: fe175e4af4b6e19e27f6d2bf261d2847ccc77231d75e12db087d437727c88daa
+      QG_GRAPH_DIGEST: b114a3c6661b01c2fe8bcc953f73679e59f3bced073e34fd2294b52602f22523
   type-casts:
     name: Unsafe type cast gate
     runs-on: ubuntu-latest
@@ -968,7 +968,7 @@ jobs:
       - name: Collect Unsafe type cast gate result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@16acf2f73af9e1c89d61e20758efe26c7fd74c1e
+        uses: alchemmist/quality-graph@44a810901d8bfe29c4b88fc14a97a9d70690bc39
         with:
           operation: collect
           node-id: type-casts
@@ -976,7 +976,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: fe175e4af4b6e19e27f6d2bf261d2847ccc77231d75e12db087d437727c88daa
+          graph-digest: b114a3c6661b01c2fe8bcc953f73679e59f3bced073e34fd2294b52602f22523
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -1002,7 +1002,7 @@ jobs:
       QG_OPERATION_ID: type-casts
       QG_NODE_ID: type-casts
       QG_NODE_TITLE: Unsafe type cast gate
-      QG_GRAPH_DIGEST: fe175e4af4b6e19e27f6d2bf261d2847ccc77231d75e12db087d437727c88daa
+      QG_GRAPH_DIGEST: b114a3c6661b01c2fe8bcc953f73679e59f3bced073e34fd2294b52602f22523
   type:
     name: Type check
     runs-on: ubuntu-latest
@@ -1047,7 +1047,7 @@ jobs:
       - name: Collect Type check result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@16acf2f73af9e1c89d61e20758efe26c7fd74c1e
+        uses: alchemmist/quality-graph@44a810901d8bfe29c4b88fc14a97a9d70690bc39
         with:
           operation: collect
           node-id: type
@@ -1055,7 +1055,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: fe175e4af4b6e19e27f6d2bf261d2847ccc77231d75e12db087d437727c88daa
+          graph-digest: b114a3c6661b01c2fe8bcc953f73679e59f3bced073e34fd2294b52602f22523
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -1081,7 +1081,7 @@ jobs:
       QG_OPERATION_ID: type
       QG_NODE_ID: type
       QG_NODE_TITLE: Type check
-      QG_GRAPH_DIGEST: fe175e4af4b6e19e27f6d2bf261d2847ccc77231d75e12db087d437727c88daa
+      QG_GRAPH_DIGEST: b114a3c6661b01c2fe8bcc953f73679e59f3bced073e34fd2294b52602f22523
   analyze:
     name: Static analysis
     runs-on: ubuntu-latest
@@ -1127,7 +1127,7 @@ jobs:
       - name: Collect Static analysis result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@16acf2f73af9e1c89d61e20758efe26c7fd74c1e
+        uses: alchemmist/quality-graph@44a810901d8bfe29c4b88fc14a97a9d70690bc39
         with:
           operation: collect
           node-id: analyze
@@ -1135,7 +1135,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: fe175e4af4b6e19e27f6d2bf261d2847ccc77231d75e12db087d437727c88daa
+          graph-digest: b114a3c6661b01c2fe8bcc953f73679e59f3bced073e34fd2294b52602f22523
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -1161,7 +1161,7 @@ jobs:
       QG_OPERATION_ID: analyze
       QG_NODE_ID: analyze
       QG_NODE_TITLE: Static analysis
-      QG_GRAPH_DIGEST: fe175e4af4b6e19e27f6d2bf261d2847ccc77231d75e12db087d437727c88daa
+      QG_GRAPH_DIGEST: b114a3c6661b01c2fe8bcc953f73679e59f3bced073e34fd2294b52602f22523
   time-bombs:
     name: Time bomb guardrail
     runs-on: ubuntu-latest
@@ -1208,7 +1208,7 @@ jobs:
       - name: Collect Time bomb guardrail result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@16acf2f73af9e1c89d61e20758efe26c7fd74c1e
+        uses: alchemmist/quality-graph@44a810901d8bfe29c4b88fc14a97a9d70690bc39
         with:
           operation: collect
           node-id: time-bombs
@@ -1216,7 +1216,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: fe175e4af4b6e19e27f6d2bf261d2847ccc77231d75e12db087d437727c88daa
+          graph-digest: b114a3c6661b01c2fe8bcc953f73679e59f3bced073e34fd2294b52602f22523
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -1243,7 +1243,7 @@ jobs:
       QG_OPERATION_ID: time-bombs
       QG_NODE_ID: time-bombs
       QG_NODE_TITLE: Time bomb guardrail
-      QG_GRAPH_DIGEST: fe175e4af4b6e19e27f6d2bf261d2847ccc77231d75e12db087d437727c88daa
+      QG_GRAPH_DIGEST: b114a3c6661b01c2fe8bcc953f73679e59f3bced073e34fd2294b52602f22523
   test-fast:
     name: Fast tests
     runs-on: ubuntu-latest
@@ -1288,7 +1288,7 @@ jobs:
       - name: Collect Fast tests result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@16acf2f73af9e1c89d61e20758efe26c7fd74c1e
+        uses: alchemmist/quality-graph@44a810901d8bfe29c4b88fc14a97a9d70690bc39
         with:
           operation: collect
           node-id: test-fast
@@ -1296,7 +1296,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: fe175e4af4b6e19e27f6d2bf261d2847ccc77231d75e12db087d437727c88daa
+          graph-digest: b114a3c6661b01c2fe8bcc953f73679e59f3bced073e34fd2294b52602f22523
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -1322,7 +1322,7 @@ jobs:
       QG_OPERATION_ID: test-fast
       QG_NODE_ID: test-fast
       QG_NODE_TITLE: Fast tests
-      QG_GRAPH_DIGEST: fe175e4af4b6e19e27f6d2bf261d2847ccc77231d75e12db087d437727c88daa
+      QG_GRAPH_DIGEST: b114a3c6661b01c2fe8bcc953f73679e59f3bced073e34fd2294b52602f22523
   test-medium:
     name: Medium tests
     runs-on: ubuntu-latest
@@ -1367,7 +1367,7 @@ jobs:
       - name: Collect Medium tests result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@16acf2f73af9e1c89d61e20758efe26c7fd74c1e
+        uses: alchemmist/quality-graph@44a810901d8bfe29c4b88fc14a97a9d70690bc39
         with:
           operation: collect
           node-id: test-medium
@@ -1375,7 +1375,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: fe175e4af4b6e19e27f6d2bf261d2847ccc77231d75e12db087d437727c88daa
+          graph-digest: b114a3c6661b01c2fe8bcc953f73679e59f3bced073e34fd2294b52602f22523
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -1401,7 +1401,7 @@ jobs:
       QG_OPERATION_ID: test-medium
       QG_NODE_ID: test-medium
       QG_NODE_TITLE: Medium tests
-      QG_GRAPH_DIGEST: fe175e4af4b6e19e27f6d2bf261d2847ccc77231d75e12db087d437727c88daa
+      QG_GRAPH_DIGEST: b114a3c6661b01c2fe8bcc953f73679e59f3bced073e34fd2294b52602f22523
   test-slow:
     name: Slow tests
     runs-on: ubuntu-latest
@@ -1448,7 +1448,7 @@ jobs:
       - name: Collect Slow tests result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@16acf2f73af9e1c89d61e20758efe26c7fd74c1e
+        uses: alchemmist/quality-graph@44a810901d8bfe29c4b88fc14a97a9d70690bc39
         with:
           operation: collect
           node-id: test-slow
@@ -1456,7 +1456,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: fe175e4af4b6e19e27f6d2bf261d2847ccc77231d75e12db087d437727c88daa
+          graph-digest: b114a3c6661b01c2fe8bcc953f73679e59f3bced073e34fd2294b52602f22523
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -1482,7 +1482,7 @@ jobs:
       QG_OPERATION_ID: test-slow
       QG_NODE_ID: test-slow
       QG_NODE_TITLE: Slow tests
-      QG_GRAPH_DIGEST: fe175e4af4b6e19e27f6d2bf261d2847ccc77231d75e12db087d437727c88daa
+      QG_GRAPH_DIGEST: b114a3c6661b01c2fe8bcc953f73679e59f3bced073e34fd2294b52602f22523
   flaky-tests:
     name: Flaky test detection
     runs-on: ubuntu-latest
@@ -1529,7 +1529,7 @@ jobs:
       - name: Collect Flaky test detection result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@16acf2f73af9e1c89d61e20758efe26c7fd74c1e
+        uses: alchemmist/quality-graph@44a810901d8bfe29c4b88fc14a97a9d70690bc39
         with:
           operation: collect
           node-id: flaky-tests
@@ -1537,7 +1537,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: fe175e4af4b6e19e27f6d2bf261d2847ccc77231d75e12db087d437727c88daa
+          graph-digest: b114a3c6661b01c2fe8bcc953f73679e59f3bced073e34fd2294b52602f22523
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -1564,7 +1564,7 @@ jobs:
       QG_OPERATION_ID: flaky-tests
       QG_NODE_ID: flaky-tests
       QG_NODE_TITLE: Flaky test detection
-      QG_GRAPH_DIGEST: fe175e4af4b6e19e27f6d2bf261d2847ccc77231d75e12db087d437727c88daa
+      QG_GRAPH_DIGEST: b114a3c6661b01c2fe8bcc953f73679e59f3bced073e34fd2294b52602f22523
     timeout-minutes: 180
   build:
     name: Build frontend
@@ -1610,7 +1610,7 @@ jobs:
       - name: Collect Build frontend result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@16acf2f73af9e1c89d61e20758efe26c7fd74c1e
+        uses: alchemmist/quality-graph@44a810901d8bfe29c4b88fc14a97a9d70690bc39
         with:
           operation: collect
           node-id: build
@@ -1618,7 +1618,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: fe175e4af4b6e19e27f6d2bf261d2847ccc77231d75e12db087d437727c88daa
+          graph-digest: b114a3c6661b01c2fe8bcc953f73679e59f3bced073e34fd2294b52602f22523
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -1644,7 +1644,7 @@ jobs:
       QG_OPERATION_ID: build
       QG_NODE_ID: build
       QG_NODE_TITLE: Build frontend
-      QG_GRAPH_DIGEST: fe175e4af4b6e19e27f6d2bf261d2847ccc77231d75e12db087d437727c88daa
+      QG_GRAPH_DIGEST: b114a3c6661b01c2fe8bcc953f73679e59f3bced073e34fd2294b52602f22523
   coverage:
     name: Coverage
     runs-on: ubuntu-latest
@@ -1691,7 +1691,7 @@ jobs:
       - name: Collect Coverage result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@16acf2f73af9e1c89d61e20758efe26c7fd74c1e
+        uses: alchemmist/quality-graph@44a810901d8bfe29c4b88fc14a97a9d70690bc39
         with:
           operation: collect
           node-id: coverage
@@ -1699,7 +1699,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: fe175e4af4b6e19e27f6d2bf261d2847ccc77231d75e12db087d437727c88daa
+          graph-digest: b114a3c6661b01c2fe8bcc953f73679e59f3bced073e34fd2294b52602f22523
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -1726,7 +1726,7 @@ jobs:
       QG_OPERATION_ID: coverage
       QG_NODE_ID: coverage
       QG_NODE_TITLE: Coverage
-      QG_GRAPH_DIGEST: fe175e4af4b6e19e27f6d2bf261d2847ccc77231d75e12db087d437727c88daa
+      QG_GRAPH_DIGEST: b114a3c6661b01c2fe8bcc953f73679e59f3bced073e34fd2294b52602f22523
   mutation:
     name: Mutation testing
     runs-on: ubuntu-latest
@@ -1773,7 +1773,7 @@ jobs:
       - name: Collect Mutation testing result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@16acf2f73af9e1c89d61e20758efe26c7fd74c1e
+        uses: alchemmist/quality-graph@44a810901d8bfe29c4b88fc14a97a9d70690bc39
         with:
           operation: collect
           node-id: mutation
@@ -1781,7 +1781,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: fe175e4af4b6e19e27f6d2bf261d2847ccc77231d75e12db087d437727c88daa
+          graph-digest: b114a3c6661b01c2fe8bcc953f73679e59f3bced073e34fd2294b52602f22523
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -1808,7 +1808,7 @@ jobs:
       QG_OPERATION_ID: mutation
       QG_NODE_ID: mutation
       QG_NODE_TITLE: Mutation testing
-      QG_GRAPH_DIGEST: fe175e4af4b6e19e27f6d2bf261d2847ccc77231d75e12db087d437727c88daa
+      QG_GRAPH_DIGEST: b114a3c6661b01c2fe8bcc953f73679e59f3bced073e34fd2294b52602f22523
     timeout-minutes: 360
   bundle-size:
     name: Frontend bundle size
@@ -1858,7 +1858,7 @@ jobs:
       - name: Collect Frontend bundle size result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@16acf2f73af9e1c89d61e20758efe26c7fd74c1e
+        uses: alchemmist/quality-graph@44a810901d8bfe29c4b88fc14a97a9d70690bc39
         with:
           operation: collect
           node-id: bundle-size
@@ -1866,7 +1866,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: fe175e4af4b6e19e27f6d2bf261d2847ccc77231d75e12db087d437727c88daa
+          graph-digest: b114a3c6661b01c2fe8bcc953f73679e59f3bced073e34fd2294b52602f22523
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -1895,7 +1895,7 @@ jobs:
       QG_OPERATION_ID: bundle-size
       QG_NODE_ID: bundle-size
       QG_NODE_TITLE: Frontend bundle size
-      QG_GRAPH_DIGEST: fe175e4af4b6e19e27f6d2bf261d2847ccc77231d75e12db087d437727c88daa
+      QG_GRAPH_DIGEST: b114a3c6661b01c2fe8bcc953f73679e59f3bced073e34fd2294b52602f22523
   frontend-performance:
     name: Frontend performance regression
     runs-on: ubuntu-latest
@@ -1944,7 +1944,7 @@ jobs:
       - name: Collect Frontend performance regression result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@16acf2f73af9e1c89d61e20758efe26c7fd74c1e
+        uses: alchemmist/quality-graph@44a810901d8bfe29c4b88fc14a97a9d70690bc39
         with:
           operation: collect
           node-id: frontend-performance
@@ -1952,7 +1952,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: fe175e4af4b6e19e27f6d2bf261d2847ccc77231d75e12db087d437727c88daa
+          graph-digest: b114a3c6661b01c2fe8bcc953f73679e59f3bced073e34fd2294b52602f22523
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -1979,7 +1979,7 @@ jobs:
       QG_OPERATION_ID: frontend-performance
       QG_NODE_ID: frontend-performance
       QG_NODE_TITLE: Frontend performance regression
-      QG_GRAPH_DIGEST: fe175e4af4b6e19e27f6d2bf261d2847ccc77231d75e12db087d437727c88daa
+      QG_GRAPH_DIGEST: b114a3c6661b01c2fe8bcc953f73679e59f3bced073e34fd2294b52602f22523
     timeout-minutes: 90
   audit:
     name: Dependency and security audit
@@ -2025,7 +2025,7 @@ jobs:
       - name: Collect Dependency and security audit result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@16acf2f73af9e1c89d61e20758efe26c7fd74c1e
+        uses: alchemmist/quality-graph@44a810901d8bfe29c4b88fc14a97a9d70690bc39
         with:
           operation: collect
           node-id: audit
@@ -2033,7 +2033,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: fe175e4af4b6e19e27f6d2bf261d2847ccc77231d75e12db087d437727c88daa
+          graph-digest: b114a3c6661b01c2fe8bcc953f73679e59f3bced073e34fd2294b52602f22523
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -2059,4 +2059,4 @@ jobs:
       QG_OPERATION_ID: audit
       QG_NODE_ID: audit
       QG_NODE_TITLE: Dependency and security audit
-      QG_GRAPH_DIGEST: fe175e4af4b6e19e27f6d2bf261d2847ccc77231d75e12db087d437727c88daa
+      QG_GRAPH_DIGEST: b114a3c6661b01c2fe8bcc953f73679e59f3bced073e34fd2294b52602f22523
