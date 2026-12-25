@@ -30,7 +30,7 @@ REPOSITORY_ROOT = Path(
     os.environ.get("MONORI_REPOSITORY_ROOT", Path(__file__).resolve().parents[2])
 )
 
-WORKFLOW = REPOSITORY_ROOT / ".github/workflows/main-checks.yaml"
+WORKFLOW = REPOSITORY_ROOT / ".github/workflows/mutation-full.yaml"
 PRODUCTION_COMPOSE = REPOSITORY_ROOT / "deploy/docker-compose.yml"
 DOCKER_DAEMON_CONFIG = REPOSITORY_ROOT / "deploy/docker-daemon.json"
 DOCKER_GC_SERVICE = REPOSITORY_ROOT / "deploy/systemd/docker-disk-gc.service"
@@ -46,84 +46,15 @@ class TestMainWorkflowGraph:
         cls.source = WORKFLOW.read_text()
         cls.workflow = cast("WorkflowDocument", yaml.safe_load(cls.source))
 
-    def test_main_checks_are_individual_jobs(self) -> None:
-        assert "matrix:" not in self.source
-        assert "${{ matrix." not in self.source
-        assert set(self.workflow["jobs"]) == {
-            "fmt-check",
-            "lint",
-            "docs-links",
-            "type",
-            "type-casts",
-            "analyze",
-            "test-fast",
-            "test-medium",
-            "test-slow",
-            "build",
-            "coverage",
-            "audit",
-            "mutation-full-frontend",
-            "mutation-full-backend",
-            "mutation-full-report",
-        }
-
-    def test_main_checks_form_expected_graph(self) -> None:
-        jobs = self.workflow["jobs"]
-        expected = {
-            "lint": "fmt-check",
-            "docs-links": "fmt-check",
-            "type-casts": "lint",
-            "type": "type-casts",
-            "analyze": "type",
-            "test-fast": "analyze",
-            "test-medium": "test-fast",
-            "test-slow": "test-medium",
-            "build": "test-slow",
-            "coverage": "build",
-            "audit": "coverage",
-            "mutation-full-frontend": "audit",
-            "mutation-full-backend": "audit",
-        }
-        for job, dependency in expected.items():
-            needs = jobs[job].get("needs", [])
-            needs = [needs] if isinstance(needs, str) else needs
-            assert dependency in needs
-
-        assert jobs["lint"]["needs"] == "fmt-check"
-        assert jobs["docs-links"]["needs"] == "fmt-check"
-        assert jobs["type-casts"]["needs"] == "lint"
-        assert jobs["type"]["needs"] == "type-casts"
-        assert set(jobs["audit"]["needs"]) == {"coverage", "docs-links"}
-
-    def test_main_jobs_request_specific_python_profiles(self) -> None:
-        """Keep main jobs on the same minimal dependency profiles as PR jobs."""
-        expected = {
-            "fmt-check": "format",
-            "lint": "lint",
-            "type": "type",
-            "type-casts": "ci",
-            "analyze": "analyze",
-            "test-fast": "test",
-            "test-medium": "test",
-            "test-slow": "test",
-            "coverage": "coverage",
-            "audit": "audit",
-            "mutation-full-backend": "mutation",
-        }
-        for job, profile in expected.items():
-            block = re.search(
-                rf"^    {job}:\n(?P<body>.*?)(?=^    \S|\Z)",
-                self.source,
-                re.MULTILINE | re.DOTALL,
-            )
-            assert block is not None, job
-            assert f"python-profile: {profile}" in block.group("body"), job
+    def test_mutation_sweep_is_not_triggered_by_push(self) -> None:
+        triggers = yaml.safe_load(self.source)["on"]
+        assert set(triggers) == {"schedule", "workflow_dispatch"}
 
     def test_full_mutation_sweep_runs_in_parallel_with_reusable_caches(self) -> None:
         jobs = self.workflow["jobs"]
 
         for job in ("mutation-full-frontend", "mutation-full-backend"):
-            assert jobs[job].get("needs") == "audit"
+            assert "needs" not in jobs[job]
 
         frontend = re.search(
             r"^    mutation-full-frontend:\n(?P<body>.*?)(?=^    \S|\Z)",
@@ -192,17 +123,6 @@ class TestMainWorkflowGraph:
         assert "BACKEND_RESULT:" in report_source.group("body")
         assert "github.paginate" in report_source.group("body")
         assert "!issue.pull_request" in report_source.group("body")
-
-    def test_main_coverage_publishes_the_trusted_baseline(self) -> None:
-        block = re.search(
-            r"^    coverage:\n(?P<body>.*?)(?=^    \S|\Z)",
-            self.source,
-            re.MULTILINE | re.DOTALL,
-        )
-        assert block is not None
-        assert "run: make coverage-baseline" in block.group("body")
-        assert "uses: actions/cache/save@v6" in block.group("body")
-        assert "key: coverage-baseline-v1-${{ github.sha }}" in block.group("body")
 
     def test_production_host_bounds_docker_storage(self) -> None:
         compose = yaml.safe_load(PRODUCTION_COMPOSE.read_text())
