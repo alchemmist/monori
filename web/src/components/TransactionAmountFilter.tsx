@@ -8,7 +8,7 @@ import {
     Text,
     TextInput,
 } from "@mantine/core";
-import { CircleInfo, Sliders } from "@gravity-ui/icons";
+import { CircleInfo, TagDollar } from "@gravity-ui/icons";
 
 export type AmountRange = [number | null, number | null];
 
@@ -111,7 +111,7 @@ export default function TransactionAmountFilter({
                 <Button
                     variant={active ? "light" : "default"}
                     className="tx-amount-filter__button"
-                    leftSection={<Sliders width={14} height={14} />}
+                    leftSection={<TagDollar width={14} height={14} />}
                     title="Filter by amount"
                 >
                     Amount
