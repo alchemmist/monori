@@ -1,3 +1,5 @@
+import { act, Suspense } from "react";
+import * as kernel from "../engine/kernel.js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // The real charts render an SVG we cannot read numbers out of, so each one is
@@ -169,6 +171,38 @@ describe("DashboardPage", () => {
             { x: `${prevYear}-01`, "Cumulative net": 600 },
             { x: `${prevYear}-02`, "Cumulative net": 350 },
         ]);
+    });
+
+    it("keeps the dashboard visible while a new period is computed", async () => {
+        seed({ transactions: [txn(1, { date: `${year}-01-01` })] });
+        const { user } = renderUI(
+            <Suspense fallback="Loading dashboard">
+                <DashboardPage firstYear={prevYear} lastYear={year} />
+            </Suspense>,
+        );
+        const trend = screen.getByTestId("composite-chart");
+        const original = kernel.dashboard;
+        let finish!: () => void;
+        const pending = new Promise<void>((resolve) => {
+            finish = resolve;
+        });
+        const report = vi.spyOn(kernel, "dashboard").mockImplementation((...args) => {
+            // eslint-disable-next-line @typescript-eslint/only-throw-error -- Model a suspended worker read.
+            if (args[2].length === 12) throw pending;
+            return original(...args);
+        });
+        try {
+            await user.click(document.querySelector<HTMLButtonElement>(".period-controls button")!);
+            await user.click(screen.getByRole("option", { name: String(year) }));
+            expect(report).toHaveBeenCalled();
+            expect(screen.queryByText("Loading dashboard")).toBeNull();
+            expect(trend).toBeVisible();
+        } finally {
+            report.mockRestore();
+            await act(async () => finish());
+        }
+        expect(series("area-chart")).toHaveLength(12);
+        expect(screen.getByTestId("composite-chart")).toBe(trend);
     });
 
     it("switches between monthly history and daily net and group totals independently", async () => {

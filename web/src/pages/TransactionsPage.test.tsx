@@ -1,3 +1,4 @@
+import { addFilter } from "../test/transactionFilter.js";
 import { Ledger } from "../../mfk/mfk_wasm.js";
 import { ledgers, nativeSnapshot } from "../engine/ledger.js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -644,16 +645,23 @@ describe("TransactionsPage", () => {
         expect(updateTransaction).toHaveBeenCalledTimes(3);
     });
 
-    it.each([0, 1, 2])("enables actions and account filters for %i active accounts", (count) => {
-        seed({ accounts: accounts.slice(0, count), transactions: [tx(1, { amount: 0 })] });
-        const { container } = renderUI(<TransactionsPage />);
-        expect(container.querySelector(".money_pos")).toBeNull();
-        expect(Boolean(screen.queryByRole("button", { name: "Add transaction" }))).toBe(count > 0);
-        for (const name of ["Transfer", "Find transfers"])
-            expect(Boolean(screen.queryByRole("button", { name }))).toBe(count > 1);
-        expect(container.querySelector(".tx-dock button:disabled")).toBeNull();
-        expect(Boolean(screen.queryByRole("button", { name: "All accounts" }))).toBe(count > 1);
-    });
+    it.each([0, 1, 2])(
+        "enables actions and account filters for %i active accounts",
+        async (count) => {
+            seed({ accounts: accounts.slice(0, count), transactions: [tx(1, { amount: 0 })] });
+            const { container } = renderUI(<TransactionsPage />);
+            expect(container.querySelector(".money_pos")).toBeNull();
+            expect(Boolean(screen.queryByRole("button", { name: "Add transaction" }))).toBe(
+                count > 0,
+            );
+            for (const name of ["Transfer", "Find transfers"])
+                expect(Boolean(screen.queryByRole("button", { name }))).toBe(count > 1);
+            expect(container.querySelector(".tx-dock button:disabled")).toBeNull();
+            fireEvent.click(screen.getByRole("button", { name: "Add filter" }));
+            await screen.findByRole("menuitem", { name: "Amount" });
+            expect(Boolean(screen.queryByRole("menuitem", { name: "Account" }))).toBe(count > 1);
+        },
+    );
 
     it("keeps statement import and opens FNS sync with no accounts or transactions", async () => {
         seed({ accounts: [], transactions: [] });
@@ -793,7 +801,7 @@ describe("TransactionsPage", () => {
         expect(await screen.findByText("tx 22")).toBeInTheDocument();
     });
 
-    it("reflects both visibility choices in the eye and check marks while hidden rows load", async () => {
+    it("removes the Hide chip when both types of rows are visible", async () => {
         seed({
             transactions: [
                 tx(1),
@@ -805,8 +813,6 @@ describe("TransactionsPage", () => {
         useStore.setState({ loadHiddenTx, hiddenTx: null });
         const { user } = renderUI(<TransactionsPage />);
         const button = screen.getByRole("button", { name: "Hide" });
-        const icon = () => button.querySelector("svg")!.innerHTML;
-        const closed = icon();
         expect(loadHiddenTx).not.toHaveBeenCalled();
         await user.click(button);
         expect(loadHiddenTx).toHaveBeenCalledOnce();
@@ -818,16 +824,15 @@ describe("TransactionsPage", () => {
         expect(transfers.querySelector("svg")).not.toBeNull();
         await user.click(transfers);
         expect(transfers.querySelector("svg")).toBeNull();
-        expect(icon()).toBe(closed);
         await user.click(hidden);
         expect(loadHiddenTx).toHaveBeenCalledOnce();
-        expect(hidden.querySelector("svg")).toBeNull();
-        expect(icon()).not.toBe(closed);
-        await user.click(transfers);
-        expect(icon()).toBe(closed);
-        await user.click(hidden);
+        expect(button).not.toBeInTheDocument();
+        await addFilter(user, "Hide");
+        expect(screen.getByRole("checkbox", { name: "Hidden (1)" })).not.toBeChecked();
+        await user.click(screen.getByRole("checkbox", { name: "Transfers (1)" }));
+        await user.click(screen.getByRole("checkbox", { name: "Hidden (1)" }));
         await user.keyboard("{Escape}");
-        await user.click(screen.getByTitle("Filter by amount"));
+        await addFilter(user, "Amount");
         expect(screen.getByText("1 of 1 shown")).toBeInTheDocument();
     });
 
@@ -1308,11 +1313,13 @@ describe("TransactionsPage", () => {
         const toolbar = within(container.querySelector<HTMLElement>(".budget-toolbar")!);
         /** Toolbar filters carry their current selection as their label. */
         const pick = async (current: string, option: string) => {
-            await user.click(toolbar.getByRole("button", { name: current }));
+            if (current.startsWith("All "))
+                await addFilter(user, current === "All accounts" ? "Account" : "Category");
+            else await user.click(toolbar.getByRole("button", { name: current }));
             await user.click(screen.getByRole("option", { name: option, hidden: true }));
         };
 
-        await user.click(screen.getByRole("button", { name: "Date range" }));
+        await addFilter(user, "Date");
         fireEvent.change(screen.getByLabelText("From date"), { target: { value: "2025-01-01" } });
         fireEvent.change(screen.getByLabelText("To date"), { target: { value: "2025-12-31" } });
         await user.click(screen.getByRole("button", { name: "Apply dates" }));
@@ -1380,10 +1387,10 @@ describe("TransactionsPage", () => {
             expect(gear.querySelector(".tx-columns-dot")).toBeNull();
             await user.click(card);
             await user.keyboard("{Escape}");
-            await user.click(screen.getByRole("button", { name: "All cards" }));
+            await addFilter(user, "Card");
             await user.click(screen.getByRole("option", { name: "*0012" }));
             await user.keyboard("{Escape}");
-            await user.click(screen.getByRole("button", { name: "All currencies" }));
+            await addFilter(user, "Currency");
             await user.click(screen.getByRole("option", { name: "USD" }));
             await user.keyboard("{Escape}");
             expect(screen.getByText("Match")).toBeInTheDocument();
@@ -1420,7 +1427,7 @@ describe("TransactionsPage", () => {
         });
         const { user } = renderUI(<TransactionsPage />);
         const toggle = async (name: string) => user.click(screen.getByRole("option", { name }));
-        await user.click(screen.getByRole("button", { name: "All categories" }));
+        await addFilter(user, "Category");
         await toggle("Food");
         expect(screen.getByText("tx 3")).toBeInTheDocument();
         await toggle("Uncategorized");
@@ -1430,7 +1437,7 @@ describe("TransactionsPage", () => {
         );
         expect(screen.getByText("3 transactions")).toBeInTheDocument();
         await user.keyboard("{Escape}");
-        await user.click(screen.getByRole("button", { name: "All accounts" }));
+        await addFilter(user, "Account");
         await toggle("Card");
         await toggle("Savings");
         for (const name of ["Savings", "Card"]) {
@@ -1802,7 +1809,8 @@ describe("TransactionsPage", () => {
         const { user, container } = renderUI(<TransactionsPage />);
         expect(screen.getByText("3 transactions")).toBeInTheDocument();
         const toolbar = container.querySelector<HTMLElement>(".budget-toolbar")!;
-        await user.click(within(toolbar).getByRole("button", { name: "Amount" }));
+        expect(within(toolbar).getByRole("button", { name: "Add filter" })).toBeVisible();
+        await addFilter(user, "Amount");
         expect(screen.getAllByRole("slider")).toHaveLength(2);
     });
 
