@@ -1419,8 +1419,7 @@ class _Reconciliation:
 
     def _seam_balance(self, key: CategoryKey) -> int | None:
         seam_sheet = self.sheets.seam_sheet
-        if seam_sheet is None:
-            return None
+        assert seam_sheet is not None  # only called from behind _at_seam
         last_month = max(seam_sheet.months)
         entry = _year_entry(seam_sheet, key)
         if entry is not None and (balance := entry.balances.get(last_month)) is not None:

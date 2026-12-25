@@ -237,8 +237,6 @@ def _validate_relation(
     node: dict[str, object], kind: str, root: dict[str, object], scratch: set[str], ctes: set[str]
 ) -> None:
     rel = node.get("relname")
-    if not isinstance(rel, str):
-        raise TypeError(INVALID_SYNTAX_TREE)
     schema = node.get("schemaname")
     creating = kind == "CreateStmt" and node is root.get("relation")
     if (
@@ -300,8 +298,6 @@ def _validate_node(
     node: dict[str, object], kind: str, root: dict[str, object], scratch: set[str], ctes: set[str]
 ) -> None:
     tag = node.get("@")
-    if not isinstance(tag, str):
-        raise TypeError(INVALID_SYNTAX_TREE)
     if tag not in NODES or (tag.endswith("Stmt") and node is not root and tag != "SelectStmt"):
         raise ValueError(UNSUPPORTED_OPERATION)
     if tag == "RangeVar":
@@ -325,18 +321,13 @@ def _parse_tree(statement: str) -> tuple[_RawNode, dict[str, object]]:
     if len(parsed) != 1:
         raise ValueError(EXPECTED_ONE_STATEMENT)
     root = parsed[0].stmt
-    tree_value = root()
-    if not isinstance(tree_value, dict) or not isinstance(tree_value.get("@"), str):
-        raise TypeError(INVALID_SYNTAX_TREE)
-    return root, tree_value
+    return root, cast(dict[str, object], root())
 
 
 def plan(statement: str, scratch: set[str]) -> tuple[bool, str]:
     """Validate a statement and return its write flag and normalized SQL."""
     root, tree = _parse_tree(statement)
     kind = tree["@"]
-    if not isinstance(kind, str):
-        raise TypeError(INVALID_SYNTAX_TREE)
     if kind not in ALLOWED_KINDS:
         raise ValueError(UNSUPPORTED_STATEMENT)
     all_nodes = list(nodes(tree))

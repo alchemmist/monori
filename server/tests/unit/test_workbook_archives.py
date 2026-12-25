@@ -145,3 +145,16 @@ def test_archive_year_gap_settles_the_running_balance_of_an_undeclared_category(
     parsed = parse_workbook(base._save(wb))
     amounts = {(tx.description, tx.date): tx.amount for tx in parsed.transactions}
     assert any(amount < 0 for amount in amounts.values())
+
+
+def test_transaction_only_category_seeds_the_income_group_when_none_exists() -> None:
+    from monori.server.app.workbook import parser as parser_mod
+
+    catalog = parser_mod._CategoryCatalog(keywords={})
+    group, expense = parser_mod._add_transaction_category(
+        "Bonus", [100, 50], catalog, None, None
+    )
+    assert group == parser_mod.INCOME_GROUP
+    assert expense is None
+    assert catalog.group_names == {parser_mod.INCOME_GROUP}
+    assert catalog.categories[-1].group == parser_mod.INCOME_GROUP

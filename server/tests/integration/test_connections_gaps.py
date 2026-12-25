@@ -29,14 +29,18 @@ from monori.server.tests.conftest import AccountOptions, Api
 
 
 class RetryConnector(base.Connector):
-    """First sync asks for a code; the resumed feed spans two card tails."""
+    """First sync asks for a code; every later feed still names one unknown tail."""
 
     bank = "retry"
     kind = "retry"
     hidden = True
-    rows: ClassVar[list[SyncRow]] = [
+    resumed: ClassVar[list[SyncRow]] = [
         SyncRow("2026-04-01T09:00:00", -100, "A", "", "", "*1111"),
-        SyncRow("2026-04-01T10:00:00", -200, "B", "", "", "*5555"),
+        SyncRow("2026-04-01T11:00:00", -300, "C", "", "", "*5555"),
+    ]
+    fed: ClassVar[list[SyncRow]] = [
+        SyncRow("2026-04-01T10:00:00", -200, "B", "", "", "*2947"),
+        SyncRow("2026-04-02T11:00:00", -400, "D", "", "", "*5555"),
     ]
 
     @override
@@ -44,7 +48,7 @@ class RetryConnector(base.Connector):
         """Handle sync."""
         session = self.session
         if session and session.get("token"):
-            return SyncResult(list(self.rows), session=session)
+            return SyncResult(list(self.fed), session=session)
         self._pending = True
         raise SmsRequiredError(
             ConnectorChallenge(kind="code", prompt="Enter the code sent by the bank.")
@@ -56,7 +60,7 @@ class RetryConnector(base.Connector):
         if not getattr(self, "_pending", False):
             msg = "no login in progress"
             raise ConnectorError(msg)
-        return SyncResult(list(self.rows), session={"token": "ok"})
+        return SyncResult(list(self.resumed), session={"token": "ok"})
 
 
 class RefConnector(base.Connector):
@@ -129,6 +133,17 @@ def test_legacy_sync_rewrites_pre_code_credentials(
     assert sms.status_code == 200, sms.text
     assert sms.json()["status"] == "connected"
 
+    db = dbmod.connect(db_path)
+    db.execute(
+        "UPDATE bank_connections SET credentials_encrypted=? WHERE id=?",
+        (crypto.encrypt({}), cid),
+    )
+    db.commit()
+    db.close()
+    replay = client.post(f"/api/connections/{cid}/sync")
+    assert replay.status_code == 400, replay.text
+    assert replay.json()["detail"] == "connection has no credentials"
+
 
 def test_sms_without_linked_accounts_is_rejected(api: Api, client: TestClient) -> None:
     _create(client, "fake", {"phone": "+79990001122", "password": "pw"})
@@ -174,10 +189,11 @@ def test_resumed_sync_merges_unmapped_tails_of_remaining_accounts(
 ) -> None:
     monkeypatch.setitem(base.REGISTRY, ("retry", "retry"), RetryConnector)
     main = api.default_account()
-    api.account("Other card", AccountOptions(card_tails=["2947"]))
+    other = api.account("Other card", AccountOptions(card_tails=["2947"]))
     cid = _create(client, "retry", {"phone": "+79990001144"})
-    r = client.patch(f"/api/accounts/{main}", json={"connectionId": cid})
-    assert r.status_code == 200, r.text
+    for account in (main, other):
+        r = client.patch(f"/api/accounts/{account}", json={"connectionId": cid})
+        assert r.status_code == 200, r.text
 
     first = client.post(f"/api/connections/{cid}/sync").json()
     assert first["status"] == "awaiting_sms"
@@ -186,4 +202,4 @@ def test_resumed_sync_merges_unmapped_tails_of_remaining_accounts(
     assert sms.status_code == 200, sms.text
     body = sms.json()
     assert body["status"] == "connected"
-    assert {"tail": "5555", "rows": 1} in body["unmappedTails"]
+    assert {"tail": "5555", "rows": 2} in body["unmappedTails"]

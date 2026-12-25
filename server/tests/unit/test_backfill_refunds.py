@@ -2,6 +2,7 @@
 """Exercise the backfill against real historical assignments upgraded from 0032."""
 
 import json
+import os
 import runpy
 import sqlite3
 import sys
@@ -224,3 +225,38 @@ def test_cli_requires_exactly_one_database_target(
     with pytest.raises(SystemExit) as exit_info:
         _run_cli(monkeypatch, [str(statement_file)])
     assert exit_info.value.code == 2
+
+
+def test_cli_rejects_a_run_without_any_database_target(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    statement_file = tmp_path / "statement.json"
+    statement_file.write_text(
+        json.dumps({"user_id": 1, "account_id": 10, "operations": []})
+    )
+    monkeypatch.delenv("MONORI_DB", raising=False)
+    monkeypatch.delenv("MONORI_DATABASE_URL", raising=False)
+    with pytest.raises(SystemExit) as exit_info:
+        _run_cli(monkeypatch, [str(statement_file)])
+    assert exit_info.value.code == 2
+
+
+@pytest.mark.skipif("MONORI_TEST_CLUSTER" not in os.environ, reason="Cluster-only CLI target")
+def test_cli_reports_against_a_postgres_url(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from monori.server.app import backfill_refunds
+
+    root = Path(os.environ["MONORI_TEST_CLUSTER"])
+    statement = tmp_path / "statement.json"
+    statement.write_text(
+        json.dumps({"user_id": 1, "account_id": 10, "operations": []})
+    )
+    monkeypatch.setenv(
+        "MONORI_DATABASE_URL", f"postgresql:///monori_test?host={root}&port=55442"
+    )
+    monkeypatch.delenv("MONORI_DB", raising=False)
+    monkeypatch.setattr(sys, "argv", ["backfill_refunds", str(statement)])
+    backfill_refunds.main()
+    assert capsys.readouterr().out.splitlines() == ["Would link: 0"]

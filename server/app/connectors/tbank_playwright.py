@@ -474,8 +474,6 @@ class TBankPlaywrightConnector(PlaywrightConnector):
     def _open_home(self, page: _Page) -> None:
         try:
             self._navigate_home(page)
-        except PlaywrightTimeoutError:
-            raise
         except PlaywrightError as error:
             if not self._entry_error(error):
                 raise PublicConnectorError(ENTRY_FAILED) from None
@@ -489,8 +487,6 @@ class TBankPlaywrightConnector(PlaywrightConnector):
             self.journey.mark("entry_retry")
             try:
                 self._navigate_home(page)
-            except PlaywrightTimeoutError:
-                raise PublicConnectorError(ENTRY_FAILED) from None
             except PlaywrightError as retry:
                 self._entry_error(retry)
                 raise PublicConnectorError(ENTRY_FAILED) from None

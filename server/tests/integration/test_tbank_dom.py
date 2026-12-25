@@ -316,3 +316,329 @@ def test_missing_credential_and_quick_code_are_reported(monkeypatch: pytest.Monk
         with pytest.raises(ConnectorError, match="missing quick-login code"):
             connector._enter_quick_code(page, state)
         browser.close()
+
+
+_AUTH = "https://id.tbank.ru/auth/"
+
+
+@pytest.mark.skipif(os.getenv("MONORI_TEST_CHROMIUM") != "1", reason="Requires Playwright Chromium")
+def test_login_reports_a_raw_browser_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(TBankPlaywrightConnector, "STEP_PAUSE_MS", 10)
+    with pytest.importorskip("playwright.sync_api").sync_playwright() as runtime:
+        browser = runtime.chromium.launch()
+        page = browser.new_page()
+        requests: list[str] = []
+
+        def serve(route: "Route") -> None:
+            if requests:
+                route.abort()
+            else:
+                requests.append(route.request.url)
+                route.fulfill(
+                    content_type="text/html",
+                    body=(
+                        "<meta charset='utf-8'><main>"
+                        "<h2>Введите контрольную фразу</h2>"
+                        "</main>"
+                    ),
+                )
+
+        page.route("**/*", serve)
+        connector = TBankPlaywrightConnector({})
+        from monori.server.app.connectors.base import PublicConnectorError
+
+        with pytest.raises(PublicConnectorError):
+            connector.ensure_logged_in(page)
+        browser.close()
+
+
+@pytest.mark.skipif(os.getenv("MONORI_TEST_CHROMIUM") != "1", reason="Requires Playwright Chromium")
+def test_home_navigation_timeout_is_reraised(monkeypatch: pytest.MonkeyPatch) -> None:
+    with pytest.importorskip("playwright.sync_api").sync_playwright() as runtime:
+        browser = runtime.chromium.launch()
+        page = browser.new_page()
+        page.set_default_timeout(500)
+
+        def stall(route: "Route") -> None:
+            import time
+
+            time.sleep(1.5)
+            route.fulfill(content_type="text/html", body="<meta charset='utf-8'>")
+
+        page.route("**/*", stall)
+        connector = TBankPlaywrightConnector({})
+        from monori.server.app.connectors.base import PublicConnectorError
+
+        with pytest.raises(PublicConnectorError):
+            connector._open_home(page)
+        browser.close()
+
+
+@pytest.mark.skipif(os.getenv("MONORI_TEST_CHROMIUM") != "1", reason="Requires Playwright Chromium")
+def test_home_with_no_phone_field_after_a_timeout_reports_entry_failure() -> None:
+    with pytest.importorskip("playwright.sync_api").sync_playwright() as runtime:
+        browser = runtime.chromium.launch()
+        page = browser.new_page()
+        page.set_default_timeout(700)
+        requests: list[str] = []
+
+        def stall(route: "Route") -> None:
+            import time
+
+            requests.append(route.request.url)
+            if len(requests) > 1:
+                time.sleep(1.5)
+            route.fulfill(content_type="text/html", body="<meta charset='utf-8'>")
+
+        page.route("**/*", stall)
+        page.goto(_AUTH, wait_until="domcontentloaded")
+        connector = TBankPlaywrightConnector({})
+        from monori.server.app.connectors.base import PublicConnectorError
+
+        with pytest.raises(PublicConnectorError):
+            connector._navigate_home(page)
+        browser.close()
+
+
+@pytest.mark.skipif(os.getenv("MONORI_TEST_CHROMIUM") != "1", reason="Requires Playwright Chromium")
+def test_phrase_without_a_single_field_expires_the_login() -> None:
+    with pytest.importorskip("playwright.sync_api").sync_playwright() as runtime:
+        browser = runtime.chromium.launch()
+        page = browser.new_page()
+        page.route("**/*", lambda route: route.fulfill(content_type="text/html", body="<meta charset='utf-8'>"))
+        page.goto(_AUTH, wait_until="domcontentloaded")
+        connector = TBankPlaywrightConnector({})
+        page.set_default_timeout(700)
+        connector.to_worker.put(("sms", "anything"))
+        from monori.server.app.connectors.base import PublicConnectorError
+
+        with pytest.raises(PublicConnectorError):
+            connector._submit_phrase(page)
+        browser.close()
+
+
+@pytest.mark.skipif(os.getenv("MONORI_TEST_CHROMIUM") != "1", reason="Requires Playwright Chromium")
+def test_period_login_stops_promptly_once_cancelled() -> None:
+    with pytest.importorskip("playwright.sync_api").sync_playwright() as runtime:
+        browser = runtime.chromium.launch()
+        page = browser.new_page()
+        page.route("**/*", lambda route: route.fulfill(content_type="text/html", body="<meta charset='utf-8'>"))
+        page.goto(_AUTH, wait_until="domcontentloaded")
+        connector = TBankPlaywrightConnector({})
+        connector.cancelled.set()
+        from monori.server.app.connectors.base import PublicConnectorError
+
+        with pytest.raises(PublicConnectorError):
+            connector._finish_period_login(page, "https://www.tbank.ru/operations/")
+        browser.close()
+
+
+@pytest.mark.skipif(os.getenv("MONORI_TEST_CHROMIUM") != "1", reason="Requires Playwright Chromium")
+def test_period_login_breaks_out_when_the_page_leaves_auth_midway() -> None:
+    with pytest.importorskip("playwright.sync_api").sync_playwright() as runtime:
+        browser = runtime.chromium.launch()
+        page = browser.new_page()
+
+        def serve(route: "Route") -> None:
+            if "mybank" in route.request.url:
+                route.fulfill(
+                    content_type="text/html",
+                    body="<meta charset='utf-8'><h1>Home</h1>",
+                )
+            else:
+                route.fulfill(
+                    content_type="text/html",
+                    body=(
+                        "<meta charset='utf-8'><p>auth</p><script>"
+                        "setTimeout(() => location.replace('https://www.tbank.ru/mybank/'), 350)"
+                        "</script>"
+                    ),
+                )
+
+        page.route("**/*", serve)
+        page.goto(_AUTH, wait_until="domcontentloaded")
+        connector = TBankPlaywrightConnector({})
+        connector._finish_period_login(page, "https://www.tbank.ru/operations/")
+        assert page.url == "https://www.tbank.ru/mybank/"
+        browser.close()
+
+
+@pytest.mark.skipif(os.getenv("MONORI_TEST_CHROMIUM") != "1", reason="Requires Playwright Chromium")
+def test_period_login_reports_failure_when_sso_never_completes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(TBankPlaywrightConnector, "STEP_PAUSE_MS", 10)
+    with pytest.importorskip("playwright.sync_api").sync_playwright() as runtime:
+        browser = runtime.chromium.launch()
+        page = browser.new_page()
+        page.route("**/*", lambda route: route.fulfill(content_type="text/html", body="<meta charset='utf-8'>"))
+        page.goto(_AUTH, wait_until="domcontentloaded")
+        connector = TBankPlaywrightConnector({})
+        connector._skipped_sign_in = True
+        from monori.server.app.connectors.base import PublicConnectorError
+
+        with pytest.raises(PublicConnectorError):
+            connector._finish_period_login(page, "https://www.tbank.ru/operations/")
+        browser.close()
+
+
+@pytest.mark.skipif(os.getenv("MONORI_TEST_CHROMIUM") != "1", reason="Requires Playwright Chromium")
+def test_feed_failure_reports_cancel_and_falls_back_to_a_linkless_feed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(TBankPlaywrightConnector, "STEP_PAUSE_MS", 10)
+    with pytest.importorskip("playwright.sync_api").sync_playwright() as runtime:
+        browser = runtime.chromium.launch()
+        page = browser.new_page()
+        page.route("**/*", lambda route: route.fulfill(content_type="text/html", body="<meta charset='utf-8'><p>no feed</p>"))
+        url = "https://www.tbank.ru/operations/?account=fixture"
+        page.goto(url, wait_until="domcontentloaded")
+
+        connector = TBankPlaywrightConnector({})
+        connector.cancelled.set()
+        from monori.server.app.connectors.base import PublicConnectorError
+
+        with pytest.raises(PublicConnectorError):
+            connector._read_operations(page, None, url)
+
+        connector2 = TBankPlaywrightConnector({})
+        with pytest.raises(tbank_feed.FeedUnavailableError):
+            connector2._read_operations(page, None, url)
+        browser.close()
+
+
+@pytest.mark.skipif(os.getenv("MONORI_TEST_CHROMIUM") != "1", reason="Requires Playwright Chromium")
+def test_access_denied_probe_survives_a_dead_page() -> None:
+    with pytest.importorskip("playwright.sync_api").sync_playwright() as runtime:
+        browser = runtime.chromium.launch()
+        page = browser.new_page()
+        page.route("**/*", lambda route: route.fulfill(content_type="text/html", body="<meta charset='utf-8'>"))
+        connector = TBankPlaywrightConnector({})
+        browser.close()
+        assert connector._access_denied(page) == ""
+
+
+def _range_plan(
+    monkeypatch: pytest.MonkeyPatch | None = None,
+) -> "PullPlan":
+    if monkeypatch is not None:
+        monkeypatch.setenv("MONORI_TBANK_RANGE_PILOT", "1")
+    caps = range_pilot_capabilities()
+    assert caps is not None
+    day = date(2024, 2, 29)
+    return PullPlan.resolve(SyncPeriod(start=day, end=day), datetime(2024, 3, 1, tzinfo=UTC), caps)
+
+
+@pytest.mark.skipif(os.getenv("MONORI_TEST_CHROMIUM") != "1", reason="Requires Playwright Chromium")
+def test_read_period_breaks_when_scope_drifts_after_a_transient_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(tbank_feed, "INITIAL_POLLS", 1)
+    monkeypatch.setattr(tbank_feed, "POLL_MS", 10)
+    plan = _range_plan(monkeypatch)
+    no_feed = (
+        "<meta charset='utf-8'><p>no feed</p><script>"
+        "setTimeout(() => history.replaceState(null, '', 'https://www.tbank.ru/mybank/operations/'), 300)"
+        "</script>"
+    )
+
+    def serve(route: "Route") -> None:
+        if "/feed/" in route.request.url:
+            route.abort("connectionreset")
+        else:
+            route.fulfill(content_type="text/html", body=no_feed)
+
+    with pytest.importorskip("playwright.sync_api").sync_playwright() as runtime:
+        browser = runtime.chromium.launch()
+        page = browser.new_page()
+        page.route("**/*", serve)
+        url = TBankPlaywrightConnector.URL_OPERATIONS + "?account=fixture"
+        page.goto(url, wait_until="domcontentloaded")
+        connector = TBankPlaywrightConnector({})
+        from monori.server.app.connectors.base import PublicConnectorError
+
+        with pytest.raises(PublicConnectorError):
+            connector._read_period(page, plan, url)
+        browser.close()
+
+
+@pytest.mark.skipif(os.getenv("MONORI_TEST_CHROMIUM") != "1", reason="Requires Playwright Chromium")
+def test_download_period_reports_cancel_after_the_feed_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(tbank_feed, "INITIAL_POLLS", 1)
+    monkeypatch.setattr(tbank_feed, "POLL_MS", 10)
+    plan = _range_plan(monkeypatch)
+    no_feed = "<meta charset='utf-8'><p>no feed</p>"
+    connector = TBankPlaywrightConnector({}, account_ref="fixture")
+
+    def serve(route: "Route") -> None:
+        if "/feed/" in route.request.url:
+            connector.cancelled.set()
+        route.fulfill(content_type="text/html", body=no_feed)
+
+    with pytest.importorskip("playwright.sync_api").sync_playwright() as runtime:
+        browser = runtime.chromium.launch()
+        page = browser.new_page()
+        page.route("**/*", serve)
+        url = connector.operations_url(plan)
+        page.goto(url, wait_until="domcontentloaded")
+        from monori.server.app.connectors.base import PublicConnectorError
+
+        with pytest.raises(PublicConnectorError):
+            connector.download_period(page, plan)
+        browser.close()
+
+
+@pytest.mark.skipif(os.getenv("MONORI_TEST_CHROMIUM") != "1", reason="Requires Playwright Chromium")
+def test_open_period_reports_cancel_during_a_home_redirect() -> None:
+    home = "<meta charset='utf-8'><p>home</p>"
+    detour = (
+        "<meta charset='utf-8'><script>"
+        "location.replace('https://www.tbank.ru/mybank/')</script>"
+    )
+
+    home_url = TBankPlaywrightConnector.URL_HOME
+
+    def serve(route: "Route") -> None:
+        if route.request.url == home_url:
+            route.fulfill(content_type="text/html", body=home)
+        else:
+            route.fulfill(content_type="text/html", body=detour)
+
+    with pytest.importorskip("playwright.sync_api").sync_playwright() as runtime:
+        browser = runtime.chromium.launch()
+        page = browser.new_page()
+        page.route("**/*", serve)
+        connector = TBankPlaywrightConnector({})
+        connector.cancelled.set()
+        from monori.server.app.connectors.base import PublicConnectorError
+
+        with pytest.raises(PublicConnectorError):
+            connector._open_period(page, "https://www.tbank.ru/operations/?account=fixture")
+        browser.close()
+
+
+@pytest.mark.skipif(os.getenv("MONORI_TEST_CHROMIUM") != "1", reason="Requires Playwright Chromium")
+def test_download_csv_reports_cancel_when_the_feed_hits_its_limit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(tbank_feed, "MAX_SECONDS", 0)
+    html = (Path(__file__).parents[1] / "fixtures" / "tbank_grouped.html").read_text()
+
+    def serve(route: "Route") -> None:
+        route.fulfill(content_type="text/html", body=html)
+
+    with pytest.importorskip("playwright.sync_api").sync_playwright() as runtime:
+        browser = runtime.chromium.launch()
+        page = browser.new_page()
+        page.route("**/*", serve)
+        url = TBankPlaywrightConnector({}, account_ref="fixture").operations_url()
+        page.goto(url, wait_until="domcontentloaded")
+        connector = TBankPlaywrightConnector({})
+        connector.cancelled.set()
+        from monori.server.app.connectors.base import PublicConnectorError
+
+        with pytest.raises(PublicConnectorError):
+            connector.download_and_parse(page, None)
+        browser.close()
