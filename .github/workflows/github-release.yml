@@ -18,10 +18,11 @@ permissions:
     pull-requests: read
     issues: read
 concurrency:
-    group: github-releases
+    group: github-releases-${{ github.event.workflow_run.head_sha || github.sha }}
     cancel-in-progress: false
 jobs:
     publish:
+        concurrency: github-releases
         if: >-
             (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
             (github.event.workflow_run.conclusion == 'success' &&
