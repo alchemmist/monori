@@ -24,6 +24,7 @@ jobs:
               with:
                   script: |
                       const run = context.payload.workflow_run;
+                      if (run.pull_requests.length === 0) return;
                       if (run.path !== '.github/workflows/pr-beta-build.yml' || run.pull_requests.length !== 1) throw Error('Unexpected source workflow or PR association');
                       const number = run.pull_requests[0].number;
                       const {data: pr} = await github.rest.pulls.get({...context.repo, pull_number: number});

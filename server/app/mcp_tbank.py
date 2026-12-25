@@ -4,7 +4,8 @@
 from typing import Annotated
 
 from fastapi import Depends, HTTPException
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import ConfigDict, Field
+from pydantic.dataclasses import dataclass
 
 from monori.server.app.auth import AuthenticatedUser, current_user
 from monori.server.app.connectors.bank_links import tbank_operation_stamp
@@ -14,20 +15,20 @@ from monori.server.app.db_types import DatabaseConnection
 from monori.server.app.deps import conn
 
 
-class DuplicatePair(BaseModel):
+@dataclass(config=ConfigDict(extra="forbid"))
+class DuplicatePair:
     """Keep the precise statement row, removing only its linked midnight copy."""
 
-    model_config = ConfigDict(extra="forbid", strict=True)
-    keep: int = Field(gt=0)
-    remove: int = Field(gt=0)
+    keep: int = Field(gt=0, strict=True)
+    remove: int = Field(gt=0, strict=True)
 
 
-class Repair(BaseModel):
+@dataclass(config=ConfigDict(extra="forbid"))
+class Repair:
     """Validate the entire list before applying any changes."""
 
-    model_config = ConfigDict(extra="forbid", strict=True)
-    pairs: list[DuplicatePair] = Field(min_length=1, max_length=50)
-    apply: bool = False
+    pairs: list[DuplicatePair] = Field(min_length=1, max_length=50, strict=True)
+    apply: bool = Field(default=False, strict=True)
 
 
 def _reference(c: DatabaseConnection, uid: int, pair: DuplicatePair) -> str:
