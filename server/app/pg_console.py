@@ -325,10 +325,7 @@ def _parse_tree(statement: str) -> tuple[_RawNode, dict[str, object]]:
     if len(parsed) != 1:
         raise ValueError(EXPECTED_ONE_STATEMENT)
     root = parsed[0].stmt
-    tree_value = root()
-    if not isinstance(tree_value, dict) or not isinstance(tree_value.get("@"), str):
-        raise TypeError(INVALID_SYNTAX_TREE)
-    return root, tree_value
+    return root, cast("dict[str, object]", root())
 
 
 def plan(statement: str, scratch: set[str]) -> tuple[bool, str]:

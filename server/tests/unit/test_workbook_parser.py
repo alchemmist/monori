@@ -1376,3 +1376,81 @@ def test_label_col_only_counts_the_rows_just_under_the_header() -> None:
     for r in range(80, 140):
         ws.cell(row=r, column=2, value=f"note {r}")
     assert _label_col(ws, 5, 4) == 1
+
+
+def test_archived_year_without_the_category_closes_at_zero() -> None:
+    """A category that only exists later is zeroed at the archive's final month."""
+    wb = Workbook()
+    _drop_active_sheet(wb)
+    _tx_sheet(
+        wb,
+        [
+            TransactionFixture(
+                _workbook_datetime(2023, 1, 15), -3000.0, "Groceries", description="Old shop"
+            ),
+            TransactionFixture(
+                _workbook_datetime(2024, 1, 20), -100.0, "Groceries", description="New shop"
+            ),
+        ],
+    )
+    _write_year(
+        wb.create_sheet("2023_archive"),
+        months=[1, 6],
+        rows=[("▼Daily", None), ("Old", {1: (None, None, 500)})],
+        options=YearOptions(
+            start_token="JAN 2023",
+        ),
+    )
+    _write_year(
+        wb.create_sheet("2024"),
+        months=[1],
+        rows=[("▼Daily", None), ("Groceries", {1: (None, None, 500)})],
+        options=YearOptions(
+            start_token="JAN 2024",
+        ),
+    )
+    parsed = parse_workbook(_save(wb))
+
+    assert parsed.errors == []
+    assert [category.name for category in parsed.categories] == ["Income", "Old", "Groceries"]
+
+
+def test_seam_category_missing_from_carry_sheet_is_left_alone() -> None:
+    """A category absent from the carry sheet keeps no seam carry at all."""
+    wb = Workbook()
+    _drop_active_sheet(wb)
+    _tx_sheet(wb, [])
+    _write_year(
+        wb.create_sheet("2024_archive"),
+        months=[1, 2],
+        rows=[("▼Daily", None), ("Groceries", {1: (None, None, 500)})],
+        options=YearOptions(
+            start_token="JAN 2024",
+            income={1: 100},
+        ),
+    )
+    _write_year(
+        wb.create_sheet("2024"),
+        months=[1, 2],
+        rows=[("▼Daily", None), ("Groceries", {2: (None, None, 800)})],
+        options=YearOptions(
+            start_token="JAN 2024",
+        ),
+    )
+    _write_year(
+        wb.create_sheet("2025"),
+        months=[1, 2],
+        rows=[
+            ("▼Daily", None),
+            ("Groceries", {1: (None, None, 800)}),
+            ("Toys", {1: (None, None, 200)}),
+        ],
+        options=YearOptions(
+            start_token="JAN 2025",
+        ),
+    )
+    parsed = parse_workbook(_save(wb))
+
+    assert parsed.errors == []
+    toys = [tx for tx in parsed.transactions if tx.description == "Toys"]
+    assert toys == []
