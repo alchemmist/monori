@@ -1840,10 +1840,11 @@ def _sync_fns(
     except SmsRequiredError as challenge:
         dbmod.begin_write(c)
         sync_lease.renew(c, cid, token)
+        _stage_checkpoint(c, row, challenge)
         if slot is not None:
+            _mark_error(c, cid, "Sync FNS manually to confirm your connection.")
             get_runner().cancel(cid)
             raise HTTPException(409, "confirmation required") from challenge
-        _stage_checkpoint(c, row, challenge)
         c.execute(
             "UPDATE bank_connections SET status='awaiting_sms',last_error=NULL,updated_at=?"
             " WHERE id=?",

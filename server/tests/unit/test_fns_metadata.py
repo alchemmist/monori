@@ -33,6 +33,7 @@ def test_fns_normalization() -> None:
     [
         ("fiscalDriveNumber", "1:2"),
         ("fiscalSign", None),
+        ("fiscalSign", 3.0),
         ("totalSum", -1),
         ("ecashTotalSum", 100.01),
         ("ecashTotalSum", 0.001),

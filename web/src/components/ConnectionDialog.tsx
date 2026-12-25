@@ -69,6 +69,7 @@ export default function ConnectionDialog({
     connection,
     onClose,
 }: {
+    /** Only FnsSyncHost passes null: receipts span the user's accounts, even before sign-in. */
     account: ConnectionAccount | null;
     connection?: ConnectionSummary | null;
     onClose: () => void;

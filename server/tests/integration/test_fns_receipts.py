@@ -4,13 +4,17 @@
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from dataclasses import replace
+from threading import Barrier
 
 import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
+from monori.server.app.db import begin_write
+from monori.server.app.db_types import DatabaseConnection
 from monori.server.app.deps import conn
 from monori.server.app.fns import Receipt
+from monori.server.app.routers import fns_receipts
 from monori.server.app.routers.fns_receipts import Report, match_receipts
 from monori.server.tests.conftest import Api, login_as
 
@@ -99,12 +103,22 @@ def test_match_after_transaction_arrives(api: Api, client: TestClient) -> None:
     assert _match(client, more, auto_link=True) == Report(skipped=1)
 
 
-def test_competing_decisions(api: Api, client: TestClient) -> None:
+def test_competing_decisions(api: Api, client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
     """Two writers seeing a free transaction must not overwrite each other."""
     tx = api.tx("2026-03-01T10:00:00", -7250)
     url = f"{URL}/{tx}"
     _match(client, BATCH, auto_link=False)
     identity = client.get(url).json()[0]["transaction_uid"]
+
+    writers = Barrier(2, timeout=10)
+    handles: list[DatabaseConnection] = []
+
+    def synchronized_write(db: DatabaseConnection) -> None:
+        handles.append(db)
+        writers.wait()
+        begin_write(db)
+
+    monkeypatch.setattr(fns_receipts, "begin_write", synchronized_write)
 
     def attach(key: str) -> int:
         body = {"transaction_uid": identity, "key": key, "previous": None, "link": True}
@@ -112,6 +126,7 @@ def test_competing_decisions(api: Api, client: TestClient) -> None:
 
     with ThreadPoolExecutor(max_workers=2) as workers:
         assert sorted(workers.map(attach, ["a", "c"])) == [200, 409]
+    assert handles[0] is not handles[1]
     assert sum(e["linked"] == tx for e in client.get(url).json()) == 1
 
 
@@ -169,7 +184,7 @@ def test_ambiguous_and_delayed(api: Api, client: TestClient) -> None:
     api.tx("2026-03-01T12:00:00", -7250)
     api.tx("2026-03-05T12:00:00", 7250)
     api.tx("2026-03-06T12:00:00", -7250)
-    delayed = Receipt("d", "2026-03-06T00:00:00", 7250, -7250, 1, "", "", "")
+    delayed = Receipt("d", "2026-03-06T00:00:00+03:00", 7250, -7250, 1, "", "", "")
     batch = [*BATCH, delayed, replace(delayed, key="e")]
     assert _match(client, batch, auto_link=True) == Report(
         new=5, cash_only=1, ambiguous=4, windows=[3, 3, 3, 4], conflicts=[3, 3, 3, 3]

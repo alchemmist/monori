@@ -11,6 +11,7 @@ from cryptography.fernet import Fernet
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
+import monori.server.app.connectors.fake
 from monori.server.app.connectors.base import ConnectorChallenge, SmsRequiredError, SyncResult
 from monori.server.app.deps import conn
 from monori.server.app.fns import Receipt
@@ -113,6 +114,7 @@ def test_fns_validation_and_conflict(client: TestClient, api: Api, runner: Mock)
     assert entries[0]["linked"] is None
     runner.start.return_value = SyncResult(rows=[])
     assert client.post(url + "/sync").status_code == 502
+    assert client.get("/api/snapshot").json()["connections"][0]["status"] == "error"
     assert runner.start.call_args.args[0].session == SESSION
     assert client.delete(url).is_success
     assert client.get(f"/api/fns-receipts/{tx}").json() == entries
@@ -153,13 +155,21 @@ def test_fns_schedule(client: TestClient, runner: Mock) -> None:
     assert request.session == SESSION
     assert request.since
     assert client.get(path).json()["outcome"] == "completed"
-    runner.start.side_effect = SmsRequiredError(ConnectorChallenge(kind="code", prompt="Code"))
+    challenge = SmsRequiredError(ConnectorChallenge(kind="code", prompt="Code"))
+    challenge.checkpoint = {"refreshToken": "rotated"}
+    runner.start.side_effect = challenge
     with closing(conn()) as db:
         db.execute("UPDATE sync_schedules SET next_at=1")
         db.commit()
     connections.schedule_tick()
     assert client.get(path).json()["outcome"] == "confirmation_required"
     runner.cancel.assert_called_once()
+    saved = client.get("/api/snapshot").json()["connections"][0]
+    assert saved["status"] == "error"
+    assert client.post(url + "/sms", json={"code": "000000"}).status_code == 409
+    runner.start.side_effect = None
+    assert client.post(url + "/sync").is_success
+    assert runner.start.call_args.args[0].session == challenge.checkpoint
     assert client.patch(url, json={"credentials": LOGIN}).is_success
     assert client.get(path).json() is None
 
