@@ -154,9 +154,6 @@ def run_sql(
         raise HTTPException(400, "empty statement")
 
     c = conn()
-    if not isinstance(c, sqlite3.Connection):
-        raise TypeError("SQLite connection required for SQL console")  # noqa: EM101, TRY003
-
     c.isolation_level = None
     try:
         started = time.perf_counter()

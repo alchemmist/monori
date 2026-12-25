@@ -167,8 +167,6 @@ def create_category(
             " JOIN category_groups g ON g.id = c.group_id WHERE g.user_id=?",
             (uid,),
         ).fetchone()
-        if max_sort_row is None:
-            raise ValueError
         max_sort = row_int(max_sort_row, "sort")
         cur = c.execute(
             "INSERT INTO categories (group_id, name, keywords, sort, goal_target, goal_status,"

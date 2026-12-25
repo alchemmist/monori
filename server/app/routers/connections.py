@@ -51,6 +51,7 @@ from monori.server.app.connectors.preview import PREVIEW_HEADERS, preview_cipher
 from monori.server.app.db_records import (
     RowTypeError,
     row_enum,
+    db_int,
     row_int,
     row_optional_int,
     row_optional_str,
@@ -643,10 +644,7 @@ def create_connection(
             (uid, body.bank, body.kind, creds, session, _now(), _now()),
         )
         c.commit()
-        connection_id = cur.lastrowid
-        if connection_id is None:
-            msg = "inserted connection did not return a row id"
-            raise RuntimeError(msg)
+        connection_id = db_int(cur.lastrowid, "connection id")
         return _serialize_connection(_load(c, connection_id, uid))
     finally:
         c.close()

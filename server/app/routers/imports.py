@@ -443,9 +443,6 @@ def import_commit(
                     category_id=r.category_id,
                 ),
             )
-        for account_id in grouped:
-            if not _owned_account(c, account_id, uid):
-                raise HTTPException(400, "unknown account")
         inserted = skipped = 0
         for account_id, rows in grouped.items():
             added, ignored = commit_rows(c, account_id, rows, source=TransactionSource.IMPORT)

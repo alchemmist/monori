@@ -112,8 +112,6 @@ def create_group(
             "SELECT COALESCE(MAX(sort),0) AS sort FROM category_groups WHERE user_id=?",
             (uid,),
         ).fetchone()
-        if max_sort_row is None:
-            raise ValueError
         max_sort = row_int(max_sort_row, "sort")
         cur = c.execute(
             "INSERT INTO category_groups (user_id, name, sort, type_id) VALUES (?, ?, ?, ?)",
