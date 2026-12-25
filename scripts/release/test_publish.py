@@ -9,6 +9,9 @@ import publish
 
 
 class ReleaseTest(unittest.TestCase):
+    def test_fallback_title(self):
+        self.assertEqual(publish.plain_title("[site](url)"), r"\[site\]\(url\)")
+
     def test_versions(self):
         self.assertEqual(publish.next_tag("v0.0.347", "patch"), "v0.0.348")
         self.assertEqual(publish.next_tag("v0.1.9", "minor"), "v0.2.0")

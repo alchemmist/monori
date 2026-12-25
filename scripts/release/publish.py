@@ -59,14 +59,16 @@ def context(revision):
     return changes
 
 
+def plain_title(title):
+    return re.sub(r"([\\`*_\[\]()#|@])", r"\\\1", html.escape(title[:240]))
+
+
 def fallback(changes):
     items = []
     for change in changes:
-        titles = [f"{pr['title']} (#{pr['number']})" for pr in change["prs"]]
-        items.extend(titles or [change["message"].partition("\n")[0]])
-    return "## Highlights\n\n" + "\n".join(
-        f"- {html.escape(title[:240])}" for title in dict.fromkeys(items)
-    )
+        titles = [f"{plain_title(pr['title'])} (#{pr['number']})" for pr in change["prs"]]
+        items.extend(titles or [plain_title(change["message"].partition("\n")[0])])
+    return "## Highlights\n\n" + "\n".join(f"- {title}" for title in dict.fromkeys(items))
 
 
 def summary(changes):
