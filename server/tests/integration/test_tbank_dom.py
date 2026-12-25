@@ -323,10 +323,10 @@ def test_missing_credential_and_quick_code_are_reported(monkeypatch: pytest.Monk
         connector = TBankPlaywrightConnector({})
         page.goto("https://id.tbank.ru/auth/")
         with pytest.raises(ConnectorError, match="missing phone"):
-            getattr(connector, "_fill_credential", None)(page, connector.SEL_PHONE, "phone")
+            connector._fill_credential(page, connector.SEL_PHONE, "phone")
         state = _LoginState(None)
         with pytest.raises(ConnectorError, match="missing quick-login code"):
-            getattr(connector, "_enter_quick_code", None)(page, state)
+            connector._enter_quick_code(page, state)
         browser.close()
 
 
@@ -375,7 +375,7 @@ def test_home_navigation_timeout_is_reraised() -> None:
         connector = TBankPlaywrightConnector({})
 
         with pytest.raises(PublicConnectorError):
-            getattr(connector, "_open_home", None)(page)
+            connector._open_home(page)
         browser.close()
 
 
@@ -399,7 +399,7 @@ def test_home_with_no_phone_field_after_a_timeout_reports_entry_failure() -> Non
         connector = TBankPlaywrightConnector({})
 
         with pytest.raises(PublicConnectorError):
-            getattr(connector, "_navigate_home", None)(page)
+            connector._navigate_home(page)
         browser.close()
 
 
@@ -418,7 +418,7 @@ def test_phrase_without_a_single_field_expires_the_login() -> None:
         connector.to_worker.put(("sms", "anything"))
 
         with pytest.raises(PublicConnectorError):
-            getattr(connector, "_submit_phrase", None)(page)
+            connector._submit_phrase(page)
         browser.close()
 
 
@@ -436,9 +436,7 @@ def test_period_login_stops_promptly_once_cancelled() -> None:
         connector.cancelled.set()
 
         with pytest.raises(PublicConnectorError):
-            getattr(connector, "_finish_period_login", None)(
-                page, "https://www.tbank.ru/operations/"
-            )
+            connector._finish_period_login(page, "https://www.tbank.ru/operations/")
         browser.close()
 
 
@@ -467,7 +465,7 @@ def test_period_login_breaks_out_when_the_page_leaves_auth_midway() -> None:
         page.route("**/*", serve)
         page.goto(_AUTH, wait_until="domcontentloaded")
         connector = TBankPlaywrightConnector({})
-        getattr(connector, "_finish_period_login", None)(page, "https://www.tbank.ru/operations/")
+        connector._finish_period_login(page, "https://www.tbank.ru/operations/")
         assert page.url == "https://www.tbank.ru/mybank/"
         browser.close()
 
@@ -489,9 +487,7 @@ def test_period_login_reports_failure_when_sso_never_completes(
         connector.__dict__["_skipped_sign_in"] = True
 
         with pytest.raises(PublicConnectorError):
-            getattr(connector, "_finish_period_login", None)(
-                page, "https://www.tbank.ru/operations/"
-            )
+            connector._finish_period_login(page, "https://www.tbank.ru/operations/")
         browser.close()
 
 
@@ -516,11 +512,11 @@ def test_feed_failure_reports_cancel_and_falls_back_to_a_linkless_feed(
         connector.cancelled.set()
 
         with pytest.raises(PublicConnectorError):
-            getattr(connector, "_read_operations", None)(page, None, url)
+            connector._read_operations(page, None, url)
 
         connector2 = TBankPlaywrightConnector({})
         with pytest.raises(tbank_feed.FeedUnavailableError):
-            getattr(connector2, "_read_operations", None)(page, None, url)
+            connector2._read_operations(page, None, url)
         browser.close()
 
 
@@ -535,7 +531,7 @@ def test_access_denied_probe_survives_a_dead_page() -> None:
         )
         connector = TBankPlaywrightConnector({})
         browser.close()
-        assert getattr(connector, "_access_denied", None)(page) == ""
+        assert connector._access_denied(page) == ""
 
 
 def _range_plan(
@@ -578,7 +574,7 @@ def test_read_period_breaks_when_scope_drifts_after_a_transient_error(
         connector = TBankPlaywrightConnector({})
 
         with pytest.raises(PublicConnectorError):
-            getattr(connector, "_read_period", None)(page, plan, url)
+            connector._read_period(page, plan, url)
         browser.close()
 
 
@@ -632,9 +628,7 @@ def test_open_period_reports_cancel_during_a_home_redirect() -> None:
         connector.cancelled.set()
 
         with pytest.raises(PublicConnectorError):
-            getattr(connector, "_open_period", None)(
-                page, "https://www.tbank.ru/operations/?account=fixture"
-            )
+            connector._open_period(page, "https://www.tbank.ru/operations/?account=fixture")
         browser.close()
 
 

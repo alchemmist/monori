@@ -68,7 +68,7 @@ def test_patch_me_rejects_a_user_vanishing_under_the_update(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     db = _tmp_db(tmp_path)
-    user = _user(db)
+    user = _user(db, "u@e.co")
     erase_patched_user = """
         CREATE TRIGGER erase_patched_user AFTER UPDATE ON users
         WHEN new.email = 'u@e.co'

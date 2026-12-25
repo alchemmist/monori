@@ -29,7 +29,7 @@ LAST_MONTH = 11
 def _sheet(year: int, cats: dict[tuple[str, str], YearCategoryRow]) -> YearSheetRow:
     return YearSheetRow(
         year=year,
-        months=[1, 2, LAST_MONTH],
+        months=[LAST_MONTH, 2, 1],
         cats=cats,
         income={},
         available={},

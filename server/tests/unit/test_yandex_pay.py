@@ -23,6 +23,7 @@ from monori.server.app.connectors.tbank_playwright import (
     TBankPlaywrightConnector,
 )
 from monori.server.app.connectors.yandex_pay import (
+    _CARD_POLL_ATTEMPTS,
     AUTH_REJECTED,
     CAPTCHA_REFRESH,
     CODE_RESEND,
@@ -2098,7 +2099,7 @@ def test_wait_for_card_maps_dialog_states_to_diagnostic_stages(
     if card:
         page.wait_for_timeout.assert_called_once()
     else:
-        assert page.wait_for_timeout.call_count == 12
+        assert page.wait_for_timeout.call_count == _CARD_POLL_ATTEMPTS
 
 
 def test_desktop_pin_panel_consumes_remembered_pin_only_once() -> None:
