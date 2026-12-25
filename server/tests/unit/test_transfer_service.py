@@ -500,7 +500,7 @@ def test_detect_skips_stale_candidate_after_split(
     assert service.detect(ledger, 1) == ([], [])
     assert service.rejections(ledger, 1) == {(101, 102)}
     assert tx_state(ledger) == [(101, -5000, None, None), (102, 5000, None, None)]
-    with pytest.raises(service.LinkError, match="^transfer pair was rejected$"):
+    with pytest.raises(service.LinkError, match=r"^transfer pair was rejected$"):
         service.link(ledger, 1, service.LinkRequest(101, 102, origin="matched"))
 
     service.link(ledger, 1, pair)
@@ -535,7 +535,7 @@ def test_detect_rechecks_stale_amount_and_dates_without_restricting_manual_links
     assert ledger.in_transaction
     assert service.list_transfers(ledger, 1) == []
     assert tx_state(ledger) == [(101, -5000, None, None), (102, amount, None, None)]
-    with pytest.raises(service.LinkError, match="^transfer amount or date no longer matches$"):
+    with pytest.raises(service.LinkError, match=r"^transfer amount or date no longer matches$"):
         service.link(
             ledger, 1, service.LinkRequest(101, 102, origin="matched", auto_days=min(windows))
         )

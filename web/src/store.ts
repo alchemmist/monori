@@ -1884,9 +1884,10 @@ export const useStore = create<StoreState>((set, get) => ({
         if (!isDemo()) await api.patchAccount(id, patch);
         else if (patch.offBudget !== undefined && isTracking(snapshot, id) !== patch.offBudget) {
             const transactions = [...snapshot.transactions, ...(get().hiddenTx ?? [])];
-            const txAccounts = new Map(transactions.map((t) => [t.id, t.accountId]));
+            const txAccounts = new Map<Transaction["refundOfId"], Id>(
+                transactions.map((t) => [t.id, t.accountId]),
+            );
             for (const refund of transactions) {
-                if (refund.refundOfId == null) continue;
                 const purchaseAccount = txAccounts.get(refund.refundOfId);
                 if (purchaseAccount == null || purchaseAccount === refund.accountId) continue;
                 if (purchaseAccount !== id && refund.accountId !== id) continue;
@@ -2429,7 +2430,7 @@ export const useStore = create<StoreState>((set, get) => ({
     async patchGroup(id, patch) {
         if (!isDemo()) await api.patchGroup(id, patch);
         const snapshot = requireSnapshot(get().snapshot);
-        if (isDemo() && patch.kind != null) {
+        if (isDemo()) {
             for (const category of snapshot.categories) {
                 if (category.groupId === id)
                     assertSavedCategoryDirection(snapshot, category.id, patch.kind);
