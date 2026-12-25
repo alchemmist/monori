@@ -49,10 +49,7 @@ def _upsert_groups(
             " VALUES (?, ?, ?, (SELECT id FROM category_group_types WHERE type=?))",
             (uid, g.name, g.sort, g.kind),
         )
-        group_id = cur.lastrowid
-        if group_id is None:
-            msg = "inserted group did not return a row id"
-            raise RuntimeError(msg)
+        group_id = db_int(cur.lastrowid, "inserted group row id")
         ids[g.name] = group_id
         created += 1
     return ids, created
@@ -97,10 +94,7 @@ def _upsert_categories(
             "INSERT INTO categories (group_id, name, keywords, sort) VALUES (?, ?, ?, ?)",
             (gid, cat.name, cat.keywords, sort),
         )
-        category_id = cur.lastrowid
-        if category_id is None:
-            msg = "inserted category did not return a row id"
-            raise RuntimeError(msg)
+        category_id = db_int(cur.lastrowid, "inserted category row id")
         ids[(_norm(cat.group), _norm(cat.name))] = category_id
         created += 1
     return ids, created
@@ -201,10 +195,7 @@ def _import_transactions(
             "INSERT INTO import_batches (account_id, source, created_at) VALUES (?, 'workbook', ?)",
             (account_id, _now()),
         )
-        batch_id = cur.lastrowid
-        if batch_id is None:
-            msg = "inserted import batch did not return a row id"
-            raise RuntimeError(msg)
+        batch_id = db_int(cur.lastrowid, "inserted import batch row id")
         ins, skip = commit_rows(
             c,
             account_id,

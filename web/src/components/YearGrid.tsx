@@ -207,7 +207,7 @@ export default function YearGrid({
                                         />
                                         <BreakLine
                                             value={prevDeficit ?? 0}
-                                            label={`Cash shortfall in ${prevName}`}
+                                            label={`Overspend in ${prevName}`}
                                         />
                                         <BreakLine
                                             value={res.income[i]!}
@@ -243,6 +243,7 @@ export default function YearGrid({
                             cols.map((metric) => (
                                 <th
                                     key={`${m}-${metric}`}
+                                    data-month-start={i > 0 && metric === "budgeted"}
                                     className={`yg-metric ${
                                         i === currentMonth ? "yg-metric_now" : ""
                                     }`}
@@ -319,6 +320,7 @@ export default function YearGrid({
                                     cols.map((metric) => (
                                         <td
                                             key={`${m}-${metric}`}
+                                            data-month-start={m > 0 && metric === "budgeted"}
                                             className={m === currentMonth ? "yg-cell_now" : ""}
                                         >
                                             {metricCell(metric, s)}
@@ -450,7 +452,7 @@ const MonthCells = memo(function MonthCells({
     const cls = current ? "yg-cell_now" : "";
     return (
         <>
-            <td className={`budget-editable ${cls}`}>
+            <td data-month-start={month > 1} className={`budget-editable ${cls}`}>
                 {readOnly ? (
                     metricCell("budgeted", values)
                 ) : (

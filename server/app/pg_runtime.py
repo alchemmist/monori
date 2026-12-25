@@ -187,10 +187,8 @@ class Cursor:
         statement = sql.strip()
         lowered = statement.lower()
         statement = _translate_pragma(statement, lowered)
-        if lowered.startswith(("insert ", "update ", "delete ")) or lowered == "begin immediate":
+        if lowered.startswith(("insert ", "update ", "delete ")):
             self.conn.lock()
-        if lowered == "begin immediate":
-            return self
         statement = _translate_json_each(statement)
         if lowered.startswith("insert or ignore into "):
             statement = (
