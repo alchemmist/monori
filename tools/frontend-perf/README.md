@@ -6,7 +6,7 @@ stored baseline, database, or previous workflow artifact.
 
 Each stack gets a new account populated with the deterministic demo ledger through the real API and
 UI. Lighthouse measures Welcome, Login, Budget, Dashboard, Transactions, Accounts, Categories, and
-Settings three times with a simulated desktop profile. A browser scenario also measures the
+Settings three times with Lighthouse’s simulated desktop profile (desktop UA, Dense 4G, 1× CPU). A browser scenario also measures the
 Year-to-Month interaction and navigation from Budget to Transactions and Dashboard. The comparator
 uses the median of each group of three runs. The admin page is excluded because the performance
 account is intentionally a regular user and cannot access admin-only data.
@@ -106,3 +106,6 @@ for reload and worker requests. This does not show a second full transfer or
 prove compiled module reuse. These small samples do not justify a delivery or
 scheduling change. Generation replacement, late replies and retry are covered
 separately by `web/src/engine/reportWorker.test.ts`.
+
+Do not combine shadow calibration records from before the desktop preset fix with new samples.
+The old desktop viewport still used Lighthouse’s default Android user agent and Slow 4G model.
