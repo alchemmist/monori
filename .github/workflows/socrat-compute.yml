@@ -4,11 +4,14 @@ name: Socrat Compute probe
   push:
     branches:
       - main
+    paths:
+      - ci/compute/**
+      - .github/workflows/socrat-compute.yml
 permissions:
   contents: read
 concurrency:
   group: quality-graph-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 jobs:
   compute-probe:
     environment: socrat-compute

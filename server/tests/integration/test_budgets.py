@@ -104,3 +104,26 @@ def test_stale_assignment_rejects_the_entire_batch(api: Api, client: TestClient)
     assert client.post("/api/budgets/bulk", json={"cells": edits}).status_code == 409
     assert [(b.month, b.amount) for b in api.snapshot().budgets] == [(1, 700)]
     assert client.put("/api/budgets", json={**stale, "expectedAmount": 700}).status_code == 200
+
+
+@pytest.mark.parametrize(
+    "bad", [{"fromMonth": 13}, {"toMonth": 0}, {"fromYear": 999}, {"toYear": 10000}]
+)
+def test_invalid_copy_preserves_destination(
+    api: Api, client: TestClient, bad: dict[str, int]
+) -> None:
+    category = api.category("A", api.group("G"))
+    cell = {"categoryId": category, "month": 1, "year": 2026, "amount": 123}
+    assert client.put("/api/budgets", json=cell).status_code == 200
+    before = api.snapshot().budgets
+    body = {"fromYear": 2025, "toYear": 2026, "fromMonth": 1, "toMonth": 1, **bad}
+    assert client.post("/api/budgets/copy", json=body).status_code == 422
+    invalid = {**cell, "year": 20260}
+    assert client.put("/api/budgets", json=invalid).status_code == 422
+    assert (
+        client.post(
+            "/api/budgets/bulk", json={"cells": [{**cell, "amount": 0}, invalid]}
+        ).status_code
+        == 422
+    )
+    assert api.snapshot().budgets == before

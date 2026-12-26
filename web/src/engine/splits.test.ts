@@ -5,6 +5,11 @@ import { accountBalances, monthlySeries } from "./analytics.js";
 import { buildSnapshot, tx } from "../test/render.js";
 
 describe("effectiveTransactions", () => {
+    it("keeps ordinary transactions with an explicitly empty split list", () => {
+        const row = tx(7, { amount: -123, splits: [] });
+        expect(effectiveTransactions([row])).toEqual([row]);
+    });
+
     it("builds the shared synthetic row shape", () => {
         expect(
             splitPartTransaction(
