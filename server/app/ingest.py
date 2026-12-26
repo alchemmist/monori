@@ -104,13 +104,13 @@ def dedup_text(description: str) -> str:
 
 def reserve_exact_rows(
     c: DatabaseConnection, uid: int, hashes: list[str], *, exclude_bank: str | None = None
-) -> tuple[set[int], dict[tuple[str, int, str], int]]:
+) -> tuple[set[int], list[str]]:
     """Reserve stored identities before using the remaining ledger for fuzzy matches."""
     positions: dict[str, list[int]] = {}
     for index in reversed(range(len(hashes))):
         positions.setdefault(hashes[index], []).append(index)
     if not positions:
-        return set(), {}
+        return set(), []
     keys = json.dumps(list(positions))
     matched: set[int] = set()
     reserved: list[str] = []
@@ -130,9 +130,17 @@ def reserve_exact_rows(
                 matched.add(candidates.pop())
                 reserved.append(str(db_int(row["id"], "id")))
                 break
-    if len(matched) == len(hashes):
-        return matched, {}
-    return matched, historical_day_counts(c, uid, exclude_bank=exclude_bank, reserved=reserved)
+    return matched, reserved
+
+
+@dataclass(frozen=True, slots=True)
+class DeliveryScope:
+    """Only a single destination can safely consume a mirrored feed."""
+
+    account_id: int
+    reserved: list[str]
+    allow_mirror: bool
+    workbook: bool = False
 
 
 def historical_day_counts(
@@ -146,7 +154,7 @@ def historical_day_counts(
     ),
     *,
     exclude_bank: str | None = None,
-    reserved: list[str] | None = None,
+    scope: DeliveryScope | None = None,
 ) -> dict[tuple[str, int, str], int]:
     """
     ``(day, amount, normalized description) -> count`` over every transaction.
@@ -171,8 +179,22 @@ def historical_day_counts(
         " JOIN bank_connections bc ON bc.id=b.connection_id"
         " WHERE b.id=t.batch_id AND bc.bank=?)"
         " AND CAST(t.id AS TEXT) NOT IN (SELECT value FROM json_each(?))"
+        " AND (?=0 OR t.account_id=? OR (?=1 AND t.source='sync' AND EXISTS ("
+        " SELECT 1 FROM accounts target WHERE target.id=? AND target.user_id=a.user_id"
+        " AND target.currency=a.currency AND (?=1 OR (target.connection_id=a.connection_id"
+        " AND target.bank_ref='' AND a.bank_ref='')))))"
         " GROUP BY day, t.bank_operation, t.amount, t.description",
-        (uid, json.dumps(sources), exclude_bank, json.dumps(reserved or [])),
+        (
+            uid,
+            json.dumps(sources),
+            exclude_bank,
+            json.dumps(scope.reserved if scope else []),
+            int(scope is not None),
+            scope.account_id if scope else 0,
+            int(scope.allow_mirror) if scope else 0,
+            scope.account_id if scope else 0,
+            int(scope.workbook) if scope else 0,
+        ),
     ):
         key = (
             tbank_operation_stamp(db_str(r["day"], "day"), db_optional_str(r["bank_operation"]))[
