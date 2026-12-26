@@ -569,10 +569,8 @@
           "checkpoint": {},
           "id": "coverage-full",
           "needs": [
-            "python-pytest-unit",
-            "python-pytest-integration",
-            "web-vitest-unit",
-            "web-vitest-components"
+            "python-coverage",
+            "web-coverage"
           ],
           "operation": "coverage-full"
         },
@@ -1772,7 +1770,7 @@
       "trigger": "pull-request"
     }
   },
-  "graphDigest": "1a233f542d9d69a454c596bdb8aa6ba7285994919cff8680a8acc46adcdf3541",
+  "graphDigest": "c81f662e6742931d16389a6f30d414621108de05e4d8d0f2d0af9bdfd7e41397",
   "graphVersion": 0,
   "labels": {
     "enabled": true,
@@ -1992,7 +1990,7 @@
           "error"
         ]
       },
-      "profile": "default",
+      "profile": "python",
       "result": {
         "adapter": "exit-code"
       },
@@ -2000,33 +1998,16 @@
         {
           "uses": "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
           "with": {
-            "name": "python-pytest-unit",
-            "path": "coverage-parts"
+            "name": "python-coverage-summary",
+            "path": "server"
           }
         },
         {
           "uses": "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
           "with": {
-            "name": "python-pytest-integration",
-            "path": "coverage-parts"
+            "name": "web-coverage-summary",
+            "path": "web/coverage"
           }
-        },
-        {
-          "uses": "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
-          "with": {
-            "name": "web-vitest-unit",
-            "path": "web/blobs"
-          }
-        },
-        {
-          "uses": "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
-          "with": {
-            "name": "web-vitest-components",
-            "path": "web/blobs"
-          }
-        },
-        {
-          "run": "make coverage-backend-merge coverage-frontend-merge"
         },
         {
           "run": "make coverage-baseline"
@@ -2039,7 +2020,7 @@
           }
         }
       ],
-      "title": "Full coverage"
+      "title": "Save coverage baseline"
     },
     "docs-links": {
       "diffOnly": false,
@@ -2526,7 +2507,7 @@
           "error"
         ]
       },
-      "profile": "backend",
+      "profile": "python",
       "result": {
         "adapter": "exit-code"
       },
@@ -2554,6 +2535,16 @@
         },
         {
           "run": "make BASE=\"$BASE\" coverage-backend-diff"
+        },
+        {
+          "uses": "actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a",
+          "with": {
+            "if-no-files-found": "error",
+            "name": "python-coverage-summary",
+            "overwrite": "true",
+            "path": "server/coverage.json",
+            "retention-days": "1"
+          }
         }
       ],
       "title": "Python coverage"
@@ -3358,6 +3349,16 @@
         },
         {
           "run": "make BASE=\"$BASE\" coverage-frontend-diff"
+        },
+        {
+          "uses": "actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a",
+          "with": {
+            "if-no-files-found": "error",
+            "name": "web-coverage-summary",
+            "overwrite": "true",
+            "path": "web/coverage/coverage-summary.json",
+            "retention-days": "1"
+          }
         }
       ],
       "title": "Web coverage"
