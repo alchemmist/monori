@@ -68,7 +68,7 @@ def _routing_repository(
         "docs/design.md",
         "server/app/api.py",
         "web/src/page.tsx",
-        "mfk/src/lib.rs",
+        "kernel/src/lib.rs",
         "server/postgres/data.sql",
         "Makefile",
         "qg.yaml",
@@ -83,6 +83,26 @@ def _routing_repository(
         "deploy/Dockerfile.front",
         "web/vite.config.ts",
         "web/README.md",
+        "web/e2e/fixtures/template-workbook.xlsx",
+        "server/schema.sql",
+        "server/migrations/versions/0001_base.py",
+        "server/postgres/grants/0023.sql",
+        "server/pyproject.toml",
+        "common/json_values.py",
+        "docs/data-model.md",
+        "mfk/bindings/python/src/lib.rs",
+        "mfk/bindings/wasm/src/lib.rs",
+        "mfk/cli/src/main.rs",
+        "mfk/tests/laws.smt2",
+        "mfk/tests/scenarios/legacy.json",
+        "mfk/tests/scenarios/refunds.json",
+        "mfk/tests/scenarios/snapshots.json",
+        "mfk/README.md",
+        "Cargo.lock",
+        "ci/tests/test_public_quality_graph.py",
+        "scripts/pgtests/run.sh",
+        "scripts/frontend-perf.sh",
+        ".github/workflows/check.yml",
         "web/src/theme.css",
         "web/src/pages/budget.css",
         "web/package.json",
@@ -96,21 +116,23 @@ def _routing_repository(
     return paths, git
 
 
-@pytest.fixture
-def selected(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[..., set[str]]:
+@pytest.fixture(scope="module")
+def selected(tmp_path_factory: pytest.TempPathFactory) -> Callable[..., set[str]]:
     graph = yaml.safe_load(Path("qg.yaml").read_text())
     nodes = graph["flows"]["review"]["nodes"]
-    paths, git = _routing_repository(tmp_path, monkeypatch)
-    matches = {
-        name: git(
-            "ls-files",
-            "--others",
-            "--",
-            *(f":(top,glob){pattern}" for pattern in node["condition"]["changed"]),
-        )
-        for name, node in nodes.items()
-        if node.get("type") == "decision"
-    }
+    tmp_path = tmp_path_factory.mktemp("routing")
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        paths, git = _routing_repository(tmp_path, monkeypatch)
+        matches = {
+            name: git(
+                "ls-files",
+                "--others",
+                "--",
+                *(f":(top,glob){pattern}" for pattern in node["condition"]["changed"]),
+            )
+            for name, node in nodes.items()
+            if node.get("type") == "decision"
+        }
 
     def evaluate(*changed: str) -> set[str]:
         assert set(changed) <= paths
@@ -154,7 +176,7 @@ def test_css_reaches_both_test_suites_and_delivery_without_code_gates(
             "web/src/page.tsx",
             "server/app/api.py",
             "web/package.json",
-            "mfk/src/lib.rs",
+            "kernel/src/lib.rs",
             "README.md",
         ):
             assert expected | selected(other) <= selected(css, other)
@@ -179,9 +201,8 @@ def test_selective_routes_preserve_cross_domain_checks(selected: Callable[..., s
     for path in (
         "server/app/api.py",
         "web/src/page.tsx",
-        "mfk/src/lib.rs",
+        "kernel/src/lib.rs",
         "docs/design.md",
-        "tools/frontend-perf/config.json",
         "deploy/Dockerfile.front",
         "web/vite.config.ts",
     ):
@@ -201,7 +222,8 @@ def test_selective_routes_preserve_cross_domain_checks(selected: Callable[..., s
     )
     assert "type-casts" in selected("web/src/page.tsx")
     web_only = selected("web/README.md")
-    assert {"build", "bundle-size"} <= web_only
+    assert {"docs-links", "lint-md"} <= web_only
+    assert {"build", "bundle-size"}.isdisjoint(web_only)
     assert browser.isdisjoint(web_only)
     assert "build" not in selected("server/app/api.py")
     docs = selected("README.md")
@@ -216,11 +238,133 @@ def test_selective_routes_preserve_cross_domain_checks(selected: Callable[..., s
         "web/src/page.tsx"
     )
     assert {"mfk-parity", "rust-clippy", "python-pytest-unit", "web-vitest-unit"} <= selected(
-        "mfk/src/lib.rs"
+        "kernel/src/lib.rs"
     )
     assert {"postgres-finance", "lint-sql-postgres"} <= selected("server/postgres/data.sql")
     for path in ("Makefile", "qg.yaml", "scripts/setup-mfk.sh", "pyproject.toml"):
         assert selected(path) == set(nodes).intersection(graph["operations"])
+
+
+@pytest.mark.parametrize(
+    ("path", "required", "excluded"),
+    [
+        (
+            "server/app/api.py",
+            "python-mutation python-coverage postgres-finance test-slow",
+            "lint-sql-general lint-sql-postgres lint-docs audit-deps-py",
+        ),
+        (
+            "server/tests/unit/test_api.py",
+            "python-ruff python-pytest-unit python-pytest-integration flaky-tests",
+            "python-coverage python-mutation postgres-finance test-slow",
+        ),
+        (
+            "server/pyproject.toml",
+            "audit-deps-py python-pytest-unit",
+            "python-mutation web-mutation",
+        ),
+        (
+            "common/json_values.py",
+            "ci-unit python-pytest-unit python-mutation",
+            "rust-clippy web-mutation",
+        ),
+        (
+            "server/schema.sql",
+            (
+                "lint-sql-general lint-docs python-pytest-unit "
+                "python-pytest-integration postgres-finance test-slow"
+            ),
+            "lint-sql-postgres python-mutation python-ruff",
+        ),
+        (
+            "server/migrations/versions/0001_base.py",
+            "python-ruff python-pytest-unit postgres-finance test-slow",
+            "lint-sql-general lint-docs lint-sql-postgres python-mutation",
+        ),
+        (
+            "server/postgres/grants/0023.sql",
+            "lint-sql-postgres postgres-finance",
+            "lint-sql-general lint-docs python-pytest-unit test-slow",
+        ),
+        (
+            "scripts/pgtests/run.sh",
+            "shellcheck postgres-finance",
+            "lint-sql-general web-vitest-unit",
+        ),
+        ("docs/data-model.md", "lint-docs docs-links build", "postgres-finance rust-clippy"),
+        (
+            "kernel/src/lib.rs",
+            (
+                "rust-clippy rust-cargo-replay mfk-parity mfk-compare "
+                "python-pytest-integration web-vitest-components test-slow"
+            ),
+            "python-mutation web-mutation",
+        ),
+        ("Cargo.lock", "rust-cargo-test mfk-parity wasm-build python-pytest-unit", "web-mutation"),
+        (
+            "mfk/bindings/python/src/lib.rs",
+            "rust-cargo-test mfk-parity python-pytest-unit test-slow",
+            "web-vitest-unit wasm-build build",
+        ),
+        (
+            "mfk/bindings/wasm/src/lib.rs",
+            "rust-cargo-test mfk-parity mfk-compare web-typescript web-vitest-unit build",
+            "python-pytest-unit postgres-finance",
+        ),
+        (
+            "mfk/cli/src/main.rs",
+            "rust-cargo-test rust-cargo-replay mfk-parity",
+            "web-vitest-unit python-pytest-unit test-slow",
+        ),
+        ("mfk/tests/laws.smt2", "mfk-proofs", "rust-clippy wasm-build python-pytest-unit"),
+        (
+            "mfk/tests/scenarios/legacy.json",
+            "mfk-compare wasm-build",
+            "rust-cargo-replay web-vitest-unit python-pytest-unit",
+        ),
+        (
+            "mfk/tests/scenarios/refunds.json",
+            "rust-cargo-replay mfk-parity",
+            "web-vitest-unit python-pytest-unit",
+        ),
+        (
+            "mfk/tests/scenarios/snapshots.json",
+            "rust-cargo-test rust-cargo-replay mfk-parity",
+            "test-slow",
+        ),
+        ("mfk/README.md", "lint-md docs-links", "rust-clippy python-pytest-unit web-vitest-unit"),
+        (
+            "ci/tests/test_public_quality_graph.py",
+            "python-ruff ci-unit",
+            "python-pytest-unit web-vitest-unit test-slow",
+        ),
+        (
+            "scripts/frontend-perf.sh",
+            "shellcheck frontend-performance",
+            "test-slow python-pytest-unit",
+        ),
+        ("tools/frontend-perf/config.json", "frontend-performance", "test-slow lint-docker"),
+        (
+            "web/e2e/fixtures/template-workbook.xlsx",
+            "test-slow",
+            "frontend-performance web-vitest-unit",
+        ),
+        (".github/workflows/check.yml", "lint-yaml lint-actions ci-unit", "test-slow lint-docker"),
+    ],
+)
+def test_domain_routes(
+    selected: Callable[..., set[str]], path: str, required: str, excluded: str
+) -> None:
+    active = selected(path)
+    assert set(required.split()) <= active
+    assert active.isdisjoint(excluded.split())
+    for other in (
+        "web/src/theme.css",
+        "server/schema.sql",
+        "kernel/src/lib.rs",
+        "server/app/api.py",
+    ):
+        assert active | selected(other) == selected(path, other)
 
 
 def test_review_graph_has_one_entry_and_staged_branches() -> None:
@@ -232,7 +376,7 @@ def test_review_graph_has_one_entry_and_staged_branches() -> None:
         upstream[key] = parents.union(*(upstream[parent] for parent in parents))
     for chain in (
         (
-            "suppressions",
+            "python-changed",
             "python-ruff",
             "python-bandit",
             "python-pytest-unit",
@@ -240,7 +384,7 @@ def test_review_graph_has_one_entry_and_staged_branches() -> None:
             "python-mutation",
         ),
         (
-            "suppressions",
+            "web-code-changed",
             "web-eslint",
             "web-knip",
             "web-vitest-components",

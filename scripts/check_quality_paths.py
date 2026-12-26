@@ -14,13 +14,35 @@ decisions = {
 
 
 def require_routes(prefix: str, patterns: set[str]) -> None:
-    """List tracked files left over after excluding the declared Git pathspecs."""
-    exclusions = [f":(top,glob,exclude){pattern}" for pattern in sorted(patterns)]
-    unmapped = subprocess.check_output(["git", "ls-files", "--", prefix, *exclusions], text=True)
+    """Require explicit matches against repository-relative Git pathspecs."""
+    pathspecs = [f":(top,glob){pattern}" for pattern in sorted(patterns)]
+    tracked = subprocess.check_output(["git", "ls-files", "-z", "--", prefix], text=True)
+    matched = subprocess.check_output(["git", "ls-files", "-z", "--", *pathspecs], text=True)
+    unmapped = "\n".join(sorted(set(tracked.split("\0")) - set(matched.split("\0"))))
     if unmapped:
         message = f"Add Quality Graph routes for these files under {prefix}:\n{unmapped}"
         raise SystemExit(message)
 
 
 require_routes(".", set().union(*decisions.values()))
-require_routes("web/", set(decisions["web-code-changed"]) | set(decisions["stylesheet-changed"]))
+domains = {
+    "web/src/": ["web-code", "web-assets", "stylesheet"],
+    "web/": ["web-code", "web-assets", "stylesheet", "browser-harness", "docs"],
+    "server/": ["backend", "server-tests", "sqlite", "postgres", "migrations"],
+    "kernel/": ["kernel"],
+    "mfk/": [
+        "rust",
+        "python-binding",
+        "wasm-binding",
+        "cli-replay",
+        "proofs",
+        "parity",
+        "comparison",
+        "docs",
+    ],
+}
+for prefix, names in domains.items():
+    patterns = {glob for name in names for glob in decisions[f"{name}-changed"]}
+    if prefix == "web/":
+        patterns.update({"web/.gitignore", "web/prototypes/**"})
+    require_routes(prefix, patterns)
