@@ -104,6 +104,8 @@ describe("ImportPanel", () => {
         expect(screen.getByText("1 new")).toBeInTheDocument();
         expect(screen.getByText("1 duplicates skipped")).toBeInTheDocument();
         expect(screen.getByText("Coffee")).toBeInTheDocument();
+        expect(screen.getByText("03.07")).toBeInTheDocument();
+        expect(screen.getByText("03.07.2026")).toBeInTheDocument();
 
         const importButton = screen.getByRole("button", { name: "Import 1" });
         expect(importButton).toBeEnabled();
