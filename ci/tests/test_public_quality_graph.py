@@ -1,5 +1,6 @@
 # Copyright (c) 2026
 from collections.abc import Callable
+from itertools import pairwise
 from pathlib import Path
 
 import pytest
@@ -81,6 +82,7 @@ def _routing_repository(
         "tools/frontend-perf/config.json",
         "deploy/Dockerfile.front",
         "web/vite.config.ts",
+        "web/README.md",
     }
     for path in paths:
         fixture = tmp_path / path
@@ -108,12 +110,15 @@ def test_selective_routes_preserve_cross_domain_checks(
 
     def selected(*changed: str) -> set[str]:
         assert set(changed) <= paths
-        active = {f"{name}.true" for name, files in matches.items() if files.intersection(changed)}
+        active: set[str] = set()
         for name, node in nodes.items():
-            if name in matches:
-                continue
             join = any if node.get("join") == "active" else all
-            if join(edge in active for edge in node.get("needs", [])):
+            if not join(edge in active for edge in node.get("needs", [])):
+                continue
+            if name in matches:
+                port = "true" if matches[name].intersection(changed) else "false"
+                active.add(f"{name}.{port}")
+            else:
                 active.add(name)
         return active.intersection(nodes)
 
@@ -142,6 +147,10 @@ def test_selective_routes_preserve_cross_domain_checks(
         "server/tests/unit/test_api.py", "web/src/page.tsx"
     )
     assert "type-casts" in selected("web/src/page.tsx")
+    web_only = selected("web/README.md")
+    assert {"build", "bundle-size"} <= web_only
+    assert browser.isdisjoint(web_only)
+    assert "build" not in selected("server/app/api.py")
     docs = selected("README.md")
     assert {"docs-links", "lint-md", "spell", "prettier"} <= docs
     assert "bundle-size" in selected("docs/design.md")
@@ -159,6 +168,45 @@ def test_selective_routes_preserve_cross_domain_checks(
     assert {"postgres-finance", "lint-sql-postgres"} <= selected("server/postgres/data.sql")
     for path in ("Makefile", "qg.yaml", "scripts/setup-mfk.sh", "pyproject.toml"):
         assert selected(path) == set(nodes).intersection(graph["operations"])
+
+
+def test_review_graph_has_one_entry_and_staged_branches() -> None:
+    nodes = yaml.safe_load(Path("qg.yaml").read_text())["flows"]["review"]["nodes"]
+    assert [key for key, node in nodes.items() if not node.get("needs")] == ["workflow-graph"]
+    upstream: dict[str, set[str]] = {}
+    for key, node in nodes.items():
+        parents = {edge.split(".")[0] for edge in node.get("needs", [])}
+        upstream[key] = parents.union(*(upstream[parent] for parent in parents))
+    for chain in (
+        (
+            "suppressions",
+            "python-ruff",
+            "python-bandit",
+            "python-pytest-unit",
+            "python-coverage",
+            "python-mutation",
+        ),
+        (
+            "suppressions",
+            "web-eslint",
+            "web-knip",
+            "web-vitest-components",
+            "web-coverage",
+            "web-mutation",
+        ),
+        ("rust-fmt", "rust-clippy", "rust-cargo-test", "mfk-parity"),
+        (
+            "web-vitest-unit",
+            "browser-changed",
+            "test-slow",
+            "delivery-changed",
+            "build",
+            "bundle-size",
+        ),
+        ("python-pytest-integration", "test-slow", "test-files-changed", "flaky-tests"),
+    ):
+        for parent, child in pairwise(chain):
+            assert parent in upstream[child]
 
 
 def test_artifact_consumers_wait_for_their_producers() -> None:
