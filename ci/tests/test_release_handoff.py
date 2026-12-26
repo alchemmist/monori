@@ -38,7 +38,7 @@ def test_main_runs_review_graph_before_building_images() -> None:
     assert set(jobs["accept"]["needs"]) == checks | {"coverage-full"}
     assert jobs["image"]["needs"] == ["accept"]
     coverage = jobs["coverage-full"]["steps"]
-    assert {"run": "make coverage-backend-merge coverage-frontend-merge"} in coverage
+    assert set(jobs["coverage-full"]["needs"]) == {"python-coverage", "web-coverage"}
     assert {"run": "make coverage-baseline"} in coverage
     assert any(
         step.get("uses", "").startswith("actions/cache/save@")
@@ -88,6 +88,34 @@ def test_release_consumes_images_from_successful_main_run() -> None:
     ]
     assert len(actions) == 1
     assert set(actions[0]["with"]) == {"images", "token"}
+
+
+def test_baseline_reuses_checked_reports_without_rebuilding_the_project() -> None:
+    jobs = yaml.safe_load((ROOT / "quality-graph-push.yml").read_text())["jobs"]
+    steps = jobs["coverage-full"]["steps"]
+    downloads = {
+        step["with"]["name"]: Path(step["with"]["path"])
+        for step in steps
+        if step.get("uses", "").startswith("actions/download-artifact@")
+    }
+    assert set(downloads) == {"python-coverage-summary", "web-coverage-summary"}
+    for stack, target, report in (
+        ("python", "backend", "server/coverage.json"),
+        ("web", "frontend", "web/coverage/coverage-summary.json"),
+    ):
+        gate = jobs[f"{stack}-coverage"]["steps"]
+        name = f"{stack}-coverage-summary"
+        [upload] = [step for step in gate if step.get("with", {}).get("name") == name]
+        assert upload["uses"].startswith("actions/upload-artifact@")
+        assert upload["with"]["if-no-files-found"] == "error"
+        assert upload["with"]["path"] == report
+        assert downloads[name] / Path(report).name == Path(report)
+        assert any(
+            f"coverage-{target}-diff" in step.get("run", "") for step in gate[: gate.index(upload)]
+        )
+    commands = [step["run"] for step in steps if "run" in step]
+    assert not any("-merge" in cmd or "setup-quality-graph" in cmd for cmd in commands)
+    assert not any("setup-node" in step.get("uses", "") for step in steps)
 
 
 def test_mutation_sandbox_delivers_quality_graph() -> None:

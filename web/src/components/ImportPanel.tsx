@@ -43,6 +43,7 @@ export default function ImportPanel({ onClose }: { onClose: () => void }) {
     const [errors, setErrors] = useState<Array<{ line: number; error: string }>>([]);
     const [busy, setBusy] = useState(false);
     const [checkingDuplicates, setCheckingDuplicates] = useState(false);
+    const [duplicateError, setDuplicateError] = useState(false);
     const duplicateEpoch = useRef(0);
     const refundHints = useMemo(() => {
         if (!rows) return [];
@@ -83,7 +84,16 @@ export default function ImportPanel({ onClose }: { onClose: () => void }) {
     ];
     const unassigned = rows?.filter((r) => r.accountId == null).length ?? 0;
     const fresh = rows?.filter((r) => r.duplicate !== true).length ?? 0;
-    const allAssigned = Boolean(rows?.length) && unassigned === 0;
+    const currencyByAccount = new Map(accounts.map((account) => [account.id, account.currency]));
+    const currencyConflict =
+        rows?.some(
+            (row) =>
+                row.currency === "" ||
+                (row.accountId != null &&
+                    row.currency !== undefined &&
+                    currencyByAccount.get(row.accountId) !== row.currency),
+        ) === true;
+    const allAssigned = Boolean(rows?.length) && unassigned === 0 && !currencyConflict;
 
     const preview = async (source: string) => {
         setBusy(true);
@@ -91,6 +101,7 @@ export default function ImportPanel({ onClose }: { onClose: () => void }) {
             const p = await api.importPreview(source);
             duplicateEpoch.current++;
             setCheckingDuplicates(false);
+            setDuplicateError(false);
             setRows(p.rows);
             setErrors(p.errors);
         } catch (e) {
@@ -121,6 +132,7 @@ export default function ImportPanel({ onClose }: { onClose: () => void }) {
 
     const refreshDuplicates = async (nextRows: ImportRow[]) => {
         const epoch = ++duplicateEpoch.current;
+        setDuplicateError(false);
         setCheckingDuplicates(true);
         try {
             const { duplicates } = await api.importDuplicates(nextRows);
@@ -134,6 +146,7 @@ export default function ImportPanel({ onClose }: { onClose: () => void }) {
             );
         } catch (e) {
             if (epoch === duplicateEpoch.current) {
+                setDuplicateError(true);
                 notify({
                     title: "Could not check duplicates",
                     theme: "danger",
@@ -152,15 +165,15 @@ export default function ImportPanel({ onClose }: { onClose: () => void }) {
                 ? { ...row, accountId: value == null || value === "" ? null : Number(value) }
                 : row,
         );
-        setRows(nextRows);
+        setRows(nextRows.map((row) => ({ ...row, duplicate: false })));
         void refreshDuplicates(nextRows);
     };
 
     const commit = async () => {
-        if (!allAssigned || checkingDuplicates || !rows) return;
+        if (!allAssigned || duplicateError || checkingDuplicates || !rows) return;
         setBusy(true);
         try {
-            const { inserted } = await commitImport(rows.filter((row) => row.duplicate !== true));
+            const { inserted } = await commitImport(rows);
             notify({ title: `Imported ${inserted} transactions`, theme: "success" });
             onClose();
         } catch (e) {
@@ -179,7 +192,7 @@ export default function ImportPanel({ onClose }: { onClose: () => void }) {
                 size="l"
                 variant="filled"
                 loading={busy && !!rows}
-                disabled={!allAssigned || checkingDuplicates}
+                disabled={!allAssigned || duplicateError || checkingDuplicates}
                 onClick={() => void commit()}
             >
                 Import {fresh}
@@ -245,9 +258,23 @@ export default function ImportPanel({ onClose }: { onClose: () => void }) {
                                 onChange={(value) => changeAccount("all", value)}
                             />
                         )}
-                        <Tag theme="success">{fresh} new</Tag>
-                        <Tag theme="warning">{rows.length - fresh} duplicates skipped</Tag>
+                        {!duplicateError && !checkingDuplicates && (
+                            <>
+                                <Tag theme="success">{fresh} new</Tag>
+                                <Tag theme="warning">{rows.length - fresh} duplicates skipped</Tag>
+                            </>
+                        )}
+                        {duplicateError && (
+                            <Tag theme="danger">
+                                Duplicate check failed. Re-select the account to retry.
+                            </Tag>
+                        )}
                         {checkingDuplicates && <Tag theme="info">checking duplicates</Tag>}
+                        {currencyConflict && (
+                            <Tag theme="danger">
+                                Check missing or mismatched statement currencies
+                            </Tag>
+                        )}
                         {unassigned > 0 && <Tag theme="danger">{unassigned} need an account</Tag>}
                         {errors.length > 0 && (
                             <Tag theme="danger">{errors.length} unparsed lines</Tag>

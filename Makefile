@@ -361,7 +361,7 @@ coverage:
 	COMPOSE="$(COMPOSE)" bash scripts/coverage-tree.sh
 
 coverage-baseline:
-	uv run --locked --group test python -m monori.ci.lib.coverage_diff baseline \
+	uv run --locked --group ci python -m monori.ci.lib.coverage_diff baseline \
 		--frontend web/coverage/coverage-summary.json \
 		--backend server/coverage.json \
 		--output coverage-baseline/baseline.json
@@ -620,16 +620,16 @@ release-patch release-minor release-major:
 
 .PHONY: coverage-backend-merge coverage-frontend-merge coverage-backend-diff coverage-frontend-diff
 coverage-backend-merge:
-	uv run --locked --group test coverage combine coverage-parts/unit.cov coverage-parts/integration.cov
-	uv run --locked --group test coverage json --include='server/app/*,common/*' --fail-under=0 -o server/coverage.json
-	uv run --locked --group test coverage xml --include='server/app/*,common/*' --fail-under=0 -o server/coverage.xml
+	uv run --locked --group ci coverage combine coverage-parts/unit.cov coverage-parts/integration.cov
+	uv run --locked --group ci coverage json --include='server/app/*,common/*' --fail-under=0 -o server/coverage.json
+	uv run --locked --group ci coverage xml --include='server/app/*,common/*' --fail-under=0 -o server/coverage.xml
 
 coverage-frontend-merge:
 	test -s web/blobs/unit.json && test -s web/blobs/components.json
 	cd web && npx vitest --run --mergeReports=blobs --coverage
 
 coverage-backend-diff: coverage-backend-merge
-	uv run --locked --group test diff-cover server/coverage.xml --compare-branch "$(BASE)" --include 'server/app/**' 'common/**' --fail-under=100 --total-percent-float
+	uv run --locked --group ci diff-cover server/coverage.xml --compare-branch "$(BASE)" --include 'server/app/**' 'common/**' --fail-under=100 --total-percent-float
 	uv run --locked --group ci python -m monori.ci.lib.coverage_diff check-total backend server/coverage.json --base "$(BASE)"
 
 coverage-frontend-diff: coverage-frontend-merge
