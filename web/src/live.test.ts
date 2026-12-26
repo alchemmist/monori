@@ -78,6 +78,17 @@ it("stops polling when authorization expires", async () => {
     stop();
 });
 
+it("stops polling when the session is forbidden", async () => {
+    vi.useFakeTimers();
+    localStorage.setItem("monori_token", "session");
+    const poll = vi.fn<typeof fetch>().mockResolvedValue(new Response(null, { status: 403 }));
+    vi.stubGlobal("fetch", poll);
+    const stop = watchChanges("a", refreshLive);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(poll).toHaveBeenCalledTimes(1);
+    stop();
+});
+
 it("uses the same tab for an early authorized write and the initial poll", async () => {
     localStorage.setItem("monori_token", "session");
     const poll = vi.fn<typeof fetch>().mockResolvedValue(new Response(null, { status: 403 }));
@@ -156,6 +167,53 @@ it("waits a poll window on capacity errors and cancels backoff immediately", asy
     expect(vi.getTimerCount()).toBe(0);
 });
 
+// Measures the delay between consecutive retry attempts by recording the fake
+// clock timestamp of each new attempt after jumping straight to the next
+// scheduled timer, so the assertions observe the backoff schedule without
+// pinning the initial delay, cumulative timer offsets, or ticking 1 ms at a
+// time across hundreds of thousands of iterations. The loop observes until
+// two consecutive gaps hit the thirty second cap, where the schedule stops
+// doubling, and the bounded step count fails fast if retries stall first.
+const cap = 30000;
+
+async function retryGaps(attempt: () => number) {
+    const stamps: number[] = [];
+    const base = attempt();
+    for (let steps = 0; steps < 40; steps++) {
+        await vi.advanceTimersToNextTimerAsync();
+        const seen = attempt();
+        while (stamps.length < seen - base) stamps.push(Date.now());
+        const gaps = stamps.slice(1).map((t, i) => t - stamps[i]);
+        if (gaps.at(-1) === cap && gaps.at(-2) === cap) return gaps;
+    }
+    throw new Error("retry sequence never reached two consecutive caps");
+}
+
+function expectDoublingBackoff(gaps: number[]) {
+    expect(gaps.length).toBeGreaterThan(2);
+    expect(gaps[0]).toBeGreaterThan(0);
+    for (let i = 1; i < gaps.length; i++) {
+        expect(gaps[i]).toBe(Math.min(gaps[i - 1] * 2, 30000));
+    }
+    // The last two retries sit at the cap instead of doubling again.
+    expect(gaps.at(-1)).toBe(30000);
+    expect(gaps.at(-2)).toBe(30000);
+}
+
+it("doubles a rejected replacement's retry then caps it at thirty seconds", async () => {
+    vi.useFakeTimers();
+    localStorage.setItem("monori_token", "session");
+    const poll = vi
+        .fn<typeof fetch>()
+        .mockImplementation(async () => Response.json({ cursor: "b", refresh: true }));
+    vi.stubGlobal("fetch", poll);
+    const refresh = vi.fn().mockResolvedValue(false);
+    const stop = watchChanges("a", refresh);
+    const gaps = await retryGaps(() => refresh.mock.calls.length);
+    stop();
+    expectDoublingBackoff(gaps);
+});
+
 it("refreshes only the budget view when another tab edits its ledger", async () => {
     useStore.setState({ snapshot: budgetFixture(), loading: false, txProgress: null });
     const updated = budgetFixture();
@@ -163,4 +221,16 @@ it("refreshes only the budget view when another tab edits its ledger", async () 
     expect(await refreshLive(() => true)).toBe(true);
     expect(read).toHaveBeenCalledWith({ budgetFloor: 2020 });
     expect(useStore.getState().snapshot).toBe(updated);
+});
+
+it("doubles a rejected poll then caps its retry at thirty seconds", async () => {
+    vi.useFakeTimers();
+    localStorage.setItem("monori_token", "session");
+    const poll = vi.fn<typeof fetch>().mockRejectedValue(new Error("offline"));
+    vi.stubGlobal("fetch", poll);
+    const stop = watchChanges("a", refreshLive);
+    expect(poll).toHaveBeenCalledTimes(1);
+    const gaps = await retryGaps(() => poll.mock.calls.length);
+    stop();
+    expectDoublingBackoff(gaps);
 });

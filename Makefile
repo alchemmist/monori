@@ -169,7 +169,7 @@ fmt-ci:
 	@(uv run --locked --group format ruff check common ci --fix >/dev/null 2>&1 || true)
 	uv run --locked --group format ruff format common ci
 	@-$(WEBBIN)/markdownlint-cli2 --fix >/dev/null 2>&1
-	@files=$$(git ls-files '*.sh'); [ -z "$$files" ] || shfmt -w $$files
+	@files=$$(git ls-files '*.sh' scripts/pre-commit); [ -z "$$files" ] || shfmt -w $$files
 
 fmt-check: prettier ruff ruff-format lint-sql
 
@@ -235,10 +235,10 @@ lint-docker:
 lint-shell: shellcheck shfmt
 
 shellcheck:
-	@files=$$(git ls-files '*.sh'); [ -z "$$files" ] || shellcheck $$files
+	@files=$$(git ls-files '*.sh' scripts/pre-commit); [ -z "$$files" ] || shellcheck $$files
 
 shfmt:
-	@files=$$(git ls-files '*.sh'); [ -z "$$files" ] || shfmt -d $$files
+	@files=$$(git ls-files '*.sh' scripts/pre-commit); [ -z "$$files" ] || shfmt -d $$files
 
 spell:
 	uvx codespell --skip='*/mutants/*,server/data/*' web/src $(PYTHON_SOURCES) \
@@ -475,8 +475,8 @@ m-front-diff:
 	if [ -z "$$ranges" ]; then \
 		echo "mutation-diff: no changed frontend lines — pass"; exit 0; \
 	fi; \
-	( cd web && GITHUB_STEP_SUMMARY= MUTATION_THRESHOLD=0 ./node_modules/.bin/stryker run stryker.conf.ts --incremental --mutate "$$ranges" ); web=$$?; \
-	node scripts/mutation-diff-gate.mjs "$(BASE)" web/reports/stryker-incremental.json "$(MUTATION_DIFF_THRESHOLD)"; gate=$$?; \
+	( cd web && GITHUB_STEP_SUMMARY= MUTATION_THRESHOLD=0 MUTATION_DIFF=1 ./node_modules/.bin/stryker run stryker.conf.ts --incremental --incrementalFile reports/stryker-diff.json --mutate "$$ranges" ); web=$$?; \
+	node scripts/mutation-diff-gate.mjs "$(BASE)" web/reports/stryker-diff.json "$(MUTATION_DIFF_THRESHOLD)"; gate=$$?; \
 	if [ $$web -ne 0 ] || [ $$gate -ne 0 ]; then exit 1; fi
 
 # Same reason as m-front, and the same worktree-scoped lock rather than a process scan: mutmut
