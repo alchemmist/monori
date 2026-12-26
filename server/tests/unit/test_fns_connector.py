@@ -20,7 +20,7 @@ from monori.server.app.connectors.base import (
 )
 from monori.server.app.connectors.fns import FnsConnector
 from monori.server.app.connectors.periods import PullPlan, SyncPeriod
-from monori.server.app.connectors.playwright import PlaywrightError
+from monori.server.app.connectors.playwright import PlaywrightError, PlaywrightTimeoutError
 
 _SESSION: JsonObject = {"token": "old", "refreshToken": "saved", "sourceDeviceId": "device"}
 _CREDENTIALS: JsonObject = {"phone": "+7 (000) 000-00-00", "consent": "yes"}
@@ -90,7 +90,7 @@ def test_fns_registered_and_scheduled_refresh_is_noninteractive(
 
 @pytest.mark.parametrize("session", [None, _SESSION])
 def test_scheduled_never_opens_browser(
-    session: JsonObject | None, monkeypatch: pytest.MonkeyPatch
+    session: JsonObject | None, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     browser = Mock()
     monkeypatch.setattr(fns, "load_sync_playwright", browser)
@@ -99,6 +99,9 @@ def test_scheduled_never_opens_browser(
         FnsConnector({}, session).sync()
     browser.assert_not_called()
     assert len(requests) == (2 if session else 0)
+    if session:
+        assert "status=400" in caplog.text
+        assert "private provider error" not in caplog.text
 
 
 @pytest.mark.parametrize(
@@ -192,14 +195,13 @@ def test_paginated_initial_window_deduplicates_before_and_after_details(
             _FISCAL,
             {**_FISCAL, "totalSum": "12.31"},
         ],
-        [503],
     ],
 )
 def test_failed_pull_never_returns_partial_results_or_private_details(
     replies: list[JsonObject | int], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _responses(monkeypatch, *replies)
-    with pytest.raises(ConnectorError, match=r"^FNS receipt sync failed") as caught:
+    with pytest.raises(PublicConnectorError, match="process an FNS receipt") as caught:
         FnsConnector({}, _SESSION).sync()
     assert "private" not in str(caught.value)
 
@@ -212,19 +214,30 @@ def test_rotated_token_checkpoint_survives_detail_failure(monkeypatch: pytest.Mo
         {"token": "fresh"},
         503,
     )
-    with pytest.raises(ConnectorError) as caught:
+    with pytest.raises(PublicConnectorError, match="FNS is unavailable") as caught:
         FnsConnector({}, _SESSION).sync()
     assert caught.value.checkpoint == {**_SESSION, "token": "fresh"}
 
 
-@pytest.mark.parametrize("replies", [[401, {"token": ""}], [403, {"token": "bad"}, 401]])
-def test_invalid_refresh_stops_after_one_attempt(
-    replies: list[JsonObject | int], monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("reply", [{}, {"token": None}, {"token": ""}, {"token": "  "}])
+def test_invalid_refresh_response_does_not_require_confirmation(
+    reply: JsonObject, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    requests = _responses(monkeypatch, *replies)
+    requests = _responses(monkeypatch, 401, {**reply, "refreshToken": "private-rotated"})
+    with pytest.raises(PublicConnectorError, match="Try syncing again later") as caught:
+        FnsConnector({}, _SESSION).sync()
+    assert caught.value.checkpoint is None
+    assert len(requests) == 2
+    assert "bank=fns stage=fns_renew" in caplog.text
+    assert "status=200" in caplog.text
+    assert "private-rotated" not in caplog.text + str(caught.value)
+
+
+def test_rejected_refresh_stops_after_one_attempt(monkeypatch: pytest.MonkeyPatch) -> None:
+    requests = _responses(monkeypatch, 403, {"token": "bad"}, 401)
     with pytest.raises(PublicConnectorError, match="manually"):
         FnsConnector({}, _SESSION).sync()
-    assert len(requests) == len(replies)
+    assert len(requests) == 3
 
 
 def test_cancelled_and_invalid_period_sync_do_not_contact_fns(
@@ -356,7 +369,7 @@ def test_unsupported_captcha_stops_without_submitting(
 
 
 def test_sms_service_failure_does_not_read_tokens(
-    login_page: MagicMock, monkeypatch: pytest.MonkeyPatch
+    login_page: MagicMock, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     login_page.locator(_SUBMIT).is_enabled.return_value = True
     verify = login_page.expect_response.return_value.__enter__.return_value.value
@@ -364,6 +377,84 @@ def test_sms_service_failure_does_not_read_tokens(
     verify.ok = False
     connector = FnsConnector(_CREDENTIALS)
     monkeypatch.setattr(connector, "ask_sms", Mock(return_value="123456"))
-    with pytest.raises(PublicConnectorError, match="sign-in failed"):
+    with pytest.raises(PublicConnectorError, match="FNS is unavailable"):
         connector.sync()
     login_page.evaluate.assert_not_called()
+    assert "bank=fns stage=fns_sms" in caplog.text
+    assert "status=503" in caplog.text
+    assert "123456" not in caplog.text
+
+
+def test_rejected_sms_codes_stop_after_three_attempts(
+    login_page: MagicMock, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    login_page.locator(_SUBMIT).is_enabled.return_value = True
+    verify = login_page.expect_response.return_value.__enter__.return_value.value
+    verify.status = 400
+    verify.ok = False
+    connector = FnsConnector(_CREDENTIALS)
+    monkeypatch.setattr(connector, "ask_sms", Mock(return_value="123456"))
+    with pytest.raises(PublicConnectorError, match="FNS sign-in failed") as caught:
+        connector.sync()
+    assert login_page.expect_response.call_count == 3
+    login_page.evaluate.assert_not_called()
+    assert "bank=fns stage=fns_sms" in caplog.text
+    assert "123456" not in caplog.text + str(caught.value)
+
+
+def test_rejected_refresh_requires_nonempty_browser_token(
+    login_page: MagicMock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    requests = _responses(monkeypatch, 401, 400)
+    login_page.locator(_SUBMIT).is_enabled.return_value = True
+    verification = login_page.expect_response.return_value.__enter__.return_value
+    verification.value = Mock(status=200, ok=True)
+    login_page.evaluate.return_value = {**_SESSION, "token": ""}
+    connector = FnsConnector(_CREDENTIALS, _SESSION)
+    monkeypatch.setattr(connector, "ask_sms", Mock(return_value="123456"))
+    with pytest.raises(PublicConnectorError, match="Sign in to FNS manually") as caught:
+        connector.sync()
+    login_page.evaluate.assert_called_once()
+    assert caught.value.checkpoint is None
+    assert [request.url.path for request in requests] == ["/api/v1/receipt", "/api/v1/auth/token"]
+
+
+@pytest.mark.parametrize("status", [408, 504])
+def test_fns_timeout_status(status: int, monkeypatch: pytest.MonkeyPatch) -> None:
+    _responses(monkeypatch, status)
+    with pytest.raises(PublicConnectorError, match="FNS sync timed out"):
+        FnsConnector({}, _SESSION).sync()
+
+
+@pytest.mark.parametrize("stage", ["login", "fns_captcha"])
+def test_fns_browser_timeout(
+    login_page: MagicMock, caplog: pytest.LogCaptureFixture, stage: str
+) -> None:
+    action = login_page.goto if stage == "login" else login_page.locator(_CHECKBOX).screenshot
+    action.side_effect = PlaywrightTimeoutError("private phone")
+    with pytest.raises(PublicConnectorError, match="FNS sync timed out") as caught:
+        FnsConnector(_CREDENTIALS).sync()
+    assert f"bank=fns stage={stage}" in caplog.text
+    assert "private" not in str(caught.value) + caplog.text
+
+
+def test_fns_login_service_failure(login_page: MagicMock, caplog: pytest.LogCaptureFixture) -> None:
+    login_page.goto.return_value = Mock(ok=False, status=503, body="private-body")
+    with pytest.raises(PublicConnectorError, match="FNS is unavailable"):
+        FnsConnector(_CREDENTIALS).sync()
+    login_page.locator(_PHONE).fill.assert_not_called()
+    assert "status=503" in caplog.text
+    assert "private-body" not in caplog.text
+
+
+def test_fns_captcha_timeout_after_answer(
+    login_page: MagicMock, caplog: pytest.LogCaptureFixture
+) -> None:
+    connector = FnsConnector(_CREDENTIALS)
+    with pytest.raises(SmsRequiredError):
+        connector.sync()
+    login_page.locator(_CHECKBOX).screenshot.side_effect = PlaywrightTimeoutError("private phone")
+    with pytest.raises(PublicConnectorError, match="FNS sync timed out"):
+        connector.resume_sync("__refresh_captcha__")
+    assert "bank=fns stage=fns_captcha error=" in caplog.text
+    assert "private" not in caplog.text
