@@ -48,7 +48,7 @@ LINKABLE_COLUMNS = (
     " LEFT JOIN categories cat ON cat.id=t.category_id"
     " LEFT JOIN category_groups g ON g.id=cat.group_id AND g.user_id=a.user_id"
     " LEFT JOIN category_group_types gt ON gt.id=g.type_id"
-    " WHERE a.user_id=? AND t.transfer_id IS NULL"
+    " WHERE a.user_id=? AND t.transfer_id IS NULL AND t.hidden=0"
     " AND t.source != 'adjustment'"
     " AND NOT EXISTS (SELECT 1 FROM splits WHERE transaction_id=t.id)"
     " AND NOT EXISTS (SELECT 1 FROM refund_links WHERE refund_tx_id=t.id OR original_tx_id=t.id)"
@@ -143,9 +143,13 @@ def _budget_category(
     source, target = targets
     out_row, in_row = rows
     accounts = c.execute(
-        "SELECT id, off_budget FROM accounts WHERE user_id=? AND id IN (?, ?)",
+        "SELECT id, off_budget, currency FROM accounts WHERE user_id=? AND id IN (?, ?)",
         (uid, source, target),
     ).fetchall()
+    currencies = {row["currency"] for row in accounts}
+    if len(currencies) != 1 or any(r.currency and r.currency not in currencies for r in rows):
+        msg = "transfer currencies must match"
+        raise LinkError(msg)
     tracking = {row_int(row, "id") for row in accounts if row_int(row, "off_budget")}
     if (source in tracking) == (target in tracking):
         if request.category_id is not None:
@@ -215,7 +219,7 @@ def link(
     begin_write(c)
     out_row = owned_tx(c, uid, request.out_tx_id)
     in_row = owned_tx(c, uid, request.in_tx_id)
-    if out_row is None or in_row is None:
+    if out_row is None or in_row is None or out_row.hidden or in_row.hidden:
         msg = "unknown transaction"
         raise LinkError(msg)
     if out_row.amount >= 0 or in_row.amount <= 0:
@@ -306,7 +310,9 @@ def split(c: DatabaseConnection, uid: int, transfer_id: str) -> bool:
         (row.in_category_id, row.in_tx_id, 1),
     ):
         c.execute(
-            "UPDATE transactions SET transfer_id=NULL, category_id=("
+            "UPDATE transactions SET transfer_id=NULL,"
+            " source=CASE WHEN source='transfer' THEN 'manual' ELSE source END,"
+            " category_id=("
             " SELECT c.id FROM categories c JOIN category_groups g ON g.id=c.group_id"
             " JOIN category_group_types t ON t.id=g.type_id"
             " WHERE c.id=? AND g.user_id=? AND t.transaction_sign=?) WHERE id=? AND transfer_id=?",

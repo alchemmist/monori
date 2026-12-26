@@ -34,7 +34,7 @@ describe("ImportDialog", () => {
         }
     });
 
-    it("routes a statement to its uniquely matching card and imports only fresh rows", async () => {
+    it("routes a statement to its uniquely matching card and submits full multiplicity for server deduplication", async () => {
         seed({
             accounts: [
                 { id: 1, name: "Cash", archived: false, cardTails: [] },
@@ -92,6 +92,7 @@ describe("ImportDialog", () => {
         await waitFor(() =>
             expect(commit).toHaveBeenCalledWith([
                 expect.objectContaining({ description: "Coffee" }),
+                expect.objectContaining({ duplicate: true }),
             ]),
         );
         await waitFor(() => expect(close).toHaveBeenCalled());

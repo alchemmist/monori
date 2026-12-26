@@ -443,9 +443,14 @@ def import_commit(
                     category_id=r.category_id,
                 ),
             )
-        for account_id in grouped:
-            if not _owned_account(c, account_id, uid):
+        for account_id, batch in grouped.items():
+            account = c.execute(
+                "SELECT currency FROM accounts WHERE id=? AND user_id=?", (account_id, uid)
+            ).fetchone()
+            if account is None:
                 raise HTTPException(400, "unknown account")
+            if any(r.currency and r.currency != account["currency"] for r in batch):
+                raise HTTPException(400, "transaction currency does not match the account currency")
         inserted = skipped = 0
         for account_id, rows in grouped.items():
             added, ignored = commit_rows(c, account_id, rows, source=TransactionSource.IMPORT)

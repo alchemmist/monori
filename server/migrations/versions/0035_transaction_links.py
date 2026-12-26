@@ -74,9 +74,5 @@ def downgrade() -> None:
     """
     Remove links before dropping the referenced UUIDs.
     """
-    op.execute("DROP TABLE transaction_selection_items")
-    op.execute("DROP TABLE transaction_selections")
-    for table in TABLES:
-        op.execute(f"DROP TRIGGER {table}_assign_uid")
-        op.execute(f"DROP INDEX idx_{table}_uid")
-        op.execute(f"ALTER TABLE {table} DROP COLUMN uid")
+    msg = "Cannot downgrade without losing stable ledger identifiers"
+    raise NotImplementedError(msg)

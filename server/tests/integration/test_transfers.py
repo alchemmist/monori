@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 from monori.server.app.db import connect
 from monori.server.app.deps import TransactionResponse
 from monori.server.app.pg_runtime import Connection
-from monori.server.tests.conftest import Api, TransactionOptions, login_as
+from monori.server.tests.conftest import AccountOptions, Api, TransactionOptions, login_as
 
 pytestmark = pytest.mark.integration
 
@@ -141,6 +141,19 @@ def test_link_moves_categories_aside_and_split_gives_them_back(
     assert api.tx_by(out_id).category_id == cat
 
 
+def test_hidden_or_cross_currency_legs_cannot_form_transfers(api: Api, client: TestClient) -> None:
+    source = api.default_account()
+    debit, credit = pair(api, source, api.account("Vault"))
+    assert client.patch(f"/api/transactions/{credit}", json={"hidden": True}).is_success
+    payload = {"outTxId": debit, "inTxId": credit}
+    assert client.post("/api/transfers/link", json=payload).status_code == 400
+    usd = api.account("Dollars", AccountOptions(currency="USD"))
+    debit, credit = pair(api, source, usd)
+    payload = {"outTxId": debit, "inTxId": credit}
+    assert client.post("/api/transfers/link", json=payload).status_code == 400
+    assert not api.snapshot().transfers
+
+
 def test_split_keeps_both_transactions(api: Api, client: TestClient) -> None:
     a = api.default_account()
     b = api.account("Vault")
@@ -155,6 +168,10 @@ def test_split_keeps_both_transactions(api: Api, client: TestClient) -> None:
 
     assert api.tx_by(out_id).transfer_id is None
     assert api.tx_by(in_id).transfer_id is None
+    # Generated legs stop being transfers once split: the kernel treats
+    # source='transfer' as a live transfer even without transfer_id.
+    assert api.tx_by(out_id).source == "manual"
+    assert api.tx_by(in_id).source == "manual"
 
     assert client.delete(f"/api/transfers/{transfer_id}").status_code == 404
 

@@ -329,6 +329,16 @@ def test_apply_batches_per_account_with_source(tmp_path: Path) -> None:
     assert tx_sources == {"workbook"}
 
 
+def test_expanded_workbook_keeps_an_extra_identical_payment(tmp_path: Path) -> None:
+    c, uid, acct = _db(tmp_path)
+    parsed = _parsed()
+    apply_workbook(c, uid, parsed, {"RUB:": acct})
+    c.commit()
+    parsed.transactions.append(parsed.transactions[0])
+    result = apply_workbook(c, uid, parsed, {"RUB:": acct})
+    assert (result.inserted, result.skipped) == (1, 2)
+
+
 def test_apply_is_idempotent_on_rerun(tmp_path: Path) -> None:
     c, uid, acct = _db(tmp_path)
     apply_workbook(c, uid, _parsed(), {"RUB:": acct})

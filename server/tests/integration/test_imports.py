@@ -282,4 +282,4 @@ def test_csv_metadata_survives_browser_commit(api: Api, client: TestClient) -> N
     assert counts(client.post("/api/import/commit", json=payload))["inserted"] == 1
     saved = client.get("/api/transactions").json()["rows"][0]
     assert saved["bankCategory"] == "Transport"
-    assert (saved["amount"], saved["currency"], saved["card"]) == (-1000, "USD", "*0021")
+    assert (saved["amount"], saved["currency"], saved["card"]) == (-80000, "RUB", "*0021")

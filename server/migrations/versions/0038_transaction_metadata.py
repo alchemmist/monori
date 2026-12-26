@@ -17,5 +17,12 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     """Remove transaction display fields."""
+    if (
+        op.get_bind()
+        .exec_driver_sql("SELECT 1 FROM transactions WHERE currency != '' OR card != '' LIMIT 1")
+        .first()
+    ):
+        msg = "Downgrade would discard transactions data"
+        raise RuntimeError(msg)
     op.execute("ALTER TABLE transactions DROP COLUMN card")
     op.execute("ALTER TABLE transactions DROP COLUMN currency")

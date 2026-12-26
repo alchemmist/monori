@@ -158,7 +158,7 @@ export default function ImportPanel({ onClose }: { onClose: () => void }) {
         if (!allAssigned || checkingDuplicates || !rows) return;
         setBusy(true);
         try {
-            const { inserted } = await commitImport(rows.filter((row) => row.duplicate !== true));
+            const { inserted } = await commitImport(rows);
             notify({ title: `Imported ${inserted} transactions`, theme: "success" });
             onClose();
         } catch (e) {

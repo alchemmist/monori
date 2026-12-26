@@ -85,6 +85,26 @@ def test_budget_copy_validation_and_empty_source(api: Api, client: TestClient) -
     assert api.snapshot().budgets == []
 
 
+def test_budget_copy_rejects_invalid_period_before_clearing(api: Api, client: TestClient) -> None:
+    g = api.group("Expenses")
+    a = api.category("A", g)
+    client.put("/api/budgets", json={"categoryId": a, "year": 2027, "month": 1, "amount": 500})
+    for body in (
+        {"fromYear": 2026, "toYear": 2027, "fromMonth": 13, "toMonth": 1},
+        {"fromYear": 2026, "toYear": 2027, "fromMonth": 1, "toMonth": 0},
+        {"fromYear": 0, "toYear": 2027},
+        {"fromYear": 2026, "toYear": 10000},
+    ):
+        assert client.post("/api/budgets/copy", json=body).status_code == 400
+    assert [budget.amount for budget in api.snapshot().budgets] == [500]
+    assert (
+        client.put(
+            "/api/budgets", json={"categoryId": a, "year": 0, "month": 1, "amount": 5}
+        ).status_code
+        == 422
+    )
+
+
 def test_budget_rejects_unknown_category(client: TestClient) -> None:
     r = client.put(
         "/api/budgets",

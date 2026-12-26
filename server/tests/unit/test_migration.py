@@ -267,8 +267,8 @@ def test_category_name_migration_resolves_existing_group_duplicates(
     tmp_path: pathlib.Path,
 ) -> None:
     db_path = tmp_path / "duplicate-categories.db"
-    connect(db_path).close()
     cfg = _alembic_config(db_path)
+    command.upgrade(cfg, "0020")
     command.downgrade(cfg, "0019")
     raw = sqlite3.connect(db_path)
     group_id = raw.execute(
@@ -443,6 +443,10 @@ def test_migration_0011_reports_canonical_collisions(tmp_path: pathlib.Path) -> 
 
     with pytest.raises(Exception, match="merge these first"):
         connect(db_path).close()
+    with sqlite3.connect(db_path) as db:
+        assert "email_canonical" not in {r[1] for r in db.execute("PRAGMA table_info(users)")}
+        db.execute("DELETE FROM users WHERE email='an.ton@gmail.com'")
+    connect(db_path).close()
 
 
 def test_blank_email_canonical_is_rejected(tmp_path: pathlib.Path) -> None:
@@ -704,8 +708,8 @@ def test_0024_does_not_infer_coverage_from_legacy_sync(tmp_path: pathlib.Path) -
             " VALUES ('bank','fake','2024-01-01','t','t')"
         )
     old.close()
-    command.upgrade(cfg, "head")
-    c = connect(path)
+    command.upgrade(cfg, "0024")
+    c = sqlite3.connect(path)
     try:
         assert _int_scalar(c, "SELECT COUNT(*) FROM sync_coverage") == 0
         assert _str_scalar(c, "SELECT last_sync FROM bank_connections") == "2024-01-01"
@@ -729,8 +733,8 @@ INSERT INTO accounts(user_id,name,connection_id) VALUES(1,'Card',1);
 INSERT INTO sync_receipts VALUES('attempt',1,1,1,'t','{}');
 """)
     old.close()
-    command.upgrade(cfg, "head")
-    c = connect(path)
+    command.upgrade(cfg, "0026")
+    c = sqlite3.connect(path)
     try:
         assert _int_scalar(c, "SELECT COUNT(*) FROM sync_sources") == 0
         assert _int_scalar(c, "SELECT COUNT(*) FROM sync_receipts WHERE generation IS NULL") == 1
@@ -771,6 +775,13 @@ INSERT INTO sync_schedules VALUES (1,1,'scope','UTC',6,100,'key','scheduled',1);
     prior.close()
 
 
+def test_stable_ids_cannot_be_downgraded(tmp_path: pathlib.Path) -> None:
+    cfg = _alembic_config(tmp_path / "stable.db")
+    command.upgrade(cfg, "0035")
+    with pytest.raises(NotImplementedError, match="stable ledger identifiers"):
+        command.downgrade(cfg, "0034")
+
+
 def test_0033_preserves_linked_refunds_and_rejects_mismatches(tmp_path: pathlib.Path) -> None:
     path = tmp_path / "sign.db"
     cfg = _alembic_config(path)
@@ -787,7 +798,7 @@ INSERT INTO refund_links VALUES (2,1);
 INSERT INTO splits (transaction_id,category_id,amount) VALUES (3,10,100);
 """)
     old.close()
-    command.upgrade(cfg, "head")
+    command.upgrade(cfg, "0033")
     with sqlite3.connect(path) as db:
         db.execute("PRAGMA foreign_keys=ON")
         categories = db.execute("SELECT category_id FROM transactions ORDER BY id").fetchall()

@@ -28,4 +28,7 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     """Handle downgrade."""
+    if op.get_bind().exec_driver_sql("SELECT 1 FROM splits LIMIT 1").first():
+        msg = "Downgrade would discard splits data"
+        raise RuntimeError(msg)
     op.execute("DROP TABLE splits")

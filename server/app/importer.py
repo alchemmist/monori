@@ -65,6 +65,10 @@ HEADER_ALIASES = {
     "дата операции": "op_date",
     "operation date": "op_date",
     "op_date": "op_date",
+    "сумма платежа": "settlement",
+    "payment amount": "settlement",
+    "валюта платежа": "settlement_currency",
+    "payment currency": "settlement_currency",
     "сумма операции": "amount",
     "operation amount": "amount",
     "номер карты": "card",
@@ -350,6 +354,9 @@ def parse_statement(
             rec = dict(zip(COLUMNS, parts + [""] * (len(COLUMNS) - len(parts)), strict=False))
         else:
             rec = {field: parts[index] for field, index in header_map.items() if index < len(parts)}
+            if rec.get("settlement") and rec.get("settlement_currency"):
+                rec["amount"] = rec["settlement"]
+                rec["currency"] = rec["op_currency"] = rec["settlement_currency"]
             rec = {column: rec.get(column, "") for column in COLUMNS}
         date = parse_date(rec["op_date"])
         amount = parse_amount_kop(rec["amount"])

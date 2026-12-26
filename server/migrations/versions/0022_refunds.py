@@ -31,4 +31,7 @@ def downgrade() -> None:
     """
     Remove refund links.
     """
+    if op.get_bind().exec_driver_sql("SELECT 1 FROM refund_links LIMIT 1").first():
+        msg = "Downgrade would discard refund_links data"
+        raise RuntimeError(msg)
     op.execute("DROP TABLE refund_links")

@@ -111,6 +111,7 @@ describe("ImportPanel", () => {
         await waitFor(() =>
             expect(commit).toHaveBeenCalledWith([
                 expect.objectContaining({ description: "Coffee" }),
+                expect.objectContaining({ duplicate: true }),
             ]),
         );
         await waitFor(() => expect(close).toHaveBeenCalled());
@@ -135,7 +136,10 @@ describe("ImportPanel", () => {
         expect(dups).toHaveBeenCalledTimes(1);
         expect(dups).toHaveBeenCalledWith(rows.map((row) => ({ ...row, accountId: 2 })));
         await user.click(await screen.findByRole("button", { name: "Import 1" }));
-        expect(commit).toHaveBeenCalledWith([{ ...rows[1], accountId: 2, duplicate: false }]);
+        expect(commit).toHaveBeenCalledWith([
+            { ...rows[0], accountId: 2, duplicate: true },
+            { ...rows[1], accountId: 2, duplicate: false },
+        ]);
     });
 
     it("blocks import until every row has an account and re-checks duplicates on change", async () => {

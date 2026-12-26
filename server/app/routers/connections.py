@@ -61,6 +61,7 @@ from monori.server.app.deps import conn
 from monori.server.app.domain_types import ConnectionStatus, TransactionSource
 from monori.server.app.fns import FNS_CONFIRMATION_REQUIRED
 from monori.server.app.ingest import (
+    PeriodDelta,
     commit_rows,
     drop_already_present,
     fill_missing_details,
@@ -424,6 +425,17 @@ def _route_rows(
     return routed, unmapped
 
 
+def _validate_sync_currency(
+    c: dbmod.DatabaseConnection, account_id: int, rows: list[SyncRow]
+) -> None:
+    """Reject foreign amounts rather than counting them as account currency."""
+    currencies = {row.currency for row in rows if row.currency}
+    if currencies:
+        account = c.execute("SELECT currency FROM accounts WHERE id=?", (account_id,)).fetchone()
+        if account is None or currencies != {account["currency"]}:
+            raise HTTPException(400, "statement currency does not match the account currency")
+
+
 def _finish_account(
     context: SyncContext, account_id: int, result: SyncResult, *, scoped: bool = False
 ) -> tuple[list[AccountSyncSummary], dict[str, int]]:
@@ -464,15 +476,20 @@ def _finish_account(
             ),
         )
         batch_id = cur.lastrowid
+        _validate_sync_currency(c, target_id, rows)
+        if manual:
+            payload = deltas[target_id]
+        else:
+            # drop_already_present already discounted historical occurrences;
+            # PeriodDelta tells commit_rows not to discount a second time.
+            payload = PeriodDelta(rows, redelivered if target_id == account_id else 0)
         inserted, skipped = commit_rows(
             c,
             target_id,
-            deltas[target_id] if manual else rows,
+            payload,
             source=TransactionSource.SYNC,
             batch_id=batch_id,
         )
-        if target_id == account_id:
-            skipped += redelivered
         c.execute(
             "UPDATE import_batches SET inserted=?, skipped=? WHERE id=?",
             (inserted, skipped, batch_id),

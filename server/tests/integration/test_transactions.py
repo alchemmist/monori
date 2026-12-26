@@ -632,6 +632,79 @@ def test_transaction_bulk_actions(api: Api, client: TestClient) -> None:
     assert client.get("/api/transactions").json()["total"] == 0
 
 
+def test_bulk_categorize_cannot_touch_another_users_refund(api: Api, client: TestClient) -> None:
+    expenses = api.group("Expenses")
+    food = api.category("Food", expenses)
+    purchase = api.tx(
+        "2026-02-03T10:00:00",
+        -100_00,
+        TransactionOptions(description="Lenta", category_id=food),
+    )
+    refund = api.tx("2026-02-04T10:00:00", 24_00, TransactionOptions(description="Lenta refund"))
+    assert (
+        client.put(f"/api/transactions/{refund}/refund", json={"originalId": purchase}).status_code
+        == 200
+    )
+    assert api.tx_by(refund).category_id == food
+
+    client.headers.clear()
+    client.headers.update(login_as(client, "second@example.com"))
+    other_category = api.category("Other", api.group("Other"))
+    response = client.post(
+        "/api/transactions/bulk",
+        json={"action": "categorize", "ids": [purchase], "categoryId": other_category},
+    )
+    assert response.json()["affected"] == 0
+
+    client.headers.clear()
+    client.headers.update(login_as(client, "tester@example.com"))
+    assert api.tx_by(purchase).category_id == food
+    assert api.tx_by(refund).category_id == food
+
+
+def test_hide_purchase_with_visible_refund_is_rejected(api: Api, client: TestClient) -> None:
+    purchase = api.tx("2026-02-03T10:00:00", -100_00, TransactionOptions(description="Lenta"))
+    refund = api.tx("2026-02-04T10:00:00", 24_00, TransactionOptions(description="Lenta refund"))
+    assert (
+        client.put(f"/api/transactions/{refund}/refund", json={"originalId": purchase}).status_code
+        == 200
+    )
+    assert client.patch(f"/api/transactions/{purchase}", json={"hidden": True}).status_code == 400
+    assert api.tx_by(purchase).hidden is False
+    bulk = "/api/transactions/bulk"
+    assert client.post(bulk, json={"ids": [purchase], "action": "hide"}).status_code == 400
+    for action in ("hide", "unhide"):
+        body = {"ids": [purchase, refund], "action": action}
+        assert client.post(bulk, json=body).json() == {"affected": 2}
+    assert client.patch(f"/api/transactions/{refund}", json={"hidden": True}).status_code == 200
+    assert client.patch(f"/api/transactions/{purchase}", json={"hidden": True}).status_code == 200
+
+
+def test_link_refund_to_hidden_purchase_is_rejected(api: Api, client: TestClient) -> None:
+    purchase = api.tx("2026-02-03T10:00:00", -100_00, TransactionOptions(description="Lenta"))
+    refund = api.tx("2026-02-04T10:00:00", 24_00, TransactionOptions(description="Lenta refund"))
+    assert client.patch(f"/api/transactions/{purchase}", json={"hidden": True}).status_code == 200
+    assert (
+        client.put(f"/api/transactions/{refund}/refund", json={"originalId": purchase}).status_code
+        == 400
+    )
+    assert api.tx_by(refund).refund_of_id is None
+
+
+def test_create_rejects_currency_mismatch_with_account(api: Api, client: TestClient) -> None:
+    body = {
+        "date": "2026-01-01T00:00:00",
+        "amount": -1000,
+        "accountId": api.default_account(),
+        "currency": "USD",
+    }
+    assert client.post("/api/transactions", json=body).status_code == 400
+    body["currency"] = "RUB"
+    assert client.post("/api/transactions", json=body).status_code == 200
+    body["currency"] = ""
+    assert client.post("/api/transactions", json=body).status_code == 200
+
+
 def test_transaction_delete(api: Api, client: TestClient) -> None:
     tx = api.tx("2026-01-01T00:00:00", -1)
     assert client.delete(f"/api/transactions/{tx}").status_code == 200

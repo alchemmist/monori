@@ -8,7 +8,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from threading import Lock
 from time import perf_counter
-from typing import Annotated, cast
+from typing import Annotated
 
 import monori_mfk
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
@@ -25,6 +25,7 @@ from monori.server.app.value_types import Money
 
 router = APIRouter(prefix="/api/budgets", tags=["budgets"])
 MONTHS_IN_YEAR = 12
+MAX_YEAR = 9999
 
 
 _CONFIG = ConfigDict(extra="forbid", populate_by_name=True)
@@ -87,6 +88,8 @@ class CopyResponse:
 
 
 def _set_cell(c: DatabaseConnection, cell: BudgetEdit, uid: int) -> None:
+    if not 1 <= cell.year <= MAX_YEAR:
+        raise HTTPException(422, f"year must be between 1 and {MAX_YEAR}")
     if not 1 <= cell.month <= MONTHS_IN_YEAR:
         raise HTTPException(422, "month must be between 1 and 12")
     if not c.execute(
@@ -168,13 +171,19 @@ def copy_budgets(
     year_mode = from_month is None and to_month is None
     if not (month_mode or year_mode):
         raise HTTPException(400, "give both fromMonth and toMonth, or neither")
+    if not (1 <= body.from_year <= MAX_YEAR and 1 <= body.to_year <= MAX_YEAR):
+        raise HTTPException(400, f"year must be between 1 and {MAX_YEAR}")
+    if (
+        from_month is not None
+        and to_month is not None
+        and not (1 <= from_month <= MONTHS_IN_YEAR and 1 <= to_month <= MONTHS_IN_YEAR)
+    ):
+        raise HTTPException(400, "month must be between 1 and 12")
     c = conn()
     try:
         begin_write(c)
         copied: list[BudgetCell] = []
-        if month_mode:
-            from_month = cast("int", from_month)
-            to_month = cast("int", to_month)
+        if from_month is not None and to_month is not None:
             src = c.execute(
                 "SELECT category_id, amount FROM budgets WHERE year=? AND month=?"
                 " AND category_id IN (SELECT c.id FROM categories c"

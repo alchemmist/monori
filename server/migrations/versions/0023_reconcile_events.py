@@ -30,4 +30,7 @@ CREATE TABLE reconcile_events (
 
 def downgrade() -> None:
     """Remove the history table, leaving adjustments untouched."""
+    if op.get_bind().exec_driver_sql("SELECT 1 FROM reconcile_events LIMIT 1").first():
+        msg = "Downgrade would discard reconcile_events data"
+        raise RuntimeError(msg)
     op.execute("DROP TABLE reconcile_events")

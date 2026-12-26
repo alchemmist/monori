@@ -98,7 +98,7 @@ export default function ImportDialog({ onClose }: { onClose: () => void }) {
     const commit = async () => {
         setBusy(true);
         try {
-            const { inserted } = await commitImport(fresh);
+            const { inserted } = await commitImport(preview?.rows ?? []);
             if (offerRemember && rememberTail) {
                 await patchAccount(+account, {
                     cardTails: [...(selected.cardTails ?? []), detectedTail],

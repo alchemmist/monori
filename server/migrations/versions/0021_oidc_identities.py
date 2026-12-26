@@ -24,4 +24,7 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     """Remove identity associations without deleting local users."""
+    if op.get_bind().exec_driver_sql("SELECT 1 FROM oidc_identities LIMIT 1").first():
+        msg = "Downgrade would discard oidc_identities data"
+        raise RuntimeError(msg)
     op.execute("DROP TABLE oidc_identities")

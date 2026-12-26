@@ -240,7 +240,8 @@ def _validate_links(c: dbmod.DatabaseConnection, purchase: int) -> None:
     linked_credits: dict[str, list[dict[str, str]]] = {}
     for row in c.execute(
         """
-        SELECT p.date AS purchased, COALESCE(s.amount,p.amount) AS debit,
+        SELECT p.hidden AS purchase_hidden, t.hidden AS refund_hidden,
+        p.date AS purchased, COALESCE(s.amount,p.amount) AS debit,
         p.account_id AS bank, a.currency AS currency, CAST(r.part_uid AS TEXT) AS part,
         t.id, t.date, t.amount, t.account_id, b.currency AS credit_currency,
         a.off_budget AS purchase_off_budget, b.off_budget AS refund_off_budget,
@@ -252,6 +253,8 @@ def _validate_links(c: dbmod.DatabaseConnection, purchase: int) -> None:
         """,
         (purchase,),
     ):
+        if row["purchase_hidden"] and not row["refund_hidden"]:
+            raise HTTPException(400, "a visible refund requires a visible purchase")
         if row["purchase_off_budget"] != row["refund_off_budget"]:
             raise HTTPException(400, "refunds cannot cross the budget boundary; use a transfer")
         if row["part"] is not None and row["split_id"] is None:
@@ -331,6 +334,17 @@ def _resolve_account(c: dbmod.DatabaseConnection, account_id: int, uid: int) -> 
     ).fetchone():
         raise HTTPException(400, "unknown account")
     return account_id
+
+
+def _check_currency(c: dbmod.DatabaseConnection, account_id: int, uid: int, currency: str) -> None:
+    """Reject a denomination other than the account's: amounts are stored as-is."""
+    if not currency:
+        return
+    row = c.execute(
+        "SELECT currency FROM accounts WHERE id=? AND user_id=?", (account_id, uid)
+    ).fetchone()
+    if row is not None and row_str(row, "currency") != currency:
+        raise HTTPException(400, "transaction currency does not match the account currency")
 
 
 LEDGER_MEDIA = "application/vnd.monori.ledger"
@@ -517,6 +531,7 @@ def create_transaction(
     try:
         category = _resolve_category(c, body.category_id, uid, body.amount)
         account = _resolve_account(c, body.account_id, uid)
+        _check_currency(c, account, uid, body.currency)
         cur = c.execute(
             """INSERT INTO transactions
                (date, amount, description, bank_category, mcc, category_id, account_id,
@@ -613,6 +628,14 @@ def patch_transaction(
         account = transaction.account_id
         if patch.account_id is not None:
             account = _resolve_account(c, patch.account_id, uid)
+            if account != transaction.account_id:
+                origin = c.execute(
+                    "SELECT currency FROM accounts WHERE id=?", (transaction.account_id,)
+                ).fetchone()
+                if origin is None:
+                    raise HTTPException(400, "unknown account")
+                _check_currency(c, account, uid, row_str(origin, "currency"))
+                _check_currency(c, account, uid, transaction.currency)
         hidden = int(patch.hidden) if patch.hidden is not None else int(transaction.hidden)
         c.execute(
             """
@@ -1003,6 +1026,72 @@ def _check_selection(c: dbmod.DatabaseConnection, uid: int, body: BulkBody) -> N
             raise HTTPException(409, "Selection changed. Reload and select transactions again.")
 
 
+def _bulk_categorize(c: dbmod.DatabaseConnection, uid: int, body: BulkBody) -> int:
+    """Categorize (or uncategorize, for ``move``) the selection, propagating to refunds."""
+    category = _resolve_category(c, body.category_id, uid)
+    selected = set(body.ids)
+    for tx_id in body.ids:
+        row = c.execute(
+            "SELECT t.amount, (SELECT COUNT(*) FROM splits s"
+            " WHERE s.transaction_id=t.id) AS is_split"
+            ", EXISTS(SELECT 1 FROM refund_links r"
+            " WHERE r.refund_tx_id=t.id) AS is_refund"
+            ", (SELECT r.original_tx_id FROM refund_links r"
+            " WHERE r.refund_tx_id=t.id) AS original_id"
+            ", (SELECT COALESCE(s.category_id,original.category_id) FROM refund_links r"
+            " LEFT JOIN splits s ON s.uid=r.part_uid"
+            " JOIN transactions original ON original.id=r.original_tx_id"
+            " WHERE r.refund_tx_id=t.id) AS original_category"
+            " FROM transactions t JOIN accounts a ON a.id = t.account_id"
+            " WHERE t.id=? AND a.user_id=?",
+            (tx_id, uid),
+        ).fetchone()
+        if row is not None and db_int(row["is_split"], "is_split"):
+            raise HTTPException(400, "remove the split before categorizing the parent")
+        if row is not None and category is not None:
+            _resolve_category(
+                c,
+                category,
+                uid,
+                row_int(row, "amount"),
+                is_refund=bool(row["is_refund"]),
+            )
+        if (
+            row is not None
+            and row["original_id"] is not None
+            and row_int(row, "original_id") not in selected
+            and category != row["original_category"]
+        ):
+            raise HTTPException(400, "refund category must match the original purchase")
+    affected = 0
+    for tx_id in body.ids:
+        affected += c.execute(
+            "UPDATE transactions SET category_id=? WHERE id=?"
+            " AND account_id IN (SELECT id FROM accounts WHERE user_id=?)",
+            (category, tx_id, uid),
+        ).rowcount
+        # Only propagate to refunds of transactions this user owns;
+        # a foreign or missing id must not touch another ledger.
+        if _owns_transaction(c, uid, tx_id):
+            c.execute(
+                "UPDATE transactions SET category_id=? WHERE id IN"
+                " (SELECT refund_tx_id FROM refund_links WHERE original_tx_id=?)"
+                " AND account_id IN (SELECT id FROM accounts WHERE user_id=?)",
+                (category, tx_id, uid),
+            )
+    return affected
+
+
+def _owns_transaction(c: dbmod.DatabaseConnection, uid: int, tx_id: int) -> bool:
+    return bool(
+        c.execute(
+            "SELECT 1 FROM transactions t JOIN accounts a ON a.id=t.account_id"
+            " WHERE t.id=? AND a.user_id=?",
+            (tx_id, uid),
+        ).fetchone()
+    )
+
+
 def _bulk_visibility(c: dbmod.DatabaseConnection, uid: int, body: BulkBody) -> int:
     affected = 0
     for tx_id in dict.fromkeys(body.ids):
@@ -1011,6 +1100,18 @@ def _bulk_visibility(c: dbmod.DatabaseConnection, uid: int, body: BulkBody) -> i
             " AND account_id IN (SELECT id FROM accounts WHERE user_id=?)",
             (int(body.action == "hide"), tx_id, uid),
         ).rowcount
+    if (
+        affected
+        and c.execute(
+            "SELECT 1 FROM refund_links r JOIN transactions p ON p.id=r.original_tx_id"
+            " JOIN transactions t ON t.id=r.refund_tx_id JOIN accounts a ON a.id=p.account_id"
+            " WHERE a.user_id=? AND p.hidden=1 AND t.hidden=0"
+            " AND (p.id IN (SELECT value FROM json_each(?))"
+            " OR t.id IN (SELECT value FROM json_each(?))) LIMIT 1",
+            (uid, json.dumps(body.ids), json.dumps(body.ids)),
+        ).fetchone()
+    ):
+        raise HTTPException(400, "a visible refund requires a visible purchase")
     return affected
 
 
@@ -1039,53 +1140,7 @@ def bulk_transactions(
                     (tx_id, uid),
                 ).rowcount
         else:
-            category = _resolve_category(c, body.category_id, uid)
-            selected = set(body.ids)
-
-            for tx_id in body.ids:
-                row = c.execute(
-                    "SELECT t.amount, (SELECT COUNT(*) FROM splits s"
-                    " WHERE s.transaction_id=t.id) AS is_split"
-                    ", EXISTS(SELECT 1 FROM refund_links r"
-                    " WHERE r.refund_tx_id=t.id) AS is_refund"
-                    ", (SELECT r.original_tx_id FROM refund_links r"
-                    " WHERE r.refund_tx_id=t.id) AS original_id"
-                    ", (SELECT COALESCE(s.category_id,original.category_id) FROM refund_links r"
-                    " LEFT JOIN splits s ON s.uid=r.part_uid"
-                    " JOIN transactions original ON original.id=r.original_tx_id"
-                    " WHERE r.refund_tx_id=t.id) AS original_category"
-                    " FROM transactions t JOIN accounts a ON a.id = t.account_id"
-                    " WHERE t.id=? AND a.user_id=?",
-                    (tx_id, uid),
-                ).fetchone()
-                if row is not None and db_int(row["is_split"], "is_split"):
-                    raise HTTPException(400, "remove the split before categorizing the parent")
-                if row is not None and category is not None:
-                    _resolve_category(
-                        c,
-                        category,
-                        uid,
-                        row_int(row, "amount"),
-                        is_refund=bool(row["is_refund"]),
-                    )
-                if (
-                    row is not None
-                    and row["original_id"] is not None
-                    and row_int(row, "original_id") not in selected
-                    and category != row["original_category"]
-                ):
-                    raise HTTPException(400, "refund category must match the original purchase")
-            for tx_id in body.ids:
-                affected += c.execute(
-                    "UPDATE transactions SET category_id=? WHERE id=?"
-                    " AND account_id IN (SELECT id FROM accounts WHERE user_id=?)",
-                    (category, tx_id, uid),
-                ).rowcount
-                c.execute(
-                    "UPDATE transactions SET category_id=? WHERE id IN"
-                    " (SELECT refund_tx_id FROM refund_links WHERE original_tx_id=?)",
-                    (category, tx_id),
-                )
+            affected = _bulk_categorize(c, uid, body)
         c.commit()
         return BulkResponse(affected=affected)
     finally:

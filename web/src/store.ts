@@ -2258,6 +2258,7 @@ export const useStore = create<StoreState>((set, get) => ({
                     return {
                         ...t,
                         transferId: null,
+                        ...(t.source === "transfer" ? { source: "manual" } : {}),
                         categoryId: savedCategory === undefined ? t.categoryId : savedCategory,
                     };
                 }),
