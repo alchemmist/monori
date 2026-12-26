@@ -7,6 +7,7 @@ use time::Date;
 struct Month {
     income: i128,
     opening: i128,
+    transfers: i128,
     spent: Map<CategoryId, i128>,
 }
 #[derive(Default)]
@@ -350,7 +351,12 @@ impl Book {
             for post in self.postings(i)?.into_iter().flatten() {
                 balance[1] += post.bank;
                 match post.kind {
-                    Kind::Transfer => transit += post.offset(),
+                    Kind::Transfer => {
+                        transit += post.offset();
+                        if !e.off_budget && e.peer.is_some_and(|j| self.entries[j].off_budget) {
+                            months.entry(period).or_default().transfers += post.bank;
+                        }
+                    }
                     Kind::OpeningBalance if !e.off_budget => {
                         months.entry(period).or_default().opening += post.bank;
                     }
@@ -666,14 +672,14 @@ impl Book {
                 }
                 cells.insert(id, cell);
             }
-            available += debt + m.income + m.opening - assigned;
+            available += debt + m.income + m.opening + m.transfers - assigned;
             checked(available)?;
             checked(cash_deficit)?;
             if let Some(v) = trace.as_deref_mut() {
                 v.push(json!({
                     "rule": "B1", "period": p.label(), "previous": money(previous)?,
                     "debt": money(debt)?, "income": money(m.income)?,"inflow":money(m.income+m.opening)?,
-                    "opening": money(m.opening)?, "late": "0",
+                    "opening": money(m.opening)?, "transfers": money(m.transfers)?, "late": "0",
                     "assigned": money(assigned)?, "available": money(available)?
                 }));
             }
@@ -752,7 +758,7 @@ pub(crate) fn annual(series: Map<String, [i64; 2]>) -> Result<Value> {
     Ok(report.output(&state, 0)?["annual"].take())
 }
 
-const HEADER: &[u8] = b"MFKB\x02\x03";
+const HEADER: &[u8] = b"MFKB\x03\x04";
 const MAX_BYTES: usize = 16 << 20;
 #[derive(serde::Serialize, serde::Deserialize)]
 struct Packet {
@@ -767,7 +773,11 @@ struct Packet {
 impl Packet {
     fn validate_amounts(&self) -> Result<()> {
         for m in self.months.values() {
-            for &n in m.spent.values().chain([&m.income, &m.opening]) {
+            for &n in m
+                .spent
+                .values()
+                .chain([&m.income, &m.opening, &m.transfers])
+            {
                 checked(n)?;
             }
         }
