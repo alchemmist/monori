@@ -43,3 +43,5 @@ turns off password login, registration, new account provisioning and self-servic
 linking. Only OIDC-issued sessions for listed IDs are accepted. Existing sessions
 from before the switch must sign in again. An empty value denies everyone;
 unset the variable to restore the optional SSO policy. No user data is deleted.
+
+<!-- Temporary docs-only Quality Graph smoke test for #810. -->
