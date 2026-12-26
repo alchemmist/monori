@@ -47,7 +47,7 @@ jobs:
       - name: Collect Candidate frontend budgets (hosted shadow) result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@9ec3ef3219e0218f9a88c0631bafb9afa8d68f64
+        uses: alchemmist/quality-graph@f70ebe8ac75732a8ef659faf0b0b95e60beeaf6c
         with:
           operation: collect
           node-id: frontend-hosted
@@ -55,7 +55,7 @@ jobs:
           adapter: native
           report-path: reports/frontend-shadow.json
           command-outcome: ${{ job.status }}
-          graph-digest: 37e0e2ce1712713b87ea9c0c78cb5a84153057025e0a4572ab1c3c3f45e0baae
+          graph-digest: 67979834e1dbde49c4cbdd107100f81ba39e53fdfdc7104b4af2d38296b42211
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -81,7 +81,7 @@ jobs:
       QG_OPERATION_ID: frontend-hosted
       QG_NODE_ID: frontend-hosted
       QG_NODE_TITLE: Candidate frontend budgets (hosted shadow)
-      QG_GRAPH_DIGEST: 37e0e2ce1712713b87ea9c0c78cb5a84153057025e0a4572ab1c3c3f45e0baae
+      QG_GRAPH_DIGEST: 67979834e1dbde49c4cbdd107100f81ba39e53fdfdc7104b4af2d38296b42211
     timeout-minutes: 45
   frontend-compute:
     if: github.ref_protected && vars.SOCRAT_FRONTEND_SHA == github.sha
@@ -103,7 +103,7 @@ jobs:
       - name: Collect Candidate frontend budgets (Socrat) result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@9ec3ef3219e0218f9a88c0631bafb9afa8d68f64
+        uses: alchemmist/quality-graph@f70ebe8ac75732a8ef659faf0b0b95e60beeaf6c
         with:
           operation: collect
           node-id: frontend-compute
@@ -111,7 +111,7 @@ jobs:
           adapter: native
           report-path: reports/compute.json
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 37e0e2ce1712713b87ea9c0c78cb5a84153057025e0a4572ab1c3c3f45e0baae
+          graph-digest: 67979834e1dbde49c4cbdd107100f81ba39e53fdfdc7104b4af2d38296b42211
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -137,5 +137,5 @@ jobs:
       QG_OPERATION_ID: frontend-compute
       QG_NODE_ID: frontend-compute
       QG_NODE_TITLE: Candidate frontend budgets (Socrat)
-      QG_GRAPH_DIGEST: 37e0e2ce1712713b87ea9c0c78cb5a84153057025e0a4572ab1c3c3f45e0baae
+      QG_GRAPH_DIGEST: 67979834e1dbde49c4cbdd107100f81ba39e53fdfdc7104b4af2d38296b42211
     timeout-minutes: 35

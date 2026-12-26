@@ -211,8 +211,7 @@ describe("BudgetPage", () => {
                 (l) => l.textContent,
             );
             expect(breakdown).toEqual([
-                n("0Not budgeted in Dec"),
-                n("0Overspend in Dec"),
+                n("-20 000Carryover and transfers"),
                 n("50 000Income for Jan"),
                 n("-20 000Budgeted in Jan"),
             ]);

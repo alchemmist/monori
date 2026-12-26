@@ -32,7 +32,7 @@ jobs:
       - name: Collect Socrat fixed mutation probe result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@9ec3ef3219e0218f9a88c0631bafb9afa8d68f64
+        uses: alchemmist/quality-graph@f70ebe8ac75732a8ef659faf0b0b95e60beeaf6c
         with:
           operation: collect
           node-id: compute-probe
@@ -40,7 +40,7 @@ jobs:
           adapter: native
           report-path: reports/compute.json
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: a32be044955a717b3f2d663900d2d76b1c3db5c4f1f7d470cca54e462f92ea47
+          graph-digest: 718e711bae07eb2318561aa7148ccf00e4cc2f186c9aa7a8b9803a527eb6cade
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -66,5 +66,5 @@ jobs:
       QG_OPERATION_ID: compute-probe
       QG_NODE_ID: compute-probe
       QG_NODE_TITLE: Socrat fixed mutation probe
-      QG_GRAPH_DIGEST: a32be044955a717b3f2d663900d2d76b1c3db5c4f1f7d470cca54e462f92ea47
+      QG_GRAPH_DIGEST: 718e711bae07eb2318561aa7148ccf00e4cc2f186c9aa7a8b9803a527eb6cade
     timeout-minutes: 5

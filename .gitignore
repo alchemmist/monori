@@ -36,6 +36,7 @@ mutation.log
 /.local-data/
 
 package-lock.json
+!tools/lint/package-lock.json
 uv.lock
 /target/
 
