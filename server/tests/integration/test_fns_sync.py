@@ -311,7 +311,7 @@ _PAGE = {"receipts": [{"key": "private-key"}], "hasMore": False}
                 httpx.Response(200, json={"token": "private-rotated"}),
                 httpx.Response(403),
             ],
-            "fns_receipts error=PublicConnectorError",
+            "fns_receipts error=_FnsResponseError status=403",
             "Sign in to FNS manually",
         ),
         (

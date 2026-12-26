@@ -107,6 +107,12 @@ def _service_error(status: int | None) -> str:
     return _UNAVAILABLE
 
 
+class _FnsResponseError(PublicConnectorError):
+    def __init__(self, status: int, message: str | None = None) -> None:
+        super().__init__(message or _service_error(status))
+        self.status = status
+
+
 def _json(response: httpx.Response) -> JsonObject:
     response.raise_for_status()
     return object_value(decode_json(response.content), "FNS response")
@@ -159,7 +165,7 @@ class FnsConnector(PlaywrightConnector):
         response = page.goto(_LOGIN, wait_until="domcontentloaded")
         _require_origin(page)
         if response and not response.ok:
-            raise PublicConnectorError(_service_error(response.status))
+            raise _FnsResponseError(response.status)
         field = page.locator(_PHONE)
         field.fill(phone)
         if re.sub(r"\D", "", field.input_value()) != "7" + phone:
@@ -192,7 +198,7 @@ class FnsConnector(PlaywrightConnector):
             if verified.value.status in _REJECTED:
                 continue
             if not verified.value.ok:
-                raise PublicConnectorError(_service_error(verified.value.status))
+                raise _FnsResponseError(verified.value.status)
             page.wait_for_function("() => (" + _STORAGE + ")().token")
             _require_origin(page)
             return object_value(page.evaluate(_STORAGE), "FNS session")
@@ -232,6 +238,8 @@ class FnsConnector(PlaywrightConnector):
             },
         )
         if response.status_code in _REJECTED:
+            if not self.credentials:
+                raise _FnsResponseError(response.status_code, FNS_CONFIRMATION_REQUIRED)
             return self._login()
         data = _json(response)
         return {
@@ -259,7 +267,7 @@ class FnsConnector(PlaywrightConnector):
         self.journey.mark(stage)
         response = client.post(path, json=payload, headers={"Authorization": "Bearer " + token})
         if response.status_code in _UNAUTHORIZED:
-            raise PublicConnectorError(FNS_CONFIRMATION_REQUIRED)
+            raise _FnsResponseError(response.status_code, FNS_CONFIRMATION_REQUIRED)
         return _json(response)
 
     def _receipts(self, client: httpx.Client, since: str | None) -> list[Receipt]:
@@ -332,9 +340,11 @@ class FnsConnector(PlaywrightConnector):
             ValueError,
             OSError,
         ) as error:
-            status = (
-                error.response.status_code if isinstance(error, httpx.HTTPStatusError) else None
-            )
+            status = None
+            if isinstance(error, httpx.HTTPStatusError):
+                status = error.response.status_code
+            elif isinstance(error, _FnsResponseError):
+                status = error.status
             logging.getLogger(__name__).warning(
                 "bank_sync trace_id=%s bank=fns stage=%s error=%s status=%s",
                 self.journey.identity,

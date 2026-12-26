@@ -87,7 +87,7 @@ def test_fns_registered_and_scheduled_refresh_is_noninteractive(
 
 @pytest.mark.parametrize("session", [None, _SESSION])
 def test_scheduled_never_opens_browser(
-    session: JsonObject | None, monkeypatch: pytest.MonkeyPatch
+    session: JsonObject | None, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     browser = Mock()
     monkeypatch.setattr(fns, "load_sync_playwright", browser)
@@ -96,6 +96,9 @@ def test_scheduled_never_opens_browser(
         FnsConnector({}, session).sync()
     browser.assert_not_called()
     assert len(requests) == (2 if session else 0)
+    if session:
+        assert "status=400" in caplog.text
+        assert "private provider error" not in caplog.text
 
 
 @pytest.mark.parametrize(
@@ -326,6 +329,7 @@ def test_sms_service_failure_does_not_read_tokens(
         connector.sync()
     login_page.evaluate.assert_not_called()
     assert "bank=fns stage=fns_sms" in caplog.text
+    assert "status=503" in caplog.text
     assert "123456" not in caplog.text
 
 
@@ -348,11 +352,13 @@ def test_fns_browser_timeout(
     assert "private" not in str(caught.value) + caplog.text
 
 
-def test_fns_login_service_failure(login_page: MagicMock) -> None:
-    login_page.goto.return_value = Mock(ok=False, status=503)
+def test_fns_login_service_failure(login_page: MagicMock, caplog: pytest.LogCaptureFixture) -> None:
+    login_page.goto.return_value = Mock(ok=False, status=503, body="private-body")
     with pytest.raises(PublicConnectorError, match="FNS is unavailable"):
         FnsConnector(_CREDENTIALS).sync()
     login_page.locator(_PHONE).fill.assert_not_called()
+    assert "status=503" in caplog.text
+    assert "private-body" not in caplog.text
 
 
 def test_fns_captcha_timeout_after_answer(
