@@ -1,5 +1,4 @@
 # Copyright (c) 2026
-import os
 from pathlib import Path
 
 import yaml
@@ -16,9 +15,9 @@ def test_main_runs_review_graph_before_building_images() -> None:
     assert not jobs["workflow-graph"].get("needs")
     assert "build" in review
     checks = {name for name, job in review.items() if "QG_OPERATION_ID" in job.get("env", {})}
-    repository = Path(os.environ.get("MONORI_REPOSITORY_ROOT", "."))
-    graph = yaml.safe_load((repository / "qg.yaml").read_text())
-    assert checks == set(graph["dags"]["main-checks"]) - {"coverage-full"}
+    assert checks == set(yaml.safe_load(Path("qg.yaml").read_text())["dags"]["main-checks"]) - {
+        "coverage-full"
+    }
     assert set(jobs) == checks | {"coverage-full", "accept", "image"}
     assert {node for node, job in jobs.items() if not job.get("needs")} == {"workflow-graph"}
     declaration = yaml.safe_load(Path("qg.yaml").read_text())["flows"]["review"]["nodes"]
