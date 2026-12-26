@@ -92,12 +92,12 @@ transfer sizes in bytes, including estimated headers, not decoded sizes.
 Local Vite preview, FastAPI and SQLite, 1,744 demo transactions on macOS ARM64.
 Medians in ms (sum long tasks within each navigation before taking the median):
 
-| Mode | Ready | Worker setup | Long tasks |
-| --- | ---: | ---: | ---: |
-| Worker, cold | 937 | 26 | 134 |
-| Local, cold | 964 | — | 130 |
-| Worker, reload | 839 | 14 | 69 |
-| Local, reload | 840 | — | 68 |
+| Mode           | Ready | Worker setup | Long tasks |
+| -------------- | ----: | -----------: | ---------: |
+| Worker, cold   |   937 |           26 |        134 |
+| Local, cold    |   964 |            — |        130 |
+| Worker, reload |   839 |           14 |         69 |
+| Local, reload  |   840 |            — |         68 |
 
 Each worker navigation opened one worker session, sent seven actions and opened
 zero main-thread sessions versus two local sessions in fallback. KPI values
