@@ -76,7 +76,7 @@ and flaky-test decisions. When true, those decisions wait for Playwright.
 For example, a backend test alone can reach flaky discovery without a browser
 run. A failed Playwright run cannot take the bypass.
 
-Quality Graph 0.2.23 evaluates PR pathspec conditions in a single `qg_paths` job
+Quality Graph 0.2.24 evaluates PR pathspec conditions in a single `qg_paths` job
 instead of allocating a runner for each decision. A check with multiple
 alternative triggers uses `join: active`.
 Artifact consumers require every producer to succeed. A change to `Makefile`,
@@ -84,6 +84,12 @@ Artifact consumers require every producer to succeed. A change to `Makefile`,
 full graph. A README change does not compile Rust. Top-level Markdown files
 under `docs/` do affect the frontend: Vite embeds them via `web/src/content.ts`.
 The workflow validation job rejects tracked files without any matching route.
+
+The hybrid publisher refreshes the same PR comment on workflow completion,
+every five minutes, or on manual dispatch. The dashboard follows the current
+revision's plan, not the last commit in isolation. Until routing is known it
+may show “Determining checks…”. Selected checks remain visible when blocked;
+inactive branches and internal decisions do not appear in the table.
 
 The `browser-changed` decision covers production and browser harness inputs.
 Backend unit tests and unrelated JSON changes do not start Playwright or the

@@ -387,6 +387,15 @@ def test_domain_routes(
         assert active | selected(other) == selected(path, other)
 
 
+def test_pr_publisher_coalesces_completion_events_with_scheduled_recovery() -> None:
+    workflow = yaml.safe_load(Path(".github/workflows/quality-graph-publish.yml").read_text())
+    triggers = workflow["on"]
+    assert triggers["workflow_run"] == {"workflows": ["Quality Graph"], "types": ["completed"]}
+    assert triggers["schedule"] and "workflow_dispatch" in triggers
+    concurrency = workflow["jobs"]["publish"]["concurrency"]
+    assert concurrency == {"group": "quality-graph-reconcile", "cancel-in-progress": False}
+
+
 def test_review_batches_changed_paths_without_dropping_checks() -> None:
     nodes = yaml.safe_load(Path("qg.yaml").read_text())["dags"]["quality"]
     jobs = yaml.safe_load(Path(".github/workflows/quality-graph.yml").read_text())["jobs"]
