@@ -34,6 +34,7 @@ cp -R deploy "$workspace/deploy"
 cp -R tools/frontend-perf "$workspace/tools/frontend-perf"
 cp -R .github "$workspace/.github"
 cp -R scripts "$workspace/scripts"
+cp qg.yaml "$workspace/qg.yaml"
 cp Makefile "$workspace/Makefile"
 cp pyproject.toml "$workspace/pyproject.toml"
 
