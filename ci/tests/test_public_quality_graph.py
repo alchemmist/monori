@@ -21,7 +21,7 @@ def test_python_gates_run_inside_the_locked_uv_environment() -> None:
         if step.get("id") == "quality-command"
     )
     assert color_command.startswith(
-        "uv run --locked --group quality-graph python -m "
+        "uv run --locked --group quality-graph --group ci python -m "
         "monori.ci.quality_graph.checks.hardcoded_colors"
     )
     collect = next(
@@ -43,3 +43,42 @@ def test_mutation_and_performance_inputs_are_available() -> None:
     } in setup
     makefile = Path("Makefile").read_text()
     assert "common '*.py'" not in makefile
+
+
+def test_selective_routes_preserve_cross_domain_checks() -> None:
+    graph = yaml.safe_load(Path("qg.yaml").read_text())
+    nodes = graph["flows"]["review"]["nodes"]
+
+    def selected(path: str) -> set[str]:
+        active: set[str] = set()
+        for name, node in nodes.items():
+            if node.get("type") == "decision":
+                if any(
+                    Path(path).match(pattern)
+                    or (pattern.endswith("/**") and path.startswith(pattern[:-2]))
+                    or (pattern.startswith("**/") and Path(path).match(pattern[3:]))
+                    for pattern in node["condition"]["changed"]
+                ):
+                    active.add(f"{name}.true")
+            else:
+                join = any if node.get("join") == "active" else all
+                if join(edge in active for edge in node.get("needs", [])):
+                    active.add(name)
+        return active.intersection(graph["operations"])
+
+    docs = selected("docs/design.md")
+    assert {"docs-links", "lint-md", "spell", "prettier"} <= docs
+    assert not docs.intersection({"rust-clippy", "python-pytest-unit", "build", "test-slow"})
+    assert {"python-ruff", "python-pytest-integration", "python-mutation"} <= selected(
+        "server/app/api.py"
+    )
+    assert "web-eslint" not in selected("server/app/api.py")
+    assert {"web-eslint", "web-typescript", "web-mutation", "bundle-size"} <= selected(
+        "web/src/page.tsx"
+    )
+    assert {"mfk-parity", "rust-clippy", "python-pytest-unit", "web-vitest-unit"} <= selected(
+        "mfk/src/lib.rs"
+    )
+    assert {"postgres-finance", "lint-sql-postgres"} <= selected("server/postgres/data.sql")
+    for path in ("Makefile", "qg.yaml", "scripts/setup-mfk.sh", "pyproject.toml"):
+        assert selected(path) == set(graph["operations"])

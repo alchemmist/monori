@@ -11,12 +11,17 @@ def test_generated_release_ends_with_one_gitops_commit() -> None:
     jobs = release["jobs"]
     graph = yaml.safe_load(Path("qg.yaml").read_text())
     review = graph["flows"]["review"]["nodes"]
-    checks = {node for node in review if "BASE" not in graph["operations"][node].get("env", {})}
+    checks = {
+        node
+        for node, config in review.items()
+        if config.get("type") != "decision"
+        and "BASE" not in graph["operations"][node].get("env", {})
+    }
     checks.remove("build")
     checks.update({"frontend-build", "coverage-full"})
     assert set(jobs) == checks | {"accept", "build", "publish", "promote"}
     assert set(jobs["accept"]["needs"]) == checks
-    assert jobs["frontend-build"]["env"]["QG_OPERATION_ID"] == "build"
+    assert {"run": "npm run build --prefix web"} in jobs["frontend-build"]["steps"]
     coverage = jobs["coverage-full"]["steps"]
     assert {"run": "make coverage"} in coverage
     assert {"run": "make coverage-baseline"} in coverage
