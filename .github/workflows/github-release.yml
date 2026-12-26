@@ -109,4 +109,3 @@ jobs:
                   RELEASE_BUMP: ${{ inputs.bump || 'patch' }}
                   LITELLM_API_KEY: ${{ secrets.RELEASE_LITELLM_API_KEY }}
                   LITELLM_BASE_URL: ${{ vars.RELEASE_LITELLM_BASE_URL }}
-                  LITELLM_MODEL: ${{ vars.RELEASE_LITELLM_MODEL }}
