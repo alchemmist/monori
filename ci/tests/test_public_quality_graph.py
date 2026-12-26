@@ -456,6 +456,14 @@ def test_artifact_consumers_wait_for_their_producers() -> None:
                 if step.get("uses", "").startswith("actions/download-artifact@"):
                     assert producers[step["with"]["name"]] in job["needs"], name
             assert job.get("permissions", {}).get("packages") != "write"
+        eslint = jobs["web-eslint"]["steps"]
+        command = next(i for i, step in enumerate(eslint) if step.get("id") == "quality-command")
+        assert any(
+            step.get("uses", "").startswith("actions/download-artifact@")
+            and step["with"]["name"] == "mfk-wasm"
+            and step["with"]["path"] == "web/mfk"
+            for step in eslint[:command]
+        ), workflow
         assert producers["mfk-wasm"] == "wasm-build"
         assert producers["web-vitest-unit"] == "web-vitest-unit"
         assert producers["python-pytest-integration"] == "python-pytest-integration"

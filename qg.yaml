@@ -55,6 +55,9 @@ profiles:
                       npx playwright install --with-deps chromium
                   fi
               working-directory: web
+    frontend-budgets:
+        extends: minimal
+        runner: ubuntu-24.04
     performance:
         runner: ubuntu-latest
         extends: audit-node
@@ -94,7 +97,16 @@ profiles:
                   cache-dependency-path: |
                       web/package.json
                       tools/frontend-perf/package.json
-            - run: npm install --global npm@11.6.2
+            - run: test "$(npm --version)" = 11.6.2 || npm install --global npm@11.6.2
+    lint-tools:
+        extends: portable
+        setup:
+            - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+              with:
+                  node-version: "22"
+                  cache: npm
+                  cache-dependency-path: tools/lint/package-lock.json
+            - run: npm ci --prefix tools/lint --ignore-scripts --no-audit --no-fund
     web:
         extends: node
         setup:
@@ -109,7 +121,11 @@ profiles:
                       ~/.cargo/git
                   key: cargo-source-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock') }}
             - run: |
-                  rustup toolchain install 1.100.0 --profile minimal --component rustfmt,clippy
+                  for attempt in 1 2 3; do
+                      rustup toolchain install 1.100.0 --profile minimal --component rustfmt,clippy && break
+                      if [ "$attempt" = 3 ]; then exit 1; fi
+                      sleep 5
+                  done
                   echo RUSTUP_TOOLCHAIN=1.100.0 >> "$GITHUB_ENV"
     backend:
         extends: python
@@ -121,7 +137,11 @@ profiles:
                       ~/.cargo/git
                   key: cargo-source-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock') }}
             - run: |
-                  rustup toolchain install 1.100.0 --profile minimal --component rustfmt,clippy
+                  for attempt in 1 2 3; do
+                      rustup toolchain install 1.100.0 --profile minimal --component rustfmt,clippy && break
+                      if [ "$attempt" = 3 ]; then exit 1; fi
+                      sleep 5
+                  done
                   echo RUSTUP_TOOLCHAIN=1.100.0 >> "$GITHUB_ENV"
     wasm:
         extends: web
@@ -156,7 +176,11 @@ profiles:
                   cache-dependency-glob: "**/pyproject.toml"
             - run: uv lock
             - run: |
-                  rustup toolchain install 1.100.0 --profile minimal --component rustfmt,clippy
+                  for attempt in 1 2 3; do
+                      rustup toolchain install 1.100.0 --profile minimal --component rustfmt,clippy && break
+                      if [ "$attempt" = 3 ]; then exit 1; fi
+                      sleep 5
+                  done
                   echo RUSTUP_TOOLCHAIN=1.100.0 >> "$GITHUB_ENV"
     web-coverage:
         extends: web
@@ -326,6 +350,30 @@ operations:
                   scripts/install-wasm-bindgen.sh
                   scripts/bundle-size-quality-graph.sh
         profile: web-bundle
+    frontend-budgets:
+        title: Frontend absolute budgets (advisory)
+        profile: frontend-budgets
+        timeout-minutes: 45
+        policy:
+            blocking: false
+        steps:
+            - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+              with:
+                  node-version: "26.13.1"
+            - run: |
+                  if ! bash scripts/frontend-shadow.sh; then
+                      echo "::warning::Frontend budget measurement failed. See the job log."
+                  elif ! jq -e '.status == "passed"' reports/frontend-shadow.json >/dev/null; then
+                      echo "::warning::Frontend budgets exceeded. See the frontend-samples artifact."
+                  fi
+            - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+              with:
+                  name: frontend-samples-${{ github.run_attempt }}
+                  path: |
+                      reports/frontend-samples.json
+                      reports/frontend-shadow.json
+                  if-no-files-found: warn
+                  retention-days: "30"
     frontend-performance:
         title: Frontend performance regression
         profile: performance
@@ -458,8 +506,8 @@ operations:
         run: make cargo-replay
     prettier:
         title: Prettier
-        profile: web
-        run: make prettier
+        profile: lint-tools
+        run: make prettier WEBBIN=tools/lint/node_modules/.bin
     lint-sql-general:
         title: SQLFluff
         profile: security
@@ -474,8 +522,8 @@ operations:
         run: make lint-yaml
     lint-md:
         title: Markdownlint
-        profile: web
-        run: make lint-md
+        profile: lint-tools
+        run: make lint-md WEBBIN=tools/lint/node_modules/.bin
     lint-docs:
         title: Schema diagram
         profile: portable
@@ -741,6 +789,7 @@ dags:
                     - .prettier*
                     - .editorconfig
                     - .markdownlint*
+                    - tools/lint/**
                     - .lychee.toml
                     - scripts/install-lychee.sh
                     - web/**
@@ -911,6 +960,7 @@ dags:
                     - docs/**
                     - .lychee.toml
                     - .markdownlint*
+                    - tools/lint/**
                     - scripts/install-lychee.sh
         lint-md:
             needs:
@@ -2305,6 +2355,134 @@ dags:
         audit-perf:
             needs:
                 - audit-perf-changed.true
+    production:
+        workflow-graph: {}
+        audit-secrets:
+            needs: [workflow-graph]
+        prettier:
+            needs: [workflow-graph]
+        lint-md:
+            needs: [workflow-graph]
+        docs-links:
+            needs: [workflow-graph]
+        ci-unit:
+            needs: [workflow-graph]
+        lint-yaml:
+            needs: [workflow-graph]
+        lint-actions:
+            needs: [workflow-graph]
+        shellcheck:
+            needs: [workflow-graph]
+        shfmt:
+            needs: [workflow-graph]
+        lint-docker:
+            needs: [workflow-graph]
+        suppressions:
+            needs: [workflow-graph]
+        python-ruff-format:
+            needs: [workflow-graph]
+        triple-quotes:
+            needs: [workflow-graph]
+        object-annotations:
+            needs: [workflow-graph]
+        python-ruff:
+            needs: [workflow-graph]
+        python-lint-no-comments:
+            needs: [workflow-graph]
+        python-bandit:
+            needs: [workflow-graph]
+        python-vulture:
+            needs: [workflow-graph]
+        type-casts:
+            needs: [workflow-graph]
+        time-bombs:
+            needs: [workflow-graph]
+        rust-fmt:
+            needs: [workflow-graph]
+        rust-clippy:
+            needs: [workflow-graph]
+        rust-cargo-test:
+            needs: [workflow-graph]
+        mfk-proofs:
+            needs: [workflow-graph]
+        rust-cargo-replay:
+            needs: [workflow-graph]
+        mfk-parity:
+            needs: [workflow-graph]
+        lint-sql-general:
+            needs: [workflow-graph]
+        lint-docs:
+            needs: [workflow-graph]
+        lint-sql-postgres:
+            needs: [workflow-graph]
+        postgres-finance:
+            needs: [workflow-graph]
+        python-mypy:
+            needs: [workflow-graph]
+        audit-deps-py:
+            needs: [workflow-graph]
+        web-htmlhint:
+            needs: [workflow-graph]
+        shared-select:
+            needs: [workflow-graph]
+        shared-calendar:
+            needs: [workflow-graph]
+        web-oxlint:
+            needs: [workflow-graph]
+        web-stylelint:
+            needs: [workflow-graph]
+        rounded-left-accent:
+            needs: [workflow-graph]
+        hardcoded-colors:
+            needs: [workflow-graph]
+        wasm-build:
+            needs: [workflow-graph]
+        web-eslint:
+            needs: [wasm-build]
+        mfk-compare:
+            needs: [wasm-build]
+        web-typescript:
+            needs: [wasm-build]
+        web-oxlint-types:
+            needs: [wasm-build]
+        semgrep:
+            needs: [workflow-graph]
+        web-knip:
+            needs: [workflow-graph]
+        spell:
+            needs: [workflow-graph]
+        python-pytest-unit:
+            needs: [workflow-graph]
+        python-pytest-integration:
+            needs: [workflow-graph]
+        python-coverage:
+            needs: [python-pytest-unit, python-pytest-integration]
+        python-mutation:
+            needs: [workflow-graph]
+        web-vitest-unit:
+            needs: [wasm-build]
+        web-vitest-components:
+            needs: [wasm-build]
+        web-coverage:
+            needs: [web-vitest-unit, web-vitest-components]
+        web-mutation:
+            needs: [wasm-build]
+        visual-regression:
+            needs: [workflow-graph]
+        test-slow:
+            needs: [workflow-graph]
+        build:
+            needs: [wasm-build]
+        bundle-size:
+            needs: [build]
+        frontend-performance:
+            needs: [workflow-graph]
+        flaky-tests:
+            needs: [workflow-graph]
+        audit-web:
+            needs: [workflow-graph]
+        audit-perf:
+            needs: [workflow-graph]
 flows:
     review:
         trigger: pull-request
@@ -2316,9 +2494,11 @@ flows:
             push:
                 branches: [main]
         concurrency: monori-production
-        dag: quality
+        dag: production
         selection: full
         nodes:
+            frontend-budgets:
+                needs: [workflow-graph]
             coverage-full:
                 needs: [python-coverage, web-coverage]
             accept:
