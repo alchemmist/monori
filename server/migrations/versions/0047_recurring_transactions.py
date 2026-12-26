@@ -47,6 +47,24 @@ CREATE TABLE IF NOT EXISTS recurring_occurrences (
   UNIQUE (transaction_id)
 );
 """)
+    op.execute("""
+CREATE TRIGGER IF NOT EXISTS recurring_category_sign
+BEFORE UPDATE OF group_id ON categories
+WHEN EXISTS (SELECT 1 FROM recurring_transactions AS r
+  INNER JOIN category_groups AS g ON g.id = new.group_id
+  INNER JOIN category_group_types AS t ON g.type_id = t.id
+  WHERE r.category_id = old.id AND (r.amount < 0) <> (t.transaction_sign < 0))
+BEGIN SELECT RAISE(ABORT, 'category sign mismatch'); END;
+""")
+    op.execute("""
+CREATE TRIGGER IF NOT EXISTS recurring_group_sign
+BEFORE UPDATE OF type_id ON category_groups
+WHEN EXISTS (SELECT 1 FROM recurring_transactions AS r
+  INNER JOIN categories AS c ON r.category_id = c.id
+  INNER JOIN category_group_types AS t ON t.id = new.type_id
+  WHERE c.group_id = old.id AND (r.amount < 0) <> (t.transaction_sign < 0))
+BEGIN SELECT RAISE(ABORT, 'category sign mismatch'); END;
+""")
 
 
 def downgrade() -> None:
@@ -59,5 +77,7 @@ def downgrade() -> None:
     if rows.first():
         msg = "Archive and remove recurring transactions and occurrences before downgrading to 0046"
         raise RuntimeError(msg)
+    op.execute("DROP TRIGGER recurring_category_sign")
+    op.execute("DROP TRIGGER recurring_group_sign")
     op.execute("DROP TABLE recurring_occurrences")
     op.execute("DROP TABLE recurring_transactions")

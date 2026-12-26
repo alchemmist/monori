@@ -31,5 +31,29 @@ CREATE TABLE IF NOT EXISTS recurring_occurrences (
   PRIMARY KEY (recurring_id, due_date),
   UNIQUE (transaction_id)
 );
+
+CREATE FUNCTION check_recurring_sign() RETURNS TRIGGER LANGUAGE plpgsql AS $$
+BEGIN
+    IF TG_TABLE_NAME = 'categories' THEN
+        PERFORM 1 FROM recurring_transactions r
+            JOIN category_groups g ON g.id = NEW.group_id
+            JOIN category_group_types t ON t.id = g.type_id
+            WHERE r.category_id = OLD.id AND (r.amount < 0) <> (t.transaction_sign < 0);
+    ELSE
+        PERFORM 1 FROM recurring_transactions r
+            JOIN categories c ON c.id = r.category_id
+            JOIN category_group_types t ON t.id = NEW.type_id
+            WHERE c.group_id = OLD.id AND (r.amount < 0) <> (t.transaction_sign < 0);
+    END IF;
+    IF FOUND THEN
+        RAISE EXCEPTION 'category sign mismatch' USING ERRCODE = '23514';
+    END IF;
+    RETURN NEW;
+END $$;
+CREATE TRIGGER recurring_category_sign BEFORE UPDATE OF group_id ON categories
+FOR EACH ROW EXECUTE FUNCTION check_recurring_sign();
+CREATE TRIGGER recurring_group_sign BEFORE UPDATE OF type_id ON category_groups
+FOR EACH ROW EXECUTE FUNCTION check_recurring_sign();
+
 UPDATE alembic_version SET version_num = '0047'
 WHERE version_num = '0046';
