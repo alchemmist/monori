@@ -321,3 +321,20 @@ Compare account balances, transaction counts, assignments and connection ownersh
 before repeating on the installation. Roll back discrepancies. Do not assign all
 unowned records to a user based on registration order, truncate years or bulk
 delete apparently identical purchases.
+
+For a budget year typo, use the following template on the isolated copy. Replace
+all three example values with the verified category, recorded year and correct
+year. Inspect **all** months in both years first. If any target month conflicts,
+stop and reconcile the amounts individually. The primary key prevents overwriting
+an existing cell. The example rolls back; only commit an operator-approved mapping
+after validating the returned rows and totals against the source records.
+
+```sql
+BEGIN;
+SELECT category_id, year, month, amount FROM budgets
+WHERE category_id = 123 AND year IN (20260, 2026);
+UPDATE budgets SET year = 2026
+WHERE category_id = 123 AND year = 20260
+RETURNING category_id, year, month, amount;
+ROLLBACK;
+```

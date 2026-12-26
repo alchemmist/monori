@@ -458,6 +458,20 @@ describe("ImportPanel", () => {
         expect(preview).not.toHaveBeenCalled();
     });
 
+    it.each(["USD", ""])("blocks invalid statement currency %s before commit", async (currency) => {
+        seed({ accounts: accounts.map((a) => ({ ...a, currency: "RUB" })) });
+        vi.spyOn(api, "importPreview").mockResolvedValue({
+            rows: [
+                { date: "2026-07-03", description: "Shop", amount: -500, accountId: 1, currency },
+            ],
+            errors: [],
+        });
+        const { container } = renderUI(<ImportPanel onClose={vi.fn()} />);
+        upload(container);
+        await screen.findByText("Check missing or mismatched statement currencies");
+        expect(screen.getByRole("button", { name: "Import 1" })).toBeDisabled();
+    });
+
     it("reports a duplicate-check failure with a toast", async () => {
         vi.spyOn(api, "importPreview").mockResolvedValue({
             rows: [
@@ -468,12 +482,14 @@ describe("ImportPanel", () => {
                     amount: -500,
                     accountId: 1,
                     categoryId: null,
-                    duplicate: false,
+                    duplicate: true,
                 },
             ],
             errors: [],
         });
-        vi.spyOn(api, "importDuplicates").mockRejectedValue(new Error("offline"));
+        vi.spyOn(api, "importDuplicates")
+            .mockRejectedValueOnce(new Error("offline"))
+            .mockResolvedValueOnce({ duplicates: [false] });
         const notify = vi.spyOn(useStore.getState(), "notify");
         const { container, user } = renderUI(<ImportPanel onClose={vi.fn()} />);
         upload(container);
@@ -486,6 +502,11 @@ describe("ImportPanel", () => {
             ),
         );
         expect(screen.getByRole("button", { name: "Import 1" })).toBeDisabled();
+        expect(screen.queryByText("1 duplicates skipped")).not.toBeInTheDocument();
+        await user.click(screen.getByRole("button", { name: "Cash" }));
+        await user.click(await screen.findByRole("option", { name: "Card" }));
+        expect(await screen.findByText("0 duplicates skipped")).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Import 1" })).toBeEnabled();
     });
 
     it("reports a commit failure with a toast and stays open", async () => {

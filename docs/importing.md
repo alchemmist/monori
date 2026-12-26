@@ -32,7 +32,7 @@ The importer reads the bank's own statement export — one transaction per line:
 
 For named columns the importer uses the payment amount and currency, not the
 original foreign purchase amount. When only operation columns are available,
-check the currency before importing. A currency that differs from the selected
+check the currency before importing. A blank currency or one differing from the selected
 account blocks the entire commit. No exchange rate is guessed. For older
 imports, compare the ledger and reconciliation adjustments with the original
 bank statement before making corrections.
