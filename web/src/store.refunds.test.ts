@@ -226,3 +226,29 @@ it("does not steal a credit reassigned during a rejected deletion", async () => 
     expect(rows.find((t) => t.id === 1)?.refundIds).toEqual([]);
     expect(rows.find((t) => t.id === 2)?.refundOfId).toBe(3);
 });
+
+it("disallows moving a linked refund across the budget boundary but allows ordinary income", async () => {
+    setPath("/demo");
+    seed({
+        accounts: [{ id: 1 }, { id: 2, offBudget: true }],
+        transactions: [purchase, { ...credit, refundOfId: 1 }, tx(3, { amount: 50 })],
+    });
+    const store = useStore.getState();
+    await store.updateTransaction(2, { accountId: 2 });
+    expect(useStore.getState().toast?.title).toBe("Refunds cannot cross the budget boundary");
+    await store.updateTransaction(3, { accountId: 2 });
+    const rows = useStore.getState().snapshot!.transactions;
+    expect(rows.find((t) => t.id === 2)?.accountId).toBe(1);
+    expect(rows.find((t) => t.id === 3)?.accountId).toBe(2);
+});
+
+it("rejects converting a linked credit to a demo transfer", async () => {
+    setPath("/demo");
+    seed({
+        accounts: [{ id: 1 }, { id: 2 }],
+        transactions: [purchase, { ...credit, refundOfId: 1 }],
+    });
+    await expect(useStore.getState().convertToTransfer(2, 2)).rejects.toThrow(
+        "cannot become a transfer",
+    );
+});

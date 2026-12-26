@@ -1533,21 +1533,20 @@ export const useStore = create<StoreState>((set, get) => ({
             set((state) => {
                 const current = requireSnapshot(state.snapshot);
                 const hidden = state.hiddenTx ?? [];
-                const currentById = new Map(
-                    [...current.transactions, ...hidden].map((transaction) => [
-                        transaction.id,
-                        transaction,
-                    ]),
-                );
                 const previousCredits = new Map(
                     [...snapshot.transactions, ...(hiddenBefore ?? [])]
                         .filter((row) => row.refundOfId === gone.id)
                         .map((row) => [row.id, row]),
                 );
-                const restoredRefundIds = [
-                    ...new Set([...(gone.refundIds ?? []), ...previousCredits.keys()]),
-                ].filter((refundId) => currentById.get(refundId)?.refundOfId == null);
-                const restoredGone = { ...gone, refundIds: restoredRefundIds };
+                const restoredRefundIds = new Set([
+                    ...(gone.refundIds ?? []),
+                    ...previousCredits.keys(),
+                ]);
+                // Keep unloaded credits, but never reclaim one linked to a different purchase.
+                for (const row of [...current.transactions, ...hidden]) {
+                    if (row.refundOfId != null) restoredRefundIds.delete(row.id);
+                }
+                const restoredGone = { ...gone, refundIds: [...restoredRefundIds] };
                 const repairRows = (rows: Transaction[]) =>
                     rows.map((transaction) => {
                         if (transaction.id === gone.refundOfId)
@@ -1557,10 +1556,7 @@ export const useStore = create<StoreState>((set, get) => ({
                                     ...new Set([...(transaction.refundIds ?? []), gone.id]),
                                 ],
                             };
-                        if (
-                            restoredRefundIds.includes(transaction.id) &&
-                            transaction.refundOfId == null
-                        ) {
+                        if (restoredRefundIds.has(transaction.id)) {
                             const previous = previousCredits.get(transaction.id);
                             if (!previous) return { ...transaction, refundOfId: gone.id };
                             return {
