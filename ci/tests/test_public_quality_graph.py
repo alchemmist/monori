@@ -8,6 +8,8 @@ import yaml
 
 from monori.ci.lib.flaky_tests import SubprocessExecutor
 
+type StringSetFunction = Callable[[*tuple[str, ...]], set[str]]
+
 
 def test_python_gates_run_inside_the_locked_uv_environment() -> None:
     workflow = yaml.safe_load(Path(".github/workflows/quality-graph.yml").read_text())
@@ -52,7 +54,7 @@ def test_mutation_and_performance_inputs_are_available() -> None:
 
 def _routing_repository(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> tuple[set[str], Callable[..., set[str]]]:
+) -> tuple[set[str], StringSetFunction]:
     executor = SubprocessExecutor()
 
     def git(*args: str) -> set[str]:
@@ -117,7 +119,7 @@ def _routing_repository(
 
 
 @pytest.fixture(scope="module")
-def selected(tmp_path_factory: pytest.TempPathFactory) -> Callable[..., set[str]]:
+def selected(tmp_path_factory: pytest.TempPathFactory) -> StringSetFunction:
     graph = yaml.safe_load(Path("qg.yaml").read_text())
     nodes = graph["flows"]["review"]["nodes"]
     tmp_path = tmp_path_factory.mktemp("routing")
@@ -152,7 +154,7 @@ def selected(tmp_path_factory: pytest.TempPathFactory) -> Callable[..., set[str]
 
 
 def test_css_reaches_both_test_suites_and_delivery_without_code_gates(
-    selected: Callable[..., set[str]],
+    selected: StringSetFunction,
 ) -> None:
     expected = {
         "workflow-graph",
@@ -187,14 +189,14 @@ def test_css_reaches_both_test_suites_and_delivery_without_code_gates(
         )
 
 
-def test_npm_audits_follow_their_own_inputs(selected: Callable[..., set[str]]) -> None:
+def test_npm_audits_follow_their_own_inputs(selected: StringSetFunction) -> None:
     audits = {"audit-web", "audit-perf"}
     assert selected("web/package.json") & audits == {"audit-web"}
     assert selected("tools/frontend-perf/package.json") & audits == {"audit-perf"}
     assert audits <= selected(".npmrc")
 
 
-def test_selective_routes_preserve_cross_domain_checks(selected: Callable[..., set[str]]) -> None:
+def test_selective_routes_preserve_cross_domain_checks(selected: StringSetFunction) -> None:
     graph = yaml.safe_load(Path("qg.yaml").read_text())
     nodes = graph["flows"]["review"]["nodes"]
     browser = {"test-slow", "frontend-performance"}
@@ -353,7 +355,7 @@ def test_selective_routes_preserve_cross_domain_checks(selected: Callable[..., s
     ],
 )
 def test_domain_routes(
-    selected: Callable[..., set[str]], path: str, required: str, excluded: str
+    selected: StringSetFunction, path: str, required: str, excluded: str
 ) -> None:
     active = selected(path)
     assert set(required.split()) <= active
