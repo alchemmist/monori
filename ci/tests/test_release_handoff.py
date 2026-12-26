@@ -11,6 +11,9 @@ def test_main_runs_review_graph_before_building_images() -> None:
     main = yaml.safe_load((ROOT / "quality-graph-push.yml").read_text())
     assert main["on"] == {"push": {"branches": ["main"]}}
     jobs = main["jobs"]
+    assert "workflow-graph" in jobs
+    assert not jobs["workflow-graph"].get("needs")
+    assert "build" in review
     assert set(jobs) == set(review) | {"accept", "image"}
     for node, check in review.items():
         assert jobs[node].get("needs") == check.get("needs")
@@ -33,6 +36,7 @@ def test_main_runs_review_graph_before_building_images() -> None:
 def test_release_consumes_images_from_successful_main_run() -> None:
     main = yaml.safe_load((ROOT / "quality-graph-push.yml").read_text())
     release = yaml.safe_load((ROOT / "github-release.yml").read_text())
+    assert main["name"] == "Quality Graph (push)"
     assert release["on"]["workflow_run"] == {
         "workflows": [main["name"]],
         "branches": ["main"],
@@ -40,10 +44,25 @@ def test_release_consumes_images_from_successful_main_run() -> None:
     }
     jobs = release["jobs"]
     publish = jobs["publish"]
-    assert "workflow_run.conclusion == 'success'" in publish["if"]
-    assert "workflow_run.event == 'push'" in publish["if"]
-    assert "workflow_run.head_repository.full_name == github.repository" in publish["if"]
-    checkout, download = publish["steps"][:2]
+    assert publish["if"] == (
+        "github.event_name == 'workflow_run' && "
+        "github.event.workflow_run.conclusion == 'success' && "
+        "github.event.workflow_run.event == 'push' && "
+        "github.event.workflow_run.head_repository.full_name == github.repository"
+    )
+    [checkout] = [
+        step for step in publish["steps"] if step.get("uses", "").startswith("actions/checkout@")
+    ]
+    [download] = [
+        step
+        for step in publish["steps"]
+        if step.get("uses", "").startswith("actions/download-artifact@")
+    ]
+    assert any(
+        step.get("uses", "").startswith("actions/upload-artifact@")
+        and step["with"]["name"] == "images-${{ github.sha }}"
+        for step in main["jobs"]["image"]["steps"]
+    )
     sha = "${{ github.event.workflow_run.head_sha }}"
     assert checkout["with"]["ref"] == sha
     assert download["with"]["run-id"] == "${{ github.event.workflow_run.id }}"
