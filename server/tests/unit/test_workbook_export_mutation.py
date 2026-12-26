@@ -223,16 +223,16 @@ def test_year_sheet_signs_activity_and_colors_running_balance() -> None:
     buffer_row = next(r for r in range(4, 12) if year.cell(row=r, column=1).value == "Buffer")
 
     assert year.cell(row=grocery_row, column=8).value == 99.0
-    assert year.cell(row=grocery_row, column=9).value == 100.0
-    assert year.cell(row=grocery_row, column=10).value == -1.0
+    assert year.cell(row=grocery_row, column=9).value == 200.0
+    assert year.cell(row=grocery_row, column=10).value == -101.0
     assert year.cell(row=grocery_row, column=10).font.color.rgb == export.NEGATIVE_FONT.color.rgb
 
     assert year.cell(row=grocery_row, column=12).value == -200.0
-    assert year.cell(row=grocery_row, column=13).value == 199.0
+    assert year.cell(row=grocery_row, column=13).value == 99.0
     assert year.cell(row=grocery_row, column=13).font.color.rgb == export.POSITIVE_FONT.color.rgb
 
-    assert year.cell(row=pay_row, column=9).value == -4800.0
-    assert year.cell(row=pay_row, column=10).value == 4800.0
+    assert year.cell(row=pay_row, column=9).value == -5000.0
+    assert year.cell(row=pay_row, column=10).value == 5000.0
     assert year.cell(row=pay_row, column=10).font.color.rgb == export.POSITIVE_FONT.color.rgb
 
     assert year.cell(row=buffer_row, column=8).value == 50.0
@@ -247,20 +247,20 @@ def test_year_sheet_month_totals_and_average_use_accumulated_activity() -> None:
     year = export.build_workbook(_snapshot())["2024"]
     grocery_row = next(r for r in range(4, 12) if year.cell(row=r, column=1).value == "Groceries")
     pay_row = next(r for r in range(4, 12) if year.cell(row=r, column=1).value == "Pay")
-    assert year.cell(row=grocery_row, column=38).value == -100.0
-    assert year.cell(row=grocery_row, column=39).value == -8.33
-    assert year.cell(row=pay_row, column=38).value == -4800.0
-    assert year.cell(row=pay_row, column=39).value == -400.0
+    assert year.cell(row=grocery_row, column=38).value == 0.0
+    assert year.cell(row=grocery_row, column=39).value == 0.0
+    assert year.cell(row=pay_row, column=38).value == -5000.0
+    assert year.cell(row=pay_row, column=39).value == -416.67
 
 
 def test_year_summary_row_uses_month_totals_and_balances() -> None:
     year = export.build_workbook(_snapshot())["2024"]
     assert year.cell(row=3, column=1).value == "Month Summary"
     assert year.cell(row=3, column=8).value == 99.0
-    assert year.cell(row=3, column=9).value == 100.0
-    assert year.cell(row=3, column=10).value == -1.0
-    assert year.cell(row=3, column=38).value == -100.0
-    assert year.cell(row=3, column=39).value == -8.33
+    assert year.cell(row=3, column=9).value == 200.0
+    assert year.cell(row=3, column=10).value == -101.0
+    assert year.cell(row=3, column=38).value == 0.0
+    assert year.cell(row=3, column=39).value == 0.0
 
 
 def test_dashdata_sheet_reports_income_expense_ratio_and_cumulative() -> None:
@@ -278,14 +278,14 @@ def test_dashdata_sheet_reports_income_expense_ratio_and_cumulative() -> None:
     assert sheet.cell(row=3, column=5).value == -4950.0
 
 
-def test_dashdata_category_year_totals_use_split_activity() -> None:
+def test_dashdata_category_year_totals_exclude_transfer_parts() -> None:
     sheet = export.build_workbook(_snapshot())["DashData"]
     assert sheet.cell(row=5, column=1).value == "Category"
     assert sheet.cell(row=5, column=2).value == 2024
     assert sheet.cell(row=6, column=1).value == "Groceries"
-    assert sheet.cell(row=6, column=2).value == 100.0
+    assert sheet.cell(row=6, column=2).value == 0.0
     assert sheet.cell(row=7, column=1).value == "Pay"
-    assert sheet.cell(row=7, column=2).value == -4800.0
+    assert sheet.cell(row=7, column=2).value == -5000.0
     assert sheet.cell(row=8, column=1).value == "Buffer"
     assert sheet.cell(row=8, column=2).value == 50.0
 
