@@ -509,6 +509,11 @@
           "checkpoint": {},
           "id": "visual-regression",
           "needs": [
+            "web-vitest-unit",
+            "web-vitest-components",
+            "python-pytest-unit",
+            "python-pytest-integration",
+            "prettier",
             "workflow-graph"
           ],
           "operation": "visual-regression"
@@ -588,6 +593,7 @@
           "checkpoint": {},
           "id": "accept",
           "needs": [
+            "coverage-full",
             "workflow-graph",
             "audit-secrets",
             "prettier",
@@ -650,8 +656,7 @@
             "frontend-performance",
             "flaky-tests",
             "audit-web",
-            "audit-perf",
-            "coverage-full"
+            "audit-perf"
           ],
           "operation": "release-accept"
         },
@@ -3205,7 +3210,7 @@
       "trigger": "pull-request"
     }
   },
-  "graphDigest": "bff8f03dd616b2802613c1f9647e32dbd52562031fcacaec9b3f2eb8a0a6561e",
+  "graphDigest": "b31ac2681d81c59910bba2f25a8a2120b70982d0a163b79c50547083d0c828e5",
   "graphVersion": 0,
   "labels": {
     "enabled": true,
@@ -5729,6 +5734,6 @@
   "provider": "github",
   "resultSchemaVersion": 0,
   "runtime": {
-    "action": "alchemmist/quality-graph@d604116778ac4ba3e5cd54faabc314e56c94c2bc"
+    "action": "alchemmist/quality-graph@9ec3ef3219e0218f9a88c0631bafb9afa8d68f64"
   }
 }
