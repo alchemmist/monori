@@ -671,6 +671,7 @@
               ".prettier*",
               ".editorconfig",
               ".markdownlint*",
+              "tools/lint/**",
               ".lychee.toml",
               "scripts/install-lychee.sh",
               "web/**",
@@ -891,6 +892,7 @@
               "docs/**",
               ".lychee.toml",
               ".markdownlint*",
+              "tools/lint/**",
               "scripts/install-lychee.sh"
             ]
           },
@@ -3160,7 +3162,7 @@
       "trigger": "pull-request"
     }
   },
-  "graphDigest": "07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f",
+  "graphDigest": "b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe",
   "graphVersion": 0,
   "labels": {
     "enabled": true,
@@ -3617,12 +3619,12 @@
           "error"
         ]
       },
-      "profile": "web",
+      "profile": "lint-tools",
       "result": {
         "adapter": "exit-code"
       },
       "step": {
-        "run": "make lint-md"
+        "run": "make lint-md WEBBIN=tools/lint/node_modules/.bin"
       },
       "title": "Markdownlint"
     },
@@ -3847,12 +3849,12 @@
           "error"
         ]
       },
-      "profile": "web",
+      "profile": "lint-tools",
       "result": {
         "adapter": "exit-code"
       },
       "step": {
-        "run": "make prettier"
+        "run": "make prettier WEBBIN=tools/lint/node_modules/.bin"
       },
       "title": "Prettier"
     },
@@ -5163,7 +5165,7 @@
           }
         },
         {
-          "run": "npm install --global npm@11.6.2"
+          "run": "test \"$(npm --version)\" = 11.6.2 || npm install --global npm@11.6.2"
         },
         {
           "uses": "astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9",
@@ -5307,7 +5309,7 @@
           }
         },
         {
-          "run": "npm install --global npm@11.6.2"
+          "run": "test \"$(npm --version)\" = 11.6.2 || npm install --global npm@11.6.2"
         },
         {
           "run": "npm install --no-audit --no-fund --prefix web"
@@ -5315,6 +5317,37 @@
         {
           "run": "npx playwright install --with-deps chromium",
           "working-directory": "web"
+        }
+      ]
+    },
+    "lint-tools": {
+      "env": {},
+      "permissions": {
+        "contents": "read"
+      },
+      "runner": "${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
+      "services": {},
+      "setup": [
+        {
+          "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "with": {
+            "fetch-depth": "0",
+            "persist-credentials": "false"
+          }
+        },
+        {
+          "run": "if [ \"$RUNNER_ENVIRONMENT\" = self-hosted ]; then scripts/setup-socrat.sh checks; fi"
+        },
+        {
+          "uses": "actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
+          "with": {
+            "cache": "npm",
+            "cache-dependency-path": "tools/lint/package-lock.json",
+            "node-version": "22"
+          }
+        },
+        {
+          "run": "npm ci --prefix tools/lint --ignore-scripts --no-audit --no-fund"
         }
       ]
     },
@@ -5362,7 +5395,7 @@
           }
         },
         {
-          "run": "npm install --global npm@11.6.2"
+          "run": "test \"$(npm --version)\" = 11.6.2 || npm install --global npm@11.6.2"
         }
       ]
     },
@@ -5393,7 +5426,7 @@
           }
         },
         {
-          "run": "npm install --global npm@11.6.2"
+          "run": "test \"$(npm --version)\" = 11.6.2 || npm install --global npm@11.6.2"
         },
         {
           "uses": "astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9",
@@ -5604,7 +5637,7 @@
           }
         },
         {
-          "run": "npm install --global npm@11.6.2"
+          "run": "test \"$(npm --version)\" = 11.6.2 || npm install --global npm@11.6.2"
         },
         {
           "run": "npm install --no-audit --no-fund --prefix web"
@@ -5638,7 +5671,7 @@
           }
         },
         {
-          "run": "npm install --global npm@11.6.2"
+          "run": "test \"$(npm --version)\" = 11.6.2 || npm install --global npm@11.6.2"
         },
         {
           "run": "npm install --no-audit --no-fund --prefix web"
@@ -5679,7 +5712,7 @@
           }
         },
         {
-          "run": "npm install --global npm@11.6.2"
+          "run": "test \"$(npm --version)\" = 11.6.2 || npm install --global npm@11.6.2"
         },
         {
           "run": "npm install --no-audit --no-fund --prefix web"
@@ -5713,7 +5746,7 @@
           }
         },
         {
-          "run": "npm install --global npm@11.6.2"
+          "run": "test \"$(npm --version)\" = 11.6.2 || npm install --global npm@11.6.2"
         },
         {
           "uses": "astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9",
@@ -5758,7 +5791,7 @@
           }
         },
         {
-          "run": "npm install --global npm@11.6.2"
+          "run": "test \"$(npm --version)\" = 11.6.2 || npm install --global npm@11.6.2"
         },
         {
           "run": "npm install --no-audit --no-fund --prefix web"

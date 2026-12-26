@@ -47,7 +47,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -73,7 +73,7 @@ jobs:
       QG_OPERATION_ID: workflow-graph
       QG_NODE_ID: workflow-graph
       QG_NODE_TITLE: Workflow graph validation
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
   audit-secrets:
     name: Gitleaks
     runs-on: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
@@ -105,7 +105,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -133,7 +133,7 @@ jobs:
       QG_OPERATION_ID: audit-secrets
       QG_NODE_ID: audit-secrets
       QG_NODE_TITLE: Gitleaks
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
   prettier:
     name: Prettier
     runs-on: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
@@ -149,14 +149,9 @@ jobs:
         with:
           node-version: '22'
           cache: npm
-          cache-dependency-path: 'web/package.json
-
-            tools/frontend-perf/package.json
-
-            '
-      - run: npm install --global npm@11.6.2
-      - run: npm install --no-audit --no-fund --prefix web
-      - run: make prettier
+          cache-dependency-path: tools/lint/package-lock.json
+      - run: npm ci --prefix tools/lint --ignore-scripts --no-audit --no-fund
+      - run: make prettier WEBBIN=tools/lint/node_modules/.bin
         name: Run Prettier
         id: quality-command
         continue-on-error: true
@@ -171,7 +166,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -199,7 +194,7 @@ jobs:
       QG_OPERATION_ID: prettier
       QG_NODE_ID: prettier
       QG_NODE_TITLE: Prettier
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
   lint-md:
     name: Markdownlint
     runs-on: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
@@ -215,14 +210,9 @@ jobs:
         with:
           node-version: '22'
           cache: npm
-          cache-dependency-path: 'web/package.json
-
-            tools/frontend-perf/package.json
-
-            '
-      - run: npm install --global npm@11.6.2
-      - run: npm install --no-audit --no-fund --prefix web
-      - run: make lint-md
+          cache-dependency-path: tools/lint/package-lock.json
+      - run: npm ci --prefix tools/lint --ignore-scripts --no-audit --no-fund
+      - run: make lint-md WEBBIN=tools/lint/node_modules/.bin
         name: Run Markdownlint
         id: quality-command
         continue-on-error: true
@@ -237,7 +227,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -265,7 +255,7 @@ jobs:
       QG_OPERATION_ID: lint-md
       QG_NODE_ID: lint-md
       QG_NODE_TITLE: Markdownlint
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
   docs-links:
     name: Documentation links
     runs-on: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
@@ -294,7 +284,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -322,7 +312,7 @@ jobs:
       QG_OPERATION_ID: docs-links
       QG_NODE_ID: docs-links
       QG_NODE_TITLE: Documentation links
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
   ci-unit:
     name: CI tests and coverage
     runs-on: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
@@ -372,7 +362,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -400,7 +390,7 @@ jobs:
       QG_OPERATION_ID: ci-unit
       QG_NODE_ID: ci-unit
       QG_NODE_TITLE: CI tests and coverage
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
   lint-yaml:
     name: Yamllint
     runs-on: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
@@ -432,7 +422,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -460,7 +450,7 @@ jobs:
       QG_OPERATION_ID: lint-yaml
       QG_NODE_ID: lint-yaml
       QG_NODE_TITLE: Yamllint
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
   lint-actions:
     name: Actionlint
     runs-on: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
@@ -491,7 +481,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -519,7 +509,7 @@ jobs:
       QG_OPERATION_ID: lint-actions
       QG_NODE_ID: lint-actions
       QG_NODE_TITLE: Actionlint
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
   shellcheck:
     name: Shellcheck
     runs-on: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
@@ -550,7 +540,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -578,7 +568,7 @@ jobs:
       QG_OPERATION_ID: shellcheck
       QG_NODE_ID: shellcheck
       QG_NODE_TITLE: Shellcheck
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
   shfmt:
     name: Shfmt
     runs-on: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
@@ -609,7 +599,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -637,7 +627,7 @@ jobs:
       QG_OPERATION_ID: shfmt
       QG_NODE_ID: shfmt
       QG_NODE_TITLE: Shfmt
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
   lint-docker:
     name: Hadolint
     runs-on: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
@@ -668,7 +658,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -696,7 +686,7 @@ jobs:
       QG_OPERATION_ID: lint-docker
       QG_NODE_ID: lint-docker
       QG_NODE_TITLE: Hadolint
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
   suppressions:
     name: Lint suppression gate
     runs-on: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
@@ -731,7 +721,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -760,7 +750,7 @@ jobs:
       QG_OPERATION_ID: suppressions
       QG_NODE_ID: suppressions
       QG_NODE_TITLE: Lint suppression gate
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
   python-ruff-format:
     name: Python Ruff format
     runs-on: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
@@ -793,7 +783,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -821,7 +811,7 @@ jobs:
       QG_OPERATION_ID: python-ruff-format
       QG_NODE_ID: python-ruff-format
       QG_NODE_TITLE: Python Ruff format
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
   triple-quotes:
     name: Triple-quoted string style
     runs-on: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
@@ -856,7 +846,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -885,7 +875,7 @@ jobs:
       QG_OPERATION_ID: triple-quotes
       QG_NODE_ID: triple-quotes
       QG_NODE_TITLE: Triple-quoted string style
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
   object-annotations:
     name: Python object annotation gate
     runs-on: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
@@ -920,7 +910,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -949,7 +939,7 @@ jobs:
       QG_OPERATION_ID: object-annotations
       QG_NODE_ID: object-annotations
       QG_NODE_TITLE: Python object annotation gate
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
   python-ruff:
     name: Python Ruff
     runs-on: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
@@ -982,7 +972,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -1010,7 +1000,7 @@ jobs:
       QG_OPERATION_ID: python-ruff
       QG_NODE_ID: python-ruff
       QG_NODE_TITLE: Python Ruff
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
   python-lint-no-comments:
     name: Python lint no comments
     runs-on: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
@@ -1043,7 +1033,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -1071,7 +1061,7 @@ jobs:
       QG_OPERATION_ID: python-lint-no-comments
       QG_NODE_ID: python-lint-no-comments
       QG_NODE_TITLE: Python lint no comments
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
   python-bandit:
     name: Python Bandit
     runs-on: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
@@ -1104,7 +1094,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -1132,7 +1122,7 @@ jobs:
       QG_OPERATION_ID: python-bandit
       QG_NODE_ID: python-bandit
       QG_NODE_TITLE: Python Bandit
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
   python-vulture:
     name: Vulture
     runs-on: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
@@ -1165,7 +1155,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -1193,7 +1183,7 @@ jobs:
       QG_OPERATION_ID: python-vulture
       QG_NODE_ID: python-vulture
       QG_NODE_TITLE: Vulture
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
   type-casts:
     name: Unsafe type cast gate
     runs-on: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
@@ -1226,7 +1216,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -1254,7 +1244,7 @@ jobs:
       QG_OPERATION_ID: type-casts
       QG_NODE_ID: type-casts
       QG_NODE_TITLE: Unsafe type cast gate
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
   time-bombs:
     name: Time bomb guardrail
     runs-on: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
@@ -1289,7 +1279,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -1318,7 +1308,7 @@ jobs:
       QG_OPERATION_ID: time-bombs
       QG_NODE_ID: time-bombs
       QG_NODE_TITLE: Time bomb guardrail
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
   rust-fmt:
     name: Rustfmt
     runs-on: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
@@ -1358,7 +1348,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -1386,7 +1376,7 @@ jobs:
       QG_OPERATION_ID: rust-fmt
       QG_NODE_ID: rust-fmt
       QG_NODE_TITLE: Rustfmt
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
   rust-clippy:
     name: Rust Clippy
     runs-on: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
@@ -1426,7 +1416,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -1454,7 +1444,7 @@ jobs:
       QG_OPERATION_ID: rust-clippy
       QG_NODE_ID: rust-clippy
       QG_NODE_TITLE: Rust Clippy
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
   rust-cargo-test:
     name: Rust cargo test
     runs-on: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
@@ -1494,7 +1484,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -1522,7 +1512,7 @@ jobs:
       QG_OPERATION_ID: rust-cargo-test
       QG_NODE_ID: rust-cargo-test
       QG_NODE_TITLE: Rust cargo test
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
   mfk-proofs:
     name: Mfk proofs
     runs-on: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
@@ -1554,7 +1544,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -1582,7 +1572,7 @@ jobs:
       QG_OPERATION_ID: mfk-proofs
       QG_NODE_ID: mfk-proofs
       QG_NODE_TITLE: Mfk proofs
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
   rust-cargo-replay:
     name: Rust cargo replay
     runs-on: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
@@ -1622,7 +1612,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -1650,7 +1640,7 @@ jobs:
       QG_OPERATION_ID: rust-cargo-replay
       QG_NODE_ID: rust-cargo-replay
       QG_NODE_TITLE: Rust cargo replay
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
   mfk-parity:
     name: Mfk parity
     runs-on: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
@@ -1705,7 +1695,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -1733,7 +1723,7 @@ jobs:
       QG_OPERATION_ID: mfk-parity
       QG_NODE_ID: mfk-parity
       QG_NODE_TITLE: Mfk parity
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
   lint-sql-general:
     name: SQLFluff
     runs-on: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
@@ -1765,7 +1755,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -1793,7 +1783,7 @@ jobs:
       QG_OPERATION_ID: lint-sql-general
       QG_NODE_ID: lint-sql-general
       QG_NODE_TITLE: SQLFluff
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
   lint-docs:
     name: Schema diagram
     runs-on: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
@@ -1820,7 +1810,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -1848,7 +1838,7 @@ jobs:
       QG_OPERATION_ID: lint-docs
       QG_NODE_ID: lint-docs
       QG_NODE_TITLE: Schema diagram
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
   lint-sql-postgres:
     name: SQLFluff (PostgreSQL)
     runs-on: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
@@ -1880,7 +1870,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -1908,7 +1898,7 @@ jobs:
       QG_OPERATION_ID: lint-sql-postgres
       QG_NODE_ID: lint-sql-postgres
       QG_NODE_TITLE: SQLFluff (PostgreSQL)
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
   postgres-finance:
     name: Postgres finance
     runs-on: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
@@ -1960,7 +1950,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -1988,7 +1978,7 @@ jobs:
       QG_OPERATION_ID: postgres-finance
       QG_NODE_ID: postgres-finance
       QG_NODE_TITLE: Postgres finance
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
   python-mypy:
     name: Mypy
     runs-on: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
@@ -2034,7 +2024,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -2062,7 +2052,7 @@ jobs:
       QG_OPERATION_ID: python-mypy
       QG_NODE_ID: python-mypy
       QG_NODE_TITLE: Mypy
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
   audit-deps-py:
     name: pip-audit
     runs-on: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
@@ -2108,7 +2098,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -2136,7 +2126,7 @@ jobs:
       QG_OPERATION_ID: audit-deps-py
       QG_NODE_ID: audit-deps-py
       QG_NODE_TITLE: pip-audit
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
   web-htmlhint:
     name: HTMLHint
     runs-on: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
@@ -2157,7 +2147,7 @@ jobs:
             tools/frontend-perf/package.json
 
             '
-      - run: npm install --global npm@11.6.2
+      - run: test "$(npm --version)" = 11.6.2 || npm install --global npm@11.6.2
       - run: npm install --no-audit --no-fund --prefix web
       - run: make lint-html
         name: Run HTMLHint
@@ -2174,7 +2164,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -2202,7 +2192,7 @@ jobs:
       QG_OPERATION_ID: web-htmlhint
       QG_NODE_ID: web-htmlhint
       QG_NODE_TITLE: HTMLHint
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
   shared-select:
     name: Shared select gate
     runs-on: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
@@ -2223,7 +2213,7 @@ jobs:
             tools/frontend-perf/package.json
 
             '
-      - run: npm install --global npm@11.6.2
+      - run: test "$(npm --version)" = 11.6.2 || npm install --global npm@11.6.2
       - run: npm install --no-audit --no-fund --prefix web
       - run: 'node --test ci/tests/shared-controls.test.mjs
 
@@ -2244,7 +2234,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -2272,7 +2262,7 @@ jobs:
       QG_OPERATION_ID: shared-select
       QG_NODE_ID: shared-select
       QG_NODE_TITLE: Shared select gate
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
   shared-calendar:
     name: Shared calendar gate
     runs-on: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
@@ -2293,7 +2283,7 @@ jobs:
             tools/frontend-perf/package.json
 
             '
-      - run: npm install --global npm@11.6.2
+      - run: test "$(npm --version)" = 11.6.2 || npm install --global npm@11.6.2
       - run: npm install --no-audit --no-fund --prefix web
       - run: 'node --test ci/tests/shared-controls.test.mjs
 
@@ -2314,7 +2304,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -2342,7 +2332,7 @@ jobs:
       QG_OPERATION_ID: shared-calendar
       QG_NODE_ID: shared-calendar
       QG_NODE_TITLE: Shared calendar gate
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
   web-oxlint:
     name: Oxlint
     runs-on: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
@@ -2363,7 +2353,7 @@ jobs:
             tools/frontend-perf/package.json
 
             '
-      - run: npm install --global npm@11.6.2
+      - run: test "$(npm --version)" = 11.6.2 || npm install --global npm@11.6.2
       - run: npm install --no-audit --no-fund --prefix web
       - run: make lint-oxlint
         name: Run Oxlint
@@ -2380,7 +2370,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -2408,7 +2398,7 @@ jobs:
       QG_OPERATION_ID: web-oxlint
       QG_NODE_ID: web-oxlint
       QG_NODE_TITLE: Oxlint
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
   web-stylelint:
     name: Stylelint
     runs-on: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
@@ -2429,7 +2419,7 @@ jobs:
             tools/frontend-perf/package.json
 
             '
-      - run: npm install --global npm@11.6.2
+      - run: test "$(npm --version)" = 11.6.2 || npm install --global npm@11.6.2
       - run: npm install --no-audit --no-fund --prefix web
       - run: make lint-css
         name: Run Stylelint
@@ -2446,7 +2436,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -2474,7 +2464,7 @@ jobs:
       QG_OPERATION_ID: web-stylelint
       QG_NODE_ID: web-stylelint
       QG_NODE_TITLE: Stylelint
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
   rounded-left-accent:
     name: Rounded left accent gate
     runs-on: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
@@ -2495,7 +2485,7 @@ jobs:
             tools/frontend-perf/package.json
 
             '
-      - run: npm install --global npm@11.6.2
+      - run: test "$(npm --version)" = 11.6.2 || npm install --global npm@11.6.2
       - run: npm install --no-audit --no-fund --prefix web
       - run: 'node --test ci/tests/rounded-left-accent.test.mjs
 
@@ -2518,7 +2508,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -2547,7 +2537,7 @@ jobs:
       QG_OPERATION_ID: rounded-left-accent
       QG_NODE_ID: rounded-left-accent
       QG_NODE_TITLE: Rounded left accent gate
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
   hardcoded-colors:
     name: Hardcoded color gate
     runs-on: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
@@ -2584,7 +2574,7 @@ jobs:
           adapter: native
           report-path: reports/hardcoded-colors.json
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -2615,7 +2605,7 @@ jobs:
       QG_OPERATION_ID: hardcoded-colors
       QG_NODE_ID: hardcoded-colors
       QG_NODE_TITLE: Hardcoded color gate
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
   wasm-build:
     name: Compile MFK for WebAssembly
     runs-on: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
@@ -2645,7 +2635,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ job.status }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -2673,7 +2663,7 @@ jobs:
       QG_OPERATION_ID: wasm-build
       QG_NODE_ID: wasm-build
       QG_NODE_TITLE: Compile MFK for WebAssembly
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
   web-eslint:
     name: ESLint
     runs-on: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
@@ -2694,7 +2684,7 @@ jobs:
             tools/frontend-perf/package.json
 
             '
-      - run: npm install --global npm@11.6.2
+      - run: test "$(npm --version)" = 11.6.2 || npm install --global npm@11.6.2
       - run: npm install --no-audit --no-fund --prefix web
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
@@ -2715,7 +2705,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -2743,7 +2733,7 @@ jobs:
       QG_OPERATION_ID: web-eslint
       QG_NODE_ID: web-eslint
       QG_NODE_TITLE: ESLint
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
   mfk-compare:
     name: Mfk compare
     runs-on: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
@@ -2764,7 +2754,7 @@ jobs:
             tools/frontend-perf/package.json
 
             '
-      - run: npm install --global npm@11.6.2
+      - run: test "$(npm --version)" = 11.6.2 || npm install --global npm@11.6.2
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: mfk-wasm
@@ -2781,7 +2771,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ job.status }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -2809,7 +2799,7 @@ jobs:
       QG_OPERATION_ID: mfk-compare
       QG_NODE_ID: mfk-compare
       QG_NODE_TITLE: Mfk compare
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
   web-typescript:
     name: TypeScript
     runs-on: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
@@ -2830,7 +2820,7 @@ jobs:
             tools/frontend-perf/package.json
 
             '
-      - run: npm install --global npm@11.6.2
+      - run: test "$(npm --version)" = 11.6.2 || npm install --global npm@11.6.2
       - run: npm install --no-audit --no-fund --prefix web
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
@@ -2851,7 +2841,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -2879,7 +2869,7 @@ jobs:
       QG_OPERATION_ID: web-typescript
       QG_NODE_ID: web-typescript
       QG_NODE_TITLE: TypeScript
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
   web-oxlint-types:
     name: Oxlint (type-aware)
     runs-on: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
@@ -2900,7 +2890,7 @@ jobs:
             tools/frontend-perf/package.json
 
             '
-      - run: npm install --global npm@11.6.2
+      - run: test "$(npm --version)" = 11.6.2 || npm install --global npm@11.6.2
       - run: npm install --no-audit --no-fund --prefix web
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
@@ -2921,7 +2911,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -2949,7 +2939,7 @@ jobs:
       QG_OPERATION_ID: web-oxlint-types
       QG_NODE_ID: web-oxlint-types
       QG_NODE_TITLE: Oxlint (type-aware)
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
   semgrep:
     name: Semgrep
     runs-on: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
@@ -2982,7 +2972,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -3010,7 +3000,7 @@ jobs:
       QG_OPERATION_ID: semgrep
       QG_NODE_ID: semgrep
       QG_NODE_TITLE: Semgrep
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
   web-knip:
     name: Knip
     runs-on: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
@@ -3031,7 +3021,7 @@ jobs:
             tools/frontend-perf/package.json
 
             '
-      - run: npm install --global npm@11.6.2
+      - run: test "$(npm --version)" = 11.6.2 || npm install --global npm@11.6.2
       - run: npm install --no-audit --no-fund --prefix web
       - run: make analyze-javascript-dead-code
         name: Run Knip
@@ -3048,7 +3038,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -3076,7 +3066,7 @@ jobs:
       QG_OPERATION_ID: web-knip
       QG_NODE_ID: web-knip
       QG_NODE_TITLE: Knip
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
   spell:
     name: Codespell
     runs-on: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
@@ -3108,7 +3098,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -3136,7 +3126,7 @@ jobs:
       QG_OPERATION_ID: spell
       QG_NODE_ID: spell
       QG_NODE_TITLE: Codespell
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
   python-pytest-unit:
     name: Python pytest unit
     runs-on: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
@@ -3190,7 +3180,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ job.status }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -3218,7 +3208,7 @@ jobs:
       QG_OPERATION_ID: python-pytest-unit
       QG_NODE_ID: python-pytest-unit
       QG_NODE_TITLE: Python pytest unit
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
   python-pytest-integration:
     name: Python pytest integration
     runs-on: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
@@ -3272,7 +3262,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ job.status }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -3300,7 +3290,7 @@ jobs:
       QG_OPERATION_ID: python-pytest-integration
       QG_NODE_ID: python-pytest-integration
       QG_NODE_TITLE: Python pytest integration
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
   python-coverage:
     name: Python coverage
     runs-on: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
@@ -3349,7 +3339,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ job.status }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -3379,7 +3369,7 @@ jobs:
       QG_OPERATION_ID: python-coverage
       QG_NODE_ID: python-coverage
       QG_NODE_TITLE: Python coverage
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
   python-mutation:
     name: Python mutation
     runs-on: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
@@ -3427,7 +3417,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -3456,7 +3446,7 @@ jobs:
       QG_OPERATION_ID: python-mutation
       QG_NODE_ID: python-mutation
       QG_NODE_TITLE: Python mutation
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
     timeout-minutes: 360
   web-vitest-unit:
     name: Web Vitest unit
@@ -3478,7 +3468,7 @@ jobs:
             tools/frontend-perf/package.json
 
             '
-      - run: npm install --global npm@11.6.2
+      - run: test "$(npm --version)" = 11.6.2 || npm install --global npm@11.6.2
       - run: npm install --no-audit --no-fund --prefix web
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
@@ -3503,7 +3493,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ job.status }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -3531,7 +3521,7 @@ jobs:
       QG_OPERATION_ID: web-vitest-unit
       QG_NODE_ID: web-vitest-unit
       QG_NODE_TITLE: Web Vitest unit
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
   web-vitest-components:
     name: Web Vitest components
     runs-on: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
@@ -3552,7 +3542,7 @@ jobs:
             tools/frontend-perf/package.json
 
             '
-      - run: npm install --global npm@11.6.2
+      - run: test "$(npm --version)" = 11.6.2 || npm install --global npm@11.6.2
       - run: npm install --no-audit --no-fund --prefix web
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
@@ -3577,7 +3567,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ job.status }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -3605,7 +3595,7 @@ jobs:
       QG_OPERATION_ID: web-vitest-components
       QG_NODE_ID: web-vitest-components
       QG_NODE_TITLE: Web Vitest components
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
   web-coverage:
     name: Web coverage
     runs-on: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
@@ -3626,7 +3616,7 @@ jobs:
             tools/frontend-perf/package.json
 
             '
-      - run: npm install --global npm@11.6.2
+      - run: test "$(npm --version)" = 11.6.2 || npm install --global npm@11.6.2
       - run: npm install --no-audit --no-fund --prefix web
       - uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9
         with:
@@ -3665,7 +3655,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ job.status }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -3695,7 +3685,7 @@ jobs:
       QG_OPERATION_ID: web-coverage
       QG_NODE_ID: web-coverage
       QG_NODE_TITLE: Web coverage
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
   web-mutation:
     name: Web mutation
     runs-on: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
@@ -3716,7 +3706,7 @@ jobs:
             tools/frontend-perf/package.json
 
             '
-      - run: npm install --global npm@11.6.2
+      - run: test "$(npm --version)" = 11.6.2 || npm install --global npm@11.6.2
       - run: npm install --no-audit --no-fund --prefix web
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
@@ -3739,7 +3729,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -3768,7 +3758,7 @@ jobs:
       QG_OPERATION_ID: web-mutation
       QG_NODE_ID: web-mutation
       QG_NODE_TITLE: Web mutation
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
     timeout-minutes: 360
   visual-regression:
     name: Visual regression (advisory)
@@ -3790,7 +3780,7 @@ jobs:
             tools/frontend-perf/package.json
 
             '
-      - run: npm install --global npm@11.6.2
+      - run: test "$(npm --version)" = 11.6.2 || npm install --global npm@11.6.2
       - run: npm install --no-audit --no-fund --prefix web
       - run: "if ! make t-visual; then\n    echo \"::warning::Visual regression suite failed. See the Playwright artifact for details.\"\n    test -s web/test-results/visual.xml\nfi\n"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
@@ -3813,7 +3803,7 @@ jobs:
           adapter: junit
           report-path: web/test-results/visual.xml
           command-outcome: ${{ job.status }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -3841,7 +3831,7 @@ jobs:
       QG_OPERATION_ID: visual-regression
       QG_NODE_ID: visual-regression
       QG_NODE_TITLE: Visual regression (advisory)
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
   test-slow:
     name: Playwright end-to-end tests
     runs-on: ubuntu-latest
@@ -3862,7 +3852,7 @@ jobs:
             tools/frontend-perf/package.json
 
             '
-      - run: npm install --global npm@11.6.2
+      - run: test "$(npm --version)" = 11.6.2 || npm install --global npm@11.6.2
       - run: npm install --no-audit --no-fund --prefix web
       - run: npx playwright install --with-deps chromium
         working-directory: web
@@ -3881,7 +3871,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -3909,7 +3899,7 @@ jobs:
       QG_OPERATION_ID: test-slow
       QG_NODE_ID: test-slow
       QG_NODE_TITLE: Playwright end-to-end tests
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
   build:
     name: Build frontend
     runs-on: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
@@ -3930,7 +3920,7 @@ jobs:
             tools/frontend-perf/package.json
 
             '
-      - run: npm install --global npm@11.6.2
+      - run: test "$(npm --version)" = 11.6.2 || npm install --global npm@11.6.2
       - run: npm install --no-audit --no-fund --prefix web
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
@@ -3954,7 +3944,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ job.status }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -3982,7 +3972,7 @@ jobs:
       QG_OPERATION_ID: build
       QG_NODE_ID: build
       QG_NODE_TITLE: Build frontend
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
   bundle-size:
     name: Frontend bundle size
     runs-on: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
@@ -4003,7 +3993,7 @@ jobs:
             tools/frontend-perf/package.json
 
             '
-      - run: npm install --global npm@11.6.2
+      - run: test "$(npm --version)" = 11.6.2 || npm install --global npm@11.6.2
       - uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9
         with:
           version: 0.13.13
@@ -4037,7 +4027,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ job.status }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -4068,7 +4058,7 @@ jobs:
       QG_OPERATION_ID: bundle-size
       QG_NODE_ID: bundle-size
       QG_NODE_TITLE: Frontend bundle size
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
   frontend-performance:
     name: Frontend performance regression
     runs-on: ubuntu-latest
@@ -4089,7 +4079,7 @@ jobs:
             tools/frontend-perf/package.json
 
             '
-      - run: npm install --global npm@11.6.2
+      - run: test "$(npm --version)" = 11.6.2 || npm install --global npm@11.6.2
       - uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9
         with:
           version: 0.13.13
@@ -4116,7 +4106,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -4145,7 +4135,7 @@ jobs:
       QG_OPERATION_ID: frontend-performance
       QG_NODE_ID: frontend-performance
       QG_NODE_TITLE: Frontend performance regression
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
     timeout-minutes: 90
   flaky-tests:
     name: Flaky test detection
@@ -4191,7 +4181,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -4220,7 +4210,7 @@ jobs:
       QG_OPERATION_ID: flaky-tests
       QG_NODE_ID: flaky-tests
       QG_NODE_TITLE: Flaky test detection
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
     timeout-minutes: 180
   audit-web:
     name: npm audit (web)
@@ -4242,7 +4232,7 @@ jobs:
             tools/frontend-perf/package.json
 
             '
-      - run: npm install --global npm@11.6.2
+      - run: test "$(npm --version)" = 11.6.2 || npm install --global npm@11.6.2
       - uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9
         with:
           version: 0.13.13
@@ -4263,7 +4253,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -4291,7 +4281,7 @@ jobs:
       QG_OPERATION_ID: audit-web
       QG_NODE_ID: audit-web
       QG_NODE_TITLE: npm audit (web)
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
   audit-perf:
     name: npm audit (perf)
     runs-on: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
@@ -4312,7 +4302,7 @@ jobs:
             tools/frontend-perf/package.json
 
             '
-      - run: npm install --global npm@11.6.2
+      - run: test "$(npm --version)" = 11.6.2 || npm install --global npm@11.6.2
       - uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9
         with:
           version: 0.13.13
@@ -4333,7 +4323,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -4361,7 +4351,7 @@ jobs:
       QG_OPERATION_ID: audit-perf
       QG_NODE_ID: audit-perf
       QG_NODE_TITLE: npm audit (perf)
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
   coverage-full:
     name: Save coverage baseline
     runs-on: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
@@ -4403,7 +4393,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ job.status }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -4432,7 +4422,7 @@ jobs:
       QG_OPERATION_ID: coverage-full
       QG_NODE_ID: coverage-full
       QG_NODE_TITLE: Save coverage baseline
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
   accept:
     name: Release Accept (accept)
     runs-on: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
@@ -4479,7 +4469,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ job.status }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -4570,7 +4560,7 @@ jobs:
       QG_OPERATION_ID: release-accept
       QG_NODE_ID: accept
       QG_NODE_TITLE: Release Accept (accept)
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
   image:
     name: Release Build (image)
     runs-on: ubuntu-latest
@@ -4599,7 +4589,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ job.status }}
-          graph-digest: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+          graph-digest: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -4627,4 +4617,4 @@ jobs:
       QG_OPERATION_ID: release-build
       QG_NODE_ID: image
       QG_NODE_TITLE: Release Build (image)
-      QG_GRAPH_DIGEST: 07f831e9db72645d7779289097d63609b9503a6e2f7440427856ab689dbb4a5f
+      QG_GRAPH_DIGEST: b470ff07edf10085ecd2fe0bb0791366da2ce27f48ad7d7a5d5bbc365b977efe

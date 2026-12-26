@@ -94,7 +94,16 @@ profiles:
                   cache-dependency-path: |
                       web/package.json
                       tools/frontend-perf/package.json
-            - run: npm install --global npm@11.6.2
+            - run: test "$(npm --version)" = 11.6.2 || npm install --global npm@11.6.2
+    lint-tools:
+        extends: portable
+        setup:
+            - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+              with:
+                  node-version: "22"
+                  cache: npm
+                  cache-dependency-path: tools/lint/package-lock.json
+            - run: npm ci --prefix tools/lint --ignore-scripts --no-audit --no-fund
     web:
         extends: node
         setup:
@@ -458,8 +467,8 @@ operations:
         run: make cargo-replay
     prettier:
         title: Prettier
-        profile: web
-        run: make prettier
+        profile: lint-tools
+        run: make prettier WEBBIN=tools/lint/node_modules/.bin
     lint-sql-general:
         title: SQLFluff
         profile: security
@@ -474,8 +483,8 @@ operations:
         run: make lint-yaml
     lint-md:
         title: Markdownlint
-        profile: web
-        run: make lint-md
+        profile: lint-tools
+        run: make lint-md WEBBIN=tools/lint/node_modules/.bin
     lint-docs:
         title: Schema diagram
         profile: portable
@@ -741,6 +750,7 @@ dags:
                     - .prettier*
                     - .editorconfig
                     - .markdownlint*
+                    - tools/lint/**
                     - .lychee.toml
                     - scripts/install-lychee.sh
                     - web/**
@@ -911,6 +921,7 @@ dags:
                     - docs/**
                     - .lychee.toml
                     - .markdownlint*
+                    - tools/lint/**
                     - scripts/install-lychee.sh
         lint-md:
             needs:
