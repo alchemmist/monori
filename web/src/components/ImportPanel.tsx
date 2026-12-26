@@ -47,6 +47,7 @@ export default function ImportPanel({ onClose }: { onClose: () => void }) {
     const [busy, setBusy] = useState(false);
     const [checkingDuplicates, setCheckingDuplicates] = useState(false);
     const [duplicateError, setDuplicateError] = useState(false);
+    const previewEpoch = useRef(0);
     const duplicateEpoch = useRef(0);
     const refundHints = useMemo(() => {
         if (!rows) return [];
@@ -100,32 +101,31 @@ export default function ImportPanel({ onClose }: { onClose: () => void }) {
         ) === true;
     const allAssigned = Boolean(rows?.length) && unassigned === 0 && !invalidCurrency;
 
-    const preview = async (source: string) => {
+    const pickFile = async (file?: File) => {
+        if (file == null) return;
+        const epoch = ++previewEpoch.current;
         setBusy(true);
+        let title = "Could not read the file";
         try {
-            const p = await api.importPreview(source);
+            const decoded = await readStatementFile(file);
+            if (epoch !== previewEpoch.current) return;
+            title = "Preview failed";
+            const preview = await api.importPreview(decoded);
+            if (epoch !== previewEpoch.current) return;
             duplicateEpoch.current++;
             setCheckingDuplicates(false);
             setDuplicateError(false);
-            setRows(p.rows);
-            setErrors(p.errors);
-        } catch (e) {
-            notify({ title: "Preview failed", theme: "danger", content: String(e) });
-        } finally {
-            setBusy(false);
-        }
-    };
-
-    const pickFile = async (file?: File) => {
-        if (file == null) return;
-        try {
-            const decoded = await readStatementFile(file);
             setFileName(file.name);
-            await preview(decoded);
+            setRows(preview.rows);
+            setErrors(preview.errors);
         } catch (e) {
-            notify({ title: "Could not read the file", theme: "danger", content: String(e) });
+            if (epoch === previewEpoch.current)
+                notify({ title, theme: "danger", content: String(e) });
         } finally {
-            if (fileRef.current) fileRef.current.value = "";
+            if (epoch === previewEpoch.current) {
+                setBusy(false);
+                if (fileRef.current) fileRef.current.value = "";
+            }
         }
     };
 
@@ -175,7 +175,7 @@ export default function ImportPanel({ onClose }: { onClose: () => void }) {
     };
 
     const commit = async () => {
-        if (!allAssigned || duplicateError || checkingDuplicates || !rows) return;
+        if (busy || !allAssigned || duplicateError || checkingDuplicates || !rows) return;
         setBusy(true);
         try {
             const { inserted } = await commitImport(rows);
