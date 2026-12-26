@@ -234,11 +234,12 @@ export default function App({
     }, [rulesOnly]);
     const enter = useEffectEvent(async () => {
         deferredLoad.current = rulesOnly;
-        if (rulesOnly || (!demo && !user)) return;
+        if (rulesOnly) return;
         if (!demo) {
-            const schedules = await api.recurring().catch(() => null);
-            if (useStore.getState().user?.id !== user?.id) return;
-            if (schedules) showRecurringReminders(schedules.dueReminderIds.length);
+            if (!user) return;
+            const { dueReminderIds } = await api.recurring().catch(() => ({ dueReminderIds: [] }));
+            if (useStore.getState().user?.id !== user.id) return;
+            showRecurringReminders(dueReminderIds.length);
         }
         await initialLoad(true);
     });

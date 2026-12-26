@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useMemo, useState } from "react";
 import { Button, Checkbox, Text } from "@mantine/core";
+import dayjs from "dayjs";
 import { Pencil, Plus, TrashBin } from "@gravity-ui/icons";
 import { api } from "../api.js";
 import { recurringScheduleSchema } from "../apiSchemas.js";
@@ -14,11 +15,6 @@ import { showRecurringReminders } from "../ui/notify.js";
 import Tag from "../ui/Tag.jsx";
 import "./recurring.css";
 
-const today = () => {
-    const now = new Date();
-    now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
-    return now.toISOString().slice(0, 10);
-};
 const frequencySchema = recurringScheduleSchema.shape.frequency;
 const FREQUENCIES = frequencySchema.options.map((value) => ({
     value,
@@ -181,11 +177,11 @@ function ScheduleDialog({
     );
     const [frequency, setFrequency] = useState(schedule?.frequency ?? "monthly");
     const [interval, setIntervalValue] = useState(String(schedule?.interval ?? 1));
-    const start = useDateField(schedule?.startDate ?? today());
+    const start = useDateField(schedule?.startDate ?? dayjs().format("YYYY-MM-DD"));
     const end = useDateField(schedule?.endDate ?? "");
     const [autoCreate, setAutoCreate] = useState(schedule?.autoCreate ?? true);
     const [busy, setBusy] = useState(false);
-    const parsedAmount = parseRub(amount);
+    const parsedAmount = parseRub(amount) ?? 0;
     const intervalError = useId();
     const parsedInterval = Number(interval);
     const validInterval =
@@ -195,14 +191,13 @@ function ScheduleDialog({
         start.value !== "" &&
         !end.invalid &&
         (!end.value || end.value >= start.value) &&
-        parsedAmount != null &&
         parsedAmount !== 0 &&
         validInterval;
     const incomeGroups = useMemo(
         () => new Set(snapshot.groups.filter((g) => g.kind === "income").map((g) => g.id)),
         [snapshot.groups],
     );
-    const income = (parsedAmount ?? 0) > 0;
+    const income = parsedAmount > 0;
     const categoryOptions = snapshot.categories
         .filter(
             (category) =>
@@ -220,7 +215,6 @@ function ScheduleDialog({
             : defaultCategory;
 
     const save = async () => {
-        if (!valid || busy) return;
         setBusy(true);
         try {
             const body: RecurringBody = {

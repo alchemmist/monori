@@ -157,7 +157,10 @@ describe("App", () => {
     });
 
     it("opens Recurring from the demo sidebar without contacting the server", async () => {
+        const load = vi.fn(async () => null);
+        useStore.setState({ load });
         const { user } = renderDemo();
+        expect(load).toHaveBeenCalledTimes(1);
         await user.click(await screen.findByRole("link", { name: "Recurring" }));
         expect(await screen.findByText("Schedules are unavailable in demo mode.")).toBeVisible();
         expect(screen.getByRole("button", { name: "Add schedule" })).toBeDisabled();
@@ -188,6 +191,46 @@ describe("App", () => {
         expect(api.snapshot).toHaveBeenCalledTimes(1);
     });
 
+    it("discards startup reminders and the pending ledger read on logout", async () => {
+        const load = vi.fn(async () => null);
+        useStore.setState({
+            user: { id: 1, email: "test@example.com" },
+            authChecked: true,
+            checkAuth: vi.fn(async () => {}),
+            load,
+        });
+        vi.mocked(api.recurring).mockImplementationOnce(async () => {
+            useStore.getState().logout();
+            return {
+                rows: [],
+                createdTransactionIds: [],
+                dueReminderIds: [4, 5, 6],
+                materializationTruncated: false,
+            };
+        });
+        renderRoute("/accounts");
+        await screen.findByTestId("current-location");
+        expect(api.recurring).toHaveBeenCalledTimes(1);
+        expect(load).not.toHaveBeenCalled();
+        expect(screen.queryByText("3 recurring transactions are due")).not.toBeInTheDocument();
+    });
+
+    it("does not try to hydrate a partial budget again after a ledger error", async () => {
+        const load = vi.fn(async () => null);
+        useStore.setState({
+            user: { id: 1, email: "test@example.com" },
+            authChecked: true,
+            checkAuth: vi.fn(async () => {}),
+            load,
+            snapshot: budgetFixture(),
+            error: "Failed to fetch",
+        });
+        await act(async () => {
+            renderRoute("/accounts");
+        });
+        expect(load).toHaveBeenCalledTimes(1);
+    });
+
     it("keeps loading the ledger if the schedule check fails", async () => {
         localStorage.setItem("monori_token", "session");
         vi.mocked(api.authMe).mockResolvedValue({ id: 1, email: "test@example.com" });
@@ -196,6 +239,7 @@ describe("App", () => {
         renderRoute("/accounts");
         await waitFor(() => expect(api.snapshot).toHaveBeenCalledTimes(1));
         expect(api.recurring).toHaveBeenCalledTimes(1);
+        expect(screen.queryByText("0 recurring transactions are due")).not.toBeInTheDocument();
     });
 
     it("switches the content pane when a sidebar destination is clicked", async () => {

@@ -1,9 +1,19 @@
 # Copyright (c) 2026
+import sqlite3
+from contextlib import closing
 from datetime import UTC, date, datetime, timedelta
+from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 from fastapi.testclient import TestClient
 
+from monori.server.app import db
+from monori.server.app.connectors.base import SyncRow
+from monori.server.app.domain_types import TransactionSource
+from monori.server.app.importer import tx_hash
+from monori.server.app.ingest import PeriodDelta, commit_rows, existing_hash_counts
+from monori.server.app.pg_runtime import Record, record_factory
 from monori.server.app.routers import recurring
 from monori.server.tests.conftest import Api
 
@@ -37,6 +47,58 @@ def test_materialize_once(api: Api, client: TestClient) -> None:
     assert tx.description == "Landlord"
     assert tx.comment == "Apartment rent"
     assert tx.source == "recurring"
+    assert tx.date == f"{body['startDate']}T12:00:00"
+    with closing(db.connect()) as c:
+        key = tx_hash(tx.account_id, tx.date, tx.amount, tx.description)
+        assert existing_hash_counts(c, tx.account_id, reconcile=False) == {key: 1}
+        assert existing_hash_counts(c, tx.account_id) == {}
+
+
+def test_recurring_round_trip_with_postgres_records(
+    api: Api, client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Use PostgreSQL's case-sensitive column names with the offline SQLite ledger."""
+    connect = db.connect
+
+    def record(
+        cursor: sqlite3.Cursor, values: tuple[int | float | str | bytes | None, ...]
+    ) -> Record:
+        description = [SimpleNamespace(name=column[0].lower()) for column in cursor.description]
+        return record_factory(Mock(description=description))(values)
+
+    def strict_connection() -> sqlite3.Connection:
+        c = connect()
+        assert isinstance(c, sqlite3.Connection)
+        c.row_factory = record
+        return c
+
+    body = {**rent_schedule(api), "startDate": "2024-01-30", "endDate": "2024-02-29", "interval": 1}
+    monkeypatch.setattr(db, "connect", strict_connection)
+    rows = [
+        {"date": day, "amount": body["amount"], "description": day, "currency": "RUB"}
+        for day in ("2024-01-27", "2024-01-31", "2024-01-29")
+    ]
+    payload = {"accountId": body["accountId"], "rows": rows}
+    assert client.post("/api/import/commit", json=payload).json()["inserted"] == 3
+    schedule_id = client.post("/api/recurring", json=body).json()["id"]
+    result = client.get("/api/recurring").json()
+    assert result["rows"] == [
+        {**body, "id": schedule_id, "active": False, "nextDate": "2024-03-30"}
+    ]
+    (synthetic,) = result["createdTransactionIds"]
+    matched = [
+        tx.description
+        for tx in api.snapshot().transactions
+        if tx.category_id and tx.source == "import"
+    ]
+    assert matched == ["2024-01-29"]
+    url = f"/api/recurring/{schedule_id}"
+    assert client.put(url, json=body).json() == {"ok": True}
+    rows.append({**rows[0], "date": "2024-02-29", "description": "February"})
+    assert client.post("/api/import/commit", json=payload).json()["inserted"] == 1
+    assert api.tx_by(synthetic).description == "February"
+    assert client.delete(url).json() == {"ok": True}
+    assert api.tx_by(synthetic).category_id == body["categoryId"]
 
 
 def test_bank_import_reconciles_materialized_occurrence(api: Api, client: TestClient) -> None:
@@ -70,18 +132,24 @@ def test_bank_import_reconciles_materialized_occurrence(api: Api, client: TestCl
 
 def test_validate_and_delete(api: Api, client: TestClient) -> None:
     body = rent_schedule(api)
-    for invalid in (
-        {"amount": 100},
-        {"accountId": 99999},
-        {"categoryId": 99999},
-        {"endDate": "2000-01-01"},
+    for invalid, detail in (
+        ({"amount": 100}, "category does not match transaction direction"),
+        ({"amount": 0}, "category does not match transaction direction"),
+        ({"accountId": 99999}, "unknown account"),
+        ({"categoryId": 99999}, "unknown category"),
+        ({"endDate": "2000-01-01"}, "end date must not precede start date"),
     ):
-        assert client.post("/api/recurring", json={**body, **invalid}).status_code == 400
-    created = client.post("/api/recurring", json=body)
+        response = client.post("/api/recurring", json={**body, **invalid})
+        assert response.status_code == 400
+        assert response.json()["detail"] == detail
+    income = api.category("Salary", api.group("Income", "income"))
+    created = client.post("/api/recurring", json={**body, "categoryId": income, "amount": 100})
+    assert created.status_code == 200
     url = f"/api/recurring/{created.json()['id']}"
     assert client.delete(url).status_code == 200
-    assert client.delete(url).status_code == 404
-    assert client.put(url, json=body).status_code == 404
+    for response in (client.delete(url), client.put(url, json=body)):
+        assert response.status_code == 404
+        assert response.json()["detail"] == "recurring transaction not found"
 
 
 def test_edit_preserves_history_and_reschedules_payments(api: Api, client: TestClient) -> None:
@@ -96,7 +164,9 @@ def test_edit_preserves_history_and_reschedules_payments(api: Api, client: TestC
     assert result["rows"][0]["nextDate"] == original["rows"][0]["nextDate"]
     assert api.tx_by(original["createdTransactionIds"][0]).amount == -100_000
     yesterday = (today() - timedelta(days=1)).isoformat()
-    assert client.put(url, json={**changed, "startDate": yesterday}).status_code == 400
+    rejected = client.put(url, json={**changed, "startDate": yesterday})
+    assert rejected.status_code == 400
+    assert rejected.json()["detail"] == "new start date must follow the last processed occurrence"
     next_date = (today() + timedelta(days=2)).isoformat()
     assert client.put(url, json={**changed, "startDate": next_date}).status_code == 200
     for interval in (1, 2):
@@ -127,6 +197,51 @@ def test_manual_schedule_reminds_once(api: Api, client: TestClient) -> None:
     assert client.get("/api/recurring").json()["dueReminderIds"] == []
 
 
+def test_period_sync_attaches_only_the_first_in_window_payment_to_a_reminder(
+    api: Api, client: TestClient
+) -> None:
+    body = {
+        **rent_schedule(api),
+        "autoCreate": False,
+        "startDate": "2024-01-01",
+        "endDate": "2024-01-01",
+    }
+    reminder = client.post("/api/recurring", json=body).json()["id"]
+    assert client.get("/api/recurring").json()["dueReminderIds"] == [reminder]
+    account = api.default_account()
+    payments = [
+        SyncRow(
+            day,
+            -100_000,
+            description,
+            "",
+            "",
+            "****1234",
+            currency="RUB",
+            bank_operation=description,
+        )
+        for day, description in (
+            ("2024-01-05", "Late"),
+            ("2024-01-04", "Rent"),
+            ("2024-01-04", "Other"),
+        )
+    ]
+    with closing(db.connect()) as c:
+        delta = PeriodDelta(payments, skipped=2)
+        assert commit_rows(c, account, delta, TransactionSource.SYNC) == (3, 2)
+        linked = c.execute(
+            "SELECT t.bank_operation, t.category_id, t.card, t.import_account_id, t.import_hash"
+            " FROM transactions t JOIN recurring_occurrences o ON o.transaction_id=t.id"
+            " WHERE o.recurring_id=?",
+            (reminder,),
+        ).fetchall()
+        assert [tuple(row) for row in linked] == [("Rent", body["categoryId"], "*1234", None, None)]
+        categorized = c.execute(
+            "SELECT description FROM transactions WHERE category_id IS NOT NULL"
+        )
+        assert [row[0] for row in categorized] == ["Rent"]
+
+
 def test_month_end_anchor() -> None:
     anchor = date(2025, 1, 31)
     due = recurring.advance(anchor, "monthly", 1, anchor=anchor)
@@ -134,6 +249,7 @@ def test_month_end_anchor() -> None:
     assert recurring.advance(due, "monthly", 1, anchor=anchor) == date(2025, 3, 31)
     assert recurring.advance(due, "weekly", 2, anchor=anchor) == date(2025, 3, 14)
     assert recurring.advance(due, "yearly", 3, anchor=anchor) == date(2028, 2, 29)
+    assert recurring.advance(due, "monthly", 1, anchor=due) == date(2025, 3, 31)
 
 
 def test_materialization_caps_backlog_per_request(
@@ -143,18 +259,21 @@ def test_materialization_caps_backlog_per_request(
     body = {
         **rent_schedule(api),
         "frequency": "daily",
-        "startDate": (today() - timedelta(days=3)).isoformat(),
+        "startDate": (today() - timedelta(days=2)).isoformat(),
         "endDate": today().isoformat(),
     }
     assert client.post("/api/recurring", json=body).status_code == 200
+    reminder = {**body, "startDate": today().isoformat(), "autoCreate": False}
+    reminder_id = client.post("/api/recurring", json=reminder).json()["id"]
     first = client.get("/api/recurring").json()
     second = client.get("/api/recurring").json()
     assert len(first["createdTransactionIds"]) == 2
+    assert first["dueReminderIds"] == [reminder_id]
     assert first["materializationTruncated"] is True
-    assert len(second["createdTransactionIds"]) == 2
+    assert len(second["createdTransactionIds"]) == 1
     assert second["materializationTruncated"] is False
     assert first["rows"][0]["active"] is True
-    assert first["rows"][0]["nextDate"] == (today() - timedelta(days=1)).isoformat()
+    assert first["rows"][0]["nextDate"] == today().isoformat()
     assert second["rows"][0]["active"] is False
     assert second["rows"][0]["nextDate"] == (today() + timedelta(days=1)).isoformat()
     assert client.get("/api/recurring").json()["createdTransactionIds"] == []
