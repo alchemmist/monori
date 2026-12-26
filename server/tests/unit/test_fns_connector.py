@@ -286,6 +286,29 @@ def test_login_parks_for_each_human_action(
         connector.close()
 
 
+@pytest.mark.parametrize("next_kind", ["captcha_checkbox", "code"])
+def test_fns_rechecks_the_page_during_a_checkbox_gap(login_page: MagicMock, next_kind: str) -> None:
+    checkbox = login_page.locator(_CHECKBOX)
+    submit = login_page.locator(_SUBMIT)
+    checkbox.is_visible.side_effect = [True, True, False, True]
+
+    def transition(_delay: int) -> None:
+        submit.is_enabled.return_value = next_kind == "code"
+
+    login_page.wait_for_timeout.side_effect = transition
+    connector = FnsConnector(_CREDENTIALS)
+    try:
+        with pytest.raises(SmsRequiredError):
+            connector.sync()
+        with pytest.raises(SmsRequiredError) as next_step:
+            connector.resume_sync("click:23:15")
+        assert next_step.value.challenge.kind == next_kind
+        checkbox.click.assert_called_once()
+        assert checkbox.screenshot.call_count == (1 if next_kind == "code" else 2)
+    finally:
+        connector.close()
+
+
 def test_fns_ignores_stale_human_actions_when_captcha_advances(login_page: MagicMock) -> None:
     checkbox = login_page.locator(_CHECKBOX)
     advanced = login_page.locator(_ADVANCED)

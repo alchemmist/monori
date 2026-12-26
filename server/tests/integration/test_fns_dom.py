@@ -30,10 +30,13 @@ const phone = form.querySelector('input');
 phone.oninput = () => { phone.value = '+7' + phone.value.replace(/[^0-9]/g, '').slice(0, 10); };
 window.onmessage = event => {
     if (event.data === 'clicked') {
-        const advanced = document.createElement('iframe');
-        advanced.title = 'SmartCaptcha advanced';
-        advanced.src = 'https://captcha-api.yandex.ru/advanced.html';
-        document.body.appendChild(advanced);
+        document.querySelector('#captcha-container iframe').remove();
+        setTimeout(() => {
+            const advanced = document.createElement('iframe');
+            advanced.title = 'SmartCaptcha advanced';
+            advanced.src = 'https://captcha-api.yandex.ru/advanced.html';
+            document.body.appendChild(advanced);
+        }, 1200);
     } else if (event.data === 'test-answer:2' && form.elements[0].value === '+70000000000'
             && form.elements[1].checked) form.querySelector('button').disabled = false;
 };

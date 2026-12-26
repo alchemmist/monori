@@ -87,28 +87,48 @@ def _require_origin(page: sync_api.Page) -> None:
         raise PublicConnectorError(_LOGIN_FAILED)
 
 
-def _click_checkbox(widget: sync_api.Locator, answer: str) -> None:
+def _click_checkbox(widget: sync_api.Locator, answer: str) -> bool:
     click = _CHECKBOX_CLICK.fullmatch(answer)
     if click:
         x, y = int(click[1]), int(click[2])
         box = widget.bounding_box()
         if box and x < box["width"] and y < box["height"]:
             widget.click(position={"x": x, "y": y}, timeout=3000)
+            return True
+    return False
 
 
-def _captcha_image(widget: sync_api.Locator, previous: bytes | None) -> bytes:
-    image = widget.content_frame.locator(_CAPTCHA_IMAGE)
+def _wait_for_captcha(
+    page: sync_api.Page,
+    checkbox: sync_api.Locator,
+    advanced: sync_api.Locator,
+    previous: bytes | None,
+    *,
+    clicked: bool,
+) -> tuple[bool, bytes] | None:
     deadline = monotonic() + 8
-    while monotonic() < deadline:
-        with contextlib.suppress(PlaywrightError):
-            if image.evaluate("img => img.complete && img.naturalWidth > 0", timeout=2000):
-                png = image.screenshot(
-                    mask=[widget.page.locator(_PHONE)], scale="css", timeout=2000
+    while True:
+        _require_origin(page)
+        if page.locator(_SUBMIT).is_enabled():
+            return None
+        expired = monotonic() >= deadline
+        if advanced.count():
+            image = advanced.content_frame.locator(_CAPTCHA_IMAGE)
+            with contextlib.suppress(PlaywrightError):
+                if image.evaluate("img => img.complete && img.naturalWidth > 0", timeout=500):
+                    png = image.screenshot(mask=[page.locator(_PHONE)], scale="css", timeout=1000)
+                    if png != previous:
+                        return True, png
+        elif previous is None and checkbox.is_visible():
+            if not clicked or expired:
+                return False, checkbox.screenshot(
+                    mask=[page.locator(_PHONE)], scale="css", timeout=1000
                 )
-                if png != previous:
-                    return png
-        widget.page.wait_for_timeout(100)
-    raise PublicConnectorError(_UNSUPPORTED)
+        else:
+            clicked = False
+        if expired:
+            raise PublicConnectorError(_UNSUPPORTED)
+        page.wait_for_timeout(100)
 
 
 def _answer_captcha(widget: sync_api.Locator, answer: str) -> None:
@@ -149,18 +169,16 @@ class FnsConnector(PlaywrightConnector):
         advanced = page.locator(_CAPTCHA.format("advanced"))
         submit = page.locator(_SUBMIT)
         previous = None
+        clicked = False
         for _ in range(32):
-            _require_origin(page)
-            if submit.is_enabled():
-                return
-            puzzle = previous is not None or bool(advanced.count())
-            widget = advanced if puzzle else checkbox
             try:
-                image = (
-                    _captcha_image(advanced, previous)
-                    if puzzle
-                    else checkbox.screenshot(mask=[page.locator(_PHONE)], scale="css", timeout=8000)
-                )
+                capture = _wait_for_captcha(page, checkbox, advanced, previous, clicked=clicked)
+                if capture is None:
+                    return
+                puzzle, image = capture
+                widget = advanced if puzzle else checkbox
+                clicked = False
+                previous = None
                 answer = self.ask_sms(
                     ConnectorChallenge(
                         kind="captcha" if puzzle else "captcha_checkbox",
@@ -183,11 +201,10 @@ class FnsConnector(PlaywrightConnector):
                     _answer_captcha(advanced, answer)
                     if answer == CAPTCHA_REFRESH:
                         previous = image
-                        continue
+                    else:
+                        page.wait_for_timeout(700)
                 else:
-                    _click_checkbox(checkbox, answer)
-                previous = None
-                page.wait_for_timeout(700)
+                    clicked = _click_checkbox(checkbox, answer)
             except PlaywrightError:
                 raise PublicConnectorError(_UNSUPPORTED) from None
         raise PublicConnectorError(_UNSUPPORTED)
