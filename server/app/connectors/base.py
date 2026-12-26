@@ -19,6 +19,7 @@ from pydantic.dataclasses import dataclass as pydantic_dataclass
 from monori.common import JsonObject
 from monori.server.app.fns import Receipt
 
+CAPTCHA_REFRESH = "__refresh_captcha__"
 MAX_RETRY_AFTER = 86_400
 PUBLIC_ERROR_STATUS = "public_error"
 
@@ -120,7 +121,7 @@ class ConnectorChallenge:
     Describe user input required to continue a connector run.
     """
 
-    kind: Literal["code", "captcha", "account", "pin", "year", "phrase"]
+    kind: Literal["code", "captcha", "captcha_checkbox", "account", "pin", "year", "phrase"]
     prompt: str
     accounts: list[str] = Field(default_factory=list)
     code_length: int | None = Field(

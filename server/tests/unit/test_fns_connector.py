@@ -3,7 +3,7 @@
 
 from datetime import date
 from http import HTTPStatus
-from unittest.mock import MagicMock, Mock, call
+from unittest.mock import ANY, MagicMock, Mock, call
 
 import httpx
 import pytest
@@ -252,8 +252,13 @@ def test_login_parks_for_each_human_action(
     checkbox = login_page.locator(_CHECKBOX)
     advanced = login_page.locator(_ADVANCED)
     advanced.count.side_effect = [0, 0, 0, 1]
-    advanced.screenshot.return_value = b"puzzle"
-    text = advanced.content_frame.locator.return_value
+    image = Mock()
+    image.count.return_value = 1
+    image.screenshot.return_value = b"puzzle"
+    text = Mock()
+    advanced.content_frame.locator.side_effect = lambda selector: (
+        text if selector == 'input:is([type="text"], :not([type])):visible' else image
+    )
     text.count.return_value = 1
     verify = login_page.expect_response.return_value.__enter__.return_value.value
     verify.status = 400
@@ -263,7 +268,7 @@ def test_login_parks_for_each_human_action(
             connector.sync()
         login_page.locator(_PHONE).fill.assert_called_once_with("0000000000")
         login_page.locator('label:has(input[type="checkbox"])').click.assert_called_once()
-        assert first.value.challenge.kind == "captcha"
+        assert first.value.challenge.kind == "captcha_checkbox"
         assert first.value.challenge.image_url == "data:image/png;base64,cG5n"
         for action in ("__refresh_captcha__", "click:464:10"):
             with pytest.raises(SmsRequiredError):
@@ -295,6 +300,89 @@ def test_login_parks_for_each_human_action(
         connector.close()
 
 
+@pytest.mark.parametrize("next_kind", ["captcha_checkbox", "code"])
+def test_fns_rechecks_the_page_during_a_checkbox_gap(login_page: MagicMock, next_kind: str) -> None:
+    checkbox = login_page.locator(_CHECKBOX)
+    submit = login_page.locator(_SUBMIT)
+    checkbox.is_visible.side_effect = [True, True, False, True]
+
+    def transition(_delay: int) -> None:
+        submit.is_enabled.return_value = next_kind == "code"
+
+    login_page.wait_for_timeout.side_effect = transition
+    connector = FnsConnector(_CREDENTIALS)
+    try:
+        with pytest.raises(SmsRequiredError):
+            connector.sync()
+        with pytest.raises(SmsRequiredError) as next_step:
+            connector.resume_sync("click:23:15")
+        assert next_step.value.challenge.kind == next_kind
+        login_page.wait_for_timeout.assert_called_once_with(100)
+        checkbox.click.assert_called_once()
+        assert checkbox.screenshot.call_count == (1 if next_kind == "code" else 2)
+    finally:
+        connector.close()
+
+
+def test_fns_does_not_wait_on_a_missing_submit_during_a_challenge(login_page: MagicMock) -> None:
+    submit = login_page.locator(_SUBMIT)
+    submit.is_visible.return_value = False
+    connector = FnsConnector(_CREDENTIALS)
+    try:
+        with pytest.raises(SmsRequiredError):
+            connector.sync()
+        with pytest.raises(SmsRequiredError) as retry:
+            connector.resume_sync("click:10:120")
+        assert retry.value.challenge.kind == "captcha_checkbox"
+        login_page.locator(_CHECKBOX).click.assert_not_called()
+        submit.is_enabled.assert_not_called()
+        submit.click.assert_not_called()
+    finally:
+        connector.close()
+
+
+def test_fns_ignores_stale_human_actions_when_captcha_advances(login_page: MagicMock) -> None:
+    checkbox = login_page.locator(_CHECKBOX)
+    advanced = login_page.locator(_ADVANCED)
+    submit = login_page.locator(_SUBMIT)
+    connector = FnsConnector(_CREDENTIALS)
+    try:
+        with pytest.raises(SmsRequiredError) as first:
+            connector.sync()
+        submit.is_enabled.assert_called_once_with(timeout=500)
+        checkbox.screenshot.assert_called_once_with(
+            mask=[login_page.locator(_PHONE)], scale="css", timeout=1000
+        )
+        assert first.value.challenge.kind == "captcha_checkbox"
+        assert first.value.challenge.prompt == "Click the FNS CAPTCHA checkbox."
+        checkbox.is_visible.return_value = False
+        advanced.count.return_value = 1
+        control = advanced.content_frame.locator.return_value
+        control.screenshot.return_value = b"puzzle"
+        control.count.return_value = 1
+        with pytest.raises(SmsRequiredError) as puzzle:
+            connector.resume_sync("click:23:15")
+        checkbox.click.assert_not_called()
+        assert puzzle.value.challenge.kind == "captcha"
+        assert puzzle.value.challenge.prompt == "Enter the characters exactly as shown."
+        control.evaluate.assert_called_once_with(
+            "img => img.complete && img.naturalWidth > 0", timeout=500
+        )
+        with pytest.raises(SmsRequiredError) as repeated:
+            connector.resume_sync("click:23:15")
+        assert repeated.value.challenge == puzzle.value.challenge
+        control.fill.assert_not_called()
+        control.press.assert_not_called()
+        submit.is_enabled.return_value = True
+        with pytest.raises(SmsRequiredError) as sms:
+            connector.resume_sync("__refresh_captcha__")
+        advanced.content_frame.get_by_role.assert_not_called()
+        submit.click.assert_called_once()
+        assert sms.value.challenge.kind == "code"
+    finally:
+        connector.close()
+
+
 @pytest.mark.parametrize("reason", ["offsite", "mask", "consent", "browser"])
 def test_login_fails_closed_before_submission(login_page: MagicMock, reason: str) -> None:
     if reason == "offsite":
@@ -313,17 +401,169 @@ def test_login_fails_closed_before_submission(login_page: MagicMock, reason: str
         login_page.locator(_PHONE).fill.assert_not_called()
 
 
-@pytest.mark.parametrize("reason", ["missing", "unsupported", "stalled"])
+@pytest.mark.parametrize(
+    ("reason", "expected"),
+    [
+        ("missing", "stage=checkbox_capture phase=initial category=browser_error"),
+        ("unsupported", "stage=answer_field phase=initial category=not_unique"),
+    ],
+)
 def test_unsupported_captcha_stops_without_submitting(
-    login_page: MagicMock, reason: str, monkeypatch: pytest.MonkeyPatch
+    login_page: MagicMock,
+    reason: str,
+    expected: str,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     connector = FnsConnector(_CREDENTIALS)
     if reason == "missing":
+        monkeypatch.setattr(fns, "monotonic", Mock(side_effect=[0, 0, 9]))
         login_page.locator(_CHECKBOX).screenshot.side_effect = PlaywrightError("missing")
+    elif reason == "unsupported":
+        advanced = login_page.locator(_ADVANCED)
+        advanced.count.return_value = 1
+        control = advanced.content_frame.locator.return_value
+        control.screenshot.return_value = b"puzzle"
+        control.count.side_effect = [1, 0]
     answer = "text" if reason == "unsupported" else "__refresh_captcha__"
     monkeypatch.setattr(connector, "ask_sms", Mock(return_value=answer))
     with pytest.raises(PublicConnectorError, match="unsupported"):
         connector.sync()
+    assert f"fns_captcha {expected}" in caplog.messages
+    login_page.locator(_SUBMIT).click.assert_not_called()
+
+
+def test_fns_stalled_checkbox_requires_a_new_answer_and_stops_at_the_attempt_limit(
+    login_page: MagicMock, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setattr(fns, "monotonic", Mock(side_effect=range(0, 500, 4)))
+    connector = FnsConnector(_CREDENTIALS)
+    ask = Mock(return_value="click:23:15")
+    monkeypatch.setattr(connector, "ask_sms", ask)
+    with pytest.raises(PublicConnectorError, match="unsupported"):
+        connector.sync()
+    checkbox = login_page.locator(_CHECKBOX)
+    assert checkbox.click.call_count == ask.call_count == checkbox.screenshot.call_count == 32
+    login_page.wait_for_timeout.assert_called_with(100)
+    assert (
+        caplog.messages.count("fns_captcha stage=challenge phase=initial category=attempt_limit")
+        == 1
+    )
+    login_page.locator(_SUBMIT).click.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("failure", "expected"),
+    [
+        ("submit", "stage=submit phase=initial category=timeout"),
+        ("submit_refresh", "stage=submit phase=refresh category=browser_error"),
+        ("gap", "stage=frame phase=initial category=missing"),
+        ("frames", "stage=frame phase=initial category=multiple"),
+        ("zero", "stage=image_capture phase=initial category=missing"),
+        ("multiple", "stage=image_capture phase=initial category=multiple"),
+        ("loading", "stage=image_capture phase=initial category=not_loaded"),
+        ("timeout", "stage=image_capture phase=initial category=timeout"),
+        ("click", "stage=checkbox_click phase=initial category=browser_error"),
+        ("visibility", "stage=frame phase=refresh category=browser_error"),
+        ("answer", "stage=text_answer phase=initial category=timeout"),
+        ("refresh", "stage=refresh_click phase=refresh category=timeout"),
+    ],
+)
+def test_fns_captcha_failure_logs_only_safe_terminal_details(
+    login_page: MagicMock,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    failure: str,
+    expected: str,
+) -> None:
+    private = "phone +70000000000 answer private https://example.org/?token=secret"
+    monkeypatch.setattr(fns, "monotonic", Mock(side_effect=[0, 0, 9]))
+    checkbox = login_page.locator(_CHECKBOX)
+    checkbox.is_visible.return_value = failure != "gap"
+    checkbox.click.side_effect = PlaywrightError(private)
+    advanced = login_page.locator(_ADVANCED)
+    advanced.count.return_value = {"gap": 0, "click": 0, "frames": 2}.get(failure, 1)
+    submit = login_page.locator(_SUBMIT)
+    if failure == "submit":
+        submit.is_enabled.side_effect = PlaywrightTimeoutError(private)
+    elif failure == "submit_refresh":
+        submit.is_enabled.side_effect = [False, PlaywrightError(private)]
+    control = advanced.content_frame.locator.return_value
+    control.count.return_value = {"zero": 0, "multiple": 2}.get(failure, 1)
+    control.evaluate.return_value = failure != "loading"
+    control.screenshot.return_value = private.encode()
+    if failure == "timeout":
+        control.screenshot.side_effect = PlaywrightTimeoutError(private)
+    elif failure == "visibility":
+        advanced.is_visible.side_effect = PlaywrightError(private)
+    elif failure == "answer":
+        control.fill.side_effect = PlaywrightTimeoutError(private)
+    refresh = advanced.content_frame.get_by_role.return_value.or_.return_value
+    refresh.click.side_effect = PlaywrightTimeoutError(private)
+    connector = FnsConnector(_CREDENTIALS)
+    answer = {"click": "click:23:15", "answer": "private"}.get(failure, "__refresh_captcha__")
+    monkeypatch.setattr(connector, "ask_sms", Mock(return_value=answer))
+    message = "FNS sync timed out" if expected.endswith("category=timeout") else "unsupported"
+    with pytest.raises(PublicConnectorError, match=message) as caught:
+        connector.sync()
+    assert [m for m in caplog.messages if m.startswith("fns_captcha ")] == [
+        f"fns_captcha {expected}"
+    ]
+    assert "bank=fns stage=fns_captcha error=" in caplog.text
+    assert "private" not in caplog.text + str(caught.value)
+    login_page.locator(_SUBMIT).click.assert_not_called()
+
+
+def test_fns_recovers_from_a_replaced_image_without_logging_a_failure(
+    login_page: MagicMock, caplog: pytest.LogCaptureFixture
+) -> None:
+    advanced = login_page.locator(_ADVANCED)
+    advanced.count.return_value = 1
+    image = advanced.content_frame.locator.return_value
+    image.count.return_value = 1
+    image.screenshot.side_effect = [PlaywrightError("detached"), b"puzzle"]
+    connector = FnsConnector(_CREDENTIALS)
+    try:
+        with pytest.raises(SmsRequiredError) as puzzle:
+            connector.sync()
+        assert puzzle.value.challenge.image_url == "data:image/png;base64,cHV6emxl"
+        advanced.page.locator.assert_called_with(f"{_PHONE}:visible")
+        image.screenshot.assert_called_with(
+            style=f"{_PHONE} {{ visibility: hidden !important; }}",
+            mask=[advanced.page.locator.return_value],
+            scale="css",
+            timeout=1000,
+        )
+        assert not any(message.startswith("fns_captcha ") for message in caplog.messages)
+    finally:
+        connector.close()
+
+
+def test_fns_refresh_does_not_reissue_a_stale_image(
+    login_page: MagicMock, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    advanced = login_page.locator(_ADVANCED)
+    advanced.count.return_value = 1
+    image = advanced.content_frame.locator.return_value
+    image.count.return_value = 1
+    image.screenshot.return_value = b"unchanged"
+    login_page.locator(_SUBMIT).is_enabled.side_effect = [False, False, True]
+    monkeypatch.setattr(fns, "monotonic", Mock(side_effect=[0, 0, 0, 0, 9]))
+    connector = FnsConnector(_CREDENTIALS)
+    ask = Mock(return_value="__refresh_captcha__")
+    monkeypatch.setattr(connector, "ask_sms", ask)
+    with pytest.raises(PublicConnectorError, match="unsupported"):
+        connector.sync()
+    ask.assert_called_once()
+    frame = advanced.content_frame
+    frame.get_by_role.assert_called_once_with("button", name=ANY)
+    assert frame.get_by_role.call_args.kwargs["name"].fullmatch("Another code")
+    frame.locator.assert_any_call("button.AdvancedCaptcha-ReloadButton:visible")
+    refresh = frame.get_by_role.return_value
+    refresh.or_.assert_called_once_with(frame.locator.return_value)
+    refresh.or_.return_value.click.assert_called_once_with(timeout=3000)
+    assert "fns_captcha stage=image_capture phase=refresh category=unchanged" in caplog.messages
+    advanced.screenshot.assert_not_called()
     login_page.locator(_SUBMIT).click.assert_not_called()
 
 
@@ -387,8 +627,12 @@ def test_fns_timeout_status(status: int, monkeypatch: pytest.MonkeyPatch) -> Non
 
 @pytest.mark.parametrize("stage", ["login", "fns_captcha"])
 def test_fns_browser_timeout(
-    login_page: MagicMock, caplog: pytest.LogCaptureFixture, stage: str
+    login_page: MagicMock,
+    caplog: pytest.LogCaptureFixture,
+    stage: str,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    monkeypatch.setattr(fns, "monotonic", Mock(side_effect=[0, 0, 9]))
     action = login_page.goto if stage == "login" else login_page.locator(_CHECKBOX).screenshot
     action.side_effect = PlaywrightTimeoutError("private phone")
     with pytest.raises(PublicConnectorError, match="FNS sync timed out") as caught:
@@ -407,8 +651,9 @@ def test_fns_login_service_failure(login_page: MagicMock, caplog: pytest.LogCapt
 
 
 def test_fns_captcha_timeout_after_answer(
-    login_page: MagicMock, caplog: pytest.LogCaptureFixture
+    login_page: MagicMock, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setattr(fns, "monotonic", Mock(side_effect=[0, 0, 0, 0, 9]))
     connector = FnsConnector(_CREDENTIALS)
     with pytest.raises(SmsRequiredError):
         connector.sync()

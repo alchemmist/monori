@@ -68,16 +68,13 @@ Then run `wsl --shutdown` from Windows PowerShell, reopen WSL, and confirm with
 
 ## GitHub releases
 
-After `Release` succeeds on `main`, `Publish GitHub release` tags the promoted SHA
-(starting at `v0.0.1`). Rerun the publication job to retry without deploying again.
-A tagged or superseded SHA is skipped. No local command is required.
-
-Automatic releases increment the patch version. To override it, run
-`make release-minor` or `make release-major` while `Release` is running on
-`main`. These commands and `make release-patch` use `gh workflow run` to
-start publication for the current remote `main` SHA. The manual run waits for
-CI to succeed, then publishes before the queued automatic patch. Once a SHA
-is released, another dispatch will not change its version.
+The [release train](docs/quality-graph-migration.md#production-release-train) checks
+for a new candidate every 15 minutes. To recheck a failed revision, dispatch
+`gh workflow run quality-graph-train.yml --ref main`. Do not rerun an old train.
+The separate `Release` workflow publishes verified images and tags the promoted SHA.
+Automatic releases increment the patch version. `make release-patch`, `make release-minor`
+and `make release-major` request publication only for the already promoted current `main`
+SHA. A tagged or superseded SHA is skipped.
 
 For English highlights, set the Actions secret `RELEASE_LITELLM_API_KEY`
 and variable `RELEASE_LITELLM_BASE_URL` (HTTPS API root including `/v1`).

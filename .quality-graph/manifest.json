@@ -9,10 +9,8 @@
   "defaultBranch": "main",
   "flows": {
     "release": {
-      "branches": [
-        "main"
-      ],
-      "concurrency": "monori-production",
+      "branches": [],
+      "concurrency": null,
       "dependencies": "graph",
       "execution": "github-actions",
       "inputs": {},
@@ -426,14 +424,6 @@
         },
         {
           "checkpoint": {},
-          "id": "python-mutation",
-          "needs": [
-            "workflow-graph"
-          ],
-          "operation": "python-mutation"
-        },
-        {
-          "checkpoint": {},
           "id": "web-vitest-unit",
           "needs": [
             "wasm-build"
@@ -456,14 +446,6 @@
             "web-vitest-components"
           ],
           "operation": "web-coverage"
-        },
-        {
-          "checkpoint": {},
-          "id": "web-mutation",
-          "needs": [
-            "wasm-build"
-          ],
-          "operation": "web-mutation"
         },
         {
           "checkpoint": {},
@@ -602,11 +584,9 @@
             "python-pytest-unit",
             "python-pytest-integration",
             "python-coverage",
-            "python-mutation",
             "web-vitest-unit",
             "web-vitest-components",
             "web-coverage",
-            "web-mutation",
             "test-slow",
             "build",
             "bundle-size",
@@ -627,7 +607,7 @@
         }
       ],
       "presentation": "none",
-      "trigger": "push"
+      "trigger": "release-train"
     },
     "review": {
       "branches": [],
@@ -3170,7 +3150,7 @@
       "trigger": "pull-request"
     }
   },
-  "graphDigest": "2655afad1dbcec2845b051080f870b4f856146b1ce4432509d3df56e1c8e0fb8",
+  "graphDigest": "a4e0cd9f6e443da9e2b835613ce5368ee34a2659652bcdbedee78c2d7671e0f8",
   "graphVersion": 0,
   "labels": {
     "enabled": true,
@@ -3317,7 +3297,7 @@
     "bundle-size": {
       "diffOnly": false,
       "env": {
-        "BASE": "${{ github.event.pull_request.base.sha || github.event.before }}",
+        "BASE": "${{ github.event.pull_request.base.sha }}",
         "HEAD_SHA": "${{ github.event.pull_request.head.sha || github.sha }}",
         "PR_NUMBER": "${{ github.event.pull_request.number || '0' }}"
       },
@@ -3346,7 +3326,7 @@
           }
         },
         {
-          "run": "rustup target add wasm32-unknown-unknown\nscripts/install-wasm-bindgen.sh\nscripts/bundle-size-quality-graph.sh\n"
+          "run": "rustup target add wasm32-unknown-unknown\nscripts/install-wasm-bindgen.sh\nBASE=\"${QG_BASE_SHA:-$BASE}\" scripts/bundle-size-quality-graph.sh\n"
         }
       ],
       "title": "Frontend bundle size"
@@ -3449,7 +3429,7 @@
     "flaky-tests": {
       "diffOnly": false,
       "env": {
-        "BASE": "${{ github.event.pull_request.base.sha || github.event.before }}"
+        "BASE": "${{ github.event.pull_request.base.sha }}"
       },
       "id": "flaky-tests",
       "policy": {
@@ -3469,9 +3449,9 @@
       },
       "step": {
         "env": {
-          "BASE": "${{ github.event.pull_request.base.sha || github.event.before }}"
+          "BASE": "${{ github.event.pull_request.base.sha }}"
         },
-        "run": "scripts/flaky-quality-graph.sh"
+        "run": "BASE=\"${QG_BASE_SHA:-$BASE}\" scripts/flaky-quality-graph.sh"
       },
       "timeoutMinutes": 180,
       "title": "Flaky test detection"
@@ -3521,7 +3501,7 @@
     "frontend-performance": {
       "diffOnly": false,
       "env": {
-        "BASE": "${{ github.event.pull_request.base.sha || github.event.before }}"
+        "BASE": "${{ github.event.pull_request.base.sha }}"
       },
       "id": "frontend-performance",
       "policy": {
@@ -3541,9 +3521,9 @@
       },
       "step": {
         "env": {
-          "BASE": "${{ github.event.pull_request.base.sha || github.event.before }}"
+          "BASE": "${{ github.event.pull_request.base.sha }}"
         },
-        "run": "make BASE=\"$BASE\" perf-front-diff"
+        "run": "make BASE=\"${QG_BASE_SHA:-$BASE}\" perf-front-diff"
       },
       "timeoutMinutes": 90,
       "title": "Frontend performance regression"
@@ -3551,7 +3531,7 @@
     "hardcoded-colors": {
       "diffOnly": false,
       "env": {
-        "BASE": "${{ github.event.pull_request.base.sha || github.event.before }}",
+        "BASE": "${{ github.event.pull_request.base.sha }}",
         "QG_HEAD_SHA": "${{ github.event.pull_request.head.sha || github.sha }}",
         "QG_PULL_REQUEST": "${{ github.event.pull_request.number || '0' }}"
       },
@@ -3574,11 +3554,11 @@
       },
       "step": {
         "env": {
-          "BASE": "${{ github.event.pull_request.base.sha || github.event.before }}",
+          "BASE": "${{ github.event.pull_request.base.sha }}",
           "QG_HEAD_SHA": "${{ github.event.pull_request.head.sha || github.sha }}",
           "QG_PULL_REQUEST": "${{ github.event.pull_request.number || '0' }}"
         },
-        "run": "uv run --locked --group quality-graph --group ci python -m monori.ci.quality_graph.checks.hardcoded_colors --base \"$BASE\""
+        "run": "uv run --locked --group quality-graph --group ci python -m monori.ci.quality_graph.checks.hardcoded_colors --base \"${QG_BASE_SHA:-$BASE}\""
       },
       "title": "Hardcoded color gate"
     },
@@ -3834,7 +3814,7 @@
     "object-annotations": {
       "diffOnly": false,
       "env": {
-        "BASE": "${{ github.event.pull_request.base.sha || github.event.before }}"
+        "BASE": "${{ github.event.pull_request.base.sha }}"
       },
       "id": "object-annotations",
       "policy": {
@@ -3854,9 +3834,9 @@
       },
       "step": {
         "env": {
-          "BASE": "${{ github.event.pull_request.base.sha || github.event.before }}"
+          "BASE": "${{ github.event.pull_request.base.sha }}"
         },
-        "run": "uv run --locked --group quality-graph qg-python-object-annotations --base \"$BASE\""
+        "run": "uv run --locked --group quality-graph qg-python-object-annotations --base \"${QG_BASE_SHA:-$BASE}\""
       },
       "title": "Python object annotation gate"
     },
@@ -3935,7 +3915,7 @@
     "python-coverage": {
       "diffOnly": false,
       "env": {
-        "BASE": "${{ github.event.pull_request.base.sha || github.event.before }}"
+        "BASE": "${{ github.event.pull_request.base.sha }}"
       },
       "id": "python-coverage",
       "policy": {
@@ -3971,12 +3951,12 @@
         {
           "uses": "actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
           "with": {
-            "key": "coverage-baseline-v1-${{ github.event.pull_request.base.sha || github.event.before }}",
+            "key": "coverage-baseline-v1-${{ github.event.pull_request.base.sha || env.QG_BASE_SHA }}",
             "path": "coverage-baseline"
           }
         },
         {
-          "run": "make BASE=\"$BASE\" coverage-backend-diff"
+          "run": "make BASE=\"${QG_BASE_SHA:-$BASE}\" coverage-backend-diff"
         },
         {
           "uses": "actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a",
@@ -4018,7 +3998,7 @@
     "python-mutation": {
       "diffOnly": false,
       "env": {
-        "BASE": "${{ github.event.pull_request.base.sha || github.event.before }}"
+        "BASE": "${{ github.event.pull_request.base.sha }}"
       },
       "id": "python-mutation",
       "policy": {
@@ -4038,9 +4018,9 @@
       },
       "step": {
         "env": {
-          "BASE": "${{ github.event.pull_request.base.sha || github.event.before }}"
+          "BASE": "${{ github.event.pull_request.base.sha }}"
         },
-        "run": "make BASE=\"$BASE\" m-back-diff"
+        "run": "make BASE=\"${QG_BASE_SHA:-$BASE}\" m-back-diff"
       },
       "timeoutMinutes": 360,
       "title": "Python mutation"
@@ -4311,7 +4291,7 @@
           "uses": "actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a",
           "with": {
             "if-no-files-found": "error",
-            "name": "images-${{ github.sha }}",
+            "name": "${{ env.QG_ARTIFACT }}",
             "overwrite": "true",
             "path": "${{ runner.temp }}/images"
           }
@@ -4322,7 +4302,7 @@
     "rounded-left-accent": {
       "diffOnly": false,
       "env": {
-        "BASE": "${{ github.event.pull_request.base.sha || github.event.before }}"
+        "BASE": "${{ github.event.pull_request.base.sha }}"
       },
       "id": "rounded-left-accent",
       "policy": {
@@ -4342,9 +4322,9 @@
       },
       "step": {
         "env": {
-          "BASE": "${{ github.event.pull_request.base.sha || github.event.before }}"
+          "BASE": "${{ github.event.pull_request.base.sha }}"
         },
-        "run": "node --test ci/tests/rounded-left-accent.test.mjs\nnode ci/quality_graph/checks/rounded-left-accent.mjs \"$BASE\"\n"
+        "run": "node --test ci/tests/rounded-left-accent.test.mjs\nnode ci/quality_graph/checks/rounded-left-accent.mjs \"${QG_BASE_SHA:-$BASE}\"\n"
       },
       "title": "Rounded left accent gate"
     },
@@ -4591,7 +4571,7 @@
     "suppressions": {
       "diffOnly": false,
       "env": {
-        "BASE": "${{ github.event.pull_request.base.sha || github.event.before }}"
+        "BASE": "${{ github.event.pull_request.base.sha }}"
       },
       "id": "suppressions",
       "policy": {
@@ -4611,9 +4591,9 @@
       },
       "step": {
         "env": {
-          "BASE": "${{ github.event.pull_request.base.sha || github.event.before }}"
+          "BASE": "${{ github.event.pull_request.base.sha }}"
         },
-        "run": "uv run --locked --group quality-graph qg-python-suppressions --base \"$BASE\""
+        "run": "uv run --locked --group quality-graph qg-python-suppressions --base \"${QG_BASE_SHA:-$BASE}\""
       },
       "title": "Lint suppression gate"
     },
@@ -4644,7 +4624,7 @@
     "time-bombs": {
       "diffOnly": false,
       "env": {
-        "BASE": "${{ github.event.pull_request.base.sha || github.event.before }}"
+        "BASE": "${{ github.event.pull_request.base.sha }}"
       },
       "id": "time-bombs",
       "policy": {
@@ -4664,16 +4644,16 @@
       },
       "step": {
         "env": {
-          "BASE": "${{ github.event.pull_request.base.sha || github.event.before }}"
+          "BASE": "${{ github.event.pull_request.base.sha }}"
         },
-        "run": "uv run --locked --group quality-graph qg-python-time-bombs --base \"$BASE\""
+        "run": "uv run --locked --group quality-graph qg-python-time-bombs --base \"${QG_BASE_SHA:-$BASE}\""
       },
       "title": "Time bomb guardrail"
     },
     "triple-quotes": {
       "diffOnly": false,
       "env": {
-        "BASE": "${{ github.event.pull_request.base.sha || github.event.before }}"
+        "BASE": "${{ github.event.pull_request.base.sha }}"
       },
       "id": "triple-quotes",
       "policy": {
@@ -4693,9 +4673,9 @@
       },
       "step": {
         "env": {
-          "BASE": "${{ github.event.pull_request.base.sha || github.event.before }}"
+          "BASE": "${{ github.event.pull_request.base.sha }}"
         },
-        "run": "uv run --locked --group quality-graph qg-python-triple-quotes --base \"$BASE\""
+        "run": "uv run --locked --group quality-graph qg-python-triple-quotes --base \"${QG_BASE_SHA:-$BASE}\""
       },
       "title": "Triple-quoted string style"
     },
@@ -4796,7 +4776,7 @@
     "web-coverage": {
       "diffOnly": false,
       "env": {
-        "BASE": "${{ github.event.pull_request.base.sha || github.event.before }}"
+        "BASE": "${{ github.event.pull_request.base.sha }}"
       },
       "id": "web-coverage",
       "policy": {
@@ -4832,12 +4812,12 @@
         {
           "uses": "actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
           "with": {
-            "key": "coverage-baseline-v1-${{ github.event.pull_request.base.sha || github.event.before }}",
+            "key": "coverage-baseline-v1-${{ github.event.pull_request.base.sha || env.QG_BASE_SHA }}",
             "path": "coverage-baseline"
           }
         },
         {
-          "run": "make BASE=\"$BASE\" coverage-frontend-diff"
+          "run": "make BASE=\"${QG_BASE_SHA:-$BASE}\" coverage-frontend-diff"
         },
         {
           "uses": "actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a",
@@ -4927,7 +4907,7 @@
     "web-mutation": {
       "diffOnly": false,
       "env": {
-        "BASE": "${{ github.event.pull_request.base.sha || github.event.before }}"
+        "BASE": "${{ github.event.pull_request.base.sha }}"
       },
       "id": "web-mutation",
       "policy": {
@@ -4947,9 +4927,9 @@
       },
       "step": {
         "env": {
-          "BASE": "${{ github.event.pull_request.base.sha || github.event.before }}"
+          "BASE": "${{ github.event.pull_request.base.sha }}"
         },
-        "run": "make BASE=\"$BASE\" m-front-diff"
+        "run": "make BASE=\"${QG_BASE_SHA:-$BASE}\" m-front-diff"
       },
       "timeoutMinutes": 360,
       "title": "Web mutation"
@@ -5142,7 +5122,7 @@
         "adapter": "exit-code"
       },
       "step": {
-        "run": "uv run --locked --group quality-graph qg validate\npython scripts/check_quality_paths.py\n"
+        "run": "uv run --locked --group quality-graph python scripts/release/render.py\npython scripts/check_quality_paths.py\n"
       },
       "title": "Workflow graph validation"
     }
@@ -5153,7 +5133,7 @@
       "permissions": {
         "contents": "read"
       },
-      "runner": "${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
+      "runner": "${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
       "services": {},
       "setup": []
     },
@@ -5162,7 +5142,7 @@
       "permissions": {
         "contents": "read"
       },
-      "runner": "${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
+      "runner": "${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
       "services": {},
       "setup": [
         {
@@ -5193,7 +5173,7 @@
       "permissions": {
         "contents": "read"
       },
-      "runner": "${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
+      "runner": "${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
       "services": {},
       "setup": [
         {
@@ -5232,7 +5212,7 @@
       "permissions": {
         "contents": "read"
       },
-      "runner": "${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
+      "runner": "${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
       "services": {},
       "setup": [
         {
@@ -5273,7 +5253,7 @@
       "permissions": {
         "contents": "read"
       },
-      "runner": "${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
+      "runner": "${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
       "services": {},
       "setup": [
         {
@@ -5313,7 +5293,7 @@
       "permissions": {
         "contents": "read"
       },
-      "runner": "${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
+      "runner": "ubuntu-latest",
       "services": {},
       "setup": [
         {
@@ -5322,9 +5302,6 @@
             "fetch-depth": "0",
             "persist-credentials": "false"
           }
-        },
-        {
-          "run": "if [ \"$RUNNER_ENVIRONMENT\" = self-hosted ]; then scripts/setup-socrat.sh checks; fi"
         },
         {
           "name": "Install Lychee",
@@ -5392,7 +5369,7 @@
       "permissions": {
         "contents": "read"
       },
-      "runner": "${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
+      "runner": "${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
       "services": {},
       "setup": [
         {
@@ -5440,7 +5417,7 @@
       "permissions": {
         "contents": "read"
       },
-      "runner": "${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
+      "runner": "${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
       "services": {},
       "setup": [
         {
@@ -5520,7 +5497,7 @@
       "permissions": {
         "contents": "read"
       },
-      "runner": "${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
+      "runner": "${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
       "services": {},
       "setup": [
         {
@@ -5540,7 +5517,7 @@
       "permissions": {
         "contents": "read"
       },
-      "runner": "${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
+      "runner": "${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
       "services": {},
       "setup": [
         {
@@ -5580,7 +5557,7 @@
       "permissions": {
         "contents": "read"
       },
-      "runner": "${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
+      "runner": "${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
       "services": {},
       "setup": [
         {
@@ -5610,7 +5587,7 @@
       "permissions": {
         "contents": "read"
       },
-      "runner": "${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
+      "runner": "${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
       "services": {},
       "setup": [
         {
@@ -5638,7 +5615,7 @@
       "permissions": {
         "contents": "read"
       },
-      "runner": "${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
+      "runner": "${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
       "services": {},
       "setup": [
         {
@@ -5716,7 +5693,7 @@
       "permissions": {
         "contents": "read"
       },
-      "runner": "${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
+      "runner": "${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
       "services": {},
       "setup": [
         {
@@ -5757,7 +5734,7 @@
       "permissions": {
         "contents": "read"
       },
-      "runner": "${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
+      "runner": "${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
       "services": {},
       "setup": [
         {
@@ -5791,7 +5768,7 @@
       "permissions": {
         "contents": "read"
       },
-      "runner": "${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
+      "runner": "${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
       "services": {},
       "setup": [
         {
@@ -5836,7 +5813,7 @@
       "permissions": {
         "contents": "read"
       },
-      "runner": "${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
+      "runner": "${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
       "services": {},
       "setup": [
         {
@@ -5878,8 +5855,14 @@
     }
   },
   "provider": "github",
+  "releaseTrain": {
+    "artifact": "images",
+    "repository": "alchemmist/monori",
+    "schedule": "7,22,37,52 * * * *",
+    "workflow-dispatch": true
+  },
   "resultSchemaVersion": 0,
   "runtime": {
-    "action": "alchemmist/quality-graph@f70ebe8ac75732a8ef659faf0b0b95e60beeaf6c"
+    "action": "alchemmist/quality-graph@ddfe3d078c5bbc37d824e2a55f96f48e13168480"
   }
 }

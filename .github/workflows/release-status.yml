@@ -1,0 +1,88 @@
+name: Release status
+"on":
+    push:
+        branches: [main]
+    workflow_run:
+        workflows: ["Quality Graph (release train)", "Release"]
+        branches: [main]
+        types: [completed]
+
+permissions:
+    actions: read
+    statuses: write
+
+concurrency:
+    group: monori-release-status
+    queue: max
+
+jobs:
+    report:
+        if: >-
+            github.event_name == 'push' ||
+            (github.event.workflow_run.head_repository.full_name == github.repository &&
+            github.event.workflow_run.conclusion != 'skipped')
+        runs-on: ubuntu-latest
+        timeout-minutes: 3
+        steps:
+            - name: Report the candidate's release without checking out project code
+              env:
+                  GH_TOKEN: ${{ github.token }}
+              shell: python3 -I {0}
+              run: |
+                  import functools
+                  import json
+                  import os
+                  import re
+                  import subprocess
+
+                  repo = os.environ['GITHUB_REPOSITORY']
+                  actions = f'https://github.com/{repo}/actions'
+
+                  def api(path, **fields):
+                      args = ['gh', 'api', f'repos/{repo}/{path}']
+                      for key, value in fields.items():
+                          args.extend(['-f', f'{key}={value}'])
+                      return json.loads(subprocess.check_output(args))
+
+                  @functools.cache
+                  def results():
+                      page = api(f"actions/runs/{run['id']}/attempts/{run['run_attempt']}/jobs?per_page=100")
+                      return {j['name']: j['conclusion'] for j in page['jobs']}
+
+                  with open(os.environ['GITHUB_EVENT_PATH']) as stream:
+                      run = json.load(stream).get('workflow_run')
+                  if not run:
+                      sha = os.environ['GITHUB_SHA']
+                      url = f'{actions}/workflows/quality-graph-train.yml'
+                      state, message = 'pending', 'Waiting for release train or running verification'
+                  else:
+                      url = run['html_url']
+                      train = run['path'] == '.github/workflows/quality-graph-train.yml'
+                      if train:
+                          if run['event'] not in ('schedule', 'workflow_dispatch') or run['run_attempt'] != 1:
+                              raise SystemExit(0)
+                          sha = run['head_sha']
+                          if run['conclusion'] != 'success':
+                              state, message = 'failure', 'Release verification: ' + run['conclusion']
+                          elif results()['qg-verified'] == 'success':
+                              state, message = 'pending', 'Verified; waiting for deployment and publication'
+                          else:
+                              raise SystemExit(0)  # Busy or unchanged: no candidate.
+                      else:
+                          if run['path'] != '.github/workflows/github-release.yml' or run['event'] != 'workflow_run':
+                              raise SystemExit(0)
+                          # Release runs on the default branch tip; its run-name pins the candidate.
+                          sha = re.fullmatch(r"Release ([0-9a-f]{40})", run['display_title']).group(1)
+                          if run['conclusion'] != 'success':
+                              state, message = 'failure', 'Release: ' + run['conclusion']
+                          elif results()['promote'] == 'success' and results()['github-release'] == 'success':
+                              state, message = 'success', 'Deployed and published'
+                          else:
+                              raise SystemExit(0)
+
+                  previous = next((s for s in api(f'commits/{sha}/statuses') if s['context'] == 'Release'), None)
+                  if previous:
+                      prior = re.search(r'/actions/runs/(\d+)', previous['target_url'] or '')
+                      if not run or (prior and int(prior[1]) > run['id']):
+                          raise SystemExit(0)
+                  api(f'statuses/{sha}', context='Release', state=state, description=message, target_url=url)
