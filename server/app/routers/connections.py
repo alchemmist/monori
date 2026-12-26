@@ -1646,8 +1646,9 @@ def sync_connection(
     with closing(conn()) as c, ExitStack() as dispatch:
         row = _load(c, cid, uid)
         if row.bank == "fns":
-            dispatch.enter_context(_legacy_dispatch(c, (uid, cid), response, answer=False))
-            plan = _fns_plan(c, uid, row, body, background=background) if body else None
+            with _manual_lock:
+                plan = _fns_plan(c, uid, row, body, background=background) if body else None
+                dispatch.enter_context(_legacy_dispatch(c, (uid, cid), response, answer=False))
             return _sync_fns(c, uid, row, manual=plan)
         accounts = _linked_accounts(c, cid, uid)
         if not accounts:

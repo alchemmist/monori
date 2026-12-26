@@ -310,6 +310,19 @@ def test_fns_stale_claim(client: TestClient) -> None:
         db.rollback()
 
 
+def test_rejected_period_keeps_fns_login_cancellable(client: TestClient, runner: Mock) -> None:
+    url = _connect(client)
+    runner.start.side_effect = SmsRequiredError(ConnectorChallenge(kind="code", prompt="Code"))
+    pending = client.post(url + "/sync")
+    assert pending.json()["status"] == "awaiting_sms"
+    run_id = pending.headers["X-Sync-Run-Id"]
+    reversed_range = {"kind": "custom", "start": "2020-01-03", "end": "2020-01-01"}
+    assert client.post(url + "/sync", json={"period": reversed_range}).status_code == 422
+    runner.start.assert_called_once()
+    assert client.post(url + "/cancel", params={"run_id": run_id}).is_success
+    runner.cancel.assert_called_once()
+
+
 def test_fns_expired_challenge(
     client: TestClient, runner: Mock, caplog: pytest.LogCaptureFixture
 ) -> None:
