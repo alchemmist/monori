@@ -92,3 +92,15 @@ def test_budget_rejects_unknown_category(client: TestClient) -> None:
     )
     assert r.status_code == 400
     assert r.json()["detail"] == "unknown category"
+
+
+def test_stale_assignment_rejects_the_entire_batch(api: Api, client: TestClient) -> None:
+    category = api.category("Food", api.group("Expenses"))
+    cell = {"categoryId": category, "year": 2026, "month": 1, "amount": 700, "expectedAmount": 0}
+    assert client.put("/api/budgets", json=cell).status_code == 200
+    stale = {**cell, "amount": 500}
+    assert client.put("/api/budgets", json=stale).status_code == 409
+    edits = [{**cell, "month": 2}, stale]
+    assert client.post("/api/budgets/bulk", json={"cells": edits}).status_code == 409
+    assert [(b.month, b.amount) for b in api.snapshot().budgets] == [(1, 700)]
+    assert client.put("/api/budgets", json={**stale, "expectedAmount": 700}).status_code == 200

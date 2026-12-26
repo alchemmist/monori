@@ -1,0 +1,193 @@
+@property --reveal-radius {
+    syntax: "<percentage>";
+    inherits: false;
+    initial-value: -55%;
+}
+
+.loader-overlay {
+    display: none;
+    position: fixed;
+    inset: 0;
+    z-index: 130;
+    place-items: center;
+    pointer-events: none;
+}
+
+.loader-overlay::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: var(--m-canvas);
+}
+
+.page-loader > .mint {
+    display: none;
+}
+
+.layout .page-loader {
+    display: grid;
+    place-items: center;
+    min-height: 80dvh;
+    visibility: hidden;
+    animation: show-loading 0s 150ms forwards;
+}
+
+.layout .page-loader > .mint {
+    display: grid;
+}
+
+@keyframes show-loading {
+    to {
+        visibility: visible;
+    }
+}
+
+.page-loader ~ .loader-overlay {
+    display: grid;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .loader-overlay {
+        transition: display 820ms allow-discrete;
+    }
+
+    .page-loader ~ .loader-overlay {
+        transition: none;
+    }
+
+    .loader-overlay::before {
+        --exit: 820ms cubic-bezier(0.33, 0, 0.18, 1);
+        mask-image: radial-gradient(
+            circle farthest-corner,
+            transparent var(--reveal-radius),
+            black calc(var(--reveal-radius) + 55%)
+        );
+        --reveal-radius: 100%;
+        opacity: 0;
+        transition:
+            opacity var(--exit),
+            --reveal-radius var(--exit);
+    }
+
+    .loader-overlay .mint {
+        opacity: 0;
+        transition: opacity 520ms cubic-bezier(0.33, 0, 0.18, 1);
+    }
+
+    .page-loader ~ .loader-overlay::before {
+        --reveal-radius: -55%;
+        opacity: 1;
+        transition: none;
+    }
+
+    .page-loader ~ .loader-overlay .mint {
+        opacity: 1;
+
+        @starting-style {
+            opacity: 0;
+        }
+    }
+}
+
+@property --mint-angle {
+    syntax: "<angle>";
+    inherits: true;
+    initial-value: 0deg;
+}
+
+.mint {
+    --mint-angle: 0deg;
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: 112px;
+    height: 112px;
+}
+
+.mint::before {
+    content: "";
+    position: absolute;
+    bottom: 2px;
+    width: 66px;
+    height: 7px;
+    background: var(--m-accent);
+    opacity: 0.13;
+    border-radius: 50%;
+    transform: scaleX(calc(1 + 0.21 * cos(var(--mint-angle))));
+}
+
+/* Project the circular face and the 7px rim at the same angle. */
+.mint__coin {
+    --face: calc(68px * abs(cos(var(--mint-angle))));
+    --rim: calc(7px * abs(sin(var(--mint-angle))));
+    display: grid;
+    place-items: center;
+    width: calc(var(--face) + var(--rim));
+    height: 68px;
+    border-radius: calc(var(--face) / 2) / 50%;
+    background: #da4010;
+    transform: translateY(calc(4px + 13px * cos(var(--mint-angle))))
+        rotate(calc(7.5deg * sin(var(--mint-angle))));
+}
+
+.mint__coin::before,
+.mint__coin::after {
+    content: "も";
+    position: absolute;
+    display: grid;
+    place-items: center;
+    width: 68px;
+    height: 68px;
+    border-radius: 50%;
+    font:
+        800 37px/1 "M PLUS Rounded 1c",
+        sans-serif;
+    background: var(--m-accent);
+    color: white;
+    backface-visibility: hidden;
+    transform: rotateY(var(--mint-angle)) translateZ(3.5px);
+}
+
+.mint__coin::after {
+    background: var(--m-text);
+    color: var(--m-bg);
+    transform: rotateY(calc(var(--mint-angle) + 180deg)) translateZ(3.5px);
+}
+
+.mint__star {
+    --phase: 0deg;
+    --pulse: calc(0.5 + 0.5 * sin(var(--mint-angle) + var(--phase)));
+    position: absolute;
+    top: 16px;
+    right: 2px;
+    width: 16px;
+    height: 16px;
+    background:
+        linear-gradient(#ffb344 0 0) center / 100% 2px no-repeat,
+        linear-gradient(#ffb344 0 0) center / 2px 100% no-repeat;
+    transform: rotate(calc(var(--mint-angle) / 3))
+        scale(calc(var(--pulse) * var(--pulse) * var(--pulse)));
+}
+
+.mint__star:nth-last-child(2) {
+    --phase: 2rad;
+    inset: 37px auto auto 0;
+}
+
+.mint__star:last-child {
+    --phase: 4rad;
+    inset: auto 12px 20px auto;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .mint {
+        /* Three coin turns per revolution of the stars. */
+        animation: mint-turn 6.283s linear infinite;
+    }
+}
+
+@keyframes mint-turn {
+    to {
+        --mint-angle: 1080deg;
+    }
+}

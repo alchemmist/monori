@@ -1,5 +1,7 @@
 # Copyright (c) 2026
+from pathlib import Path
 from typing import ClassVar, override
+from unittest.mock import Mock
 
 import pytest
 from cryptography.fernet import Fernet
@@ -12,13 +14,16 @@ import monori.server.app.db as dbmod
 from monori.common import JsonObject
 from monori.server.app.connectors import base
 from monori.server.app.connectors.base import (
+    ConnectorChallenge,
     PublicConnectorError,
     SmsRequiredError,
     SyncResult,
     SyncRow,
 )
+from monori.server.app.connectors.yandex_pay import YandexPayConnector
 from monori.server.app.routers import connections
 from monori.server.app.routers.connections import ConnectionResponse
+from monori.server.app.sync_runner import SyncRequest
 from monori.server.tests.conftest import AccountOptions, Api
 
 
@@ -136,7 +141,7 @@ def test_public_connector_error_is_returned_to_client(
     message = "Start bank sync again."
 
     class PublicFailureRunner:
-        def start(self, _request: object) -> SyncResult:
+        def start(self, _request: SyncRequest) -> SyncResult:
             raise PublicConnectorError(message)
 
     cid = _connect(client, api.default_account()).json()["id"]
@@ -197,13 +202,13 @@ class RetryOtpConnector(base.Connector):
     @override
     def sync(self, since: str | None = None) -> SyncResult:
         msg = "code sent"
-        raise SmsRequiredError(msg)
+        raise SmsRequiredError(ConnectorChallenge(kind="code", prompt=msg))
 
     @override
     def resume_sync(self, code: str) -> SyncResult:
         if code != "4242":
             msg = "the bank rejected the code — check it and try again"
-            raise SmsRequiredError(msg)
+            raise SmsRequiredError(ConnectorChallenge(kind="code", prompt=msg))
         return SyncResult([], session=None)
 
     @override
@@ -444,6 +449,79 @@ def test_pending_account_is_persisted_and_resume_skips_synced(
     c.close()
 
 
+class SecondAccountOtpConnector(RetryOtpConnector):
+    bank = "secondotp"
+    kind = "secondotp"
+
+    @override
+    def sync(self, since: str | None = None) -> SyncResult:
+        if self.account_ref == "second":
+            raise SmsRequiredError(
+                ConnectorChallenge(
+                    kind="captcha",
+                    prompt="Enter the characters exactly as shown.",
+                    image_url="https://ext.captcha.yandex.net/image?key=next",
+                )
+            )
+        message = "code sent"
+        raise SmsRequiredError(ConnectorChallenge(kind="code", prompt=message))
+
+    @override
+    def resume_sync(self, code: str) -> SyncResult:
+        return SyncResult([], session={"token": code})
+
+
+@pytest.mark.parametrize("failure", [True, False])
+def test_resume_propagates_challenge_from_next_account(
+    api: Api,
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    failure: bool,
+) -> None:
+    monkeypatch.setitem(
+        base.REGISTRY,
+        ("secondotp", "secondotp"),
+        SecondAccountOtpConnector,
+    )
+    first = api.default_account()
+    second = api.account("Second")
+    response = client.post(
+        "/api/connections",
+        json={"bank": "secondotp", "kind": "secondotp", "credentials": {"phone": "+7"}},
+    )
+    cid = response.json()["id"]
+    client.patch(f"/api/accounts/{first}", json={"connectionId": cid, "bankRef": "first"})
+    client.patch(f"/api/accounts/{second}", json={"connectionId": cid, "bankRef": "second"})
+
+    assert client.post(f"/api/connections/{cid}/sync").json()["status"] == "awaiting_sms"
+    if failure:
+
+        def fail(*_args: str, **_kwargs: str) -> SyncResult:
+            msg = "Second account failed"
+            raise PublicConnectorError(msg)
+
+        monkeypatch.setattr(SecondAccountOtpConnector, "sync", fail)
+        failed = client.post(f"/api/connections/{cid}/sms", json={"code": "123456"})
+        assert failed.status_code == 502
+        assert failed.json()["detail"] == "Second account failed"
+        return
+    body = client.post(f"/api/connections/{cid}/sms", json={"code": "123456"}).json()
+
+    assert body == {
+        "status": "awaiting_sms",
+        "message": "A confirmation code was sent to your phone.",
+        "challenge": {
+            "kind": "captcha",
+            "prompt": "Enter the characters exactly as shown.",
+            "codeLength": None,
+            "imageUrl": "https://ext.captcha.yandex.net/image?key=next",
+            "canResend": False,
+            "accounts": [],
+        },
+    }
+
+
 class MultiCardConnector(base.Connector):
     bank = "multicard"
     kind = "multicard"
@@ -616,3 +694,218 @@ def test_overlapping_feeds_do_not_duplicate_rows_across_accounts(
     txs = api.snapshot().transactions
     assert len(txs) == 2
     assert {transaction.account_id for transaction in txs} == {a1}
+
+
+def test_pin_and_failed_import_sessions_are_private_and_reused(
+    api: Api, client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sessions: list[JsonObject | None] = []
+
+    class CheckpointRunner:
+        def start(self, request: SyncRequest) -> SyncResult:
+            sessions.append(request.session)
+            if request.session == {"profile": "private-profile"}:
+                return SyncResult([])
+            error = SmsRequiredError(
+                ConnectorChallenge(kind="pin", prompt="Enter PIN", code_length=4)
+            )
+            error.checkpoint = {"cookies": ["private-cookie"]}
+            raise error
+
+        def resume(self, _cid: int, _code: str) -> SyncResult:
+            error = PublicConnectorError("History unavailable")
+            error.checkpoint = {"profile": "private-profile"}
+            raise error
+
+    cid = _connect(client, api.default_account()).json()["id"]
+    monkeypatch.setattr(connections, "get_runner", CheckpointRunner)
+    path = f"/api/connections/{cid}"
+    for _ in range(2):
+        response = client.post(f"{path}/sync")
+        assert response.json()["challenge"]["kind"] == "pin"
+        assert "private-cookie" not in response.text
+    failed = client.post(f"{path}/sms", json={"code": "0000"})
+    assert failed.status_code == 502
+    assert "private-profile" not in failed.text
+    assert client.post(f"{path}/sync").json()["status"] == "connected"
+    assert sessions == [None, {"cookies": ["private-cookie"]}, {"profile": "private-profile"}]
+
+
+@pytest.mark.parametrize("banks", [("yandex_pay", "split"), ("split", "yandex_pay")])
+def test_redelivered_yandex_history_is_not_imported_twice(
+    api: Api, client: TestClient, monkeypatch: pytest.MonkeyPatch, banks: tuple[str, str]
+) -> None:
+    page = Mock(url=YandexPayConnector.HISTORY_URL)
+    page.content.return_value = (
+        Path(__file__).parents[1] / "fixtures" / "yandex_pay_history.html"
+    ).read_text()
+    page.locator.return_value.count.return_value = 1
+    page.evaluate.return_value = True
+
+    def sync(connector: YandexPayConnector, since: str | None = None) -> SyncResult:
+        return SyncResult(connector.download_and_parse(page, since))
+
+    monkeypatch.setattr(YandexPayConnector, "sync", sync)
+    accounts = [api.default_account(), api.account("Other product")]
+    for bank, account in zip(banks, accounts, strict=True):
+        cid = client.post(
+            "/api/connections",
+            json={
+                "bank": bank,
+                "kind": "playwright",
+                "credentials": {"phone": "+70000000000", "password": "pw"},
+            },
+        ).json()["id"]
+        link = client.patch(f"/api/accounts/{account}", json={"connectionId": cid})
+        assert link.status_code == 200
+        first = client.post(f"/api/connections/{cid}/sync").json()
+        second = client.post(f"/api/connections/{cid}/sync").json()
+        assert (first["inserted"], first["skipped"]) == (1, 0)
+        assert (second["inserted"], second["skipped"]) == (0, 1)
+    rows = [tx for tx in api.snapshot().transactions if tx.source == "sync"]
+    assert sorted((tx.account_id, tx.amount) for tx in rows) == [
+        (account, -123450) for account in accounts
+    ]
+
+
+def test_legacy_bodyless_sync_passes_last_success_as_since(
+    api: Api, client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    requests: list[SyncRequest] = []
+
+    class Recorder:
+        def start(self, request: SyncRequest) -> SyncResult:
+            requests.append(request)
+            return SyncResult([])
+
+    monkeypatch.setattr(connections, "get_runner", Recorder)
+    cid = _connect(client, api.default_account()).json()["id"]
+    path = f"/api/connections/{cid}/sync"
+    assert client.post(path).json()["status"] == "connected"
+    last_sync = api.snapshot().connections[0].last_sync
+    assert last_sync is not None
+    assert client.post(path).json()["status"] == "connected"
+    assert [request.since for request in requests] == [None, last_sync]
+
+
+@pytest.mark.parametrize(
+    ("sizes", "expected"),
+    [
+        pytest.param((2, 2), [(2, 0), (0, 2)], id="whole-day-replay"),
+        pytest.param((1, 1), [(1, 0), (0, 1)], id="adjacent-pages-lose-second-payment"),
+        pytest.param((1, 2), [(1, 0), (0, 2)], id="expanded-day-double-discount"),
+    ],
+)
+def test_legacy_payment_multiplicity_per_delivery(
+    api: Api,
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    sizes: tuple[int, int],
+    expected: list[tuple[int, int]],
+) -> None:
+    """Model independent page commits with one legacy SyncResult per pull."""
+    monkeypatch.setitem(base.REGISTRY, ("multicard", "multicard"), MultiCardConnector)
+    cid = _connect_multicard(client, api.default_account())
+    counts = []
+    for size in sizes:
+        rows = [SyncRow("2026-03-01T09:00:00", -100, "Cafe", "", "", "") for _ in range(size)]
+        monkeypatch.setattr(MultiCardConnector, "rows", rows)
+        body = client.post(f"/api/connections/{cid}/sync").json()
+        counts.append((body["inserted"], body["skipped"]))
+    assert counts == expected
+    stored = [tx for tx in api.snapshot().transactions if tx.source == "sync"]
+    assert len(stored) == sum(inserted for inserted, _ in expected)
+
+
+def test_parked_login_requires_dismissal_before_deleting_its_account(
+    api: Api, client: TestClient
+) -> None:
+    account = api.account("Pending")
+    other = api.account("Independent")
+    cid = _connect(client, account).json()["id"]
+    path = f"/api/connections/{cid}"
+    assert client.post(path + "/sync").json()["status"] == "awaiting_sms"
+    response = client.delete(f"/api/accounts/{account}")
+    assert response.status_code == 409
+    assert response.json() == {
+        "detail": "Finish or cancel the bank sign-in before deleting this account."
+    }
+    assert client.delete(f"/api/accounts/{other}").status_code == 200
+    assert client.post(path + "/cancel").status_code == 200
+    assert client.delete(f"/api/accounts/{account}").status_code == 200
+
+
+def test_legacy_close_cannot_cancel_a_replacement_login(api: Api, client: TestClient) -> None:
+    cid = _connect(client, api.default_account()).json()["id"]
+    path = f"/api/connections/{cid}"
+    first = client.post(path + "/sync").headers["X-Sync-Run-Id"]
+    second = client.post(path + "/sync").headers["X-Sync-Run-Id"]
+    assert first != second
+    assert client.post(f"{path}/cancel?run_id={first}").status_code == 409
+    assert api.snapshot().connections[0].status == "awaiting_sms"
+    assert client.post(f"{path}/cancel?run_id={second}").status_code == 200
+    assert client.post(f"{path}/cancel?run_id={second}").status_code == 409
+    assert api.snapshot().connections[0].status == "disconnected"
+
+
+def test_late_failure_cannot_restore_replaced_credentials(
+    api: Api, client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cid = _connect(client, api.default_account()).json()["id"]
+    path = f"/api/connections/{cid}"
+    sessions: list[JsonObject | None] = []
+
+    class LateFailure:
+        def cancel(self, _cid: int) -> None:
+            pass
+
+        def start(self, request: SyncRequest) -> SyncResult:
+            sessions.append(request.session)
+            if len(sessions) == 2:
+                return SyncResult([])
+            replacement = {"phone": "+70000000001", "password": "new"}
+            assert client.patch(path, json={"credentials": replacement}).status_code == 200
+            error = PublicConnectorError("Export failed")
+            error.checkpoint = {"cookies": ["old"]}
+            raise error
+
+    monkeypatch.setattr(connections, "get_runner", LateFailure)
+    assert client.post(f"{path}/sync").status_code == 409
+    assert client.post(f"{path}/sync").status_code == 200
+    assert sessions == [None, None]
+
+
+def test_split_reuses_pay_login_and_session(
+    api: Api, client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    requests: list[SyncRequest] = []
+    session: JsonObject = {"cookies": [{"value": "private-cookie"}]}
+
+    class Recorder:
+        def start(self, request: SyncRequest) -> SyncResult:
+            requests.append(request)
+            return SyncResult([], session)
+
+    monkeypatch.setattr(connections, "get_runner", Recorder)
+    login: JsonObject = {"credentials": {"phone": "+70000000000", "password": "pw"}}
+    for bank, account in [("yandex_pay", api.default_account()), ("split", api.account("Split"))]:
+        response = client.post(
+            "/api/connections", json={"bank": bank, "kind": "playwright", **login}
+        )
+        assert response.status_code == 200, response.text
+        assert "private-cookie" not in response.text
+        cid = response.json()["id"]
+        assert client.patch(f"/api/accounts/{account}", json={"connectionId": cid}).is_success
+        assert client.post(f"/api/connections/{cid}/sync").is_success
+        login = {"credentials": {}, "payLoginId": cid}
+    pay, split = requests
+    assert split.bank == "split"
+    assert split.connection_id != pay.connection_id
+    assert split.credentials["phone"] == pay.credentials["phone"]
+    assert split.session == session
+    assert (
+        client.post(
+            "/api/connections", json={"bank": "split", "kind": "playwright", **login}
+        ).status_code
+        == 400
+    )

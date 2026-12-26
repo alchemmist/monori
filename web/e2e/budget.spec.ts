@@ -9,9 +9,7 @@ import {
 } from "./fixtures/fixtures.js";
 import type { Locator } from "@playwright/test";
 
-// June's "Bud" cell in the year grid: td 0 is the category name, then one td
-// per month in "Plan" density.
-const juneCell = (row: Locator) => row.locator("td").nth(MONTH);
+const juneCell = (row: Locator) => row.locator(".budget-editable").nth(MONTH - 1);
 
 test("editing a budgeted cell recomputes available-to-budget and persists", async ({
     page,
@@ -21,9 +19,6 @@ test("editing a budgeted cell recomputes available-to-budget and persists", asyn
     await user.api.createCategory("Groceries", gid);
 
     await openApp(page, user);
-    // "Plan" density leaves only the Budgeted column per month, so cell
-    // positions are stable to address
-    await page.getByText("Plan", { exact: true }).click();
     // a never-touched category is hidden from every budget view until asked for
     await page.getByText(/Show \d+ unused/).click();
 
@@ -60,7 +55,6 @@ test("editing a budgeted cell recomputes available-to-budget and persists", asyn
 
     await reloadCurrentPage(page);
     await expect(page.locator(".sidebar")).toBeVisible();
-    await page.getByText("Plan", { exact: true }).click();
     await expect(juneCell(page.locator(".yg-row", { hasText: "Groceries" }))).toHaveText(
         /1.234.567/,
     );
@@ -85,6 +79,12 @@ test("activity and balance reflect seeded transactions", async ({ page, user }) 
         description: "COFFEE SPOT",
     });
 
+    const requests: string[] = [];
+    page.on("request", (request) => {
+        const path = new URL(request.url()).pathname;
+        if (["/api/snapshot", "/api/transactions", "/api/budgets/view"].includes(path))
+            requests.push(path);
+    });
     await openApp(page, user);
     const row = page.locator(".yg-row", { hasText: "Cafe" });
     // full density: per month td offset 1 + (m-1)*3 → June Bud/Act/Bal
@@ -92,6 +92,21 @@ test("activity and balance reflect seeded transactions", async ({ page, user }) 
     await expect(row.locator("td").nth(base)).toHaveText("300");
     await expect(row.locator("td").nth(base + 1)).toHaveText("-200");
     await expect(row.locator("td").nth(base + 2)).toHaveText("100");
+    await gotoSection(page, "Categories");
+    await expect(
+        page.locator(".kb-card", { hasText: "Cafe" }).locator(".kb-card__usage"),
+    ).toHaveText("1");
+    await gotoSection(page, "Settings");
+    await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
+    await gotoSection(page, "Budget");
+    await expect(row.locator("td").nth(base + 2)).toHaveText("100");
+    expect(requests.sort()).toEqual(["/api/budgets/view", "/api/snapshot"]);
+    await user.api.setBudget(cid, YEAR, MONTH, 45000);
+    await expect(row.locator("td").nth(base + 2)).toHaveText("250", { timeout: 10000 });
+    expect(requests.sort()).toEqual(["/api/budgets/view", "/api/budgets/view", "/api/snapshot"]);
+    await gotoSection(page, "Transactions");
+    await expect(page.getByText("COFFEE SPOT", { exact: true }).first()).toBeVisible();
+    expect(requests).toContain("/api/snapshot");
 });
 
 test("editing an account opening balance updates budget availability and restores it", async ({

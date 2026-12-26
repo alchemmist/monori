@@ -1,8 +1,11 @@
 # Copyright (c) 2026
+from uuid import uuid4
+
 import pytest
 from fastapi.testclient import TestClient
 from pydantic import TypeAdapter
 
+import monori.server.app.connectors.fake
 from monori.server.app.deps import IdResponse, SnapshotResponse
 from monori.server.tests.conftest import Api, TransactionOptions, login_as
 
@@ -363,3 +366,132 @@ def test_admin_account_balance_converts_transaction_currency(
     summary = next(row for row in response.json()["accounts"] if row["id"] == account)
     assert summary["balance"] == 910000
     assert summary["transactions"] == 2
+
+
+def test_admin_rates_invalidate_all_ledgers_but_base_currency_only_its_owner(
+    anon: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    admin = _make_admin(anon, monkeypatch)
+    user = login_as(anon, "reader@example.com")
+
+    def revision(headers: dict[str, str]) -> str:
+        response = anon.get(
+            "/api/transactions", headers={**headers, "Accept": "application/vnd.monori.ledger"}
+        )
+        return response.headers["X-Monori-Ledger"]
+
+    admin_before, user_before = revision(admin), revision(user)
+    rate = anon.put("/api/rates/USD", headers=admin, json={"rubPerUnit": 90})
+    assert rate.json()["repriced"] == 0
+    admin_revision, user_revision = revision(admin), revision(user)
+    assert admin_revision != admin_before
+    assert user_revision != user_before
+    changed = anon.patch("/api/auth/me", headers=user, json={"baseCurrency": "USD"})
+    assert changed.status_code == 200, changed.text
+    new_revision = revision(user)
+    assert new_revision != user_revision
+    assert revision(admin) == admin_revision
+    assert anon.patch("/api/auth/me", headers=user, json={"baseCurrency": "USD"}).is_success
+    assert revision(user) == new_revision
+
+
+def test_admin_balance_counts_visible_split_parent_once(
+    client: TestClient, api: Api, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    uid = client.get("/api/auth/me").json()["id"]
+    group = api.group("Costs")
+    first, second = api.category("First", group), api.category("Second", group)
+    purchase = api.tx("2026-03-01", -1000)
+    response = client.put(
+        f"/api/transactions/{purchase}/splits",
+        json={
+            "parts": [{"amount": -400, "categoryId": first}, {"amount": -600, "categoryId": second}]
+        },
+    )
+    assert response.status_code == 200, response.text
+    admin = _make_admin(client, monkeypatch)
+    url = f"/api/admin/users/{uid}"
+    assert client.get(url, headers=admin).json()["accounts"][0]["balance"] == -1000
+    assert client.patch(f"/api/transactions/{purchase}", json={"hidden": True}).status_code == 200
+    account = client.get(url, headers=admin).json()["accounts"][0]
+    assert account["balance"] == 0
+    assert account["transactions"] == 1
+
+
+def test_announcement_delivery(anon: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    admin = _make_admin(anon, monkeypatch)
+    user = login_as(anon, "reader@example.com")
+    url = "/api/announcements"
+    send = "/api/admin/announcements"
+    key = str(uuid4())
+    body = {"id": key, "title": " Release ", "message": "New features"}
+    assert anon.get(url).status_code == 401
+    assert anon.post(send, headers=user, json=body).status_code == 403
+    assert anon.post(send, headers=admin, json={**body, "title": " "}).status_code == 422
+    assert anon.post(send, headers=admin, json=body).json() == {"recipients": 2}
+    conflict = anon.post(send, headers=admin, json={**body, "message": "Changed"})
+    assert conflict.status_code == 409
+    assert conflict.json()["detail"] == "Announcement ID already used"
+    (item,) = anon.get(url, headers=user).json()
+    assert item["id"] == key
+    assert item["time"] > 2**31
+    assert item["message"] == "New features"
+    assert item["title"] == "Release"
+    assert item["read"] is False
+    assert anon.patch(url, headers=user, json={"ids": [key, key], "read": True}).json() == {
+        "ok": True
+    }
+    assert anon.get(url, headers=user).json()[0]["read"] is True
+    assert anon.get(url, headers=admin).json()[0]["read"] is False
+    assert anon.patch(url, headers=user, json={"ids": [key], "read": False}).json() == {"ok": True}
+    assert anon.get(url, headers=user).json() == [item]
+    assert anon.delete(f"{url}/{key}", headers=user).json() == {"ok": True}
+    late = login_as(anon, "later@example.com")
+    assert anon.post(send, headers=admin, json=body).json() == {"recipients": 2}
+    assert anon.get(url, headers=user).json() == []
+    assert anon.get(url, headers=late).json() == []
+    assert anon.get(url, headers=admin).json() == [item]
+
+
+def test_deleted_account_cannot_access_replacement_inbox(
+    anon: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    admin = _make_admin(anon, monkeypatch)
+    old = login_as(anon, "deleted@example.com")
+    uid = anon.get("/api/auth/me", headers=old).json()["id"]
+    assert anon.delete(f"/api/admin/users/{uid}", headers=admin).is_success
+    new = login_as(anon, "replacement@example.com")
+    assert anon.get("/api/auth/me", headers=new).json()["id"] != uid
+    key = str(uuid4())
+    body = {"id": key, "title": "Release", "message": "Details"}
+    assert anon.post("/api/admin/announcements", headers=admin, json=body).is_success
+    url = "/api/announcements"
+    assert anon.get(url, headers=old).status_code == 401
+    assert anon.patch(url, headers=old, json={"ids": [key], "read": True}).status_code == 401
+    assert anon.delete(f"{url}/{key}", headers=old).status_code == 401
+    assert anon.get(url, headers=new).json()[0]["read"] is False
+
+
+def test_users_list_includes_the_bank_connection_summary(
+    anon: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    other = login_as(anon, "conn-holder@example.com")
+    anon.headers.update(other)
+    created = anon.post(
+        "/api/connections",
+        json={
+            "bank": "fake",
+            "kind": "fake",
+            "credentials": {"phone": "+70000000000", "password": "pw"},
+        },
+    )
+    assert created.status_code == 200, created.text
+    anon.headers.clear()
+    anon.headers.update(_make_admin(anon, monkeypatch))
+    users = {u["email"]: u for u in anon.get("/api/admin/users").json()}
+    assert users["conn-holder@example.com"]["connection"] == {
+        "status": "disconnected",
+        "lastSync": None,
+        "lastError": None,
+    }

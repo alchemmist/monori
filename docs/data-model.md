@@ -32,6 +32,7 @@ erDiagram
         TEXT type "required"
         INTEGER transaction_sign "required"
         INTEGER is_goal "required"
+        TEXT uid "required"
     }
     category_groups {
         INTEGER id PK
@@ -39,6 +40,7 @@ erDiagram
         TEXT name "required"
         INTEGER sort "required"
         INTEGER type_id FK "-> category_group_types.id, required"
+        TEXT uid "required"
     }
     categories {
         INTEGER id PK
@@ -50,12 +52,14 @@ erDiagram
         INTEGER goal_target
         TEXT goal_status
         TEXT goal_target_date
+        TEXT uid "required"
     }
     accounts {
         INTEGER id PK
         INTEGER user_id FK "-> users.id"
         TEXT name "required"
         TEXT type "required"
+        INTEGER off_budget "required"
         TEXT currency "required"
         INTEGER sort "required"
         INTEGER archived "required"
@@ -67,6 +71,7 @@ erDiagram
         INTEGER connection_id FK "-> bank_connections.id"
         TEXT bank_ref "required"
         TEXT card_tails "required"
+        TEXT uid "required"
     }
     bank_connections {
         INTEGER id PK
@@ -81,6 +86,7 @@ erDiagram
         INTEGER pending_account_id FK "-> accounts.id"
         TEXT created_at "required"
         TEXT updated_at "required"
+        TEXT uid "required"
     }
     import_batches {
         INTEGER id PK
@@ -90,13 +96,12 @@ erDiagram
         INTEGER inserted "required"
         INTEGER skipped "required"
         TEXT created_at "required"
+        TEXT uid "required"
     }
     transactions {
         INTEGER id PK
         TEXT date "required"
         INTEGER amount "required"
-        TEXT currency "required"
-        INTEGER base_amount "required"
         TEXT description "required"
         TEXT bank_category "required"
         TEXT mcc "required"
@@ -108,6 +113,11 @@ erDiagram
         TEXT source "required"
         INTEGER batch_id FK "-> import_batches.id"
         INTEGER hidden "required"
+        TEXT currency "required"
+        TEXT card "required"
+        INTEGER base_amount "required"
+        TEXT bank_operation
+        TEXT uid "required"
     }
     exchange_rates {
         TEXT day PK
@@ -122,10 +132,12 @@ erDiagram
         INTEGER amount "required"
         TEXT comment "required"
         INTEGER sort "required"
+        TEXT uid "required"
     }
     refund_links {
         INTEGER refund_tx_id PK, FK "-> transactions.id"
         INTEGER original_tx_id FK "-> transactions.id, required"
+        TEXT part_uid FK "-> splits.uid"
     }
     transfers {
         TEXT id PK
@@ -158,6 +170,8 @@ erDiagram
         TEXT last_login
         TEXT base_currency "required"
         INTEGER default_account_id FK "-> accounts.id"
+        INTEGER ledger_revision "required"
+        TEXT uid "required"
     }
     activity_events {
         INTEGER id PK
@@ -165,6 +179,7 @@ erDiagram
         TEXT kind "required"
         TEXT created_at "required"
         TEXT detail
+        TEXT uid "required"
     }
     feature_usage {
         INTEGER user_id PK, FK "-> users.id"
@@ -186,6 +201,117 @@ erDiagram
         INTEGER computed_balance "required"
         INTEGER delta "required"
         INTEGER adjustment_tx_id FK "-> transactions.id"
+        TEXT uid "required"
+    }
+    sync_coverage {
+        INTEGER batch_id PK, FK "-> import_batches.id"
+        INTEGER user_id FK "-> users.id, required"
+        INTEGER connection_id FK "-> bank_connections.id, required"
+        INTEGER account_id FK "-> accounts.id, required"
+        TEXT start_day "required"
+        TEXT end_day "required"
+        TEXT snapshot_at "required"
+        TEXT evidence "required"
+    }
+    sync_receipts {
+        TEXT attempt_id PK
+        INTEGER user_id FK "-> users.id, required"
+        INTEGER connection_id FK "-> bank_connections.id, required"
+        INTEGER account_id FK "-> accounts.id, required"
+        TEXT snapshot_at "required"
+        TEXT summary "required"
+        TEXT generation
+    }
+    sync_receipt_batches {
+        INTEGER batch_id PK, FK "-> import_batches.id"
+        TEXT attempt_id FK "-> sync_receipts.attempt_id, required"
+    }
+    sync_sources {
+        INTEGER account_id PK, FK "-> accounts.id"
+        INTEGER connection_id FK "-> bank_connections.id, required"
+        INTEGER user_id FK "-> users.id, required"
+        TEXT generation "required"
+    }
+    sync_requests {
+        INTEGER user_id PK, FK "-> users.id"
+        INTEGER connection_id PK, FK "-> bank_connections.id"
+        TEXT request_key PK
+        TEXT request_plan "required"
+    }
+    sync_leases {
+        INTEGER connection_id PK, FK "-> bank_connections.id"
+        TEXT token "required"
+        INTEGER expires_at "required"
+    }
+    sync_runs {
+        TEXT run_id PK
+        INTEGER user_id FK "-> sync_requests.user_id, required"
+        INTEGER connection_id FK "-> sync_requests.connection_id, required"
+        TEXT request_key FK "-> sync_requests.request_key, required"
+        TEXT lease_token "required"
+        TEXT stage "required"
+        INTEGER source_count "required"
+        INTEGER committed_sources "required"
+        INTEGER inserted "required"
+        INTEGER skipped "required"
+        INTEGER ordinal "required"
+        TEXT window_progress
+    }
+    sync_schedules {
+        INTEGER connection_id PK, FK "-> bank_connections.id"
+        INTEGER user_id FK "-> users.id, required"
+        TEXT bindings "required"
+        TEXT timezone "required"
+        INTEGER hours "required"
+        INTEGER next_at "required"
+        TEXT slot_key "required"
+        TEXT outcome "required"
+        INTEGER enabled "required"
+        INTEGER retry_count "required"
+    }
+    mcp_tokens {
+        INTEGER user_id PK, FK "-> users.id"
+        TEXT digest "required"
+    }
+    transaction_selections {
+        TEXT id PK
+        INTEGER user_id FK "-> users.id, required"
+        TEXT digest "required"
+        INTEGER size "required"
+    }
+    transaction_selection_items {
+        TEXT selection_id PK, FK "-> transaction_selections.id"
+        TEXT transaction_uid PK, FK "-> transactions.uid"
+    }
+    transaction_rules {
+        INTEGER user_id PK, FK "-> users.id"
+        INTEGER revision "required"
+        TEXT document "required"
+    }
+    announcements {
+        TEXT id PK
+        TEXT title "required"
+        TEXT message "required"
+        INTEGER sent_at "required"
+        INTEGER sender FK "-> users.id"
+        INTEGER recipients "required"
+    }
+    announcement_inbox {
+        INTEGER user_id PK, FK "-> users.id"
+        TEXT announcement_id PK, FK "-> announcements.id"
+        INTEGER is_read "required"
+    }
+    dashboard_layouts {
+        INTEGER user_id PK, FK "-> users.id"
+        INTEGER revision "required"
+        TEXT document "required"
+    }
+    fns_receipts {
+        INTEGER user_id PK, FK "-> users.id"
+        TEXT receipt_id PK
+        TEXT metadata "required"
+        INTEGER transaction_id FK "-> transactions.id"
+        INTEGER manual "required"
     }
     category_group_types ||--o{ category_groups : "type_id"
     users |o--o{ category_groups : "user_id"
@@ -201,8 +327,9 @@ erDiagram
     categories |o--o{ transactions : "category_id"
     categories ||--o{ splits : "category_id"
     transactions ||--o{ splits : "transaction_id"
+    splits |o--o{ refund_links : "part_uid"
     transactions ||--o{ refund_links : "original_tx_id"
-    transactions |o--o{ refund_links : "refund_tx_id"
+    transactions ||--o| refund_links : "refund_tx_id"
     transactions ||--o{ transfers : "in_tx_id"
     transactions ||--o{ transfers : "out_tx_id"
     users |o--o{ transfers : "user_id"
@@ -216,6 +343,37 @@ erDiagram
     transactions |o--o{ reconcile_events : "adjustment_tx_id"
     users ||--o{ reconcile_events : "user_id"
     accounts ||--o{ reconcile_events : "account_id"
+    accounts ||--o{ sync_coverage : "account_id"
+    bank_connections ||--o{ sync_coverage : "connection_id"
+    users ||--o{ sync_coverage : "user_id"
+    import_batches ||--o| sync_coverage : "batch_id"
+    accounts ||--o{ sync_receipts : "account_id"
+    bank_connections ||--o{ sync_receipts : "connection_id"
+    users ||--o{ sync_receipts : "user_id"
+    sync_receipts ||--o{ sync_receipt_batches : "attempt_id"
+    import_batches ||--o| sync_receipt_batches : "batch_id"
+    users ||--o{ sync_sources : "user_id"
+    bank_connections ||--o{ sync_sources : "connection_id"
+    accounts ||--o| sync_sources : "account_id"
+    bank_connections ||--o{ sync_requests : "connection_id"
+    users ||--o{ sync_requests : "user_id"
+    bank_connections ||--o| sync_leases : "connection_id"
+    sync_requests ||--o{ sync_runs : "user_id"
+    sync_requests ||--o{ sync_runs : "connection_id"
+    sync_requests ||--o{ sync_runs : "request_key"
+    users ||--o{ sync_schedules : "user_id"
+    bank_connections ||--o| sync_schedules : "connection_id"
+    users ||--o| mcp_tokens : "user_id"
+    users ||--o{ transaction_selections : "user_id"
+    transactions ||--o{ transaction_selection_items : "transaction_uid"
+    transaction_selections ||--o{ transaction_selection_items : "selection_id"
+    users ||--o| transaction_rules : "user_id"
+    users |o--o{ announcements : "sender"
+    announcements ||--o{ announcement_inbox : "announcement_id"
+    users ||--o{ announcement_inbox : "user_id"
+    users ||--o| dashboard_layouts : "user_id"
+    transactions |o--o{ fns_receipts : "transaction_id"
+    users ||--o{ fns_receipts : "user_id"
 ```
 
 <!-- schema-diagram:end -->
@@ -357,23 +515,37 @@ pulls every linked account in turn. Secrets are stored encrypted with
 | `status` | TEXT | `disconnected` / `connected` / `awaiting_sms` / `error` |
 | `credentials_encrypted` | BLOB | Fernet-encrypted connector credentials, nullable |
 | `session_encrypted` | BLOB | Fernet-encrypted browser session (profile archive), nullable |
-| `last_sync` | TEXT | ISO datetime of the last successful sync, nullable |
+| `last_sync` | TEXT | ISO datetime of the last successful standard sync, not verified coverage |
 | `last_error` | TEXT | last sync error message, nullable |
 | `created_at` / `updated_at` | TEXT | ISO datetimes |
 
 ### `import_batches`
 
-One row per import run (manual paste or connector sync), so a batch can be
-inspected and — planned in issue #22 — rolled back.
+A connector delivery may produce several batches when rows route to separate
+accounts. A source batch can exist even if no transaction was inserted.
 
 | Column | Type | Notes |
 | -------- | ------ | ------- |
 | `id` | INTEGER PK | |
 | `account_id` | INTEGER | → `accounts(id)`, `ON DELETE CASCADE` |
 | `connection_id` | INTEGER | → `bank_connections(id)`, `ON DELETE SET NULL`; `NULL` for pastes |
-| `source` | TEXT | `sync` (paste imports currently leave `batch_id` `NULL`) |
+| `source` | TEXT | `sync` or `manual_period` (paste imports currently leave `batch_id` `NULL`) |
 | `inserted` / `skipped` | INTEGER | counts for the run |
 | `created_at` | TEXT | ISO datetime |
+
+### Period sync records
+
+- `sync_sources` identifies the current generation of each account binding.
+  `sync_coverage` records verified dates per source batch, not per destination.
+- `sync_requests` freezes intent, dates and attempt IDs. `sync_receipts` and
+  `sync_receipt_batches` connect committed delivery summaries to their batches.
+- `sync_leases` fences concurrent workers. `sync_runs` stores progress, not
+  browser state or answers. A lost lease can make a run appear interrupted.
+- `sync_schedules` stores owner consent, the next slot and its retry budget.
+  No row means no schedule. Keep the scheduler off during restores.
+
+See the [period contract](development.md#offline-period-connector-contract)
+for coverage invalidation and replay rules.
 
 ### `users`
 

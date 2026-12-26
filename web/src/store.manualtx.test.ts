@@ -184,9 +184,9 @@ describe("updateTransaction", () => {
             .mockResolvedValueOnce({ ok: true });
 
         const first = useStore.getState().updateTransaction(1, { amount: -5000 });
-        await useStore.getState().updateTransaction(1, { comment: "kept" });
+        const second = useStore.getState().updateTransaction(1, { comment: "kept" });
         rejectFirst!(new Error("nope"));
-        await first;
+        await Promise.all([first, second]);
 
         expect(useStore.getState().snapshot!.transactions.find((t) => t.id === 1)).toMatchObject({
             amount: -100,
@@ -206,9 +206,9 @@ describe("updateTransaction", () => {
             .mockResolvedValueOnce({ ok: true });
 
         const first = useStore.getState().updateTransaction(1, { amount: -5000 });
-        await useStore.getState().updateTransaction(1, { amount: -7500 });
+        const second = useStore.getState().updateTransaction(1, { amount: -7500 });
         rejectFirst!(new Error("nope"));
-        await first;
+        await Promise.all([first, second]);
 
         expect(useStore.getState().snapshot!.transactions.find((t) => t.id === 1)!.amount).toBe(
             -7500,
@@ -279,7 +279,7 @@ describe("updateTransaction", () => {
         expect(useStore.getState().snapshot!.transactions.find((t) => t.id === 1)!.amount).toBe(
             -250,
         );
-        expect(useStore.getState().toast).toBeNull();
+        expect(useStore.getState().toast?.content).toBe("Error: nope");
     });
 
     it("does not roll back an edit rejected after logout", async () => {
@@ -291,13 +291,14 @@ describe("updateTransaction", () => {
         );
 
         const updating = useStore.getState().updateTransaction(1, { amount: -5000 });
+        expect(useStore.getState().snapshot!.transactions.find((t) => t.id === 1)!.amount).toBe(
+            -5000,
+        );
         useStore.getState().logout();
         rejectPatch!(new Error("old session"));
         await updating;
 
-        expect(useStore.getState().snapshot!.transactions.find((t) => t.id === 1)!.amount).toBe(
-            -5000,
-        );
+        expect(useStore.getState().snapshot).toBeNull();
         expect(useStore.getState().toast).toBeNull();
     });
 

@@ -1,11 +1,15 @@
 # Copyright (c) 2026
 
+from collections.abc import Iterable
+
 import pytest
 from fastapi.testclient import TestClient
 
 import monori.server.app.db as dbmod
 from monori.common import JsonValue
+from monori.server.app.db_types import DatabaseConnection
 from monori.server.app.rates import store_rates
+from monori.server.app.routers import transactions as transactions_router
 from monori.server.app.routers.auth_router import MePatch
 from monori.server.tests.conftest import Api, TransactionOptions
 
@@ -205,16 +209,15 @@ def test_a_comment_only_edit_skips_the_whole_account_valuation(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Pricing the guard per distinct day must not tax edits that cannot move it."""
-    from monori.server.app.routers import transactions as transactions_router
-
     account_id = api.default_account()
     tx_id = api.tx("2026-07-05T12:00:00", -100, TransactionOptions(comment="was empty"))
     calls: list[list[int]] = []
     real = transactions_router.validate_account_valuations
 
-    def spy(c, account_ids):
-        calls.append(list(account_ids))
-        return real(c, account_ids)
+    def spy(c: DatabaseConnection, account_ids: Iterable[int]) -> None:
+        ids = list(account_ids)
+        calls.append(ids)
+        real(c, ids)
 
     monkeypatch.setattr(transactions_router, "validate_account_valuations", spy)
 

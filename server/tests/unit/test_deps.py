@@ -1,14 +1,18 @@
 # Copyright (c) 2026
+import json
 import sqlite3
+from unittest.mock import Mock, call
 
 import pytest
+from fastapi import HTTPException
 
 from monori.server.app.db_records import AccountRecord
-from monori.server.app.deps import serialize_accounts, serialize_transactions
+from monori.server.app.deps import begin_ledger_read, serialize_accounts, serialize_transactions
 from monori.server.app.domain_types import AccountType
+from monori.server.app.pg_runtime import Connection
 
 
-def test_serialize_transactions_chunks_split_lookup() -> None:
+def test_serialize_transactions_uses_one_split_lookup_for_the_entire_page() -> None:
     connection = sqlite3.connect(":memory:")
     connection.row_factory = sqlite3.Row
     connection.executescript(
@@ -22,10 +26,10 @@ def test_serialize_transactions_chunks_split_lookup() -> None:
         CREATE TABLE accounts (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, currency TEXT);
         CREATE TABLE splits (
             id INTEGER PRIMARY KEY, transaction_id INTEGER, category_id INTEGER,
-            amount INTEGER, comment TEXT, sort INTEGER DEFAULT 0
+            amount INTEGER, comment TEXT, uid TEXT DEFAULT 'test', sort INTEGER DEFAULT 0
         );
         CREATE TABLE refund_links (
-            refund_tx_id INTEGER PRIMARY KEY, original_tx_id INTEGER NOT NULL
+            refund_tx_id INTEGER PRIMARY KEY, original_tx_id INTEGER NOT NULL, part_uid TEXT
         );
         CREATE INDEX idx_refund_links_original ON refund_links (original_tx_id);
         INSERT INTO accounts VALUES (1, 1, 'RUB'), (2, 2, 'RUB');
@@ -41,7 +45,7 @@ def test_serialize_transactions_chunks_split_lookup() -> None:
         " NULL, 2, NULL, '', 'sync', 0, 'RUB', 1)",
     )
     connection.executemany(
-        "INSERT INTO refund_links VALUES (?, ?)",
+        "INSERT INTO refund_links (refund_tx_id, original_tx_id) VALUES (?, ?)",
         ((1001, 1), (1002, 1)),
     )
     connection.executemany(
@@ -58,9 +62,9 @@ def test_serialize_transactions_chunks_split_lookup() -> None:
 
     split_queries = [statement for statement in statements if "FROM splits" in statement]
     account_queries = [statement for statement in statements if "FROM accounts" in statement]
-    ids = [statement.partition(" IN (")[2].partition(") ORDER")[0] for statement in split_queries]
-    assert [chunk.count(",") + 1 for chunk in ids] == [500, 500, 1]
     assert len(account_queries) == 1
+    assert len(split_queries) == 1
+    assert json.dumps(list(range(1, 1002))) in split_queries[0]
     assert result[0].splits[0].category_id == 7
     assert result[0].refund_ids == [1001]
     assert result[0].refund_amounts == {1001: -1}
@@ -77,7 +81,7 @@ def test_serialize_transactions_converts_to_the_account_currency() -> None:
     connection.executescript(
         """
         CREATE TABLE accounts (id INTEGER PRIMARY KEY, currency TEXT, user_id INTEGER DEFAULT 1);
-        CREATE TABLE refund_links (refund_tx_id INTEGER, original_tx_id INTEGER);
+        CREATE TABLE refund_links (refund_tx_id INTEGER, original_tx_id INTEGER, part_uid TEXT);
         INSERT INTO accounts (id, currency) VALUES (1, 'GEL');
         CREATE TABLE transactions (
             id INTEGER PRIMARY KEY, date TEXT, amount INTEGER, description TEXT,
@@ -90,7 +94,7 @@ def test_serialize_transactions_converts_to_the_account_currency() -> None:
         );
         CREATE TABLE splits (
             id INTEGER PRIMARY KEY, transaction_id INTEGER, category_id INTEGER,
-            amount INTEGER, comment TEXT, sort INTEGER DEFAULT 0
+            amount INTEGER, comment TEXT, uid TEXT, sort INTEGER DEFAULT 0
         );
         CREATE TABLE exchange_rates (
             day TEXT, code TEXT, rub_per_unit REAL, source TEXT,
@@ -160,6 +164,7 @@ def test_serialize_accounts_batches_earliest_transaction_dates() -> None:
             currency="RUB",
             sort=account_id,
             archived=False,
+            off_budget=False,
             opening_balance=0,
             opening_date=None,
             connection_id=None,
@@ -187,3 +192,24 @@ def test_empty_account_serialization_needs_no_database_queries() -> None:
         assert statements == []
     finally:
         connection.close()
+
+
+def test_ledger_read_rejects_a_deleted_owner() -> None:
+    db = sqlite3.connect(":memory:")
+    try:
+        db.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, ledger_revision INTEGER)")
+        with pytest.raises(HTTPException) as error:
+            begin_ledger_read(db, 1)
+        assert error.value.status_code == 401
+    finally:
+        db.close()
+
+
+def test_ledger_revision_is_the_first_read_after_isolation() -> None:
+    db = Mock(spec=Connection)
+    db.execute.return_value.fetchone.return_value = (2**53 + 1,)
+    assert begin_ledger_read(db, 3) == "9007199254740993"
+    assert db.execute.call_args_list == [
+        call("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY"),
+        call("SELECT ledger_revision FROM users WHERE id=?", (3,)),
+    ]

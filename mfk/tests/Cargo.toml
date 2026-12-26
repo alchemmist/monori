@@ -1,0 +1,27 @@
+[package]
+name = "mfk-tests"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dev-dependencies]
+mfk.workspace = true
+proptest = "1"
+serde_json.workspace = true
+time = { version = "0.3", default-features = false, features = ["macros"] }
+
+[[test]]
+name = "invariants"
+path = "invariants.rs"
+
+[[test]]
+name = "refunds"
+path = "refunds.rs"
+
+[[test]]
+name = "transit"
+path = "transit.rs"
+
+[[test]]
+name = "tracking"
+path = "tracking.rs"

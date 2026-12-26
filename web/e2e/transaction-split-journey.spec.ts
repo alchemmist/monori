@@ -14,8 +14,8 @@ const juneBaseCell = 1 + (MONTH - 1) * 3;
 const openSplitEditor = async (page: Page, description: string, action = "Split transaction") => {
     const row = page.locator(".tx-grid .cat-row", { hasText: description });
     await row.hover();
-    await row.getByRole("button", { name: "Transaction actions" }).click();
-    await page.getByRole("menuitem", { name: action }).click();
+    await row.getByRole("checkbox").check();
+    await page.getByRole("button", { name: action }).click();
     return row;
 };
 
@@ -206,4 +206,64 @@ test("split journey keeps allocation, budgets and dashboard visualizations consi
     await expect(expenseDonut.locator(".chart-card__empty")).toHaveText(
         "No categorized entries yet",
     );
+});
+
+test("changing a refund target survives reload and restores only the selected envelope", async ({
+    page,
+    user,
+}) => {
+    const { api } = user;
+    const accountId = (await api.snapshot()).accounts[0]!.id;
+    const group = await api.createGroup("Receipt expenses");
+    const books = await api.createCategory("Receipt books", group.id);
+    const food = await api.createCategory("Receipt food", group.id);
+    const purchase = await api.addTransaction({
+        accountId,
+        amount: -10000,
+        description: "Pine Market",
+    });
+    await api.replaceSplits(purchase.id, [
+        { categoryId: books.id, amount: -6000, comment: "Paperback" },
+        { categoryId: food.id, amount: -4000, comment: "Apples" },
+    ]);
+    const credit = await api.addTransaction({
+        accountId,
+        amount: 1500,
+        description: "Pine Market refund",
+        date: `${YEAR}-06-11T12:00:00`,
+    });
+    const parts = (await api.snapshot()).transactions.find((t) => t.id === purchase.id)!.splits!;
+    await openApp(page, user);
+    for (const [index, action, comment, expected] of [
+        [0, "Mark as refund", "Paperback", ["-45", "-40"]],
+        [1, "Change refund link", "Apples", ["-60", "-25"]],
+    ] as const) {
+        await gotoSection(page, "Transactions");
+        const row = page.locator(".tx-grid .cat-row", { hasText: "Pine Market refund" });
+        await row.hover();
+        await row.getByRole("checkbox").check();
+        await page.getByRole("button", { name: action }).click();
+        await page.getByRole("button", { name: /original purchase/i }).click();
+        await page.getByRole("option", { name: new RegExp(comment) }).click();
+        const saved = page.waitForResponse(
+            (response) =>
+                response.url().endsWith(`/api/transactions/${credit.id}/refund`) &&
+                response.request().method() === "PUT",
+        );
+        await page.getByRole("button", { name: "Link refund", exact: true }).click();
+        expect((await saved).ok()).toBeTruthy();
+        await reloadCurrentPage(page);
+        const stored = (await api.snapshot()).transactions.find((t) => t.id === credit.id);
+        expect(parts[index]!.uid).toBeTruthy();
+        expect(stored).toMatchObject({
+            refundOfId: purchase.id,
+            refundPartId: parts[index]!.uid,
+            categoryId: parts[index]!.categoryId,
+        });
+        await gotoSection(page, "Budget");
+        for (const [i, name] of ["Receipt books", "Receipt food"].entries()) {
+            const envelope = page.locator(".yg-row", { hasText: name });
+            await expect(envelope.locator("td").nth(juneBaseCell + 1)).toHaveText(expected[i]!);
+        }
+    }
 });

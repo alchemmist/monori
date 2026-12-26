@@ -179,7 +179,14 @@ describe("hiding transactions", () => {
     it("a stale hidden-list response cannot overwrite a newer hide", async () => {
         vi.spyOn(api, "patchTx").mockResolvedValue({});
         let releaseLoad: (value: { total: number; rows: Transaction[] }) => void;
-        vi.spyOn(api, "hiddenTx").mockReturnValue(new Promise((r) => (releaseLoad = r)));
+        const hidden = {
+            ...useStore.getState().snapshot!.transactions.find((row) => row.id === 2)!,
+            hidden: true,
+        };
+        const read = vi
+            .spyOn(api, "hiddenTx")
+            .mockReturnValueOnce(new Promise((r) => (releaseLoad = r)))
+            .mockResolvedValue({ total: 1, rows: [hidden] });
 
         const loading = useStore.getState().loadHiddenTx();
         useStore.getState().hideTx(2);
@@ -187,6 +194,7 @@ describe("hiding transactions", () => {
         await loading;
 
         expect(useStore.getState().hiddenTx!.map((t) => t.id)).toEqual([2]);
+        expect(read).toHaveBeenCalledTimes(2);
     });
 
     it("logout clears the hidden list", () => {
@@ -340,11 +348,12 @@ describe("hiding transactions", () => {
         );
 
         useStore.getState().hideTx(2);
+        expect(useStore.getState().snapshot!.transactions.map((row) => row.id)).toEqual([1, 3]);
         useStore.getState().logout();
         rejectHide!(new Error("old session"));
         await flush();
 
-        expect(useStore.getState().snapshot!.transactions.map((row) => row.id)).toEqual([1, 3]);
+        expect(useStore.getState().snapshot).toBeNull();
         expect(useStore.getState().hiddenTx).toBeNull();
         expect(useStore.getState().toast).toBeNull();
     });
@@ -385,7 +394,7 @@ describe("hiding transactions", () => {
         await flush();
 
         expect(useStore.getState().snapshot!.transactions.map((row) => row.id)).toEqual([1, 3]);
-        expect(useStore.getState().toast).toBeNull();
+        expect(useStore.getState().toast?.content).toBe("Error: stale hide");
     });
 
     it("does not roll back an old hide after a newer unhide of the same row", async () => {
@@ -445,11 +454,12 @@ describe("hiding transactions", () => {
         });
 
         useStore.getState().unhideTx(2);
+        expect(useStore.getState().snapshot!.transactions.map((row) => row.id)).toEqual([1, 2, 3]);
         useStore.getState().logout();
         rejectUnhide!(new Error("old session"));
         await flush();
 
-        expect(useStore.getState().snapshot!.transactions.map((row) => row.id)).toEqual([1, 2, 3]);
+        expect(useStore.getState().snapshot).toBeNull();
         expect(useStore.getState().hiddenTx).toBeNull();
         expect(useStore.getState().toast).toBeNull();
     });
@@ -498,7 +508,7 @@ describe("hiding transactions", () => {
         await flush();
 
         expect(useStore.getState().snapshot!.transactions.map((row) => row.id)).toEqual([1, 2, 3]);
-        expect(useStore.getState().toast).toBeNull();
+        expect(useStore.getState().toast?.content).toBe("Error: stale unhide");
     });
 
     it("restarts an active fill only after a successful visibility change", async () => {

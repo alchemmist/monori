@@ -35,6 +35,7 @@ from monori.server.app import ingest
 from monori.server.app.connectors import base as connectors
 from monori.server.app.connectors.base import (
     Connector,
+    ConnectorChallenge,
     ConnectorParam,
     PublicConnectorError,
     SmsRequiredError,
@@ -42,7 +43,6 @@ from monori.server.app.connectors.base import (
     SyncRow,
 )
 from monori.server.app.domain_types import ConnectionStatus
-from monori.server.app.importer import CategoryRule
 from monori.server.app.routers.connections import (
     ConnectionRow,
     LinkedAccount,
@@ -53,6 +53,7 @@ from monori.server.app.routers.connections import (
     _route_rows,
     _sync_accounts,
 )
+from monori.server.app.rules import Engine, Facts
 from monori.server.app.sync_runner import SyncRequest
 from monori.server.app.transfer_service import MergedTransfer, TransferCandidate
 
@@ -90,7 +91,9 @@ def _connection_row(**overrides: Cell) -> ConnectionRow:
 
 
 def _db(tmp_path: Path) -> dbmod.DatabaseConnection:
-    """Open a schema-current database holding one user, account and connection."""
+    """
+    Open a schema-current database holding one user, account and connection.
+    """
     c = dbmod.connect(str(tmp_path / "connections.db"))
     c.execute(
         "INSERT INTO users (email, email_canonical, password_hash, created_at)"
@@ -128,7 +131,9 @@ def _link_account(
 
 
 def _bind_tails(c: dbmod.DatabaseConnection, account_id: int, tails: str) -> None:
-    """Bind a comma-separated list of card tails to an account."""
+    """
+    Bind a comma-separated list of card tails to an account.
+    """
     c.execute("UPDATE accounts SET card_tails=? WHERE id=?", (tails, account_id))
     c.commit()
 
@@ -154,7 +159,9 @@ def _feed(*specs: tuple[str, int, str]) -> list[SyncRow]:
 
 
 def _row_on(card: str, date: str, amount: int, description: str) -> SyncRow:
-    """Build one synced operation on a given card, day and amount."""
+    """
+    Build one synced operation on a given card, day and amount.
+    """
     return SyncRow(
         date=date,
         amount=amount,
@@ -166,7 +173,9 @@ def _row_on(card: str, date: str, amount: int, description: str) -> SyncRow:
 
 
 def _sync_row(card: str) -> SyncRow:
-    """Build one synced operation on the given card."""
+    """
+    Build one synced operation on the given card.
+    """
     return SyncRow(
         date="2026-01-01",
         amount=-100,
@@ -178,7 +187,9 @@ def _sync_row(card: str) -> SyncRow:
 
 
 def _batch_rows(c: dbmod.DatabaseConnection) -> list[tuple[int, int, int, int]]:
-    """Return every import batch as ``(account_id, inserted, skipped, id)``."""
+    """
+    Return every import batch as ``(account_id, inserted, skipped, id)``.
+    """
     return [
         (int(row[0]), int(row[1]), int(row[2]), int(row[3]))
         for row in c.execute(
@@ -202,7 +213,7 @@ def test_finish_account_writes_the_synced_account_batch_first(
     _bind_tails(c, 2, "4321")
     _link_account(c, 3, "second", 2, "8888")
     result = SyncResult(rows=_feed(("4321", -100, "alpha"), ("8888", -200, "beta")))
-    summaries, unmapped = _finish_account(c, _connection_row(), 2, result, 1)
+    summaries, unmapped = _finish_account(SyncContext(c, _connection_row(), {}, None, 1), 2, result)
     assert unmapped == {}
     assert [summary.account_id for summary in summaries] == [2, 3]
     assert [row[0] for row in _batch_rows(c)] == [2, 3]
@@ -228,7 +239,7 @@ def test_finish_account_writes_the_synced_batch_first_even_when_it_is_last(
     _link_account(c, 3, "older", 2, "8888")
     _bind_tails(c, 2, "4321")
     result = SyncResult(rows=_feed(("8888", -100, "alpha"), ("4321", -200, "beta")))
-    summaries, unmapped = _finish_account(c, _connection_row(), 3, result, 1)
+    summaries, unmapped = _finish_account(SyncContext(c, _connection_row(), {}, None, 1), 3, result)
     assert unmapped == {}
     assert [summary.account_id for summary in summaries] == [3, 2]
     assert [row[0] for row in _batch_rows(c)] == [3, 2]
@@ -254,7 +265,9 @@ def test_finish_account_stamps_each_transaction_with_its_own_batch(
     _bind_tails(c, 2, "4321")
     _link_account(c, 3, "second", 2, "8888")
     result = SyncResult(rows=_feed(("4321", -100, "alpha"), ("8888", -200, "beta")))
-    summaries, _unmapped = _finish_account(c, _connection_row(), 2, result, 1)
+    summaries, _unmapped = _finish_account(
+        SyncContext(c, _connection_row(), {}, None, 1), 2, result
+    )
     synced, routed = summaries
     assert (synced.inserted, synced.skipped) == (1, 0)
     assert (routed.inserted, routed.skipped) == (1, 0)
@@ -282,7 +295,7 @@ def test_finish_account_writes_the_empty_synced_slice_first(
     c = _db(tmp_path)
     _link_account(c, 3, "second", 2, "8888")
     result = SyncResult(rows=_feed(("8888", -100, "alpha")))
-    summaries, unmapped = _finish_account(c, _connection_row(), 2, result, 1)
+    summaries, unmapped = _finish_account(SyncContext(c, _connection_row(), {}, None, 1), 2, result)
     assert unmapped == {}
     assert [summary.account_id for summary in summaries] == [2, 3]
     assert _batch_rows(c) == [(2, 0, 0, 1), (3, 1, 0, 2)]
@@ -308,7 +321,9 @@ def test_finish_account_counts_redelivered_rows_on_the_synced_account(
     )
     c.commit()
     result = SyncResult(rows=_feed(("4321", -500, "coffee"), ("4321", -700, "groceries")))
-    summaries, _unmapped = _finish_account(c, _connection_row(), 2, result, 1)
+    summaries, _unmapped = _finish_account(
+        SyncContext(c, _connection_row(), {}, None, 1), 2, result
+    )
     assert [summary.account_id for summary in summaries] == [2]
     summary = summaries[0]
     assert (summary.inserted, summary.skipped) == (1, 1)
@@ -350,7 +365,7 @@ def test_finish_account_adds_the_dropped_rows_to_the_batch_it_counted_them(
             _row_on("4444", "2026-01-06", -400, "ECHO"),
         ]
     )
-    summaries, unmapped = _finish_account(c, _connection_row(), 2, result, 1)
+    summaries, unmapped = _finish_account(SyncContext(c, _connection_row(), {}, None, 1), 2, result)
     assert unmapped == {"5150": 1, "4444": 2}
     assert [summary.account_id for summary in summaries] == [2]
     assert [summary.inserted for summary in summaries] == [2]
@@ -369,7 +384,11 @@ def test_finish_account_caches_the_session_the_pull_handed_back(
     connection it would hand one login's cookie to another.
     """
     c = _db(tmp_path)
-    _finish_account(c, _connection_row(), 2, SyncResult(rows=[], session={"token": "cached"}), 1)
+    _finish_account(
+        SyncContext(c, _connection_row(), {}, None, 1),
+        2,
+        SyncResult(rows=[], session={"token": "cached"}),
+    )
     stored = c.execute("SELECT session_encrypted FROM bank_connections WHERE id=1").fetchone()
     assert conns.crypto.decrypt(stored[0]) == {"token": "cached"}
     c.close()
@@ -389,7 +408,7 @@ def test_finish_account_leaves_a_pull_without_a_session_alone(
         (conns.crypto.encrypt({"token": "old"}),),
     )
     c.commit()
-    _finish_account(c, _connection_row(), 2, SyncResult(rows=[]), 1)
+    _finish_account(SyncContext(c, _connection_row(), {}, None, 1), 2, SyncResult(rows=[]))
     stored = c.execute("SELECT session_encrypted FROM bank_connections WHERE id=1").fetchone()
     assert conns.crypto.decrypt(stored[0]) == {"token": "old"}
     c.close()
@@ -415,7 +434,7 @@ def test_finish_account_asks_the_transfer_detector_about_the_owner(
         return [], []
 
     monkeypatch.setattr(conns, "detect", spy)
-    _finish_account(c, _connection_row(), 2, SyncResult(rows=[]), 7)
+    _finish_account(SyncContext(c, _connection_row(), {}, None, 7), 2, SyncResult(rows=[]))
     assert seen == [7]
     c.close()
 
@@ -425,21 +444,16 @@ def test_finish_account_feeds_the_loaded_rules_to_the_categorizer(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """
-    Hand the categorizer the rules the group join actually produced.
-
-    A committed row cannot tell a rule that never loaded from a categorizer that
-    ignored it, so the hand-off itself is observed: the expense category has to
-    arrive with its lower-cased keyword list on the OUT side, which is what the
-    group join is there to decide.
+    Check the sign and normalized keyword list handed to the shared engine.
     """
-    seen: list[dict[str, list[CategoryRule]]] = []
-    real = ingest.categorize_rows
+    seen: list[Engine] = []
+    real = Engine.fallback
 
-    def spy(rows: list[SyncRow], rules: dict[str, list[CategoryRule]]) -> list[SyncRow]:
-        seen.append(rules)
-        return real(rows, rules)
+    def spy(engine: Engine, facts: Facts) -> int | None:
+        seen.append(engine)
+        return real(engine, facts)
 
-    monkeypatch.setattr(conns, "categorize_rows", spy)
+    monkeypatch.setattr(Engine, "fallback", spy)
     c = _db(tmp_path)
     c.execute(
         "INSERT INTO category_groups (id, user_id, name, sort, type_id)"
@@ -451,11 +465,9 @@ def test_finish_account_feeds_the_loaded_rules_to_the_categorizer(
     )
     c.commit()
     feed = [_row_on("4321", "2026-01-01", -100, "CAFE")]
-    _finish_account(c, _connection_row(), 2, SyncResult(rows=feed), 1)
-    assert seen[0] == {
-        "IN": [],
-        "OUT": [CategoryRule(category_id=9, name="Food", keywords=["cafe"])],
-    }
+    _finish_account(SyncContext(c, _connection_row(), {}, None, 1), 2, SyncResult(rows=feed))
+    assert seen[0].signs == {9: -1}
+    assert seen[0].keywords == [(9, ["cafe"])]
     c.close()
 
 
@@ -485,7 +497,7 @@ def test_finish_account_applies_the_rules_under_the_names_the_query_reports(
         _row_on("4321", "2026-01-01", -100, "CAFE MORNING"),
         _row_on("4321", "2026-01-02", -200, "pharmacy"),
     ]
-    _finish_account(c, _connection_row(), 2, SyncResult(rows=rows), 1)
+    _finish_account(SyncContext(c, _connection_row(), {}, None, 1), 2, SyncResult(rows=rows))
     assert [
         (int(entry[0]), entry[1])
         for entry in c.execute("SELECT amount, category_id FROM transactions ORDER BY id")
@@ -549,7 +561,7 @@ def test_route_rows_splits_a_feed_and_reports_only_the_stray_tail(
     c = _db(tmp_path)
     _bind_tails(c, 2, "4321")
     _link_account(c, 3, "second", 2, "8888")
-    routed, unmapped, _currencies = _route_rows(
+    routed, unmapped = _route_rows(
         c, 1, 2, [_sync_row("4321"), _sync_row("8888"), _sync_row("8888"), _sync_row("5150")]
     )
     assert {account_id: len(rows) for account_id, rows in routed.items()} == {2: 2, 3: 2}
@@ -588,7 +600,9 @@ def _install_runner(
 
 
 def _context(c: dbmod.DatabaseConnection, **overrides: Cell) -> SyncContext:
-    """Build a sync context for connection 1 owned by user 1."""
+    """
+    Build a sync context for connection 1 owned by user 1.
+    """
     return SyncContext(
         connection=c,
         row=_connection_row(**overrides),
@@ -613,7 +627,7 @@ def test_route_rows_keeps_a_longer_card_on_its_four_digit_tail(
     _link_account(c, 3, "second", 2, "7777")
     stray_one = _sync_row("3456")
     stray_two = _sync_row("1345 6")
-    routed, unmapped, _currencies = _route_rows(c, 1, 2, [_sync_row("7777"), stray_one, stray_two])
+    routed, unmapped = _route_rows(c, 1, 2, [_sync_row("7777"), stray_one, stray_two])
     assert {account_id: len(rows) for account_id, rows in routed.items()} == {2: 2, 3: 1}
     assert unmapped == {"3456": 2}
     c.close()
@@ -632,7 +646,7 @@ def test_route_rows_reads_every_tail_from_a_multi_tail_binding(
     """
     c = _db(tmp_path)
     _link_account(c, 3, "second", 2, "3456,7890")
-    routed, unmapped, _currencies = _route_rows(c, 1, 2, [_sync_row("3456"), _sync_row("7890")])
+    routed, unmapped = _route_rows(c, 1, 2, [_sync_row("3456"), _sync_row("7890")])
     assert {account_id: len(rows) for account_id, rows in routed.items()} == {3: 2}
     assert unmapped == {}
     c.close()
@@ -653,7 +667,7 @@ def test_route_rows_falls_back_when_a_tail_is_bound_to_two_accounts(
     _bind_tails(c, 2, "4321")
     _link_account(c, 3, "second", 2, "7777")
     _link_account(c, 4, "third", 3, "4321")
-    routed, unmapped, _currencies = _route_rows(c, 1, 2, [_sync_row("7777"), _sync_row("4321")])
+    routed, unmapped = _route_rows(c, 1, 2, [_sync_row("7777"), _sync_row("4321")])
     assert {account_id: len(rows) for account_id, rows in routed.items()} == {2: 1, 3: 1}
     assert unmapped == {"4321": 1}
     c.close()
@@ -703,7 +717,13 @@ def test_sync_accounts_parks_the_login_on_the_account_that_asked_for_a_code(
     """
     c = _db(tmp_path)
     _link_account(c, 3, "second", 2)
-    runner = _install_runner(monkeypatch, [([_sync_row("4321")], None), SmsRequiredError()])
+    runner = _install_runner(
+        monkeypatch,
+        [
+            ([_sync_row("4321")], None),
+            SmsRequiredError(ConnectorChallenge(kind="code", prompt="Enter code")),
+        ],
+    )
     accounts = [
         LinkedAccount(id=2, name="main", bank_ref=None),
         LinkedAccount(id=3, name="second", bank_ref=None),
@@ -768,7 +788,7 @@ def test_fail_logs_the_connection_and_the_error_it_ran_into(
     c = _db(tmp_path)
     caplog.set_level("WARNING", logger="monori.server.app.routers.connections")
     with pytest.raises(HTTPException) as raised:
-        _fail(c, 1, PublicConnectorError("the bank said no"))
+        _fail(c, _connection_row(), PublicConnectorError("the bank said no"))
     message = "the bank said no"
     assert raised.value.status_code == 502
     assert raised.value.detail == message

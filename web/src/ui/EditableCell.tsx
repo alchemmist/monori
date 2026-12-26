@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from "react";
+import useAmountField from "./useAmountField.js";
 import type { CSSProperties, ReactNode } from "react";
 
 interface EditableCellProps {
+    currency?: boolean;
     draft?: string | null;
     display?: ReactNode;
     onCommit: (value: string) => void;
@@ -9,7 +11,8 @@ interface EditableCellProps {
     type?: React.HTMLInputTypeAttribute;
     align?: CSSProperties["textAlign"];
     placeholder?: ReactNode;
-    width?: number | string;
+    mask?: (text: string) => string;
+    hint?: (text: string) => string;
 }
 
 /**
@@ -29,7 +32,9 @@ export default function EditableCell({
     type = "text",
     align = "left",
     placeholder = "—",
-    width,
+    mask,
+    hint,
+    currency = false,
 }: EditableCellProps) {
     const [editing, setEditing] = useState(false);
     const [value, setValue] = useState("");
@@ -53,23 +58,51 @@ export default function EditableCell({
     };
 
     if (editing) {
+        if (currency)
+            return (
+                <AmountEditor
+                    label={label}
+                    value={value}
+                    setValue={setValue}
+                    commit={commit}
+                    cancel={() => setEditing(false)}
+                />
+            );
+        const suffix = hint?.(value) ?? "";
         return (
-            <input
-                ref={inputRef}
-                type={type}
-                className="tx-edit__input"
-                aria-label={label}
-                style={{ textAlign: align, width }}
-                value={value}
-                onChange={(e) => setValue(e.target.value)}
-                onBlur={commit}
-                onKeyDown={(e) => {
-                    // the ledger listens for keys too, so keep them in here
-                    e.stopPropagation();
-                    if (e.key === "Enter") commit();
-                    if (e.key === "Escape") setEditing(false);
-                }}
-            />
+            <>
+                <input
+                    ref={inputRef}
+                    type={type}
+                    className="tx-edit__input"
+                    aria-label={label}
+                    style={{ textAlign: align }}
+                    value={value}
+                    inputMode={mask ? "numeric" : undefined}
+                    onChange={(e) => {
+                        const input = e.currentTarget;
+                        // Leave the caret in place when correcting a segment in the middle.
+                        setValue(
+                            mask && input.selectionStart === input.value.length
+                                ? mask(input.value)
+                                : input.value,
+                        );
+                    }}
+                    onBlur={commit}
+                    onKeyDown={(e) => {
+                        // the ledger listens for keys too, so keep them in here
+                        e.stopPropagation();
+                        if (e.key === "Enter") commit();
+                        if (e.key === "Escape") setEditing(false);
+                    }}
+                />
+                {suffix !== "" && (
+                    <span className="tx-edit__hint" aria-hidden="true">
+                        <span>{value}</span>
+                        {suffix}
+                    </span>
+                )}
+            </>
         );
     }
 
@@ -80,7 +113,7 @@ export default function EditableCell({
             role="button"
             tabIndex={0}
             aria-label={label}
-            style={{ textAlign: align, minWidth: width }}
+            style={{ textAlign: align }}
             onClick={start}
             onKeyDown={(e) => {
                 if (e.key === "Enter" || e.key === " ") {
@@ -90,6 +123,44 @@ export default function EditableCell({
             }}
         >
             {empty ? placeholder : display}
+        </span>
+    );
+}
+
+function AmountEditor({
+    label,
+    value,
+    setValue,
+    commit,
+    cancel,
+}: {
+    label: string;
+    value: string;
+    setValue: (text: string) => void;
+    commit: () => void;
+    cancel: () => void;
+}) {
+    const field = useAmountField(setValue);
+    const { ref } = field;
+    useEffect(() => {
+        ref.current!.focus();
+        ref.current!.select();
+    }, [ref]);
+    return (
+        <span className="tx-amount-editor">
+            <input
+                {...field}
+                className="tx-edit__input"
+                aria-label={label}
+                value={value}
+                onBlur={commit}
+                onKeyDown={(e) => {
+                    e.stopPropagation();
+                    if (e.key === "Enter") commit();
+                    if (e.key === "Escape") cancel();
+                }}
+            />
+            <span aria-hidden="true">&nbsp;₽</span>
         </span>
     );
 }

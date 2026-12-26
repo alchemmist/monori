@@ -6,7 +6,7 @@ describe("BudgetCell", () => {
     it("shows the amount in rubles as a button", () => {
         renderUI(<BudgetCell value={123456} onChange={() => {}} />);
         const cell = screen.getByRole("button");
-        expect(cell).toHaveTextContent("1 235");
+        expect(cell).toHaveTextContent("1 234,56");
         expect(cell).toHaveAttribute("tabindex", "0");
     });
 
@@ -95,4 +95,14 @@ describe("BudgetCell", () => {
         await user.keyboard("{Enter}");
         expect(onChange).toHaveBeenCalledWith(0);
     });
+});
+
+it("does not write an unchanged draft over a live update", async () => {
+    const change = vi.fn();
+    const { user, rerender } = renderUI(<BudgetCell value={10000} onChange={change} />);
+    await user.click(screen.getByRole("button"));
+    rerender(<BudgetCell value={20000} onChange={change} />);
+    await user.tab();
+    expect(change).not.toHaveBeenCalled();
+    expect(screen.getByRole("button")).toHaveTextContent("200");
 });

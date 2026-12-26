@@ -4,13 +4,14 @@ export default {
     // These packages are invoked by Makefile/CI commands or imported from CSS,
     // so Knip cannot discover their usage from the TypeScript module graph.
     ignoreDependencies: [
-        "@fontsource/inter",
+        "@fontsource-variable/inter",
         "@stryker-mutator/core",
         "@stryker-mutator/vitest-runner",
         "htmlhint",
         "markdownlint-cli2",
         "oxlint",
         "oxlint-tsgolint",
+        "postcss",
         "prettier",
     ],
 };

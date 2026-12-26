@@ -10,7 +10,7 @@ from pydantic.dataclasses import dataclass as pydantic_dataclass
 
 from monori.server.app.auth import AuthenticatedUser, current_user
 from monori.server.app.db import begin_write
-from monori.server.app.db_records import TransactionRecord, row_int
+from monori.server.app.db_records import TransactionRecord, db_int, row_int
 from monori.server.app.db_types import DatabaseConnection
 from monori.server.app.deps import TransactionResponse, conn, serialize_tx
 from monori.server.app.importer import tx_hash
@@ -30,6 +30,7 @@ from monori.server.app.transfer_service import (
     candidates,
     detect,
     list_transfers,
+    owned_tx,
     reject,
 )
 from monori.server.app.transfer_service import link as link_pair
@@ -55,6 +56,7 @@ class TransferBody:
     from_account_id: int = Field(alias="fromAccountId")
     to_account_id: int = Field(alias="toAccountId")
     to_amount: Money | None = Field(default=None, gt=0, alias="toAmount")
+    category_id: int | None = Field(default=None, alias="categoryId")
     comment: str = ""
 
 
@@ -65,6 +67,27 @@ class PairBody:
     out_tx_id: int = Field(alias="outTxId")
     in_tx_id: int = Field(alias="inTxId")
     note: str = ""
+
+
+@pydantic_dataclass(config=ConfigDict(extra="forbid", populate_by_name=True))
+class LinkBody(PairBody):
+    """Optional account corrections for an existing pair."""
+
+    original_accounts: tuple[int, int] | None = Field(default=None, alias="originalAccounts")
+    account_names: tuple[str, str] | None = Field(default=None, alias="accountNames")
+    from_account_id: int | None = Field(default=None, alias="fromAccountId")
+    to_account_id: int | None = Field(default=None, alias="toAccountId")
+    category_id: int | None = Field(default=None, alias="categoryId")
+
+
+@pydantic_dataclass(config=ConfigDict(extra="forbid", populate_by_name=True))
+class ConvertBody:
+    """
+    Select the account for the missing transfer leg.
+    """
+
+    account_id: int = Field(alias="accountId")
+    category_id: int | None = Field(default=None, alias="categoryId")
 
 
 @pydantic_dataclass(config=ConfigDict(extra="forbid"))
@@ -146,6 +169,8 @@ def get_transfers(user: Annotated[AuthenticatedUser, Depends(current_user)]) -> 
 def get_suggestions(
     user: Annotated[AuthenticatedUser, Depends(current_user)],
     max_days: Annotated[int, Query(ge=0, le=31, alias="maxDays")] = SUGGEST_DAYS,
+    *,
+    review_accounts: Annotated[bool, Query(alias="reviewAccounts")] = False,
 ) -> SuggestionsResponse:
     """
     Pairs that look like a transfer but that detection would not merge unasked.
@@ -157,7 +182,10 @@ def get_suggestions(
     uid = user.id
     c = conn()
     try:
-        _, pairs = split_confident(candidates(c, uid, max_days))
+        if review_accounts:
+            pairs = candidates(c, uid, max_days, review=True)
+        else:
+            _, pairs = split_confident(candidates(c, uid, max_days))
         ids = sorted({p.out_tx_id for p in pairs} | {p.in_tx_id for p in pairs})
         legs = (
             [
@@ -195,7 +223,7 @@ def create_transfer(
     Handle A transfer is two linked transactions: a negative row on the source account.
 
     and a positive row on the destination, merged into one ``transfers`` entity.
-    Both legs stay uncategorized, so they never count as income or expense.
+    Transfers across the budget boundary retain a category on the budget leg.
     """
     uid = user.id
     if body.amount <= 0:
@@ -246,12 +274,75 @@ def create_transfer(
                     tx_hash(account_id, body.date, amount, description, currency),
                 ),
             )
-            if cur.lastrowid is None:
-                msg = "transaction insert did not return an id"
-                raise RuntimeError(msg)
-            legs.append(cur.lastrowid)
-        transfer_id = link_pair(c, uid, LinkRequest(legs[0], legs[1], note=body.comment))
+            legs.append(db_int(cur.lastrowid, "transaction id"))
+        transfer_id = link_pair(
+            c, uid, LinkRequest(legs[0], legs[1], note=body.comment, category_id=body.category_id)
+        )
         validate_account_valuations(c, [body.from_account_id, body.to_account_id])
+        c.commit()
+        return TransferIdResponse(transfer_id=transfer_id)
+    except LinkError as e:
+        raise HTTPException(400, str(e)) from e
+    finally:
+        c.close()
+
+
+@router.post("/from-transaction/{transaction_id}")
+def convert_transaction(
+    transaction_id: int,
+    body: ConvertBody,
+    user: Annotated[AuthenticatedUser, Depends(current_user)],
+) -> TransferIdResponse:
+    """
+    Preserve an existing transaction and create its opposite leg atomically.
+    """
+    c = conn()
+    try:
+        begin_write(c)
+        original = owned_tx(c, user.id, transaction_id)
+        if original is None:
+            raise HTTPException(404, "unknown transaction")
+        if original.source == "adjustment" or original.amount == 0:
+            raise HTTPException(400, "adjustments and zero amounts cannot become transfers")
+        if not c.execute(
+            "SELECT id FROM accounts WHERE id=? AND user_id=? AND archived=0",
+            (body.account_id, user.id),
+        ).fetchone():
+            raise HTTPException(400, "unknown or archived account")
+        if c.execute(
+            "SELECT 1 FROM refund_links WHERE refund_tx_id=? OR original_tx_id=?",
+            (transaction_id, transaction_id),
+        ).fetchone():
+            raise HTTPException(400, "unlink refunds before converting to a transfer")
+        currency = account_currency(c, body.account_id)
+        amount = convert(c, -original.amount, original.currency, currency, original.date)
+        if not amount:
+            raise HTTPException(422, "opposite transfer amount rounds to zero")
+        cur = c.execute(
+            "INSERT INTO transactions"
+            " (date, amount, currency, base_amount, description, account_id, comment, hash, source)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'transfer')",
+            (
+                original.date,
+                amount,
+                currency,
+                to_base(c, amount, currency, base_currency(c, user.id), original.date),
+                "Transfer",
+                body.account_id,
+                original.comment,
+                tx_hash(body.account_id, original.date, amount, "Transfer", currency),
+            ),
+        )
+        paired_id = db_int(cur.lastrowid, "lastrowid")
+        out_id, in_id = (
+            (paired_id, transaction_id) if original.amount > 0 else (transaction_id, paired_id)
+        )
+        transfer_id = link_pair(
+            c,
+            user.id,
+            LinkRequest(out_id, in_id, note=original.comment, category_id=body.category_id),
+        )
+        validate_account_valuations(c, [body.account_id])
         c.commit()
         return TransferIdResponse(transfer_id=transfer_id)
     except LinkError as e:
@@ -262,21 +353,30 @@ def create_transfer(
 
 @router.post("/link")
 def link_transactions(
-    body: PairBody,
+    body: LinkBody,
     user: Annotated[AuthenticatedUser, Depends(current_user)],
 ) -> TransferIdResponse:
     """
     Merge a pair that is already in the ledger — the usual case for rows the.
 
     bank sent us itself. Nothing is inserted or deleted: both transactions keep.
-    their id and hash, so the next sync still recognizes them.
+    their IDs. Moving a leg recomputes its account-dependent hash.
     """
     c = conn()
     try:
         transfer_id = link_pair(
             c,
             user.id,
-            LinkRequest(body.out_tx_id, body.in_tx_id, note=body.note),
+            LinkRequest(
+                body.out_tx_id,
+                body.in_tx_id,
+                note=body.note,
+                original_accounts=body.original_accounts,
+                account_names=body.account_names,
+                from_account_id=body.from_account_id,
+                to_account_id=body.to_account_id,
+                category_id=body.category_id,
+            ),
         )
         c.commit()
         return TransferIdResponse(transfer_id=transfer_id)

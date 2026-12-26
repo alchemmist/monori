@@ -18,6 +18,7 @@ from monori.server.app.db import DatabaseConnection, begin_write
 from monori.server.app.db_records import AccountRecord, db_int, row_int, row_optional_int, row_str
 from monori.server.app.deps import AccountResponse, conn, serialize_accounts
 from monori.server.app.domain_types import AccountType
+from monori.server.app.finance import balances
 from monori.server.app.importer import tx_hash
 from monori.server.app.money import (
     base_currency,
@@ -40,6 +41,7 @@ class AccountBody:
 
     name: str
     type: AccountType | None = None
+    off_budget: bool = Field(default=False, alias="offBudget")
     icon: str | None = None
     color: str | None = None
     icon_image: str | None = Field(default=None, alias="iconImage")
@@ -70,6 +72,7 @@ class AccountPatch:
 
     name: str | None = None
     type: AccountType | None = None
+    off_budget: bool | None = Field(default=None, alias="offBudget")
     icon: str | None = None
     color: str | None = None
 
@@ -106,7 +109,7 @@ class AccountIdResponse:
 
 def _owned_connection(c: DatabaseConnection, connection_id: int, uid: int) -> None:
     if not c.execute(
-        "SELECT id FROM bank_connections WHERE id=? AND user_id=?",
+        "SELECT id FROM bank_connections WHERE id=? AND user_id=? AND bank<>'fns'",
         (connection_id, uid),
     ).fetchone():
         raise HTTPException(400, "unknown connection")
@@ -156,7 +159,7 @@ class Reorder:
 class ReconcileBody:
     """Represent ReconcileBody."""
 
-    actual_balance: int = Field(alias="actualBalance")
+    actual_balance: Money = Field(alias="actualBalance")
 
 
 @router.get("")
@@ -174,7 +177,8 @@ def list_accounts(
                 AccountRecord.from_row(r)
                 for r in c.execute(
                     "SELECT id, name, type, icon, color, icon_image, currency, sort, archived,"
-                    " opening_balance, opening_date, connection_id, bank_ref, card_tails"
+                    " off_budget, opening_balance, opening_date, connection_id,"
+                    " bank_ref, card_tails"
                     " FROM accounts WHERE user_id=? ORDER BY sort, id",
                     (uid,),
                 )
@@ -217,9 +221,9 @@ def create_account(
         cur = c.execute(
             """
             INSERT INTO accounts
-               (user_id, name, type, icon, color, icon_image, currency, opening_balance,
-                opening_date, sort, connection_id, bank_ref, card_tails)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                (user_id, name, type, icon, color, icon_image, currency, opening_balance,
+                 opening_date, sort, connection_id, bank_ref, card_tails, off_budget)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 uid,
@@ -235,6 +239,7 @@ def create_account(
                 connection_id or None,
                 bank_ref,
                 _clean_tails(body.card_tails or []),
+                int(body.off_budget),
             ),
         )
         created_id = db_int(cur.lastrowid, "id")
@@ -255,10 +260,20 @@ def patch_account(
     uid = user.id
     c = conn()
     try:
+        begin_write(c)
         _require_account(c, account_id, uid)
         _validate_account_patch(patch)
         if patch.currency is not None:
             _reject_currency_relabel(c, account_id, uid, patch.currency)
+        if (
+            patch.off_budget is not None
+            and c.execute(
+                "SELECT 1 FROM accounts WHERE id=? AND off_budget != ?"
+                " AND EXISTS (SELECT 1 FROM transactions WHERE account_id=?)",
+                (account_id, int(patch.off_budget), account_id),
+            ).fetchone()
+        ):
+            raise HTTPException(400, "budget participation cannot change after transactions exist")
         _update_account_fields(c, account_id, uid, patch)
         _update_account_connection(c, account_id, uid, patch.connection_id)
         _update_account_tails(c, account_id, patch.card_tails)
@@ -323,6 +338,10 @@ def _update_account_fields(
     fields = (
         ("UPDATE accounts SET name=? WHERE id=?", patch.name),
         ("UPDATE accounts SET type=? WHERE id=?", patch.type),
+        (
+            "UPDATE accounts SET off_budget=? WHERE id=?",
+            None if patch.off_budget is None else int(patch.off_budget),
+        ),
         ("UPDATE accounts SET icon=? WHERE id=?", patch.icon),
         ("UPDATE accounts SET color=? WHERE id=?", patch.color),
         (
@@ -409,11 +428,19 @@ def delete_account(
     uid = user.id
     c = conn()
     try:
+        begin_write(c)
         if not c.execute(
             "SELECT id FROM accounts WHERE id=? AND user_id=?",
             (account_id, uid),
         ).fetchone():
             raise HTTPException(404, "account not found")
+        if c.execute(
+            "SELECT 1 FROM bank_connections WHERE pending_account_id=? AND user_id=?",
+            (account_id, uid),
+        ).fetchone():
+            raise HTTPException(
+                409, "Finish or cancel the bank sign-in before deleting this account."
+            )
         account_count_row = c.execute(
             "SELECT COUNT(*) AS account_count FROM accounts WHERE user_id=?", (uid,)
         ).fetchone()
@@ -426,14 +453,25 @@ def delete_account(
         if has_tx:
             if reassign_to is None:
                 raise HTTPException(400, "account has transactions; a reassign target is required")
-            if (
-                reassign_to == account_id
-                or not c.execute(
-                    "SELECT id FROM accounts WHERE id=? AND user_id=?",
-                    (reassign_to, uid),
-                ).fetchone()
-            ):
+            target = c.execute(
+                "SELECT a.currency AS source_currency, b.currency AS target_currency,"
+                " a.off_budget AS source_off_budget, b.off_budget AS target_off_budget"
+                " FROM accounts a JOIN accounts b ON b.user_id=a.user_id"
+                " WHERE a.id=? AND b.id=? AND a.id<>b.id AND a.user_id=?",
+                (account_id, reassign_to, uid),
+            ).fetchone()
+            if not target:
                 raise HTTPException(400, "unknown reassign target")
+            if row_str(target, "source_currency") != row_str(target, "target_currency"):
+                raise HTTPException(409, "cannot reassign transactions across currencies")
+            if target["source_off_budget"] != target["target_off_budget"]:
+                raise HTTPException(409, "cannot reassign transactions across the budget boundary")
+            if c.execute(
+                "SELECT 1 FROM transactions a JOIN transactions b ON a.transfer_id=b.transfer_id"
+                " WHERE a.account_id=? AND b.account_id=? LIMIT 1",
+                (account_id, reassign_to),
+            ).fetchone():
+                raise HTTPException(409, "split transfers between these accounts first")
 
             moved = c.execute(
                 "SELECT id, date, amount, currency, description FROM transactions"
@@ -491,31 +529,19 @@ def reconcile_account(
         if not acc:
             raise HTTPException(404, "account not found")
 
-        rows = c.execute(
-            "SELECT date, amount, currency FROM transactions"
-            " WHERE account_id=? AND hidden = 0"
-            " AND (category_id IS NOT NULL OR transfer_id IS NOT NULL"
-            "      OR source IN ('transfer', 'adjustment'))",
-            (account_id,),
-        ).fetchall()
-        total = sum(
-            to_base(
-                c,
-                row_int(row, "amount"),
-                row_str(row, "currency"),
-                row_str(acc, "currency"),
-                row_str(row, "date"),
-            )
-            for row in rows
-        )
-        current = row_int(acc, "opening_balance") + total
-        delta = body.actual_balance - current
+        account = balances(
+            c, uid, {account_id: row_int(acc, "opening_balance")}, {account_id: body.actual_balance}
+        )[account_id]
+        current, delta = account.accepted, account.delta
+        if delta is None:
+            msg = "missing reconciliation result"
+            raise RuntimeError(msg)
         now = datetime.now(UTC)
         adjustment_id = None
         if delta != 0:
             date = now.strftime("%Y-%m-%dT%H:%M:%S")
             desc = "Reconcile adjustment"
-            currency = row_str(acc, "currency")
+            currency = normalize(row_str(acc, "currency"))
             adjustment_id = c.execute(
                 """INSERT INTO transactions
                    (date, amount, currency, base_amount, description, account_id, hash, source)

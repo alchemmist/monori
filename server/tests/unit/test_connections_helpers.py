@@ -34,6 +34,7 @@ from monori.server.app.rates import store_rates
 from monori.server.app.routers.connections import (
     ConnectionRow,
     LinkedAccount,
+    SyncContext,
     _account_since,
     _creds,
     _fail,
@@ -129,7 +130,7 @@ def test_route_rows_reports_every_unbound_tail_in_an_all_stray_feed(tmp_path: Pa
     """
     c = _db(tmp_path)
     _bind_tails(c, 2, "4321")
-    routed, unmapped, _currencies = _route_rows(c, 1, 2, [_sync_row("9999"), _sync_row("8888")])
+    routed, unmapped = _route_rows(c, 1, 2, [_sync_row("9999"), _sync_row("8888")])
     assert set(routed) == {2}
     assert unmapped == {"9999": 1, "8888": 1}
     c.close()
@@ -144,11 +145,11 @@ def test_route_rows_stays_quiet_when_no_row_carries_a_card(tmp_path: Path) -> No
     nothing is reported back.
     """
     c = _db(tmp_path)
-    routed, unmapped, _currencies = _route_rows(c, 1, 2, [_sync_row(""), _sync_row("   ")])
+    routed, unmapped = _route_rows(c, 1, 2, [_sync_row(""), _sync_row("   ")])
     assert set(routed) == {2}
     assert unmapped == {}
     _bind_tails(c, 2, "1234")
-    routed, unmapped, _currencies = _route_rows(c, 1, 2, [_sync_row("1234"), _sync_row("01234")])
+    routed, unmapped = _route_rows(c, 1, 2, [_sync_row("1234"), _sync_row("01234")])
     assert set(routed) == {2}
     assert unmapped == {}
     c.close()
@@ -157,7 +158,7 @@ def test_route_rows_stays_quiet_when_no_row_carries_a_card(tmp_path: Path) -> No
 def test_route_routes_a_fully_bound_feed_to_the_linked_account(tmp_path: Path) -> None:
     c = _db(tmp_path)
     _bind_tails(c, 2, "4321")
-    routed, unmapped, _currencies = _route_rows(c, 1, 2, [_sync_row("4321"), _sync_row("x4321")])
+    routed, unmapped = _route_rows(c, 1, 2, [_sync_row("4321"), _sync_row("x4321")])
     assert set(routed) == {2}
     assert unmapped == {}
     c.close()
@@ -176,9 +177,7 @@ def test_route_rows_never_matches_a_tail_for_a_card_without_digits(
     c = _db(tmp_path)
     c.execute("INSERT INTO accounts (id, user_id, name, sort) VALUES (3, 1, 'acc3', 2)")
     _bind_tails(c, 3, "3456")
-    routed, unmapped, _currencies = _route_rows(
-        c, 1, 2, [_sync_row("card-unknown"), _sync_row("3456")]
-    )
+    routed, unmapped = _route_rows(c, 1, 2, [_sync_row("card-unknown"), _sync_row("3456")])
     assert sorted(routed) == [2, 3]
     assert [r.card for r in routed[3]] == ["3456"]
     assert [r.card for r in routed[2]] == ["card-unknown"]
@@ -195,7 +194,7 @@ def test_route_rows_suppresses_unmapped_for_a_single_distinct_tail(tmp_path: Pat
     """
     c = _db(tmp_path)
     _bind_tails(c, 2, "1234")
-    routed, unmapped, _currencies = _route_rows(c, 1, 2, [_sync_row("01234")])
+    routed, unmapped = _route_rows(c, 1, 2, [_sync_row("01234")])
     assert set(routed) == {2}
     assert unmapped == {}
     c.close()
@@ -210,7 +209,7 @@ def test_route_rows_reports_a_stray_tail_beside_a_bound_single_card(tmp_path: Pa
     """
     c = _db(tmp_path)
     _bind_tails(c, 2, "1234")
-    routed, unmapped, _currencies = _route_rows(c, 1, 2, [_sync_row("01234"), _sync_row("9999")])
+    routed, unmapped = _route_rows(c, 1, 2, [_sync_row("01234"), _sync_row("9999")])
     assert set(routed) == {2}
     assert unmapped == {"9999": 1}
     c.close()
@@ -222,7 +221,7 @@ def test_route_rows_routes_each_card_to_its_bound_account(tmp_path: Path) -> Non
     _bind_tails(c, 2, "4321")
     _bind_tails(c, 3, "8888")
     c.commit()
-    routed, unmapped, _currencies = _route_rows(c, 1, 2, [_sync_row("4321"), _sync_row("8888")])
+    routed, unmapped = _route_rows(c, 1, 2, [_sync_row("4321"), _sync_row("8888")])
     assert set(routed) == {2, 3}
     assert unmapped == {}
     assert len(routed[3]) == 1
@@ -382,14 +381,14 @@ def test_fail_sanitizes_internal_errors_but_keeps_public_ones(
     monkeypatch.setattr(conns, "_mark_error", fake_mark_error)
 
     with pytest.raises(HTTPException) as excinfo:
-        _fail(sqlite3.connect(":memory:"), 42, RuntimeError("raw internal traceback"))
+        _fail(sqlite3.connect(":memory:"), _row(id=42), RuntimeError("raw internal traceback"))
     assert excinfo.value.status_code == 502
     assert excinfo.value.detail == conns.SYNC_FAILED
     assert seen == [(42, conns.SYNC_FAILED)]
 
     seen.clear()
     with pytest.raises(HTTPException) as excinfo:
-        _fail(sqlite3.connect(":memory:"), 7, PublicConnectorError("bank said no"))
+        _fail(sqlite3.connect(":memory:"), _row(), PublicConnectorError("bank said no"))
     assert excinfo.value.status_code == 502
     assert excinfo.value.detail == "bank said no"
     assert seen == [(7, "bank said no")]
@@ -485,16 +484,17 @@ def test_currency_routing_preserves_overrides_batches_and_redelivery_counts(tmp_
         rows = [
             SyncRow("2026-07-01", amount, description, "", "", card, currency=currency)
             for card, currency, description, amount in [
-                ("99991234", None, "Usual", 100),
-                ("99991234", None, "Usual", 100),
-                ("88882345", None, "Other", 200),
-                ("3333", None, "Lari", 400),
+                ("99991234", "", "Usual", 100),
+                ("99991234", "", "Usual", 100),
+                ("88882345", "", "Other", 200),
+                ("3333", "", "Lari", 400),
                 ("3333", "EUR", "Foreign", 100),
-                ("2222", None, "Bound", 300),
+                ("2222", "", "Bound", 300),
             ]
         ]
         c.commit()
-        summaries, unmapped = _finish_account(c, _row(id=1), 2, SyncResult(rows), 1)
+        context = SyncContext(c, _row(id=1), {}, None, 1)
+        summaries, unmapped = _finish_account(context, 2, SyncResult(rows))
         assert unmapped == {"1234": 2, "2345": 1}
         assert [(r.account_id, r.inserted, r.skipped) for r in summaries] == [(2, 2, 2), (1, 2, 0)]
         for summary in summaries:
@@ -516,7 +516,7 @@ def test_currency_routing_preserves_overrides_batches_and_redelivery_counts(tmp_
             ("Lari", "GEL", 50),
             ("Foreign", "EUR", 100),
         ]
-        repeated, _ = _finish_account(c, _row(id=1), 2, SyncResult(rows), 1)
+        repeated, _ = _finish_account(context, 2, SyncResult(rows))
         assert [(r.account_id, r.inserted, r.skipped) for r in repeated] == [(2, 0, 6)]
         assert c.execute("SELECT COUNT(*) FROM transactions").fetchone()[0] == 6
     finally:

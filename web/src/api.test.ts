@@ -1,9 +1,13 @@
+import { ledgers, revisions } from "./engine/ledger.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Mock } from "vitest";
-import { api } from "./api.js";
+import { BudgetBasis, LedgerPage } from "../mfk/mfk_wasm.js";
+import { cursors } from "./live.js";
+import { api, readToken } from "./api.js";
 
 const ok = (body: unknown = {}) => ({
     ok: true,
+    headers: new Headers(),
     json: vi.fn().mockResolvedValue(body),
     blob: vi.fn().mockResolvedValue(new Blob(["x"])),
 });
@@ -59,6 +63,7 @@ const snapshotResponse = {
 };
 
 const responseFor = (url: string, method?: string): unknown => {
+    if (url.startsWith("/api/transfers/from-transaction/")) return { transfer_id: "converted" };
     if (url.startsWith("/api/snapshot")) return snapshotResponse;
     if (url.startsWith("/api/rates/refresh")) return { stored: 12, days: 1, repriced: 2 };
     if (url.startsWith("/api/rates/")) return { code: "USD", day: "2026-02-28", repriced: 1 };
@@ -70,15 +75,19 @@ const responseFor = (url: string, method?: string): unknown => {
             rates: [{ code: "USD", rate: 90, day: "2026-02-28", source: "manual", stale: false }],
         };
     if (url.startsWith("/api/transactions?")) return { total: 0, rows: [] };
+    if (url.endsWith("/keyword-history"))
+        return { token: "preview", current: 1, other: 2, conflicts: [], uncategorized: 3 };
     if (url.endsWith("/splits")) return { splits: [] };
     if (url.includes("/refund-suggestions")) return { rows: [] };
     if (url.endsWith("/refund") && method === "PUT")
         return { ok: true, refundOfId: 1, categoryId: 2 };
     if (url.endsWith("/refund") && method === "DELETE") return { ok: true, categoryId: 2 };
+    if (url === "/api/transactions/bulk") return { affected: 2 };
     if (url === "/api/budgets/bulk") return { set: 1 };
     if (url === "/api/accounts/1/reconciles") return [];
     if (url === "/api/accounts/1/reconcile") return { delta: 0 };
-    if (url === "/api/transfers/suggestions") return { rows: [], transactions: [] };
+    if (url === "/api/transfers/suggestions?reviewAccounts=true")
+        return { rows: [], transactions: [] };
     if (url === "/api/transfers/detect") return { merged: [], suggested: 0 };
     if (url.endsWith("/with-legs")) return { deleted: 2 };
     if (url === "/api/transfers" || url === "/api/transfers/link") return { transfer_id: "t" };
@@ -211,6 +220,13 @@ const ENDPOINTS: Endpoint[] = [
         { categoryId: 1, year: 2026, month: 1, amount: 10 },
     ],
     [
+        "bulkTransactions",
+        () => api.bulkTransactions("delete", [1, 2], [null, null]),
+        "/api/transactions/bulk",
+        "POST",
+        { action: "delete", ids: [1, 2], expected: [null, null] },
+    ],
+    [
         "bulkBudgets",
         () => api.bulkBudgets([{ categoryId: 1, year: 2026, month: 1, amount: 10 }]),
         "/api/budgets/bulk",
@@ -332,6 +348,20 @@ const ENDPOINTS: Endpoint[] = [
         "POST",
         { fromAccountId: 1, toAccountId: 2, amount: 10, date: "2026-01-01" },
     ],
+    [
+        "convertToTransfer",
+        () => api.convertToTransfer(42, 7),
+        "/api/transfers/from-transaction/42",
+        "POST",
+        { accountId: 7 },
+    ],
+    [
+        "convertToTransfer with budget category",
+        () => api.convertToTransfer(42, 7, 3),
+        "/api/transfers/from-transaction/42",
+        "POST",
+        { accountId: 7, categoryId: 3 },
+    ],
     ["splitTransfer", () => api.splitTransfer("t"), "/api/transfers/t", "DELETE", undefined],
     [
         "deleteTransferWithLegs",
@@ -350,7 +380,7 @@ const ENDPOINTS: Endpoint[] = [
     [
         "transferSuggestions",
         () => api.transferSuggestions(),
-        "/api/transfers/suggestions",
+        "/api/transfers/suggestions?reviewAccounts=true",
         undefined,
         undefined,
     ],
@@ -375,6 +405,20 @@ const ENDPOINTS: Endpoint[] = [
         "/api/categories/1",
         "PATCH",
         { name: "Home" },
+    ],
+    [
+        "keywordHistory",
+        () => api.keywordHistory(1),
+        "/api/categories/1/keyword-history",
+        "POST",
+        {},
+    ],
+    [
+        "keywordHistory apply",
+        () => api.keywordHistory(1, { token: "preview", overwrite: true }),
+        "/api/categories/1/keyword-history",
+        "POST",
+        { token: "preview", overwrite: true },
     ],
     ["archiveGoal", () => api.archiveGoal(7), "/api/categories/7/archive-goal", "POST", {}],
     ["deleteCategory", () => api.deleteCategory(1), "/api/categories/1", "DELETE", undefined],
@@ -446,6 +490,33 @@ const ENDPOINTS: Endpoint[] = [
         { bank: "bank", kind: "browser", credentials: {} },
     ],
     ["deleteConnection", () => api.deleteConnection(1), "/api/connections/1", "DELETE", undefined],
+    [
+        "syncConnection period",
+        () => api.syncConnection(1, { kind: "custom", start: "2024-02-29", end: "2024-03-01" }),
+        "/api/connections/1/sync",
+        "POST",
+        { period: { kind: "custom", start: "2024-02-29", end: "2024-03-01" } },
+    ],
+    [
+        "sync only the selected account",
+        () =>
+            api.syncConnection(
+                1,
+                { kind: "custom", start: "2024-02-29", end: "2024-03-01" },
+                undefined,
+                18,
+            ),
+        "/api/connections/1/sync",
+        "POST",
+        { accountId: 18, period: { kind: "custom", start: "2024-02-29", end: "2024-03-01" } },
+    ],
+    [
+        "answer scoped challenge",
+        () => api.submitConnectionSms(1, "1234", "question"),
+        "/api/connections/1/sms",
+        "POST",
+        { code: "1234", challengeId: "question" },
+    ],
     ["syncConnection", () => api.syncConnection(1), "/api/connections/1/sync", "POST", undefined],
     [
         "submitConnectionSms",
@@ -533,6 +604,543 @@ describe("api", () => {
     });
     afterEach(() => {
         vi.unstubAllGlobals();
+    });
+
+    function bootstrapFrame(start = new Date().getFullYear() - 1) {
+        const year = new Date().getFullYear();
+        const metadata = new TextEncoder().encode(
+            JSON.stringify({
+                accounts: [],
+                categories: [],
+                groups: [],
+                budgets: [],
+                connections: [],
+                baseCurrency: "RUB",
+                rates: [],
+                transactionsTotal: 12,
+                first: year - 1,
+                last: year,
+                start,
+                counts: { usage: 1 },
+                year,
+            }),
+        );
+        const months = start === year ? 12 : 24;
+        const table = [1n, 0n, 0n, ...Array<bigint>(months * 6).fill(0n)];
+        table[3] = -901n;
+        table[3 + (months - 12) * 6] = 123456789012345n;
+        const frame = new Uint8Array(16 + metadata.length + table.length * 8 + 4);
+        frame.set(new TextEncoder().encode("MBV2"));
+        const bytes = new DataView(frame.buffer);
+        bytes.setUint32(4, metadata.length, true);
+        bytes.setUint32(8, table.length * 8, true);
+        bytes.setUint32(12, 4, true);
+        frame.set(metadata, 16);
+        table.forEach((value, i) => bytes.setBigInt64(16 + metadata.length + i * 8, value, true));
+        frame.set([0, 255, 42, 128], frame.length - 4);
+        return frame;
+    }
+
+    it("decodes the initial and carry-in year without initializing WASM", async () => {
+        fetch.mockResolvedValueOnce(new Response(bootstrapFrame()));
+        const snapshot = await api.snapshot({ budgetFloor: 2020 });
+        const year = new Date().getFullYear();
+        expect(fetch.mock.calls.at(-1)?.[0]).toBe(`/api/budgets/view?floor=2020&year=${year}`);
+        expect(snapshot.budgetView?.initial?.year).toBe(year);
+        expect(snapshot.budgetView?.initial?.results.size).toBe(2);
+        expect(snapshot.budgetView?.initial?.results.get(year - 1)?.income[0]).toBe(-901);
+        expect(snapshot.budgetView?.initial?.results.get(year)?.income[0]).toBe(123456789012345);
+        expect(snapshot.budgetView?.packet).toEqual(Uint8Array.of(0, 255, 42, 128));
+    });
+
+    it("decodes a first year without inventing a preceding year", async () => {
+        const year = new Date().getFullYear();
+        fetch.mockResolvedValueOnce(new Response(bootstrapFrame(year)));
+        const snapshot = await api.snapshot({ budgetFloor: year });
+        expect([...snapshot.budgetView!.initial!.results.keys()]).toEqual([year]);
+    });
+
+    it("rejects a header-only initial table starting after the requested year", async () => {
+        const source = bootstrapFrame(new Date().getFullYear() + 1);
+        const metadataSize = new DataView(source.buffer).getUint32(4, true);
+        const frame = new Uint8Array(16 + metadataSize + 24 + 4);
+        frame.set(source.subarray(0, 16 + metadataSize + 24));
+        new DataView(frame.buffer).setUint32(8, 24, true);
+        frame.set(source.subarray(-4), frame.length - 4);
+        fetch.mockResolvedValueOnce(new Response(frame));
+        await expect(api.snapshot({ budgetFloor: 2020 })).rejects.toThrow(
+            "Invalid budget view year",
+        );
+    });
+
+    it.each([
+        "short",
+        "header",
+        "metadata",
+        "table",
+        "packet",
+        "version",
+        "unsafe",
+        "shape",
+        "year",
+        "utf8",
+        "trailing",
+    ])("rejects malformed bootstrap %s before publishing a snapshot", async (fault) => {
+        let frame = bootstrapFrame();
+        const bytes = new DataView(frame.buffer);
+        const start = 16 + bytes.getUint32(4, true);
+        if (fault === "short") frame = frame.slice(0, 7);
+        if (fault === "header") frame = frame.slice(0, 12);
+        if (fault === "metadata") bytes.setUint32(4, frame.length, true);
+        if (fault === "table") {
+            bytes.setUint32(8, bytes.getUint32(8, true) + 1, true);
+            bytes.setUint32(12, 3, true);
+        }
+        if (fault === "packet") {
+            bytes.setUint32(12, 0, true);
+            frame = frame.slice(0, -4);
+        }
+        if (fault === "trailing") {
+            const longer = new Uint8Array(frame.length + 1);
+            longer.set(frame);
+            frame = longer;
+        }
+        if (fault === "utf8") {
+            const text = new TextDecoder().decode(frame.subarray(16, start));
+            frame[16 + text.indexOf('"usage"') + 1] = 255;
+        }
+        if (fault === "version") bytes.setUint32(0, 0);
+        if (fault === "unsafe") bytes.setBigInt64(start + 24, 9007199254740992n, true);
+        if (fault === "shape") bytes.setBigInt64(start + 8, 1n, true);
+        if (fault === "year") {
+            const text = new TextDecoder().decode(frame.subarray(16, start));
+            frame.set(
+                new TextEncoder().encode(
+                    text.replace(`\"year\":${new Date().getFullYear()}`, '\"year\":1000'),
+                ),
+                16,
+            );
+        }
+        fetch.mockResolvedValueOnce(new Response(frame));
+        await expect(api.snapshot({ budgetFloor: 2020 })).rejects.toThrow();
+    });
+
+    it("decodes editor metadata and retains the exact packet and live cursor", async () => {
+        const metadata = new TextEncoder().encode(
+            JSON.stringify({
+                accounts: [],
+                categories: [],
+                groups: [],
+                connections: [],
+                budgets: [],
+                baseCurrency: "RUB",
+                rates: [],
+                transactionsTotal: 12,
+                first: 2018,
+                last: 2027,
+                start: 2017,
+                counts: { 3: 2 },
+            }),
+        );
+        const frame = new Uint8Array(8 + metadata.length + 4);
+        frame.set(new TextEncoder().encode("MBV1"));
+        new DataView(frame.buffer).setUint32(4, metadata.length, true);
+        frame.set(metadata, 8);
+        frame.set([0, 255, 42, 128], 8 + metadata.length);
+        fetch.mockResolvedValueOnce(
+            new Response(frame, { headers: { "X-Monori-Cursor": "next" } }),
+        );
+        const snapshot = await api.snapshot({ budgetFloor: 2020 });
+        expect(cursors.get(snapshot)).toBe("next");
+        expect(snapshot.budgetView?.packet).toEqual(Uint8Array.of(0, 255, 42, 128));
+        expect(snapshot.transactions).toEqual([]);
+        expect(snapshot.transactionsTotal).toBe(12);
+        expect(snapshot.budgetView?.counts).toEqual({ 3: 2 });
+        frame[0] = 0;
+        fetch.mockResolvedValueOnce(new Response(frame));
+        await expect(api.snapshot({ budgetFloor: 2020 })).rejects.toThrow("Invalid budget view");
+        fetch.mockResolvedValueOnce(new Response(null, { status: 503 }));
+        await expect(api.snapshot({ budgetFloor: 2020 })).rejects.toThrow("503");
+        for (const status of [404, 422]) {
+            fetch.mockResolvedValueOnce(new Response(null, { status }));
+            expect(await api.snapshot({ budgetFloor: 2020, light: true })).toEqual(
+                snapshotResponse,
+            );
+            expect(fetch.mock.calls.at(-1)?.[0]).toBe("/api/snapshot?light=1");
+        }
+    });
+
+    it("passes the native MFKB v1 packet directly to WASM and keeps API errors", async () => {
+        localStorage.setItem("monori_token", "basis-user");
+        const packet = Uint8Array.of(
+            77,
+            70,
+            75,
+            66,
+            1,
+            2,
+            240,
+            251,
+            2,
+            3,
+            82,
+            85,
+            66,
+            1,
+            1,
+            49,
+            1,
+            1,
+            1,
+            50,
+            1,
+            49,
+            0,
+            0,
+            0,
+            0,
+            0,
+        );
+        fetch.mockResolvedValueOnce({ ok: true, arrayBuffer: async () => packet.buffer });
+        const basis = new BudgetBasis(await api.budgetBasis("2026-01"));
+        expect(fetch).toHaveBeenCalledWith("/api/budgets/basis?floor=2026-01", {
+            headers: { Authorization: "Bearer basis-user" },
+        });
+        expect([...basis.table("2026-01", [2n, 2026n, 1n, 123n])]).toEqual([
+            1n,
+            1n,
+            1n,
+            2n,
+            1n,
+            123n,
+            0n,
+            123n,
+            0n,
+            123n,
+            0n,
+            123n,
+            0n,
+            0n,
+            -123n,
+            123n,
+            0n,
+            0n,
+        ]);
+        basis.free();
+        fetch.mockResolvedValueOnce({
+            ok: false,
+            status: 422,
+            json: async () => ({ detail: "currency_mismatch" }),
+        });
+        await expect(api.budgetBasis("2026-01")).rejects.toThrow("currency_mismatch");
+    });
+
+    // Load the endpoint table and its response validators together, as on a fresh page.
+    const freshClient = async () => {
+        vi.resetModules();
+        return (await import("./api.js")).api;
+    };
+
+    it("creates and resolves private transaction links", async () => {
+        fetch
+            .mockResolvedValueOnce(ok({ link: "selection" }))
+            .mockResolvedValueOnce(ok({ ids: [3, 4], size: 2 }));
+        const client = await freshClient();
+        const { link } = await client.createTransactionLink([3, 4]);
+        expect(fetch).toHaveBeenCalledWith(
+            "/api/transaction-links",
+            expect.objectContaining({ method: "POST", body: JSON.stringify({ ids: [3, 4] }) }),
+        );
+        expect(await client.resolveTransactionLink(link)).toEqual({ ids: [3, 4], size: 2 });
+        expect(fetch.mock.calls[1]?.[0]).toBe("/api/transaction-links/selection");
+    });
+
+    it("creates and revokes MCP credentials with the signed-in session", async () => {
+        localStorage.setItem("monori_token", "session");
+        fetch.mockResolvedValueOnce(ok({ token: "personal" }));
+        expect(await api.rotateMcpToken()).toEqual({ token: "personal" });
+        const headers = { Authorization: "Bearer session" };
+        expect(fetch).toHaveBeenLastCalledWith("/api/mcp-token", { method: "POST", headers });
+        await api.revokeMcpToken();
+        expect(fetch).toHaveBeenLastCalledWith("/api/mcp-token", { method: "DELETE", headers });
+        fetch.mockResolvedValueOnce({ ok: false });
+        await expect(api.revokeMcpToken()).rejects.toThrow("Could not revoke MCP access");
+        fetch.mockResolvedValueOnce(ok({}));
+        await expect(api.rotateMcpToken()).rejects.toThrow();
+    });
+
+    it("returns validated history counts and rejects incomplete previews", async () => {
+        const client = await freshClient();
+        expect(await client.keywordHistory(1)).toEqual({
+            token: "preview",
+            current: 1,
+            other: 2,
+            conflicts: [],
+            uncategorized: 3,
+        });
+        fetch.mockResolvedValueOnce(ok({ token: "incomplete" }));
+        await expect(client.keywordHistory(1)).rejects.toThrow();
+    });
+
+    it("requests an uncached PNG preview and rejects non-image responses", async () => {
+        const client = await freshClient();
+        const signal = new AbortController().signal;
+        const response = ok();
+        response.headers.set("content-type", "Image/PNG; charset=binary");
+        fetch.mockResolvedValueOnce(response).mockResolvedValueOnce(ok());
+        expect(await client.browserPreview(7, "current-run", signal)).toBeInstanceOf(Blob);
+        expect(fetch).toHaveBeenCalledWith(
+            "/api/connections/7/sync/preview-image",
+            expect.objectContaining({
+                method: "POST",
+                cache: "no-store",
+                signal,
+                headers: { "X-Sync-Run-Id": "current-run" },
+            }),
+        );
+        await expect(client.browserPreview(7, "current-run", signal)).rejects.toThrow(
+            "Browser preview unavailable",
+        );
+    });
+
+    it("retries a starting browser without resubmitting the sync", async () => {
+        const client = await freshClient();
+        const response = ok();
+        response.headers.set("content-type", "image/png");
+        fetch
+            .mockResolvedValueOnce(new Response(null, { status: 409 }))
+            .mockResolvedValueOnce(response);
+        await client.browserPreview(7, "request:fixture", new AbortController().signal);
+        expect(fetch).toHaveBeenCalledTimes(2);
+        expect(fetch.mock.calls[0]).toEqual(fetch.mock.calls[1]);
+    });
+
+    it("previews dates without reserving a request and reports missing sources", async () => {
+        const client = await freshClient();
+        const period = { kind: "incremental" } as const;
+        const rows = [{ accountId: 1, requested: { start: "2024-02-29", end: "2024-03-01" } }];
+        fetch.mockResolvedValueOnce(ok(rows));
+        expect(await client.previewSync(7, period)).toEqual(rows);
+        expect(fetch).toHaveBeenCalledWith("/api/connections/7/sync/preview", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ period }),
+        });
+        fetch.mockResolvedValueOnce(ok(rows));
+        expect(await client.previewSync(7, period, 1)).toEqual(rows);
+        expect(fetch).toHaveBeenLastCalledWith(
+            "/api/connections/7/sync/preview",
+            expect.objectContaining({ body: JSON.stringify({ period, accountId: 1 }) }),
+        );
+        fetch.mockResolvedValueOnce({
+            ...ok({ detail: { reason: "missing_baseline", accountIds: [1, 3] } }),
+            ok: false,
+            status: 409,
+        });
+        await expect(client.previewSync(7, period)).rejects.toThrow(/#1, #3/);
+        fetch.mockResolvedValueOnce(
+            ok([{ accountId: 1, requested: { start: "2024-03-01", end: "2024-02-29" } }]),
+        );
+        await expect(client.previewSync(7, period)).rejects.toThrow();
+        fetch.mockResolvedValueOnce(ok([{ accountId: 1, requested: null }]));
+        await expect(client.previewSync(7, period)).rejects.toThrow();
+    });
+    it("accepts one-day gaps alongside covered sources and multiple delivered windows", async () => {
+        const client = await freshClient();
+        const requested = { start: "2024-02-29", end: "2024-02-29" };
+        const period = { kind: "next_gap", ...requested } as const;
+        const preview = [
+            { accountId: 1, requested: null },
+            { accountId: 2, requested },
+        ];
+        const periods = [
+            { accountId: 2, requested, outcome: "empty" },
+            { accountId: 3, requested, outcome: "partial" },
+        ];
+        const complete = {
+            status: "connected",
+            inserted: 0,
+            skipped: 0,
+            accounts: [],
+            dateFrom: null,
+            dateTo: null,
+            unmappedTails: [],
+            periods,
+        };
+        fetch
+            .mockResolvedValueOnce(ok(preview))
+            .mockResolvedValueOnce(ok(complete))
+            .mockResolvedValueOnce(ok(complete));
+        expect(await client.previewSync(7, period)).toEqual(preview);
+        expect(await client.syncConnection(7, period)).toEqual(complete);
+        expect(await client.backgroundSync(7, { period, key: undefined })).toEqual(complete);
+        for (const [, options] of fetch.mock.calls) {
+            expect(options.headers).toStrictEqual({ "Content-Type": "application/json" });
+            expect(options.body).toBe(JSON.stringify({ period }));
+        }
+        fetch.mockResolvedValueOnce(ok({ ...complete, periods: [] }));
+        await expect(client.syncConnection(7, period)).rejects.toThrow();
+    });
+    it("accepts final source and window counters equal to their totals", async () => {
+        const client = await freshClient();
+        const final = {
+            runId: "a0000000-1234-4abc-8123-123456789abc",
+            stage: "completed",
+            sourceCount: 2,
+            committedSources: 2,
+            inserted: 0,
+            skipped: 0,
+            windows: {
+                total: 3,
+                committed: 3,
+                last: {
+                    accountId: 2,
+                    requested: { start: "2024-02-29", end: "2024-02-29" },
+                    outcome: "empty",
+                },
+            },
+        };
+        fetch.mockResolvedValueOnce(ok(final));
+        expect(await client.syncProgress(7)).toEqual(final);
+    });
+    it("validates schedule status and sends only the selected interval", async () => {
+        const client = await freshClient();
+        const path = "/api/connections/7/sync/schedule";
+        const status = {
+            hours: 12,
+            timezone: "UTC",
+            enabled: true,
+            outcome: "scheduled",
+            nextAt: "2026-03-01T10:00:00Z",
+        };
+        fetch
+            .mockResolvedValueOnce(ok(null))
+            .mockResolvedValueOnce(ok(status))
+            .mockResolvedValueOnce({ status: 204, ok: true })
+            .mockResolvedValueOnce(ok({ ...status, nextAt: null }))
+            .mockResolvedValueOnce(ok({ ...status, hours: 3 }))
+            .mockResolvedValueOnce(ok({ ...status, nextAt: undefined }))
+            .mockResolvedValueOnce(ok({ ...status, enabled: false }))
+            .mockResolvedValueOnce({ ...ok({ detail: "not found" }), ok: false, status: 404 });
+        expect(await client.syncSchedule(7)).toBeNull();
+        expect(await client.setSyncSchedule(7, 12)).toEqual(status);
+        expect(fetch).toHaveBeenLastCalledWith(path, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: '{"hours":12}',
+        });
+        await client.deleteSyncSchedule(7);
+        expect(fetch).toHaveBeenLastCalledWith(path, { method: "DELETE", headers: {} });
+        await expect(client.syncSchedule(7)).rejects.toThrow();
+        await expect(client.syncSchedule(7)).rejects.toThrow();
+        await expect(client.setSyncSchedule(7, 12)).rejects.toThrow();
+        await expect(client.setSyncSchedule(7, 12)).rejects.toThrow();
+        await expect(client.deleteSyncSchedule(7)).rejects.toThrow(/not found/);
+    });
+    it("binds a background key only to the initial request and rejects impossible window counts", async () => {
+        const client = await freshClient();
+        const runId = "a0000000-1234-4abc-8123-123456789abc";
+        const windows = { total: 2, committed: 1, last: null };
+        const result = {
+            runId,
+            stage: "running",
+            sourceCount: 1,
+            committedSources: 0,
+            inserted: 1,
+            skipped: 0,
+            windows,
+        };
+        const period = { kind: "incremental" } as const;
+        const answer = { code: "1234", challengeId: "otp" };
+        fetch
+            .mockResolvedValueOnce(ok(result))
+            .mockResolvedValueOnce(ok(result))
+            .mockResolvedValueOnce(ok({ ...result, windows: { ...windows, committed: 3 } }));
+        expect(await client.backgroundSync(7, { period, key: runId, accountId: 18 })).toEqual(
+            result,
+        );
+        expect(fetch).toHaveBeenLastCalledWith("/api/connections/7/sync?background=true", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "Idempotency-Key": runId },
+            body: JSON.stringify({ period, accountId: 18 }),
+        });
+        await client.backgroundSync(7, answer);
+        expect(fetch.mock.calls[1]![1].headers).not.toHaveProperty("Idempotency-Key");
+        expect(fetch).toHaveBeenLastCalledWith("/api/connections/7/sms?background=true", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(answer),
+        });
+        await expect(client.syncProgress(7)).rejects.toThrow();
+    });
+    it("validates background snapshots and scopes resume and cancellation", async () => {
+        const client = await freshClient();
+        const runId = "a0000000-1234-4abc-8123-123456789abc";
+        const progress = {
+            runId,
+            stage: "running",
+            sourceCount: 1,
+            committedSources: 0,
+            inserted: 0,
+            skipped: 0,
+        };
+        fetch
+            .mockResolvedValueOnce(ok(progress))
+            .mockResolvedValueOnce(ok(progress))
+            .mockResolvedValueOnce(ok({ cancelled: 7 }))
+            .mockResolvedValueOnce(ok({ ...progress, committedSources: 2 }));
+        expect(await client.backgroundSync(7, { runId })).toEqual(progress);
+        expect(fetch.mock.calls[0]![0]).toBe(
+            `/api/connections/7/sync/${runId}/resume?background=true`,
+        );
+        expect(await client.syncProgress(7)).toEqual(progress);
+        await client.cancelConnectionSync(7, runId);
+        expect(fetch.mock.calls[2]![0]).toBe(`/api/connections/7/cancel?run_id=${runId}`);
+        await expect(client.syncProgress(7)).rejects.toThrow();
+    });
+    it("binds foreground close only to valid run headers from the matching response", async () => {
+        const client = await freshClient();
+        const body = { status: "awaiting_sms", message: null, challenge: null };
+        const first = crypto.randomUUID();
+        const second = crypto.randomUUID();
+        for (const id of [first, second, "invalid"]) {
+            const response = ok(body);
+            response.headers.set("X-Sync-Run-Id", id);
+            fetch.mockResolvedValueOnce(response);
+        }
+        expect(await client.syncConnection(7)).toEqual({ ...body, cancelRunId: first });
+        expect(await client.submitConnectionSms(7, "0000")).toEqual({
+            ...body,
+            cancelRunId: second,
+        });
+        expect(await client.syncConnection(7)).toEqual(body);
+    });
+
+    it("sends retry identity only for a finite window", async () => {
+        const client = await freshClient();
+        const key = "a0000000-1234-4abc-8123-123456789abc";
+        await client.syncConnection(1, { kind: "preset", value: "last_7_days" }, key);
+        await client.syncConnection(1);
+        await client.submitConnectionSms(1, "0123", "second");
+        expect(fetch.mock.calls[2]![1].body).toBe(
+            JSON.stringify({ code: "0123", challengeId: "second" }),
+        );
+        expect(fetch.mock.calls[2]![1].headers["Idempotency-Key"]).toBeUndefined();
+        expect(fetch.mock.calls[0]![1].headers["Idempotency-Key"]).toBe(key);
+        expect(fetch.mock.calls[1]![1].headers["Idempotency-Key"]).toBeUndefined();
+        await client.syncConnection(1, undefined, key);
+        expect(fetch.mock.calls[3]![1].headers["X-Sync-Preview-Key"]).toBe(key);
+        expect(fetch.mock.calls[3]![1].body).toBeUndefined();
+    });
+
+    it("returns the created transfer identifier after converting a transaction", async () => {
+        fetch.mockResolvedValueOnce(ok({ transfer_id: "converted-42" }));
+        expect(await api.convertToTransfer(42, 7)).toEqual({ transferId: "converted-42" });
+        expect(fetch).toHaveBeenCalledOnce();
+        const [url, options] = fetch.mock.calls[0]!;
+        expect(url).toBe("/api/transfers/from-transaction/42");
+        expect(options.method).toBe("POST");
+        expect(JSON.parse(requireString(options.body))).toEqual({ accountId: 7 });
     });
 
     it.each(ENDPOINTS)(
@@ -623,6 +1231,116 @@ describe("api", () => {
         expect(fetch.mock.calls[0]![1].headers).toEqual({});
     });
 
+    it("decodes a binary snapshot seed and publishes only complete native ledgers", async () => {
+        const media = "application/vnd.monori.snapshot";
+        const frame = (total: number, magic = "MFKS") => {
+            const metadata = new TextEncoder().encode(
+                JSON.stringify({
+                    ...snapshotResponse,
+                    transactions: undefined,
+                    transactionsTotal: total,
+                }),
+            );
+            const buffer = new Uint8Array(8 + metadata.length + 7);
+            buffer.set(new TextEncoder().encode(magic));
+            new DataView(buffer.buffer).setUint32(4, metadata.length, true);
+            buffer.set(metadata, 8);
+            buffer.set([77, 70, 75, 76, 2, 0, 0], 8 + metadata.length);
+            return new Response(buffer, {
+                headers: {
+                    "Content-Type": media,
+                    "X-Monori-Cursor": "v1",
+                    "X-Monori-Ledger": "9007199254740993",
+                },
+            });
+        };
+        fetch
+            .mockResolvedValueOnce(frame(0))
+            .mockResolvedValueOnce(frame(1))
+            .mockResolvedValueOnce(frame(0, "FAIL"));
+        const snapshot = await api.snapshot({ light: true, limit: 100 });
+        expect(snapshot).toEqual(snapshotResponse);
+        expect(cursors.get(snapshot)).toBe("v1");
+        expect(ledgers.has(snapshot.transactions)).toBe(true);
+        expect(revisions.get(snapshot)).toBe("9007199254740993");
+        expect(new Headers(fetch.mock.calls[0]?.[1]?.headers).get("Accept")).toBe(media);
+        await expect(api.snapshot({ light: true })).rejects.toThrow(
+            "Inconsistent transaction count",
+        );
+        await expect(api.snapshot({ light: true })).rejects.toThrow("Invalid snapshot");
+    });
+
+    it("keeps prefetched ledger rows in WASM until the legacy consumer asks for them", async () => {
+        const packet = Uint8Array.from(
+            atob(
+                "TUZLTAJkAgQKMjAyNi0wMi0wMWQBZAFkBtCn0LDQuQAABm1hbnVhbAAAAQoCAAECAQNhYmMAA1JVQgQxMjM0ARNodHRwczovL2V4YW1wbGUub3JnAAACCjIwMjYtMDItMDH1AQH1AQH1AQbQp9Cw0LkAAAZtYW51YWwAAAACAAAAAQQDUlVCAAABBgEDYWJjCvUBAAEBMmQ=",
+            ),
+            (c) => c.charCodeAt(0),
+        );
+        const page = new LedgerPage(packet);
+        expect(page.window(1, 1, 5n)).toMatchObject([{ id: 1, amount: -123, description: "Чай" }]);
+        expect(page.window(0, 2, 6n)).toEqual([]);
+        expect(page.window(0, 1, 5n)).toMatchObject([{ id: 2 }]);
+        page.free();
+        expect(() => new LedgerPage(packet.slice(0, -1))).toThrow();
+        const window = vi.spyOn(LedgerPage.prototype, "window");
+        const media = "application/vnd.monori.ledger";
+        fetch.mockResolvedValueOnce(
+            new Response(packet, { headers: { "Content-Type": media, "X-Monori-Ledger": "12" } }),
+        );
+        const result = await api.transactions();
+        expect(fetch.mock.calls[0]![1].headers).toMatchObject({ Accept: media });
+        expect(revisions.get(result)).toBe("12");
+        expect(result.total).toBe(100);
+        expect(result.rowCount).toBe(2);
+        expect(window).not.toHaveBeenCalled();
+        expect(result.rows).toMatchObject([
+            {
+                id: 2,
+                refundOfId: 1,
+                refundPartId: "abc",
+                card: "1234",
+                currency: "RUB",
+                bankUrl: "https://example.org",
+            },
+            {
+                id: 1,
+                refundIds: [2],
+                refundAmounts: { "2": 50 },
+                splits: [{ uid: "abc", categoryId: 5, amount: -123 }],
+            },
+        ]);
+        expect(result.rows[1]).not.toHaveProperty("refundPartId");
+        expect(window).toHaveBeenCalledTimes(1);
+        window.mockRestore();
+    });
+
+    it.each([
+        [0, 1001],
+        [5001, 2001],
+        [0, 0],
+    ])(
+        "counts all account history from totals, not page lengths (%i visible, %i hidden)",
+        async (visible, hidden) => {
+            fetch
+                .mockResolvedValueOnce(ok({ total: visible, rows: [] }))
+                .mockResolvedValueOnce(ok({ total: hidden, rows: [] }));
+            await expect(api.accountTransactionCount(42)).resolves.toBe(visible + hidden);
+            expect(fetch.mock.calls.map(([url]) => url)).toEqual([
+                "/api/transactions?accountId=42&hidden=false&limit=1",
+                "/api/transactions?accountId=42&hidden=true&limit=1",
+            ]);
+        },
+    );
+
+    it.each([0, 1])("rejects an account count if history request %i fails", async (failed) => {
+        fetch.mockImplementation(async (url) => {
+            if (url.includes(`hidden=${failed === 1}`)) throw new Error("offline");
+            return ok({ total: 0, rows: [] });
+        });
+        await expect(api.accountTransactionCount(42)).rejects.toThrow("offline");
+    });
+
     it("uses defaults, handles multipart payloads and downloads exports", async () => {
         await api.snapshot();
         expect(fetch.mock.calls[0]![0]).toBe("/api/snapshot");
@@ -709,6 +1427,43 @@ describe("api", () => {
         await expect(api.snapshot()).rejects.toThrow("500 Server Error");
     });
 
+    it("publishes, reads and updates inbox entries", async () => {
+        localStorage.setItem("monori_token", "replacement");
+        const draft = { id: "a/b", title: "Release", message: "New features" };
+        const item = { ...draft, time: 123, read: false };
+        fetch
+            .mockResolvedValueOnce(ok({ recipients: 3 }))
+            .mockResolvedValueOnce(ok([item]))
+            .mockResolvedValueOnce(ok({ ok: true }))
+            .mockResolvedValueOnce(ok({ ok: true }));
+        expect(await api.publishAnnouncement(draft, "original")).toEqual({ recipients: 3 });
+        expect(await api.announcements(readToken())).toEqual([item]);
+        expect(await api.markAnnouncements([item.id], true, "original")).toEqual({ ok: true });
+        expect(await api.dismissAnnouncement(item.id, "original")).toEqual({ ok: true });
+        expect(fetch.mock.calls.map(([, opts]) => opts.headers)).toMatchObject(
+            ["original", "replacement", "original", "original"].map((value) => ({
+                Authorization: `Bearer ${value}`,
+            })),
+        );
+        expect(fetch.mock.calls.map(([url, opts]) => [url, opts.method, opts.body])).toEqual([
+            ["/api/admin/announcements", "POST", JSON.stringify(draft)],
+            ["/api/announcements", undefined, undefined],
+            ["/api/announcements", "PATCH", JSON.stringify({ ids: [item.id], read: true })],
+            ["/api/announcements/a%2Fb", "DELETE", undefined],
+        ]);
+    });
+
+    it("tolerates blocked storage when reading the inbox", async () => {
+        vi.stubGlobal("localStorage", {
+            getItem: () => {
+                throw new Error("Blocked");
+            },
+        });
+        fetch.mockResolvedValueOnce(ok([]));
+        expect(readToken()).toBeNull();
+        expect(await api.announcements(readToken())).toEqual([]);
+    });
+
     describe("an expired session", () => {
         let replace: ReturnType<typeof vi.fn>;
         beforeEach(() => {
@@ -722,6 +1477,23 @@ describe("api", () => {
             statusText: "Unauthorized",
             url,
             json: vi.fn().mockRejectedValue(new Error()),
+        });
+
+        it("does not log out a replacement session after an old inbox request", async () => {
+            localStorage.setItem("monori_token", "old");
+            fetch.mockResolvedValueOnce(unauthorized("/api/announcements"));
+            const pending = api.announcements(readToken());
+            localStorage.setItem("monori_token", "new");
+            await expect(pending).rejects.toThrow("401 Unauthorized");
+            expect(localStorage.getItem("monori_token")).toBe("new");
+            expect(replace).not.toHaveBeenCalled();
+        });
+
+        it("does not redirect for an empty token", async () => {
+            localStorage.setItem("monori_token", "");
+            fetch.mockResolvedValueOnce(unauthorized("/api/announcements"));
+            await expect(api.announcements("")).rejects.toThrow("401 Unauthorized");
+            expect(replace).not.toHaveBeenCalled();
         });
 
         it("drops the token and sends the user to the login page", async () => {

@@ -1,3 +1,4 @@
+import { act } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import {
     fireEvent,
@@ -5,6 +6,7 @@ import {
     resetStore,
     screen,
     seed,
+    tx,
     waitFor,
     within,
     type SnapshotPatch,
@@ -12,6 +14,7 @@ import {
 import { useStore } from "../store.js";
 import BudgetPage from "./BudgetPage.jsx";
 import type { UserEvent } from "@testing-library/user-event";
+import { computeRange } from "../engine/budget.js";
 import type { BudgetMonth, BudgetYearResult } from "../engine/budget.js";
 
 const YEAR = 2026;
@@ -42,6 +45,8 @@ function result({
     return {
         year: YEAR,
         available: Array.from({ length: 12 }, (): number => 10_000_00),
+        refunds: Array.from({ length: 12 }, (): number => 0),
+        cashDeficit: Array.from({ length: 12 }, (): number => -500_00),
         overspent: Array.from({ length: 12 }, (): number => -500_00),
         income: Array.from({ length: 12 }, (): number => 50_000_00),
         budgetedTotal: Array.from({ length: 12 }, (): number => 20_000_00),
@@ -149,6 +154,54 @@ describe("BudgetPage", () => {
             expect(unused).toHaveClass("budget-toolbar__action_hidden");
         });
 
+        it("uses the preceding year's carry in the initial January explanation", () => {
+            pinSystemDate();
+            const previous = {
+                ...result(),
+                year: YEAR - 1,
+                available: Array<number>(12).fill(77700),
+            };
+            const { container } = renderUI(
+                <BudgetPage
+                    results={
+                        new Map([
+                            [YEAR - 1, previous],
+                            [YEAR, result()],
+                        ])
+                    }
+                    firstYear={YEAR - 1}
+                    lastYear={YEAR}
+                />,
+            );
+            expect(container.querySelector(".yg-msum__break .yg-break__val")?.textContent).toBe(
+                "777",
+            );
+        });
+
+        it("loads the missing predecessor when selecting the earlier bootstrap year", async () => {
+            pinSystemDate();
+            const snapshot = seed({
+                transactions: [
+                    tx(1, {
+                        date: `${YEAR - 2}-12-01`,
+                        categoryId: 1,
+                        amount: 77700,
+                    }),
+                ],
+            });
+            const partial = new Map(
+                [...computeRange(snapshot, YEAR - 2, YEAR)].filter(([year]) => year >= YEAR - 1),
+            );
+            const { user, container } = renderUI(
+                <BudgetPage results={partial} firstYear={YEAR - 2} lastYear={YEAR} />,
+            );
+            await user.click(screen.getByRole("button", { name: String(YEAR) }));
+            await user.click(screen.getByRole("option", { name: String(YEAR - 1) }));
+            expect(container.querySelector(".yg-msum__break .yg-break__val")?.textContent).toBe(
+                "777",
+            );
+        });
+
         it("heads each month with its available-to-budget breakdown", () => {
             render();
 
@@ -159,7 +212,7 @@ describe("BudgetPage", () => {
             );
             expect(breakdown).toEqual([
                 n("0Not budgeted in Dec"),
-                n("0Overspent in Dec"),
+                n("0Overspend in Dec"),
                 n("50 000Income for Jan"),
                 n("-20 000Budgeted in Jan"),
             ]);
@@ -227,18 +280,12 @@ describe("BudgetPage", () => {
             expect(setBudget).toHaveBeenCalledWith(2, YEAR, 1, 2_010_000);
         });
 
-        it("shows only the budgeted column in Plan density", async () => {
-            const { user } = render();
-
-            expect(document.querySelectorAll<HTMLElement>(".yg-metric")).toHaveLength(36);
-
-            await user.click(screen.getByText("Plan"));
-
-            const labels = [...document.querySelectorAll<HTMLElement>(".yg-metric")].map(
-                (th) => th.textContent,
-            );
-            expect(labels).toHaveLength(12);
-            expect(new Set(labels)).toEqual(new Set(["Bud"]));
+        it("shows all three metrics for every month without a density switch", () => {
+            render();
+            expect(screen.queryByText(/^(Full|Plan|Actual)$/)).not.toBeInTheDocument();
+            expect(
+                Array.from(document.querySelectorAll(".yg-metric"), (th) => th.textContent),
+            ).toEqual(Array(12).fill(["Bud", "Act", "Bal"]).flat());
         });
 
         it("saves a year-grid budget edit against the month it sits in", async () => {
@@ -427,7 +474,7 @@ describe("BudgetPage", () => {
             // "Available to budget" still labels the year grid's corner cap, so the
             // proof that the month hero cards are gone is that no .hero-card renders
             expect(document.querySelector<HTMLElement>(".hero-card")!).toBeNull();
-            expect(screen.getByText("Full")).toBeInTheDocument();
+            expect(document.querySelector(".year-grid")).toBeInTheDocument();
         });
 
         it("orders expense groups ahead of goal groups", () => {
@@ -877,6 +924,23 @@ describe("BudgetPage", () => {
             notify.mockRestore();
         });
 
+        it("hides fill forward when the selected category is removed", async () => {
+            const { user } = render();
+            await toMonth(user);
+            const row = screen.getByText("Groceries").closest<HTMLElement>("tr")!;
+            await user.click(row.querySelector<HTMLElement>(".budget-cell")!);
+            const fill = screen.getByRole("button", { name: /Fill Groceries to Dec/ });
+            act(() => {
+                useStore.setState((s) => ({
+                    snapshot: {
+                        ...s.snapshot!,
+                        categories: s.snapshot!.categories.filter((c) => c.id !== 2),
+                    },
+                }));
+            });
+            expect(fill).not.toBeInTheDocument();
+        });
+
         it("does not offer fill forward for a December cell", async () => {
             const { user } = render();
             await toMonth(user, "Dec");
@@ -993,6 +1057,24 @@ describe("BudgetPage", () => {
             );
             return screen.getByRole("dialog");
         };
+
+        it.each(["x2026-06-01", "2026-06-01x"])(
+            "does not suggest a horizon from a malformed date %s",
+            async (date) => {
+                const ledger = seedWithGoal();
+                const result = goalResult();
+                seed({
+                    ...ledger,
+                    categories: ledger.categories.map((c) =>
+                        c.id === 4 ? { ...c, goalTargetDate: date } : c,
+                    ),
+                });
+                const { user } = renderGoal(result);
+                expect(within(await openDistribute(user)).getByRole("spinbutton")).toHaveValue(
+                    null,
+                );
+            },
+        );
 
         it("suggests the month count implied by the target date", async () => {
             seedWithGoal({

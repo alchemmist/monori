@@ -214,6 +214,7 @@ class AccountRecord:
     currency: str
     sort: int
     archived: bool
+    off_budget: bool
     opening_balance: int
     opening_date: str | None
     connection_id: int | None
@@ -227,6 +228,7 @@ class AccountRecord:
             id=row_int(row, "id"),
             name=row_str(row, "name"),
             type=row_enum(row, "type", AccountType),
+            off_budget=row_bool(row, "off_budget"),
             icon=row_str(row, "icon"),
             color=row_str(row, "color"),
             icon_image=row_optional_str(row, "icon_image"),
@@ -250,6 +252,7 @@ class SplitRecord:
     category_id: int
     amount: int
     comment: str
+    uid: str | None = None
 
     @classmethod
     def from_row(cls, row: DatabaseRow) -> "SplitRecord":
@@ -257,6 +260,7 @@ class SplitRecord:
         return cls(
             id=row_int(row, "id"),
             transaction_id=row_int(row, "transaction_id"),
+            uid=row_str(row, "uid"),
             category_id=row_int(row, "category_id"),
             amount=row_int(row, "amount"),
             comment=row_str(row, "comment"),
@@ -281,10 +285,13 @@ class TransactionRecord:
     comment: str
     source: TransactionSource
     hidden: bool
+    card: str = ""
+    bank_operation: str | None = None
 
     @classmethod
     def from_row(cls, row: DatabaseRow) -> "TransactionRecord":
         """Handle from row."""
+        keys = row.keys()
         return cls(
             id=row_int(row, "id"),
             date=row_str(row, "date"),
@@ -300,6 +307,10 @@ class TransactionRecord:
             comment=row_str(row, "comment"),
             source=row_enum(row, "source", TransactionSource),
             hidden=row_bool(row, "hidden"),
+            card=row_str(row, "card") if "card" in keys else "",
+            bank_operation=row_optional_str(row, "bank_operation")
+            if "bank_operation" in keys
+            else None,
         )
 
 

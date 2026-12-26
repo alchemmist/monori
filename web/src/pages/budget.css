@@ -10,6 +10,23 @@
     width: 92px;
 }
 
+.budget-toolbar__fill {
+    display: flex;
+    justify-content: flex-end;
+    flex: 1 1 160px;
+    min-width: 100px;
+    height: 28px;
+}
+
+.budget-toolbar__fill button {
+    max-width: 100%;
+}
+
+.budget-toolbar__fill .mantine-Button-label {
+    display: block;
+    text-overflow: ellipsis;
+}
+
 .budget-toolbar__unused {
     width: 116px;
 }
@@ -43,37 +60,296 @@
     font-weight: 600;
 }
 
+.budget-toolbar.tx-toolbar {
+    --tx-control-height: 28px;
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr) auto max-content;
+    align-items: center;
+    gap: 16px 12px;
+    margin-bottom: 16px;
+    container-type: inline-size;
+}
+
+.tx-toolbar :is(.tx-search, .tx-columns, .tx-filter-add, .tx-filter-chip) {
+    height: var(--tx-control-height);
+    border-radius: 6px;
+}
+
+.gsel.tx-columns {
+    position: relative;
+    justify-content: center;
+    width: var(--tx-control-height);
+    padding: 0;
+    grid-column: -2;
+    grid-row: 1;
+}
+
+.tx-columns-dot {
+    position: absolute;
+    top: 3px;
+    right: 3px;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--mantine-color-orange-6);
+}
+
+.tx-actions,
+.tx-filters,
+.tx-count {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.tx-actions {
+    grid-column: 3;
+    min-width: 0;
+}
+
+.tx-search {
+    width: 260px;
+    flex: 1 1 auto;
+    min-width: 140px;
+}
+
+.tx-filter-bar {
+    display: flex;
+    grid-column: 1 / -1;
+    align-items: center;
+    min-width: 0;
+    gap: 6px;
+}
+
+.tx-filters {
+    overflow-x: auto;
+    scrollbar-width: none;
+    gap: 6px;
+}
+
+.tx-filters > *,
+.tx-filter-bar > :not(.tx-filters) {
+    flex-shrink: 0;
+}
+
+.tx-filter-chip {
+    display: inline-flex;
+    align-items: center;
+    max-width: 100%;
+    padding-right: 4px;
+    background: var(--g-color-line-generic);
+}
+
+.tx-filter-chip > :is(.gsel, .mantine-Button-root) {
+    min-width: 0;
+    max-width: 260px;
+    border-color: transparent;
+    background: transparent;
+    color: inherit;
+}
+
+.tx-filter-chip > button:hover {
+    background: var(--g-color-line-generic);
+}
+
+.tx-filter-add.mantine-Button-root {
+    border: 1px dashed var(--g-color-line-generic-active);
+}
+
+.tx-count {
+    overflow: hidden;
+    white-space: nowrap;
+    gap: 4px;
+}
+
+@container (width < 600px) {
+    .tx-filter-add.mantine-Button-root {
+        width: var(--tx-control-height);
+        padding: 0;
+    }
+
+    .tx-filter-add .mantine-Button-section {
+        margin: 0;
+    }
+
+    .tx-filter-add .mantine-Button-label {
+        display: none;
+    }
+}
+
+@container (width < 640px) {
+    .tx-actions {
+        grid-column: 1 / -1;
+        grid-row: 2;
+        flex-wrap: wrap;
+    }
+
+    .tx-search {
+        width: 140px;
+    }
+}
+
+.tx-ledger {
+    padding-bottom: calc(68px + env(safe-area-inset-bottom));
+}
+
+.glass.tx-summary {
+    position: fixed;
+    right: 0;
+    bottom: 0;
+    z-index: 20;
+    display: flex;
+    align-items: center;
+    padding: 3px 6px;
+    border-width: 1px 0 0 1px;
+    border-radius: 6px 0 0;
+    color: var(--m-text-dim);
+    font-size: 10px;
+    font-variant-numeric: tabular-nums;
+    line-height: 12px;
+    white-space: nowrap;
+    user-select: text;
+    cursor: text;
+}
+
+.tx-summary span + span {
+    margin-left: 6px;
+    padding-left: 6px;
+    border-left: 1px solid var(--glass-border);
+}
+
+.tx-summary b {
+    margin-left: 2px;
+    color: var(--m-text);
+    font-weight: 500;
+}
+
+.tx-dock {
+    position: fixed;
+    z-index: 20;
+    bottom: calc(20px + env(safe-area-inset-bottom));
+    left: 50%;
+    transform: translateX(-50%);
+    box-sizing: content-box;
+    overflow: clip;
+    padding: 4px;
+    border-radius: 10px;
+}
+
+.tx-dock-actions {
+    display: flex;
+    width: max-content;
+    align-items: center;
+    gap: 2px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .tx-dock {
+        transition: width 360ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .tx-dock-context > * {
+        animation: dock-action-in 240ms ease-out both;
+    }
+}
+
+@keyframes dock-action-in {
+    from {
+        opacity: 0;
+        transform: translateY(3px) scale(0.84);
+    }
+}
+
+.tx-dock-context button {
+    color: var(--m-text);
+}
+
+.tx-dock-context {
+    display: flex;
+    align-items: center;
+}
+
+.tx-dock-context::before {
+    content: "";
+    height: 16px;
+    margin-inline: 4px 6px;
+    border-left: 1px solid var(--m-border);
+}
+
+.theme-dark .tx-dock-context::before {
+    height: 20px;
+    border-left-color: var(--g-color-line-generic-active);
+}
+
+.tx-search .mi-input__wrap {
+    display: flex;
+    align-items: center;
+}
+
+.tx-search .mi-input__field {
+    flex: 1;
+    min-width: 0;
+    padding-right: 4px;
+}
+
+.tx-search .mi-input__section[data-position="right"] {
+    position: static;
+    flex: none;
+    width: 24px;
+    margin-right: 2px;
+}
+
 /* the range lives in a dropdown so the toolbar keeps one row of equal-height
    controls; the button above it carries the current selection */
 .tx-amount-filter {
+    max-width: calc(100vw - 24px);
     padding: 12px 14px 10px;
 }
 
-.tx-amount-filter__head {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 10px;
-    color: var(--m-text-dim);
-    font-size: 11px;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
+.tx-filter__fields {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    margin-block: 12px 20px;
 }
 
-.tx-amount-filter__selection {
-    color: var(--m-text);
-    font-size: 12.5px;
-    font-variant-numeric: tabular-nums;
-    text-transform: none;
-    letter-spacing: 0;
-    white-space: nowrap;
+.tx-date-filter .tx-filter__fields {
+    gap: 8px;
+    margin-block: 0 8px;
+}
+
+.tx-filter__error {
+    color: var(--m-expense);
+    font-size: 12px;
 }
 
 /* an active range keeps changing width; tabular figures and a floor on the
    width keep the toolbar from twitching under the drag */
 .tx-amount-filter__button {
     min-width: 104px;
+    max-width: 260px;
     font-variant-numeric: tabular-nums;
+}
+
+.tx-visibility-option {
+    display: grid;
+    grid-template-columns: 14px 1fr;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+    padding: 4px 8px;
+    border-radius: 4px;
+    color: var(--m-text);
+    font-size: 13px;
+    line-height: 18px;
+}
+
+.tx-visibility-option > span {
+    display: flex;
+}
+
+.tx-visibility-option:hover {
+    background: var(--g-color-base-simple-hover);
 }
 
 .tx-amount-filter__scale,
@@ -105,6 +381,29 @@
         flex-wrap: wrap;
     }
 
+    .budget-toolbar__mode {
+        margin-left: auto;
+    }
+
+    .budget-toolbar__create,
+    .budget-toolbar__unused {
+        order: 1;
+    }
+
+    .budget-toolbar__action_hidden {
+        display: none;
+    }
+
+    .budget-toolbar__fill {
+        flex: 1 1 0;
+        min-width: 0;
+    }
+
+    .budget-toolbar .toolbar-scroll {
+        flex-basis: 100%;
+        order: 2;
+    }
+
     .hero-card {
         flex: 1 1 calc(50% - 6px);
         min-width: 0;
@@ -113,6 +412,32 @@
 
     .hero-card__value {
         font-size: 19px;
+    }
+}
+
+@media (width > 480px) {
+    .budget-toolbar__fill-label + svg {
+        display: none;
+    }
+}
+
+@media (width <= 480px) {
+    .budget-toolbar:not(.tx-toolbar) {
+        gap: 4px;
+    }
+
+    .budget-toolbar__fill-label {
+        display: none;
+    }
+
+    .budget-toolbar__fill button {
+        width: 32px;
+        height: 28px;
+        padding-inline: 5px;
+    }
+
+    .budget-toolbar__fill svg {
+        display: block;
     }
 }
 
@@ -217,6 +542,8 @@
 }
 
 .budget-grid {
+    --grid-divider: var(--m-border-soft);
+
     width: 100%;
     border-collapse: separate;
     border-spacing: 0;
@@ -231,7 +558,7 @@
     text-transform: uppercase;
     color: var(--m-text-faint);
     padding: 10px 14px;
-    border-bottom: 1px solid var(--m-border);
+    border-bottom: 1px solid var(--grid-divider);
     background: var(--m-surface);
     position: sticky;
     top: 0;
@@ -246,7 +573,7 @@
     padding: 0 14px;
     height: 38px;
     text-align: right;
-    border-bottom: 1px solid var(--m-border-soft);
+    border-bottom: 1px solid var(--grid-divider);
     white-space: nowrap;
 }
 
@@ -259,9 +586,117 @@
     border-bottom: none;
 }
 
-/* transactions reuse the grid, but their first column is a date, not a 40%-wide name */
-.tx-grid td:first-child {
-    width: 90px;
+.ledger-grid th.tx-selection,
+.ledger-grid td.tx-selection {
+    width: auto;
+    text-align: center;
+    padding: 0;
+}
+
+.tx-selection input {
+    margin: 0;
+    vertical-align: middle;
+    cursor: pointer;
+}
+
+.tx-menu-anchor {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .tx-row-menu {
+        animation: tx-menu-in 150ms ease-out;
+    }
+}
+
+@keyframes tx-menu-in {
+    from {
+        opacity: 0;
+        translate: -4px 0;
+    }
+}
+
+.tx-grid tbody .tx-selection:has(input) {
+    position: relative;
+    cursor: pointer;
+    touch-action: none;
+}
+
+.tx-grid td.tx-date {
+    color: var(--m-text-dim);
+}
+
+.tx-grid th,
+.tx-grid td {
+    box-sizing: border-box;
+    padding-inline: 10px;
+}
+
+.budget-grid.ledger-grid {
+    --grid-divider: var(--ledger-divider);
+}
+
+.ledger-grid thead th {
+    background: var(--m-surface-raised);
+}
+
+.ledger-grid th + th,
+.ledger-grid td + td {
+    border-left: 1px solid var(--ledger-divider);
+}
+
+.tx-sort {
+    position: absolute;
+    inset-block: 0;
+    display: grid;
+    place-items: center;
+    width: 24px;
+    border: 0;
+    padding: 0;
+    background: transparent;
+    color: var(--m-text-dim);
+    cursor: pointer;
+}
+
+.tx-sort_date {
+    right: 6px;
+}
+
+.tx-sort_amount {
+    left: 6px;
+}
+
+@media (hover: hover) {
+    .tx-grid th:not(:hover, [aria-sort]) .tx-sort:not(:focus-visible) {
+        opacity: 0;
+    }
+}
+
+.tx-grid th[aria-sort] .tx-sort,
+.tx-sort:hover {
+    color: var(--m-accent);
+}
+
+.tx-resizer {
+    position: absolute;
+    inset: 0 auto 0 -6px;
+    width: 11px;
+    cursor: col-resize;
+    touch-action: none;
+    user-select: none;
+}
+
+.tx-resizer:is(:hover, :focus-visible, :active)::before {
+    content: "";
+    position: absolute;
+    inset: 0 5px;
+    background: var(--m-accent);
+}
+
+.tx-grid .money {
+    font-weight: 600;
 }
 
 /* the long virtualized list scrolls with the window; drop the grid's overflow
@@ -301,20 +736,6 @@
     text-decoration: line-through;
 }
 
-/* the hide control stays out of the way until the row is pointed at (always
-   visible on hidden rows, or the way back would be invisible too) */
-.tx-row-action {
-    text-align: center;
-}
-
-.tx-grid tr:not(:hover, .tx-hidden-row) .tx-row-action button {
-    opacity: 0;
-}
-
-.tx-row-action button:focus-visible {
-    opacity: 1 !important;
-}
-
 .tx-table {
     /* full-bleed (radius 0), so nothing needs clipping here — and an overflow
        clip would make it a scroll container, breaking the header's
@@ -325,36 +746,18 @@
     border-radius: 0;
 }
 
-/* full-bleed table with rounded top corners only; drop the glass shadow. The
-   header cells round their outer top corners to match, so the card's gray fill
-   never peeks through where the square grid meets the curve. */
-.theme-dark .card.tx-table {
-    box-shadow: none;
-    border-radius: 12px 12px 0 0;
-}
-
-.theme-dark .tx-table .tx-grid thead th:first-child {
-    border-top-left-radius: 12px;
-}
-
-.theme-dark .tx-table .tx-grid thead th:last-child {
-    border-top-right-radius: 12px;
-}
-
-/* month budget table: rounded top, flat bottom (matches the tx table and the
-   year grid) so the card's fill doesn't show as a rounded gap under the last
-   row. Outspecifies `.theme-dark .card`'s 12px all-round radius. */
+.card.tx-table,
+.card.budget-month-card,
+.theme-dark .card.tx-table,
 .theme-dark .card.budget-month-card {
-    border-radius: 12px 12px 0 0;
+    border-color: var(--ledger-divider);
+    border-radius: 0;
+    box-shadow: none;
 }
 
-@media (width <= 760px) {
+@media (width <= 1344px) {
     .tx-table {
         overflow-x: auto;
-    }
-
-    .tx-table .budget-grid {
-        min-width: 620px;
     }
 }
 
@@ -430,14 +833,8 @@
 }
 
 .goal-tooltip {
-    padding: 6px 9px !important;
-    font-size: 11px !important;
-    font-weight: 400 !important;
-    color: var(--m-text) !important;
-    border: 1px solid var(--glass-border) !important;
-    background: color-mix(in srgb, var(--m-surface-raised) 78%, transparent) !important;
-    backdrop-filter: blur(16px) saturate(135%);
-    box-shadow: var(--glass-shadow) !important;
+    font-size: 11px;
+    font-weight: 400;
 }
 
 .cat-row__name {
@@ -479,11 +876,11 @@
 }
 
 .money_pos {
-    color: var(--m-income);
+    color: var(--m-income-text);
 }
 
 .money_neg {
-    color: var(--m-expense);
+    color: var(--m-expense-text);
 }
 
 .money_zero {
@@ -517,29 +914,120 @@
     color: var(--m-text-faint);
 }
 
-/* click-to-edit ledger cell: reads as plain text until pointed at, so a page of
-   them doesn't look like a form */
-.tx-edit {
+/* The cell owns the focus indicator, including any adjacent row actions. */
+.tx-grid .tx-cell:has(.tx-edit, .tx-edit__input, .gsel) {
+    padding: 0;
+}
+
+.budget-editable:has(.budget-cell__input, .budget-cell:focus-visible),
+.tx-grid
+    .tx-cell:has(
+        .tx-edit__input,
+        .tx-edit:focus-visible,
+        .gsel:focus-visible,
+        .gsel[data-expanded="true"]
+    ) {
+    outline: 1px solid var(--m-accent);
+    outline-offset: -1px;
+}
+
+.tx-edit,
+.tx-edit__input,
+.tx-grid .gsel {
+    box-sizing: border-box;
+    width: 100%;
+    height: 100%;
+    padding: 0 10px;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    outline: none;
+    box-shadow: none;
+}
+
+.tx-grid .gsel {
+    justify-content: space-between;
+}
+
+.tx-edit,
+.tx-edit__input {
+    display: block;
+    min-width: 0;
     cursor: text;
-    display: inline-block;
-    max-width: 100%;
+    font: inherit;
+    color: inherit;
+    font-variant-numeric: tabular-nums;
+}
+
+.tx-edit {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    vertical-align: bottom;
-    border-radius: var(--m-radius-sm);
-    padding: 2px 6px;
-    margin: -2px -6px;
-    transition:
-        background 0.12s ease,
-        box-shadow 0.12s ease;
+    align-content: center;
 }
 
-.tx-edit:hover,
-.tx-edit:focus-visible {
-    background: var(--m-accent-soft);
-    box-shadow: inset 0 0 0 1px var(--m-accent);
-    outline: none;
+.tx-edit__hint {
+    position: absolute;
+    inset: 0 32px 0 10px;
+    align-content: center;
+    pointer-events: none;
+    overflow: hidden;
+    color: var(--m-text-faint);
+    font-variant-numeric: tabular-nums;
+}
+
+.tx-edit__hint > span {
+    visibility: hidden;
+}
+
+.tx-date-cell {
+    position: relative;
+    display: flex;
+    height: 100%;
+}
+
+.tx-date-cell :is(.tx-edit, .tx-edit__input) {
+    flex: 1;
+    padding-right: 0;
+}
+
+.tx-grid tr:not(:hover) .tx-date-button svg {
+    opacity: 0;
+}
+
+.tx-description {
+    display: flex;
+    align-items: center;
+    height: 100%;
+}
+
+.tx-description:not(:has(.tx-edit, .tx-edit__input)) {
+    display: contents;
+}
+
+.tx-description > :is(.tx-edit, .tx-edit__input) {
+    flex: 1;
+}
+
+.tx-amount:has(.tx-edit, .tx-amount-editor) {
+    display: block;
+    height: 100%;
+}
+
+.tx-amount-editor {
+    display: flex;
+    align-items: center;
+    height: 100%;
+    padding-right: 10px;
+}
+
+.tx-amount-editor .tx-edit__input {
+    text-align: right;
+    padding-right: 0;
+}
+
+.tx-grid .tx-cell:has(.tx-refund-amount) > .tx-amount {
+    height: calc(100% - 16px);
 }
 
 /* an empty comment shows its placeholder only while the row is pointed at, so
@@ -560,52 +1048,56 @@
     }
 }
 
-.tx-edit__input {
-    background: var(--m-bg);
-    border: 1px solid var(--m-accent);
-    border-radius: var(--m-radius-sm);
-    color: var(--m-text);
-    font: inherit;
-    font-variant-numeric: tabular-nums;
-    max-width: 100%;
-    padding: 2px 6px;
-    outline: none;
-    box-shadow: 0 0 0 3px var(--m-accent-soft);
+.budget-editable {
+    position: relative;
+}
+
+.budget-month-card {
+    overflow-x: auto;
+}
+
+.budget-month-card .budget-editable {
+    min-width: 100px;
 }
 
 .budget-cell,
 .budget-cell__input {
+    position: absolute;
+    inset: 0;
     box-sizing: border-box;
-    display: inline-block;
-    width: 88px;
-    padding: 4px 8px;
-    margin: -4px -8px;
+    display: block;
+    align-content: center;
+    width: 100%;
+    height: 100%;
+    min-width: 0;
+    margin: 0;
+    padding: 0 8px;
     border: 0;
-    border-radius: var(--m-radius-sm);
-}
-
-.budget-cell {
-    cursor: pointer;
-    transition:
-        background 0.12s ease,
-        box-shadow 0.12s ease;
-}
-
-.budget-cell:hover {
-    background: var(--m-accent-soft);
-    box-shadow: inset 0 0 0 1px var(--m-accent);
-}
-
-.budget-cell__input {
-    background: var(--m-bg);
+    border-radius: 0;
+    background: transparent;
     color: var(--m-text);
     font: inherit;
     font-variant-numeric: tabular-nums;
     text-align: right;
+    cursor: text;
     outline: none;
-    box-shadow:
-        inset 0 0 0 1px var(--m-accent),
-        0 0 0 3px var(--m-accent-soft);
+    box-shadow: none;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.budget-month-card :is(.budget-cell, .budget-cell__input) {
+    padding-inline: 14px;
+}
+
+.budget-cell:hover {
+    background: var(--m-surface-hover);
+    box-shadow: inset 0 0 0 1px var(--m-border);
+}
+
+.budget-cell__input::placeholder {
+    color: var(--m-text-faint);
+    opacity: 1;
 }
 
 /* placed last so it wins over the base .budget-hero / .hero-card rules above */
@@ -621,21 +1113,23 @@
     }
 }
 
-/* dark: the grid lives inside a frosted card — its sticky header, group rows and
-   hover become translucent glass lifts instead of opaque near-black bars over it.
-   the header stays opaque enough to hide rows scrolling under it without a
-   backdrop blur (which would escape the card's overflow clip and square its top
-   corners) */
-.theme-dark .budget-grid th {
-    background: rgb(255 255 255 / 6%);
+.theme-dark .card.tx-table,
+.theme-dark .card.budget-month-card {
+    border-color: var(--ledger-divider);
+    background: var(--m-canvas);
+    backdrop-filter: none;
 }
 
-.theme-dark .group-row td {
-    background: rgb(255 255 255 / 6%);
+.theme-dark .ledger-grid {
+    --m-surface: var(--m-canvas);
+    --m-surface-raised: color-mix(in srgb, var(--mantine-color-white) 6%, var(--m-canvas));
+    --m-surface-hover: color-mix(in srgb, var(--mantine-color-white) 9%, var(--m-canvas));
+
+    background: var(--m-canvas);
 }
 
-.theme-dark .cat-row:hover {
-    background: rgb(255 255 255 / 9%);
+.theme-dark .budget-grid:not(.ledger-grid) th {
+    background: color-mix(in srgb, var(--mantine-color-white) 6%, transparent);
 }
 
 /* floating "back to top" for the long transactions ledger — fixed to the
@@ -643,7 +1137,7 @@
 .scroll-top {
     position: fixed;
     right: 28px;
-    bottom: 28px;
+    bottom: calc(48px + env(safe-area-inset-bottom));
     z-index: 20;
     display: grid;
     place-items: center;
@@ -682,12 +1176,18 @@
     }
 }
 
-@media (width <= 760px) {
-    /* lift it clear of the fixed bottom tab bar (its reserved height is the
-       72px + safe-area that .content pads for) so it isn't covered/unclickable */
+@media (width <= 900px) {
+    .tx-ledger {
+        padding-bottom: calc(96px + env(safe-area-inset-bottom));
+    }
+
+    .tx-dock {
+        bottom: calc(46px + env(safe-area-inset-bottom));
+    }
+
     .scroll-top {
         right: 16px;
-        bottom: calc(72px + env(safe-area-inset-bottom, 0px) + 12px);
+        bottom: calc(98px + env(safe-area-inset-bottom));
     }
 }
 
@@ -695,4 +1195,19 @@
     .scroll-top {
         animation: none;
     }
+}
+
+.ledger-grid tbody {
+    position: relative;
+    overflow-anchor: none;
+}
+
+.ledger-grid .tx-row-exit {
+    position: absolute;
+    left: 0;
+    display: table;
+    table-layout: fixed;
+    border-spacing: 0;
+    width: 100%;
+    pointer-events: none;
 }

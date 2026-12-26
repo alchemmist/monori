@@ -9,17 +9,24 @@ dependencies = [
   "cryptography>=50",
   "fastapi>=0.115",
   "httpx[socks]>=0.27",
+  "mcp>=1.26,<2",
+  "minio>=7.2.20,<8",
   "monori-common",
+  "monori-mfk",
+  "opentelemetry-exporter-otlp-proto-http>=1.36",
+  "opentelemetry-sdk>=1.36",
   "openpyxl>=3.1",
   "pglast>=7,<9",
   "psycopg[binary]==3.3.9",
+  "psycopg-pool>=3.3,<4",
   "pyjwt>=2.9",
   "python-multipart>=0.0.9",
+  "urllib3>=2.6.3,<3",
   "uvicorn[standard]>=0.30",
 ]
 
 [project.optional-dependencies]
-connectors = ["playwright>=1.40"]
+connectors = ["playwright>=1.41"]
 
 [build-system]
 requires = ["setuptools>=77"]
@@ -27,6 +34,7 @@ build-backend = "setuptools.build_meta"
 
 [tool.uv.sources]
 monori-common = { workspace = true }
+monori-mfk = { workspace = true }
 
 [tool.setuptools]
 package-dir = { "monori.server" = "." }

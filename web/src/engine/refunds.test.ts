@@ -1,18 +1,19 @@
 import { describe, expect, it } from "vitest";
-import { refundMerchantKey } from "./refunds.js";
+import { refundMerchantKeys } from "./refunds.js";
 
-describe("refundMerchantKey", () => {
+describe("refundMerchantKeys", () => {
     it.each([
         ["Shop REFUND", "shop"],
         ["возврат Shop 123", "shop"],
         ["RETURN100 Shop", "shop"],
         ["Shop return456", "shop"],
         ["Refundshop", "refundshop"],
+        ["Ёлка-42 ВОЗВРАТ Market", "ёлка market"],
     ])("normalizes %s", (value, expected) => {
-        expect(refundMerchantKey(value)).toBe(expected);
+        expect(refundMerchantKeys([value])[0]).toBe(expected);
     });
 
     it("returns an empty key when no merchant letters remain", () => {
-        expect(refundMerchantKey("123 REFUND 456")).toBe("");
+        expect(refundMerchantKeys(["123 REFUND 456"])[0]).toBe("");
     });
 });

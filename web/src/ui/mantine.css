@@ -298,15 +298,19 @@ textarea.mi-input__field {
     color: var(--m-text-faint);
 }
 
-/* ---- dropdown surfaces: ONE look everywhere — frosted glass over the page
-   (the approved category-picker recipe; --glass-* tokens live in theme.css) ---- */
+/* Surface shared with chart tooltips and .glass in theme.css. */
+.mantine-Tooltip-tooltip {
+    color: var(--m-text);
+    font-size: 12px;
+    padding: 5px 8px;
+    max-width: min(360px, calc(100vw - 24px));
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
 .mantine-Combobox-dropdown,
 .mantine-Menu-dropdown {
-    background: var(--glass-fill);
-    backdrop-filter: blur(var(--glass-blur));
-    border: 1px solid var(--glass-border);
     border-radius: 8px;
-    box-shadow: var(--glass-shadow);
     padding: 4px;
 }
 
@@ -328,6 +332,26 @@ textarea.mi-input__field {
 .mantine-Combobox-option[data-selected] {
     background: var(--g-color-base-selection);
     color: var(--m-text);
+}
+
+.mantine-Combobox-option[data-combobox-selected] {
+    background: var(--m-accent-soft);
+    color: var(--m-text);
+}
+
+.mantine-Combobox-option.gsel__multi-option {
+    display: grid;
+    grid-template-columns: 14px 1fr;
+    align-items: center;
+    gap: 6px;
+}
+
+.gsel__multi-option > span {
+    display: flex;
+}
+
+.mantine-Combobox-option.gsel__multi-option[data-selected]:not(:hover, [data-combobox-selected]) {
+    background: transparent;
 }
 
 .mantine-Combobox-search {
@@ -593,4 +617,38 @@ textarea.mi-input__field {
 .mantine-RangeSlider-markLabel {
     color: var(--m-text-dim);
     font-size: 11px;
+}
+
+.tx-date-filter {
+    --mantine-primary-color-filled: var(--g-color-base-brand);
+    --mantine-primary-color-filled-hover: var(--g-color-base-brand-hover);
+    --mantine-primary-color-contrast: var(--g-color-text-brand-contrast);
+    --mantine-primary-color-light: var(--g-color-base-generic);
+    width: 340px;
+    max-width: calc(100vw - 24px);
+}
+
+.tx-date-filter .mantine-DatePicker-root {
+    display: flex;
+    justify-content: center;
+}
+
+.tx-date-button {
+    display: grid;
+    place-items: center;
+    width: 32px;
+    padding: 0;
+    color: var(--m-text-dim);
+    border: 0;
+    background: transparent;
+    cursor: pointer;
+}
+
+.tx-date-button:hover,
+.tx-date-button[aria-expanded="true"] {
+    color: var(--m-accent);
+}
+
+.tx-date-filter.tx-date-single {
+    width: fit-content;
 }

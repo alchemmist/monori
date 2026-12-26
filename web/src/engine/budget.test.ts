@@ -5,9 +5,8 @@ import {
     buildTxIndex,
     buildBudgetIndex,
     buildOpeningIndex,
-    computeYear,
     computeRange,
-    firstBudgetYear,
+    budgetYears,
     groupTotals,
 } from "./budget.js";
 import type { BudgetCell } from "../types.js";
@@ -202,21 +201,12 @@ const categories = [
     { id: 10, groupId: 1, name: "Job" },
     { id: 20, groupId: 2, name: "Groceries" },
 ];
-const groupKindById = new Map(groups.map((g) => [g.id, g.kind]));
-
-function yearOf(
-    transactions: Parameters<typeof buildTxIndex>[0],
-    budgets: BudgetCell[],
-    prev: ReturnType<typeof computeYear> | null = null,
-) {
-    return computeYear({
-        year: 2024,
-        categories,
-        groupKindById,
-        txIndex: buildTxIndex(transactions),
-        budgetIndex: buildBudgetIndex(budgets),
-        prev,
-    });
+function yearOf(transactions: Parameters<typeof buildTxIndex>[0], budgets: BudgetCell[]) {
+    return computeRange(
+        buildSnapshot({ accounts: [], groups, categories, transactions, budgets }),
+        2024,
+        2024,
+    ).get(2024)!;
 }
 
 describe("computeYear", () => {
@@ -255,14 +245,16 @@ describe("computeYear", () => {
     });
 
     it("keeps goal activity out of expense overspend", () => {
-        const goal = computeYear({
-            year: 2024,
-            categories: [{ id: 30, groupId: 3 }],
-            groupKindById: new Map([[3, "goal"]]),
-            txIndex: buildTxIndex([{ date: "2024-01-15", amount: -5_000, categoryId: 30 }]),
-            budgetIndex: buildBudgetIndex([]),
-            prev: null,
-        });
+        const goal = computeRange(
+            buildSnapshot({
+                accounts: [],
+                groups: [{ id: 3, kind: "goal" }],
+                categories: [{ id: 30, groupId: 3 }],
+                transactions: [{ date: "2024-01-15", amount: -5000, categoryId: 30 }],
+            }),
+            2024,
+            2024,
+        ).get(2024)!;
         expect(goal.byCategory.get(30)![0]!.balance).toBe(-5_000);
         expect(goal.overspent[0]).toBe(0);
     });
@@ -384,20 +376,23 @@ describe("groupTotals", () => {
         { id: 20, groupId: 2, name: "Groceries" },
         { id: 21, groupId: 2, name: "Fun" },
     ];
-    const res = computeYear({
-        year: 2024,
-        categories: cats,
-        groupKindById: new Map(g.map((x) => [x.id, x.kind])),
-        txIndex: buildTxIndex([
-            { date: "2024-01-15", amount: -300, categoryId: 20 }, // balance 1000-300 = 700 (+)
-            { date: "2024-01-16", amount: -900, categoryId: 21 }, // balance 100-900 = -800 (−)
-        ]),
-        budgetIndex: buildBudgetIndex([
-            { year: 2024, month: 1, categoryId: 20, amount: 1000 },
-            { year: 2024, month: 1, categoryId: 21, amount: 100 },
-        ]),
-        prev: null,
-    });
+    const res = computeRange(
+        buildSnapshot({
+            accounts: [],
+            groups: g,
+            categories: cats,
+            transactions: [
+                { date: "2024-01-15", amount: -300, categoryId: 20 }, // balance 1000-300 = 700 (+)
+                { date: "2024-01-16", amount: -900, categoryId: 21 }, // balance 100-900 = -800 (−)
+            ],
+            budgets: [
+                { year: 2024, month: 1, categoryId: 20, amount: 1000 },
+                { year: 2024, month: 1, categoryId: 21, amount: 100 },
+            ],
+        }),
+        2024,
+        2024,
+    ).get(2024)!;
 
     it("sums budgeted and outflows and only positive balances across the group", () => {
         const months = groupTotals(res, cats, 2);
@@ -422,10 +417,10 @@ describe("groupTotals", () => {
     });
 });
 
-describe("firstBudgetYear", () => {
+describe("budgetYears", () => {
     it("falls back to the floor with no snapshot or an empty one", () => {
-        expect(firstBudgetYear(null, 2020)).toBe(2020);
-        expect(firstBudgetYear({ transactions: [], budgets: [] }, 2020)).toBe(2020);
+        expect(budgetYears(null, 2020, 2026).firstYear).toBe(2020);
+        expect(budgetYears({ transactions: [], budgets: [] }, 2020, 2026).firstYear).toBe(2020);
     });
 
     it("reaches back to the earliest transaction or budget a migration brought in", () => {
@@ -433,8 +428,20 @@ describe("firstBudgetYear", () => {
             transactions: [{ date: "2018-07-04T00:00:00", amount: -100, categoryId: 1 }],
             budgets: [{ year: 2019, month: 1, categoryId: 1, amount: 500 }],
         };
-        expect(firstBudgetYear(snapshot, 2020)).toBe(2018);
-        expect(firstBudgetYear({ ...snapshot, transactions: [] }, 2020)).toBe(2019);
+        expect(budgetYears(snapshot, 2020, 2026).firstYear).toBe(2018);
+        expect(budgetYears({ ...snapshot, transactions: [] }, 2020, 2026).firstYear).toBe(2019);
+    });
+
+    it("reuses transaction years without freezing the assignment horizon", () => {
+        const transactions = [{ date: "2030-01-03" }];
+        expect(budgetYears({ transactions, budgets: [] }, 2020, 2026)).toEqual({
+            firstYear: 2020,
+            lastYear: 2031,
+        });
+        expect(
+            budgetYears({ transactions, budgets: [{ year: 2017 }, { year: 2032 }] }, 2020, 2026),
+        ).toEqual({ firstYear: 2017, lastYear: 2033 });
+        expect(budgetYears({ transactions: [], budgets: [] }, 2020, 2026).lastYear).toBe(2027);
     });
 
     it("never starts later than the floor, so an empty later year is still shown", () => {
@@ -442,6 +449,87 @@ describe("firstBudgetYear", () => {
             transactions: [{ date: "2026-01-01T00:00:00", amount: -100, categoryId: 1 }],
             budgets: [{ year: 2026, month: 1, categoryId: 1, amount: 500 }],
         };
-        expect(firstBudgetYear(snapshot, 2020)).toBe(2020);
+        expect(budgetYears(snapshot, 2020, 2026).firstYear).toBe(2020);
     });
+});
+
+describe("linked refunds and budgeting", () => {
+    it("charges only the diner's share without carrying friends' repayments as extra cash", () => {
+        const ledger = buildSnapshot({
+            accounts: [{ id: 1, openingBalance: 100_000_00 }],
+            budgets: [{ year: 2026, month: 1, categoryId: 2, amount: 3_000_00 }],
+            transactions: [
+                { id: 1, date: "2026-01-31", amount: -50_000_00 },
+                { id: 2, date: "2026-02-01", amount: 27_000_00, refundOfId: 1 },
+                { id: 3, date: "2026-02-01", amount: 20_000_00, refundOfId: 1 },
+            ],
+        });
+        const year = computeRange(ledger, 2026, 2026).get(2026)!;
+        expect(year.byCategory.get(2)!.slice(0, 2)).toEqual([
+            { budgeted: 3_000_00, outflows: -3_000_00, balance: 0 },
+            { budgeted: 0, outflows: 0, balance: 0 },
+        ]);
+        expect(year.overspent[0]).toBe(0);
+        expect(year.cashDeficit[0]).toBe(-47_000_00);
+        expect(year.available.slice(1, 3)).toEqual([97_000_00, 97_000_00]);
+    });
+
+    it("restates spending but settles the original cash shortfall only once", () => {
+        const ledger = buildSnapshot({
+            accounts: [{ id: 1, openingBalance: 0 }],
+            budgets: [11, 12].map((month) => ({
+                year: 2026,
+                month,
+                categoryId: 2,
+                amount: 1000_00,
+            })),
+            transactions: [
+                { id: 1, date: "2026-11-02", amount: -2000_00 },
+                { id: 2, date: "2026-12-01", amount: 1000_00, refundOfId: 1 },
+                { id: 3, date: "2026-11-01", amount: 3000_00, categoryId: 1 },
+            ],
+        });
+        const year = computeRange(ledger, 2026, 2026).get(2026)!;
+        expect(year.byCategory.get(2)!.slice(10)).toEqual([
+            { budgeted: 1000_00, outflows: -1000_00, balance: 0 },
+            { budgeted: 1000_00, outflows: 0, balance: 1000_00 },
+        ]);
+        expect(year.overspent.slice(10)).toEqual([0, 0]);
+        expect(year.cashDeficit.slice(10)).toEqual([-1000_00, 0]);
+        expect(year.refunds.slice(10)).toEqual([0, 1000_00]);
+        expect(year.income.slice(10)).toEqual([3000_00, 0]);
+        expect(year.available.slice(10)).toEqual([2000_00, 1000_00]);
+    });
+
+    it("separates same-month and later partial refunds across years regardless of row order", () => {
+        const ledger = buildSnapshot({
+            accounts: [{ id: 1, openingBalance: 0 }],
+            transactions: [
+                { id: 4, date: "2026-01-03", amount: 200, refundOfId: 1 },
+                { id: 3, date: "2026-01-01", amount: 300, refundOfId: 1 },
+                { id: 2, date: "2025-12-31", amount: 500, refundOfId: 1 },
+                { id: 1, date: "2025-12-30", amount: -1000 },
+            ],
+        });
+        const years = computeRange(ledger, 2025, 2026);
+        expect(years.get(2025)!.byCategory.get(2)![11]!.outflows).toBe(0);
+        expect(years.get(2025)!.cashDeficit[11]).toBe(-500);
+        expect(years.get(2025)!.refunds[11]).toBe(0);
+        expect(years.get(2026)!.refunds[0]).toBe(500);
+        expect(years.get(2026)!.byCategory.get(2)![0]!.balance).toBe(0);
+        expect(years.get(2026)!.available.slice(0, 2)).toEqual([0, 0]);
+    });
+});
+
+it("exposes the kernel group totals by positive id for every budget month", () => {
+    const ledger = buildSnapshot({
+        budgets: [{ year: 2026, month: 1, categoryId: 2, amount: 900 }],
+        transactions: [{ id: 1, date: "2026-01-02", amount: -200, categoryId: 2 }],
+    });
+    const year = computeRange(ledger, 2026, 2026).get(2026)!;
+    const rows = groupTotals(year, ledger.categories, 2);
+    expect(rows).toHaveLength(12);
+    expect(rows[0]).toEqual({ budgeted: 900, outflows: -200, balance: 700 });
+    delete year.groups;
+    expect(groupTotals(year, ledger.categories, 2)).toEqual([]);
 });

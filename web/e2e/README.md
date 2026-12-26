@@ -48,3 +48,31 @@ docker compose -f deploy/docker-compose.test.yml -p monori-e2e down -v
 `fixtures/template-workbook.xlsx` is a miniature of the live YNAB-like
 template the migration importer targets; regenerate it (and its importer
 self-check) with `cd server && uv run python ../scripts/make-e2e-workbook.py`.
+
+## Offline bank sync journey
+
+`sync-browser.spec.ts` uses a separate local test server, not the normal
+compose stack. It runs the production web build and the real API with one
+synthetic bank. The launcher clears inherited `MONORI_*` settings, uses a
+temporary SQLite database and binds only to loopback. No bank account or
+external sync worker is required. From the repository root:
+
+```sh
+(cd web && npm run build)
+uv run --locked python server/tests/sync_browser.py
+```
+
+In another terminal, with Playwright Chromium installed:
+
+```sh
+cd web
+OFFLINE_SYNC_BROWSER=1 E2E_BASE_URL=http://127.0.0.1:18079 npx playwright test sync-browser
+```
+
+Stop the launcher with Ctrl+C. The journey checks narrow desktop Chromium
+viewports, keyboard focus, serious and critical axe violations in the picker
+and progress tab, and a reload while the synthetic code prompt is parked.
+The weekly and full archive journeys both import today’s purchase. Only
+the archive imports the 2019 purchase. The archive journey then enables a
+12-hour schedule, checks the tab with axe and removes the schedule before
+it runs. This does not establish real mobile browser or bank compatibility.

@@ -45,9 +45,14 @@ def test_parse_amount_strips_both_space_kinds() -> None:
     assert parse_amount_kop("1\u00a0500,00") == 150000
 
 
-def test_parse_amount_rounds_through_cents() -> None:
-
-    assert parse_amount_kop("2,675") == 267
+def test_parse_amount_requires_exact_browser_safe_kopecks() -> None:
+    for raw in ("2,675", "-2.675", "1,000", "NaN", "inf", "90 071 992 547 409,92"):
+        assert parse_amount_kop(raw) is None
+    assert parse_amount_kop("90 071 992 547 409,91") == 9007199254740991
+    assert parse_amount_kop("-90 071 992 547 409,91") == -9007199254740991
+    assert parse_amount_kop("-,5") == -50
+    assert parse_amount_kop("+.01") == 1
+    assert parse_amount_kop("12,") == 1200
 
 
 def test_parse_amount_blank_and_dash() -> None:
@@ -328,20 +333,15 @@ def test_categorize_guards_on_empty_desc_and_zero_amount() -> None:
     assert categorize("", -500, rules) is None
 
 
-def test_categorize_files_a_refund_back_into_its_expense_envelope() -> None:
-    """
-    A merchant's money coming back is a refund: it must land in the envelope.
-
-    it left, not drift to uncategorized where the budget cannot see it. Income.
-    keywords still win first, so a real inflow is never mistaken for a refund.
-    """
+def test_categorize_does_not_infer_refunds() -> None:
+    """Only linked refunds inherit expense categories."""
     groups = {1: "expense", 2: "income"}
     cats: list[CategoryDefinition] = [
         CategoryDefinition(10, "Groceries", "Pyaterochka", 1),
         CategoryDefinition(20, "Cashback", "Cashback|pyaterochka cashback", 2),
     ]
     rules = build_rules(cats, groups)
-    assert categorize("Pyaterochka refund", 8470, rules) == 10
+    assert categorize("Pyaterochka refund", 8470, rules) is None
     assert categorize("Pyaterochka cashback", 100, rules) == 20
     assert categorize("Transfer from mom", 5000, rules) is None
     assert categorize("Pyaterochka", -100, rules) == 10
@@ -389,3 +389,19 @@ def test_payment_amount_uses_the_only_available_currency_column() -> None:
     rows, errors = parse_statement(header + row)
     assert errors == []
     assert [(row.amount, row.currency) for row in rows] == [(-2000, "USD")]
+
+
+def test_header_like_data_never_replaces_the_statement_schema() -> None:
+    line = "05.07.2026;05.07.2026;*1;OK;10;RUB;10;RUB;;Сумма операции;5812;дата операции"
+    for delimiter in (None, ";"):
+        rows, errors = parse_statement(line + "\n" + line, delimiter=delimiter)
+        assert not errors
+        assert [row.description for row in rows] == ["дата операции"] * 2
+
+
+def test_explicit_separator_accepts_blank_lines_before_bom_header() -> None:
+    header = "operation date;operation amount;card number;a;b;c;d;e;f;g;h;i;description"
+    line = "05.07.2026;10;*1;a;b;c;d;e;f;g;h;i;Cafe"
+    rows, errors = parse_statement("\n\ufeff" + header + "\n" + line, delimiter=";")
+    assert not errors
+    assert [row.description for row in rows] == ["Cafe"]

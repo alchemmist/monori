@@ -35,11 +35,11 @@ test("a savings goal distributes to its deadline and remains discoverable when c
     await expect(page.getByRole("tooltip")).toContainText("200 / 600 ₽ · 33%");
 
     await page.getByText("Year", { exact: true }).click();
-    await page.getByText("Plan", { exact: true }).click();
     const yearRow = page.locator(".yg-row", { hasText: "BMW X5" });
-    await expect(yearRow.locator("td").nth(MONTH)).toHaveText("200");
-    await expect(yearRow.locator("td").nth(MONTH + 1)).toHaveText("200");
-    await expect(yearRow.locator("td").nth(MONTH + 2)).toHaveText("200");
+    const budgets = yearRow.locator(".budget-cell");
+    await expect(budgets.nth(MONTH - 1)).toHaveText("200");
+    await expect(budgets.nth(MONTH)).toHaveText("200");
+    await expect(budgets.nth(MONTH + 1)).toHaveText("200");
 
     await yearRow.getByRole("button", { name: "Actions" }).click();
     await page.getByRole("menuitem", { name: "Close goal" }).click();

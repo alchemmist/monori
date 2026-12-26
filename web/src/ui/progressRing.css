@@ -17,11 +17,8 @@
 
 .progress-ring__value {
     stroke: var(--m-accent);
-    transition: stroke-dashoffset 0.3s ease;
 }
 
-@media (prefers-reduced-motion: reduce) {
-    .progress-ring__value {
-        transition: none;
-    }
+.tx-count {
+    font-variant-numeric: tabular-nums;
 }

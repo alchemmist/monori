@@ -65,3 +65,28 @@ sudo chattr +i /etc/resolv.conf   # stop WSL from regenerating it
 
 Then run `wsl --shutdown` from Windows PowerShell, reopen WSL, and confirm with
 `getent hosts archive.ubuntu.com` (it should print an IP).
+
+## GitHub releases
+
+After `Release` succeeds on `main`, `Publish GitHub release` tags the promoted SHA
+(starting at `v0.0.1`). Rerun the publication job to retry without deploying again.
+A tagged or superseded SHA is skipped. No local command is required.
+
+Automatic releases increment the patch version. To override it, run
+`make release-minor` or `make release-major` while `Release` is running on
+`main`. These commands and `make release-patch` use `gh workflow run` to
+start publication for the current remote `main` SHA. The manual run waits for
+CI to succeed, then publishes before the queued automatic patch. Once a SHA
+is released, another dispatch will not change its version.
+
+For English Qwen highlights, set the Actions secret `RELEASE_LITELLM_API_KEY`
+and variables `RELEASE_LITELLM_BASE_URL` (HTTPS API root including `/v1`) and
+`RELEASE_LITELLM_MODEL` (Qwen alias). Use a dedicated key and a trusted endpoint:
+the latest 40 first-parent commit messages and associated PR and closing issue
+titles and descriptions may be sent there. Each PR (or commit without a PR)
+gets its own bounded model request and a level-four heading with one to three
+bullets. If a request fails, only that section falls back to the PR title or
+commit subject. The collapsed
+commit list links to the full history if the release body would be too large.
+
+Run `python3 -m unittest discover -s scripts/release` to test publication offline.

@@ -17,11 +17,11 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: '0'
           persist-credentials: 'false'
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: '22'
           cache: npm
@@ -30,7 +30,7 @@ jobs:
             tools/frontend-perf/package.json
 
             '
-      - uses: astral-sh/setup-uv@v7
+      - uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9
         with:
           enable-cache: 'true'
           cache-dependency-glob: 'pyproject.toml
@@ -40,6 +40,10 @@ jobs:
             ci/pyproject.toml
 
             server/pyproject.toml
+
+            mfk/bindings/python/pyproject.toml
+
+            Cargo.lock
 
             '
       - name: Install project dependencies
@@ -51,7 +55,7 @@ jobs:
       - name: Collect Workflow graph validation result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@f5cef503eaf0734b9c9a0c6f88ee8206b2a6235d
+        uses: alchemmist/quality-graph@44a810901d8bfe29c4b88fc14a97a9d70690bc39
         with:
           operation: collect
           node-id: workflow-graph
@@ -59,7 +63,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: e3e90772d4edaa00a67fa2377287b17fa5b21658c5e3e0f615c727efac496446
+          graph-digest: 40ae68e201489dba5d01dfe2d28dcb172fafcb08479a1ff55547f708b0109a55
           approval-findings: 'true'
           approval-files: 'false'
           approval-node: 'false'
@@ -85,18 +89,18 @@ jobs:
       QG_OPERATION_ID: workflow-graph
       QG_NODE_ID: workflow-graph
       QG_NODE_TITLE: Workflow graph validation
-      QG_GRAPH_DIGEST: e3e90772d4edaa00a67fa2377287b17fa5b21658c5e3e0f615c727efac496446
-  fmt-check:
-    name: Format check
+      QG_GRAPH_DIGEST: 40ae68e201489dba5d01dfe2d28dcb172fafcb08479a1ff55547f708b0109a55
+  finance-kernel:
+    name: Finance kernel verification
     runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: '0'
           persist-credentials: 'false'
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: '22'
           cache: npm
@@ -105,7 +109,7 @@ jobs:
             tools/frontend-perf/package.json
 
             '
-      - uses: astral-sh/setup-uv@v7
+      - uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9
         with:
           enable-cache: 'true'
           cache-dependency-glob: 'pyproject.toml
@@ -115,6 +119,109 @@ jobs:
             ci/pyproject.toml
 
             server/pyproject.toml
+
+            mfk/bindings/python/pyproject.toml
+
+            Cargo.lock
+
+            '
+      - name: Install project dependencies
+        run: scripts/setup-quality-graph.sh
+      - run: 'set -euo pipefail
+
+          uv run --isolated --no-project --python 3.15 --with z3-solver==4.15.4.0 make mfk-proofs
+
+          (cd web && npx playwright install --with-deps chromium)
+
+          make MFK_PYTHON="$(uv python find 3.15)" mfk-parity
+
+          scripts/release/package-mfk.sh "$RUNNER_TEMP/mfk"
+
+          make mfk-compare
+
+          pg_bin=$(pg_config --bindir)
+
+          export PATH="$pg_bin:$PATH"
+
+          bash scripts/pgtests/run.sh -k ''test_refund_upgrade or test_financial_writes or test_refund_part or test_mcp_split or test_load_trace''
+
+          '
+        name: Run Finance kernel verification
+        id: quality-command
+        continue-on-error: true
+      - name: Collect Finance kernel verification result
+        id: quality-result
+        if: always()
+        uses: alchemmist/quality-graph@44a810901d8bfe29c4b88fc14a97a9d70690bc39
+        with:
+          operation: collect
+          node-id: finance-kernel
+          title: Finance kernel verification
+          adapter: exit-code
+          report-path: ''
+          command-outcome: ${{ steps.quality-command.outcome }}
+          graph-digest: 40ae68e201489dba5d01dfe2d28dcb172fafcb08479a1ff55547f708b0109a55
+          approval-findings: 'true'
+          approval-files: 'false'
+          approval-node: 'false'
+          flow-id: review
+          operation-id: finance-kernel
+          presentation: github-pr
+      - name: Upload Finance kernel verification result
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: quality-result-finance-kernel-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/quality-graph/finance-kernel.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: Enforce Finance kernel verification result
+        if: always()
+        shell: bash
+        env:
+          EXIT_CODE: ${{ steps.quality-result.outputs.exit-code }}
+        run: exit "${EXIT_CODE:-2}"
+    needs:
+      - workflow-graph
+    env:
+      QG_FLOW_ID: review
+      QG_OPERATION_ID: finance-kernel
+      QG_NODE_ID: finance-kernel
+      QG_NODE_TITLE: Finance kernel verification
+      QG_GRAPH_DIGEST: 40ae68e201489dba5d01dfe2d28dcb172fafcb08479a1ff55547f708b0109a55
+  fmt-check:
+    name: Format check
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: '0'
+          persist-credentials: 'false'
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: 'web/package.json
+
+            tools/frontend-perf/package.json
+
+            '
+      - uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9
+        with:
+          enable-cache: 'true'
+          cache-dependency-glob: 'pyproject.toml
+
+            common/pyproject.toml
+
+            ci/pyproject.toml
+
+            server/pyproject.toml
+
+            mfk/bindings/python/pyproject.toml
+
+            Cargo.lock
 
             '
       - name: Install project dependencies
@@ -126,7 +233,7 @@ jobs:
       - name: Collect Format check result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@f5cef503eaf0734b9c9a0c6f88ee8206b2a6235d
+        uses: alchemmist/quality-graph@44a810901d8bfe29c4b88fc14a97a9d70690bc39
         with:
           operation: collect
           node-id: fmt-check
@@ -134,7 +241,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: e3e90772d4edaa00a67fa2377287b17fa5b21658c5e3e0f615c727efac496446
+          graph-digest: 40ae68e201489dba5d01dfe2d28dcb172fafcb08479a1ff55547f708b0109a55
           approval-findings: 'true'
           approval-files: 'false'
           approval-node: 'false'
@@ -162,18 +269,18 @@ jobs:
       QG_OPERATION_ID: fmt-check
       QG_NODE_ID: fmt-check
       QG_NODE_TITLE: Format check
-      QG_GRAPH_DIGEST: e3e90772d4edaa00a67fa2377287b17fa5b21658c5e3e0f615c727efac496446
+      QG_GRAPH_DIGEST: 40ae68e201489dba5d01dfe2d28dcb172fafcb08479a1ff55547f708b0109a55
   triple-quotes:
     name: Triple-quoted string style
     runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: '0'
           persist-credentials: 'false'
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: '22'
           cache: npm
@@ -182,7 +289,7 @@ jobs:
             tools/frontend-perf/package.json
 
             '
-      - uses: astral-sh/setup-uv@v7
+      - uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9
         with:
           enable-cache: 'true'
           cache-dependency-glob: 'pyproject.toml
@@ -192,6 +299,10 @@ jobs:
             ci/pyproject.toml
 
             server/pyproject.toml
+
+            mfk/bindings/python/pyproject.toml
+
+            Cargo.lock
 
             '
       - name: Install project dependencies
@@ -205,7 +316,7 @@ jobs:
       - name: Collect Triple-quoted string style result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@f5cef503eaf0734b9c9a0c6f88ee8206b2a6235d
+        uses: alchemmist/quality-graph@44a810901d8bfe29c4b88fc14a97a9d70690bc39
         with:
           operation: collect
           node-id: triple-quotes
@@ -213,7 +324,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: e3e90772d4edaa00a67fa2377287b17fa5b21658c5e3e0f615c727efac496446
+          graph-digest: 40ae68e201489dba5d01dfe2d28dcb172fafcb08479a1ff55547f708b0109a55
           approval-findings: 'true'
           approval-files: 'false'
           approval-node: 'false'
@@ -242,18 +353,18 @@ jobs:
       QG_OPERATION_ID: triple-quotes
       QG_NODE_ID: triple-quotes
       QG_NODE_TITLE: Triple-quoted string style
-      QG_GRAPH_DIGEST: e3e90772d4edaa00a67fa2377287b17fa5b21658c5e3e0f615c727efac496446
+      QG_GRAPH_DIGEST: 40ae68e201489dba5d01dfe2d28dcb172fafcb08479a1ff55547f708b0109a55
   suppressions:
     name: Lint suppression gate
     runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: '0'
           persist-credentials: 'false'
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: '22'
           cache: npm
@@ -262,7 +373,7 @@ jobs:
             tools/frontend-perf/package.json
 
             '
-      - uses: astral-sh/setup-uv@v7
+      - uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9
         with:
           enable-cache: 'true'
           cache-dependency-glob: 'pyproject.toml
@@ -272,6 +383,10 @@ jobs:
             ci/pyproject.toml
 
             server/pyproject.toml
+
+            mfk/bindings/python/pyproject.toml
+
+            Cargo.lock
 
             '
       - name: Install project dependencies
@@ -285,7 +400,7 @@ jobs:
       - name: Collect Lint suppression gate result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@f5cef503eaf0734b9c9a0c6f88ee8206b2a6235d
+        uses: alchemmist/quality-graph@44a810901d8bfe29c4b88fc14a97a9d70690bc39
         with:
           operation: collect
           node-id: suppressions
@@ -293,7 +408,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: e3e90772d4edaa00a67fa2377287b17fa5b21658c5e3e0f615c727efac496446
+          graph-digest: 40ae68e201489dba5d01dfe2d28dcb172fafcb08479a1ff55547f708b0109a55
           approval-findings: 'true'
           approval-files: 'true'
           approval-node: 'false'
@@ -322,18 +437,18 @@ jobs:
       QG_OPERATION_ID: suppressions
       QG_NODE_ID: suppressions
       QG_NODE_TITLE: Lint suppression gate
-      QG_GRAPH_DIGEST: e3e90772d4edaa00a67fa2377287b17fa5b21658c5e3e0f615c727efac496446
-  hardcoded-colors:
-    name: Hardcoded color gate
+      QG_GRAPH_DIGEST: 40ae68e201489dba5d01dfe2d28dcb172fafcb08479a1ff55547f708b0109a55
+  rounded-left-accent:
+    name: Rounded left accent gate
     runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: '0'
           persist-credentials: 'false'
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: '22'
           cache: npm
@@ -342,7 +457,7 @@ jobs:
             tools/frontend-perf/package.json
 
             '
-      - uses: astral-sh/setup-uv@v7
+      - uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9
         with:
           enable-cache: 'true'
           cache-dependency-glob: 'pyproject.toml
@@ -353,9 +468,280 @@ jobs:
 
             server/pyproject.toml
 
+            mfk/bindings/python/pyproject.toml
+
+            Cargo.lock
+
             '
       - name: Install project dependencies
         run: scripts/setup-quality-graph.sh
+      - run: 'node --test ci/tests/rounded-left-accent.test.mjs
+
+          node ci/quality_graph/checks/rounded-left-accent.mjs "$BASE"
+
+          '
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        name: Run Rounded left accent gate
+        id: quality-command
+        continue-on-error: true
+      - name: Collect Rounded left accent gate result
+        id: quality-result
+        if: always()
+        uses: alchemmist/quality-graph@44a810901d8bfe29c4b88fc14a97a9d70690bc39
+        with:
+          operation: collect
+          node-id: rounded-left-accent
+          title: Rounded left accent gate
+          adapter: exit-code
+          report-path: ''
+          command-outcome: ${{ steps.quality-command.outcome }}
+          graph-digest: 40ae68e201489dba5d01dfe2d28dcb172fafcb08479a1ff55547f708b0109a55
+          approval-findings: 'true'
+          approval-files: 'false'
+          approval-node: 'false'
+          flow-id: review
+          operation-id: rounded-left-accent
+          presentation: github-pr
+      - name: Upload Rounded left accent gate result
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: quality-result-rounded-left-accent-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/quality-graph/rounded-left-accent.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: Enforce Rounded left accent gate result
+        if: always()
+        shell: bash
+        env:
+          EXIT_CODE: ${{ steps.quality-result.outputs.exit-code }}
+        run: exit "${EXIT_CODE:-2}"
+    needs:
+      - workflow-graph
+    env:
+      BASE: ${{ github.event.pull_request.base.sha }}
+      QG_FLOW_ID: review
+      QG_OPERATION_ID: rounded-left-accent
+      QG_NODE_ID: rounded-left-accent
+      QG_NODE_TITLE: Rounded left accent gate
+      QG_GRAPH_DIGEST: 40ae68e201489dba5d01dfe2d28dcb172fafcb08479a1ff55547f708b0109a55
+  shared-select:
+    name: Shared select gate
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: '0'
+          persist-credentials: 'false'
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: 'web/package.json
+
+            tools/frontend-perf/package.json
+
+            '
+      - uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9
+        with:
+          enable-cache: 'true'
+          cache-dependency-glob: 'pyproject.toml
+
+            common/pyproject.toml
+
+            ci/pyproject.toml
+
+            server/pyproject.toml
+
+            mfk/bindings/python/pyproject.toml
+
+            Cargo.lock
+
+            '
+      - name: Install project dependencies
+        run: scripts/setup-quality-graph.sh
+      - run: 'node --test ci/tests/shared-controls.test.mjs
+
+          node ci/quality_graph/checks/shared-controls.mjs select
+
+          '
+        name: Run Shared select gate
+        id: quality-command
+        continue-on-error: true
+      - name: Collect Shared select gate result
+        id: quality-result
+        if: always()
+        uses: alchemmist/quality-graph@44a810901d8bfe29c4b88fc14a97a9d70690bc39
+        with:
+          operation: collect
+          node-id: shared-select
+          title: Shared select gate
+          adapter: exit-code
+          report-path: ''
+          command-outcome: ${{ steps.quality-command.outcome }}
+          graph-digest: 40ae68e201489dba5d01dfe2d28dcb172fafcb08479a1ff55547f708b0109a55
+          approval-findings: 'true'
+          approval-files: 'false'
+          approval-node: 'false'
+          flow-id: review
+          operation-id: shared-select
+          presentation: github-pr
+      - name: Upload Shared select gate result
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: quality-result-shared-select-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/quality-graph/shared-select.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: Enforce Shared select gate result
+        if: always()
+        shell: bash
+        env:
+          EXIT_CODE: ${{ steps.quality-result.outputs.exit-code }}
+        run: exit "${EXIT_CODE:-2}"
+    needs:
+      - workflow-graph
+    env:
+      QG_FLOW_ID: review
+      QG_OPERATION_ID: shared-select
+      QG_NODE_ID: shared-select
+      QG_NODE_TITLE: Shared select gate
+      QG_GRAPH_DIGEST: 40ae68e201489dba5d01dfe2d28dcb172fafcb08479a1ff55547f708b0109a55
+  shared-calendar:
+    name: Shared calendar gate
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: '0'
+          persist-credentials: 'false'
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: 'web/package.json
+
+            tools/frontend-perf/package.json
+
+            '
+      - uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9
+        with:
+          enable-cache: 'true'
+          cache-dependency-glob: 'pyproject.toml
+
+            common/pyproject.toml
+
+            ci/pyproject.toml
+
+            server/pyproject.toml
+
+            mfk/bindings/python/pyproject.toml
+
+            Cargo.lock
+
+            '
+      - name: Install project dependencies
+        run: scripts/setup-quality-graph.sh
+      - run: 'node --test ci/tests/shared-controls.test.mjs
+
+          node ci/quality_graph/checks/shared-controls.mjs calendar
+
+          '
+        name: Run Shared calendar gate
+        id: quality-command
+        continue-on-error: true
+      - name: Collect Shared calendar gate result
+        id: quality-result
+        if: always()
+        uses: alchemmist/quality-graph@44a810901d8bfe29c4b88fc14a97a9d70690bc39
+        with:
+          operation: collect
+          node-id: shared-calendar
+          title: Shared calendar gate
+          adapter: exit-code
+          report-path: ''
+          command-outcome: ${{ steps.quality-command.outcome }}
+          graph-digest: 40ae68e201489dba5d01dfe2d28dcb172fafcb08479a1ff55547f708b0109a55
+          approval-findings: 'true'
+          approval-files: 'false'
+          approval-node: 'false'
+          flow-id: review
+          operation-id: shared-calendar
+          presentation: github-pr
+      - name: Upload Shared calendar gate result
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: quality-result-shared-calendar-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/quality-graph/shared-calendar.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: Enforce Shared calendar gate result
+        if: always()
+        shell: bash
+        env:
+          EXIT_CODE: ${{ steps.quality-result.outputs.exit-code }}
+        run: exit "${EXIT_CODE:-2}"
+    needs:
+      - workflow-graph
+    env:
+      QG_FLOW_ID: review
+      QG_OPERATION_ID: shared-calendar
+      QG_NODE_ID: shared-calendar
+      QG_NODE_TITLE: Shared calendar gate
+      QG_GRAPH_DIGEST: 40ae68e201489dba5d01dfe2d28dcb172fafcb08479a1ff55547f708b0109a55
+  hardcoded-colors:
+    name: Hardcoded color gate
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: '0'
+          persist-credentials: 'false'
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: 'web/package.json
+
+            tools/frontend-perf/package.json
+
+            '
+      - uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9
+        with:
+          enable-cache: 'true'
+          cache-dependency-glob: 'pyproject.toml
+
+            common/pyproject.toml
+
+            ci/pyproject.toml
+
+            server/pyproject.toml
+
+            mfk/bindings/python/pyproject.toml
+
+            Cargo.lock
+
+            '
+      - name: Install project dependencies
+        run: scripts/setup-quality-graph.sh
+      - name: Check pending node approval
+        id: quality-gate
+        if: github.event_name == 'pull_request'
+        uses: alchemmist/quality-graph@44a810901d8bfe29c4b88fc14a97a9d70690bc39
+        continue-on-error: true
+        with:
+          operation: approval-gate
+          node-id: hardcoded-colors
       - run: uv run --locked --group quality-graph python -m monori.ci.quality_graph.checks.hardcoded_colors --base "$BASE"
         env:
           BASE: ${{ github.event.pull_request.base.sha || 'origin/main' }}
@@ -364,10 +750,11 @@ jobs:
         name: Run Hardcoded color gate
         id: quality-command
         continue-on-error: true
+        if: steps.quality-gate.outputs.avoid != 'true'
       - name: Collect Hardcoded color gate result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@f5cef503eaf0734b9c9a0c6f88ee8206b2a6235d
+        uses: alchemmist/quality-graph@44a810901d8bfe29c4b88fc14a97a9d70690bc39
         with:
           operation: collect
           node-id: hardcoded-colors
@@ -375,13 +762,14 @@ jobs:
           adapter: native
           report-path: reports/hardcoded-colors.json
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: e3e90772d4edaa00a67fa2377287b17fa5b21658c5e3e0f615c727efac496446
+          graph-digest: 40ae68e201489dba5d01dfe2d28dcb172fafcb08479a1ff55547f708b0109a55
           approval-findings: 'true'
           approval-files: 'true'
           approval-node: 'true'
           flow-id: review
           operation-id: hardcoded-colors
           presentation: github-pr
+          execution-avoided: ${{ steps.quality-gate.outputs.avoid }}
       - name: Upload Hardcoded color gate result
         if: always()
         uses: actions/upload-artifact@v7
@@ -406,18 +794,18 @@ jobs:
       QG_OPERATION_ID: hardcoded-colors
       QG_NODE_ID: hardcoded-colors
       QG_NODE_TITLE: Hardcoded color gate
-      QG_GRAPH_DIGEST: e3e90772d4edaa00a67fa2377287b17fa5b21658c5e3e0f615c727efac496446
+      QG_GRAPH_DIGEST: 40ae68e201489dba5d01dfe2d28dcb172fafcb08479a1ff55547f708b0109a55
   docs-links:
     name: Documentation links
     runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: '0'
           persist-credentials: 'false'
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: '22'
           cache: npm
@@ -426,7 +814,7 @@ jobs:
             tools/frontend-perf/package.json
 
             '
-      - uses: astral-sh/setup-uv@v7
+      - uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9
         with:
           enable-cache: 'true'
           cache-dependency-glob: 'pyproject.toml
@@ -436,6 +824,10 @@ jobs:
             ci/pyproject.toml
 
             server/pyproject.toml
+
+            mfk/bindings/python/pyproject.toml
+
+            Cargo.lock
 
             '
       - name: Install project dependencies
@@ -449,7 +841,7 @@ jobs:
       - name: Collect Documentation links result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@f5cef503eaf0734b9c9a0c6f88ee8206b2a6235d
+        uses: alchemmist/quality-graph@44a810901d8bfe29c4b88fc14a97a9d70690bc39
         with:
           operation: collect
           node-id: docs-links
@@ -457,7 +849,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: e3e90772d4edaa00a67fa2377287b17fa5b21658c5e3e0f615c727efac496446
+          graph-digest: 40ae68e201489dba5d01dfe2d28dcb172fafcb08479a1ff55547f708b0109a55
           approval-findings: 'true'
           approval-files: 'false'
           approval-node: 'false'
@@ -485,18 +877,18 @@ jobs:
       QG_OPERATION_ID: docs-links
       QG_NODE_ID: docs-links
       QG_NODE_TITLE: Documentation links
-      QG_GRAPH_DIGEST: e3e90772d4edaa00a67fa2377287b17fa5b21658c5e3e0f615c727efac496446
+      QG_GRAPH_DIGEST: 40ae68e201489dba5d01dfe2d28dcb172fafcb08479a1ff55547f708b0109a55
   lint:
     name: Lint
     runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: '0'
           persist-credentials: 'false'
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: '22'
           cache: npm
@@ -505,7 +897,7 @@ jobs:
             tools/frontend-perf/package.json
 
             '
-      - uses: astral-sh/setup-uv@v7
+      - uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9
         with:
           enable-cache: 'true'
           cache-dependency-glob: 'pyproject.toml
@@ -515,6 +907,10 @@ jobs:
             ci/pyproject.toml
 
             server/pyproject.toml
+
+            mfk/bindings/python/pyproject.toml
+
+            Cargo.lock
 
             '
       - name: Install project dependencies
@@ -528,7 +924,7 @@ jobs:
       - name: Collect Lint result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@f5cef503eaf0734b9c9a0c6f88ee8206b2a6235d
+        uses: alchemmist/quality-graph@44a810901d8bfe29c4b88fc14a97a9d70690bc39
         with:
           operation: collect
           node-id: lint
@@ -536,7 +932,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: e3e90772d4edaa00a67fa2377287b17fa5b21658c5e3e0f615c727efac496446
+          graph-digest: 40ae68e201489dba5d01dfe2d28dcb172fafcb08479a1ff55547f708b0109a55
           approval-findings: 'true'
           approval-files: 'false'
           approval-node: 'false'
@@ -564,18 +960,18 @@ jobs:
       QG_OPERATION_ID: lint
       QG_NODE_ID: lint
       QG_NODE_TITLE: Lint
-      QG_GRAPH_DIGEST: e3e90772d4edaa00a67fa2377287b17fa5b21658c5e3e0f615c727efac496446
+      QG_GRAPH_DIGEST: 40ae68e201489dba5d01dfe2d28dcb172fafcb08479a1ff55547f708b0109a55
   object-annotations:
     name: Python object annotation gate
     runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: '0'
           persist-credentials: 'false'
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: '22'
           cache: npm
@@ -584,7 +980,7 @@ jobs:
             tools/frontend-perf/package.json
 
             '
-      - uses: astral-sh/setup-uv@v7
+      - uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9
         with:
           enable-cache: 'true'
           cache-dependency-glob: 'pyproject.toml
@@ -594,6 +990,10 @@ jobs:
             ci/pyproject.toml
 
             server/pyproject.toml
+
+            mfk/bindings/python/pyproject.toml
+
+            Cargo.lock
 
             '
       - name: Install project dependencies
@@ -607,7 +1007,7 @@ jobs:
       - name: Collect Python object annotation gate result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@f5cef503eaf0734b9c9a0c6f88ee8206b2a6235d
+        uses: alchemmist/quality-graph@44a810901d8bfe29c4b88fc14a97a9d70690bc39
         with:
           operation: collect
           node-id: object-annotations
@@ -615,7 +1015,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: e3e90772d4edaa00a67fa2377287b17fa5b21658c5e3e0f615c727efac496446
+          graph-digest: 40ae68e201489dba5d01dfe2d28dcb172fafcb08479a1ff55547f708b0109a55
           approval-findings: 'true'
           approval-files: 'true'
           approval-node: 'false'
@@ -644,18 +1044,18 @@ jobs:
       QG_OPERATION_ID: object-annotations
       QG_NODE_ID: object-annotations
       QG_NODE_TITLE: Python object annotation gate
-      QG_GRAPH_DIGEST: e3e90772d4edaa00a67fa2377287b17fa5b21658c5e3e0f615c727efac496446
+      QG_GRAPH_DIGEST: 40ae68e201489dba5d01dfe2d28dcb172fafcb08479a1ff55547f708b0109a55
   type-casts:
     name: Unsafe type cast gate
     runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: '0'
           persist-credentials: 'false'
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: '22'
           cache: npm
@@ -664,7 +1064,7 @@ jobs:
             tools/frontend-perf/package.json
 
             '
-      - uses: astral-sh/setup-uv@v7
+      - uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9
         with:
           enable-cache: 'true'
           cache-dependency-glob: 'pyproject.toml
@@ -674,6 +1074,10 @@ jobs:
             ci/pyproject.toml
 
             server/pyproject.toml
+
+            mfk/bindings/python/pyproject.toml
+
+            Cargo.lock
 
             '
       - name: Install project dependencies
@@ -685,7 +1089,7 @@ jobs:
       - name: Collect Unsafe type cast gate result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@f5cef503eaf0734b9c9a0c6f88ee8206b2a6235d
+        uses: alchemmist/quality-graph@44a810901d8bfe29c4b88fc14a97a9d70690bc39
         with:
           operation: collect
           node-id: type-casts
@@ -693,7 +1097,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: e3e90772d4edaa00a67fa2377287b17fa5b21658c5e3e0f615c727efac496446
+          graph-digest: 40ae68e201489dba5d01dfe2d28dcb172fafcb08479a1ff55547f708b0109a55
           approval-findings: 'true'
           approval-files: 'true'
           approval-node: 'false'
@@ -721,18 +1125,18 @@ jobs:
       QG_OPERATION_ID: type-casts
       QG_NODE_ID: type-casts
       QG_NODE_TITLE: Unsafe type cast gate
-      QG_GRAPH_DIGEST: e3e90772d4edaa00a67fa2377287b17fa5b21658c5e3e0f615c727efac496446
+      QG_GRAPH_DIGEST: 40ae68e201489dba5d01dfe2d28dcb172fafcb08479a1ff55547f708b0109a55
   type:
     name: Type check
     runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: '0'
           persist-credentials: 'false'
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: '22'
           cache: npm
@@ -741,7 +1145,7 @@ jobs:
             tools/frontend-perf/package.json
 
             '
-      - uses: astral-sh/setup-uv@v7
+      - uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9
         with:
           enable-cache: 'true'
           cache-dependency-glob: 'pyproject.toml
@@ -751,6 +1155,10 @@ jobs:
             ci/pyproject.toml
 
             server/pyproject.toml
+
+            mfk/bindings/python/pyproject.toml
+
+            Cargo.lock
 
             '
       - name: Install project dependencies
@@ -762,7 +1170,7 @@ jobs:
       - name: Collect Type check result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@f5cef503eaf0734b9c9a0c6f88ee8206b2a6235d
+        uses: alchemmist/quality-graph@44a810901d8bfe29c4b88fc14a97a9d70690bc39
         with:
           operation: collect
           node-id: type
@@ -770,7 +1178,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: e3e90772d4edaa00a67fa2377287b17fa5b21658c5e3e0f615c727efac496446
+          graph-digest: 40ae68e201489dba5d01dfe2d28dcb172fafcb08479a1ff55547f708b0109a55
           approval-findings: 'true'
           approval-files: 'false'
           approval-node: 'false'
@@ -799,18 +1207,18 @@ jobs:
       QG_OPERATION_ID: type
       QG_NODE_ID: type
       QG_NODE_TITLE: Type check
-      QG_GRAPH_DIGEST: e3e90772d4edaa00a67fa2377287b17fa5b21658c5e3e0f615c727efac496446
+      QG_GRAPH_DIGEST: 40ae68e201489dba5d01dfe2d28dcb172fafcb08479a1ff55547f708b0109a55
   analyze:
     name: Static analysis
     runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: '0'
           persist-credentials: 'false'
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: '22'
           cache: npm
@@ -819,7 +1227,7 @@ jobs:
             tools/frontend-perf/package.json
 
             '
-      - uses: astral-sh/setup-uv@v7
+      - uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9
         with:
           enable-cache: 'true'
           cache-dependency-glob: 'pyproject.toml
@@ -829,6 +1237,10 @@ jobs:
             ci/pyproject.toml
 
             server/pyproject.toml
+
+            mfk/bindings/python/pyproject.toml
+
+            Cargo.lock
 
             '
       - name: Install project dependencies
@@ -841,7 +1253,7 @@ jobs:
       - name: Collect Static analysis result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@f5cef503eaf0734b9c9a0c6f88ee8206b2a6235d
+        uses: alchemmist/quality-graph@44a810901d8bfe29c4b88fc14a97a9d70690bc39
         with:
           operation: collect
           node-id: analyze
@@ -849,7 +1261,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: e3e90772d4edaa00a67fa2377287b17fa5b21658c5e3e0f615c727efac496446
+          graph-digest: 40ae68e201489dba5d01dfe2d28dcb172fafcb08479a1ff55547f708b0109a55
           approval-findings: 'true'
           approval-files: 'false'
           approval-node: 'false'
@@ -877,18 +1289,18 @@ jobs:
       QG_OPERATION_ID: analyze
       QG_NODE_ID: analyze
       QG_NODE_TITLE: Static analysis
-      QG_GRAPH_DIGEST: e3e90772d4edaa00a67fa2377287b17fa5b21658c5e3e0f615c727efac496446
+      QG_GRAPH_DIGEST: 40ae68e201489dba5d01dfe2d28dcb172fafcb08479a1ff55547f708b0109a55
   time-bombs:
     name: Time bomb guardrail
     runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: '0'
           persist-credentials: 'false'
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: '22'
           cache: npm
@@ -897,7 +1309,7 @@ jobs:
             tools/frontend-perf/package.json
 
             '
-      - uses: astral-sh/setup-uv@v7
+      - uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9
         with:
           enable-cache: 'true'
           cache-dependency-glob: 'pyproject.toml
@@ -907,6 +1319,10 @@ jobs:
             ci/pyproject.toml
 
             server/pyproject.toml
+
+            mfk/bindings/python/pyproject.toml
+
+            Cargo.lock
 
             '
       - name: Install project dependencies
@@ -920,7 +1336,7 @@ jobs:
       - name: Collect Time bomb guardrail result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@f5cef503eaf0734b9c9a0c6f88ee8206b2a6235d
+        uses: alchemmist/quality-graph@44a810901d8bfe29c4b88fc14a97a9d70690bc39
         with:
           operation: collect
           node-id: time-bombs
@@ -928,7 +1344,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: e3e90772d4edaa00a67fa2377287b17fa5b21658c5e3e0f615c727efac496446
+          graph-digest: 40ae68e201489dba5d01dfe2d28dcb172fafcb08479a1ff55547f708b0109a55
           approval-findings: 'true'
           approval-files: 'false'
           approval-node: 'false'
@@ -958,18 +1374,18 @@ jobs:
       QG_OPERATION_ID: time-bombs
       QG_NODE_ID: time-bombs
       QG_NODE_TITLE: Time bomb guardrail
-      QG_GRAPH_DIGEST: e3e90772d4edaa00a67fa2377287b17fa5b21658c5e3e0f615c727efac496446
+      QG_GRAPH_DIGEST: 40ae68e201489dba5d01dfe2d28dcb172fafcb08479a1ff55547f708b0109a55
   test-fast:
     name: Fast tests
     runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: '0'
           persist-credentials: 'false'
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: '22'
           cache: npm
@@ -978,7 +1394,7 @@ jobs:
             tools/frontend-perf/package.json
 
             '
-      - uses: astral-sh/setup-uv@v7
+      - uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9
         with:
           enable-cache: 'true'
           cache-dependency-glob: 'pyproject.toml
@@ -988,6 +1404,10 @@ jobs:
             ci/pyproject.toml
 
             server/pyproject.toml
+
+            mfk/bindings/python/pyproject.toml
+
+            Cargo.lock
 
             '
       - name: Install project dependencies
@@ -999,7 +1419,7 @@ jobs:
       - name: Collect Fast tests result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@f5cef503eaf0734b9c9a0c6f88ee8206b2a6235d
+        uses: alchemmist/quality-graph@44a810901d8bfe29c4b88fc14a97a9d70690bc39
         with:
           operation: collect
           node-id: test-fast
@@ -1007,7 +1427,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: e3e90772d4edaa00a67fa2377287b17fa5b21658c5e3e0f615c727efac496446
+          graph-digest: 40ae68e201489dba5d01dfe2d28dcb172fafcb08479a1ff55547f708b0109a55
           approval-findings: 'true'
           approval-files: 'false'
           approval-node: 'false'
@@ -1035,18 +1455,18 @@ jobs:
       QG_OPERATION_ID: test-fast
       QG_NODE_ID: test-fast
       QG_NODE_TITLE: Fast tests
-      QG_GRAPH_DIGEST: e3e90772d4edaa00a67fa2377287b17fa5b21658c5e3e0f615c727efac496446
+      QG_GRAPH_DIGEST: 40ae68e201489dba5d01dfe2d28dcb172fafcb08479a1ff55547f708b0109a55
   test-medium:
     name: Medium tests
     runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: '0'
           persist-credentials: 'false'
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: '22'
           cache: npm
@@ -1055,7 +1475,7 @@ jobs:
             tools/frontend-perf/package.json
 
             '
-      - uses: astral-sh/setup-uv@v7
+      - uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9
         with:
           enable-cache: 'true'
           cache-dependency-glob: 'pyproject.toml
@@ -1065,6 +1485,10 @@ jobs:
             ci/pyproject.toml
 
             server/pyproject.toml
+
+            mfk/bindings/python/pyproject.toml
+
+            Cargo.lock
 
             '
       - name: Install project dependencies
@@ -1076,7 +1500,7 @@ jobs:
       - name: Collect Medium tests result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@f5cef503eaf0734b9c9a0c6f88ee8206b2a6235d
+        uses: alchemmist/quality-graph@44a810901d8bfe29c4b88fc14a97a9d70690bc39
         with:
           operation: collect
           node-id: test-medium
@@ -1084,7 +1508,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: e3e90772d4edaa00a67fa2377287b17fa5b21658c5e3e0f615c727efac496446
+          graph-digest: 40ae68e201489dba5d01dfe2d28dcb172fafcb08479a1ff55547f708b0109a55
           approval-findings: 'true'
           approval-files: 'false'
           approval-node: 'false'
@@ -1112,18 +1536,18 @@ jobs:
       QG_OPERATION_ID: test-medium
       QG_NODE_ID: test-medium
       QG_NODE_TITLE: Medium tests
-      QG_GRAPH_DIGEST: e3e90772d4edaa00a67fa2377287b17fa5b21658c5e3e0f615c727efac496446
+      QG_GRAPH_DIGEST: 40ae68e201489dba5d01dfe2d28dcb172fafcb08479a1ff55547f708b0109a55
   test-slow:
     name: Slow tests
     runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: '0'
           persist-credentials: 'false'
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: '22'
           cache: npm
@@ -1132,7 +1556,7 @@ jobs:
             tools/frontend-perf/package.json
 
             '
-      - uses: astral-sh/setup-uv@v7
+      - uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9
         with:
           enable-cache: 'true'
           cache-dependency-glob: 'pyproject.toml
@@ -1142,6 +1566,10 @@ jobs:
             ci/pyproject.toml
 
             server/pyproject.toml
+
+            mfk/bindings/python/pyproject.toml
+
+            Cargo.lock
 
             '
       - name: Install project dependencies
@@ -1155,7 +1583,7 @@ jobs:
       - name: Collect Slow tests result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@f5cef503eaf0734b9c9a0c6f88ee8206b2a6235d
+        uses: alchemmist/quality-graph@44a810901d8bfe29c4b88fc14a97a9d70690bc39
         with:
           operation: collect
           node-id: test-slow
@@ -1163,7 +1591,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: e3e90772d4edaa00a67fa2377287b17fa5b21658c5e3e0f615c727efac496446
+          graph-digest: 40ae68e201489dba5d01dfe2d28dcb172fafcb08479a1ff55547f708b0109a55
           approval-findings: 'true'
           approval-files: 'false'
           approval-node: 'false'
@@ -1192,18 +1620,18 @@ jobs:
       QG_OPERATION_ID: test-slow
       QG_NODE_ID: test-slow
       QG_NODE_TITLE: Slow tests
-      QG_GRAPH_DIGEST: e3e90772d4edaa00a67fa2377287b17fa5b21658c5e3e0f615c727efac496446
+      QG_GRAPH_DIGEST: 40ae68e201489dba5d01dfe2d28dcb172fafcb08479a1ff55547f708b0109a55
   flaky-tests:
     name: Flaky test detection
     runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: '0'
           persist-credentials: 'false'
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: '22'
           cache: npm
@@ -1212,7 +1640,7 @@ jobs:
             tools/frontend-perf/package.json
 
             '
-      - uses: astral-sh/setup-uv@v7
+      - uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9
         with:
           enable-cache: 'true'
           cache-dependency-glob: 'pyproject.toml
@@ -1222,6 +1650,10 @@ jobs:
             ci/pyproject.toml
 
             server/pyproject.toml
+
+            mfk/bindings/python/pyproject.toml
+
+            Cargo.lock
 
             '
       - name: Install project dependencies
@@ -1235,7 +1667,7 @@ jobs:
       - name: Collect Flaky test detection result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@f5cef503eaf0734b9c9a0c6f88ee8206b2a6235d
+        uses: alchemmist/quality-graph@44a810901d8bfe29c4b88fc14a97a9d70690bc39
         with:
           operation: collect
           node-id: flaky-tests
@@ -1243,7 +1675,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: e3e90772d4edaa00a67fa2377287b17fa5b21658c5e3e0f615c727efac496446
+          graph-digest: 40ae68e201489dba5d01dfe2d28dcb172fafcb08479a1ff55547f708b0109a55
           approval-findings: 'true'
           approval-files: 'false'
           approval-node: 'false'
@@ -1272,7 +1704,7 @@ jobs:
       QG_OPERATION_ID: flaky-tests
       QG_NODE_ID: flaky-tests
       QG_NODE_TITLE: Flaky test detection
-      QG_GRAPH_DIGEST: e3e90772d4edaa00a67fa2377287b17fa5b21658c5e3e0f615c727efac496446
+      QG_GRAPH_DIGEST: 40ae68e201489dba5d01dfe2d28dcb172fafcb08479a1ff55547f708b0109a55
     timeout-minutes: 180
   build:
     name: Build frontend
@@ -1280,11 +1712,11 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: '0'
           persist-credentials: 'false'
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: '22'
           cache: npm
@@ -1293,7 +1725,7 @@ jobs:
             tools/frontend-perf/package.json
 
             '
-      - uses: astral-sh/setup-uv@v7
+      - uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9
         with:
           enable-cache: 'true'
           cache-dependency-glob: 'pyproject.toml
@@ -1303,6 +1735,10 @@ jobs:
             ci/pyproject.toml
 
             server/pyproject.toml
+
+            mfk/bindings/python/pyproject.toml
+
+            Cargo.lock
 
             '
       - name: Install project dependencies
@@ -1314,7 +1750,7 @@ jobs:
       - name: Collect Build frontend result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@f5cef503eaf0734b9c9a0c6f88ee8206b2a6235d
+        uses: alchemmist/quality-graph@44a810901d8bfe29c4b88fc14a97a9d70690bc39
         with:
           operation: collect
           node-id: build
@@ -1322,7 +1758,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: e3e90772d4edaa00a67fa2377287b17fa5b21658c5e3e0f615c727efac496446
+          graph-digest: 40ae68e201489dba5d01dfe2d28dcb172fafcb08479a1ff55547f708b0109a55
           approval-findings: 'true'
           approval-files: 'false'
           approval-node: 'false'
@@ -1350,18 +1786,18 @@ jobs:
       QG_OPERATION_ID: build
       QG_NODE_ID: build
       QG_NODE_TITLE: Build frontend
-      QG_GRAPH_DIGEST: e3e90772d4edaa00a67fa2377287b17fa5b21658c5e3e0f615c727efac496446
+      QG_GRAPH_DIGEST: 40ae68e201489dba5d01dfe2d28dcb172fafcb08479a1ff55547f708b0109a55
   coverage:
     name: Coverage
     runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: '0'
           persist-credentials: 'false'
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: '22'
           cache: npm
@@ -1370,7 +1806,7 @@ jobs:
             tools/frontend-perf/package.json
 
             '
-      - uses: astral-sh/setup-uv@v7
+      - uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9
         with:
           enable-cache: 'true'
           cache-dependency-glob: 'pyproject.toml
@@ -1380,6 +1816,10 @@ jobs:
             ci/pyproject.toml
 
             server/pyproject.toml
+
+            mfk/bindings/python/pyproject.toml
+
+            Cargo.lock
 
             '
       - name: Install project dependencies
@@ -1393,7 +1833,7 @@ jobs:
       - name: Collect Coverage result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@f5cef503eaf0734b9c9a0c6f88ee8206b2a6235d
+        uses: alchemmist/quality-graph@44a810901d8bfe29c4b88fc14a97a9d70690bc39
         with:
           operation: collect
           node-id: coverage
@@ -1401,7 +1841,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: e3e90772d4edaa00a67fa2377287b17fa5b21658c5e3e0f615c727efac496446
+          graph-digest: 40ae68e201489dba5d01dfe2d28dcb172fafcb08479a1ff55547f708b0109a55
           approval-findings: 'true'
           approval-files: 'false'
           approval-node: 'false'
@@ -1430,18 +1870,19 @@ jobs:
       QG_OPERATION_ID: coverage
       QG_NODE_ID: coverage
       QG_NODE_TITLE: Coverage
-      QG_GRAPH_DIGEST: e3e90772d4edaa00a67fa2377287b17fa5b21658c5e3e0f615c727efac496446
+      QG_GRAPH_DIGEST: 40ae68e201489dba5d01dfe2d28dcb172fafcb08479a1ff55547f708b0109a55
   mutation:
     name: Mutation testing
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      pull-requests: read
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: '0'
           persist-credentials: 'false'
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: '22'
           cache: npm
@@ -1450,7 +1891,7 @@ jobs:
             tools/frontend-perf/package.json
 
             '
-      - uses: astral-sh/setup-uv@v7
+      - uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9
         with:
           enable-cache: 'true'
           cache-dependency-glob: 'pyproject.toml
@@ -1461,19 +1902,32 @@ jobs:
 
             server/pyproject.toml
 
+            mfk/bindings/python/pyproject.toml
+
+            Cargo.lock
+
             '
       - name: Install project dependencies
         run: scripts/setup-quality-graph.sh
+      - name: Check pending node approval
+        id: quality-gate
+        if: github.event_name == 'pull_request'
+        uses: alchemmist/quality-graph@44a810901d8bfe29c4b88fc14a97a9d70690bc39
+        continue-on-error: true
+        with:
+          operation: approval-gate
+          node-id: mutation
       - run: make BASE="$BASE" mutation-diff
         env:
           BASE: ${{ github.event.pull_request.base.sha || 'origin/main' }}
         name: Run Mutation testing
         id: quality-command
         continue-on-error: true
+        if: steps.quality-gate.outputs.avoid != 'true'
       - name: Collect Mutation testing result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@f5cef503eaf0734b9c9a0c6f88ee8206b2a6235d
+        uses: alchemmist/quality-graph@44a810901d8bfe29c4b88fc14a97a9d70690bc39
         with:
           operation: collect
           node-id: mutation
@@ -1481,13 +1935,14 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: e3e90772d4edaa00a67fa2377287b17fa5b21658c5e3e0f615c727efac496446
+          graph-digest: 40ae68e201489dba5d01dfe2d28dcb172fafcb08479a1ff55547f708b0109a55
           approval-findings: 'true'
           approval-files: 'false'
           approval-node: 'true'
           flow-id: review
           operation-id: mutation
           presentation: github-pr
+          execution-avoided: ${{ steps.quality-gate.outputs.avoid }}
       - name: Upload Mutation testing result
         if: always()
         uses: actions/upload-artifact@v7
@@ -1510,19 +1965,20 @@ jobs:
       QG_OPERATION_ID: mutation
       QG_NODE_ID: mutation
       QG_NODE_TITLE: Mutation testing
-      QG_GRAPH_DIGEST: e3e90772d4edaa00a67fa2377287b17fa5b21658c5e3e0f615c727efac496446
+      QG_GRAPH_DIGEST: 40ae68e201489dba5d01dfe2d28dcb172fafcb08479a1ff55547f708b0109a55
     timeout-minutes: 360
   bundle-size:
     name: Frontend bundle size
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      pull-requests: read
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: '0'
           persist-credentials: 'false'
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: '22'
           cache: npm
@@ -1531,7 +1987,7 @@ jobs:
             tools/frontend-perf/package.json
 
             '
-      - uses: astral-sh/setup-uv@v7
+      - uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9
         with:
           enable-cache: 'true'
           cache-dependency-glob: 'pyproject.toml
@@ -1542,9 +1998,21 @@ jobs:
 
             server/pyproject.toml
 
+            mfk/bindings/python/pyproject.toml
+
+            Cargo.lock
+
             '
       - name: Install project dependencies
         run: scripts/setup-quality-graph.sh
+      - name: Check pending node approval
+        id: quality-gate
+        if: github.event_name == 'pull_request'
+        uses: alchemmist/quality-graph@44a810901d8bfe29c4b88fc14a97a9d70690bc39
+        continue-on-error: true
+        with:
+          operation: approval-gate
+          node-id: bundle-size
       - run: scripts/bundle-size-quality-graph.sh
         env:
           BASE: ${{ github.event.pull_request.base.sha || 'origin/main' }}
@@ -1553,10 +2021,11 @@ jobs:
         name: Run Frontend bundle size
         id: quality-command
         continue-on-error: true
+        if: steps.quality-gate.outputs.avoid != 'true'
       - name: Collect Frontend bundle size result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@f5cef503eaf0734b9c9a0c6f88ee8206b2a6235d
+        uses: alchemmist/quality-graph@44a810901d8bfe29c4b88fc14a97a9d70690bc39
         with:
           operation: collect
           node-id: bundle-size
@@ -1564,13 +2033,14 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: e3e90772d4edaa00a67fa2377287b17fa5b21658c5e3e0f615c727efac496446
+          graph-digest: 40ae68e201489dba5d01dfe2d28dcb172fafcb08479a1ff55547f708b0109a55
           approval-findings: 'true'
           approval-files: 'false'
           approval-node: 'true'
           flow-id: review
           operation-id: bundle-size
           presentation: github-pr
+          execution-avoided: ${{ steps.quality-gate.outputs.avoid }}
       - name: Upload Frontend bundle size result
         if: always()
         uses: actions/upload-artifact@v7
@@ -1595,18 +2065,19 @@ jobs:
       QG_OPERATION_ID: bundle-size
       QG_NODE_ID: bundle-size
       QG_NODE_TITLE: Frontend bundle size
-      QG_GRAPH_DIGEST: e3e90772d4edaa00a67fa2377287b17fa5b21658c5e3e0f615c727efac496446
+      QG_GRAPH_DIGEST: 40ae68e201489dba5d01dfe2d28dcb172fafcb08479a1ff55547f708b0109a55
   frontend-performance:
     name: Frontend performance regression
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      pull-requests: read
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: '0'
           persist-credentials: 'false'
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: '22'
           cache: npm
@@ -1615,7 +2086,7 @@ jobs:
             tools/frontend-perf/package.json
 
             '
-      - uses: astral-sh/setup-uv@v7
+      - uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9
         with:
           enable-cache: 'true'
           cache-dependency-glob: 'pyproject.toml
@@ -1626,21 +2097,34 @@ jobs:
 
             server/pyproject.toml
 
+            mfk/bindings/python/pyproject.toml
+
+            Cargo.lock
+
             '
       - name: Install project dependencies
         run: scripts/setup-quality-graph.sh
       - run: npx playwright install --with-deps chromium
         working-directory: tools/frontend-perf
+      - name: Check pending node approval
+        id: quality-gate
+        if: github.event_name == 'pull_request'
+        uses: alchemmist/quality-graph@44a810901d8bfe29c4b88fc14a97a9d70690bc39
+        continue-on-error: true
+        with:
+          operation: approval-gate
+          node-id: frontend-performance
       - run: make BASE="$BASE" perf-front-diff
         env:
           BASE: ${{ github.event.pull_request.base.sha || 'origin/main' }}
         name: Run Frontend performance regression
         id: quality-command
         continue-on-error: true
+        if: steps.quality-gate.outputs.avoid != 'true'
       - name: Collect Frontend performance regression result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@f5cef503eaf0734b9c9a0c6f88ee8206b2a6235d
+        uses: alchemmist/quality-graph@44a810901d8bfe29c4b88fc14a97a9d70690bc39
         with:
           operation: collect
           node-id: frontend-performance
@@ -1648,13 +2132,14 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: e3e90772d4edaa00a67fa2377287b17fa5b21658c5e3e0f615c727efac496446
+          graph-digest: 40ae68e201489dba5d01dfe2d28dcb172fafcb08479a1ff55547f708b0109a55
           approval-findings: 'true'
           approval-files: 'false'
           approval-node: 'true'
           flow-id: review
           operation-id: frontend-performance
           presentation: github-pr
+          execution-avoided: ${{ steps.quality-gate.outputs.avoid }}
       - name: Upload Frontend performance regression result
         if: always()
         uses: actions/upload-artifact@v7
@@ -1677,7 +2162,7 @@ jobs:
       QG_OPERATION_ID: frontend-performance
       QG_NODE_ID: frontend-performance
       QG_NODE_TITLE: Frontend performance regression
-      QG_GRAPH_DIGEST: e3e90772d4edaa00a67fa2377287b17fa5b21658c5e3e0f615c727efac496446
+      QG_GRAPH_DIGEST: 40ae68e201489dba5d01dfe2d28dcb172fafcb08479a1ff55547f708b0109a55
     timeout-minutes: 90
   audit:
     name: Dependency and security audit
@@ -1685,11 +2170,11 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: '0'
           persist-credentials: 'false'
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: '22'
           cache: npm
@@ -1698,7 +2183,7 @@ jobs:
             tools/frontend-perf/package.json
 
             '
-      - uses: astral-sh/setup-uv@v7
+      - uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9
         with:
           enable-cache: 'true'
           cache-dependency-glob: 'pyproject.toml
@@ -1708,6 +2193,10 @@ jobs:
             ci/pyproject.toml
 
             server/pyproject.toml
+
+            mfk/bindings/python/pyproject.toml
+
+            Cargo.lock
 
             '
       - name: Install project dependencies
@@ -1719,7 +2208,7 @@ jobs:
       - name: Collect Dependency and security audit result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@f5cef503eaf0734b9c9a0c6f88ee8206b2a6235d
+        uses: alchemmist/quality-graph@44a810901d8bfe29c4b88fc14a97a9d70690bc39
         with:
           operation: collect
           node-id: audit
@@ -1727,7 +2216,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: e3e90772d4edaa00a67fa2377287b17fa5b21658c5e3e0f615c727efac496446
+          graph-digest: 40ae68e201489dba5d01dfe2d28dcb172fafcb08479a1ff55547f708b0109a55
           approval-findings: 'true'
           approval-files: 'false'
           approval-node: 'false'
@@ -1755,4 +2244,4 @@ jobs:
       QG_OPERATION_ID: audit
       QG_NODE_ID: audit
       QG_NODE_TITLE: Dependency and security audit
-      QG_GRAPH_DIGEST: e3e90772d4edaa00a67fa2377287b17fa5b21658c5e3e0f615c727efac496446
+      QG_GRAPH_DIGEST: 40ae68e201489dba5d01dfe2d28dcb172fafcb08479a1ff55547f708b0109a55

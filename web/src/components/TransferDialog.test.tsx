@@ -1,10 +1,17 @@
 import { act } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import TransferDialog from "./TransferDialog.jsx";
-import { fireEvent, renderUI, resetStore, screen, seed, waitFor } from "../test/render.jsx";
+import {
+    buildSnapshot,
+    fireEvent,
+    renderUI,
+    resetStore,
+    screen,
+    seed,
+    waitFor,
+} from "../test/render.jsx";
 import { useStore } from "../store.js";
 import { api } from "../api.js";
-import { buildSnapshot } from "../test/render.js";
 import type { ComponentProps } from "react";
 import type { UserEvent } from "@testing-library/user-event";
 
@@ -75,6 +82,75 @@ describe("TransferDialog", () => {
         expect(screen.getByRole("button", { name: "Transfer" })).toBeDisabled();
     });
 
+    it.each([false, true])(
+        "requires the budget-side category when incoming=%s",
+        async (incoming) => {
+            const scoped = buildSnapshot({
+                accounts: [
+                    { id: 1, name: "From", type: "cash", offBudget: incoming },
+                    { id: 2, name: "To", type: "cash", offBudget: !incoming },
+                ],
+                groups: [
+                    { id: 1, kind: "income" },
+                    { id: 2, kind: "expense" },
+                ],
+                categories: [
+                    { id: 1, name: "Withdrawal", groupId: 1 },
+                    { id: 2, name: "Savings", groupId: 2 },
+                    { id: 3, name: "Missing group", groupId: 99 },
+                    { id: 4, name: "Archived", groupId: 2, archived: true },
+                    { id: 5, name: "Another option", groupId: incoming ? 1 : 2 },
+                ],
+            });
+            seed(scoped);
+            const create = vi
+                .spyOn(useStore.getState(), "createTransfer")
+                .mockResolvedValue("tracking");
+            const { user } = renderDialog({ accounts: scoped.accounts });
+            await fillAmount(user);
+            expect(screen.getByRole("button", { name: "Transfer" })).toBeDisabled();
+            await user.click(
+                screen.getByRole("button", {
+                    name: incoming ? /income category/i : /budget category/i,
+                }),
+            );
+            expect(
+                screen.queryByRole("option", { name: /Missing group|Archived/, hidden: true }),
+            ).not.toBeInTheDocument();
+            await user.click(
+                await screen.findByRole("option", {
+                    name: incoming ? "Withdrawal" : "Savings",
+                    hidden: true,
+                }),
+            );
+            await user.click(screen.getByRole("button", { name: "Transfer" }));
+            await waitFor(() =>
+                expect(create).toHaveBeenCalledWith(
+                    expect.objectContaining({ categoryId: incoming ? 1 : 2 }),
+                ),
+            );
+        },
+    );
+
+    it("updates the budget direction when changing the source", async () => {
+        const scoped = buildSnapshot({
+            accounts: [
+                { id: 1, name: "Card" },
+                { id: 2, name: "Cash" },
+                { id: 3, name: "Vault", type: "savings", offBudget: true },
+            ],
+        });
+        const { user } = renderDialog({ accounts: scoped.accounts });
+        await user.click(screen.getByRole("button", { name: /from.*card/i }));
+        await user.click(await screen.findByRole("option", { name: "Vault", hidden: true }));
+        expect(screen.getByRole("button", { name: /income category/i })).toBeInTheDocument();
+    });
+
+    it("requires a loaded ledger", () => {
+        useStore.setState({ snapshot: null });
+        expect(() => renderDialog()).toThrow("Transfer requires a loaded snapshot");
+    });
+
     it("reports failures and leaves the dialog open", async () => {
         const error = new Error("offline");
         vi.spyOn(useStore.getState(), "createTransfer").mockRejectedValue(error);
@@ -93,11 +169,12 @@ describe("TransferDialog", () => {
         expect(close).not.toHaveBeenCalled();
     });
 
-    it("handles the empty and one-account states without allowing a transfer", () => {
+    it("handles the empty and one-account states without allowing a transfer", async () => {
         const { unmount } = renderUI(<TransferDialog accounts={[]} onClose={vi.fn()} />);
         expect(screen.getByRole("button", { name: "Transfer" })).toBeDisabled();
         unmount();
-        renderUI(<TransferDialog accounts={[accounts[0]!]} onClose={vi.fn()} />);
+        const { user } = renderUI(<TransferDialog accounts={[accounts[0]!]} onClose={vi.fn()} />);
+        await fillAmount(user);
         expect(screen.getByRole("button", { name: "Transfer" })).toBeDisabled();
     });
 
@@ -118,6 +195,45 @@ describe("TransferDialog", () => {
             expect(create).toHaveBeenCalledWith(
                 expect.objectContaining({ amount: 90_000, toAmount: 1_000 }),
             ),
+        );
+    });
+
+    it("requires a valid date and budget category for a cross-currency tracking transfer", async () => {
+        const scoped = buildSnapshot({
+            accounts: [
+                { id: 1, currency: "RUB" },
+                { id: 2, currency: "USD", offBudget: true },
+            ],
+        });
+        seed(scoped);
+        const rates = vi
+            .spyOn(api, "rates")
+            .mockResolvedValue({ rates: [{ code: "USD", rate: 90 }] });
+        const create = vi.spyOn(useStore.getState(), "createTransfer").mockResolvedValue("t1");
+        const { user } = renderDialog({ accounts: scoped.accounts });
+        const submit = screen.getByRole("button", { name: "Transfer" });
+        await user.type(screen.getByLabelText("Sent (RUB)"), "900");
+        expect(submit).toBeDisabled();
+        await user.click(screen.getByRole("button", { name: /Budget category/ }));
+        await user.click(await screen.findByRole("option", { name: "Groceries", hidden: true }));
+        expect(submit).toBeEnabled();
+        const date = screen.getByLabelText("Date");
+        await user.clear(date);
+        await user.type(date, "31022025");
+        await user.type(screen.getByLabelText("Received (USD)"), "11");
+        expect(submit).toBeDisabled();
+        expect(rates).not.toHaveBeenCalledWith("");
+        await user.clear(date);
+        await user.type(date, "10032025");
+        expect(rates).toHaveBeenLastCalledWith("2025-03-10");
+        await user.click(submit);
+        expect(create).toHaveBeenCalledWith(
+            expect.objectContaining({
+                amount: 90_000,
+                toAmount: 1_100,
+                categoryId: 2,
+                date: "2025-03-10T12:00:00",
+            }),
         );
     });
 
@@ -250,8 +366,8 @@ describe("TransferDialog", () => {
     });
 
     it("keeps same-currency transfers independent of rate availability", async () => {
-        useStore.setState({ snapshot: null });
-        vi.spyOn(api, "rates").mockResolvedValue({ rates: [] });
+        seed({ accounts, rates: [] });
+        const rates = vi.spyOn(api, "rates").mockResolvedValue({ rates: [] });
         const create = vi.spyOn(useStore.getState(), "createTransfer").mockResolvedValue("t1");
         const { user } = renderDialog();
         await fillAmount(user, "10");
@@ -260,6 +376,7 @@ describe("TransferDialog", () => {
         await user.click(screen.getByRole("button", { name: "Transfer" }));
         expect(create).toHaveBeenCalledWith(expect.objectContaining({ amount: 1000 }));
         expect(create.mock.calls[0]![0]).not.toHaveProperty("toAmount");
+        expect(rates).not.toHaveBeenCalled();
     });
     it.each([1, 2])(
         "disables a transfer when selected account %s becomes unavailable",

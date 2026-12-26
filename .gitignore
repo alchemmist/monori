@@ -37,3 +37,6 @@ mutation.log
 
 package-lock.json
 uv.lock
+/target/
+
+/web/mfk/

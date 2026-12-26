@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { Combobox, useCombobox } from "@mantine/core";
-import { ChevronDown } from "@gravity-ui/icons";
-import type { CSSProperties } from "react";
+import { Check, ChevronDown } from "@gravity-ui/icons";
+import type { CSSProperties, ReactNode } from "react";
 
 export interface SelectOption {
+    disabled?: boolean;
     value: string;
     label: string;
 }
@@ -29,45 +30,76 @@ const norm = (option: string | SelectOption): SelectOption =>
 const isSection = (datum: SelectDatum): datum is SelectSection =>
     typeof datum === "object" && "options" in datum && Array.isArray(datum.options);
 
-interface InlineSelectProps {
-    value: string | null;
-    onChange: (value: string) => void;
+// Lower ranks win. Preserve source order for equally strong matches.
+function searchRank(label: string, query: string) {
+    const text = label.toLowerCase();
+    if (text === query) return 0;
+    if (text.startsWith(query)) return 1;
+    if (text.includes(query)) return 2;
+
+    let cursor = 0;
+    for (const char of query) {
+        const index = text.indexOf(char, cursor);
+        if (index < 0) return Infinity;
+        cursor = index + char.length;
+    }
+    return 3;
+}
+
+type InlineSelectProps = (
+    | { multiple?: false; value: string | null; onChange: (value: string) => void }
+    | { multiple: true; value: string[]; onChange: (value: string[]) => void; resetValue?: string }
+) & {
     data: SelectDatum[];
     label?: string;
+    leftSection?: ReactNode;
+    iconTrigger?: { label: string; icon: ReactNode };
     field?: boolean;
     searchable?: boolean;
     placeholder?: string;
     small?: boolean;
+    disabled?: boolean;
     borderless?: boolean;
     fullWidth?: boolean;
     className?: string;
     style?: CSSProperties;
-}
+};
 
 /* THE select of this app — every dropdown goes through it and opens the same
- * frosted-glass surface (see .mantine-Combobox-dropdown in ui/mantine.css).
+ * frosted-glass surface (see .glass in theme.css).
  * The trigger is a button (value + chevron hugging, auto width); `field` turns
  * it into a full-width form row with the label inside the border (dialog
  * forms), `borderless` drops the border for table rows, `small` is the compact
- * 24px size, `searchable` adds a search box on top of the dropdown. Pass
+ * 24px size, search is enabled by default. Pass
  * grouped data (`[{ group, kind, options }]`) to render labelled sections. */
-export default function InlineSelect({
-    value,
-    onChange,
-    data,
-    label,
-    field = false,
-    searchable = false,
-    placeholder = "—",
-    small = false,
-    borderless = false,
-    fullWidth = false,
-    className = "",
-    style,
-}: InlineSelectProps) {
+export default function InlineSelect(props: InlineSelectProps) {
+    const { value, onChange, multiple } = props;
+    const {
+        iconTrigger,
+        data,
+        label,
+        field = false,
+        searchable = true,
+        placeholder = "—",
+        small = false,
+        disabled = false,
+        borderless = false,
+        fullWidth = false,
+        className = "",
+        style,
+    } = props;
     const [search, setSearch] = useState("");
     const optionsRef = useRef<HTMLDivElement>(null);
     const combobox = useCombobox({
+        onDropdownOpen: (source) => {
+            // Avoid covering the list with a virtual keyboard on touch devices.
+            if (
+                searchable &&
+                (source === "keyboard" || !window.matchMedia("(pointer: coarse)").matches)
+            ) {
+                combobox.focusSearchInput();
+            }
+        },
         onDropdownClose: () => {
             combobox.resetSelectedOption();
             setSearch("");
@@ -75,67 +107,101 @@ export default function InlineSelect({
     });
 
     const inputSections = data.filter(isSection);
-    const grouped = inputSections.length > 0;
     const q = search.trim().toLowerCase();
-    const match = (option: string | SelectOption) => norm(option).label.toLowerCase().includes(q);
+    const loose = data
+        .filter((datum): datum is string | SelectOption => !isSection(datum))
+        .map(norm);
+    const allOpts = [...loose, ...inputSections.flatMap((section) => section.options.map(norm))];
+    const currentValue = multiple === true ? (value[0] ?? props.resetValue) : value;
+    const current = allOpts.find((o) => o.value === currentValue);
 
-    // every option flattened, for the button label lookup regardless of shape
-    const loose = grouped
-        ? data.filter((datum): datum is string | SelectOption => !isSection(datum)).map(norm)
-        : [];
-    const allOpts = grouped
-        ? [...loose, ...inputSections.flatMap((section) => section.options.map(norm))]
-        : data.filter((datum): datum is string | SelectOption => !isSection(datum)).map(norm);
-    const current = allOpts.find((o) => o.value === value);
+    // Keep groups intact, ranking each by its best option. A group name
+    // match also reveals its remaining options after direct label hits.
+    const blocks: { section?: SelectSection; options: SelectOption[]; rank: number }[] = [];
+    for (const option of loose) {
+        const rank = q ? searchRank(option.label, q) : 0;
+        if (rank !== Infinity) blocks.push({ options: [option], rank });
+    }
+    for (const section of inputSections) {
+        if (!q) {
+            if (section.options.length)
+                blocks.push({ section, options: section.options.map(norm), rank: 0 });
+            continue;
+        }
+        const groupHit = searchRank(section.group, q) !== Infinity;
+        const matches = section.options
+            .map(norm)
+            .map((option) => ({ option, rank: searchRank(option.label, q) }))
+            .filter(({ rank }) => groupHit || rank !== Infinity)
+            .sort((a, b) => a.rank - b.rank);
+        if (matches[0]) {
+            blocks.push({ section, options: matches.map((m) => m.option), rank: matches[0].rank });
+        }
+    }
+    if (q) blocks.sort((a, b) => a.rank - b.rank);
 
-    // while searching keep a section whose group name matches (show all its
-    // options), otherwise filter its options; drop sections left empty
-    const sections = grouped
-        ? inputSections
-              .map((s) => {
-                  const groupHit = q !== "" && s.group !== "" && s.group.toLowerCase().includes(q);
-                  const options = (groupHit ? s.options : s.options.filter(match)).map(norm);
-                  return { ...s, options };
-              })
-              .filter((s) => s.options.length > 0)
-        : null;
-    const looseShown = q ? loose.filter(match) : loose;
-    const flat = grouped ? null : q ? allOpts.filter(match) : allOpts;
-    const nothing = grouped
-        ? (sections?.length ?? 0) + looseShown.length === 0
-        : (flat?.length ?? 0) === 0;
+    const { dropdownOpened, resetSelectedOption, selectFirstOption } = combobox;
+    useLayoutEffect(() => {
+        const options = optionsRef.current;
+        if (!options) return;
+        if (q) {
+            selectFirstOption();
+        } else {
+            resetSelectedOption();
+            options.querySelector("[data-selected]")?.scrollIntoView({ block: "nearest" });
+        }
+    }, [dropdownOpened, q, resetSelectedOption, selectFirstOption]);
 
-    // bring the current selection into view when the dropdown opens
-    useEffect(() => {
-        if (!combobox.dropdownOpened) return;
-        optionsRef.current?.querySelector("[data-selected]")?.scrollIntoView({ block: "nearest" });
-    }, [combobox.dropdownOpened]);
-
-    const renderOption = (option: SelectOption) => (
-        <Combobox.Option
-            key={option.value}
-            value={option.value}
-            data-selected={option.value === value || undefined}
-        >
-            {option.label}
-        </Combobox.Option>
-    );
+    const renderOption = (option: SelectOption) => {
+        const selected =
+            multiple === true && value.length
+                ? value.includes(option.value)
+                : option.value === currentValue;
+        return (
+            <Combobox.Option
+                key={option.value}
+                value={option.value}
+                disabled={option.disabled ?? false}
+                data-selected={selected || undefined}
+                aria-selected={selected}
+                className={multiple === true ? "gsel__multi-option" : undefined}
+            >
+                {multiple === true && (
+                    <span>{selected && <Check width={14} height={14} aria-hidden />}</span>
+                )}
+                {option.label}
+            </Combobox.Option>
+        );
+    };
 
     return (
         <Combobox
             store={combobox}
-            position="bottom-start"
+            position={iconTrigger ? "bottom-end" : "bottom-start"}
             shadow="md"
             offset={4}
             width={field ? "target" : 220}
             onOptionSubmit={(v) => {
+                if (multiple === true) {
+                    if (v === props.resetValue) onChange([]);
+                    else if (value.includes(v)) onChange(value.filter((id) => id !== v));
+                    else onChange([...value, v]);
+                    return;
+                }
+                combobox.focusTarget();
                 onChange(v);
                 combobox.closeDropdown();
             }}
         >
-            <Combobox.Target>
+            <Combobox.Target targetType="button">
                 <button
                     type="button"
+                    aria-label={iconTrigger?.label}
+                    title={iconTrigger?.label}
+                    disabled={disabled}
+                    onKeyDown={(e) => {
+                        if (e.key === "Enter") e.stopPropagation();
+                    }}
                     className={[
                         "gsel",
                         small && "gsel_s",
@@ -149,11 +215,21 @@ export default function InlineSelect({
                     style={style}
                     onClick={() => combobox.toggleDropdown()}
                 >
-                    {label != null && label !== "" && <span className="gsel__label">{label}</span>}
-                    <span className={`gsel__text${current ? "" : " gsel__text_empty"}`}>
-                        {current?.label ?? placeholder}
-                    </span>
-                    <ChevronDown width={14} height={14} className="gsel__chev" />
+                    {iconTrigger ? (
+                        iconTrigger.icon
+                    ) : (
+                        <>
+                            {props.leftSection}
+                            {label != null && label !== "" && (
+                                <span className="gsel__label">{label}</span>
+                            )}
+                            <span className={`gsel__text${current ? "" : " gsel__text_empty"}`}>
+                                {current?.label ?? placeholder}
+                                {multiple === true && value.length > 1 && ` +${value.length - 1}`}
+                            </span>
+                            <ChevronDown width={14} height={14} className="gsel__chev" />
+                        </>
+                    )}
                 </button>
             </Combobox.Target>
             <Combobox.Dropdown className="gsel__drop">
@@ -163,6 +239,14 @@ export default function InlineSelect({
                     <>
                         {searchable && (
                             <Combobox.Search
+                                aria-label="Search"
+                                onKeyDown={(e) => {
+                                    // A picker in a transaction form must not submit the form.
+                                    if (e.key === "Enter") {
+                                        e.stopPropagation();
+                                        if (!e.nativeEvent.isComposing) e.preventDefault();
+                                    }
+                                }}
                                 value={search}
                                 onChange={(e) => setSearch(e.currentTarget.value)}
                                 placeholder="Search"
@@ -170,26 +254,28 @@ export default function InlineSelect({
                         )}
                         <Combobox.Options
                             ref={optionsRef}
+                            aria-multiselectable={multiple}
                             style={{ maxHeight: 264, overflowY: "auto" }}
                         >
-                            {nothing && <Combobox.Empty>Nothing found</Combobox.Empty>}
-                            {grouped && looseShown.map(renderOption)}
-                            {grouped
-                                ? sections?.map((s) => (
-                                      <Combobox.Group
-                                          key={s.id ?? s.group}
-                                          label={
-                                              <span
-                                                  className={`gsel__grp gsel__grp_${s.kind ?? "neutral"}`}
-                                              >
-                                                  {s.group}
-                                              </span>
-                                          }
-                                      >
-                                          {s.options.map(renderOption)}
-                                      </Combobox.Group>
-                                  ))
-                                : flat?.map(renderOption)}
+                            {!blocks.length && <Combobox.Empty>Nothing found</Combobox.Empty>}
+                            {blocks.map(({ section, options }) =>
+                                section ? (
+                                    <Combobox.Group
+                                        key={section.id ?? section.group}
+                                        label={
+                                            <span
+                                                className={`gsel__grp gsel__grp_${section.kind ?? "neutral"}`}
+                                            >
+                                                {section.group}
+                                            </span>
+                                        }
+                                    >
+                                        {options.map(renderOption)}
+                                    </Combobox.Group>
+                                ) : (
+                                    options.map(renderOption)
+                                ),
+                            )}
                         </Combobox.Options>
                     </>
                 )}

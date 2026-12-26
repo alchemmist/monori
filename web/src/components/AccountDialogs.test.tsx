@@ -4,6 +4,7 @@ import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderUI, resetStore, screen, seed, setPath, waitFor } from "../test/render.jsx";
 import { useStore } from "../store.js";
+import { api } from "../api.js";
 import { AccountDeleteDialog, AccountEditTab, AccountReconcileTab } from "./AccountDialogs.jsx";
 
 const account = {
@@ -51,6 +52,20 @@ describe("account dialogs", () => {
         expect(close).toHaveBeenCalled();
     });
 
+    it("does not erase a one-kopeck opening balance when renaming an account", async () => {
+        const existing = { ...account, openingBalance: -1 };
+        seed({ accounts: [existing] });
+        const save = vi.spyOn(useStore.getState(), "patchAccount").mockResolvedValue();
+        const { user } = renderUI(<AccountEditTab account={existing} onClose={vi.fn()} />);
+        expect(screen.getByLabelText("Opening balance")).toHaveValue("-0,01");
+        await user.type(screen.getByLabelText("Name"), " updated");
+        await user.click(screen.getByRole("button", { name: "Save" }));
+        expect(save).toHaveBeenCalledWith(
+            1,
+            expect.objectContaining({ openingBalance: -1, name: "Card updated" }),
+        );
+    });
+
     it("rejects an invalid opening balance before saving", async () => {
         seed({ accounts: [account] });
         const notify = vi.spyOn(useStore.getState(), "notify");
@@ -64,19 +79,122 @@ describe("account dialogs", () => {
     });
 
     it("requires a reassignment for an account with transactions", async () => {
-        seed({ accounts: [account, { ...account, id: 2, name: "Cash" }] });
+        setPath("/demo");
+        seed({
+            accounts: [account, { ...account, id: 2, name: "Cash" }],
+            transactions: [
+                { id: 1, accountId: 1 },
+                { id: 2, accountId: 1 },
+            ],
+        });
         const remove = vi.spyOn(useStore.getState(), "deleteAccount").mockResolvedValue();
         const { user } = renderUI(
             <AccountDeleteDialog
                 account={account}
                 accounts={useStore.getState().snapshot!.accounts}
-                txCount={2}
                 onClose={vi.fn()}
             />,
         );
-        expect(screen.getByText(/2 transactions belong/)).toBeInTheDocument();
+        expect(await screen.findByText(/2 transactions belong/)).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Delete" })).toBeDisabled();
+        await user.click(screen.getByRole("button", { name: /Move to/ }));
+        await user.click(screen.getByRole("option", { name: "Cash" }));
         await user.click(screen.getByRole("button", { name: "Delete" }));
         await waitFor(() => expect(remove).toHaveBeenCalledWith(1, 2));
+    });
+
+    it("counts demo hidden history and never fetches a remote count", async () => {
+        setPath("/demo");
+        const snapshot = seed({ accounts: [account], transactions: [{ id: 7, accountId: 1 }] });
+        useStore.setState({
+            snapshot: { ...snapshot, transactions: [] },
+            hiddenTx: snapshot.transactions.map((t) => ({ ...t, hidden: true })),
+        });
+        const count = vi.spyOn(api, "accountTransactionCount");
+        renderUI(<AccountDeleteDialog account={account} accounts={[account]} onClose={vi.fn()} />);
+        expect(await screen.findByText(/1 transactions belong/)).toBeVisible();
+        expect(screen.getByRole("button", { name: "Delete" })).toBeDisabled();
+        expect(count).not.toHaveBeenCalled();
+    });
+
+    it("does not treat a missing demo snapshot as an empty account", () => {
+        setPath("/demo");
+        useStore.setState({ snapshot: null });
+        renderUI(<AccountDeleteDialog account={account} accounts={[account]} onClose={vi.fn()} />);
+        expect(screen.getByText("Counting transactions…")).toBeVisible();
+        expect(screen.getByRole("button", { name: "Delete" })).toBeDisabled();
+    });
+
+    it("uses remote totals rather than an incomplete ledger", async () => {
+        setPath("/");
+        const snapshot = seed({ accounts: [account], transactions: [{ id: 1, accountId: 1 }] });
+        useStore.setState({
+            snapshot: { ...snapshot, transactionsTotal: 5001 },
+            txProgress: { loaded: 1, total: 5001 },
+            hiddenTx: [],
+        });
+        vi.spyOn(api, "accountTransactionCount").mockResolvedValue(5001);
+        renderUI(<AccountDeleteDialog account={account} accounts={[account]} onClose={vi.fn()} />);
+        expect(await screen.findByText(/5001 transactions belong/)).toBeVisible();
+        expect(screen.getByRole("button", { name: "Delete" })).toBeDisabled();
+    });
+
+    it("keeps deletion disabled when the authoritative count fails", async () => {
+        setPath("/");
+        seed({ accounts: [account] });
+        vi.spyOn(api, "accountTransactionCount").mockRejectedValue(new Error("offline"));
+        const remove = vi.spyOn(useStore.getState(), "deleteAccount");
+        const { user } = renderUI(
+            <AccountDeleteDialog account={account} accounts={[account]} onClose={vi.fn()} />,
+        );
+        expect(await screen.findByText(/Could not count transactions/)).toBeVisible();
+        expect(screen.getByRole("button", { name: "Delete" })).toBeDisabled();
+        await user.click(screen.getByRole("button", { name: "Delete" }));
+        expect(remove).not.toHaveBeenCalled();
+    });
+
+    it.each([false, true])(
+        "ignores a count request settled after closing (failure: %s)",
+        async (fails) => {
+            setPath("/");
+            seed({ accounts: [account] });
+            let resolveCount!: (total: number) => void;
+            let rejectCount!: (error: Error) => void;
+            vi.spyOn(api, "accountTransactionCount").mockReturnValue(
+                new Promise((resolve, reject) => {
+                    resolveCount = resolve;
+                    rejectCount = reject;
+                }),
+            );
+            const { unmount } = renderUI(
+                <AccountDeleteDialog account={account} accounts={[account]} onClose={vi.fn()} />,
+            );
+            unmount();
+            await act(async () => {
+                if (fails) rejectCount(new Error("offline"));
+                else resolveCount(0);
+            });
+            expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+        },
+    );
+
+    it("reports deletion errors after an explicit destination choice", async () => {
+        setPath("/");
+        const snapshot = seed({ accounts: [account, { ...account, id: 2, name: "Cash" }] });
+        vi.spyOn(api, "accountTransactionCount").mockResolvedValue(1);
+        vi.spyOn(useStore.getState(), "deleteAccount").mockRejectedValue(new Error("conflict"));
+        const notify = vi.spyOn(useStore.getState(), "notify");
+        const close = vi.fn();
+        const { user } = renderUI(
+            <AccountDeleteDialog account={account} accounts={snapshot.accounts} onClose={close} />,
+        );
+        await user.click(await screen.findByRole("button", { name: /Move to/ }));
+        await user.click(screen.getByRole("option", { name: "Cash" }));
+        await user.click(screen.getByRole("button", { name: "Delete" }));
+        expect(notify).toHaveBeenCalledWith(
+            expect.objectContaining({ title: "Failed to delete account" }),
+        );
+        expect(close).not.toHaveBeenCalled();
     });
 
     it("posts a reconciliation adjustment and validates bad balances", async () => {
@@ -425,7 +543,7 @@ describe("account dialogs", () => {
         await user.click(screen.getByLabelText("heart"));
         await user.click(screen.getByLabelText("#ef4444"));
         await user.clear(screen.getByLabelText("Opening date"));
-        await user.type(screen.getByLabelText("Opening date"), "2026-04-05");
+        await user.type(screen.getByLabelText("Opening date"), "05.04.2026");
         await user.type(screen.getByLabelText("Card tails"), " 1111, card-2222, ");
         await user.click(screen.getByRole("button", { name: "Save" }));
         await waitFor(() =>
@@ -442,21 +560,48 @@ describe("account dialogs", () => {
     });
 
     it("deletes an empty account without a target and reports deletion errors", async () => {
-        seed({ accounts: [account] });
+        setPath("/demo");
+        seed({ accounts: [account, { ...account, id: 2 }] });
         const remove = vi.spyOn(useStore.getState(), "deleteAccount").mockResolvedValue();
         const close = vi.fn();
         const { user } = renderUI(
             <AccountDeleteDialog
                 account={account}
-                accounts={[account]}
-                txCount={0}
+                accounts={useStore.getState().snapshot!.accounts}
                 onClose={close}
             />,
         );
-        expect(screen.getByText("No transactions belong to this account.")).toBeInTheDocument();
+        expect(
+            await screen.findByText("No transactions belong to this account."),
+        ).toBeInTheDocument();
         await user.click(screen.getByRole("button", { name: "Delete" }));
         await waitFor(() => expect(remove).toHaveBeenCalledWith(1, undefined));
         expect(close).toHaveBeenCalledOnce();
+    });
+
+    it("retains individual kopecks in a reconciliation and rejects an unsafe delta", async () => {
+        seed({ accounts: [account] });
+        vi.spyOn(useStore.getState(), "reconcileHistory").mockResolvedValue([]);
+        const save = vi
+            .spyOn(useStore.getState(), "reconcileAccount")
+            .mockResolvedValue({ delta: 1 });
+        const tab = (balance: number) => (
+            <AccountReconcileTab account={account} balance={balance} onClose={vi.fn()} />
+        );
+        const { user, rerender } = renderUI(tab(1));
+        const field = screen.getByLabelText("Actual bank balance");
+        expect(field).toHaveValue("0,01");
+        expect(screen.queryByText(/Adjustment exceeds/)).not.toBeInTheDocument();
+        expect(screen.getByText(/No adjustment needed/)).toBeVisible();
+        await user.clear(field);
+        await user.type(field, "0,02");
+        await user.click(screen.getByRole("button", { name: "Reconcile" }));
+        expect(save).toHaveBeenCalledWith(1, 2);
+        rerender(tab(Number.MAX_SAFE_INTEGER));
+        await user.clear(field);
+        await user.type(field, "-0,01");
+        expect(screen.getByText(/Adjustment exceeds/)).toBeVisible();
+        expect(screen.getByRole("button", { name: "Reconcile" })).toBeDisabled();
     });
 
     it("shows reconciliation validation, zero-delta result, and failure", async () => {
@@ -469,6 +614,7 @@ describe("account dialogs", () => {
         await user.clear(screen.getByLabelText("Actual bank balance"));
         await user.type(screen.getByLabelText("Actual bank balance"), "-");
         await user.click(screen.getByRole("button", { name: "Reconcile" }));
+        expect(screen.queryByText(/Adjustment exceeds/)).not.toBeInTheDocument();
         expect(screen.queryByText(/No adjustment needed|will be posted/)).not.toBeInTheDocument();
         expect(reconcile).not.toHaveBeenCalled();
         expect(screen.getByRole("button", { name: "Reconcile" })).toBeDisabled();

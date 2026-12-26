@@ -1,12 +1,13 @@
 # Copyright (c) 2026
+import json
 from io import BytesIO
 
 import pytest
 from fastapi.testclient import TestClient
 from openpyxl import Workbook, load_workbook
 
-from monori.server.app.db import connect
-from monori.server.app.importer import tx_hash
+from monori.server.app.deps import conn
+from monori.server.app.rates import store_rates
 from monori.server.app.workbook.parser import parse_workbook
 from monori.server.tests.conftest import AccountOptions, Api, TransactionOptions
 
@@ -174,12 +175,8 @@ def test_export_conserves_converted_split_total(
     names = [f"Part {index}" for index in range(count)]
     categories = [api.category(name, expenses) for name in names]
     account = api.account("Dollar card", AccountOptions(currency="USD"))
-    with connect() as connection:
-        connection.execute(
-            "INSERT INTO exchange_rates (day, code, rub_per_unit, source)"
-            " VALUES ('2026-01-01', 'USD', ?, 'manual')",
-            (rate,),
-        )
+    with conn() as connection:
+        store_rates(connection, "2026-01-01", {"USD": rate})
     transaction = api.tx(
         "2026-01-05T10:00:00",
         -count,
@@ -352,8 +349,12 @@ def test_export_dashdata_freeze_and_bold(api: Api, client: TestClient) -> None:
     assert all(c.font.bold for c in ws[1])
 
 
-def test_export_amount_uses_account_currency_symbol(api: Api, client: TestClient) -> None:
+def test_export_keeps_original_amounts_and_reports_in_base_currency(
+    api: Api, client: TestClient
+) -> None:
     cat, _ = _setup(api, client)
+    with conn() as connection:
+        store_rates(connection, "2026-04-01", {"USD": 2, "EUR": 3, "CHF": 4})
     usd = api.account("Dollars", AccountOptions(currency="USD"))
     eur = api.account("Euros", AccountOptions(currency="EUR"))
     chf = api.account("Francs", AccountOptions(currency="CHF"))
@@ -372,7 +373,11 @@ def test_export_amount_uses_account_currency_symbol(api: Api, client: TestClient
         -10000,
         TransactionOptions(account_id=chf, category_id=cat, description="Cheese"),
     )
-    ws = _export(client)["Transactions"]
+    workbook = _export(client)
+    assert workbook.sheetnames == ["Categories", "Transactions", "2026", "DashData"]
+    assert workbook["2026"]["L3"].value == 1600
+    assert workbook["DashData"]["C3"].value == 1600
+    ws = workbook["Transactions"]
     amounts = {ws.cell(row=r, column=8).value for r in range(2, ws.max_row + 1)}
     assert "-125.50 ₽" in amounts
     assert "-300.00 $" in amounts
@@ -518,25 +523,154 @@ def test_export_zero_balance_is_grey(api: Api, client: TestClient) -> None:
 
 
 def test_export_dashdata_refund_reduces_expense(api: Api, client: TestClient) -> None:
-    """
-    Direction enforcement keeps the API from filing an inflow into an expense.
-
-    category, but migrated workbooks and old synced statements carry such.
-    refund rows — DashData must still net them out of the category's spend.
-    """
+    """Only a linked inflow reduces the purchase's category spend."""
     cat, acct = _setup(api, client)
-    date, amount, desc = "2026-01-20T10:00:00", 2550, "Refund"
-    db = connect()
-    db.execute(
-        "INSERT INTO transactions"
-        " (date, amount, currency, base_amount, description, account_id,"
-        " category_id, hash, source)"
-        " VALUES (?, ?, 'RUB', ?, ?, ?, ?, ?, 'sync')",
-        (date, amount, amount, desc, acct, cat, tx_hash(acct, date, amount, desc, "RUB")),
-    )
-    db.commit()
-    db.close()
+    purchase = next(t for t in api.snapshot().transactions if t.category_id == cat)
+    refund = api.tx("2026-01-20T10:00:00", 2550, TransactionOptions(account_id=acct))
+    response = client.put(f"/api/transactions/{refund}/refund", json={"originalId": purchase.id})
+    assert response.status_code == 200
     ws = _export(client)["DashData"]
     row = [c.value for c in ws[2]]
     assert row[1] == 5000.0
     assert row[2] == 100.0
+
+
+def test_export_later_refund_restates_budget_and_dashdata(api: Api, client: TestClient) -> None:
+    cat, acct = _setup(api, client)
+    purchase = next(t for t in api.snapshot().transactions if t.category_id == cat)
+    refund = api.tx("2026-02-20T10:00:00", 2550, TransactionOptions(account_id=acct))
+    response = client.put(f"/api/transactions/{refund}/refund", json={"originalId": purchase.id})
+    assert response.status_code == 200
+    wb = _export(client)
+    assert wb["2026"]["C3"].value == 100
+    assert wb["2026"]["F3"].value == 0
+    assert wb["DashData"]["C2"].value == 100
+    assert wb["DashData"]["A3"].value is None
+    assert wb["Transactions"].max_row == 4
+
+
+def test_split_refunds_restate_only_the_targeted_parts(api: Api, client: TestClient) -> None:
+    group = api.group("Shopping")
+    food = api.category("Food", group)
+    books = api.category("Books", group)
+    purchase = api.tx("2026-01-01", -10000)
+    parts = client.put(
+        f"/api/transactions/{purchase}/splits",
+        json={
+            "parts": [{"categoryId": food, "amount": -6000}, {"categoryId": books, "amount": -4000}]
+        },
+    ).json()["splits"]
+    for date, amount, part in [("2026-01-02", 1500, 0), ("2026-02-02", 2500, 1)]:
+        credit = api.tx(date, amount)
+        link = client.put(
+            f"/api/transactions/{credit}/refund",
+            json={"originalId": purchase, "partUid": parts[part]["uid"]},
+        )
+        assert link.status_code == 200
+    workbook = _export(client)
+    assert workbook["2026"]["C3"].value == 60
+    assert workbook["2026"]["F3"].value == 0
+    assert workbook["DashData"]["C2"].value == 60
+    totals = {row[0].value: row[1].value for row in workbook["DashData"].iter_rows(min_row=5)}
+    assert totals["Food"] == -45
+    assert totals["Books"] == -15
+
+
+def test_binary_budget_basis(api: Api, client: TestClient) -> None:
+    _setup(api, client)
+    url = "/api/budgets/basis?floor=2026-01"
+    response = client.get(url)
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "application/vnd.monori.mfk"
+    assert response.headers["cache-control"] == "private, no-store"
+    assert response.content.startswith(b"MFKB\x01\x02")
+    assert b"Lenta" not in response.content
+    assert client.get(url).content == response.content
+    assert client.get("/api/budgets/basis?floor=2026-13").status_code == 422
+    api.account("Other", AccountOptions(currency="USD"))
+    assert client.get(url).content.startswith(b"MFKB\x01\x02")
+    client.headers.clear()
+    assert client.get(url).status_code == 401
+
+
+def test_budget_view_uses_an_atomic_private_projection(api: Api, client: TestClient) -> None:
+    """The slim financial input must compile into the same packet as the full ledger."""
+    cat, account = _setup(api, client)
+    other = api.category("Books", api.group("Shopping"))
+    purchase = api.tx("2018-12-30", -10000, TransactionOptions(account_id=account))
+    parts = client.put(
+        f"/api/transactions/{purchase}/splits",
+        json={
+            "parts": [{"categoryId": cat, "amount": -6000}, {"categoryId": other, "amount": -4000}]
+        },
+    ).json()["splits"]
+    refund = api.tx("2027-01-03", 1500, TransactionOptions(account_id=account))
+    assert client.put(
+        f"/api/transactions/{refund}/refund",
+        json={"originalId": purchase, "partUid": parts[1]["uid"]},
+    ).is_success
+    url = "/api/budgets/view?floor=2020"
+    result = client.get(url)
+    assert result.status_code == 200
+    assert result.headers["cache-control"] == "private, no-store"
+    assert result.headers["content-type"] == "application/vnd.monori.budget"
+    assert (
+        result.headers["x-monori-cursor"] == client.get("/api/snapshot").headers["x-monori-cursor"]
+    )
+    data = result.content
+    assert data[:4] == b"MBV1"
+    end = 8 + int.from_bytes(data[4:8], "little")
+    info = json.loads(data[8:end])
+    assert (info["start"], info["first"], info["last"]) == (2018, 2018, 2027)
+    assert info["counts"][str(cat)] == 2
+    assert info["transactionsTotal"] == 4
+    assert "transactions" not in info
+    assert "transfers" not in info
+    assert b"Lenta" not in data
+    assert data[end:] == client.get("/api/budgets/basis?floor=2018-01").content
+    client.headers.clear()
+    assert client.get(url).status_code == 401
+
+
+def test_budget_view_rejects_an_invalid_legacy_date(api: Api, client: TestClient) -> None:
+    tx = api.tx("2026-03-01", -200)
+    c = conn()
+    try:
+        c.execute("UPDATE transactions SET date=? WHERE id=?", ("not-a-date", tx))
+        c.commit()
+    finally:
+        c.close()
+    response = client.get("/api/budgets/view?floor=2020")
+    assert response.status_code == 422
+    assert response.json() == {"detail": "invalid_date"}
+
+
+def test_view_reuse_requires_identical_facts(
+    api: Api, client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("monori.server.app.routers.budgets._VIEWS", {})
+    monkeypatch.setattr("monori.server.app.routers.budgets._VIEW_LIMIT", 1)
+    cat, account = _setup(api, client)
+    tx = api.tx("2026-03-01", -200, TransactionOptions(account_id=account, category_id=cat))
+    url = "/api/budgets/view?floor=2019"
+    first = client.get(url)
+    second = client.get(url)
+    assert first.is_success
+    assert second.content == first.content
+    assert "cache;desc=hit" in second.headers["server-timing"]
+    c = conn()
+    try:
+        c.execute("UPDATE transactions SET amount=?, base_amount=? WHERE id=?", (-201, -201, tx))
+        c.commit()
+    finally:
+        c.close()
+    changed = client.get(url)
+    assert changed.is_success
+    assert changed.content != first.content
+    assert "cache;desc=miss" in changed.headers["server-timing"]
+    assert client.get(url).content == changed.content
+    client.put("/api/budgets", json={"categoryId": cat, "year": 2026, "month": 1, "amount": 35})
+    assert client.get(url).content != changed.content
+    alternate = client.get("/api/budgets/view?floor=2017")
+    assert "cache;desc=miss" in alternate.headers["server-timing"]
+    assert "cache;desc=miss" in client.get(url).headers["server-timing"]

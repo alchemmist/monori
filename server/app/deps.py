@@ -4,12 +4,14 @@
 import json
 from collections.abc import Iterable
 from dataclasses import dataclass, field
-from itertools import batched
 
+from fastapi import HTTPException
 from pydantic import ConfigDict, Field
 from pydantic.dataclasses import dataclass as pydantic_dataclass
 
 from monori.server.app import db as dbmod
+from monori.server.app import sync_lease
+from monori.server.app.connectors.bank_links import detail_url
 from monori.server.app.db_records import (
     AccountRecord,
     BudgetRecord,
@@ -32,12 +34,10 @@ from monori.server.app.domain_types import (
     TransactionSource,
 )
 from monori.server.app.money import base_currency, to_base
+from monori.server.app.pg_runtime import Connection
 from monori.server.app.pg_runtime import Cursor as PostgresCursor
 from monori.server.app.rates import rate_table, today_iso
 from monori.server.app.transfer_service import TransferResponse, list_transfers
-
-SPLIT_FETCH_BATCH_SIZE = 500
-
 
 _DTO_CONFIG = ConfigDict(extra="forbid", populate_by_name=True)
 
@@ -72,6 +72,9 @@ class AccountResponse:
     bank_ref: str = Field(..., serialization_alias="bankRef", validation_alias="bankRef")
     card_tails: list[str] = Field(
         ..., serialization_alias="cardTails", validation_alias="cardTails"
+    )
+    off_budget: bool = Field(
+        default=False, serialization_alias="offBudget", validation_alias="offBudget"
     )
 
 
@@ -111,6 +114,7 @@ class SplitResponse:
     """Represent SplitResponse."""
 
     id: int
+    uid: str | None = Field(default=None, kw_only=True)
     amount: int
     comment: str
     category_id: int = Field(..., serialization_alias="categoryId", validation_alias="categoryId")
@@ -147,11 +151,25 @@ class TransactionResponse:
     refund_of_id: int | None = Field(
         ..., serialization_alias="refundOfId", validation_alias="refundOfId"
     )
+    refund_part_id: str | None = Field(
+        default=None,
+        kw_only=True,
+        serialization_alias="refundPartId",
+        validation_alias="refundPartId",
+        exclude_if=lambda value: value is None,
+    )
     refund_ids: list[int] = Field(
         ..., serialization_alias="refundIds", validation_alias="refundIds"
     )
     refund_amounts: dict[int, int] = Field(
         ..., serialization_alias="refundAmounts", validation_alias="refundAmounts"
+    )
+    card: str = Field(default="", exclude_if=lambda value: not value)
+    bank_url: str | None = Field(
+        default=None,
+        serialization_alias="bankUrl",
+        validation_alias="bankUrl",
+        exclude_if=lambda value: value is None,
     )
 
 
@@ -211,12 +229,18 @@ class IdResponse:
 
 
 @pydantic_dataclass(config=_DTO_CONFIG)
-class SnapshotResponse:
-    """Represent SnapshotResponse."""
+class LedgerCatalog:
+    """Reference data for editors that do not need a transaction ledger."""
 
     accounts: list[AccountResponse]
     groups: list[GroupResponse]
     categories: list[CategoryResponse]
+
+
+@pydantic_dataclass(config=_DTO_CONFIG)
+class SnapshotResponse(LedgerCatalog):
+    """Represent SnapshotResponse."""
+
     transactions: list[TransactionResponse]
     transfers: list["TransferResponse"]
     budgets: list[BudgetResponse]
@@ -228,6 +252,18 @@ class SnapshotResponse:
     transactions_total: int = Field(
         ..., serialization_alias="transactionsTotal", validation_alias="transactionsTotal"
     )
+
+
+def begin_ledger_read(c: DatabaseConnection, user_id: int) -> str:
+    """Pin the revision, metadata and related financial rows to one database snapshot."""
+    if isinstance(c, Connection):
+        c.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+    else:
+        c.execute("BEGIN")
+    row = c.execute("SELECT ledger_revision FROM users WHERE id=?", (user_id,)).fetchone()
+    if row is None:
+        raise HTTPException(401, "Session expired")
+    return str(db_int(row[0], "ledger_revision"))
 
 
 def conn() -> dbmod.DatabaseConnection:
@@ -282,6 +318,7 @@ def serialize_account(
         currency=account.currency,
         sort=account.sort,
         archived=account.archived,
+        off_budget=account.off_budget,
         opening_balance=account.opening_balance,
         opening_base_amount=opening_base_amount,
         opening_date=account.opening_date,
@@ -328,6 +365,7 @@ class RefundDetails:
 
     original_id: int | None = None
     amounts: dict[int, int] = field(default_factory=dict)
+    part_id: str | None = None
 
 
 def serialize_tx(
@@ -361,12 +399,16 @@ def serialize_tx(
         comment=transaction.comment,
         source=transaction.source,
         hidden=transaction.hidden,
+        card=transaction.card,
+        bank_url=detail_url(transaction.bank_operation),
         refund_of_id=refunds.original_id if refunds else None,
+        refund_part_id=refunds.part_id if refunds else None,
         refund_ids=sorted(refunds.amounts) if refunds else [],
         refund_amounts=refunds.amounts if refunds else {},
         splits=[
             SplitResponse(
                 id=split.id,
+                uid=split.uid,
                 category_id=split.category_id,
                 amount=split.amount,
                 comment=split.comment,
@@ -398,35 +440,42 @@ def serialize_transactions(
         raise RuntimeError(message)
     by_tx: dict[int, list[SplitRecord]] = {}
     refund_of: dict[int, int] = {}
+    targets: dict[int, str] = {}
     refunds: dict[int, dict[int, int]] = {}
-    for chunk in batched(ids, SPLIT_FETCH_BATCH_SIZE):
-        for split in cur.execute(
-            "SELECT id, transaction_id, category_id, amount, comment"
-            " FROM splits WHERE transaction_id IN (SELECT value FROM json_each(?))"
-            " ORDER BY transaction_id, sort, id",
-            (json.dumps(chunk),),
-        ):
-            record = SplitRecord.from_row(split)
-            by_tx.setdefault(record.transaction_id, []).append(record)
+    requested = json.dumps(ids)
+    for split in cur.execute(
+        "SELECT id, transaction_id, category_id, amount, comment, CAST(uid AS TEXT) AS uid"
+        " FROM splits WHERE transaction_id IN (SELECT value FROM json_each(?))"
+        " ORDER BY transaction_id, sort, id",
+        (requested,),
+    ):
+        record = SplitRecord.from_row(split)
+        by_tx.setdefault(record.transaction_id, []).append(record)
     for link in cur.execute(
-        "WITH requested(id) AS (SELECT value FROM json_each(?)),"
-        " matching AS ("
-        " SELECT r.refund_tx_id, r.original_tx_id FROM refund_links r"
-        " JOIN requested q ON q.id=r.refund_tx_id"
-        " UNION"
-        " SELECT r.refund_tx_id, r.original_tx_id FROM refund_links r"
-        " JOIN requested q ON q.id=r.original_tx_id)"
-        " SELECT m.refund_tx_id, m.original_tx_id, refund.amount FROM matching m"
-        " JOIN transactions refund ON refund.id=m.refund_tx_id"
-        " JOIN accounts refund_account ON refund_account.id=refund.account_id"
-        " JOIN transactions original ON original.id=m.original_tx_id"
-        " JOIN accounts original_account ON original_account.id=original.account_id"
-        " WHERE refund_account.user_id=original_account.user_id",
-        (json.dumps(ids),),
+        """
+        WITH requested(id) AS (SELECT value FROM json_each(?)),
+        matching AS (
+        SELECT r.refund_tx_id, r.original_tx_id, r.part_uid FROM refund_links r
+        JOIN requested q ON q.id=r.refund_tx_id
+        UNION
+        SELECT r.refund_tx_id, r.original_tx_id, r.part_uid FROM refund_links r
+        JOIN requested q ON q.id=r.original_tx_id)
+        SELECT m.refund_tx_id, m.original_tx_id, refund.amount,
+        CAST(m.part_uid AS TEXT) AS part_uid
+        FROM matching m
+        JOIN transactions refund ON refund.id=m.refund_tx_id
+        JOIN accounts refund_account ON refund_account.id=refund.account_id
+        JOIN transactions original ON original.id=m.original_tx_id
+        JOIN accounts original_account ON original_account.id=original.account_id
+        WHERE refund_account.user_id=original_account.user_id
+        """,
+        (requested,),
     ):
         refund_id = row_int(link, "refund_tx_id")
         original_id = row_int(link, "original_tx_id")
         refund_of[refund_id] = original_id
+        if link["part_uid"] is not None:
+            targets[refund_id] = row_str(link, "part_uid")
         refunds.setdefault(original_id, {})[refund_id] = row_int(link, "amount")
     return [
         serialize_tx(
@@ -434,7 +483,7 @@ def serialize_transactions(
             tx,
             account_currencies[tx.account_id],
             by_tx.get(tx.id, ()),
-            RefundDetails(refund_of.get(tx.id), refunds.get(tx.id, {})),
+            RefundDetails(refund_of.get(tx.id), refunds.get(tx.id, {}), targets.get(tx.id)),
         )
         for tx in transactions
     ]
@@ -481,9 +530,9 @@ def serialize_budget(budget: BudgetRecord) -> BudgetResponse:
 LIGHT_SNAPSHOT_TX_LIMIT = 500
 
 TX_COLUMNS = (
-    "SELECT t.id, t.date, t.amount, t.currency, t.base_amount, t.description,"
-    " t.bank_category, t.mcc,"
-    " t.category_id, t.account_id, t.transfer_id, t.comment, t.source, t.hidden"
+    "SELECT t.id, t.date, t.amount, t.description, t.bank_category, t.mcc,"
+    " t.category_id, t.account_id, t.transfer_id, t.comment, t.source, t.hidden,"
+    " t.bank_operation, t.currency, t.card, t.base_amount"
     " FROM transactions t JOIN accounts a ON a.id = t.account_id"
     " WHERE a.user_id=? AND t.hidden = 0"
 )
@@ -505,36 +554,19 @@ def _snapshot_transactions(
     return serialize_transactions(cur, reversed(list(rows)))
 
 
-def snapshot(c: DatabaseConnection, user_id: int, tx_limit: int | None = None) -> SnapshotResponse:
-    """Handle snapshot."""
-    cur = c.cursor()
+def ledger_catalog(cur: DatabaseCursor, user_id: int) -> LedgerCatalog:
+    """Read the account and category catalog without history or balances."""
     uid = (user_id,)
-    transactions = _snapshot_transactions(cur, uid, tx_limit)
-
-    if tx_limit is None or len(transactions) < tx_limit:
-        transactions_total = len(transactions)
-    else:
-        count_row = cur.execute(
-            "SELECT COUNT(*) FROM transactions t JOIN accounts a ON a.id = t.account_id"
-            " WHERE a.user_id=? AND t.hidden = 0",
-            uid,
-        ).fetchone()
-        if count_row is None:
-            msg = "transaction count query returned no row"
-            raise RuntimeError(msg)
-        transactions_total = db_int(count_row[0], "count")
-    return SnapshotResponse(
-        base_currency=base_currency(c, user_id),
-        rates=rate_table(c),
+    return LedgerCatalog(
         accounts=serialize_accounts(
-            c,
+            cur.conn if isinstance(cur, PostgresCursor) else cur.connection,
             user_id,
             (
                 AccountRecord.from_row(r)
                 for r in cur.execute(
                     "SELECT id, name, type, icon, color, icon_image, currency, sort, archived,"
-                    " opening_balance, opening_date, connection_id, bank_ref, card_tails"
-                    " FROM accounts WHERE user_id=? ORDER BY sort, id",
+                    " off_budget, opening_balance, opening_date, connection_id, bank_ref,"
+                    " card_tails FROM accounts WHERE user_id=? ORDER BY sort, id",
                     uid,
                 )
             ),
@@ -558,6 +590,34 @@ def snapshot(c: DatabaseConnection, user_id: int, tx_limit: int | None = None) -
                 uid,
             )
         ],
+    )
+
+
+def snapshot(c: DatabaseConnection, user_id: int, tx_limit: int | None = None) -> SnapshotResponse:
+    """Handle snapshot."""
+    cur = c.cursor()
+    uid = (user_id,)
+    transactions = _snapshot_transactions(cur, uid, tx_limit)
+
+    if tx_limit is None or len(transactions) < tx_limit:
+        transactions_total = len(transactions)
+    else:
+        count_row = cur.execute(
+            "SELECT COUNT(*) FROM transactions t JOIN accounts a ON a.id = t.account_id"
+            " WHERE a.user_id=? AND t.hidden = 0",
+            uid,
+        ).fetchone()
+        if count_row is None:
+            msg = "transaction count query returned no row"
+            raise RuntimeError(msg)
+        transactions_total = db_int(count_row[0], "count")
+    catalog = ledger_catalog(cur, user_id)
+    return SnapshotResponse(
+        base_currency=base_currency(c, user_id),
+        rates=rate_table(c),
+        accounts=catalog.accounts,
+        groups=catalog.groups,
+        categories=catalog.categories,
         transactions=transactions,
         transactions_total=transactions_total,
         transfers=list_transfers(c, user_id),
@@ -574,10 +634,13 @@ def snapshot(c: DatabaseConnection, user_id: int, tx_limit: int | None = None) -
         connections=[
             serialize_connection(ConnectionRecord.from_row(r))
             for r in cur.execute(
-                "SELECT bc.id, bc.bank, bc.kind, bc.status, bc.last_sync,"
-                " bc.last_error, bc.credentials_encrypted, bc.created_at, bc.updated_at"
-                " FROM bank_connections bc WHERE bc.user_id=? ORDER BY bc.id",
-                uid,
+                "SELECT bc.id, bc.bank, bc.kind, CASE WHEN bc.status='awaiting_sms'"
+                " AND l.expires_at<=? THEN 'disconnected' ELSE bc.status END AS status,"
+                " bc.last_sync, bc.last_error, bc.credentials_encrypted,"
+                " bc.created_at, bc.updated_at"
+                " FROM bank_connections bc LEFT JOIN sync_leases l ON l.connection_id=bc.id"
+                " WHERE bc.user_id=? ORDER BY bc.id",
+                (sync_lease.database_time(c), user_id),
             )
         ],
     )

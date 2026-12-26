@@ -86,3 +86,16 @@ describe("mergeCategories", () => {
         expect(mergeCategories(before, 2, 99)).toBe(before);
     });
 });
+
+it("retains split identities when redirecting a category", () => {
+    const source = snap();
+    const parts = [
+        { id: 7, uid: "books", categoryId: 2, amount: -300, comment: "" },
+        { id: 8, uid: "food", categoryId: 3, amount: -200, comment: "" },
+    ];
+    source.transactions[2]!.splits = parts;
+    expect(mergeCategories(source, 2, 1).transactions[2]!.splits).toEqual([
+        { ...parts[0], categoryId: 1 },
+        parts[1],
+    ]);
+});

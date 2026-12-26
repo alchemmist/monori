@@ -1,9 +1,13 @@
 # Copyright (c) 2026
+import sqlite3
+from unittest.mock import Mock
+
 import pytest
 from fastapi.testclient import TestClient
 from pydantic import TypeAdapter, ValidationError
 
 from monori.server.app.deps import conn
+from monori.server.app.routers import transactions
 from monori.server.app.value_types import Money
 from monori.server.tests.conftest import Api, TransactionOptions, login_as
 
@@ -170,17 +174,19 @@ def test_transaction_category_must_match_amount_direction(api: Api, client: Test
         client.patch(f"/api/transactions/{expense}", json={"categoryId": salary}).status_code == 400
     )
     assert (
-        client.patch(f"/api/transactions/{income_tx}", json={"categoryId": food}).status_code == 200
+        client.patch(f"/api/transactions/{income_tx}", json={"categoryId": food}).status_code == 400
     )
-    assert client.patch(f"/api/transactions/{expense}", json={"amount": 100}).status_code == 200
+    assert client.patch(f"/api/transactions/{expense}", json={"amount": 100}).status_code == 400
 
     bulk = client.post(
         "/api/transactions/bulk",
         json={"action": "categorize", "ids": [expense, income_tx], "categoryId": food},
     )
-    assert bulk.status_code == 200
+    assert bulk.status_code == 400
     assert api.tx_by(expense).category_id == food
-    assert api.tx_by(income_tx).category_id == food
+    assert api.tx_by(income_tx).category_id == salary
+    assert client.patch(f"/api/groups/{expenses}", json={"kind": "income"}).status_code == 409
+    assert client.patch(f"/api/categories/{food}", json={"groupId": income}).status_code == 409
 
 
 def test_partial_refunds_link_to_purchase_and_inherit_category(
@@ -276,25 +282,19 @@ def test_partial_refunds_link_to_purchase_and_inherit_category(
     )
 
 
-def test_link_refund_rejects_legacy_income_category(api: Api, client: TestClient) -> None:
-    income = api.group("Income", "income")
-    salary = api.category("Salary", income)
-    purchase = api.tx("2026-01-01", -30_00)
-    refund = api.tx("2026-01-02", 10_00)
-    c = conn()
-    try:
-        c.execute("UPDATE transactions SET category_id=? WHERE id=?", (salary, purchase))
-        c.commit()
-    finally:
-        c.close()
-
-    suggestions = client.get(f"/api/transactions/{refund}/refund-suggestions").json()["rows"]
-    assert all(row["id"] != purchase for row in suggestions)
-
-    response = client.put(f"/api/transactions/{refund}/refund", json={"originalId": purchase})
-
-    assert response.status_code == 400
-    assert response.json()["detail"] == "expense transaction requires an expense category"
+def test_category_sign_enforced_on_patch_and_direct_sql(api: Api, client: TestClient) -> None:
+    salary = api.category("Salary", api.group("Income", "income"))
+    food = api.category("Food", api.group("Spending", "expense"))
+    for amount, wrong in [(-3000, salary), (1000, food)]:
+        tx = api.tx("2026-01-01", amount)
+        response = client.patch(f"/api/transactions/{tx}", json={"categoryId": wrong})
+        assert response.status_code == 400
+        c = conn()
+        try:
+            with pytest.raises(sqlite3.IntegrityError):
+                c.execute("UPDATE transactions SET category_id=? WHERE id=?", (wrong, tx))
+        finally:
+            c.close()
 
 
 def test_refund_suggestions_validation_and_unlink(api: Api, client: TestClient) -> None:
@@ -455,7 +455,7 @@ def test_refund_suggestions_validation_and_unlink(api: Api, client: TestClient) 
 
     assert client.delete(f"/api/transactions/{refund}/refund").status_code == 200
     assert api.tx_by(refund).refund_of_id is None
-    assert api.tx_by(refund).category_id == food
+    assert api.tx_by(refund).category_id is None
     assert api.tx_by(purchase).refund_ids == []
 
     assert client.delete(f"/api/transactions/{refund}/refund").status_code == 404
@@ -551,6 +551,32 @@ def test_transaction_list_filters_combined_and_pagination(api: Api, client: Test
     assert client.get("/api/transactions?limit=99999").status_code == 422
 
 
+def test_account_history_totals_include_unloaded_pages(api: Api, client: TestClient) -> None:
+    source = api.default_account()
+    other = api.account("Other")
+    for account_id in (source, other):
+        for index in range(5):
+            transaction = api.tx(
+                f"2026-01-0{index + 1}",
+                -100,
+                TransactionOptions(account_id=account_id),
+            )
+            if index >= 2:
+                assert (
+                    client.patch(
+                        f"/api/transactions/{transaction}", json={"hidden": True}
+                    ).status_code
+                    == 200
+                )
+    for hidden, total in (("false", 2), ("true", 3)):
+        response = client.get(f"/api/transactions?accountId={source}&hidden={hidden}&limit=1")
+        assert response.status_code == 200
+        page = response.json()
+        assert page["total"] == total
+        assert len(page["rows"]) == 1
+        assert page["rows"][0]["accountId"] == source
+
+
 def test_transaction_to_filter_covers_the_whole_boundary_day(api: Api, client: TestClient) -> None:
     api.tx("2026-02-28T23:59:59", -100)
     api.tx("2026-03-01T00:00:00", -200)
@@ -570,6 +596,23 @@ def test_transaction_bulk_actions(api: Api, client: TestClient) -> None:
     )
     assert r.json()["affected"] == 3
     assert client.get(f"/api/transactions?categoryId={food}").json()["total"] == 3
+
+    for expected, status in (([None], 400), ([None, "old", None], 409)):
+        stale = client.post(
+            "/api/transactions/bulk",
+            json={"action": "delete", "ids": ids, "expected": expected},
+        )
+        assert stale.status_code == status
+        assert client.get("/api/transactions").json()["total"] == 3
+
+    for action, count in (("hide", 2), ("hide", 2), ("unhide", 0)):
+        result = client.post(
+            "/api/transactions/bulk",
+            json={"action": action, "ids": [*ids[:2], ids[0], 999]},
+        )
+        assert result.json() == {"affected": 2}
+        assert client.get("/api/transactions?hidden=true").json()["total"] == count
+        assert client.get("/api/transactions").json()["total"] == 3 - count
 
     moved = client.post(
         "/api/transactions/bulk",
@@ -593,9 +636,10 @@ def test_transaction_bulk_actions(api: Api, client: TestClient) -> None:
         == 0
     )
     assert (
-        client.post("/api/transactions/bulk", json={"action": "delete", "ids": ids}).json()[
-            "affected"
-        ]
+        client.post(
+            "/api/transactions/bulk",
+            json={"action": "delete", "ids": [*ids, ids[0]], "expected": [None] * 4},
+        ).json()["affected"]
         == 3
     )
     assert client.get("/api/transactions").json()["total"] == 0
@@ -641,6 +685,15 @@ def test_splits_are_atomic_and_visible_in_snapshot(api: Api, client: TestClient)
     )
     assert bad.status_code == 400
     assert api.tx_by(tx).splits == row.splits
+    parts = response.json()["splits"]
+    for part in parts:
+        del part["id"]
+    url = f"/api/transactions/{tx}/splits"
+    assert client.put(url, json={"parts": list(reversed(parts))}).status_code == 200
+    assert api.tx_by(tx).splits == list(reversed(row.splits))
+    parts[0]["uid"] = parts[1]["uid"]
+    assert client.put(url, json={"parts": parts}).status_code == 409
+    assert api.tx_by(tx).splits == list(reversed(row.splits))
     assert client.patch(f"/api/transactions/{tx}", json={"amount": -11_00}).status_code == 400
 
     assert client.put(f"/api/transactions/{tx}/splits", json={"parts": []}).status_code == 200
@@ -791,3 +844,248 @@ def test_refund_amounts_include_hidden_and_unloaded_rows(api: Api, client: TestC
         refunds[3]: 10000_00,
         refunds[4]: 10000_00,
     }
+
+
+def test_private_transaction_links(api: Api, client: TestClient) -> None:
+    path = "/api/transaction-links"
+    first = api.tx("2026-03-01", -200)
+    second = api.tx("2026-03-02", -400)
+    single = client.post(path, json={"ids": [first]}).json()["link"]
+    assert len(single) == 36
+    assert single[14] == "7"
+    group = client.post(path, json={"ids": [first, second]}).json()["link"]
+    assert len(group) == 22
+    assert client.post(path, json={"ids": [second, first, first]}).json()["link"] == group
+    assert client.get(f"{path}/{single}").json() == {"ids": [first], "size": 1}
+    assert set(client.get(f"{path}/{group}").json()["ids"]) == {first, second}
+    assert client.delete(f"/api/transactions/{first}").is_success
+    assert client.get(f"{path}/{single}").status_code == 404
+    assert client.get(f"{path}/{group}").json() == {"ids": [second], "size": 2}
+    client.headers.update(login_as(client, "outsider@example.com"))
+    assert client.get(f"{path}/{group}").status_code == 404
+    assert client.post(path, json={"ids": [second]}).status_code == 404
+
+
+def test_invalid_transaction_links(client: TestClient) -> None:
+    for link in ("short", "!" * 22, "z" * 36):
+        assert client.get(f"/api/transaction-links/{link}").status_code == 404
+    assert client.post("/api/transaction-links", json={"ids": []}).status_code == 422
+
+
+def test_refund_part_survives_reorder_and_rejects_stale_or_excess_writes(
+    api: Api, client: TestClient
+) -> None:
+    group = api.group("Shopping")
+    one, two = api.category("Food", group), api.category("Supplies", group)
+    purchase = api.tx("2026-03-01", -1000)
+    first = api.tx("2026-03-02", 350)
+    second = api.tx("2026-04-02", 100)
+    url = f"/api/transactions/{purchase}/splits"
+    parts = client.put(
+        url,
+        json={"parts": [{"categoryId": one, "amount": -400}, {"categoryId": two, "amount": -600}]},
+    ).json()["splits"]
+    for part in parts:
+        del part["id"]
+    target = {"originalId": purchase, "partUid": parts[0]["uid"]}
+    link = f"/api/transactions/{first}/refund"
+    assert client.put(link, json={"originalId": purchase}).status_code == 400
+    assert client.put(link, json={**target, "partUid": "stale"}).status_code == 409
+    assert client.put(link, json=target).json() == {
+        "ok": True,
+        "categoryId": one,
+        "refundOfId": purchase,
+        "refundPartId": parts[0]["uid"],
+    }
+    assert api.tx_by(first).refund_part_id == parts[0]["uid"]
+    assert client.patch(f"/api/transactions/{first}", json={"amount": 401}).status_code == 400
+    assert api.tx_by(first).amount == 350
+    assert client.put(url, json={"parts": parts[::-1]}).status_code == 200
+    assert api.tx_by(purchase).splits[1].uid == api.tx_by(first).refund_part_id
+    assert client.put(url, json={"parts": []}).status_code == 409
+    assert (
+        client.put(
+            url, json={"parts": [{**parts[0], "amount": -300}, {**parts[1], "amount": -700}]}
+        ).status_code
+        == 400
+    )
+    assert api.tx_by(purchase).splits[1].amount == -400
+    assert client.patch(f"/api/transactions/{first}", json={"hidden": True}).status_code == 200
+    assert client.put(f"/api/transactions/{second}/refund", json=target).status_code == 400
+    choices = client.get(f"/api/transactions/{second}/refund-suggestions?include_all=true").json()[
+        "rows"
+    ]
+    assert [p["uid"] for row in choices if row["id"] == purchase for p in row["splits"]] == [
+        parts[1]["uid"]
+    ]
+    target["partUid"] = parts[1]["uid"]
+    assert client.put(f"/api/transactions/{second}/refund", json=target).status_code == 200
+    assert api.tx_by(second).category_id == two
+    assert client.delete(link).status_code == 200
+    assert client.delete(f"/api/transactions/{second}/refund").status_code == 200
+    assert client.put(url, json={"parts": []}).status_code == 200
+
+
+def test_transaction_page_limit(client: TestClient) -> None:
+    assert client.get("/api/transactions?limit=5000").status_code == 200
+    assert client.get("/api/transactions?limit=5001").status_code == 422
+
+
+def test_binary_ledger_page(api: Api, client: TestClient) -> None:
+    api.tx("2026-01-01", -125)
+    media = "application/vnd.monori.ledger"
+    url = "/api/transactions?limit=1"
+    response = client.get(url, headers={"Accept": media})
+    assert response.status_code == 200
+    assert response.headers["content-type"] == media
+    assert response.headers["cache-control"] == "private, no-store"
+    assert "Accept" in response.headers["vary"]
+    assert response.content.startswith(b"MFKL\x02\x01\x01")
+    empty = client.get(url + "&offset=1", headers={"Accept": media})
+    assert empty.content == b"MFKL\x02\x01\x00"
+    conditional = {"Accept": media, "If-None-Match": response.headers["etag"]}
+    unchanged = client.get(url, headers=conditional)
+    assert unchanged.status_code == 304
+    assert unchanged.content == b""
+    api.tx("2026-01-02", -126)
+    changed = client.get(url, headers=conditional)
+    assert changed.status_code == 200
+    assert changed.headers["etag"] != response.headers["etag"]
+    assert client.get(url).json()["total"] == 2
+
+
+def test_ledger_delta_requires_an_exact_retained_base(
+    api: Api, client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(transactions, "_BASES", {})
+    url = "/api/transactions?limit=100"
+    headers = {"Accept": "application/vnd.monori.ledger", "X-Monori-Delta": "1"}
+    api.tx("2026-01-01", -125)
+    base = client.get(url, headers=headers)
+    headers["If-None-Match"] = base.headers["etag"]
+    api.tx("2026-01-02", -126)
+    monkeypatch.setattr(transactions, "_BASE_BYTES", len(base.content) * 2)
+    patch = client.get(url, headers=headers)
+    assert patch.headers["content-type"] == "application/vnd.monori.delta"
+    assert patch.content.startswith(b"MFKD\x02")
+    full = client.get(url, headers=headers)
+    assert full.headers["content-type"] == headers["Accept"]
+    assert patch.headers["x-monori-target"] == full.headers["etag"]
+    assert len(patch.content) < len(full.content)
+
+
+def test_ledger_revision_fences_same_count_writes(api: Api, client: TestClient) -> None:
+    tx_id = api.tx("2026-03-01", -125)
+    seed = {"Accept": "application/vnd.monori.snapshot"}
+    page = {"Accept": "application/vnd.monori.ledger"}
+    url = "/api/transactions?limit=1"
+    header = "X-Monori-Ledger"
+    original = client.get("/api/snapshot?light=1&limit=1", headers=seed).headers[header]
+    first = client.get(url, headers=page)
+    assert first.headers[header] == original
+    db = conn()
+    try:
+        db.execute("UPDATE transactions SET comment='temporary' WHERE id=?", (tx_id,))
+        db.rollback()
+        assert client.get(url, headers=page).headers[header] == original
+        db.execute("UPDATE transactions SET comment='committed' WHERE id=?", (tx_id,))
+        db.commit()
+        changed = client.get(url, headers=page)
+        assert changed.headers[header] != original
+        assert changed.content != first.content
+        db.execute("UPDATE accounts SET name='Updated' WHERE id=?", (api.default_account(),))
+        db.commit()
+        unchanged = client.get(url, headers={**page, "If-None-Match": changed.headers["etag"]})
+        assert unchanged.status_code == 304
+        assert unchanged.headers[header] != changed.headers[header]
+    finally:
+        db.close()
+
+
+def test_ledger_tag_skips_hydration_only_for_the_exact_revision_and_window(
+    api: Api, client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(transactions, "_PAGE_TAGS", {})
+    monkeypatch.setattr(transactions, "_TAG_LIMIT", 1)
+    tx_id = api.tx("2026-03-01", -125)
+    url = "/api/transactions?limit=1"
+    media = {"Accept": "application/vnd.monori.ledger"}
+    first = client.get(url, headers=media)
+    conditional = {**media, "If-None-Match": first.headers["etag"]}
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            transactions, "serialize_transactions", lambda *_: pytest.fail("rehydrated page")
+        )
+        cached = client.get(url, headers=conditional)
+        assert cached.status_code == 304
+        assert cached.headers["x-monori-ledger"] == first.headers["x-monori-ledger"]
+    assert client.get(url + "&hidden=true", headers=conditional).status_code == 200
+    assert client.get(url + "&offset=1", headers=conditional).status_code == 200
+    assert client.get(url, headers=conditional).status_code == 304
+    db = conn()
+    try:
+        db.execute("UPDATE transactions SET amount=-126 WHERE id=?", (tx_id,))
+        db.commit()
+    finally:
+        db.close()
+    assert client.get(url, headers=conditional).status_code == 200
+
+
+def test_ledger_seek_preserves_tied_dates_and_invalidates_after_edit(
+    api: Api, client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(transactions, "_PAGE_TAGS", {})
+    for i in range(5):
+        api.tx("2026-03-01", -125 - i)
+    media = {"Accept": "application/vnd.monori.ledger"}
+    url = "/api/transactions?limit=2&offset="
+    expected = client.get(url + "2", headers=media)
+    client.get(url + "0", headers=media)
+    with monkeypatch.context() as patch:
+        patch.setattr(transactions, "_read_page", lambda *_: pytest.fail("repeated deep offset"))
+        assert client.get(url + "2", headers=media).content == expected.content
+        assert client.get(url + "4", headers=media).content.startswith(b"MFKL\x02\x05\x01")
+    api.tx("2026-03-02", -500)
+    assert client.get(url + "2", headers=media).content != expected.content
+
+
+def test_ledger_revision_is_private_and_tracks_both_sides_of_reassignment(
+    api: Api, client: TestClient
+) -> None:
+    tx_id = api.tx("2026-03-01", -125)
+    headers = {"Accept": "application/vnd.monori.ledger"}
+    owner = dict(client.headers)
+    first = client.get("/api/transactions", headers=headers)
+    other = login_as(client, "another@example.com")
+    client.headers.update(other)
+    account = api.default_account()
+    api.tx("2026-03-02", -126)
+    second = client.get(
+        "/api/transactions", headers={**headers, "If-None-Match": first.headers["etag"]}
+    )
+    assert second.status_code == 200
+    client.headers.update(owner)
+    header = "X-Monori-Ledger"
+    assert client.get("/api/transactions", headers=headers).headers[header] == first.headers[header]
+    db = conn()
+    try:
+        db.execute("UPDATE transactions SET account_id=? WHERE id=?", (account, tx_id))
+        db.commit()
+    finally:
+        db.close()
+    assert client.get("/api/transactions", headers=headers).headers[header] != first.headers[header]
+    client.headers.update(other)
+    assert (
+        client.get("/api/transactions", headers=headers).headers[header] != second.headers[header]
+    )
+
+
+def test_missing_transaction_count_is_not_an_empty_ledger(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    connection = Mock()
+    connection.execute.return_value.fetchone.return_value = None
+    monkeypatch.setattr(transactions, "conn", lambda: connection)
+    with pytest.raises(RuntimeError, match="transaction count query returned no row"):
+        client.get("/api/transactions")
+    connection.close.assert_called_once_with()

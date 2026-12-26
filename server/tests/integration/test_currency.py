@@ -324,6 +324,70 @@ def test_a_transfer_between_two_currencies_carries_each_leg_in_its_own(
     assert legs[lari].base_amount == -legs[rubles].base_amount
 
 
+@pytest.mark.parametrize("amount", [-10000, 10000])
+def test_convert_transaction_prices_only_the_new_leg_at_the_original_date(
+    admin: TestClient, api: Api, amount: int
+) -> None:
+    _set_rate(admin, "USD", 90.0)
+    _set_rate(admin, "GEL", 30.0)
+    _set_rate(admin, "GEL", 45.0, "2026-07-06")
+    other = api.account("Lari", AccountOptions(currency="GEL"))
+    original_id = api.tx("2026-07-05T12:00:00", amount, TransactionOptions(currency="USD"))
+
+    response = admin.post(
+        f"/api/transfers/from-transaction/{original_id}", json={"accountId": other}
+    )
+
+    assert response.status_code == 200, response.text
+    original = api.tx_by(original_id)
+    paired = next(t for t in api.snapshot().transactions if t.account_id == other)
+    assert (original.currency, original.amount, original.base_amount) == (
+        "USD",
+        amount,
+        90 * amount,
+    )
+    assert (paired.currency, paired.amount, paired.base_amount) == (
+        "GEL",
+        -3 * amount,
+        -90 * amount,
+    )
+    assert paired.transfer_id == original.transfer_id == response.json()["transfer_id"]
+
+
+def test_convert_transaction_rejects_an_opposite_leg_rounded_to_zero(
+    client: TestClient, api: Api
+) -> None:
+    other = api.account("Dollars", AccountOptions(currency="USD"))
+    original = api.tx("2026-07-05T12:00:00", -1)
+    before = api.snapshot()
+    response = client.post(f"/api/transfers/from-transaction/{original}", json={"accountId": other})
+    assert response.status_code == 422
+    assert api.snapshot() == before
+
+
+def test_transfer_account_correction_rolls_back_if_the_new_account_cannot_be_valued(
+    client: TestClient, api: Api
+) -> None:
+    account = api.default_account()
+    dollars = api.account("Dollars", AccountOptions(currency="USD"))
+    outgoing = api.tx("2020-01-01", -100)
+    incoming = api.tx("2020-01-01", 100)
+    before = api.snapshot()
+    failed = client.post(
+        "/api/transfers/link",
+        json={
+            "outTxId": outgoing,
+            "inTxId": incoming,
+            "originalAccounts": [account, account],
+            "accountNames": [api.acct(account).name, "Dollars"],
+            "toAccountId": dollars,
+        },
+    )
+    assert failed.status_code == 400
+    assert failed.json()["detail"] == "no exchange rate for USD"
+    assert api.snapshot() == before
+
+
 def test_a_stated_landing_amount_beats_the_published_rate(admin: TestClient, api: Api) -> None:
     """
     Prefer the transfer's stated landing amount.
@@ -632,6 +696,19 @@ def test_refunds_only_link_amounts_in_the_same_currency(api: Api, client: TestCl
             ).status_code
             == 400
         )
+
+
+def test_refunds_can_match_across_accounts_when_transaction_currencies_agree(
+    api: Api, client: TestClient
+) -> None:
+    other = api.account("Dollars", AccountOptions(currency="USD"))
+    purchase = api.tx("2026-07-01", -100, TransactionOptions(currency="USD"))
+    refund = api.tx("2026-07-02", 100, TransactionOptions(account_id=other))
+    suggestions = client.get(f"/api/transactions/{refund}/refund-suggestions")
+    assert [row["id"] for row in suggestions.json()["rows"]] == [purchase]
+    response = client.put(f"/api/transactions/{refund}/refund", json={"originalId": purchase})
+    assert response.status_code == 200, response.text
+    assert api.tx_by(refund).refund_of_id == purchase
 
 
 def test_a_linked_transfer_leg_refuses_to_change_currency(

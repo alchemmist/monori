@@ -1,8 +1,9 @@
+import { reportBudget } from "../loadTrace.js";
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { ActionIcon, Button, SegmentedControl } from "@mantine/core";
 import InlineSelect from "../ui/InlineSelect.jsx";
 import RowMenu from "../ui/RowMenu.jsx";
-import { Plus, ChevronDown, EllipsisVertical } from "@gravity-ui/icons";
+import { ArrowRightToLine, Plus, ChevronDown, EllipsisVertical } from "@gravity-ui/icons";
 import { useBaseCurrency, useStore } from "../store.js";
 import { currencySymbol } from "../currencies.js";
 import { orderedGroups, categoriesByGroup } from "../categoryOrder.js";
@@ -13,22 +14,22 @@ import { CategoryEditDialog, CategoryDeleteDialog } from "../components/Category
 import YearGrid from "../components/YearGrid.jsx";
 import AppDialog from "../ui/AppDialog.jsx";
 import { FTextInput } from "../ui/fields.jsx";
-import { goalProgress } from "../engine/goals.js";
+import { goalProgress, goalSchedule, suggestedHorizon } from "../engine/goals.js";
 import GoalCategoryLabel from "../components/GoalCategoryLabel.jsx";
 import "../components/yeargrid.css";
 import "./budget.css";
-import { effectiveTransactions } from "../engine/splits.js";
-import type { BudgetYearResult } from "../engine/budget.js";
-import type { BudgetCell as BudgetCellModel, Category, Id, ToastMessage } from "../types.js";
+import { categoryUsage } from "../engine/splits.js";
+import { computeRange, type BudgetYearResult } from "../engine/budget.js";
+import { PendingReport } from "../engine/reportWorker.js";
+import type {
+    BudgetCell as BudgetCellModel,
+    Category,
+    Id,
+    Snapshot,
+    ToastMessage,
+} from "../types.js";
 import type { RowMenuItem } from "../ui/RowMenu.js";
 
-const YEAR_DENSITY: Record<string, Array<"budgeted" | "activity" | "balance">> = {
-    full: ["budgeted", "activity", "balance"],
-    plan: ["budgeted"],
-    actual: ["activity", "balance"],
-};
-
-type Density = keyof typeof YEAR_DENSITY;
 type BudgetDialog =
     | { type: "edit"; category: Partial<Category> & Pick<Category, "groupId"> }
     | { type: "delete" | "distribute"; category: Category };
@@ -44,25 +45,78 @@ export default function BudgetPage({
     firstYear: number;
     lastYear: number;
 }) {
-    const currency = currencySymbol(useBaseCurrency());
-    const {
-        snapshot,
-        setBudget,
-        setBudgets,
-        copyBudgetYear,
-        fillBudgetForward,
-        archiveGoal,
-        patchCategory,
-        notify,
-    } = useStore();
+    const snapshot = useStore((s) => s.snapshot);
+    const [year, setYear] = useState(new Date().getFullYear());
     if (!snapshot) throw new Error("budget page requires a loaded snapshot");
+    const range = useMemo(() => {
+        try {
+            return results.has(year) && (year === firstYear || results.has(year - 1))
+                ? results
+                : computeRange(snapshot, firstYear, year);
+        } catch (reason) {
+            if (reason instanceof PendingReport) throw reason;
+            return null;
+        }
+    }, [results, year, snapshot, firstYear]);
+    const years: number[] = [];
+    for (let y = firstYear; y <= lastYear; y++) years.push(y);
+    if (!range)
+        return (
+            <div className="fade-in">
+                <div className="budget-toolbar">
+                    <h1 className="page-title" style={{ margin: 0 }}>
+                        Budget
+                    </h1>
+                    <InlineSelect
+                        value={String(year)}
+                        onChange={(v) => setYear(+v)}
+                        data={years.map(String)}
+                    />
+                </div>
+                <p role="alert">Cannot calculate budget for {year}. Try another year.</p>
+            </div>
+        );
+    return (
+        <BudgetContent
+            snapshot={snapshot}
+            range={range}
+            years={years}
+            year={year}
+            setYear={setYear}
+            lastYear={lastYear}
+        />
+    );
+}
+
+function BudgetContent({
+    snapshot,
+    range,
+    years,
+    year,
+    setYear,
+    lastYear,
+}: {
+    snapshot: Snapshot;
+    range: Map<number, BudgetYearResult>;
+    years: number[];
+    year: number;
+    setYear: (year: number) => void;
+    lastYear: number;
+}) {
+    useEffect(reportBudget, []);
+    const currency = currencySymbol(useBaseCurrency());
+    const setBudget = useStore((s) => s.setBudget);
+    const setBudgets = useStore((s) => s.setBudgets);
+    const copyBudgetYear = useStore((s) => s.copyBudgetYear);
+    const fillBudgetForward = useStore((s) => s.fillBudgetForward);
+    const archiveGoal = useStore((s) => s.archiveGoal);
+    const patchCategory = useStore((s) => s.patchCategory);
+    const notify = useStore((s) => s.notify);
     const now = new Date();
     const todayYear = now.getFullYear();
     const todayMonth = now.getMonth() + 1;
-    const [year, setYear] = useState(now.getFullYear());
     const [month, setMonth] = useState(now.getMonth()); // 0-based
     const [mode, setMode] = useState<"year" | "month">("year");
-    const [density, setDensity] = useState<Density>("full");
     const [collapsed, setCollapsed] = useState<Record<number, boolean>>({});
     const [showUnused, setShowUnused] = useState(false);
     const [dialog, setDialog] = useState<BudgetDialog | null>(null);
@@ -74,7 +128,7 @@ export default function BudgetPage({
     const celebrateTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
     const [creatingYear, setCreatingYear] = useState(false);
 
-    const res = results.get(year);
+    const res = range.get(year);
     if (!res) throw new Error(`budget result for ${year} is missing`);
     const groups = useMemo(
         () => [
@@ -125,20 +179,12 @@ export default function BudgetPage({
     const canCreateYear = year === lastYear && year > 2000 && year <= 2100;
     const hasUnused = unusedCount > 0;
 
-    const txCountByCat = useMemo(() => {
-        const m = new Map<Id, number>();
-        for (const t of effectiveTransactions(snapshot.transactions)) {
-            if (t.categoryId != null) m.set(t.categoryId, (m.get(t.categoryId) ?? 0) + 1);
-        }
-        return m;
-    }, [snapshot.transactions]);
-
-    const years: number[] = [];
-    for (let y = firstYear; y <= lastYear; y++) years.push(y);
+    const txCountByCat = useMemo(() => categoryUsage(snapshot), [snapshot]);
 
     const available = res.available[month]!;
     const overspent = res.overspent[month]!;
     const income = res.income[month]!;
+    const refunds = res.refunds[month]!;
     const budgetedTotal = res.budgetedTotal[month]!;
 
     // any navigation cancels an in-flight celebration
@@ -160,7 +206,7 @@ export default function BudgetPage({
         targetMonth: number,
         amount: number,
     ) => {
-        const target = results.get(targetYear);
+        const target = range.get(targetYear);
         const previous = normalizeKop(
             target?.byCategory.get(categoryId)?.[targetMonth - 1]?.budgeted ?? 0,
         );
@@ -297,18 +343,23 @@ export default function BudgetPage({
                         />
                     </div>
                 )}
-                <div style={{ flex: 1 }} />
-                {selectedBudgetCell && selectedCategory && selectedBudgetCell.month < 12 && (
-                    <Button
-                        size="xs"
-                        variant="light"
-                        loading={fillingForward}
-                        onClick={() => void fillForward()}
-                        title={`Replace ${selectedCategory.name}'s remaining ${selectedBudgetCell.year} budgets with this value`}
-                    >
-                        Fill {selectedCategory.name} to Dec
-                    </Button>
-                )}
+                <div className="budget-toolbar__fill">
+                    {selectedBudgetCell && selectedCategory && selectedBudgetCell.month < 12 && (
+                        <Button
+                            size="xs"
+                            variant="light"
+                            aria-label={`Fill ${selectedCategory.name} to Dec`}
+                            loading={fillingForward}
+                            onClick={() => void fillForward()}
+                            title={`Replace ${selectedCategory.name}'s remaining ${selectedBudgetCell.year} budgets with this value`}
+                        >
+                            <span className="budget-toolbar__fill-label">
+                                Fill {selectedCategory.name} to Dec
+                            </span>
+                            <ArrowRightToLine aria-hidden="true" width={16} height={16} />
+                        </Button>
+                    )}
+                </div>
                 <Button
                     className={`budget-toolbar__unused ${hasUnused ? "" : "budget-toolbar__action_hidden"}`}
                     size="xs"
@@ -321,18 +372,8 @@ export default function BudgetPage({
                 >
                     {showUnused ? "Hide unused" : `Show ${unusedCount} unused`}
                 </Button>
-                {mode === "year" && (
-                    <SegmentedControl
-                        value={density}
-                        onChange={setDensity}
-                        data={[
-                            { value: "full", label: "Full" },
-                            { value: "plan", label: "Plan" },
-                            { value: "actual", label: "Actual" },
-                        ]}
-                    />
-                )}
                 <SegmentedControl
+                    className="budget-toolbar__mode"
                     value={mode}
                     onChange={setMode}
                     data={[
@@ -357,7 +398,11 @@ export default function BudgetPage({
                             >
                                 {rub(available)} {currency}
                             </div>
-                            <div className="hero-card__hint">end of {MONTHS[month]}</div>
+                            <div className="hero-card__hint">
+                                end of {MONTHS[month]}
+                                {refunds > 0 &&
+                                    ` · includes ${rub(refunds)} ${currency} in refunds`}
+                            </div>
                         </div>
                         <div className="card hero-card">
                             <div className="hero-card__label">Income</div>
@@ -390,8 +435,8 @@ export default function BudgetPage({
                         </div>
                     </div>
 
-                    <div className="card budget-month-card" style={{ overflow: "hidden" }}>
-                        <table className="budget-grid">
+                    <div className="card budget-month-card">
+                        <table className="budget-grid ledger-grid">
                             <thead>
                                 <tr>
                                     <th>Category</th>
@@ -535,7 +580,7 @@ export default function BudgetPage({
                                                                 )}
                                                             </span>
                                                         </td>
-                                                        <td>
+                                                        <td className="budget-editable">
                                                             <BudgetCell
                                                                 value={m.budgeted}
                                                                 onSelect={() =>
@@ -592,13 +637,12 @@ export default function BudgetPage({
             {mode === "year" && (
                 <YearGrid
                     res={res}
-                    prevRes={results.get(year - 1) ?? null}
+                    prevRes={range.get(year - 1) ?? null}
                     groups={groups}
                     catsByGroup={catsByGroup}
                     year={year}
                     currentMonth={year === now.getFullYear() ? now.getMonth() : -1}
                     completeMonth={completeMonth}
-                    cols={YEAR_DENSITY[density]!}
                     collapsed={collapsed}
                     setCollapsed={setCollapsed}
                     setBudget={saveBudget}
@@ -681,10 +725,8 @@ function DistributeGoalDialog({
 }) {
     const suggestedMonths = (() => {
         if (goal.goalTargetDate == null || goal.goalTargetDate === "") return "";
-        const match = /^(\d{4})-(\d{2})/.exec(goal.goalTargetDate);
-        if (!match) return "";
-        const count = (+match[1]! - startYear) * 12 + (+match[2]! - startMonth) + 1;
-        return String(Math.max(1, Math.min(120, count)));
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(goal.goalTargetDate)) return "";
+        return String(suggestedHorizon(startYear, startMonth, goal.goalTargetDate));
     })();
     const [months, setMonths] = useState(suggestedMonths);
     const [busy, setBusy] = useState(false);
@@ -693,32 +735,7 @@ function DistributeGoalDialog({
         if (!(count > 0 && count <= 120 && (goal.goalTarget ?? 0) > 0)) return;
         setBusy(true);
         try {
-            const before = budgets.reduce((sum, b) => {
-                if (b.categoryId !== goal.id) return sum;
-                if (b.year < startYear || (b.year === startYear && b.month < startMonth)) {
-                    return sum + b.amount;
-                }
-                return sum;
-            }, 0);
-            const remaining = Math.max(0, (goal.goalTarget ?? 0) - before);
-            const base = Math.floor(remaining / count);
-            const remainder = remaining - base * count;
-            const cells = Array.from({ length: count }, (_, i) => {
-                const offset = startMonth - 1 + i;
-                return {
-                    categoryId: goal.id,
-                    year: startYear + Math.floor(offset / 12),
-                    month: (offset % 12) + 1,
-                    amount: base + (i < remainder ? 1 : 0),
-                };
-            });
-            const planned = new Set(cells.map((c) => `${c.year}-${c.month}`));
-            for (const b of budgets) {
-                const future =
-                    b.categoryId === goal.id &&
-                    (b.year > startYear || (b.year === startYear && b.month >= startMonth));
-                if (future && !planned.has(`${b.year}-${b.month}`)) cells.push({ ...b, amount: 0 });
-            }
+            const cells = goalSchedule(goal, budgets, startYear, startMonth, count);
             await setBudgets(cells);
             onClose();
         } catch (e) {

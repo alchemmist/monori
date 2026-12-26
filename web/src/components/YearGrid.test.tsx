@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { renderUI, screen, within } from "../test/render.jsx";
 import YearGrid from "./YearGrid.jsx";
-import type { ComponentProps } from "react";
 import type { BudgetMonth } from "../engine/budget.js";
 
 const year = 2026;
@@ -11,7 +10,8 @@ const emptyMonths = (): BudgetMonth[] =>
 function renderGrid({
     first,
     second,
-}: { first?: Partial<BudgetMonth>; second?: Partial<BudgetMonth> } = {}) {
+    banner = false,
+}: { first?: Partial<BudgetMonth>; second?: Partial<BudgetMonth>; banner?: boolean } = {}) {
     const groceries = emptyMonths();
     const rent = emptyMonths();
     Object.assign(
@@ -22,6 +22,8 @@ function renderGrid({
     const res = {
         year,
         available: Array.from({ length: 12 }, (): number => 0),
+        refunds: Array.from({ length: 12 }, (): number => 0),
+        cashDeficit: Array.from({ length: 12 }, (): number => 0),
         overspent: Array.from({ length: 12 }, (): number => 0),
         income: Array.from({ length: 12 }, (): number => 0),
         budgetedTotal: Array.from({ length: 12 }, (): number => 0),
@@ -52,7 +54,6 @@ function renderGrid({
         ]),
         year,
         currentMonth: 0,
-        cols: ["budgeted", "activity", "balance"] as ComponentProps<typeof YearGrid>["cols"],
         collapsed: {},
         setCollapsed: vi.fn(),
         setBudget: vi.fn(),
@@ -60,19 +61,85 @@ function renderGrid({
         onCategoryMenu: () => [],
         onAddCategory: vi.fn(),
     };
-    const ui = renderUI(<YearGrid {...props} />);
+    const grid = <YearGrid {...props} />;
+    const ui = renderUI(
+        banner ? (
+            <div className="content">
+                <div className="demo-banner">Demo</div>
+                {grid}
+            </div>
+        ) : (
+            grid
+        ),
+    );
     return { ...ui, props };
 }
 
 describe("YearGrid", () => {
-    it("exposes the grid and its totals header to assistive technology", () => {
+    it("observes the demo banner and sums layout offsets on resize", () => {
+        const observe = vi.spyOn(ResizeObserver.prototype, "observe");
+        renderGrid({ banner: true });
+        const grid = screen.getByRole("region", { name: "Year budget grid" });
+        const content = grid.closest(".content")!;
+        expect(observe).toHaveBeenCalledWith(screen.getByText("Demo"));
+        Object.defineProperties(grid, {
+            offsetTop: { value: 32 },
+            offsetParent: { value: content },
+        });
+        Object.defineProperty(content, "offsetTop", { value: 48 });
+        window.dispatchEvent(new Event("resize"));
+        expect(grid.style.getPropertyValue("--yg-top")).toBe("80px");
+    });
+
+    it("marks only January as current and only category budgets as editable", () => {
         renderGrid();
+        for (const name of ["Home", "Groceries"]) {
+            const cells = [...screen.getByText(name).closest("tr")!.cells];
+            expect(cells.filter((cell) => cell.classList.contains("yg-cell_now"))).toEqual(
+                cells.slice(1, 4),
+            );
+            expect(cells.filter((cell) => cell.classList.contains("budget-editable"))).toEqual(
+                name === "Home"
+                    ? []
+                    : Array.from({ length: 12 }, (_, month) => cells[1 + month * 3]),
+            );
+        }
+    });
+
+    it.each(["left", "right"])("keeps Total and Avg together on the %s", (side) => {
+        localStorage.setItem("monori.budget.totalPosition", JSON.stringify(side));
+        try {
+            renderGrid();
+            const labels = screen.getByText("Category").closest("tr")!.cells;
+            const index = side === "left" ? 1 : labels.length - 2;
+            expect(labels[index]).toHaveTextContent("Total");
+            expect(labels[index + 1]).toHaveTextContent("Avg");
+            const band = screen.getByRole("columnheader", { name: "Year totals" });
+            expect(band).toHaveAttribute("colspan", "2");
+            expect(band.nextElementSibling === null).toBe(side === "right");
+            for (const name of ["Home", "Groceries"]) {
+                const cells = screen.getByText(name).closest("tr")!.cells;
+                expect(cells[index]).toHaveClass("yg-total", "yg-num_neg");
+                expect(cells[index + 1]).toHaveClass("yg-total", "yg-num_dim");
+                expect(cells[side === "left" ? 3 : 1]).toHaveClass("yg-cell_now");
+            }
+        } finally {
+            localStorage.removeItem("monori.budget.totalPosition");
+        }
+    });
+
+    it("exposes the grid and its totals header to assistive technology", () => {
+        const observe = vi.spyOn(ResizeObserver.prototype, "observe");
+        renderGrid();
+        expect(observe).not.toHaveBeenCalledWith(undefined);
 
         const region = screen.getByRole("region", { name: "Year budget grid" });
         expect(region).toBeInTheDocument();
-        expect(
-            within(region).getByRole("columnheader", { name: "Year totals" }),
-        ).toBeInTheDocument();
+        const table = within(region).getByRole("table");
+        expect(table.style.width).toBe("calc(var(--yg-name-width) + 3116px)");
+        expect(within(region).getByRole("columnheader", { name: "Year totals" })).toHaveTextContent(
+            "Total",
+        );
     });
 
     it("shows group totals from all activity but only positive category balances", () => {
@@ -91,10 +158,13 @@ describe("YearGrid", () => {
     it("hides category rows on collapse without changing the group subtotal", async () => {
         const { user, props, rerender } = renderGrid();
 
-        await user.click(screen.getByText("Home"));
+        const toggle = screen.getByRole("button", { name: "Home", expanded: true });
+        toggle.focus();
+        await user.keyboard("{Enter}");
 
         expect(props.setCollapsed).toHaveBeenCalledWith({ 7: true });
         rerender(<YearGrid {...props} collapsed={{ 7: true }} />);
+        expect(screen.getByRole("button", { name: "Home", expanded: false })).toBeInTheDocument();
         expect(screen.getByText("Home").closest<HTMLElement>("tr")!).toHaveTextContent("-800");
         expect(screen.queryByText("Groceries")).not.toBeInTheDocument();
     });
@@ -113,6 +183,23 @@ describe("YearGrid", () => {
         expect(props.setBudget).toHaveBeenCalledWith(3, year, 1, 321_00);
     });
 
+    it("uses the latest edit handlers even when the month values are unchanged", async () => {
+        const { user, props, rerender } = renderGrid();
+        const setBudget = vi.fn();
+        const onSelectBudget = vi.fn();
+        rerender(<YearGrid {...props} setBudget={setBudget} onSelectBudget={onSelectBudget} />);
+        await user.click(
+            within(screen.getByText("Rent").closest<HTMLElement>("tr")!).getByRole("button", {
+                name: "200",
+            }),
+        );
+        await user.clear(screen.getByRole("textbox"));
+        await user.type(screen.getByRole("textbox"), "321{Enter}");
+        expect(onSelectBudget).toHaveBeenCalledWith({ categoryId: 3, year, month: 1 });
+        expect(setBudget).toHaveBeenCalledWith(3, year, 1, 321_00);
+        expect(props.setBudget).not.toHaveBeenCalled();
+    });
+
     it("opens the add-category action without also collapsing its group", async () => {
         const { user, props } = renderGrid();
 
@@ -126,27 +213,33 @@ describe("YearGrid", () => {
         const { props, rerender } = renderGrid();
         props.res.available[0] = 1_100_00;
         props.res.available[1] = 2_200_00;
-        props.res.overspent[0] = -90_00;
+        props.res.cashDeficit[0] = -90_00;
         props.res.income[0] = 700_00;
         props.res.budgetedTotal[0] = 300_00;
         props.res.income[1] = 800_00;
+        props.res.refunds[1] = 350_00;
         props.res.budgetedTotal[1] = 400_00;
         const prevRes = {
             year: year - 1,
             available: Array.from({ length: 12 }, (): number => 0),
+            refunds: Array.from({ length: 12 }, (): number => 0),
+            cashDeficit: Array.from({ length: 12 }, (): number => 0),
             overspent: Array.from({ length: 12 }, (): number => 0),
             income: Array.from({ length: 12 }, (): number => 0),
             budgetedTotal: Array.from({ length: 12 }, (): number => 0),
             byCategory: new Map(),
         };
         prevRes.available[11] = 600_00;
-        prevRes.overspent[11] = -40_00;
+        prevRes.cashDeficit[11] = -40_00;
 
         rerender(<YearGrid {...props} prevRes={prevRes} />);
 
         expect(screen.getByText("Not budgeted in Dec").previousSibling).toHaveTextContent("600");
-        expect(screen.getByText("Overspent in Dec").previousSibling).toHaveTextContent("-40");
+        expect(screen.getByText("Overspend in Dec").previousSibling).toHaveTextContent("-40");
         expect(screen.getByText("Not budgeted in Jan").previousSibling).toHaveTextContent("1 100");
+        expect(screen.getByText("Prior purchase refunds in Feb").previousSibling).toHaveTextContent(
+            "350",
+        );
         expect(screen.getByText("Income for Feb").previousSibling).toHaveTextContent("800");
         expect(screen.getByText("Budgeted in Feb").previousSibling).toHaveTextContent("-400");
     });

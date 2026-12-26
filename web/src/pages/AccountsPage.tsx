@@ -1,5 +1,6 @@
 import {
     useEffect,
+    useLayoutEffect,
     useMemo,
     useRef,
     useState,
@@ -16,9 +17,9 @@ import { isMixedCurrency, totalInBase } from "../money.js";
 import AccountBadge from "../components/AccountBadge.jsx";
 import { money } from "../format.js";
 import { AccountDeleteDialog } from "../components/AccountDialogs.jsx";
-import ConnectionDialog from "../components/ConnectionDialog.jsx";
 import "./accounts.css";
-import type { Account, Connection, Id } from "../types.js";
+import PageLoader from "../components/PageLoader.jsx";
+import type { Account, Connection, Id, Snapshot } from "../types.js";
 
 const TYPE_LABEL: Record<string, string> = {
     card: "Card",
@@ -27,7 +28,6 @@ const TYPE_LABEL: Record<string, string> = {
     other: "Other",
 };
 
-type AccountDialog = { type: "delete" | "connection"; account: Account };
 interface AccountDrag {
     fromIndex: number;
     targetIndex: number;
@@ -37,11 +37,25 @@ interface AccountDrag {
 }
 
 export default function AccountsPage() {
-    const { snapshot, notify, openTab } = useStore();
-    const baseCurrency = useBaseCurrency();
-    if (!snapshot) throw new Error("accounts page requires a loaded snapshot");
-    const [dialog, setDialog] = useState<AccountDialog | null>(null);
+    const snapshot = useStore((s) => s.snapshot);
+    const refreshing = useStore((s) => s.txProgress != null);
+    // Never calculate balances from a partially refreshed ledger.
+    const [complete, setComplete] = useState<Snapshot | null>(null);
+    useLayoutEffect(() => {
+        if (!refreshing) setComplete(snapshot);
+    }, [refreshing, snapshot]);
+    const visible = refreshing ? complete : snapshot;
+    if (!visible) return <PageLoader />;
+    return <AccountList snapshot={visible} refreshing={refreshing} />;
+}
 
+function AccountList({ snapshot, refreshing }: { snapshot: Snapshot; refreshing: boolean }) {
+    const notify = useStore((s) => s.notify);
+    const openTab = useStore((s) => s.openTab);
+    const [deleting, setDeleting] = useState<Account | null>(null);
+
+    const currentBaseCurrency = useBaseCurrency();
+    const baseCurrency = snapshot.baseCurrency ?? currentBaseCurrency;
     const accounts = snapshot.accounts;
     const connByAccount = useMemo(() => {
         const connections = snapshot.connections === undefined ? [] : snapshot.connections;
@@ -49,7 +63,7 @@ export default function AccountsPage() {
         const m = new Map<Id, Connection>();
         for (const a of snapshot.accounts) {
             const conn = a.connectionId != null ? byId.get(a.connectionId) : null;
-            if (conn != null) m.set(a.id, conn);
+            if (conn != null && conn.bank !== "fns") m.set(a.id, conn);
         }
         return m;
     }, [snapshot.connections, snapshot.accounts]);
@@ -59,13 +73,9 @@ export default function AccountsPage() {
         () => totalInBase(accounts, balances, baseCurrency, snapshot.rates ?? []),
         [accounts, balances, baseCurrency, snapshot.rates],
     );
-    const txCounts = useMemo(() => {
-        const m = new Map<Id, number>();
-        for (const t of snapshot.transactions) m.set(t.accountId, (m.get(t.accountId) ?? 0) + 1);
-        return m;
-    }, [snapshot.transactions]);
 
     const commitOrder = (ids: Id[]) => {
+        if (useStore.getState().snapshot !== snapshot) return;
         const reordered = ids
             .map((id) => accounts.find((account) => account.id === id))
             .filter((account): account is Account => account !== undefined);
@@ -149,7 +159,7 @@ export default function AccountsPage() {
     };
 
     return (
-        <div className="fade-in">
+        <div className="fade-in" inert={refreshing} aria-busy={refreshing}>
             <div className="budget-toolbar">
                 <h1 className="page-title" style={{ margin: 0 }}>
                     Accounts
@@ -186,6 +196,9 @@ export default function AccountsPage() {
                             <div className="account-row__main">
                                 <span className="account-row__name">{a.name}</span>
                                 <Tag theme="unknown">{TYPE_LABEL[a.type] ?? a.type}</Tag>
+                                <Tag theme={a.offBudget === true ? "info" : "unknown"}>
+                                    {a.offBudget === true ? "Off budget" : "On budget"}
+                                </Tag>
                                 {a.archived && <Tag theme="warning">archived</Tag>}
                                 {connection && (
                                     <Tag
@@ -206,7 +219,7 @@ export default function AccountsPage() {
                             <span className="account-row__balance num">
                                 {money(balances.get(a.id)!, a.currency)}
                             </span>
-                            <div className="account-row__actions">
+                            <div className="account-row__actions" data-sync-account={a.id}>
                                 <RowMenu
                                     size="s"
                                     items={[
@@ -233,7 +246,11 @@ export default function AccountsPage() {
                                                 ? "Bank sync"
                                                 : "Connect bank",
                                             action: () =>
-                                                setDialog({ type: "connection", account: a }),
+                                                openTab(
+                                                    "bank-sync",
+                                                    { accountId: a.id },
+                                                    `bank-sync:${a.id}`,
+                                                ),
                                         },
                                         {
                                             text: a.archived ? "Unarchive" : "Archive",
@@ -252,7 +269,7 @@ export default function AccountsPage() {
                                         {
                                             text: "Delete",
                                             theme: "danger",
-                                            action: () => setDialog({ type: "delete", account: a }),
+                                            action: () => setDeleting(a),
                                         },
                                     ]}
                                 />
@@ -270,19 +287,11 @@ export default function AccountsPage() {
                 </button>
             </div>
 
-            {dialog?.type === "delete" && (
+            {deleting && (
                 <AccountDeleteDialog
-                    account={dialog.account}
+                    account={deleting}
                     accounts={accounts}
-                    txCount={txCounts.get(dialog.account.id) ?? 0}
-                    onClose={() => setDialog(null)}
-                />
-            )}
-            {dialog?.type === "connection" && (
-                <ConnectionDialog
-                    account={dialog.account}
-                    connection={connByAccount.get(dialog.account.id) ?? null}
-                    onClose={() => setDialog(null)}
+                    onClose={() => setDeleting(null)}
                 />
             )}
         </div>

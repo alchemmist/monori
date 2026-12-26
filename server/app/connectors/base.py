@@ -11,13 +11,15 @@ raises :class:`SmsRequiredError`; the caller parks the live connector and later 
 
 import importlib
 from functools import cache
-from typing import ClassVar
+from typing import ClassVar, Literal
 
 from pydantic import ConfigDict, Field, TypeAdapter
 from pydantic.dataclasses import dataclass as pydantic_dataclass
 
 from monori.common import JsonObject
+from monori.server.app.fns import Receipt
 
+MAX_RETRY_AFTER = 86_400
 PUBLIC_ERROR_STATUS = "public_error"
 
 
@@ -42,6 +44,25 @@ class ConnectorInfo:
     connection_params: list[ConnectorParam] = Field(serialization_alias="connectionParams")
     account_params: list[ConnectorParam] = Field(serialization_alias="accountParams")
 
+    schedule_sync: bool | None = Field(
+        default=None, serialization_alias="scheduleSync", exclude_if=lambda value: value is None
+    )
+    background_sync: bool = Field(
+        default=False, serialization_alias="backgroundSync", exclude_if=lambda value: not value
+    )
+    archive_sync: bool = Field(
+        default=False, serialization_alias="archiveSync", exclude_if=lambda value: not value
+    )
+    browser_preview: bool = Field(
+        default=False, serialization_alias="browserPreview", exclude_if=lambda value: not value
+    )
+    verified_refresh: bool = Field(
+        default=False, serialization_alias="verifiedRefresh", exclude_if=lambda value: not value
+    )
+    manual_periods: dict[str, str] | None = Field(
+        default=None, serialization_alias="manualPeriods", exclude_if=lambda value: value is None
+    )
+
     def __getattr__(self, name: str) -> list[ConnectorParam]:
         """Provide camelCase compatibility aliases for serialized connector params."""
         if name == "connectionParams":
@@ -61,19 +82,56 @@ class SyncRow:
     bank_category: str
     mcc: str
     card: str
-    currency: str | None = None
     account_id: int | None = None
     category_id: int | None = None
     duplicate: bool = False
     hash: str = ""
+    currency: str = ""
+    bank_operation: str | None = Field(
+        default=None, repr=False, exclude_if=lambda value: value is None
+    )
 
 
 class ConnectorError(Exception):
     """A sync failed for a reason the user should see (auth rejected, bank down)."""
 
+    checkpoint: JsonObject | None = None
+
+
+class TemporaryReadError(ConnectorError):
+    """An idempotent read failed without changing authentication or provider state."""
+
+    def __init__(self, *, retry_after: int = 0) -> None:
+        """Use a provider minimum in seconds, never a raw message or response body."""
+        if type(retry_after) is not int or not 0 <= retry_after <= MAX_RETRY_AFTER:
+            msg = "Invalid retry delay"
+            raise ValueError(msg)
+        super().__init__("Temporary read failure")
+        self.retry_after = retry_after
+
 
 class PublicConnectorError(ConnectorError):
     """A sync failed with a sanitized message safe to return through the API."""
+
+
+@pydantic_dataclass(config=ConfigDict(extra="forbid", populate_by_name=True))
+class ConnectorChallenge:
+    """
+    Describe user input required to continue a connector run.
+    """
+
+    kind: Literal["code", "captcha", "account", "pin", "year", "phrase"]
+    prompt: str
+    accounts: list[str] = Field(default_factory=list)
+    code_length: int | None = Field(
+        default=None, serialization_alias="codeLength", validation_alias="codeLength"
+    )
+    image_url: str | None = Field(
+        default=None, serialization_alias="imageUrl", validation_alias="imageUrl"
+    )
+    can_resend: bool = Field(
+        default=False, serialization_alias="canResend", validation_alias="canResend"
+    )
 
 
 class SmsRequiredError(Exception):
@@ -83,17 +141,28 @@ class SmsRequiredError(Exception):
     and continue the same connector instance via :meth:`Connector.resume_sync`.
     """
 
+    checkpoint: JsonObject | None = None
+
+    def __init__(self, challenge: ConnectorChallenge) -> None:
+        """
+        Attach a typed challenge to the control-flow exception.
+        """
+        super().__init__(challenge.prompt)
+        self.challenge = challenge
+
 
 @pydantic_dataclass
 class SyncResult:
-    """Rows pulled in one sync, plus the session to cache for next time."""
+    """Rows or receipts pulled in one sync, plus the session to cache for next time."""
 
     rows: list[SyncRow]
     session: JsonObject | None = None
+    receipts: list[Receipt] | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 JSON_OBJECT_ADAPTER: TypeAdapter[JsonObject] = TypeAdapter(JsonObject)
 SYNC_RESULT_ADAPTER: TypeAdapter[SyncResult] = TypeAdapter(SyncResult)
+CONNECTOR_CHALLENGE_ADAPTER: TypeAdapter[ConnectorChallenge] = TypeAdapter(ConnectorChallenge)
 
 
 class Connector:
@@ -104,6 +173,8 @@ class Connector:
     label = ""
 
     hidden = False
+    single_source = False
+    scheduled_session = False
 
     connection_params: ClassVar[list[ConnectorParam]] = []
 
@@ -150,6 +221,8 @@ REGISTRY: dict[tuple[str, str], type[Connector]] = {}
 @cache
 def _load_builtin_connectors() -> None:
     importlib.import_module("monori.server.app.connectors.tbank_playwright")
+    importlib.import_module("monori.server.app.connectors.yandex_pay")
+    importlib.import_module("monori.server.app.connectors.fns")
 
 
 def register(cls: type[Connector]) -> type[Connector]:

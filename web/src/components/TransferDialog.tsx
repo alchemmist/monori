@@ -1,8 +1,10 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { api } from "../api.js";
 import { normalizeCurrency } from "../currencies.js";
 import { convertAmount } from "../money.js";
 import { useStore } from "../store.js";
+import { DateField } from "./TransactionDateFilter.jsx";
+import { useDateField } from "./useDateField.js";
 import { parseRub } from "../format.js";
 import AppDialog from "../ui/AppDialog.jsx";
 import { FAmountInput, FSelect, FTextInput } from "../ui/fields.jsx";
@@ -18,26 +20,26 @@ export default function TransferDialog({
     accounts: Account[];
     onClose: () => void;
 }) {
-    const { createTransfer, notify } = useStore();
+    const { createTransfer, notify, snapshot } = useStore();
     const active = accounts.filter((a) => !a.archived);
     const [from, setFrom] = useState(active[0] ? String(active[0].id) : "");
     const [to, setTo] = useState(active[1] ? String(active[1].id) : "");
     const [amount, setAmount] = useState("");
     const [toAmount, setToAmount] = useState("");
-    const [date, setDate] = useState(today());
+    const dateField = useDateField(today());
+    const date = dateField.value;
     const [comment, setComment] = useState("");
     const [busy, setBusy] = useState(false);
-    const storedRates = useStore((state) => state.snapshot?.rates);
+    const [category, setCategory] = useState("");
+    const source = active.find((a) => String(a.id) === from);
+    const target = active.find((a) => String(a.id) === to);
+    const fromCurrency = normalizeCurrency(source?.currency);
+    const toCurrency = normalizeCurrency(target?.currency);
+    const crossCurrency = fromCurrency !== toCurrency;
     const [quote, setQuote] = useState<{ day: string; rates: ExchangeRate[] } | null>(null);
     const conversionRates = quote?.day === date ? quote.rates : [];
-    const byId = useMemo(
-        () => new Map(active.map((account) => [String(account.id), account])),
-        [active],
-    );
-    const fromCurrency = normalizeCurrency(byId.get(from)?.currency);
-    const toCurrency = normalizeCurrency(byId.get(to)?.currency);
-
     useEffect(() => {
+        if (!date || !crossCurrency) return;
         let current = true;
         void api.rates(date).then(
             ({ rates }) => {
@@ -50,7 +52,21 @@ export default function TransferDialog({
         return () => {
             current = false;
         };
-    }, [date, storedRates]);
+    }, [date, crossCurrency, snapshot?.rates]);
+
+    const fromTracking = source?.offBudget === true;
+    const toTracking = target?.offBudget === true;
+    const crossesBudget = fromTracking !== toTracking;
+    if (!snapshot) throw new Error("Transfer requires a loaded snapshot");
+    const groups = new Map(snapshot.groups.map((g) => [g.id, g.kind]));
+    const categories = snapshot.categories.filter(
+        (c) =>
+            !c.archived &&
+            (fromTracking
+                ? groups.get(c.groupId) === "income"
+                : ["expense", "goal"].includes(groups.get(c.groupId) ?? "")),
+    );
+    const categoryValid = categories.some((c) => String(c.id) === category);
 
     const amountKop = parseRub(amount);
     let converted: number | null = null;
@@ -62,18 +78,23 @@ export default function TransferDialog({
             converted = null;
         }
     }
-    const toAmountKop =
-        fromCurrency === toCurrency ? amountKop : toAmount === "" ? converted : parseRub(toAmount);
+    const toAmountKop = !crossCurrency
+        ? amountKop
+        : toAmount === ""
+          ? converted
+          : parseRub(toAmount);
     const valid =
-        byId.has(from) &&
-        byId.has(to) &&
+        date !== "" &&
+        source !== undefined &&
+        target !== undefined &&
         from !== to &&
         // Stryker disable next-line ConditionalExpression: parseRub yields null only for unusable input, and the next `> 0` check already fails for null
         amountKop != null &&
         amountKop > 0 &&
         // Stryker disable next-line ConditionalExpression: parseRub yields null only for unusable input, and the next `> 0` check already fails for null
         toAmountKop != null &&
-        toAmountKop > 0;
+        toAmountKop > 0 &&
+        (!crossesBudget || categoryValid);
 
     const apply = async () => {
         if (!valid) return;
@@ -83,9 +104,10 @@ export default function TransferDialog({
                 fromAccountId: +from,
                 toAccountId: +to,
                 amount: amountKop,
-                ...(fromCurrency === toCurrency ? {} : { toAmount: toAmountKop }),
+                ...(crossCurrency ? { toAmount: toAmountKop } : {}),
                 date: `${date}T12:00:00`,
                 comment: comment.trim(),
+                ...(crossesBudget ? { categoryId: +category } : {}),
             });
             notify({ title: "Transfer created", theme: "success" });
             onClose();
@@ -115,13 +137,28 @@ export default function TransferDialog({
                     data={options}
                 />
                 <FSelect label="To" value={to === "" ? null : to} onChange={setTo} data={options} />
+                {crossesBudget && (
+                    <>
+                        <FSelect
+                            label={fromTracking ? "Income category" : "Budget category"}
+                            value={categoryValid ? category : null}
+                            onChange={setCategory}
+                            data={categories.map((c) => ({ value: String(c.id), label: c.name }))}
+                        />
+                        <Txt tone="secondary" caption>
+                            {fromTracking
+                                ? "This transfer adds income to your available budget."
+                                : "This transfer spends from the selected budget category."}
+                        </Txt>
+                    </>
+                )}
                 <FAmountInput
-                    label={fromCurrency === toCurrency ? "Amount" : `Sent (${fromCurrency})`}
+                    label={crossCurrency ? `Sent (${fromCurrency})` : "Amount"}
                     value={amount}
                     onChange={setAmount}
                     autoFocus
                 />
-                {fromCurrency !== toCurrency && (
+                {crossCurrency && (
                     <>
                         <FAmountInput
                             label={`Received (${toCurrency})`}
@@ -139,12 +176,7 @@ export default function TransferDialog({
                         )}
                     </>
                 )}
-                <FTextInput
-                    label="Date"
-                    type="date"
-                    value={date}
-                    onChange={(e) => setDate(e.target.value)}
-                />
+                <DateField label="Date" field={dateField} />
                 <FTextInput
                     label="Comment"
                     value={comment}

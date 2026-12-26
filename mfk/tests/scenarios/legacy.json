@@ -1,0 +1,282 @@
+{
+    "1000": {
+        "year": {
+            "available": [
+                19800, 17970, 17093, 16116, 15039, 13862, 12585, 11208, 9731, 8154, 6477, -4300
+            ],
+            "overspent": [
+                -10930, -9727, -9627, -9527, -9427, -9327, -9227, -9127, -9027, -8927, -8827, 0
+            ],
+            "refunds": [0, 500, 450, 450, 450, 450, 450, 450, 450, 450, 450, 450],
+            "byCategory": [
+                [
+                    "food",
+                    [
+                        { "budgeted": 100, "outflows": -11030, "balance": -10930 },
+                        { "budgeted": 200, "outflows": -9927, "balance": -9727 },
+                        { "budgeted": 300, "outflows": -9927, "balance": -9627 },
+                        { "budgeted": 400, "outflows": -9927, "balance": -9527 },
+                        { "budgeted": 500, "outflows": -9927, "balance": -9427 },
+                        { "budgeted": 600, "outflows": -9927, "balance": -9327 },
+                        { "budgeted": 700, "outflows": -9927, "balance": -9227 },
+                        { "budgeted": 800, "outflows": -9927, "balance": -9127 },
+                        { "budgeted": 900, "outflows": -9927, "balance": -9027 },
+                        { "budgeted": 1000, "outflows": -9927, "balance": -8927 },
+                        { "budgeted": 1100, "outflows": -9927, "balance": -8827 },
+                        { "budgeted": 1200, "outflows": 0, "balance": 1200 }
+                    ]
+                ],
+                [
+                    "trip",
+                    [
+                        { "budgeted": 100, "outflows": -1000, "balance": -900 },
+                        { "budgeted": 200, "outflows": -900, "balance": -700 },
+                        { "budgeted": 300, "outflows": -900, "balance": -600 },
+                        { "budgeted": 400, "outflows": -900, "balance": -500 },
+                        { "budgeted": 500, "outflows": -900, "balance": -400 },
+                        { "budgeted": 600, "outflows": -900, "balance": -300 },
+                        { "budgeted": 700, "outflows": -900, "balance": -200 },
+                        { "budgeted": 800, "outflows": -900, "balance": -100 },
+                        { "budgeted": 900, "outflows": -900, "balance": 0 },
+                        { "budgeted": 1000, "outflows": -900, "balance": 100 },
+                        { "budgeted": 1100, "outflows": -900, "balance": 300 },
+                        { "budgeted": 1200, "outflows": 0, "balance": 1500 }
+                    ]
+                ]
+            ]
+        },
+        "ledger": [
+            ["a", -20300],
+            ["b", 15000]
+        ],
+        "monthly": [
+            ["2026-01", { "income": 10000, "expense": 11530 }],
+            ["2026-02", { "income": 9000, "expense": 10377 }],
+            ["2026-03", { "income": 9000, "expense": 10377 }],
+            ["2026-04", { "income": 9000, "expense": 10377 }],
+            ["2026-05", { "income": 9000, "expense": 10377 }],
+            ["2026-06", { "income": 9000, "expense": 10377 }],
+            ["2026-07", { "income": 9000, "expense": 10377 }],
+            ["2026-08", { "income": 9000, "expense": 10377 }],
+            ["2026-09", { "income": 9000, "expense": 10377 }],
+            ["2026-10", { "income": 9000, "expense": 10377 }],
+            ["2026-11", { "income": 9000, "expense": 10377 }]
+        ],
+        "weekday": [16956, 16181, 15803, 16551, 17192, 14983, 17634],
+        "day": [
+            4312, 4050, 4391, 4242, 4050, 4391, 4542, 3862, 4500, 4391, 4242, 4050, 4391, 4242,
+            4050, 4391, 4542, 3862, 4500, 4391, 4242, 4050, 4391, 4242, 4050, 4391, 4542, 0, 0, 0, 0
+        ],
+        "expense": {
+            "count": 600,
+            "median": 200,
+            "largest": { "amount": 450, "description": "Shop A 0", "date": "2026-01-01" }
+        },
+        "income": {
+            "count": 100,
+            "median": 1000,
+            "largest": { "amount": 1000, "description": "Shop C 2", "date": "2026-01-03" }
+        },
+        "totals": [
+            { "id": "food", "groupId": "expense", "name": "food", "total": 105300 },
+            { "id": "trip", "groupId": "goal", "name": "trip", "total": 10000 }
+        ],
+        "merchants": [
+            { "name": "SHOP A", "fullName": "Shop A 0", "total": 45000, "count": 100 },
+            { "name": "SHOP G", "fullName": "Shop G 6", "total": 30000, "count": 200 },
+            { "name": "SHOP I", "fullName": "Shop I 8", "total": 22100, "count": 100 },
+            { "name": "SHOP H", "fullName": "Shop H 7", "total": 11200, "count": 100 },
+            { "name": "SHOP J", "fullName": "Shop J 9", "total": 7000, "count": 100 }
+        ],
+        "percent": [0, 0, 1, 1, 2, 2, 3, 4, 5, 6, 7, 8]
+    },
+    "10000": {
+        "year": {
+            "available": [
+                100800, 95677, 90454, 85131, 79708, 74185, 68562, 62839, 57016, 51093, 44070, -52000
+            ],
+            "overspent": [
+                -100273, -100173, -100073, -99973, -99873, -99773, -99673, -99573, -99473, -99373,
+                -98170, 0
+            ],
+            "refunds": [0, 4550, 4550, 4550, 4550, 4550, 4550, 4550, 4550, 4550, 4550, 4500],
+            "byCategory": [
+                [
+                    "food",
+                    [
+                        { "budgeted": 100, "outflows": -100373, "balance": -100273 },
+                        { "budgeted": 200, "outflows": -100373, "balance": -100173 },
+                        { "budgeted": 300, "outflows": -100373, "balance": -100073 },
+                        { "budgeted": 400, "outflows": -100373, "balance": -99973 },
+                        { "budgeted": 500, "outflows": -100373, "balance": -99873 },
+                        { "budgeted": 600, "outflows": -100373, "balance": -99773 },
+                        { "budgeted": 700, "outflows": -100373, "balance": -99673 },
+                        { "budgeted": 800, "outflows": -100373, "balance": -99573 },
+                        { "budgeted": 900, "outflows": -100373, "balance": -99473 },
+                        { "budgeted": 1000, "outflows": -100373, "balance": -99373 },
+                        { "budgeted": 1100, "outflows": -99270, "balance": -98170 },
+                        { "budgeted": 1200, "outflows": 0, "balance": 1200 }
+                    ]
+                ],
+                [
+                    "trip",
+                    [
+                        { "budgeted": 100, "outflows": -9100, "balance": -9000 },
+                        { "budgeted": 200, "outflows": -9100, "balance": -8900 },
+                        { "budgeted": 300, "outflows": -9100, "balance": -8800 },
+                        { "budgeted": 400, "outflows": -9100, "balance": -8700 },
+                        { "budgeted": 500, "outflows": -9100, "balance": -8600 },
+                        { "budgeted": 600, "outflows": -9100, "balance": -8500 },
+                        { "budgeted": 700, "outflows": -9100, "balance": -8400 },
+                        { "budgeted": 800, "outflows": -9100, "balance": -8300 },
+                        { "budgeted": 900, "outflows": -9100, "balance": -8200 },
+                        { "budgeted": 1000, "outflows": -9100, "balance": -8100 },
+                        { "budgeted": 1100, "outflows": -9000, "balance": -7900 },
+                        { "budgeted": 1200, "outflows": 0, "balance": 1200 }
+                    ]
+                ]
+            ]
+        },
+        "ledger": [
+            ["a", -293000],
+            ["b", 150000]
+        ],
+        "monthly": [
+            ["2026-01", { "income": 91000, "expense": 104923 }],
+            ["2026-02", { "income": 91000, "expense": 104923 }],
+            ["2026-03", { "income": 91000, "expense": 104923 }],
+            ["2026-04", { "income": 91000, "expense": 104923 }],
+            ["2026-05", { "income": 91000, "expense": 104923 }],
+            ["2026-06", { "income": 91000, "expense": 104923 }],
+            ["2026-07", { "income": 91000, "expense": 104923 }],
+            ["2026-08", { "income": 91000, "expense": 104923 }],
+            ["2026-09", { "income": 91000, "expense": 104923 }],
+            ["2026-10", { "income": 91000, "expense": 104923 }],
+            ["2026-11", { "income": 90000, "expense": 103770 }]
+        ],
+        "weekday": [167408, 162533, 162792, 166894, 167454, 158545, 167374],
+        "day": [
+            43111, 42661, 42661, 42661, 42661, 42661, 42961, 42773, 42882, 42731, 42661, 42661,
+            42661, 42661, 42661, 42661, 42661, 42661, 42661, 42661, 42661, 42661, 42661, 42661,
+            42661, 42661, 42661, 0, 0, 0, 0
+        ],
+        "expense": {
+            "count": 6000,
+            "median": 200,
+            "largest": { "amount": 450, "description": "Shop A 0", "date": "2026-01-01" }
+        },
+        "income": {
+            "count": 1000,
+            "median": 1000,
+            "largest": { "amount": 1000, "description": "Shop C 2", "date": "2026-01-03" }
+        },
+        "totals": [
+            { "id": "food", "groupId": "expense", "name": "food", "total": 1053000 },
+            { "id": "trip", "groupId": "goal", "name": "trip", "total": 100000 }
+        ],
+        "merchants": [
+            { "name": "SHOP A", "fullName": "Shop A 0", "total": 450000, "count": 1000 },
+            { "name": "SHOP G", "fullName": "Shop G 6", "total": 300000, "count": 2000 },
+            { "name": "SHOP I", "fullName": "Shop I 8", "total": 221000, "count": 1000 },
+            { "name": "SHOP H", "fullName": "Shop H 7", "total": 112000, "count": 1000 },
+            { "name": "SHOP J", "fullName": "Shop J 9", "total": 70000, "count": 1000 }
+        ],
+        "percent": [0, 0, 1, 1, 2, 2, 3, 4, 5, 6, 7, 8]
+    },
+    "100000": {
+        "year": {
+            "available": [
+                919800, 870270, 821693, 773016, 724239, 675362, 626385, 577308, 528131, 478854,
+                429477, -529000
+            ],
+            "overspent": [
+                -1003630, -1002427, -1002327, -1002227, -1002127, -1002027, -1001927, -1001827,
+                -1001727, -1001627, -1001527, 0
+            ],
+            "refunds": [
+                0, 45500, 45450, 45450, 45450, 45450, 45450, 45450, 45450, 45450, 45450, 45450
+            ],
+            "byCategory": [
+                [
+                    "food",
+                    [
+                        { "budgeted": 100, "outflows": -1003730, "balance": -1003630 },
+                        { "budgeted": 200, "outflows": -1002627, "balance": -1002427 },
+                        { "budgeted": 300, "outflows": -1002627, "balance": -1002327 },
+                        { "budgeted": 400, "outflows": -1002627, "balance": -1002227 },
+                        { "budgeted": 500, "outflows": -1002627, "balance": -1002127 },
+                        { "budgeted": 600, "outflows": -1002627, "balance": -1002027 },
+                        { "budgeted": 700, "outflows": -1002627, "balance": -1001927 },
+                        { "budgeted": 800, "outflows": -1002627, "balance": -1001827 },
+                        { "budgeted": 900, "outflows": -1002627, "balance": -1001727 },
+                        { "budgeted": 1000, "outflows": -1002627, "balance": -1001627 },
+                        { "budgeted": 1100, "outflows": -1002627, "balance": -1001527 },
+                        { "budgeted": 1200, "outflows": 0, "balance": 1200 }
+                    ]
+                ],
+                [
+                    "trip",
+                    [
+                        { "budgeted": 100, "outflows": -91000, "balance": -90900 },
+                        { "budgeted": 200, "outflows": -90900, "balance": -90700 },
+                        { "budgeted": 300, "outflows": -90900, "balance": -90600 },
+                        { "budgeted": 400, "outflows": -90900, "balance": -90500 },
+                        { "budgeted": 500, "outflows": -90900, "balance": -90400 },
+                        { "budgeted": 600, "outflows": -90900, "balance": -90300 },
+                        { "budgeted": 700, "outflows": -90900, "balance": -90200 },
+                        { "budgeted": 800, "outflows": -90900, "balance": -90100 },
+                        { "budgeted": 900, "outflows": -90900, "balance": -90000 },
+                        { "budgeted": 1000, "outflows": -90900, "balance": -89900 },
+                        { "budgeted": 1100, "outflows": -90900, "balance": -89800 },
+                        { "budgeted": 1200, "outflows": 0, "balance": 1200 }
+                    ]
+                ]
+            ]
+        },
+        "ledger": [
+            ["a", -3020000],
+            ["b", 1500000]
+        ],
+        "monthly": [
+            ["2026-01", { "income": 910000, "expense": 1049230 }],
+            ["2026-02", { "income": 909000, "expense": 1048077 }],
+            ["2026-03", { "income": 909000, "expense": 1048077 }],
+            ["2026-04", { "income": 909000, "expense": 1048077 }],
+            ["2026-05", { "income": 909000, "expense": 1048077 }],
+            ["2026-06", { "income": 909000, "expense": 1048077 }],
+            ["2026-07", { "income": 909000, "expense": 1048077 }],
+            ["2026-08", { "income": 909000, "expense": 1048077 }],
+            ["2026-09", { "income": 909000, "expense": 1048077 }],
+            ["2026-10", { "income": 909000, "expense": 1048077 }],
+            ["2026-11", { "income": 909000, "expense": 1048077 }]
+        ],
+        "weekday": [1668263, 1631131, 1629853, 1669742, 1669623, 1591923, 1669465],
+        "day": [
+            427172, 426831, 426980, 427172, 426831, 426980, 427472, 426943, 426901, 427430, 427172,
+            426831, 426980, 427172, 426831, 426980, 427472, 426943, 426901, 426980, 427172, 426831,
+            426980, 427172, 426831, 426680, 427360, 0, 0, 0, 0
+        ],
+        "expense": {
+            "count": 60000,
+            "median": 200,
+            "largest": { "amount": 450, "description": "Shop A 0", "date": "2026-01-01" }
+        },
+        "income": {
+            "count": 10000,
+            "median": 1000,
+            "largest": { "amount": 1000, "description": "Shop C 2", "date": "2026-01-03" }
+        },
+        "totals": [
+            { "id": "food", "groupId": "expense", "name": "food", "total": 10530000 },
+            { "id": "trip", "groupId": "goal", "name": "trip", "total": 1000000 }
+        ],
+        "merchants": [
+            { "name": "SHOP A", "fullName": "Shop A 0", "total": 4500000, "count": 10000 },
+            { "name": "SHOP G", "fullName": "Shop G 6", "total": 3000000, "count": 20000 },
+            { "name": "SHOP I", "fullName": "Shop I 8", "total": 2210000, "count": 10000 },
+            { "name": "SHOP H", "fullName": "Shop H 7", "total": 1120000, "count": 10000 },
+            { "name": "SHOP J", "fullName": "Shop J 9", "total": 700000, "count": 10000 }
+        ],
+        "percent": [0, 0, 1, 1, 2, 2, 3, 4, 5, 6, 7, 8]
+    }
+}

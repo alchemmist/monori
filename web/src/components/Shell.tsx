@@ -1,3 +1,4 @@
+import "../docs.css";
 import { useState } from "react";
 import { Outlet, NavLink, Link, useLocation } from "react-router-dom";
 import { Sun, Moon, LogoGithub, ArrowUpRightFromSquare, Bars } from "@gravity-ui/icons";

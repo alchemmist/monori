@@ -50,10 +50,7 @@ def _upsert_groups(
             " VALUES (?, ?, ?, (SELECT id FROM category_group_types WHERE type=?))",
             (uid, g.name, g.sort, g.kind),
         )
-        group_id = cur.lastrowid
-        if group_id is None:
-            msg = "inserted group did not return a row id"
-            raise RuntimeError(msg)
+        group_id = db_int(cur.lastrowid, "inserted group row id")
         ids[g.name] = group_id
         created += 1
     return ids, created
@@ -98,32 +95,28 @@ def _upsert_categories(
             "INSERT INTO categories (group_id, name, keywords, sort) VALUES (?, ?, ?, ?)",
             (gid, cat.name, cat.keywords, sort),
         )
-        category_id = cur.lastrowid
-        if category_id is None:
-            msg = "inserted category did not return a row id"
-            raise RuntimeError(msg)
+        category_id = db_int(cur.lastrowid, "inserted category row id")
         ids[(_norm(cat.group), _norm(cat.name))] = category_id
         created += 1
     return ids, created
 
 
-def _category_index(c: DatabaseConnection, uid: int) -> dict[str, list[int]]:
-    """
-    Every category the user owns, keyed by a normalized name, so a workbook cell.
-
-    resolves against the whole account and not just the sheet's own category.
-    table. Names that collide across groups map to the first one by sort order —
-    the workbook has no group column on the transaction row to tell them apart.
-    """
+def _category_index(c: DatabaseConnection, uid: int) -> tuple[dict[str, list[int]], dict[int, int]]:
+    """Resolve legacy names and validate directions for all workbook categories."""
     index: dict[str, list[int]] = {}
+    signs: dict[int, int] = {}
     for r in c.execute(
-        "SELECT c.id, c.name FROM categories c"
-        " JOIN category_groups g ON g.id = c.group_id WHERE g.user_id=?"
+        "SELECT c.id, c.name, t.transaction_sign FROM categories c"
+        " JOIN category_groups g ON g.id=c.group_id"
+        " JOIN category_group_types t ON t.id=g.type_id WHERE g.user_id=?"
         " ORDER BY c.sort, c.id",
         (uid,),
     ):
-        index.setdefault(_norm(db_str(r["name"], "name")), []).append(db_int(r["id"], "id"))
-    return index
+        name = _norm(db_str(r["name"], "name"))
+        category_id = db_int(r["id"], "id")
+        index.setdefault(name, []).append(category_id)
+        signs[category_id] = db_int(r["transaction_sign"], "transaction_sign")
+    return index, signs
 
 
 def _norm(name: str) -> str:
@@ -161,13 +154,12 @@ def _import_transactions(
     category_ids: Mapping[tuple[str, str], int],
 ) -> tuple[int, int, list[WorkbookBatchResult], list[str], int, int]:
     """
-    Handle A workbook is historical evidence, not a fresh bank feed: every category is.
+    Preserve compatible assignments; blanks and direction mismatches stay uncategorized.
 
-    copied exactly as it is written. In particular, a blank stays uncategorized.
     Imported keywords are retained for transactions added *after* migration,
     where the normal import/sync pipeline applies them.
     """
-    index = _category_index(c, uid)
+    index, signs = _category_index(c, uid)
 
     transactions, already = _drop_already_present(transactions, historical_day_counts(c, uid))
     by_account: dict[int, list[ImportRow]] = {}
@@ -185,6 +177,8 @@ def _import_transactions(
             legacy = index.get(_norm(named), [])
             if category_id is None and not tx.monori_category_group and len(legacy) == 1:
                 category_id = legacy[0]
+            if category_id is not None and tx.amount * signs[category_id] < 0:
+                category_id = None
             if category_id is None:
                 unmatched.add(named)
         else:
@@ -208,10 +202,7 @@ def _import_transactions(
             "INSERT INTO import_batches (account_id, source, created_at) VALUES (?, 'workbook', ?)",
             (account_id, _now()),
         )
-        batch_id = cur.lastrowid
-        if batch_id is None:
-            msg = "inserted import batch did not return a row id"
-            raise RuntimeError(msg)
+        batch_id = db_int(cur.lastrowid, "inserted import batch row id")
         ins, skip = commit_rows(
             c,
             account_id,

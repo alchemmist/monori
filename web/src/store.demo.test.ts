@@ -177,6 +177,7 @@ describe("createAccount in the demo", () => {
             id: 6,
             name: "Wallet",
             type: "other",
+            offBudget: false,
             icon: "wallet",
             color: "#5b6472",
             iconImage: null,
@@ -193,6 +194,7 @@ describe("createAccount in the demo", () => {
         const id = await useStore.getState().createAccount({
             name: "Deposit",
             type: "savings",
+            offBudget: true,
             icon: "piggy",
             color: "#ff0000",
             iconImage: "img.png",
@@ -204,6 +206,7 @@ describe("createAccount in the demo", () => {
             id,
             name: "Deposit",
             type: "savings",
+            offBudget: true,
             icon: "piggy",
             color: "#ff0000",
             iconImage: "img.png",
@@ -241,8 +244,8 @@ describe("patchAccount and deleteAccount in the demo", () => {
     });
 
     it("leaves the transactions exactly as they were with no reassign target", async () => {
-        await useStore.getState().deleteAccount(5);
-        expect(snap().accounts.map((a) => a.id)).toEqual([1]);
+        await expect(useStore.getState().deleteAccount(5)).rejects.toThrow(/existing transactions/);
+        expect(snap().accounts.map((a) => a.id)).toEqual([1, 5]);
         expect(snap().transactions).toEqual(base().transactions);
     });
 });
@@ -604,7 +607,7 @@ it("keeps demo refund comparisons in one currency", async () => {
     });
     const store = useStore.getState();
     expect(await store.refundSuggestions(2, true)).toEqual([]);
-    await store.linkRefund(2, 1);
+    await expect(store.linkRefund(2, 1)).rejects.toThrow("Purchase no longer eligible");
     expect(useStore.getState().snapshot!.transactions[1]!.refundOfId).toBeUndefined();
     await store.updateTransaction(2, { currency: "USD" });
     await store.linkRefund(2, 1);

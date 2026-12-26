@@ -1,10 +1,12 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Button, SegmentedControl } from "@mantine/core";
 import { useStore } from "../store.js";
+import { DateField } from "./TransactionDateFilter.jsx";
+import { useDateField } from "./useDateField.js";
 import { orderedGroups, categoriesByGroup } from "../categoryOrder.js";
-import { money, parseRub } from "../format.js";
+import { exactAmountInput, parseRub } from "../format.js";
 import { FSelect, FTextInput } from "../ui/fields.jsx";
-import { DEFAULT_CURRENCY, currencyOptions } from "../currencies.js";
+import { DEFAULT_CURRENCY, currencyOptions, currencySymbol } from "../currencies.js";
 import Tab from "../ui/Tab.jsx";
 import Txt from "../ui/Txt.jsx";
 import type { Transaction } from "../types.js";
@@ -52,8 +54,10 @@ export default function AddTxTab({ onClose }: { onClose: () => void }) {
 
     const [direction, setDirection] = useState("expense");
     const [amount, setAmount] = useState("");
+    const [card, setCard] = useState("");
     const [description, setDescription] = useState("");
-    const [date, setDate] = useState(today());
+    const dateField = useDateField(today());
+    const date = dateField.value;
     const [account, setAccount] = useState(accounts[0] ? String(accounts[0].id) : "");
     const [currency, setCurrency] = useState(accounts[0]?.currency ?? DEFAULT_CURRENCY);
     const [category, setCategory] = useState<string | null>(null);
@@ -86,7 +90,12 @@ export default function AddTxTab({ onClose }: { onClose: () => void }) {
     }, [account, accountCurrency]);
 
     const amountKop = parseRub(amount);
-    const valid = !!account && !!date && amountKop != null && amountKop > 0;
+    const valid =
+        (!card || card.length === 4) &&
+        accountCurrency !== undefined &&
+        !!date &&
+        amountKop != null &&
+        amountKop > 0;
 
     const add = async () => {
         if (!valid || busy) return;
@@ -96,6 +105,7 @@ export default function AddTxTab({ onClose }: { onClose: () => void }) {
                 date: `${date}T12:00:00`,
                 amount: direction === "income" ? amountKop : -amountKop,
                 accountId: +account,
+                ...(card && { card: `*${card}` }),
                 description: description.trim(),
                 categoryId: category == null || category === "" ? null : +category,
                 comment: comment.trim(),
@@ -113,15 +123,6 @@ export default function AddTxTab({ onClose }: { onClose: () => void }) {
         }
     };
 
-    // Enter anywhere in the form adds the row, so a full entry never needs the
-    // mouse; the comment field is a plain input, so nothing swallows the key
-    const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-        if (e.key === "Enter") {
-            e.preventDefault();
-            void add();
-        }
-    };
-
     return (
         <Tab
             title="Add transaction"
@@ -129,6 +130,7 @@ export default function AddTxTab({ onClose }: { onClose: () => void }) {
             onClose={onClose}
             footer={
                 <Button
+                    data-enter-submit
                     variant="filled"
                     onClick={() => void add()}
                     loading={busy}
@@ -138,10 +140,7 @@ export default function AddTxTab({ onClose }: { onClose: () => void }) {
                 </Button>
             }
         >
-            <div
-                style={{ display: "flex", flexDirection: "column", gap: 12 }}
-                onKeyDown={onKeyDown}
-            >
+            <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
                 <SegmentedControl
                     value={direction}
                     onChange={setDirection}
@@ -164,16 +163,14 @@ export default function AddTxTab({ onClose }: { onClose: () => void }) {
                     value={description}
                     onChange={(e) => setDescription(e.target.value)}
                 />
-                <FTextInput
-                    label="Date"
-                    type="date"
-                    value={date}
-                    onChange={(e) => setDate(e.target.value)}
-                />
+                <DateField label="Date" field={dateField} />
                 <FSelect
                     label="Account"
                     value={account || null}
-                    onChange={setAccount}
+                    onChange={(value) => {
+                        setAccount(value);
+                        setCard("");
+                    }}
                     data={accounts.map((a) => ({ value: String(a.id), label: a.name }))}
                 />
                 <FSelect
@@ -181,6 +178,13 @@ export default function AddTxTab({ onClose }: { onClose: () => void }) {
                     value={currency}
                     onChange={setCurrency}
                     data={currencyOptions(currency)}
+                />
+                <FTextInput
+                    label="Card (last 4 digits)"
+                    placeholder="1234"
+                    inputMode="numeric"
+                    value={card}
+                    onChange={(e) => setCard(e.target.value.replace(/\D/g, "").slice(-4))}
                 />
                 <FSelect
                     label="Category"
@@ -212,7 +216,8 @@ export default function AddTxTab({ onClose }: { onClose: () => void }) {
                             <div key={t.id} className="addtx-recent__row">
                                 <span className="addtx-recent__desc">{t.description || "—"}</span>
                                 <span className={`money num ${t.amount > 0 ? "money_pos" : ""}`}>
-                                    {money(t.amount, t.currency)}
+                                    {exactAmountInput(t.amount)}{" "}
+                                    {currencySymbol(t.currency ?? DEFAULT_CURRENCY)} {t.card}
                                 </span>
                             </div>
                         ))}

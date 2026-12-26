@@ -18,8 +18,6 @@ const row = (item: MergedTransfer, props: Partial<ComponentProps<typeof Transfer
                     accountName={accountName}
                     expanded={false}
                     onToggle={vi.fn()}
-                    onSplit={vi.fn()}
-                    onDelete={vi.fn()}
                     {...props}
                 />
             </tbody>
@@ -61,6 +59,11 @@ describe("TransferRow", () => {
         // 250000 kopecks -> 2 500 ₽, never -2 500
         expect(screen.getByText(/2\D?500 ₽/)).toBeInTheDocument();
         expect(screen.queryByText(/-2\D?500/)).not.toBeInTheDocument();
+    });
+
+    it("uses the currency of the incoming leg for its received amount", () => {
+        row(transfer({ out: { currency: "RUB" }, in: { currency: "USD", amount: 250000 } }));
+        expect(screen.getByText(/2\D?500 \$/)).toBeInTheDocument();
     });
 
     it("hides the second date when both legs land on the same day", () => {
@@ -107,8 +110,6 @@ describe("TransferRow", () => {
                         accountName={accountName}
                         expanded
                         onToggle={vi.fn()}
-                        onSplit={vi.fn()}
-                        onDelete={vi.fn()}
                     />
                 </tbody>
             </table>,

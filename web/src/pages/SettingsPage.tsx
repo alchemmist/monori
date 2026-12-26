@@ -1,8 +1,9 @@
+import { useBudgetTotalPosition } from "../useBudgetTotalPosition.js";
 import SsoButton from "../components/SsoButton.jsx";
-import { Button, SegmentedControl } from "@mantine/core";
+import { Button, SegmentedControl, TextInput, Stack, Group, CopyButton } from "@mantine/core";
 import { useState, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
-import type { ThemeMode } from "../types.js";
+import type { ThemePreference } from "../types.js";
 
 import { FSelect } from "../ui/fields.jsx";
 
@@ -50,15 +51,94 @@ function Row({
     );
 }
 
+function McpAccess() {
+    const [token, setToken] = useState("");
+    const [busy, setBusy] = useState(false);
+    const [status, setStatus] = useState("");
+    const update = async (action: "create" | "revoke") => {
+        setBusy(true);
+        setStatus("");
+        try {
+            if (action === "create") {
+                const result = await api.rotateMcpToken();
+                setToken(result.token);
+            } else {
+                await api.revokeMcpToken();
+                setToken("");
+                setStatus("MCP access revoked.");
+            }
+        } catch {
+            setStatus("Could not update MCP access. Please try again.");
+        } finally {
+            setBusy(false);
+        }
+    };
+    return (
+        <Section title="MCP access">
+            <Stack p="md" gap="sm">
+                <div className="settings__hint">
+                    A trusted agent can read, change and delete your financial data. Creating a
+                    token immediately replaces the previous one.{" "}
+                    <a href="/docs/mcp" target="_blank" rel="noreferrer">
+                        Setup guide
+                    </a>
+                </div>
+                <TextInput
+                    label="Server URL"
+                    readOnly
+                    value={`${window.location.origin}/api/mcp`}
+                />
+                {token !== "" && (
+                    <>
+                        <TextInput
+                            label="Personal token"
+                            description="Save this now. You cannot retrieve it later."
+                            readOnly
+                            value={token}
+                        />
+                        <Group>
+                            <CopyButton value={token}>
+                                {({ copied, copy }) => (
+                                    <Button onClick={copy}>
+                                        {copied ? "Copied" : "Copy token"}
+                                    </Button>
+                                )}
+                            </CopyButton>
+                            <Button variant="subtle" onClick={() => setToken("")}>
+                                Hide token
+                            </Button>
+                        </Group>
+                    </>
+                )}
+                <Group>
+                    <Button disabled={busy} onClick={() => void update("create")}>
+                        Create MCP token
+                    </Button>
+                    <Button
+                        disabled={busy}
+                        variant="outline"
+                        data-tone="danger"
+                        onClick={() => void update("revoke")}
+                    >
+                        Revoke access
+                    </Button>
+                </Group>
+                {status !== "" && <div role="status">{status}</div>}
+            </Stack>
+        </Section>
+    );
+}
+
 export default function SettingsPage({
     theme,
-    onToggleTheme,
+    onThemeChange,
     onMigrate,
 }: {
-    theme: ThemeMode;
-    onToggleTheme: () => void;
+    theme: ThemePreference;
+    onThemeChange: (value: ThemePreference) => void;
     onMigrate: () => void;
 }) {
+    const [totalPosition, setTotalPosition] = useBudgetTotalPosition();
     const user = useStore((s) => s.user);
     const navigate = useNavigate();
     const snapshot = useStore((s) => s.snapshot);
@@ -190,17 +270,33 @@ export default function SettingsPage({
                     <RatesPanel />
                 </Section>
 
+                {!isDemo() && user && <McpAccess key={user.id} />}
                 <Section title="Appearance">
-                    <Row label="Theme" hint="Light or dark appearance">
-                        <SegmentedControl
+                    <Row label="Theme" hint="System follows your device">
+                        <SegmentedControl<ThemePreference>
                             className="seg-l"
                             value={theme}
                             onChange={(v) => {
-                                if (v !== theme) onToggleTheme();
+                                if (v !== theme) onThemeChange(v);
                             }}
                             data={[
                                 { value: "light", label: "Light" },
                                 { value: "dark", label: "Dark" },
+                                { value: "system", label: "System" },
+                            ]}
+                        />
+                    </Row>
+                    <Row
+                        label="Budget Total and Avg columns"
+                        hint="Left places Total and Avg immediately after Category in the year view"
+                    >
+                        <SegmentedControl<"left" | "right">
+                            className="seg-l"
+                            value={totalPosition}
+                            onChange={setTotalPosition}
+                            data={[
+                                { value: "left", label: "Left" },
+                                { value: "right", label: "Right" },
                             ]}
                         />
                     </Row>

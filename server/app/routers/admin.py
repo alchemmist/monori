@@ -14,7 +14,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import ConfigDict, Field
 from pydantic.dataclasses import dataclass as pydantic_dataclass
 
-from monori.server.app import auth
+from monori.server.app import auth, live
 from monori.server.app import db as dbmod
 from monori.server.app.admin import admin_user
 from monori.server.app.db_records import (
@@ -25,7 +25,7 @@ from monori.server.app.db_records import (
     row_str,
 )
 from monori.server.app.deps import UserResponse, conn, serialize_user
-from monori.server.app.money import to_base
+from monori.server.app.finance import balances
 from monori.server.app.routers.auth_router import create_user
 
 router = APIRouter(
@@ -47,8 +47,8 @@ def _cutoff(days: int) -> str:
     return (datetime.now(UTC) - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%S")
 
 
-def _count(c: dbmod.DatabaseConnection, sql: str) -> int:
-    row = c.execute(sql).fetchone()
+def _count(c: dbmod.DatabaseConnection, sql: str, params: tuple[str, ...] = ()) -> int:
+    row = c.execute(sql, params).fetchone()
     if row is None:
         msg = "count query did not return an integer"
         raise RuntimeError(msg)
@@ -56,11 +56,7 @@ def _count(c: dbmod.DatabaseConnection, sql: str) -> int:
 
 
 def _count_since(c: dbmod.DatabaseConnection, sql: str, since: str) -> int:
-    row = c.execute(sql, (since,)).fetchone()
-    if row is None:
-        msg = "count query did not return an integer"
-        raise RuntimeError(msg)
-    return db_int(row[0], "count")
+    return _count(c, sql, (since,))
 
 
 @pydantic_dataclass(config=_CONFIG)
@@ -204,14 +200,6 @@ def overview() -> OverviewResponse:
     c = conn()
     try:
         cutoff7, cutoff30 = _cutoff(7), _cutoff(30)
-        active_row = c.execute(
-            "SELECT COUNT(*) FROM (SELECT user_id FROM feature_usage WHERE day >= ?"
-            " UNION SELECT user_id FROM activity_events WHERE created_at >= ?)",
-            (cutoff7[:10], cutoff7),
-        ).fetchone()
-        if active_row is None:
-            msg = "active user query did not return an integer"
-            raise RuntimeError(msg)
         return OverviewResponse(
             totals=AdminTotals(
                 users=_count(c, "SELECT COUNT(*) FROM users"),
@@ -230,7 +218,12 @@ def overview() -> OverviewResponse:
                 "SELECT COUNT(*) FROM users WHERE created_at >= ?",
                 cutoff30,
             ),
-            active_users_7d=db_int(active_row[0], "active_users"),
+            active_users_7d=_count(
+                c,
+                "SELECT COUNT(*) FROM (SELECT user_id FROM feature_usage WHERE day >= ?"
+                " UNION SELECT user_id FROM activity_events WHERE created_at >= ?)",
+                (cutoff7[:10], cutoff7),
+            ),
             registrations=[
                 RegistrationCount(month=row_str(r, "m"), count=row_int(r, "n"))
                 for r in c.execute(
@@ -301,28 +294,15 @@ def user_detail(
         ).fetchone()
         if row is None:
             raise HTTPException(404, "unknown user")
-        account_rows = c.execute(
-            "SELECT a.id, a.name, a.type, a.currency, a.archived, a.opening_balance,"
-            " COUNT(t.id) AS tx_count FROM accounts a"
-            " LEFT JOIN transactions t ON t.account_id=a.id"
-            " WHERE a.user_id=? GROUP BY a.id ORDER BY a.sort, a.id",
+        accounts = c.execute(
+            "SELECT a.id,a.name,a.type,a.currency,a.archived,a.opening_balance,"
+            " (SELECT COUNT(*) FROM transactions t WHERE t.account_id=a.id) AS tx_count"
+            " FROM accounts a WHERE a.user_id=? ORDER BY a.sort,a.id",
             (uid,),
         ).fetchall()
-        balances = {row_int(r, "id"): row_int(r, "opening_balance") for r in account_rows}
-        for transaction in c.execute(
-            "SELECT t.account_id, t.date, t.amount, t.currency, a.currency AS account_currency"
-            " FROM transactions t JOIN accounts a ON a.id=t.account_id"
-            " WHERE a.user_id=? AND (t.category_id IS NOT NULL OR t.transfer_id IS NOT NULL"
-            " OR t.source IN ('transfer', 'adjustment'))",
-            (uid,),
-        ):
-            balances[row_int(transaction, "account_id")] += to_base(
-                c,
-                row_int(transaction, "amount"),
-                row_str(transaction, "currency"),
-                row_str(transaction, "account_currency"),
-                row_str(transaction, "date"),
-            )
+        ledger = balances(
+            c, uid, {row_int(a, "id"): row_int(a, "opening_balance") for a in accounts}
+        )
         return UserDetailResponse(
             user=serialize_user(UserRecord.from_row(row)),
             accounts=[
@@ -332,10 +312,10 @@ def user_detail(
                     type=row_str(r, "type"),
                     currency=row_str(r, "currency"),
                     archived=bool(row_int(r, "archived")),
-                    balance=balances[row_int(r, "id")],
+                    balance=ledger[row_int(r, "id")].accepted,
                     transactions=row_int(r, "tx_count"),
                 )
-                for r in account_rows
+                for r in accounts
             ],
             recent_transactions=[
                 AdminTransactionSummary(
@@ -459,6 +439,7 @@ def delete_user_transactions(
             c.rollback()
             raise HTTPException(400, "some transactions do not belong to this user")
         c.commit()
+        live.publish(uid)
         return {"deleted": deleted}
     finally:
         c.close()

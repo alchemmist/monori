@@ -1,0 +1,11 @@
+[package]
+name = "mfk"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde_json.workspace = true
+serde = { version = "1", features = ["derive"] }
+time = { version = "0.3", default-features = false, features = ["parsing", "macros"] }
+postcard = { version = "1", default-features = false, features = ["alloc"] }

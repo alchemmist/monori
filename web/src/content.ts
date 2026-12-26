@@ -41,7 +41,9 @@ export const NAV: Array<{ group: string; items: ContentSection[] }> = [
             { slug: "budgeting", title: "Budgeting", body: md("budgeting") },
             { slug: "transactions", title: "Transactions", body: md("transactions") },
             { slug: "accounts", title: "Accounts & transfers", body: md("accounts") },
+            { slug: "sync-history", title: "Choosing what to sync", body: md("sync-history") },
             { slug: "importing", title: "Importing statements", body: md("importing") },
+            { slug: "mcp", title: "Connect an MCP agent", body: md("mcp") },
             { slug: "migration", title: "Migrating from a spreadsheet", body: md("migration") },
             {
                 slug: "dashboard-analytics",
@@ -63,7 +65,14 @@ export const NAV: Array<{ group: string; items: ContentSection[] }> = [
     },
     {
         group: "Contributing",
-        items: [{ slug: "development", title: "Development", body: md("development") }],
+        items: [
+            { slug: "development", title: "Development", body: md("development") },
+            {
+                slug: "connector-guide",
+                title: "Adding a bank connector",
+                body: md("connector-guide"),
+            },
+        ],
     },
 ];
 

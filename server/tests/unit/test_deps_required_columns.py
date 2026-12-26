@@ -6,6 +6,7 @@ from collections.abc import Iterator
 
 import pytest
 
+from monori.server.app import sync_lease
 from monori.server.app.db_records import RowTypeError, RowValueError
 from monori.server.app.deps import serialize_transactions, snapshot
 
@@ -34,7 +35,9 @@ _TX_VALUES: tuple[RowValue, ...] = (
     "RUB",
     -100,
 )
-_LINK_SHAPE = "CREATE TABLE r (refund_tx_id INTEGER, original_tx_id INTEGER, amount INTEGER)"
+_LINK_SHAPE = (
+    "CREATE TABLE r (refund_tx_id INTEGER, original_tx_id INTEGER, amount INTEGER, part_uid TEXT)"
+)
 _LINK_INSERT = "INSERT INTO r VALUES (?, ?)"
 _LINK_BAD_SHAPE = "CREATE TABLE r (refund_tx_id INTEGER, WRONG_ORIG INTEGER)"
 _ORIG_ONLY_SHAPE = "CREATE TABLE r (orig_only INTEGER)"
@@ -76,7 +79,7 @@ def _link_row_ok(refund_tx_id: int, original_tx_id: int) -> sqlite3.Row:
     """Return a joined refund row with the linked transaction amount."""
     connection = _new_conn()
     connection.execute(_LINK_SHAPE)
-    connection.execute("INSERT INTO r VALUES (?, ?, ?)", (refund_tx_id, original_tx_id, 750))
+    connection.execute("INSERT INTO r VALUES (?, ?, ?, NULL)", (refund_tx_id, original_tx_id, 750))
     return connection.execute("SELECT * FROM r").fetchone()
 
 
@@ -145,8 +148,9 @@ class _EmptyResult:
 class _SnapshotCursor:
     """Serve an empty tx result and a configurable COUNT scalar."""
 
-    def __init__(self, count_mode: str) -> None:
+    def __init__(self, count_mode: str, connection: "_SnapshotConn") -> None:
         self._count_mode = count_mode
+        self.connection = connection
 
     def execute(self, sql: str, _params: tuple) -> _EmptyResult | _CountResult:
         if "COUNT(*)" in sql:
@@ -165,7 +169,7 @@ class _SnapshotConn:
         self._count_mode = count_mode
 
     def cursor(self) -> _SnapshotCursor:
-        return _SnapshotCursor(self._count_mode)
+        return _SnapshotCursor(self._count_mode, self)
 
     def execute(self, _sql: str, _params: tuple) -> _EmptyResult:
         return _EmptyResult()
@@ -197,8 +201,9 @@ def test_serialize_transactions_refund_link_round_trips() -> None:
     assert by_id[1].refund_amounts == {2: 750}
 
 
-def test_snapshot_validates_count_under_the_count_label() -> None:
+def test_snapshot_validates_count_under_the_count_label(monkeypatch: pytest.MonkeyPatch) -> None:
     """transactions_total must be a validated int; the COUNT label must be ``count``."""
+    monkeypatch.setattr(sync_lease, "database_time", lambda _conn: 1_800_000_000)
     assert snapshot(_SnapshotConn("int"), 1, tx_limit=0).transactions_total == 7
     with pytest.raises(RowTypeError) as excinfo:
         snapshot(_SnapshotConn("text"), 1, tx_limit=0)

@@ -1,0 +1,163 @@
+.dash-grid > p {
+    color: var(--m-text-dim);
+    font-size: 13px;
+}
+
+.dash-grid-card > .card {
+    box-sizing: border-box;
+    height: 100%;
+    container-type: inline-size;
+}
+
+.dash-grid-card > .chart-card {
+    display: flex;
+    flex-direction: column;
+}
+
+.dash-grid-card .chart-card__body {
+    flex: 1;
+    min-height: 0;
+}
+
+.dash-grid-card .balance-card__name > span:last-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.dash-grid-card .balance-card__value {
+    font-size: 26px;
+}
+
+.dash-grid-card :is(.balance-card__value, .kpi__value) {
+    overflow: clip;
+}
+
+.dash-grid-card .widget-number {
+    display: block;
+    width: max-content;
+    white-space: nowrap;
+    transform-origin: left center;
+}
+
+.dash-grid-card .kpi[data-tight] {
+    padding-block: 7px;
+    line-height: 1.15;
+}
+
+.dash-grid-card .kpi[data-tight] .kpi__label {
+    margin-bottom: 3px;
+}
+
+.dash-grid-card .kpi[data-tight] .kpi__sub {
+    font-size: 11px;
+    overflow-wrap: anywhere;
+}
+
+.dash-grid-tools {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    position: absolute;
+    right: 8px;
+    top: -11px;
+    background: var(--m-surface);
+    border: 1px solid var(--m-border);
+    border-radius: 8px;
+    padding: 0 4px;
+    z-index: 2;
+}
+
+.dash-grid-edit {
+    overflow-anchor: none;
+    position: relative;
+}
+
+.dash-grid-edit::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: var(--m-text-faint);
+    opacity: 0.42;
+    mask: var(--dash-grid-guides) repeat-y;
+    min-height: 180px;
+}
+
+.dash-grid-edit .react-grid-layout:not(:has(.react-grid-placeholder)),
+.dash-grid-edit .react-grid-layout:not(:has(.react-grid-placeholder)) > .dash-grid-card {
+    transition: none;
+}
+
+.dash-grid-grip {
+    cursor: grab;
+    flex-shrink: 0;
+}
+
+.dash-grid .react-grid-placeholder {
+    background: var(--m-accent);
+    border-radius: 14px;
+}
+
+.dash-grid .react-resizable-handle::after {
+    border-color: var(--m-text-dim);
+    right: 9px;
+    bottom: 9px;
+}
+
+.dash-grid-card {
+    container-type: inline-size;
+    box-sizing: border-box;
+}
+
+.dash-grid-card .chart-donut {
+    container-type: size;
+    flex-wrap: nowrap;
+    gap: 12px;
+}
+
+.dash-grid-card .dash-grid-ring {
+    min-width: 0;
+    min-height: 0;
+    width: min(196px, 100cqh, 43cqw);
+    height: min(196px, 100cqh, 43cqw);
+    flex-shrink: 0;
+}
+
+.dash-grid-card .donut-legend {
+    max-height: 100%;
+    overflow: auto;
+}
+
+.dash-grid-card .chart-card__body_auto,
+.dash-grid-card .disc-wrap {
+    overflow: auto;
+}
+
+@container (width < 370px) {
+    .dash-grid-card .donut-legend {
+        grid-template-columns: 1fr;
+    }
+}
+
+@container (width < 320px) {
+    .dash-grid-card > .chart-card {
+        padding: 12px 10px 8px;
+    }
+
+    .dash-grid-card .chart-card__head {
+        gap: 5px;
+    }
+
+    .dash-grid-card .chart-card__body:not(.chart-donut) {
+        margin-left: 8px;
+    }
+
+    .dash-grid-card .period-controls {
+        flex-wrap: wrap;
+    }
+
+    .dash-grid-card .chart-donut {
+        gap: 6px;
+    }
+}

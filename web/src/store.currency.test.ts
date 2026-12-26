@@ -125,7 +125,7 @@ it("falls back through snapshot, user and default reporting currencies", () => {
 it("reloads server valuations after a manual write", async () => {
     setPath("/transactions");
     vi.spyOn(api, "createTx").mockResolvedValue({ id: 77 });
-    const load = vi.spyOn(useStore.getState(), "load").mockResolvedValue(undefined);
+    const load = vi.spyOn(useStore.getState(), "load").mockResolvedValue(null);
     await useStore.getState().addTransaction({ accountId: 2, date: "2026-07-01", amount: 100 });
     expect(load).toHaveBeenCalledOnce();
     load.mockClear();
@@ -148,7 +148,7 @@ it("uses the fallback denomination while an account is absent from the local cac
     const snapshot = useStore.getState().snapshot!;
     useStore.setState({ snapshot: { ...snapshot, accounts: [] } });
     vi.spyOn(api, "createTx").mockResolvedValue({ id: 99 });
-    const load = vi.spyOn(useStore.getState(), "load").mockResolvedValue(undefined);
+    const load = vi.spyOn(useStore.getState(), "load").mockResolvedValue(null);
     await expect(
         useStore.getState().addTransaction({ accountId: 99, date: "2026-07-01", amount: 80 }),
     ).resolves.toMatchObject({ currency: "RUB", amount: 80, baseAmount: 1, accountAmount: 80 });
@@ -255,5 +255,62 @@ it("canonicalizes a hand-typed currency on both entry and edit", async () => {
         currency: "EUR",
         accountAmount: 12000,
         baseAmount: 150,
+    });
+});
+
+it("values a converted transfer's opposite leg in its receiving account currency", async () => {
+    const store = useStore.getState();
+    const row = await store.addTransaction({
+        accountId: 1,
+        currency: "EUR",
+        amount: -100,
+        date: "2026-07-01",
+    });
+    await store.convertToTransfer(row.id, 3);
+    expect(useStore.getState().snapshot!.transactions[1]).toMatchObject({
+        accountId: 3,
+        amount: 150,
+        currency: "USD",
+        accountAmount: 150,
+        baseAmount: 150,
+    });
+});
+
+it("does not create a zero-valued opposite transfer leg", async () => {
+    const store = useStore.getState();
+    const row = await store.addTransaction({ accountId: 1, amount: -1, date: "2026-07-01" });
+    await expect(store.convertToTransfer(row.id, 3)).rejects.toThrow("rounds to zero");
+    expect(useStore.getState().snapshot!.transactions).toEqual([row]);
+});
+
+it("reprices hidden rows before they can return to the visible ledger", async () => {
+    const store = useStore.getState();
+    const row = await store.addTransaction({ accountId: 2, amount: 200, date: "2026-07-01" });
+    store.hideTx(row.id);
+    await store.patchAccount(2, { currency: "USD" });
+    await store.setBaseCurrency("RUB");
+    store.unhideTx(row.id);
+    expect(useStore.getState().snapshot!.transactions[0]).toMatchObject({
+        currency: "EUR",
+        amount: 200,
+        accountAmount: 300,
+        baseAmount: 24000,
+    });
+});
+
+it("keeps the original denomination when moving a legacy row without its own currency", async () => {
+    const snapshot = useStore.getState().snapshot!;
+    useStore.setState({
+        snapshot: buildSnapshot({
+            ...snapshot,
+            transactions: [{ id: 1, accountId: 2, amount: 200 }],
+        }),
+    });
+    await useStore.getState().updateTransaction(1, { accountId: 3 });
+    expect(useStore.getState().snapshot!.transactions[0]).toMatchObject({
+        currency: "EUR",
+        amount: 200,
+        accountAmount: 300,
+        baseAmount: 300,
     });
 });

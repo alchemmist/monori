@@ -3,18 +3,17 @@
   "administration": {
     "roles": [
       "admin",
-      "maintain",
-      "write"
+      "maintain"
     ]
   },
   "defaultBranch": "main",
   "flows": {
-    "main": {
+    "release": {
       "branches": [
         "main"
       ],
-      "concurrency": null,
-      "dependencies": "none",
+      "concurrency": "monori-production",
+      "dependencies": "graph",
       "execution": "github-actions",
       "inputs": {},
       "nodes": [
@@ -26,27 +25,27 @@
         },
         {
           "checkpoint": {},
+          "id": "finance-kernel",
+          "needs": [],
+          "operation": "finance-kernel"
+        },
+        {
+          "checkpoint": {},
           "id": "fmt-check",
           "needs": [],
           "operation": "fmt-check"
         },
         {
           "checkpoint": {},
-          "id": "triple-quotes",
+          "id": "shared-select",
           "needs": [],
-          "operation": "triple-quotes"
+          "operation": "shared-select"
         },
         {
           "checkpoint": {},
-          "id": "suppressions",
+          "id": "shared-calendar",
           "needs": [],
-          "operation": "suppressions"
-        },
-        {
-          "checkpoint": {},
-          "id": "hardcoded-colors",
-          "needs": [],
-          "operation": "hardcoded-colors"
+          "operation": "shared-calendar"
         },
         {
           "checkpoint": {},
@@ -59,12 +58,6 @@
           "id": "lint",
           "needs": [],
           "operation": "lint"
-        },
-        {
-          "checkpoint": {},
-          "id": "object-annotations",
-          "needs": [],
-          "operation": "object-annotations"
         },
         {
           "checkpoint": {},
@@ -86,12 +79,6 @@
         },
         {
           "checkpoint": {},
-          "id": "time-bombs",
-          "needs": [],
-          "operation": "time-bombs"
-        },
-        {
-          "checkpoint": {},
           "id": "test-fast",
           "needs": [],
           "operation": "test-fast"
@@ -110,63 +97,43 @@
         },
         {
           "checkpoint": {},
-          "id": "flaky-tests",
-          "needs": [],
-          "operation": "flaky-tests"
-        },
-        {
-          "checkpoint": {},
-          "id": "build",
+          "id": "frontend-build",
           "needs": [],
           "operation": "build"
         },
         {
           "checkpoint": {},
-          "id": "coverage",
+          "id": "coverage-full",
           "needs": [],
-          "operation": "coverage"
-        },
-        {
-          "checkpoint": {},
-          "id": "mutation",
-          "needs": [],
-          "operation": "mutation"
-        },
-        {
-          "checkpoint": {},
-          "id": "bundle-size",
-          "needs": [],
-          "operation": "bundle-size"
-        },
-        {
-          "checkpoint": {},
-          "id": "frontend-performance",
-          "needs": [],
-          "operation": "frontend-performance"
+          "operation": "coverage-full"
         },
         {
           "checkpoint": {},
           "id": "audit",
           "needs": [],
           "operation": "audit"
-        }
-      ],
-      "presentation": "none",
-      "trigger": "push"
-    },
-    "release": {
-      "branches": [
-        "main"
-      ],
-      "concurrency": "monori-production",
-      "dependencies": "graph",
-      "execution": "github-actions",
-      "inputs": {},
-      "nodes": [
+        },
         {
           "checkpoint": {},
           "id": "accept",
-          "needs": [],
+          "needs": [
+            "workflow-graph",
+            "finance-kernel",
+            "fmt-check",
+            "shared-select",
+            "shared-calendar",
+            "docs-links",
+            "lint",
+            "type-casts",
+            "type",
+            "analyze",
+            "test-fast",
+            "test-medium",
+            "test-slow",
+            "frontend-build",
+            "coverage-full",
+            "audit"
+          ],
           "operation": "release-accept"
         },
         {
@@ -212,6 +179,14 @@
         },
         {
           "checkpoint": {},
+          "id": "finance-kernel",
+          "needs": [
+            "workflow-graph"
+          ],
+          "operation": "finance-kernel"
+        },
+        {
+          "checkpoint": {},
           "id": "fmt-check",
           "needs": [
             "workflow-graph"
@@ -233,6 +208,30 @@
             "workflow-graph"
           ],
           "operation": "suppressions"
+        },
+        {
+          "checkpoint": {},
+          "id": "rounded-left-accent",
+          "needs": [
+            "workflow-graph"
+          ],
+          "operation": "rounded-left-accent"
+        },
+        {
+          "checkpoint": {},
+          "id": "shared-select",
+          "needs": [
+            "workflow-graph"
+          ],
+          "operation": "shared-select"
+        },
+        {
+          "checkpoint": {},
+          "id": "shared-calendar",
+          "needs": [
+            "workflow-graph"
+          ],
+          "operation": "shared-calendar"
         },
         {
           "checkpoint": {},
@@ -386,7 +385,7 @@
       "trigger": "pull-request"
     }
   },
-  "graphDigest": "e3e90772d4edaa00a67fa2377287b17fa5b21658c5e3e0f615c727efac496446",
+  "graphDigest": "40ae68e201489dba5d01dfe2d28dcb172fafcb08479a1ff55547f708b0109a55",
   "graphVersion": 0,
   "labels": {
     "enabled": true,
@@ -533,6 +532,42 @@
       },
       "title": "Coverage"
     },
+    "coverage-full": {
+      "diffOnly": false,
+      "env": {},
+      "id": "coverage-full",
+      "policy": {
+        "approvals": {
+          "files": false,
+          "findings": true,
+          "node": false
+        },
+        "blocking": true,
+        "blockingSeverities": [
+          "error"
+        ]
+      },
+      "profile": "default",
+      "result": {
+        "adapter": "exit-code"
+      },
+      "steps": [
+        {
+          "run": "make coverage"
+        },
+        {
+          "run": "make coverage-baseline"
+        },
+        {
+          "uses": "actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
+          "with": {
+            "key": "coverage-baseline-v1-${{ github.sha }}",
+            "path": "coverage-baseline"
+          }
+        }
+      ],
+      "title": "Full coverage"
+    },
     "docs-links": {
       "diffOnly": false,
       "env": {},
@@ -556,6 +591,30 @@
         "run": "make docs-links"
       },
       "title": "Documentation links"
+    },
+    "finance-kernel": {
+      "diffOnly": false,
+      "env": {},
+      "id": "finance-kernel",
+      "policy": {
+        "approvals": {
+          "files": false,
+          "findings": true,
+          "node": false
+        },
+        "blocking": true,
+        "blockingSeverities": [
+          "error"
+        ]
+      },
+      "profile": "default",
+      "result": {
+        "adapter": "exit-code"
+      },
+      "step": {
+        "run": "set -euo pipefail\nuv run --isolated --no-project --python 3.15 --with z3-solver==4.15.4.0 make mfk-proofs\n(cd web && npx playwright install --with-deps chromium)\nmake MFK_PYTHON=\"$(uv python find 3.15)\" mfk-parity\nscripts/release/package-mfk.sh \"$RUNNER_TEMP/mfk\"\nmake mfk-compare\npg_bin=$(pg_config --bindir)\nexport PATH=\"$pg_bin:$PATH\"\nbash scripts/pgtests/run.sh -k 'test_refund_upgrade or test_financial_writes or test_refund_part or test_mcp_split or test_load_trace'\n"
+      },
+      "title": "Finance kernel verification"
     },
     "flaky-tests": {
       "diffOnly": false,
@@ -788,7 +847,22 @@
           "uses": "astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78"
         },
         {
+          "run": "scripts/setup-mfk.sh"
+        },
+        {
           "run": "make release-acceptance"
+        },
+        {
+          "run": "set -euo pipefail\nuv python install 3.15\ninterpreter=$(uv python find --managed-python 3.15)\nmake MFK_PYTHON=\"$interpreter\" mfk-runtime\nscripts/release/package-mfk.sh \"$RUNNER_TEMP/mfk\"\n"
+        },
+        {
+          "uses": "actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a",
+          "with": {
+            "if-no-files-found": "error",
+            "name": "mfk-${{ github.sha }}",
+            "overwrite": "true",
+            "path": "${{ runner.temp }}/mfk"
+          }
         }
       ],
       "title": "Release Accept"
@@ -947,6 +1021,83 @@
         }
       ],
       "title": "Release Publish"
+    },
+    "rounded-left-accent": {
+      "diffOnly": false,
+      "env": {
+        "BASE": "${{ github.event.pull_request.base.sha }}"
+      },
+      "id": "rounded-left-accent",
+      "policy": {
+        "approvals": {
+          "files": false,
+          "findings": true,
+          "node": false
+        },
+        "blocking": true,
+        "blockingSeverities": [
+          "error"
+        ]
+      },
+      "profile": "default",
+      "result": {
+        "adapter": "exit-code"
+      },
+      "step": {
+        "env": {
+          "BASE": "${{ github.event.pull_request.base.sha }}"
+        },
+        "run": "node --test ci/tests/rounded-left-accent.test.mjs\nnode ci/quality_graph/checks/rounded-left-accent.mjs \"$BASE\"\n"
+      },
+      "title": "Rounded left accent gate"
+    },
+    "shared-calendar": {
+      "diffOnly": false,
+      "env": {},
+      "id": "shared-calendar",
+      "policy": {
+        "approvals": {
+          "files": false,
+          "findings": true,
+          "node": false
+        },
+        "blocking": true,
+        "blockingSeverities": [
+          "error"
+        ]
+      },
+      "profile": "default",
+      "result": {
+        "adapter": "exit-code"
+      },
+      "step": {
+        "run": "node --test ci/tests/shared-controls.test.mjs\nnode ci/quality_graph/checks/shared-controls.mjs calendar\n"
+      },
+      "title": "Shared calendar gate"
+    },
+    "shared-select": {
+      "diffOnly": false,
+      "env": {},
+      "id": "shared-select",
+      "policy": {
+        "approvals": {
+          "files": false,
+          "findings": true,
+          "node": false
+        },
+        "blocking": true,
+        "blockingSeverities": [
+          "error"
+        ]
+      },
+      "profile": "default",
+      "result": {
+        "adapter": "exit-code"
+      },
+      "step": {
+        "run": "node --test ci/tests/shared-controls.test.mjs\nnode ci/quality_graph/checks/shared-controls.mjs select\n"
+      },
+      "title": "Shared select gate"
     },
     "suppressions": {
       "diffOnly": false,
@@ -1190,14 +1341,14 @@
       "services": {},
       "setup": [
         {
-          "uses": "actions/checkout@v7",
+          "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
           "with": {
             "fetch-depth": "0",
             "persist-credentials": "false"
           }
         },
         {
-          "uses": "actions/setup-node@v7",
+          "uses": "actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
           "with": {
             "cache": "npm",
             "cache-dependency-path": "web/package.json\ntools/frontend-perf/package.json\n",
@@ -1205,9 +1356,9 @@
           }
         },
         {
-          "uses": "astral-sh/setup-uv@v7",
+          "uses": "astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9",
           "with": {
-            "cache-dependency-glob": "pyproject.toml\ncommon/pyproject.toml\nci/pyproject.toml\nserver/pyproject.toml\n",
+            "cache-dependency-glob": "pyproject.toml\ncommon/pyproject.toml\nci/pyproject.toml\nserver/pyproject.toml\nmfk/bindings/python/pyproject.toml\nCargo.lock\n",
             "enable-cache": "true"
           }
         },
@@ -1229,14 +1380,14 @@
       "services": {},
       "setup": [
         {
-          "uses": "actions/checkout@v7",
+          "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
           "with": {
             "fetch-depth": "0",
             "persist-credentials": "false"
           }
         },
         {
-          "uses": "actions/setup-node@v7",
+          "uses": "actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
           "with": {
             "cache": "npm",
             "cache-dependency-path": "web/package.json\ntools/frontend-perf/package.json\n",
@@ -1244,9 +1395,9 @@
           }
         },
         {
-          "uses": "astral-sh/setup-uv@v7",
+          "uses": "astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9",
           "with": {
-            "cache-dependency-glob": "pyproject.toml\ncommon/pyproject.toml\nci/pyproject.toml\nserver/pyproject.toml\n",
+            "cache-dependency-glob": "pyproject.toml\ncommon/pyproject.toml\nci/pyproject.toml\nserver/pyproject.toml\nmfk/bindings/python/pyproject.toml\nCargo.lock\n",
             "enable-cache": "true"
           }
         },
@@ -1265,14 +1416,14 @@
       "services": {},
       "setup": [
         {
-          "uses": "actions/checkout@v7",
+          "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
           "with": {
             "fetch-depth": "0",
             "persist-credentials": "false"
           }
         },
         {
-          "uses": "actions/setup-node@v7",
+          "uses": "actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
           "with": {
             "cache": "npm",
             "cache-dependency-path": "web/package.json\ntools/frontend-perf/package.json\n",
@@ -1280,9 +1431,9 @@
           }
         },
         {
-          "uses": "astral-sh/setup-uv@v7",
+          "uses": "astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9",
           "with": {
-            "cache-dependency-glob": "pyproject.toml\ncommon/pyproject.toml\nci/pyproject.toml\nserver/pyproject.toml\n",
+            "cache-dependency-glob": "pyproject.toml\ncommon/pyproject.toml\nci/pyproject.toml\nserver/pyproject.toml\nmfk/bindings/python/pyproject.toml\nCargo.lock\n",
             "enable-cache": "true"
           }
         },
@@ -1305,14 +1456,14 @@
       "services": {},
       "setup": [
         {
-          "uses": "actions/checkout@v7",
+          "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
           "with": {
             "fetch-depth": "0",
             "persist-credentials": "false"
           }
         },
         {
-          "uses": "actions/setup-node@v7",
+          "uses": "actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
           "with": {
             "cache": "npm",
             "cache-dependency-path": "web/package.json\ntools/frontend-perf/package.json\n",
@@ -1320,9 +1471,9 @@
           }
         },
         {
-          "uses": "astral-sh/setup-uv@v7",
+          "uses": "astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9",
           "with": {
-            "cache-dependency-glob": "pyproject.toml\ncommon/pyproject.toml\nci/pyproject.toml\nserver/pyproject.toml\n",
+            "cache-dependency-glob": "pyproject.toml\ncommon/pyproject.toml\nci/pyproject.toml\nserver/pyproject.toml\nmfk/bindings/python/pyproject.toml\nCargo.lock\n",
             "enable-cache": "true"
           }
         },
@@ -1345,14 +1496,14 @@
       "services": {},
       "setup": [
         {
-          "uses": "actions/checkout@v7",
+          "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
           "with": {
             "fetch-depth": "0",
             "persist-credentials": "false"
           }
         },
         {
-          "uses": "actions/setup-node@v7",
+          "uses": "actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
           "with": {
             "cache": "npm",
             "cache-dependency-path": "web/package.json\ntools/frontend-perf/package.json\n",
@@ -1360,9 +1511,9 @@
           }
         },
         {
-          "uses": "astral-sh/setup-uv@v7",
+          "uses": "astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9",
           "with": {
-            "cache-dependency-glob": "pyproject.toml\ncommon/pyproject.toml\nci/pyproject.toml\nserver/pyproject.toml\n",
+            "cache-dependency-glob": "pyproject.toml\ncommon/pyproject.toml\nci/pyproject.toml\nserver/pyproject.toml\nmfk/bindings/python/pyproject.toml\nCargo.lock\n",
             "enable-cache": "true"
           }
         },
@@ -1394,14 +1545,14 @@
       "services": {},
       "setup": [
         {
-          "uses": "actions/checkout@v7",
+          "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
           "with": {
             "fetch-depth": "0",
             "persist-credentials": "false"
           }
         },
         {
-          "uses": "actions/setup-node@v7",
+          "uses": "actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
           "with": {
             "cache": "npm",
             "cache-dependency-path": "web/package.json\ntools/frontend-perf/package.json\n",
@@ -1409,9 +1560,9 @@
           }
         },
         {
-          "uses": "astral-sh/setup-uv@v7",
+          "uses": "astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9",
           "with": {
-            "cache-dependency-glob": "pyproject.toml\ncommon/pyproject.toml\nci/pyproject.toml\nserver/pyproject.toml\n",
+            "cache-dependency-glob": "pyproject.toml\ncommon/pyproject.toml\nci/pyproject.toml\nserver/pyproject.toml\nmfk/bindings/python/pyproject.toml\nCargo.lock\n",
             "enable-cache": "true"
           }
         },
@@ -1429,6 +1580,6 @@
   "provider": "github",
   "resultSchemaVersion": 0,
   "runtime": {
-    "action": "alchemmist/quality-graph@f5cef503eaf0734b9c9a0c6f88ee8206b2a6235d"
+    "action": "alchemmist/quality-graph@44a810901d8bfe29c4b88fc14a97a9d70690bc39"
   }
 }

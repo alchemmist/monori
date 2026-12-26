@@ -1,5 +1,5 @@
 """
-Transfer Monori revisions 0021 through 0024 into an empty PostgreSQL database atomically.
+Transfer Monori revisions 0021 through 0045 into an empty PostgreSQL database atomically.
 
 Usage: DATABASE_URL (from secret) python scripts/import_postgres_0021.py /path/to/monori.db
 The source is opened read-only. Use a cold source for the final switch.
@@ -12,6 +12,7 @@ import sys
 from collections import Counter
 from contextlib import closing
 from pathlib import Path
+from uuid import UUID
 
 import psycopg
 from psycopg import sql
@@ -35,8 +36,8 @@ def fingerprints(rows):
                 tag, data = b"F", value.hex().encode()
             elif isinstance(value, int):
                 tag, data = b"I", str(value).encode()
-            elif isinstance(value, str):
-                tag, data = b"T", value.encode()
+            elif isinstance(value, (str, UUID)):
+                tag, data = b"T", str(value).encode()
             else:
                 raise ValueError("Unexpected stored type")
             digest.update(tag + len(data).to_bytes(8, "big") + data)
@@ -52,19 +53,43 @@ def transfer(src, dst):
     ):
         raise ValueError("Invalid SQLite source")
     versions = src.execute("SELECT version_num FROM alembic_version").fetchall()
-    if versions not in ([("0021",)], [("0022",)], [("0023",)], [("0024",)]):
+    after_copy = "0033_category_sign.sql"
+    migrations = (
+        "0022_refunds.sql",
+        "0023_reconcile_events.sql",
+        "0024_sync_coverage.sql",
+        "0025_sync_receipts.sql",
+        "0026_sync_sources.sql",
+        "0027_sync_requests.sql",
+        "0028_sync_leases.sql",
+        "0029_sync_runs.sql",
+        "0030_sync_windows.sql",
+        "0031_sync_schedules.sql",
+        "0032_sync_retries.sql",
+        "0034_mcp_tokens.sql",
+        "0035_transaction_links.sql",
+        "0036_bank_operation.sql",
+        "0037_refund_parts.sql",
+        "0038_transaction_metadata.sql",
+        "0039_transaction_rules.sql",
+        "0040_announcements.sql",
+        "0041_dashboard_layouts.sql",
+        "0042_ledger_revision.sql",
+        "0043_tracking_accounts.sql",
+        "0044_fns_receipts.sql",
+        "0045_transaction_currency.sql",
+    )
+    supported = {name[:4] for name in (SCHEMA.name, *migrations, after_copy)}
+    if len(versions) != 1 or versions[0][0] not in supported:
         raise ValueError("Unsupported source revision")
     if dst.execute(
         "SELECT 1 FROM information_schema.tables WHERE table_schema='public' LIMIT 1"
     ).fetchone():
         raise ValueError("Destination is not empty")
     dst.execute(SCHEMA.read_text())
-    if versions != [("0021",)]:
-        dst.execute(SCHEMA.with_name("0022_refunds.sql").read_text())
-    if versions in ([("0023",)], [("0024",)]):
-        dst.execute(SCHEMA.with_name("0023_reconcile_events.sql").read_text())
-    if versions == [("0024",)]:
-        dst.execute(SCHEMA.with_name("0024_transaction_currency.sql").read_text())
+    for migration in migrations:
+        if migration[:4] <= versions[0][0]:
+            dst.execute(SCHEMA.with_name(migration).read_text())
     dst.execute("SET CONSTRAINTS ALL DEFERRED")
     src_tables = {
         r[0]
@@ -102,6 +127,9 @@ def transfer(src, dst):
         if original != restored:
             raise ValueError(f"Content mismatch: {table}")
     dst.execute("SET CONSTRAINTS ALL IMMEDIATE")
+    # Install cross-table guards only after all referenced rows have been copied.
+    if versions[0][0] >= after_copy[:4]:
+        dst.execute(SCHEMA.with_name(after_copy).read_text())
     for table, col in dst.execute(
         "SELECT table_name,column_name FROM information_schema.columns WHERE table_schema='public' AND is_identity='YES'"
     ).fetchall():

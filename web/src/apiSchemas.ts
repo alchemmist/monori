@@ -3,6 +3,27 @@ import { z } from "zod";
 const id = z.number().int().positive();
 const nullableId = id.nullable();
 
+const widgetSchema = z
+    .object({
+        i: z
+            .string()
+            .min(1)
+            .max(128)
+            .regex(/^[a-zA-Z0-9:_-]+$/),
+        x: z.number().min(0).lt(48).multipleOf(0.5),
+        y: z.number().min(0).max(100000),
+        w: z.number().min(1).max(48).multipleOf(0.5),
+        h: z.number().positive().max(10000),
+    })
+    .refine(({ x, w }) => x + w <= 48);
+export const dashboardLayoutSchema = z.object({
+    revision: z.int().nonnegative(),
+    items: widgetSchema
+        .array()
+        .max(1000)
+        .refine((items) => new Set(items.map(({ i }) => i)).size === items.length),
+});
+
 export const accountTypeSchema = z.enum(["card", "cash", "savings", "other"]);
 export const categoryGroupKindSchema = z.enum(["income", "expense", "goal"]);
 export const connectionStatusSchema = z.enum([
@@ -34,11 +55,12 @@ export const transactionCreateSchema = z.strictObject({
     amount: z.number().refine(Number.isSafeInteger),
     accountId: id,
     description: z.string().optional(),
+    currency: z.string().optional(),
+    card: z.string().optional(),
     bankCategory: z.string().optional(),
     mcc: z.string().optional(),
     categoryId: nullableId.optional(),
     comment: z.string().optional(),
-    currency: z.string().optional(),
 });
 export const goalStatusSchema = z.enum(["active", "achieved", "archived"]);
 
@@ -52,6 +74,7 @@ export const accountSchema = z.strictObject({
     currency: z.string(),
     sort: z.number(),
     archived: z.boolean(),
+    offBudget: z.boolean().default(false),
     openingBalance: z.number(),
     openingBaseAmount: z.number(),
     openingDate: z.string().nullable(),
@@ -80,6 +103,7 @@ export const categorySchema = z.strictObject({
 });
 
 export const transactionSplitSchema = z.strictObject({
+    uid: z.string().nullable().optional(),
     id,
     categoryId: id,
     amount: z.number(),
@@ -94,7 +118,9 @@ export const transactionSchema = z.strictObject({
     baseAmount: z.number(),
     accountAmount: z.number(),
     description: z.string(),
+    card: z.string().optional(),
     bankCategory: z.string(),
+    bankUrl: z.string().optional(),
     mcc: z.string(),
     categoryId: nullableId,
     accountId: id,
@@ -104,6 +130,7 @@ export const transactionSchema = z.strictObject({
     hidden: z.boolean(),
     splits: z.array(transactionSplitSchema),
     refundOfId: nullableId,
+    refundPartId: z.string().optional(),
     refundIds: z.array(id),
     refundAmounts: z.record(z.string(), z.number().int()),
 });
@@ -194,6 +221,7 @@ export const splitsResponseSchema = z.strictObject({ splits: z.array(transaction
 export const refundLinkResponseSchema = z.strictObject({
     ok: z.boolean(),
     refundOfId: id,
+    refundPartId: z.string().nullable().optional(),
     categoryId: nullableId,
 });
 export const refundUnlinkResponseSchema = z.strictObject({
@@ -257,6 +285,7 @@ const importRowResponseSchema = z
         date: z.string(),
         amount: z.number(),
         description: z.string(),
+        currency: z.string().optional(),
         bank_category: z.string(),
         mcc: z.string(),
         card: z.string(),
@@ -301,9 +330,33 @@ export const availableConnectorsSchema = z.array(
         label: z.string(),
         connectionParams: z.array(connectorParameterSchema),
         accountParams: z.array(connectorParameterSchema),
+        scheduleSync: z.boolean().exactOptional(),
+        backgroundSync: z.boolean().exactOptional(),
+        archiveSync: z.boolean().exactOptional(),
+        verifiedRefresh: z.boolean().exactOptional(),
+        browserPreview: z.boolean().exactOptional(),
+        manualPeriods: z
+            .strictObject({
+                timezone: z.string(),
+                today: z.iso.date(),
+                last_month_end: z.iso.date(),
+                last_7_days: z.iso.date(),
+                last_30_days: z.iso.date(),
+                this_month: z.iso.date(),
+                last_month: z.iso.date(),
+                last_3_months: z.iso.date(),
+                this_year: z.iso.date(),
+            })
+            .exactOptional(),
     }),
 );
 
+const requestedDates = z
+    .strictObject({ start: z.iso.date(), end: z.iso.date() })
+    .refine(({ start, end }) => start <= end);
+export const syncPreviewSchema = z
+    .array(z.strictObject({ accountId: id, requested: requestedDates.nullable() }))
+    .refine((rows) => rows.some((row) => row.requested !== null));
 const syncAccountSchema = z.strictObject({
     accountId: id,
     inserted: z.number().int().nonnegative(),
@@ -312,7 +365,70 @@ const syncAccountSchema = z.strictObject({
     dateFrom: z.string().nullable(),
     dateTo: z.string().nullable(),
 });
+const sourceResult = z.strictObject({
+    accountId: id,
+    requested: requestedDates,
+    outcome: z.enum(["complete", "empty", "partial"]),
+});
+const count = z.int().nonnegative();
+export const syncScheduleSchema = z
+    .strictObject({
+        hours: z.literal([6, 12, 24]),
+        timezone: z.string().min(1),
+        enabled: z.boolean(),
+        outcome: z.enum([
+            "scheduled",
+            "retry_wait",
+            "running",
+            "completed",
+            "confirmation_required",
+            "partial",
+            "failed",
+            "interrupted",
+        ]),
+        nextAt: z.iso.datetime().nullable(),
+    })
+    .refine((value) => value.enabled === (value.nextAt !== null));
+export const syncProgressSchema = z
+    .strictObject({
+        runId: z.uuid(),
+        stage: z.enum([
+            "running",
+            "awaiting_user",
+            "retry_wait",
+            "completed",
+            "partial",
+            "failed",
+            "cancelled",
+            "interrupted",
+        ]),
+        sourceCount: z.int().positive(),
+        committedSources: count,
+        inserted: count,
+        skipped: count,
+        windows: z
+            .strictObject({
+                total: z.int().positive(),
+                committed: count,
+                last: sourceResult.nullable(),
+            })
+            .refine((w) => w.committed <= w.total)
+            .exactOptional(),
+    })
+    .refine((p) => p.committedSources <= p.sourceCount);
+export const receiptReportSchema = z.strictObject({
+    new: count,
+    matched: count,
+    ambiguous: count,
+    unmatched: count,
+    skipped: count,
+    cash_only: count,
+    windows: z.array(count),
+    conflicts: z.array(count),
+});
 const syncCompleteSchema = z.strictObject({
+    receipts: receiptReportSchema.exactOptional(),
+    periods: z.array(sourceResult).min(1).exactOptional(),
     status: connectionStatusSchema,
     inserted: z.number().int().nonnegative(),
     skipped: z.number().int().nonnegative(),
@@ -324,8 +440,19 @@ const syncCompleteSchema = z.strictObject({
     ),
 });
 const syncStatusSchema = z.strictObject({
+    challengeId: z.uuid().exactOptional(),
     status: connectionStatusSchema,
     message: z.string().nullable(),
+    challenge: z
+        .strictObject({
+            kind: z.enum(["code", "captcha", "account", "pin", "year", "phrase"]),
+            accounts: z.array(z.string()).default([]),
+            prompt: z.string(),
+            codeLength: z.number().int().positive().nullable(),
+            imageUrl: z.url().nullable(),
+            canResend: z.boolean(),
+        })
+        .nullable(),
 });
 export const syncResultSchema = z.union([syncCompleteSchema, syncStatusSchema]);
 

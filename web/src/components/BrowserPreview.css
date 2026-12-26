@@ -1,0 +1,27 @@
+.bank-preview {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+}
+
+.bank-preview-open {
+    display: block;
+    background: transparent;
+    border: 0;
+    padding: 0;
+    cursor: zoom-in;
+}
+
+.bank-preview-open img {
+    display: block;
+    width: 100%;
+    border-radius: 8px;
+}
+
+.medium-zoom-overlay {
+    z-index: 10000;
+}
+
+.medium-zoom-image--opened {
+    z-index: 10001;
+}

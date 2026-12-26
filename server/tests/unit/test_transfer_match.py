@@ -295,6 +295,20 @@ def test_bucket_keeps_the_nonzero_amount_and_drops_the_zero_amount() -> None:
     assert (outs, ins) == ({}, {})
 
 
+def test_each_amount_sign_lands_in_its_own_bucket() -> None:
+    """
+    A lone debit must sit in `outs` and a lone credit in `ins`, not either way round.
+
+    The cases above pair a debit with a credit, where swapping the two buckets still finds a
+    match, and the zero-amount row is dropped by the guard above the split, so it cannot show
+    which side an amount belongs to. Only an unpaired row says that: filed into the wrong
+    bucket it has no counterparty to meet, and the pairing comes back empty.
+    """
+    outs, ins = _transfer_buckets([row(7, 10, -5000, 1), row(8, 11, 7000, 2)])
+    assert {amount: [r.id for r in rows] for amount, rows in outs.items()} == {("RUB", 5000): [7]}
+    assert {amount: [r.id for r in rows] for amount, rows in ins.items()} == {("RUB", 7000): [8]}
+
+
 def test_a_zero_amount_row_does_not_stop_later_rows_from_pairing() -> None:
     rows = [row(1, 10, -5000, 1), row(2, 10, 0, 3), row(3, 11, 5000, 2)]
     pairs = find_pairs(rows)

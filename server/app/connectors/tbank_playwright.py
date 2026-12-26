@@ -2,9 +2,9 @@
 """
 T-Bank connector that drives the real web cabinet with Playwright.
 
-This logs into ``www.tbank.ru`` **as you**, downloads the operations export, and
-feeds it through the same statement parser as the manual paste import. It talks
-to no undocumented JSON API — it clicks the same buttons a person clicks.
+This logs into ``www.tbank.ru`` **as you** and reads the operations list.
+If no rows appear, it downloads the operations export.
+Neither path uses undocumented JSON APIs.
 
 To avoid an SMS on every sync it uses a **persistent browser profile** (a
 directory kept next to the database): cookies and the "this browser is trusted"
@@ -27,341 +27,88 @@ Requires the connector dependencies installed by ``uv sync --group test``.
 followed by ``playwright install chromium``.
 """
 
-import base64
 import contextlib
 import csv
-import importlib
 import io
+import logging
 import os
 import pathlib
-import queue
-import shutil
-import tarfile
+import re
 import tempfile
-import threading
 from collections import Counter
-from collections.abc import Callable
-from contextlib import AbstractContextManager
 from dataclasses import dataclass
-from datetime import timedelta
-from types import TracebackType
-from typing import ClassVar, Literal, Protocol, Self, override, runtime_checkable
-from urllib.parse import quote
+from datetime import UTC, date, datetime, timedelta
+from time import monotonic
+from typing import ClassVar, Never, override
+from urllib.parse import quote, urlencode, urlsplit
+from zoneinfo import ZoneInfo
 
-from monori.common import JsonObject, JsonValue
+from monori.common import JsonValue
+from monori.server.app.connectors.bank_links import ROUTES
 from monori.server.app.connectors.base import (
-    Connector,
+    ConnectorChallenge,
     ConnectorError,
     ConnectorParam,
     PublicConnectorError,
-    SmsRequiredError,
-    SyncResult,
     SyncRow,
     register,
 )
-from monori.server.app.importer import parse_statement
-
-
-class _MissingPlaywrightError(Exception): ...
-
-
-class _MissingPlaywrightTimeoutError(_MissingPlaywrightError): ...
-
-
-class _BrowserContext(Protocol):
-    @property
-    def pages(self) -> list["_RawPage"]: ...
-
-    def new_page(self) -> "_RawPage": ...
-
-    def close(self) -> None: ...
-
-
-class _Chromium(Protocol):
-    def launch_persistent_context(
-        self,
-        user_data_dir: str,
-        *,
-        headless: bool,
-        user_agent: str,
-        accept_downloads: bool,
-        args: list[str],
-    ) -> _BrowserContext: ...
-
-
-class _Playwright(Protocol):
-    @property
-    def chromium(self) -> _Chromium: ...
-
-
-class _PlaywrightContextManager(Protocol):
-    def __enter__(self) -> _Playwright: ...
-
-    def __exit__(
-        self,
-        exc_type: type[BaseException] | None,
-        exc_value: BaseException | None,
-        traceback: TracebackType | None,
-    ) -> bool | None: ...
+from monori.server.app.connectors.diagnostics import Journey, Stage, log
+from monori.server.app.connectors.periods import PullPlan, SyncBatch, SyncCapabilities
+from monori.server.app.connectors.playwright import (
+    Page as _Page,
+)
+from monori.server.app.connectors.playwright import (
+    PlaywrightConnector,
+    PlaywrightError,
+    PlaywrightTimeoutError,
+)
+from monori.server.app.connectors.tbank_archive import archive_links
+from monori.server.app.connectors.tbank_feed import (
+    FeedLimitError,
+    FeedUnavailableError,
+    MissingScopeError,
+    read_feed,
+    scope_issue,
+)
+from monori.server.app.connectors.tbank_feed import check_location as _check_location
+from monori.server.app.importer import (
+    HEADER_ALIASES,
+    HEADER_FIRST_CELLS,
+    MIN_STATEMENT_COLUMNS,
+    ImportRow,
+    ParseError,
+    masked_card,
+    parse_statement,
+)
+from monori.server.app.sync_protocol import MAX_BATCH_BYTES
 
 
 @dataclass(slots=True)
 class _LoginState:
     quick_code: JsonValue | None
     tried_quick: bool = False
+    submitted_otp: bool = False
     otp_prompt: str = "enter the code sent by the bank"
 
 
-@runtime_checkable
-class _SyncPlaywright(Protocol):
-    def __call__(self) -> _PlaywrightContextManager: ...
-
-
-PlaywrightError: type[Exception]
-PlaywrightTimeoutError: type[Exception]
-
-try:
-    from playwright.sync_api import Error as PlaywrightError
-    from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
-except ImportError:
-    PlaywrightError = _MissingPlaywrightError
-    PlaywrightTimeoutError = _MissingPlaywrightTimeoutError
-
-
-def _load_sync_playwright() -> _SyncPlaywright:
-    try:
-        module = importlib.import_module("playwright.sync_api")
-    except ImportError as error:
-        msg = (
-            "playwright is not installed; run "
-            "`uv sync --group test` and `playwright install chromium`"
-        )
-        raise ConnectorError(msg) from error
-    factory = getattr(module, "sync_playwright", None)
-    if not isinstance(factory, _SyncPlaywright):
-        msg = "playwright.sync_api does not provide sync_playwright"
-        raise ConnectorError(msg)
-    return factory
-
-
-__all__ = ["PlaywrightTimeoutError", "TBankPlaywrightConnector"]
-
-
-class _Locator(Protocol):
-    @property
-    def first(self) -> Self: ...
-
-    def click(self, *, timeout: int | None = None) -> None: ...
-
-
-class _Keyboard(Protocol):
-    def type(self, text: str) -> None: ...
-
-
-class _Element(Protocol):
-    def inner_text(self) -> str: ...
-
-
-class _Download(Protocol):
-    def save_as(self, path: str) -> None: ...
-
-
-class _DownloadExpectation(AbstractContextManager["_DownloadExpectation"], Protocol):
-    @property
-    def value(self) -> _Download: ...
-
-
-class _DownloadEvent(Protocol):
-    @property
-    def value(self) -> _Download: ...
-
-
-class _DownloadEventContext(Protocol):
-    def __enter__(self) -> _DownloadEvent: ...
-
-    def __exit__(
-        self,
-        exc_type: type[BaseException] | None,
-        exc_value: BaseException | None,
-        traceback: TracebackType | None,
-    ) -> bool | None: ...
-
-
-class _LocatorPage(Protocol):
-    def locator(self, selector: str) -> _Locator: ...
-
-
-type _WaitUntil = Literal["commit", "domcontentloaded", "load", "networkidle"]
-type _LoadState = Literal["domcontentloaded", "load", "networkidle"]
-
-
-class _Page(_LocatorPage, Protocol):
-    @property
-    def url(self) -> str: ...
-
-    @property
-    def keyboard(self) -> _Keyboard: ...
-
-    def set_default_navigation_timeout(self, timeout: int) -> None: ...
-
-    def set_default_timeout(self, timeout: int) -> None: ...
-
-    def goto(self, url: str, *, wait_until: _WaitUntil | None = None) -> None: ...
-
-    def wait_for_timeout(self, timeout: int) -> None: ...
-
-    def wait_for_load_state(self, state: _LoadState, *, timeout: int | None = None) -> None: ...
-
-    def fill(self, selector: str, value: str) -> None: ...
-
-    def query_selector(self, selector: str) -> _Element | None: ...
-
-    def get_by_text(self, text: str, *, exact: bool = False) -> _Locator: ...
-
-    def expect_download(self, *, timeout: int | None = None) -> _DownloadExpectation: ...
-
-    def screenshot(self, *, path: str, full_page: bool = False) -> bytes: ...
-
-    def content(self) -> str: ...
-
-
-class _NavigationResponse(Protocol):
-    pass
-
-
-class _RawPage(_LocatorPage, Protocol):
-    @property
-    def url(self) -> str: ...
-
-    @property
-    def keyboard(self) -> _Keyboard: ...
-
-    def set_default_navigation_timeout(self, timeout: float) -> None: ...
-
-    def set_default_timeout(self, timeout: float) -> None: ...
-
-    def goto(
-        self,
-        url: str,
-        *,
-        timeout: float | timedelta | None = None,
-        wait_until: _WaitUntil | None = None,
-        referer: str | None = None,
-    ) -> _NavigationResponse | None: ...
-
-    def wait_for_timeout(self, timeout: float) -> None: ...
-
-    def wait_for_load_state(
-        self,
-        state: _LoadState = "load",
-        *,
-        timeout: float | timedelta | None = None,
-    ) -> None: ...
-
-    def fill(self, selector: str, value: str, *, timeout: float | None = None) -> None: ...
-
-    def query_selector(self, selector: str) -> _Element | None: ...
-
-    def get_by_text(self, text: str, *, exact: bool = False) -> _Locator: ...
-
-    def expect_download(
-        self,
-        predicate: Callable[[_Download], bool] | None = None,
-        *,
-        timeout: float | timedelta | None = None,
-    ) -> _DownloadEventContext: ...
-
-    def screenshot(self, *, path: str, full_page: bool = False) -> bytes: ...
-
-    def content(self) -> str: ...
-
-
-class _DownloadExpectationAdapter(AbstractContextManager["_DownloadExpectationAdapter"]):
-    def __init__(self, expectation: _DownloadEventContext) -> None:
-        """Initialize the instance."""
-        self._expectation = expectation
-        self._event: _DownloadEvent | None = None
-
-    @override
-    def __enter__(self) -> Self:
-        self._event = self._expectation.__enter__()
-        return self
-
-    @override
-    def __exit__(
-        self,
-        exc_type: type[BaseException] | None,
-        exc_value: BaseException | None,
-        traceback: TracebackType | None,
-    ) -> bool | None:
-        return self._expectation.__exit__(exc_type, exc_value, traceback)
-
-    @property
-    def value(self) -> _Download:
-        if self._event is None:
-            msg = "download expectation has not been entered"
-            raise RuntimeError(msg)
-        return self._event.value
-
-
-class _PageAdapter:
-    def __init__(self, page: _RawPage) -> None:
-        """Initialize the instance."""
-        self._page = page
-
-    @property
-    def url(self) -> str:
-        return self._page.url
-
-    @property
-    def keyboard(self) -> _Keyboard:
-        return self._page.keyboard
-
-    def set_default_navigation_timeout(self, timeout: int) -> None:
-        self._page.set_default_navigation_timeout(timeout)
-
-    def set_default_timeout(self, timeout: int) -> None:
-        self._page.set_default_timeout(timeout)
-
-    def goto(self, url: str, *, wait_until: _WaitUntil | None = None) -> None:
-        self._page.goto(url, wait_until=wait_until)
-
-    def wait_for_timeout(self, timeout: int) -> None:
-        self._page.wait_for_timeout(timeout)
-
-    def wait_for_load_state(self, state: _LoadState, *, timeout: int | None = None) -> None:
-        self._page.wait_for_load_state(state, timeout=timeout)
-
-    def fill(self, selector: str, value: str) -> None:
-        self._page.fill(selector, value)
-
-    def query_selector(self, selector: str) -> _Element | None:
-        return self._page.query_selector(selector)
-
-    def get_by_text(self, text: str, *, exact: bool = False) -> _Locator:
-        return self._page.get_by_text(text, exact=exact)
-
-    def locator(self, selector: str) -> _Locator:
-        return self._page.locator(selector)
-
-    def expect_download(self, *, timeout: int | None = None) -> _DownloadExpectation:
-        return _DownloadExpectationAdapter(self._page.expect_download(timeout=timeout))
-
-    def screenshot(self, *, path: str, full_page: bool = False) -> bytes:
-        return self._page.screenshot(path=path, full_page=full_page)
-
-    def content(self) -> str:
-        return self._page.content()
-
-
-type _ToWorkerMessage = tuple[Literal["sms"], str] | tuple[Literal["cancel"], None]
-type _FromWorkerMessage = tuple[str, SyncResult | str]
-
-USER_AGENT = (
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-    "(KHTML, like Gecko) Chrome/122.0 Safari/537.36"
-)
-LOGIN_EXPIRED = "The TBank login session expired or rejected the code. Start bank sync again."
+type _LocatorPage = _Page
+
+TLS_ERRORS: dict[str, tuple[Stage, str]] = {
+    "ERR_CERT_AUTHORITY_INVALID": ("tls_untrusted", "untrusted certificate issuer"),
+    "ERR_CERT_DATE_INVALID": ("tls_date", "certificate date invalid; check the system clock"),
+    "ERR_CERT_COMMON_NAME_INVALID": ("tls_hostname", "certificate hostname mismatch"),
+    "ERR_CERT_REVOKED": ("tls_revoked", "certificate revoked"),
+    "ERR_SSL_PROTOCOL_ERROR": ("tls_protocol", "TLS protocol error"),
+    "ERR_SSL_VERSION_OR_CIPHER_MISMATCH": ("tls_version", "TLS version or cipher mismatch"),
+}
+ALL_TIME_START = date(2000, 1, 1)
+ENTRY_FAILED = "T-Bank sign-in page could not be opened. Try again later."
+LOGIN_BLOCKED = "T-Bank blocked sign-in. Check access in the bank app before retrying."
+LOGIN_FAILED = "T-Bank sign-in did not reach the account page. Check your login and try again."
+OPERATIONS_FAILED = "T-Bank could not open the operations export. Check the linked account."
+EXPORT_FAILED = "T-Bank did not download the CSV statement. Try a shorter period."
+LOGIN_EXPIRED = "T-Bank login session expired. Start bank sync again."
 STATEMENT_INVALID = "The TBank statement could not be parsed. The export format may have changed."
 STATEMENT_EMPTY = "TBank returned an empty statement. Check the selected account and export period."
 
@@ -377,6 +124,9 @@ def decode_statement(raw: bytes) -> str:
 
 
 def statement_header(text: str) -> tuple[str, ...]:
+    """
+    Return normalized statement columns when the first row looks like a header.
+    """
     first = next((line for line in text.splitlines() if line.strip()), "")
     delim = "\t" if "\t" in first else ";" if ";" in first else ","
     fields = tuple(" ".join(field.split()) for field in next(csv.reader([first], delimiter=delim)))
@@ -385,13 +135,156 @@ def statement_header(text: str) -> tuple[str, ...]:
     return fields if any(marker in lowered for marker in markers) else ()
 
 
+def _epoch_ms(instant: datetime) -> int:
+    return (instant - datetime(1970, 1, 1, tzinfo=UTC)) // timedelta(milliseconds=1)
+
+
+def range_pilot_capabilities() -> SyncCapabilities | None:
+    """Opt in at startup only on an isolated pilot deployment."""
+    if os.getenv("MONORI_TBANK_RANGE_PILOT") != "1":
+        return None
+    return SyncCapabilities(
+        timezone=ZoneInfo("Europe/Moscow"), selection="range", history="unknown", resume="window"
+    )
+
+
+def _invalid_csv(journey: Journey, stage: Stage) -> Never:
+    journey.mark(stage)
+    raise PublicConnectorError(STATEMENT_INVALID)
+
+
+def _column_name(raw: str) -> str:
+    name = " ".join(raw.strip().lstrip("\ufeff").lower().split())
+    aliases = {
+        "transaction date": "operation date",
+        "transaction date and time": "operation date",
+        "operation date and time": "operation date",
+        "дата и время операции": "дата операции",
+        "transaction amount": "operation amount",
+        "transaction status": "status",
+        "transaction description": "description",
+        "статус операции": "статус",
+        "описание операции": "описание",
+    }
+    return aliases.get(name, name)
+
+
+def _check_columns(header: list[str], journey: Journey) -> int:
+    fields = [HEADER_ALIASES.get(column) for column in header]
+    if not any(fields):
+        _invalid_csv(journey, "csv_header")
+    required: dict[str, Stage] = {
+        "op_date": "csv_date",
+        "op_amount": "csv_amount",
+        "description": "csv_description",
+        "status": "csv_status",
+    }
+    for name, stage in required.items():
+        if fields.count(name) != 1:
+            _invalid_csv(journey, stage)
+    if len(header) < MIN_STATEMENT_COLUMNS:
+        _invalid_csv(journey, "csv_short")
+    return fields.index("op_date")
+
+
+def _validate_export(text: str, journey: Journey, *, legacy: bool) -> tuple[str, str | None]:
+    """Validate complete CSV records before passing them to the line-oriented importer."""
+    source = io.StringIO(text, newline="")
+    lines = (line for line in source if line.strip())
+    first = next(lines, "")
+    if re.fullmatch(r"sep=[;,]", first.strip(), re.IGNORECASE):
+        first = next(lines, "")
+    if not first.strip():
+        _invalid_csv(journey, "csv_empty")
+    delimiter = next((char for char in first if char in "\t;,"), ",")
+    header = [
+        _column_name(part)
+        for part in next(csv.reader([first.strip()], delimiter=delimiter, strict=True))
+    ]
+    if legacy and not {"op_date", "op_amount"} <= {HEADER_ALIASES.get(name) for name in header}:
+        return text, None
+    index = _check_columns(header, journey)
+    header.insert(0, header.pop(index))
+    normalized = io.StringIO()
+    writer = csv.writer(normalized, delimiter=delimiter)
+    writer.writerow(header)
+    for row in csv.reader(source, delimiter=delimiter, strict=True):
+        if not row or (len(row) == 1 and not row[0].strip()):
+            continue
+        if len(row) != len(header):
+            _invalid_csv(journey, "csv_width")
+        row.insert(0, row.pop(index))
+        if _column_name(row[0]) in HEADER_FIRST_CELLS:
+            _invalid_csv(journey, "csv_repeated")
+        writer.writerow(" ".join(value.splitlines()) for value in row)
+    return normalized.getvalue(), delimiter
+
+
+def _parse_export(
+    text: str, journey: Journey, *, legacy: bool
+) -> tuple[list[ImportRow], list[ParseError]]:
+    try:
+        normalized, delimiter = _validate_export(text, journey, legacy=legacy)
+    except csv.Error:
+        _invalid_csv(journey, "csv_quoting")
+    try:
+        return parse_statement(normalized, delimiter=delimiter)
+    except (ValueError, OverflowError):
+        _invalid_csv(journey, "csv_value")
+
+
+def _range_statement(text: str, plan: PullPlan, journey: Journey) -> SyncBatch:
+    """Filter dates without claiming that the CSV was not clipped."""
+    rows, errors = _parse_export(text, journey, legacy=False)
+    if errors:
+        _invalid_csv(journey, "csv_value")
+    selected = tuple(
+        row.to_sync_dict()
+        for row in rows
+        if plan.period.contains(date.fromisoformat(row.date[:10]))
+    )
+    if len(selected) != len(rows):
+        logging.getLogger(__name__).warning("T-Bank returned rows outside the requested period")
+    return SyncBatch(window=plan.period, rows=selected)
+
+
+def _attach_statement_links(rows: tuple[SyncRow, ...], details: tuple[SyncRow, ...]) -> None:
+    """Use only one-to-one matches. Never append a partial feed to the statement."""
+
+    def key(row: SyncRow) -> tuple[str, int, str, str]:
+        return (
+            row.date,
+            row.amount,
+            row.currency or "RUB",
+            " ".join(row.description.casefold().split()),
+        )
+
+    counts = Counter(map(key, rows))
+    counts_feed = Counter(map(key, details))
+    links = {key(row): row for row in details if row.bank_operation and counts_feed[key(row)] == 1}
+    for row in rows:
+        detail = links.get(key(row))
+        if detail is None or counts[key(row)] != 1:
+            continue
+        card = masked_card(detail.card)
+        if card and masked_card(row.card) not in ("", card):
+            continue
+        if detail.mcc and row.mcc and detail.mcc != row.mcc:
+            continue
+        row.bank_operation = detail.bank_operation
+
+
 @register
-class TBankPlaywrightConnector(Connector):
+class TBankPlaywrightConnector(PlaywrightConnector):
     """Represent TBankPlaywrightConnector."""
 
     bank = "tbank"
     kind = "playwright"
     label = "T-Bank (browser sync)"
+    debug_name = "tbank"
+    checkpoint_login = True
+    _skipped_sign_in = False
+    capabilities = range_pilot_capabilities()
     connection_params: ClassVar[list[ConnectorParam]] = [
         ConnectorParam(name="phone", label="Phone", required=True),
         ConnectorParam(name="password", label="Password", secret=True, required=True),
@@ -409,12 +302,18 @@ class TBankPlaywrightConnector(Connector):
 
     URL_LOGIN = "https://www.tbank.ru/auth/login/"
     URL_HOME = "https://www.tbank.ru/mybank/"
-    URL_OPERATIONS = "https://www.tbank.ru/mybank/operations/"
+    URL_OPERATIONS = "".join(ROUTES["tbank"])
 
     SEL_PHONE = "[automation-id='phone-input']"
     SEL_PASSWORD = "[automation-id='password-input']"  # noqa: S105
 
     SEL_OTP = "[automation-id='otp-input']"
+    SEL_PHRASE_TITLE = ':text-matches("контрольн(ая|ую) +фраз(а|у)", "i"):visible'
+    SEL_PHRASE = (
+        f"body:has({SEL_PHRASE_TITLE}) "
+        'input:is([type="text"], [type="password"], :not([type])):visible:enabled'
+    )
+    SEL_CONTINUE = "button:text-is('Продолжить'):visible, [automation-id='button-submit']:visible"
     SEL_PIN = "[automation-id='pin-code-input-0']"
     SEL_SUBMIT = "[automation-id='button-submit']"
     SEL_FORM_TITLE = "[automation-id='form-title']"
@@ -423,8 +322,16 @@ class TBankPlaywrightConnector(Connector):
     SEL_ACCESS_DENIED_TITLE = "[automation-id='access-denied-title']"
     SEL_ACCESS_DENIED_DESC = "[automation-id='access-denied-description']"
 
-    SEL_EXPORT_TRIGGER = "[data-qa-type='molecule-export-dropdown-operations-button']"
-    SEL_EXPORT_CSV = "[data-qa-type~='molecule-export-dropdown-operations-menuItem-csv']"
+    SEL_EXPORT_TRIGGER = "[data-qa-type='molecule-export-dropdown-operations-button']:visible"
+    SEL_DIRECT_CSV = (
+        "[data-qa-type='desktop-pumba-export-operations'] "
+        "button[data-qa-type~='molecule-export-buttons-operations-menuItem-csv']:visible"
+    )
+    SEL_EXPORT_READY = f"{SEL_EXPORT_TRIGGER}, {SEL_DIRECT_CSV}"
+    SEL_EXPORT_CSV = (
+        "[data-qa-type~='molecule-export-dropdown-operations-menuItem-csv']:visible, "
+        f"{SEL_DIRECT_CSV}"
+    )
 
     EXPORT_FORMAT_LABELS = (
         "Download CSV",
@@ -440,215 +347,21 @@ class TBankPlaywrightConnector(Connector):
     STEP_PAUSE_MS = 2_500
     LOGIN_TIMEOUT_MS = 45_000
 
-    def __init__(
-        self,
-        credentials: JsonObject | None,
-        session: JsonObject | None = None,
-        account_ref: str | None = None,
-    ) -> None:
-        """Initialize the instance."""
-        super().__init__(credentials, session, account_ref)
-        self._worker: threading.Thread | None = None
-        self.to_worker: queue.Queue[_ToWorkerMessage] = queue.Queue()
-        self.from_worker: queue.Queue[_FromWorkerMessage] = queue.Queue()
-
-    @override
-    def sync(self, since: str | None = None) -> SyncResult:
-        """Handle sync."""
-        self._worker = threading.Thread(target=self._run, args=(since,), daemon=True)
-        self._worker.start()
-        return self.await_worker()
-
-    @override
-    def resume_sync(self, code: str) -> SyncResult:
-        """Handle resume sync."""
-        if self._worker is None or not self._worker.is_alive():
-            msg = "no login in progress"
-            raise ConnectorError(msg)
-        self.to_worker.put(("sms", code))
-        return self.await_worker()
-
-    @override
-    def close(self) -> None:
-        """Handle close."""
-        if self._worker is not None and self._worker.is_alive():
-            self.to_worker.put(("cancel", None))
-            self._worker.join(timeout=10)
-
-    def await_worker(self) -> SyncResult:
-        """Wait for the next worker event and return or raise its result."""
-        while True:
-            try:
-                kind, payload = self.from_worker.get(timeout=0.1)
-                break
-            except queue.Empty:
-                if self._worker is not None and self._worker.is_alive():
-                    continue
-                msg = "connector worker stopped without a result"
-                raise ConnectorError(msg) from None
-        if kind == "sms_required":
-            raise SmsRequiredError(payload)
-        if kind == "error":
-            raise ConnectorError(payload)
-        if kind == "public_error":
-            raise PublicConnectorError(payload)
-        if kind == "result":
-            if isinstance(payload, SyncResult):
-                return payload
-            msg = "worker returned an invalid result"
-            raise ConnectorError(msg)
-        if isinstance(payload, SyncResult):
-            msg = "unexpected worker payload"
-            raise ConnectorError(msg)
-        msg = f"unexpected worker message: {kind}"
-        raise ConnectorError(msg)
-
-    def ask_sms(self, message: str = "enter the code sent by the bank") -> str:
-        """Signal the router that an OTP is needed and block for the code."""
-        self.from_worker.put(("sms_required", message))
-        kind, code = self.to_worker.get()
-        if kind != "sms":
-            msg = "login aborted"
-            raise ConnectorError(msg)
-        if code is None:
-            msg = "login aborted"
-            raise ConnectorError(msg)
-        return code
-
-    def _run(self, since: str | None) -> None:
-        try:
-            playwright = _load_sync_playwright()
-        except ConnectorError as error:
-            self.from_worker.put(
-                (
-                    "error",
-                    str(error),
-                ),
-            )
-            return
-
-        work_dir = tempfile.mkdtemp(prefix="tbank-profile-")
-        try:
-            self.restore_profile(work_dir)
-            with playwright() as p:
-                args = ["--disk-cache-size=1"]
-                if getattr(os, "geteuid", lambda: -1)() == 0:
-                    args.append("--no-sandbox")
-                context = p.chromium.launch_persistent_context(
-                    work_dir,
-                    headless=self.headless(),
-                    user_agent=USER_AGENT,
-                    accept_downloads=True,
-                    args=args,
-                )
-                raw_page = context.pages[0] if context.pages else context.new_page()
-                page: _Page = _PageAdapter(raw_page)
-
-                page.set_default_navigation_timeout(self.LOGIN_TIMEOUT_MS)
-                page.set_default_timeout(self.LOGIN_TIMEOUT_MS)
-                try:
-                    self.ensure_logged_in(page)
-                    rows = self.download_and_parse(page, since)
-                except Exception:
-                    self._save_debug(page)
-                    raise
-                finally:
-                    context.close()
-                session: JsonObject = {"profile": self.archive_profile(work_dir)}
-                self.from_worker.put(("result", SyncResult(rows, session=session)))
-        except PublicConnectorError as error:
-            self.from_worker.put(("public_error", str(error)))
-        except (
-            ConnectorError,
-            PlaywrightError,
-            OSError,
-            RuntimeError,
-            ValueError,
-            tarfile.TarError,
-        ) as error:
-            self.from_worker.put(("error", str(error)))
-        finally:
-            shutil.rmtree(work_dir, ignore_errors=True)
-
-    def restore_profile(self, work_dir: str) -> None:
-        """Restore the saved browser profile into a working directory."""
-        session = self.session
-        blob = session.get("profile") if session else None
-        if not isinstance(blob, str) or not blob:
-            return
-        with contextlib.suppress(Exception):
-            raw = base64.b64decode(blob)
-            with tarfile.open(fileobj=io.BytesIO(raw), mode="r:gz") as tar:
-                tar.extractall(work_dir, filter="data")
-
-    def archive_profile(self, work_dir: str) -> str:
-        """Archive a browser profile for storage in the connector session."""
-        self.prune_cache(work_dir)
-        buf = io.BytesIO()
-        with tarfile.open(fileobj=buf, mode="w:gz") as tar:
-            tar.add(work_dir, arcname=".")
-        return base64.b64encode(buf.getvalue()).decode()
-
-    @staticmethod
-    def prune_cache(work_dir: str) -> None:
-        """
-        Drop Chromium cache dirs before archiving so the encrypted session.
-
-        blob stays small — only cookies/localStorage/IndexedDB matter.
-        """
-        junk = {
-            "Cache",
-            "Code Cache",
-            "GPUCache",
-            "GrShaderCache",
-            "ShaderCache",
-            "DawnCache",
-            "DawnGraphiteCache",
-            "component_crx_cache",
-        }
-        for root, dirs, _files in os.walk(work_dir):
-            for d in list(dirs):
-                if d in junk:
-                    shutil.rmtree(pathlib.Path(root) / d, ignore_errors=True)
-                    dirs.remove(d)
-
-    @staticmethod
-    def headless() -> bool:
-        """Return whether connector should run in headless mode."""
-        return os.environ.get("MONORI_CONNECTOR_HEADED") not in ("1", "true")
-
-    @staticmethod
-    def debug_on() -> bool:
-        """Return whether connector debug mode is enabled."""
-        return bool(os.environ.get("MONORI_CONNECTOR_DEBUG"))
-
-    @classmethod
-    def shot(cls, page: _Page, name: str) -> None:
-        """Save a screenshot and page HTML when connector debugging is enabled."""
-        if not cls.debug_on():
-            return
-        out = pathlib.Path("data")
-
-        with contextlib.suppress(Exception):
-            out.mkdir(parents=True, exist_ok=True)
-            page.screenshot(path=str(out / f"tbank-{name}.png"), full_page=True)
-            (out / f"tbank-{name}.html").write_text(
-                f"<!-- url: {page.url} -->\n{page.content()}",
-                encoding="utf-8",
-            )
-
-    def _save_debug(self, page: _Page) -> None:
-        self.shot(page, "error")
-
     def is_logged_in(self, page: _Page) -> bool:
         """Return True when current page appears to be a logged-in bank state."""
-        if "/mybank" not in page.url:
+        location = urlsplit(page.url)
+        if not (
+            location.scheme == "https"
+            and location.netloc == "www.tbank.ru"
+            and (location.path == "/mybank" or location.path.startswith("/mybank/"))
+        ):
             return False
         return not (
             page.query_selector(self.SEL_PHONE)
             or page.query_selector(self.SEL_PASSWORD)
             or page.query_selector(self.SEL_OTP)
             or page.query_selector(self.SEL_PIN)
+            or page.query_selector(self.SEL_PHRASE_TITLE)
         )
 
     def _access_denied(self, page: _Page) -> str:
@@ -699,20 +412,105 @@ class TBankPlaywrightConnector(Connector):
         with contextlib.suppress(Exception):
             page.locator(self.SEL_PIN).first.click(timeout=5_000)
         page.keyboard.type(digits)
-        page.wait_for_timeout(1_000)
+        self.pause(page, 1_000)
 
     def _dismiss_interstitials(self, page: _Page) -> None:
         for label in ("Не сейчас", "Пропустить", "Позже", "Закрыть"):
             with contextlib.suppress(Exception):
                 page.locator(f"text={label}").first.click(timeout=3_000)
-                page.wait_for_timeout(1_000)
+                self.pause(page, 1_000)
 
+    @override
     def ensure_logged_in(self, page: _Page) -> None:
         """Ensure authenticated session and navigate to home page when needed."""
-        page.goto(self.URL_HOME, wait_until="domcontentloaded")
-        page.wait_for_timeout(1_500)
+        try:
+            self._login(page)
+        except PlaywrightError:
+            self.journey.mark("browser_error")
+            raise PublicConnectorError(LOGIN_FAILED) from None
+
+    def _entry_error(self, error: Exception) -> bool:
+        """
+        Classify the Chromium error code only, never its URL or call log.
+        """
+        match = re.match(r"(?:Page.goto: )?net::(ERR_[A-Z0-9_]+)\b", str(error))
+        code = match[1] if match else ""
+        if code == "ERR_ABORTED":
+            self.journey.mark("navigation_interrupted")
+            return True
+        if code in {"ERR_CONNECTION_RESET", "ERR_CONNECTION_CLOSED", "ERR_EMPTY_RESPONSE"}:
+            self.journey.mark("connection_reset")
+            return True
+        if code == "ERR_NAME_NOT_RESOLVED":
+            self.journey.mark("dns_failure")
+        elif code.startswith(("ERR_CERT_", "ERR_SSL_")):
+            fallback: tuple[Stage, str] = (
+                ("tls_certificate", "certificate validation failed")
+                if code.startswith("ERR_CERT_")
+                else ("tls_failure", "TLS handshake failed")
+            )
+            stage, reason = TLS_ERRORS.get(code, fallback)
+            self.journey.mark(stage)
+            message = f"T-Bank secure connection failed: {reason}."
+            raise PublicConnectorError(message) from None
+        else:
+            self.journey.mark("entry_failed")
+        return False
+
+    def _navigate_home(self, page: _Page) -> None:
+        try:
+            page.goto(self.URL_HOME, wait_until="domcontentloaded")
+        except PlaywrightTimeoutError:
+            self._recovery_deadline = monotonic() + 10
+            self.journey.mark("navigation_timeout")
+            self._raise_if_auth_error(page)
+            if not page.url.startswith((self.URL_HOME, "https://id.tbank.ru/", self.URL_LOGIN)):
+                raise PublicConnectorError(ENTRY_FAILED) from None
+            try:
+                page.locator(self.SEL_PHONE).first.wait_for(state="visible", timeout=3_000)
+            except PlaywrightTimeoutError:
+                raise PublicConnectorError(ENTRY_FAILED) from None
+            self._require_sign_in_origin(page)
+            self._raise_if_auth_error(page)
+            self._raise_if_access_denied(page)
+            if self.cancelled.is_set() or monotonic() >= self._recovery_deadline:
+                raise PublicConnectorError(ENTRY_FAILED) from None
+            self._recovery_deadline = None
+
+    def _open_home(self, page: _Page) -> None:
+        try:
+            self._navigate_home(page)
+        except PlaywrightError as error:
+            if not self._entry_error(error):
+                raise PublicConnectorError(ENTRY_FAILED) from None
+            self.pause(page, 1000)
+            self._raise_if_auth_error(page)
+            self._raise_if_access_denied(page)
+            if page.url.startswith(("https://id.tbank.ru/", self.URL_LOGIN)):
+                return
+            if page.url not in {"about:blank", "chrome-error://chromewebdata/", self.URL_HOME}:
+                raise PublicConnectorError(ENTRY_FAILED) from None
+            self.journey.mark("entry_retry")
+            try:
+                self._navigate_home(page)
+            except PlaywrightError as retry:
+                self._entry_error(retry)
+                raise PublicConnectorError(ENTRY_FAILED) from None
+
+    def _login(self, page: _Page) -> None:
+        self._skipped_sign_in = False
+        self._open_home(page)
+        self.pause(page, 1_500)
+        if urlsplit(page.url).path.rstrip("/") == "/auth/error":
+            self._require_sign_in_origin(page)
+            self._raise_if_access_denied(page)
+            if not self.cancelled.is_set():
+                self._open_home(page)
+                self.pause(page, 1_500)
+            self._raise_if_auth_error(page)
         self.shot(page, "01-open")
         if self.is_logged_in(page):
+            self._skipped_sign_in = True
             return
 
         on_sso = (
@@ -724,21 +522,21 @@ class TBankPlaywrightConnector(Connector):
         )
         if not on_sso:
             page.goto(self.URL_LOGIN, wait_until="domcontentloaded")
-            page.wait_for_timeout(1_500)
+            self.pause(page, 1_500)
         self.shot(page, "02-login")
+        self.journey.mark("sso")
         self._drive_sso_login(page)
         self.shot(page, "09-logged-in")
         if not self.is_logged_in(page):
-            where = self.form_title(page) or page.url or "unknown screen"
-            msg = f"login did not reach the bank home page (stuck on: {where})"
-            raise ConnectorError(msg)
+            self.journey.mark("login_exhausted")
+            raise PublicConnectorError(LOGIN_FAILED)
 
     def _drive_sso_login(self, page: _Page) -> None:
         """
         Walk the id.tbank.ru SSO one step at a time until we reach /mybank.
 
-        Each iteration reacts to whatever step is on screen — phone, password, or
-        the pin widget (set-a-code / enter-a-code) — so a slow render or a
+        Each iteration reacts to the visible step, including an optional security
+        phrase after SMS and the quick-login PIN, so a slow render or a
         reordered step just means another pass, never a skipped field.
         """
         state = _LoginState(self.credentials.get("code"))
@@ -746,31 +544,51 @@ class TBankPlaywrightConnector(Connector):
             if self.is_logged_in(page):
                 return
             self._drive_sso_step(page, state)
-            page.wait_for_timeout(self.STEP_PAUSE_MS)
+            self.pause(page, self.STEP_PAUSE_MS)
             self.shot(page, f"step-{step:02d}")
 
+    @classmethod
+    @override
+    def shot(cls, page: _Page, name: str) -> None:
+        """Never capture the security phrase form, including on login errors."""
+        if cls.debug_on():
+            with contextlib.suppress(PlaywrightError):
+                if not page.query_selector(cls.SEL_PHRASE_TITLE):
+                    super().shot(page, name)
+
     def _drive_sso_step(self, page: _Page, state: _LoginState) -> None:
+        self._require_sign_in_origin(page)
         self._raise_if_auth_error(page)
         self._raise_if_access_denied(page)
-        if page.query_selector(self.SEL_PHONE):
+        if state.submitted_otp and page.locator(self.SEL_PHRASE).count() == 1:
+            self._submit_phrase(page)
+        elif page.query_selector(self.SEL_PHONE):
+            self.journey.mark("phone")
             self._fill_credential(page, self.SEL_PHONE, "phone")
         elif page.query_selector(self.SEL_PASSWORD):
+            self.journey.mark("password")
             self._fill_credential(page, self.SEL_PASSWORD, "password")
         elif page.query_selector(self.SEL_OTP):
             self._submit_otp(page, state)
         elif page.query_selector(self.SEL_PIN):
+            self.journey.mark("pin")
             self._submit_pin(page, state)
         elif "/auth/" not in page.url:
             self._return_to_home(page)
 
+    @staticmethod
+    def _require_sign_in_origin(page: _Page) -> None:
+        if not page.url.startswith(("https://www.tbank.ru/", "https://id.tbank.ru/")):
+            raise PublicConnectorError(ENTRY_FAILED)
+
     def _raise_if_access_denied(self, page: _Page) -> None:
-        if blocked := self._access_denied(page):
-            msg = f"the bank blocked the login: {blocked}"
-            raise ConnectorError(msg)
+        if self._access_denied(page):
+            self.journey.mark("access_blocked")
+            raise PublicConnectorError(LOGIN_BLOCKED)
 
     @staticmethod
     def _raise_if_auth_error(page: _Page) -> None:
-        if "/auth/error" in page.url:
+        if urlsplit(page.url).path.startswith("/auth/error"):
             raise PublicConnectorError(LOGIN_EXPIRED)
 
     def _fill_credential(self, page: _Page, selector: str, name: str) -> None:
@@ -782,11 +600,28 @@ class TBankPlaywrightConnector(Connector):
         self.submit(page)
 
     def _submit_otp(self, page: _Page, state: _LoginState) -> None:
-        code = self.ask_sms(state.otp_prompt)
+        code = self.ask_sms(
+            ConnectorChallenge(kind="code", prompt=state.otp_prompt, can_resend=True)
+        )
+        self._require_sign_in_origin(page)
         self._raise_if_auth_error(page)
         page.fill(self.SEL_OTP, code)
+        state.submitted_otp = True
         state.otp_prompt = "the bank rejected the code — check it and try again"
         self.submit(page)
+
+    def _submit_phrase(self, page: _Page) -> None:
+        phrase = self.ask_sms(
+            ConnectorChallenge(kind="phrase", prompt="Enter your T-Bank security phrase.")
+        )
+        self._require_sign_in_origin(page)
+        self._raise_if_auth_error(page)
+        field = page.locator(self.SEL_PHRASE)
+        if field.count() != 1:
+            raise PublicConnectorError(LOGIN_EXPIRED)
+        field.fill(phrase, timeout=5_000)
+        self._require_sign_in_origin(page)
+        page.locator(self.SEL_CONTINUE).click(timeout=5_000)
 
     def _submit_pin(self, page: _Page, state: _LoginState) -> None:
         if self.TITLE_SET_CODE in self.form_title(page):
@@ -808,37 +643,315 @@ class TBankPlaywrightConnector(Connector):
         self._dismiss_interstitials(page)
         page.goto(self.URL_HOME, wait_until="domcontentloaded")
 
-    def operations_url(self) -> str:
+    def operations_url(self, plan: PullPlan | None = None) -> str:
         """Return operations URL optionally scoped to configured bank account."""
-        account = self.account_ref or (self.credentials or {}).get("account")
-
-        account = str(account).strip() if account is not None else ""
+        account = self.account_ref
+        if plan is None and not account:
+            fallback = self.credentials.get("account")
+            account = str(fallback) if fallback is not None else ""
+        account = (account or "").strip()
+        if plan is not None:
+            start, end = plan.period.utc_bounds(plan.capabilities.timezone)
+            if not account or start is None:
+                msg = "T-Bank period export requires an account and a finite start"
+                raise ConnectorError(msg)
+            query = urlencode(
+                {
+                    "account": account,
+                    "rangeStart": _epoch_ms(start),
+                    "rangeEnd": min(_epoch_ms(end) - 1, _epoch_ms(plan.snapshot_at)),
+                },
+                quote_via=quote,
+            )
+            return f"{self.URL_OPERATIONS}?{query}"
         if account:
             return f"{self.URL_OPERATIONS}?account={quote(account, safe='')}"
         return self.URL_OPERATIONS
 
+    def _finish_period_login(self, page: _Page, url: str) -> None:
+        """Handle late SSO only if the home screen skipped sign-in altogether."""
+        login_routes = ("https://www.tbank.ru/auth/", "https://id.tbank.ru/auth/")
+        if page.url.startswith(login_routes):
+            for _ in range(10):
+                if self.cancelled.is_set():
+                    raise PublicConnectorError(OPERATIONS_FAILED)
+                self.pause(page, 300)
+                self._raise_if_auth_error(page)
+                self._raise_if_access_denied(page)
+                if not page.url.startswith(login_routes):
+                    break
+        if self._skipped_sign_in and page.url.startswith(login_routes):
+            self._skipped_sign_in = False
+            self.journey.mark("scope_auth")
+            self._drive_sso_login(page)
+            if not self.is_logged_in(page) or self.cancelled.is_set():
+                raise PublicConnectorError(LOGIN_FAILED)
+            self._checkpoint_cookies()
+            page.goto(url, wait_until="domcontentloaded")
+            self._raise_if_auth_error(page)
+            self._raise_if_access_denied(page)
+
+    def _recover_open(self, page: _Page, url: str, error: Exception) -> None:
+        """Recover a failed first navigation only before any credentials were submitted."""
+        issue = scope_issue(page.url, url)
+        code = re.search(r"net::(ERR_[A-Z_]{1,48})\b", str(error))
+        log.info(
+            "bank_sync bank=tbank stage=open_error scope=%s code=%s skipped=%d",
+            issue or "expected",
+            code[1]
+            if code
+            else "timeout"
+            if isinstance(error, PlaywrightTimeoutError)
+            else "browser",
+            int(self._skipped_sign_in),
+        )
+        if not self._skipped_sign_in or self.cancelled.is_set():
+            raise error
+        self._raise_if_auth_error(page)
+        self._raise_if_access_denied(page)
+        if page.url.startswith(("https://www.tbank.ru/auth/", "https://id.tbank.ru/auth/")):
+            self._finish_period_login(page, url)
+            _check_location(page, url)
+            return
+        if issue not in (None, "scope_home") and page.url != "chrome-error://chromewebdata/":
+            raise error
+        self._skipped_sign_in = False
+        self.journey.mark("entry_retry")
+        self._login(page)
+        if self.cancelled.is_set() or not self.is_logged_in(page):
+            raise PublicConnectorError(LOGIN_FAILED)
+        self._checkpoint_cookies()
+        page.goto(url, wait_until="domcontentloaded")
+
+    def _open_period(self, page: _Page, url: str) -> None:
+        """Reopen the original period once after a same-bank detour, before reading rows."""
+        try:
+            page.goto(url, wait_until="domcontentloaded")
+        except PlaywrightError as error:
+            self._recover_open(page, url, error)
+        self._raise_if_auth_error(page)
+        self._raise_if_access_denied(page)
+        self._finish_period_login(page, url)
+        issue = scope_issue(page.url, url)
+        recoverable = ("scope_home", "scope_missing", "scope_path")
+        if issue is not None and issue in recoverable:
+            self.journey.mark(issue)
+            self.pause(page, 1000)
+            self._raise_if_auth_error(page)
+            self._raise_if_access_denied(page)
+            if self.cancelled.is_set():
+                raise PublicConnectorError(OPERATIONS_FAILED)
+            if scope_issue(page.url, url) in recoverable:
+                self.journey.mark("scope_reopen")
+                page.goto(url, wait_until="domcontentloaded")
+                self._raise_if_auth_error(page)
+                self._raise_if_access_denied(page)
+        if failure := scope_issue(page.url, url):
+            self.journey.mark(failure)
+            if failure == "scope_auth":
+                raise PublicConnectorError(LOGIN_EXPIRED)
+            _check_location(page, url)
+
+    def _read_operations(self, page: _Page, plan: PullPlan | None, url: str) -> list[SyncRow]:
+        """Try the dedicated feed with the original filters before a linkless export."""
+        try:
+            return read_feed(page, plan, url)
+        except FeedUnavailableError:
+            if self.cancelled.is_set():
+                raise PublicConnectorError(OPERATIONS_FAILED) from None
+        _check_location(page, url)
+        direct = url.replace(self.URL_OPERATIONS, self.URL_OPERATIONS + "feed/", 1)
+        account = (
+            (self.account_ref or "").strip() if plan and plan.period.start == ALL_TIME_START else ""
+        )
+        with archive_links(page, url, account, self.cancelled.is_set) as collect:
+            page.goto(direct, wait_until="domcontentloaded")
+            self._raise_if_auth_error(page)
+            self._raise_if_access_denied(page)
+            if plan and account and (archive := collect()):
+                return [
+                    row
+                    for row in archive
+                    if plan.period.contains(date.fromisoformat(row.date[:10]))
+                ]
+        try:
+            return read_feed(page, plan, url)
+        except FeedUnavailableError:
+            _check_location(page, url)
+            logging.getLogger(__name__).warning(
+                "T-Bank: no readable feed on either route; using CSV without operation links"
+            )
+            page.goto(url, wait_until="domcontentloaded")
+            _check_location(page, url)
+            raise
+
+    def _period_feed(self, page: _Page, plan: PullPlan, url: str) -> list[SyncRow]:
+        """Discard a partial feed and restart once after a late filter reset."""
+        try:
+            return self._read_operations(page, plan, url)
+        except MissingScopeError:
+            self._raise_if_auth_error(page)
+            self._raise_if_access_denied(page)
+            self.journey.mark("scope_reopen")
+            self._open_period(page, url)
+            return self._read_operations(page, plan, url)
+
+    def _read_period(self, page: _Page, plan: PullPlan, url: str) -> SyncBatch | None:
+        """Restart a transient browser navigation once, never a login or download."""
+        for attempt in range(2):
+            try:
+                self.journey.mark("operations_open")
+                account = (
+                    (self.account_ref or "").strip() if plan.period.start == ALL_TIME_START else ""
+                )
+                with archive_links(page, url, account, self.cancelled.is_set) as collect:
+                    self._open_period(page, url)
+                    self.journey.mark("operations_read")
+                    archive = collect() if account else ()
+                if archive:
+                    self.journey.mark("feed_transactions")
+                    return SyncBatch(
+                        window=plan.period,
+                        rows=tuple(
+                            row
+                            for row in archive
+                            if plan.period.contains(date.fromisoformat(row.date[:10]))
+                        ),
+                    )
+                rows = self._period_feed(page, plan, url)
+            except FeedUnavailableError:
+                return None
+            except PlaywrightError as error:
+                self._raise_if_auth_error(page)
+                self._raise_if_access_denied(page)
+                transient = re.search(
+                    r"^(?:Page\.goto: )?net::ERR_"
+                    r"(?:ABORTED|CONNECTION_RESET|CONNECTION_CLOSED|EMPTY_RESPONSE)\b"
+                    r"|^(?:Page\.evaluate: )?Execution context was destroyed\b"
+                    r"|^Page\.goto: Navigation to .* is interrupted by another navigation",
+                    str(error),
+                )
+                if not transient or scope_issue(page.url, url) not in (None, "scope_home"):
+                    self.journey.mark("browser_error")
+                    raise
+                self.journey.mark("navigation_interrupted")
+                if attempt or self.cancelled.is_set():
+                    break
+                self.pause(page, 1000)
+                self._raise_if_auth_error(page)
+                self._raise_if_access_denied(page)
+                if self.cancelled.is_set() or scope_issue(page.url, url) not in (
+                    None,
+                    "scope_home",
+                ):
+                    break
+            else:
+                self.journey.mark("feed_transactions" if rows else "feed_no_items")
+                return SyncBatch(window=plan.period, rows=tuple(rows))
+        msg = "T-Bank operations navigation was interrupted. Retry bank sync."
+        raise PublicConnectorError(msg)
+
+    @override
+    def download_period(self, page: _Page, plan: PullPlan) -> SyncBatch:
+        """
+        Read a scoped feed or export without claiming verified coverage.
+        """
+        url = self.operations_url(plan)
+        try:
+            try:
+                batch = self._read_period(page, plan, url)
+            except FeedLimitError as limit:
+                self.journey.mark("feed_deadline")
+                details = tuple(limit.resolved.values())
+            else:
+                if batch is not None and plan.period.start != ALL_TIME_START:
+                    return batch
+                details = batch.rows if batch is not None else ()
+            _check_location(page, url)
+            if self.cancelled.is_set():
+                raise PublicConnectorError(OPERATIONS_FAILED)
+            if details or page.url != url:
+                self._open_period(page, url)
+            self.journey.mark("operations_export")
+            self._open_export(page, url)
+        except PlaywrightError:
+            self._raise_if_auth_error(page)
+            raise PublicConnectorError(OPERATIONS_FAILED) from None
+        with tempfile.NamedTemporaryFile(suffix=".csv") as tmp:
+            path = pathlib.Path(tmp.name)
+            try:
+                self._download_csv(page, path, url)
+            except PlaywrightError:
+                raise PublicConnectorError(EXPORT_FAILED) from None
+            if path.stat().st_size > MAX_BATCH_BYTES:
+                return SyncBatch(window=plan.period, rows=())
+            statement = _range_statement(decode_statement(path.read_bytes()), plan, self.journey)
+            if details:
+                _attach_statement_links(statement.rows, details)
+            log.info(
+                "bank_sync bank=tbank stage=statement_links collected=%d matched=%d rows=%d",
+                len(details),
+                sum(bool(row.bank_operation) for row in statement.rows),
+                len(statement.rows),
+            )
+            return statement
+
+    def _open_export(self, page: _Page, url: str) -> None:
+        ready = page.locator(self.SEL_EXPORT_READY).first
+        ready.wait_for(state="visible", timeout=self.LOGIN_TIMEOUT_MS)
+        _check_location(page, url)
+        if page.locator(self.SEL_DIRECT_CSV).count():
+            return
+        trigger = page.locator(self.SEL_EXPORT_TRIGGER).first
+        if trigger.count():
+            trigger.click(timeout=self.LOGIN_TIMEOUT_MS)
+        else:
+            page.locator(self.SEL_DIRECT_CSV).first.wait_for(
+                state="visible", timeout=self.LOGIN_TIMEOUT_MS
+            )
+
+    def _download_csv(self, page: _Page, path: pathlib.Path, url: str) -> None:
+        _check_location(page, url)
+        with page.expect_download(timeout=self.LOGIN_TIMEOUT_MS) as dl:
+            if not self.click_export_format(page):
+                raise PublicConnectorError(EXPORT_FAILED)
+        dl.value.save_as(str(path))
+        _check_location(page, url)
+
+    @override
     def download_and_parse(self, page: _Page, _since: str | None) -> list[SyncRow]:
-        """Download a CSV statement from operations and parse it to sync rows."""
-        page.goto(self.operations_url(), wait_until="domcontentloaded")
+        """
+        Read operations from the feed with an export fallback.
+        """
+        url = self.operations_url()
+        page.goto(url, wait_until="domcontentloaded")
 
         with contextlib.suppress(Exception):
             page.wait_for_load_state("networkidle", timeout=self.LOGIN_TIMEOUT_MS)
-        page.wait_for_timeout(2_500)
+        self.pause(page, 2_500)
+        details: tuple[SyncRow, ...] = ()
+        try:
+            return self._read_operations(page, None, url)
+        except FeedLimitError as limit:
+            self.journey.mark("feed_deadline")
+            _check_location(page, url)
+            if self.cancelled.is_set():
+                raise PublicConnectorError(OPERATIONS_FAILED) from None
+            details = tuple(limit.resolved.values())
+            page.goto(url, wait_until="domcontentloaded")
+            _check_location(page, url)
+        except FeedUnavailableError:
+            pass
         self.shot(page, "08-operations")
 
-        page.locator(self.SEL_EXPORT_TRIGGER).first.click(timeout=self.LOGIN_TIMEOUT_MS)
-        page.wait_for_timeout(1_000)
+        self._open_export(page, url)
+        self.pause(page, 1_000)
         self.shot(page, "09-export-menu")
-        with page.expect_download(timeout=self.LOGIN_TIMEOUT_MS) as dl:
-            if not self.click_export_format(page):
-                msg = "could not find a CSV export option in the dropdown"
-                raise ConnectorError(msg)
-        download = dl.value
-
         with tempfile.NamedTemporaryFile(suffix=".csv") as tmp:
-            download.save_as(tmp.name)
-            text = decode_statement(pathlib.Path(tmp.name).read_bytes())
-        rows, errors = parse_statement(text)
+            path = pathlib.Path(tmp.name)
+            self._download_csv(page, path, url)
+            text = decode_statement(path.read_bytes())
+        rows, errors = _parse_export(text, self.journey, legacy=True)
         if errors:
             reasons = ", ".join(
                 f"{reason}: {count}" for reason, count in Counter(e.error for e in errors).items()
@@ -849,7 +962,10 @@ class TBankPlaywrightConnector(Connector):
             raise PublicConnectorError(message)
         if not rows:
             raise PublicConnectorError(STATEMENT_EMPTY)
-        return [row.to_sync_dict() for row in rows]
+        result = [row.to_sync_dict() for row in rows]
+        if details:
+            _attach_statement_links(tuple(result), details)
+        return result
 
     def click_export_format(self, page: _Page) -> bool:
         """Try to choose CSV export in dropdown and report whether it was found."""

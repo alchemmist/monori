@@ -897,6 +897,7 @@ class TestInvalidMeasurements:
             ("unit", "Expected JSON string for lcp unit"),
             ("url", "Expected JSON string for Lighthouse URL"),
             ("audits", "Expected JSON object for Lighthouse audits"),
+            ("warnings", "Lighthouse runWarnings for /page (report.json): Page load timed out"),
             ("lcp", "Expected JSON object for Lighthouse audit lcp"),
             ("value", "Expected JSON number for lcp.numericValue"),
             ("missing_report", "Page Paint has 0 runs; expected 1"),
@@ -919,6 +920,8 @@ class TestInvalidMeasurements:
             definition["label" if field == "metric_label" else field] = None
         elif field == "url":
             report["finalUrl"] = None
+        elif field == "warnings":
+            report["runWarnings"] = ["Page load timed out"]
         elif field == "audits":
             report["audits"] = None
         elif field == "lcp":

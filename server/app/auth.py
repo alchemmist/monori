@@ -61,6 +61,11 @@ def current_user(token: Annotated[str, Depends(oauth2_scheme)]) -> Authenticated
         user_id = int(subject)
     except (jwt.InvalidTokenError, KeyError, ValueError) as e:
         raise HTTPException(401, "invalid or expired token") from e
+    return user_by_id(user_id)
+
+
+def user_by_id(user_id: int) -> AuthenticatedUser:
+    """Load a verified principal from the current user record."""
     c = conn()
     try:
         row = c.execute(

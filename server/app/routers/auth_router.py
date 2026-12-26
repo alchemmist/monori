@@ -263,19 +263,21 @@ def patch_me(
         if body.base_currency is not None:
             old_currency = base_currency(c, uid)
             new_currency = validate_currency(body.base_currency)
-            c.execute(
-                "UPDATE users SET base_currency=? WHERE id=?",
-                (new_currency, uid),
-            )
-            reprice_user(c, uid)
-            reprice_plans(c, uid, old_currency, new_currency, today_iso())
-            validate_account_valuations(
-                c,
-                (
-                    row_int(row, "id")
-                    for row in c.execute("SELECT id FROM accounts WHERE user_id=?", (uid,))
-                ),
-            )
+            if new_currency != old_currency:
+                c.execute(
+                    "UPDATE users SET base_currency=?, ledger_revision=ledger_revision+1"
+                    " WHERE id=?",
+                    (new_currency, uid),
+                )
+                reprice_user(c, uid)
+                reprice_plans(c, uid, old_currency, new_currency, today_iso())
+                validate_account_valuations(
+                    c,
+                    (
+                        row_int(row, "id")
+                        for row in c.execute("SELECT id FROM accounts WHERE user_id=?", (uid,))
+                    ),
+                )
         default_account_id = body.default_account_id
         if (
             default_account_id is not None

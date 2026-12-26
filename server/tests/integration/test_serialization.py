@@ -42,6 +42,7 @@ def test_snapshot_serialization_contract(api: Api, client: TestClient) -> None:
             "currency": "RUB",
             "sort": 1,
             "archived": False,
+            "off_budget": False,
             "opening_balance": 0,
             "opening_base_amount": 0,
             "opening_date": None,

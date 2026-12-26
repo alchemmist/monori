@@ -15,9 +15,10 @@ export default function RefundDialog({
     onClose: () => void;
 }) {
     const { refundSuggestions, linkRefund, notify } = useStore();
+    const categories = useStore((state) => state.snapshot?.categories);
     const [rows, setRows] = useState<Transaction[]>([]);
     const [originalId, setOriginalId] = useState(
-        transaction.refundOfId == null ? "" : String(transaction.refundOfId),
+        [transaction.refundOfId, transaction.refundPartId].filter(Boolean).join(":"),
     );
     const [includeAll, setIncludeAll] = useState(false);
     const [loading, setLoading] = useState(true);
@@ -51,7 +52,9 @@ export default function RefundDialog({
         if (originalId === "") return;
         setBusy(true);
         try {
-            await linkRefund(transaction.id, Number(originalId) as Id);
+            const [purchase, part] = originalId.split(":");
+            if (part !== undefined) await linkRefund(transaction.id, Number(purchase) as Id, part);
+            else await linkRefund(transaction.id, Number(purchase) as Id);
             notify({ title: "Refund linked", theme: "success" });
             onClose();
         } catch (error) {
@@ -73,16 +76,26 @@ export default function RefundDialog({
             <Stack gap="xs">
                 <Txt block>
                     {fmtDate(transaction.date)} · {transaction.description || "no description"} ·{" "}
-                    {money(transaction.amount)}
+                    {money(transaction.amount, transaction.currency)}
                 </Txt>
                 <FSelect
                     label="Original purchase"
                     value={originalId === "" ? null : originalId}
                     onChange={setOriginalId}
-                    data={rows.map((row) => ({
-                        value: String(row.id),
-                        label: `${fmtDate(row.date)} · ${row.description} · ${money(-row.amount)}`,
-                    }))}
+                    data={rows.flatMap((row) => {
+                        const label = `${fmtDate(row.date)} · ${row.description}`;
+                        if (!row.splits || !Boolean(row.splits.length))
+                            return [
+                                {
+                                    value: String(row.id),
+                                    label: `${label} · ${money(-row.amount, row.currency)}`,
+                                },
+                            ];
+                        return row.splits.map((part) => ({
+                            value: `${row.id}:${part.uid ?? part.id}`,
+                            label: `${label} · ${categories?.find((c) => c.id === part.categoryId)?.name ?? part.categoryId} · ${part.comment || `#${part.id}`} · ${money(-part.amount, row.currency)}`,
+                        }));
+                    })}
                     searchable
                     placeholder="Choose a purchase"
                 />

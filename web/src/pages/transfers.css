@@ -1,14 +1,9 @@
-/* A transfer reads as one operation, so its row is set apart from the ledger
-   around it: a tinted band with an accent edge. The row height is deliberately
-   left alone — the transactions table windows on a fixed row height, and a
-   taller row here would drift the spacer math over thousands of rows. */
-.tx-row_transfer {
-    background: var(--m-surface-sunken, rgb(0 0 0 / 3%));
-    box-shadow: inset 3px 0 0 0 var(--m-accent, #5b6472);
-}
-
-.tx-row_transfer:hover {
-    background: var(--m-surface-hover);
+/* Keep the fixed ledger row height for windowing. */
+.tx-row_transfer td,
+.tx-row_transfer .money {
+    color: var(--m-text-dim);
+    font-size: 12px;
+    font-weight: 400;
 }
 
 .tx-transfer__toggle {
@@ -44,10 +39,6 @@
     vertical-align: middle;
 }
 
-.tx-transfer__account {
-    font-weight: 500;
-}
-
 .tx-transfer__arrow {
     color: var(--m-text-dim);
 }
@@ -69,11 +60,6 @@
     color: var(--m-text-dim);
 }
 
-.tx-transfer__menu {
-    margin-left: 8px;
-    vertical-align: middle;
-}
-
 /* the two underlying transactions, when the row is expanded: same shape, pushed
    in and dimmed so they read as belonging to the transfer above */
 .tx-row_leg {
@@ -81,31 +67,65 @@
     background: var(--m-surface-sunken, rgb(0 0 0 / 2%));
 }
 
-.tx-row_leg td:first-child {
+.tx-row_leg td:nth-child(2) {
     padding-left: 22px;
 }
 
+/* One normal-order list in a bottom-origin scroller: shrinking a slot moves
+   the cards above it, without overriding user scroll during the animation. */
+.ui-tab__content:has(> .tx-suggestions) {
+    flex-direction: column-reverse;
+    overflow-anchor: none;
+    overflow-x: hidden;
+}
+
+.tx-suggestions {
+    flex: none;
+    margin-bottom: auto;
+}
+
+.tx-suggestion-slot:not([hidden]) {
+    overflow: clip;
+    display: flow-root;
+}
+
 .tx-suggestion {
+    margin-top: 10px;
+    overflow-wrap: anywhere;
     display: flex;
     flex-direction: column;
     gap: 6px;
     padding: 10px 12px;
-    border: 1px solid var(--m-border);
+    border: 1px solid var(--g-color-line-generic);
     border-radius: 8px;
 }
 
 .tx-suggestion__route {
-    display: flex;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
     align-items: center;
-    gap: 8px;
+    gap: 6px;
 }
 
-.tx-suggestion__route .money {
-    margin-left: auto;
+.tx-suggestion__route .gsel__label {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+}
+
+.tx-suggestion__details {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 4px;
 }
 
 .tx-suggestion__actions {
     display: flex;
+    flex-wrap: wrap;
     gap: 8px;
 }
 
@@ -117,6 +137,7 @@
 }
 
 .split-editor__summary {
+    flex-wrap: wrap;
     justify-content: space-between;
     margin-bottom: 14px;
 }
@@ -132,6 +153,12 @@
     margin: 4px 0 18px;
     border-radius: 999px;
     box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--m-text) 12%, transparent);
+}
+
+.split-allocation__hint {
+    margin: -4px 0 12px;
+    color: var(--m-text-dim);
+    font-size: 12px;
 }
 
 .split-allocation__range {
@@ -160,8 +187,9 @@
 }
 
 .split-allocation__range::-moz-range-thumb {
-    width: 14px;
-    height: 14px;
+    box-sizing: border-box;
+    width: 20px;
+    height: 20px;
     border: 1px solid var(--glass-border);
     border-radius: 50%;
     background: var(--glass-fill);
@@ -213,17 +241,44 @@
     margin-left: auto;
 }
 
-@media (width <= 700px) {
+@container tab-content (width < 480px) {
     .split-editor__part {
-        grid-template-columns: 10px 1fr 110px 38px;
+        grid-template-columns: 10px minmax(0, 1fr) 110px 38px;
     }
 
     .split-editor__part > :nth-child(4) {
         grid-column: 2 / -1;
         grid-row: 2;
     }
+}
 
-    .split-editor__actions {
-        flex-wrap: wrap;
+@container tab-content (width < 320px) {
+    .split-editor__part {
+        grid-template-columns: 10px minmax(0, 1fr) 38px;
     }
+
+    .split-editor__part > :last-child {
+        grid-column: 3;
+        grid-row: 1;
+    }
+
+    .split-editor__part > :nth-child(3),
+    .split-editor__part > :nth-child(4) {
+        grid-column: 2 / -1;
+        grid-row: auto;
+    }
+}
+
+@container tab-content (width < 220px) {
+    .split-editor__part > :nth-child(2) {
+        grid-column: 1 / -1;
+    }
+}
+
+.tx-ledger tr[data-transfer-focus] > td {
+    background: color-mix(in srgb, var(--m-accent) 18%, var(--m-surface));
+}
+
+.tx-ledger tr[data-transfer-focus] > td:first-child {
+    box-shadow: inset 3px 0 var(--m-accent);
 }

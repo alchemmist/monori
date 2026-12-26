@@ -15,22 +15,20 @@ from monori.server.app.connectors.base import SyncRow
 from monori.server.app.currencies import normalize
 from monori.server.app.currencies import validate as validate_currency
 from monori.server.app.db import begin_write
-from monori.server.app.db_records import db_optional_str, row_int, row_str
+from monori.server.app.db_records import db_optional_str, row_int
 from monori.server.app.db_types import DatabaseConnection
 from monori.server.app.deps import conn
 from monori.server.app.domain_types import TransactionSource
 from monori.server.app.importer import (
-    CategoryDefinition,
-    CategoryRule,
     ImportRow,
     ParseError,
-    build_rules,
-    categorize,
+    masked_card,
     parse_statement,
     tx_hash,
 )
 from monori.server.app.ingest import commit_rows, existing_hash_counts
 from monori.server.app.money import account_currency
+from monori.server.app.rules import Facts, load_engine
 from monori.server.app.transfer_service import detect
 from monori.server.app.value_types import Money, TransactionDate
 from monori.server.app.workbook.apply import apply_workbook, budget_conflicts
@@ -74,9 +72,10 @@ class CommitRow:
 
     date: TransactionDate
     amount: Money
-    currency: str | None = None
     description: str = ""
-    bank_category: str = ""
+    bank_category: str = Field(default="", alias="bankCategory")
+    currency: str | None = None
+    card: str = ""
     mcc: str = ""
     account_id: int | None = Field(default=None, alias="accountId")
     category_id: int | None = Field(default=None, alias="categoryId")
@@ -103,11 +102,11 @@ class ImportRowResponse:
 
     date: str
     amount: int
-    currency: str | None
     description: str
     bank_category: str
     mcc: str
     card: str
+    currency: str
     duplicate: bool
     hash: str
     account_id: int | None = Field(
@@ -234,11 +233,11 @@ def _serialize_import_row(row: ImportRow) -> ImportRowResponse:
     return ImportRowResponse(
         date=row.date,
         amount=row.amount,
-        currency=row.currency,
         description=row.description,
         bank_category=row.bank_category,
         mcc=row.mcc,
-        card=row.card,
+        card=masked_card(row.card),
+        currency=row.currency,
         account_id=row.account_id,
         category_id=row.category_id,
         duplicate=row.duplicate,
@@ -252,31 +251,6 @@ def _serialize_parse_error(error: ParseError) -> ParseErrorResponse:
 
 def _serialize_workbook_error(error: WorkbookParseError) -> WorkbookParseErrorResponse:
     return WorkbookParseErrorResponse(row=error.row, error=error.error)
-
-
-def _load_user_rules(c: DatabaseConnection, uid: int) -> dict[str, list[CategoryRule]]:
-    groups = {
-        row_int(r, "id"): row_str(r, "kind")
-        for r in c.execute(
-            "SELECT g.id, t.type AS kind FROM category_groups g"
-            " JOIN category_group_types t ON t.id=g.type_id WHERE g.user_id=?",
-            (uid,),
-        )
-    }
-    cats: list[CategoryDefinition] = [
-        CategoryDefinition(
-            id=row_int(r, "id"),
-            name=row_str(r, "name"),
-            keywords=db_optional_str(r["keywords"], "keywords"),
-            group_id=row_int(r, "group_id"),
-        )
-        for r in c.execute(
-            "SELECT c.id, c.name, c.keywords, c.group_id FROM categories c"
-            " JOIN category_groups g ON g.id = c.group_id WHERE g.user_id=? ORDER BY c.sort",
-            (uid,),
-        )
-    ]
-    return build_rules(cats, groups)
 
 
 def _owned_account(c: DatabaseConnection, account_id: int | None, uid: int) -> bool:
@@ -310,6 +284,8 @@ def _validate_import_categories(c: DatabaseConnection, uid: int, rows: list[Comm
         if category is None:
             raise HTTPException(400, "unknown category")
         sign = row_int(category, "transaction_sign")
+        if row.amount > 0 and sign != 1:
+            raise HTTPException(400, "income transaction requires an income category")
         if row.amount < 0 and sign != -1:
             raise HTTPException(400, "expense transaction requires an expense category")
 
@@ -350,6 +326,7 @@ def _detect_row_accounts(
 def _mark_duplicates(c: DatabaseConnection, rows: list[ImportRow]) -> None:
     """Mark duplicate rows using each row's currently selected account."""
     existing_by_account: dict[int, dict[str, int]] = {}
+    currencies: dict[int, str] = {}
     seen_in_batch: dict[tuple[int, str], int] = {}
     for row in rows:
         account_id = row.account_id
@@ -360,9 +337,9 @@ def _mark_duplicates(c: DatabaseConnection, rows: list[ImportRow]) -> None:
         if existing is None:
             existing = existing_hash_counts(c, account_id)
             existing_by_account[account_id] = existing
-        held = account_currency(c, account_id)
+            currencies[account_id] = account_currency(c, account_id)
         named = normalize(row.currency, "")
-        row.currency = validate_currency(named) if named else held
+        row.currency = validate_currency(named) if named else currencies[account_id]
         row.hash = tx_hash(account_id, row.date, row.amount, row.description, row.currency)
         key = (account_id, row.hash)
         n_batch = seen_in_batch.get(key, 0)
@@ -382,7 +359,7 @@ def import_preview(
     c = _connection()
     try:
         rows, errors = parse_statement(body.text)
-        rules = _load_user_rules(c, uid)
+        rules = load_engine(c, uid)
         fallback_account_id = (
             body.account_id
             if body.account_id is not None and _owned_account(c, body.account_id, uid)
@@ -391,11 +368,17 @@ def import_preview(
         _detect_row_accounts(c, uid, rows, fallback_account_id)
 
         for row in rows:
-            row.category_id = categorize(row.description, row.amount, rules)
-            if row.account_id is not None:
-                held = account_currency(c, row.account_id)
-                named = normalize(row.currency, "")
-                row.currency = validate_currency(named) if named else held
+            row.category_id = rules.category(
+                Facts(
+                    row.description,
+                    row.amount,
+                    row.date,
+                    row.bank_category,
+                    row.mcc,
+                    row.account_id,
+                    "import",
+                )
+            )
         _mark_duplicates(c, rows)
         return ImportPreviewResponse(
             rows=[_serialize_import_row(row) for row in rows],
@@ -423,7 +406,7 @@ def import_duplicates(
                 mcc=row.mcc,
                 card="",
                 account_id=row.account_id,
-                currency=row.currency,
+                currency=row.currency or "",
             )
             for row in body.rows
         ]
@@ -462,11 +445,11 @@ def import_commit(
                 SyncRow(
                     date=r.date,
                     amount=r.amount,
-                    currency=r.currency,
                     description=r.description,
                     bank_category=r.bank_category,
                     mcc=r.mcc,
-                    card="",
+                    card=r.card,
+                    currency=r.currency or "",
                     category_id=r.category_id,
                 ),
             )

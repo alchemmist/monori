@@ -3,8 +3,10 @@ import pathlib
 import sqlite3
 import threading
 import time
+from contextlib import closing
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
+from uuid import UUID
 
 import pytest
 from alembic import command
@@ -13,11 +15,12 @@ from alembic.config import Config
 import monori.server.app.db as dbmod
 from monori.server.app.db import LEGACY_REVISIONS, SCHEMA_PATH, _alembic_config, connect
 from monori.server.app.importer import tx_hash
+from monori.server.tests.refund_history import add_part_link, seed_refund_history
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-HEAD = "0024"
+HEAD = "0045"
 assert LEGACY_REVISIONS[-1] == "0006"
 
 OLD_SCHEMA = """
@@ -385,6 +388,15 @@ def test_schema_sql_matches_migration_chain(tmp_path: pathlib.Path) -> None:
     command.upgrade(_alembic_config(chained), "head")
 
     assert _describe(fresh) == _describe(chained)
+    triggers = (
+        "SELECT name, sql FROM sqlite_master WHERE type='trigger' AND name GLOB '*_assign_uid'"
+    )
+    with sqlite3.connect(fresh) as installed, sqlite3.connect(chained) as upgraded:
+        generated = dict(installed.execute(triggers))
+        assert len(generated) == 11
+        assert generated == dict(upgraded.execute(triggers))
+    installed.close()
+    upgraded.close()
 
 
 def test_migration_0011_backfills_and_enforces_canonical(tmp_path: pathlib.Path) -> None:
@@ -658,44 +670,32 @@ def test_connection_conversion_to_user_level(tmp_path: pathlib.Path) -> None:
     c.close()
 
 
-@pytest.mark.parametrize(("legacy_currency", "expected_currency"), [("RUB", "RUB"), ("   ", "RUB")])
+@pytest.mark.parametrize(
+    ("legacy_currency", "metadata"), [("RUB", ""), ("   ", "  "), (" rub ", " rub ")]
+)
 def test_currency_migration_backfills_history_and_dedup_hash(
-    tmp_path: pathlib.Path, legacy_currency: str, expected_currency: str
+    tmp_path: pathlib.Path, legacy_currency: str, metadata: str
 ) -> None:
     db_path = tmp_path / "currency-upgrade.db"
     cfg = _alembic_config(db_path)
-    command.upgrade(cfg, "0020")
-    with sqlite3.connect(db_path) as connection:
-        connection.execute(
-            "INSERT INTO users (id, email, email_canonical, password_hash, created_at)"
-            " VALUES (1, 'currency@example.com', 'currency@example.com', 'hash', '2026-01-01')"
-        )
-        connection.execute(
-            "INSERT INTO accounts (id, user_id, name, type, currency, sort)"
-            " VALUES (991, 1, 'Existing card', 'card', ?, 1)",
-            (legacy_currency,),
-        )
-        connection.execute(
-            "INSERT INTO transactions (id, date, amount, description, account_id, hash)"
-            " VALUES (1, '2026-01-05T12:00:00', -250, 'Purchase', 991, 'old-hash')"
-        )
+    _memory_of_rubles(db_path, accounts=[(991, legacy_currency)], transactions=[(991, -250)])
+    with closing(sqlite3.connect(db_path)) as db:
+        db.execute("UPDATE transactions SET currency=?, card='*1234'", (metadata,))
+        db.commit()
     connection = connect(db_path)
+    assert isinstance(connection, sqlite3.Connection)
     try:
-        transaction = _row(connection, "SELECT currency, base_amount, hash FROM transactions")
-        assert transaction["currency"] == expected_currency
-        assert (
-            _row(connection, "SELECT currency FROM accounts WHERE id=991")["currency"]
-            == expected_currency
-        )
+        transaction = _row(connection, "SELECT currency, card, base_amount, hash FROM transactions")
+        assert transaction["currency"] == "RUB"
+        assert transaction["card"] == "*1234"
+        assert _row(connection, "SELECT currency FROM accounts WHERE id=991")["currency"] == "RUB"
         assert transaction["base_amount"] == -250
-        assert transaction["hash"] == tx_hash(
-            991, "2026-01-05T12:00:00", -250, "Purchase", expected_currency
-        )
+        assert transaction["hash"] == tx_hash(991, "2026-01-05T12:00:00", -250, "Purchase", "RUB")
         assert _row(connection, "SELECT base_currency FROM users")["base_currency"] == "RUB"
         assert _revision(connection) == HEAD
         for invalid in ("", "   "):
             with pytest.raises(sqlite3.IntegrityError, match="currency must not be blank"):
-                connection.execute("UPDATE transactions SET currency=? WHERE id=1", (invalid,))
+                connection.execute("UPDATE transactions SET currency=? WHERE id=991", (invalid,))
             with pytest.raises(sqlite3.IntegrityError, match="currency must not be blank"):
                 connection.execute(
                     "INSERT INTO transactions (date, amount, currency, account_id, hash)"
@@ -704,6 +704,8 @@ def test_currency_migration_backfills_history_and_dedup_hash(
                 )
     finally:
         connection.close()
+    with pytest.raises(NotImplementedError, match="forward-only"):
+        command.downgrade(cfg, "0044")
 
 
 def _memory_of_rubles(
@@ -711,8 +713,8 @@ def _memory_of_rubles(
     accounts: list[tuple[int, str]],
     transactions: list[tuple[int, int]],
 ) -> None:
-    """Build a 0023 database from (account_id, currency) and (account_id, amount)."""
-    command.upgrade(_alembic_config(db_path), "0023")
+    """Build a 0044 database from (account_id, currency) and (account_id, amount)."""
+    command.upgrade(_alembic_config(db_path), "0044")
     with sqlite3.connect(db_path) as connection:
         connection.execute(
             "INSERT INTO users (id, email, email_canonical, password_hash, created_at)"
@@ -732,28 +734,39 @@ def _memory_of_rubles(
             )
 
 
+@pytest.mark.parametrize(
+    ("account_currency", "metadata"), [("usd", "RUB"), ("RUB", " eur "), ("USD", "USD")]
+)
 def test_mixed_currency_history_stops_with_an_actionable_preflight(
-    tmp_path: pathlib.Path,
+    tmp_path: pathlib.Path, account_currency: str, metadata: str
 ) -> None:
-    """A USD purchase must not silently enter RUB totals as 1:1 (issue #201)."""
+    """Neither a legacy account label nor 0038 metadata proves denomination."""
     db_path = tmp_path / "mixed-upgrade.db"
     _memory_of_rubles(
         db_path,
-        accounts=[(991, "RUB"), (992, "usd")],
+        accounts=[(991, "RUB"), (992, account_currency)],
         transactions=[(991, -250), (992, -100)],
     )
-    with pytest.raises(RuntimeError, match="legacy currency label is not RUB"):
+    with closing(sqlite3.connect(db_path)) as db:
+        db.execute("UPDATE transactions SET currency=? WHERE id=992", (metadata,))
+        db.commit()
+    with pytest.raises(RuntimeError, match=r"non-RUB account or transaction currency.*Verify"):
         command.upgrade(_alembic_config(db_path), "head")
-    check = sqlite3.connect(db_path)
-    try:
-        assert check.execute("SELECT version_num FROM alembic_version").fetchone()[0] == "0023"
-        added = check.execute(
-            "SELECT COUNT(*) FROM pragma_table_info('transactions')"
-            " WHERE name IN ('currency', 'base_amount')"
-        ).fetchone()[0]
-        assert added == 0  # the ledger was left exactly as it was
-    finally:
-        check.close()
+    with closing(sqlite3.connect(db_path)) as db:
+        assert _revision(db) == "0044"
+        assert db.execute("SELECT currency, hash FROM transactions ORDER BY id").fetchall() == [
+            ("", "old-hash"),
+            (metadata, "old-hash"),
+        ]
+        assert db.execute("SELECT currency FROM accounts WHERE id=992").fetchone() == (
+            account_currency,
+        )
+        assert not db.execute(
+            "SELECT 1 FROM pragma_table_info('transactions') WHERE name='base_amount'"
+        ).fetchone()
+        assert not db.execute(
+            "SELECT 1 FROM pragma_table_info('users') WHERE name='base_currency'"
+        ).fetchone()
 
 
 def test_a_foreign_label_without_history_migrates(tmp_path: pathlib.Path) -> None:
@@ -762,6 +775,7 @@ def test_a_foreign_label_without_history_migrates(tmp_path: pathlib.Path) -> Non
     _memory_of_rubles(db_path, accounts=[(991, "usd"), (992, "RUB")], transactions=[(992, -250)])
     command.upgrade(_alembic_config(db_path), "head")
     connection = connect(db_path)
+    assert isinstance(connection, sqlite3.Connection)
     try:
         assert _row(connection, "SELECT currency FROM accounts WHERE id=991")["currency"] == "USD"
         assert _revision(connection) == HEAD
@@ -790,3 +804,273 @@ def test_oidc_subject_is_scoped_to_issuer(tmp_path: pathlib.Path) -> None:
         assert c.execute("SELECT user_id FROM oidc_identities").fetchone()[0] == 2
     finally:
         c.close()
+
+
+def test_0024_does_not_infer_coverage_from_legacy_sync(tmp_path: pathlib.Path) -> None:
+    path = tmp_path / "legacy.db"
+    cfg = _alembic_config(path)
+    command.upgrade(cfg, "0023")
+    with sqlite3.connect(path) as old:
+        old.execute(
+            "INSERT INTO bank_connections(bank,kind,last_sync,created_at,updated_at)"
+            " VALUES ('bank','fake','2024-01-01','t','t')"
+        )
+    old.close()
+    command.upgrade(cfg, "0044")
+    c = sqlite3.connect(path)
+    try:
+        assert _int_scalar(c, "SELECT COUNT(*) FROM sync_coverage") == 0
+        assert _str_scalar(c, "SELECT last_sync FROM bank_connections") == "2024-01-01"
+    finally:
+        c.close()
+    command.downgrade(cfg, "0023")
+    command.upgrade(cfg, "head")
+
+
+def test_0026_preserves_unversioned_receipts(tmp_path: pathlib.Path) -> None:
+    path = tmp_path / "receipts.db"
+    cfg = _alembic_config(path)
+    command.upgrade(cfg, "0025")
+    with sqlite3.connect(path) as old:
+        old.executescript("""
+INSERT INTO users (email,email_canonical,password_hash,created_at)
+VALUES ('a@b.c','a@b.c','h','t');
+INSERT INTO bank_connections(user_id,bank,kind,created_at,updated_at)
+VALUES (1,'bank','fake','t','t');
+INSERT INTO accounts(user_id,name,connection_id) VALUES(1,'Card',1);
+INSERT INTO sync_receipts VALUES('attempt',1,1,1,'t','{}');
+""")
+    old.close()
+    command.upgrade(cfg, "0044")
+    c = sqlite3.connect(path)
+    try:
+        assert _int_scalar(c, "SELECT COUNT(*) FROM sync_sources") == 0
+        assert _int_scalar(c, "SELECT COUNT(*) FROM sync_receipts WHERE generation IS NULL") == 1
+        assert _str_scalar(c, "SELECT attempt_id FROM sync_receipts") == "attempt"
+    finally:
+        c.close()
+    command.downgrade(cfg, "0025")
+    command.upgrade(cfg, "head")
+
+
+def test_0032_downgrade_disarms_pending_retry(tmp_path: pathlib.Path) -> None:
+    path = tmp_path / "schedules.db"
+    cfg = _alembic_config(path)
+    command.upgrade(cfg, "0031")
+    with sqlite3.connect(path) as old:
+        old.executescript("""
+INSERT INTO users (email,email_canonical,password_hash,created_at)
+VALUES ('a@b.c','a@b.c','h','t');
+INSERT INTO bank_connections(user_id,bank,kind,created_at,updated_at)
+VALUES (1,'bank','fake','t','t');
+INSERT INTO sync_schedules VALUES (1,1,'scope','UTC',6,100,'key','scheduled',1);
+""")
+    old.close()
+    command.upgrade(cfg, "0032")
+    with sqlite3.connect(path) as current:
+        assert current.execute("SELECT retry_count,enabled FROM sync_schedules").fetchone() == (
+            0,
+            1,
+        )
+        current.execute("UPDATE sync_schedules SET retry_count=1,outcome='retry_wait'")
+    current.close()
+    command.downgrade(cfg, "0031")
+    with sqlite3.connect(path) as prior:
+        assert prior.execute("SELECT outcome,enabled FROM sync_schedules").fetchone() == (
+            "failed",
+            0,
+        )
+    prior.close()
+
+
+def test_0033_preserves_linked_refunds_and_rejects_mismatches(tmp_path: pathlib.Path) -> None:
+    path = tmp_path / "sign.db"
+    cfg = _alembic_config(path)
+    command.upgrade(cfg, "0032")
+    with sqlite3.connect(path) as old:
+        old.executescript("""
+INSERT INTO accounts (id,name) VALUES (10,'Card');
+INSERT INTO category_groups (id,name,sort,type_id) VALUES (10,'Food',0,2),(11,'Inflow',1,1);
+INSERT INTO categories (id,group_id,name) VALUES (10,10,'Cafe'),(11,11,'Salary');
+INSERT INTO transactions (id,date,amount,category_id,account_id,hash) VALUES
+    (1,'2026-01-01',-100,10,10,'a'),(2,'2026-01-02',50,10,10,'b'),
+    (3,'2026-01-03',100,10,10,'c'),(4,'2026-01-04',-50,11,10,'d');
+INSERT INTO refund_links VALUES (2,1);
+INSERT INTO splits (transaction_id,category_id,amount) VALUES (3,10,100);
+""")
+    old.close()
+    command.upgrade(cfg, "0044")
+    with sqlite3.connect(path) as db:
+        db.execute("PRAGMA foreign_keys=ON")
+        categories = db.execute("SELECT category_id FROM transactions ORDER BY id").fetchall()
+        assert categories == [(10,), (10,), (10,), (11,)]
+        assert db.execute("SELECT category_id FROM splits").fetchall() == [(10,)]
+        db.execute("UPDATE transactions SET category_id=11,amount=-50,comment='ok' WHERE id=4")
+        db.execute("UPDATE splits SET category_id=11")
+        db.execute("UPDATE transactions SET category_id=10 WHERE id=4")
+        for statement in (
+            "UPDATE transactions SET category_id=11 WHERE id=4",
+            "UPDATE transactions SET amount=100 WHERE id=1",
+            "UPDATE categories SET group_id=11 WHERE id=10",
+            "UPDATE category_groups SET type_id=2 WHERE id=11",
+            "UPDATE splits SET category_id=10",
+        ):
+            with pytest.raises(sqlite3.IntegrityError, match="category sign mismatch"):
+                db.execute(statement)
+        db.execute("DELETE FROM transactions WHERE id=1")
+        assert db.execute("SELECT category_id FROM transactions WHERE id=2").fetchone() == (None,)
+    db.close()
+    command.downgrade(cfg, "0032")
+
+
+@pytest.mark.parametrize("upgrade", [False, True])
+def test_uuid_backfill_and_insert_defaults(tmp_path: pathlib.Path, *, upgrade: bool) -> None:
+    path = tmp_path / "ledger.db"
+    if upgrade:
+        command.upgrade(_alembic_config(path), "0034")
+        with sqlite3.connect(path) as old:
+            old.execute("INSERT INTO accounts(name) VALUES ('original')")
+        old.close()
+    db = connect(path)
+    try:
+        if upgrade:
+            name, uid = db.execute(
+                "SELECT name, uid FROM accounts WHERE name='original'"
+            ).fetchone()
+            assert name == "original"
+            assert UUID(uid).version == 7
+        db.execute("INSERT INTO accounts(name) VALUES ('second'), ('third')")
+        ids = [UUID(row[0]) for row in db.execute("SELECT uid FROM accounts")]
+        assert len(set(ids)) == len(ids)
+        assert all(key.version == 7 for key in ids)
+        with pytest.raises(sqlite3.IntegrityError, match="NOT NULL"):
+            db.execute("INSERT INTO accounts(name, uid) VALUES ('bad', NULL)")
+        with pytest.raises(sqlite3.IntegrityError, match="NOT NULL"):
+            db.execute("UPDATE accounts SET uid=NULL")
+    finally:
+        db.close()
+
+
+def test_0037_preserves_whole_links_and_blocks_lossy_downgrade(tmp_path: pathlib.Path) -> None:
+    path = tmp_path / "refunds.db"
+    cfg = _alembic_config(path)
+    target = seed_refund_history(path)
+    command.upgrade(cfg, "0037")
+    add_part_link(path, target)
+    with pytest.raises(RuntimeError, match="Unlink split refunds"):
+        command.downgrade(cfg, "0036")
+    with closing(sqlite3.connect(path)) as db:
+        assert db.execute("SELECT version_num FROM alembic_version").fetchone() == ("0037",)
+        assert db.execute(
+            "SELECT refund_tx_id,original_tx_id,part_uid FROM refund_links ORDER BY refund_tx_id"
+        ).fetchall() == [(2, 1, None), (4, 3, target)]
+        assert db.execute("PRAGMA foreign_key_check").fetchall() == []
+        db.execute("DELETE FROM refund_links WHERE refund_tx_id=4")
+        db.commit()
+    command.downgrade(cfg, "0036")
+    with closing(sqlite3.connect(path)) as db:
+        assert db.execute("SELECT * FROM refund_links").fetchall() == [(2, 1)]
+        assert db.execute("SELECT uid FROM splits WHERE id=6").fetchone() == (target,)
+        assert db.execute("SELECT category_id FROM transactions WHERE id=2").fetchone() == (1,)
+
+
+def test_0040_blocks_lossy_downgrade(tmp_path: pathlib.Path) -> None:
+    path = tmp_path / "inbox.db"
+    cfg = _alembic_config(path)
+    command.upgrade(cfg, "0040")
+    with closing(sqlite3.connect(path)) as db:
+        db.execute(
+            "INSERT INTO announcements(id,title,message,sent_at) VALUES('a','title','message',1)"
+        )
+        db.commit()
+    with pytest.raises(RuntimeError, match="Archive and remove announcements"):
+        command.downgrade(cfg, "0039")
+    with closing(sqlite3.connect(path)) as db:
+        assert db.execute("SELECT id FROM announcements").fetchall() == [("a",)]
+        db.execute("DELETE FROM announcements")
+        db.commit()
+    command.downgrade(cfg, "0039")
+    with closing(sqlite3.connect(path)) as db:
+        assert _revision(db) == "0039"
+        assert not db.execute(
+            "SELECT name FROM sqlite_master WHERE name IN ('announcements','announcement_inbox')"
+        ).fetchall()
+
+
+def test_0040_keeps_user_keys_and_never_reuses_deleted_ids(tmp_path: pathlib.Path) -> None:
+    path = tmp_path / "existing.db"
+    cfg = _alembic_config(path)
+    seed_refund_history(path)
+    command.upgrade(cfg, "0039")
+    with closing(sqlite3.connect(path)) as db:
+        user = db.execute("SELECT id, uid, email FROM users WHERE id=1").fetchone()
+    command.upgrade(cfg, "0040")
+    with closing(sqlite3.connect(path)) as db:
+        assert db.execute("SELECT id, uid, email FROM users WHERE id=1").fetchone() == user
+        assert db.execute("PRAGMA foreign_key_check").fetchall() == []
+        insert = (
+            "INSERT INTO users(email,email_canonical,password_hash,created_at) VALUES(?,?,'h','t')"
+        )
+        old = db.execute(insert, ("old@example.com", "old@example.com")).lastrowid
+        db.execute("DELETE FROM users WHERE id=?", (old,))
+        new = db.execute(insert, ("new@example.com", "new@example.com")).lastrowid
+        assert new != old
+        assert db.execute("SELECT uid FROM users WHERE id=?", (new,)).fetchone()[0]
+
+
+def test_0041_blocks_lossy_downgrade(tmp_path: pathlib.Path) -> None:
+    path = tmp_path / "dashboard.db"
+    cfg = _alembic_config(path)
+    command.upgrade(cfg, "0041")
+    with closing(sqlite3.connect(path)) as db:
+        db.execute("INSERT INTO dashboard_layouts VALUES (1, 3, '[]')")
+        db.commit()
+    with pytest.raises(RuntimeError, match="Archive and remove dashboard layouts"):
+        command.downgrade(cfg, "0040")
+    with closing(sqlite3.connect(path)) as db:
+        assert db.execute("SELECT revision FROM dashboard_layouts").fetchall() == [(3,)]
+        db.execute("DELETE FROM dashboard_layouts")
+        db.commit()
+    command.downgrade(cfg, "0040")
+
+
+def test_fns_receipts_block_lossy_downgrade(tmp_path: pathlib.Path) -> None:
+    path = tmp_path / "receipts.db"
+    cfg = _alembic_config(path)
+    command.upgrade(cfg, "0044")
+    with closing(sqlite3.connect(path)) as db:
+        assert _revision(db) == "0044"
+        db.execute(
+            "INSERT INTO users(id,email,email_canonical,password_hash,created_at) "
+            "VALUES (1,'a@example.com','a@example.com','test','2026-01-01')"
+        )
+        db.execute(
+            "INSERT INTO fns_receipts(user_id, receipt_id, metadata, manual) "
+            "VALUES (1, 'receipt', '{}', 1)"
+        )
+        db.commit()
+    with pytest.raises(RuntimeError, match="Archive and remove FNS receipts"):
+        command.downgrade(cfg, "0043")
+    with closing(sqlite3.connect(path)) as db:
+        assert _revision(db) == "0044"
+        assert db.execute("SELECT receipt_id, manual FROM fns_receipts").fetchall() == [
+            ("receipt", 1)
+        ]
+        db.execute("DELETE FROM fns_receipts")
+        db.commit()
+    command.downgrade(cfg, "0043")
+    with closing(sqlite3.connect(path)) as db:
+        assert _revision(db) == "0043"
+        assert "off_budget" in {row[1] for row in db.execute("PRAGMA table_info(accounts)")}
+        assert not db.execute("SELECT 1 FROM sqlite_schema WHERE name='fns_receipts'").fetchone()
+
+
+def test_ledger_revision_downgrade_removes_only_the_marker(tmp_path: pathlib.Path) -> None:
+    path = tmp_path / "ledger.sqlite"
+    cfg = _alembic_config(path)
+    command.upgrade(cfg, "0042")
+    command.downgrade(cfg, "0041")
+    with closing(sqlite3.connect(path)) as db:
+        assert "ledger_revision" not in {row[1] for row in db.execute("PRAGMA table_info(users)")}
+        assert not db.execute("SELECT 1 FROM sqlite_schema WHERE name GLOB 'ledger_*'").fetchall()
+    command.upgrade(cfg, "0042")

@@ -8,6 +8,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import monori.server.app.db as dbmod
+from monori.server.app.rates import store_rates
 from monori.server.app.workbook.apply import _now
 from monori.server.app.workbook.apply import apply_workbook as _apply_workbook
 from monori.server.app.workbook.apply import budget_conflicts as _budget_conflicts
@@ -236,6 +237,18 @@ def test_named_category_outside_the_sheet_beats_keywords(tmp_path: Path) -> None
     assert named == "Pets"
 
 
+def test_workbook_inflow_does_not_infer_a_refund(tmp_path: Path) -> None:
+    c, uid, acct = _db(tmp_path)
+    parsed = _parsed()
+    parsed.transactions[0] = replace(parsed.transactions[0], amount=12550)
+    result = apply_workbook(c, uid, parsed, {"RUB:": acct})
+    row = c.execute("SELECT category_id FROM transactions WHERE amount=12550").fetchone()
+    assert row is not None
+    assert row[0] is None
+    assert any("Groceries" in warning for warning in result.warnings)
+    c.close()
+
+
 def test_unknown_named_category_is_left_uncategorized_not_guessed(tmp_path: Path) -> None:
     c, uid, acct = _db(tmp_path)
     parsed = _parsed()
@@ -315,6 +328,27 @@ def test_apply_batches_per_account_with_source(tmp_path: Path) -> None:
     assert sources == {"workbook"}
     tx_sources = {r[0] for r in c.execute("SELECT source FROM transactions")}
     assert tx_sources == {"workbook"}
+
+
+def test_apply_preserves_foreign_amount_and_rejects_mismatched_category(tmp_path: Path) -> None:
+    c, uid, account = _db(tmp_path)
+    c.execute("UPDATE accounts SET currency='USD' WHERE id=?", (account,))
+    store_rates(c, "2026-01-01", {"USD": 2})
+    purchase = WorkbookTransaction(
+        "2026-01-05T10:00:00", -500, "Shop", "USD", monori_category="Groceries"
+    )
+    parsed = _parsed(transactions=[purchase, replace(purchase, amount=500)])
+    result = apply_workbook(c, uid, parsed, {"USD:": account})
+    assert result.inserted == 2
+    rows = c.execute(
+        "SELECT t.amount, t.currency, t.base_amount, cat.name FROM transactions t"
+        " LEFT JOIN categories cat ON cat.id=t.category_id ORDER BY t.amount"
+    )
+    assert [tuple(row) for row in rows] == [
+        (-500, "USD", -1000, "Groceries"),
+        (500, "USD", 1000, None),
+    ]
+    c.close()
 
 
 def test_apply_is_idempotent_on_rerun(tmp_path: Path) -> None:

@@ -5,6 +5,20 @@ repository=$PWD
 workspace=$(mktemp -d)
 trap 'rm -rf "$workspace"' EXIT
 
+# mutmut hands --max-children straight to a process pool that rejects a zero worker count,
+# so a stray empty or zero value here would abort the whole sweep at startup. Stop with a
+# clear message rather than let an unusable number reach the pool.
+argv=("$@")
+for ((i = 1; i < ${#argv[@]}; i++)); do
+  if [ "${argv[i]}" = "--max-children" ]; then
+    workers=${argv[i + 1]:-}
+    if ! [[ "$workers" =~ ^[1-9][0-9]*$ ]]; then
+      echo "mutmut.sh: --max-children must be a positive integer, got '${workers:-<empty>}'" >&2
+      exit 2
+    fi
+  fi
+done
+
 if [ -d mutants ]; then
   cp -R mutants "$workspace/mutants"
 fi

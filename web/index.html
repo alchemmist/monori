@@ -2,6 +2,35 @@
 <html lang="en">
     <head>
         <meta charset="UTF-8" />
+        <template id="kernel-preload">
+            <link
+                rel="preload"
+                href="/mfk/mfk_wasm_bg.wasm"
+                as="fetch"
+                type="application/wasm"
+                crossorigin
+            />
+        </template>
+        <script>
+            try {
+                const path = location.pathname;
+                if (
+                    /^\/demo(?:\/|$)/.test(path) ||
+                    ((path === "/" || path === "/budget") && localStorage.getItem("monori_token"))
+                ) {
+                    document.head.append(document.getElementById("kernel-preload").content);
+                }
+            } catch {
+                /* The app can still fetch the kernel on demand. */
+            }
+        </script>
+        <link
+            rel="preload"
+            href="/node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2"
+            as="font"
+            type="font/woff2"
+            crossorigin
+        />
         <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=2" />
         <meta name="viewport" content="width=device-width, initial-scale=1.0" />
         <title>monori</title>
@@ -11,7 +40,15 @@
         <script>
             // set the theme class before paint so dark users never see a light flash
             try {
-                if ((localStorage.getItem("theme") || "light") === "dark") {
+                const demo = /^\/demo(?:\/|$)/.test(window.location.pathname);
+                const theme = demo
+                    ? (sessionStorage.getItem("demo-theme") ?? "system")
+                    : localStorage.getItem("theme");
+                if (
+                    theme === "dark" ||
+                    (theme === "system" &&
+                        window.matchMedia("(prefers-color-scheme: dark)").matches)
+                ) {
                     document.body.classList.add("theme-dark");
                 }
             } catch (e) {

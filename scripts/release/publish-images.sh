@@ -4,7 +4,7 @@ set -euo pipefail
 out=${1:?OCI archive directory}
 [[ ${GITHUB_SHA:?source SHA} =~ ^[a-f0-9]{40}$ ]]
 (cd "$out" && sha256sum --check SHA256SUMS)
-repos=(ghcr.io/alchemmist/monori harbor.socrat.alchemmist.xyz/homelab/monori)
+repos=(ghcr.io/alchemmist/monori harbor.socrat.alchemmist.xyz/monori/monori)
 dest_flags=()
 src_flags=()
 if [[ ${2:-} == --rehearse-local ]]; then

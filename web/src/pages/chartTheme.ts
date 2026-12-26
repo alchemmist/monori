@@ -1,3 +1,6 @@
+import { categoryTotals } from "../engine/analytics.js";
+import type { Id, Snapshot } from "../types.js";
+
 // monori "Mono" categorical palette — an Observable-10 style qualitative set,
 // orange-led so the brand accent leads the series, then distinct hues that stay
 // legible against the near-monochrome UI in both light and dark themes.
@@ -46,3 +49,34 @@ export const cartesian = {
        card edge; "auto" sizes the axis to the longest label */
     yAxisProps: { width: "auto", tickMargin: 6 },
 } as const;
+
+// Use the original hues first. Reserve the last (neutral) swatch for Other.
+function categoryColor(index: number) {
+    const count = PALETTE.length - 1;
+    const hue = PALETTE[index % count]!;
+    const cycle = Math.floor(index / count);
+    if (cycle === 0) return hue;
+    const tone = cycle % 2 === 1 ? "black" : "white";
+    const weight = 24 + 8 * Math.floor((cycle - 1) / 2);
+    return `color-mix(in srgb, ${hue}, ${tone} ${Math.min(weight, 56)}%)`;
+}
+
+// Rank once across the unfiltered ledger, never by the selected year or account.
+export function buildCategoryColors(snapshot: Snapshot) {
+    const colors = new Map<Id, string>();
+    const incomeGroups = new Set(
+        snapshot.groups.filter((g) => g.kind === "income").map((g) => g.id),
+    );
+    for (const kind of ["expense", "income"] as const) {
+        const totals = categoryTotals(snapshot, { kind });
+        totals.forEach(({ id }, index) => colors.set(id, categoryColor(index)));
+        // Refunds can cancel a category's total even when it appears in a single year.
+        let next = totals.length;
+        for (const cat of snapshot.categories) {
+            if (incomeGroups.has(cat.groupId) === (kind === "income") && !colors.has(cat.id)) {
+                colors.set(cat.id, categoryColor(next++));
+            }
+        }
+    }
+    return colors;
+}

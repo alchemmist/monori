@@ -6,6 +6,28 @@ by the pure functions in `web/src/engine/analytics.js`, using **categorized**
 transactions only — uncategorized rows and income categories are handled
 appropriately per chart, and income is excluded from expense analysis.
 
+## Arrange the dashboard
+
+On a wide screen, select the **pencil** next to the account filter. Drag a card by
+its grip, or drag either lower corner to resize it. The dashboard and yearly
+analytics have separate grids. Cards stay in their own section. When you widen
+a card, its neighbor slides sideways if there is room, then moves down.
+Horizontal edges snap to 96 positions across the grid, so two equal cards
+can span the same width as three minimum-width cards.
+
+**Save** stores both sections in your account. Open the dashboard on another
+device or reload it to see the saved layout. If another device saved changes
+first, **Cancel** discards your draft and reloads the latest layout. To restore
+the original positions, choose **Reset layout**, confirm, then **Save**. Narrow
+screens use the standard mobile layout without changing your saved positions.
+
+The first browser with an existing layout imports it only if the account
+has no saved layout. To recover edits saved by an older tab, open Edit layout
+in the same browser, select Load browser layout, review the draft, then Save
+or Cancel. This never replaces the account layout automatically.
+The demo reads legacy layouts until its first save, then uses a separate
+v2 browser key for half steps. Both category chart selections remain local.
+
 ## KPIs
 
 A row of headline numbers:
@@ -54,7 +76,18 @@ Pick a year and get a structured review:
     - **By day of month** — a 1–31 profile of when in the month money goes out.
 - **Top merchants** — the top 10 by spend, with counts. Merchants are grouped by a
   normalized key (uppercased description, digits stripped, first few words).
+- **Top merchants by category** — choose an expense category to rank its top 10
+  merchants for the selected year. Split purchases contribute only the selected
+  category's part; linked refunds reduce their original merchant's spending.
+- **Category spending, all time** — choose an expense category to follow its net
+  monthly spending from its first transaction month to its last, across all years.
+  The axis includes the year, and months without spending between those endpoints
+  are zero. This chart is independent of the annual report's year selector.
+  A dashed linear trend includes zero months and appears for two or more months.
 - **Transaction stats** — count, median expense, and largest single transaction.
+
+The weekday and day-of-month charts share a desktop row and stack consecutively
+on narrow screens. The yearly report table spans the full grid width.
 
 ## Notes on the numbers
 

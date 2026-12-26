@@ -1,4 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { fireEvent } from "@testing-library/react";
+import { cloneElement, type ReactElement } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // Real charts render an SVG whose numbers are unreadable from a test; each one
 // is swapped for a node carrying the exact rows the page computed, so the
@@ -9,17 +11,39 @@ vi.mock("@mantine/charts", () => {
             data,
             series,
             withLegend,
+            withDots,
+            yAxisProps,
+            lineProps,
         }: {
-            data: unknown;
+            data: Array<{ name?: string }>;
             series: Array<{ name: string; label?: string }>;
             withLegend?: boolean;
+            withDots?: boolean;
+            lineProps?: (series: { name: string }) => { strokeWidth: number };
+            yAxisProps?: { tick?: ReactElement<{ payload: { value: string } }> };
         }) {
+            const tick = yAxisProps?.tick;
             return (
                 <div
                     data-testid={testid}
                     data-series={JSON.stringify(data)}
                     data-cols={JSON.stringify(series)}
+                    data-dots={withDots}
+                    data-strokes={
+                        typeof lineProps === "function"
+                            ? series.map((s) => lineProps(s).strokeWidth).join(",")
+                            : undefined
+                    }
                 >
+                    {tick &&
+                        data.map(
+                            (row) =>
+                                row.name != null && (
+                                    <svg key={row.name}>
+                                        {cloneElement(tick, { payload: { value: row.name } })}
+                                    </svg>
+                                ),
+                        )}
                     {withLegend === true && (
                         <div data-testid={`${testid}-legend`}>
                             {series.map((item) => (
@@ -36,6 +60,7 @@ vi.mock("@mantine/charts", () => {
 import AnalyticsPage, { perRowColor } from "./AnalyticsPage.jsx";
 import { renderUI, resetStore, screen, seed, within } from "../test/render.jsx";
 import { computeRange } from "../engine/budget.js";
+import * as analytics from "../engine/analytics.js";
 import { PALETTE, SERIES } from "./chartTheme.js";
 import type { Snapshot, Transaction } from "../types.js";
 import type { SnapshotPatch } from "../test/render.js";
@@ -138,6 +163,172 @@ describe("AnalyticsPage", () => {
     });
 
     describe("year totals", () => {
+        it("requires a loaded ledger before computing history", () => {
+            expect(() =>
+                renderUI(
+                    <AnalyticsPage results={new Map()} firstYear={FIRST_YEAR} lastYear={YEAR} />,
+                ),
+            ).toThrow("Analytics requires a loaded snapshot");
+        });
+
+        it("reports the missing year when budget calculation is incomplete", () => {
+            seedKnownYear();
+            expect(() =>
+                renderUI(
+                    <AnalyticsPage results={new Map()} firstYear={FIRST_YEAR} lastYear={YEAR} />,
+                ),
+            ).toThrow(`Missing budget result for ${YEAR}`);
+        });
+
+        it("starts at the first nonzero plan and dismisses the shared tooltip on scroll or exit", async () => {
+            const { user } = render(
+                seedKnownYear({
+                    budgets: [
+                        { categoryId: 2, year: FIRST_YEAR, month: 1, amount: 0 },
+                        { categoryId: 2, year: PREV, month: 1, amount: 100_00 },
+                    ],
+                }),
+            );
+            await user.click(screen.getByRole("button", { name: String(YEAR) }));
+            await user.click(screen.getByRole("option", { name: "All time" }));
+            expect(chartSeries("Plan vs fact").map((row) => row.month)).toEqual([
+                String(PREV),
+                String(YEAR),
+            ]);
+            const grid = document.querySelector<HTMLElement>(".disc-wrap")!;
+            const cell = grid.querySelector<HTMLElement>(".disc-cell")!;
+            fireEvent.mouseOver(cell);
+            expect(await screen.findByRole("tooltip")).toHaveTextContent(
+                cell.getAttribute("aria-label")!,
+            );
+            fireEvent.mouseOver(grid);
+            expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+            fireEvent.mouseOver(cell);
+            expect(await screen.findByRole("tooltip")).toBeInTheDocument();
+            grid.scrollLeft = 1;
+            fireEvent.scroll(grid);
+            expect(grid).toHaveAttribute("data-scrolled");
+            grid.scrollLeft = 0;
+            fireEvent.scroll(grid);
+            expect(grid).not.toHaveAttribute("data-scrolled");
+            expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+            fireEvent.mouseOver(cell);
+            expect(await screen.findByRole("tooltip")).toBeInTheDocument();
+            fireEvent.mouseLeave(grid);
+            expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+        });
+
+        it("shows a zero monthly average for empty history", async () => {
+            const { user } = render(seed({ transactions: [], budgets: [] }));
+            await user.click(screen.getByRole("button", { name: String(YEAR) }));
+            await user.click(screen.getByRole("option", { name: "All time" }));
+            expect(kpiValue("Avg income / month")).toBe("0 ₽");
+            expect(kpiValue("Net saved")).toBe("0 ₽");
+            expect(kpiValue("Savings rate")).toBe("—");
+            expect(kpiColor("Net saved")).toBe("var(--m-income)");
+            expect(kpiColor("Savings rate")).toBe("var(--m-income)");
+        });
+
+        it("counts elapsed months, past plans and the current month but not future plans", async () => {
+            vi.setSystemTime(new Date(YEAR, 5, 15));
+            try {
+                const { user } = render(
+                    seed({
+                        budgets: [
+                            { categoryId: 2, year: PREV, month: 12, amount: 100_00 },
+                            { categoryId: 2, year: YEAR, month: 1, amount: 20_00 },
+                            { categoryId: 2, year: YEAR, month: 6, amount: 40_00 },
+                            { categoryId: 2, year: YEAR, month: 7, amount: 80_00 },
+                        ],
+                        transactions: [
+                            txn(1, { categoryId: 1, amount: 1600_00, date: `${PREV}-03-01` }),
+                            txn(2, { amount: -100_00, date: `${PREV}-12-15` }),
+                            txn(3, { amount: -60_00, date: `${YEAR}-06-01` }),
+                            txn(4, { amount: -80_00, date: `${YEAR}-07-01` }),
+                            txn(5, { amount: -90_00, date: `${YEAR + 1}-01-01` }),
+                        ],
+                    }),
+                );
+                const pick = async (from: string, to: string) => {
+                    await user.click(screen.getByRole("button", { name: from }));
+                    await user.click(screen.getByRole("option", { name: to }));
+                };
+                expect(kpiValue("Expenses")).toBe("140 ₽");
+                expect(kpiSub("Avg income / month")).toBe("6 months");
+                const current = chartSeries("Categories through the year");
+                expect(current[5]?.["cat-2"]).toBe(60);
+                expect(current[6]?.["cat-2"]).toBeNull();
+                expect(document.querySelectorAll(".disc-cell")[6]).toHaveAttribute(
+                    "aria-label",
+                    "Groceries · Jul: —",
+                );
+                await pick(String(YEAR), String(PREV));
+                expect(kpiSub("Avg income / month")).toBe("12 months");
+                expect(chartSeries("Categories through the year")[11]?.["cat-2"]).toBe(100);
+                expect(document.querySelector(".disc-cell_ok")).toHaveAttribute(
+                    "aria-label",
+                    expect.stringContaining("Dec: 100 / 100"),
+                );
+                await pick(String(PREV), "All time");
+                expect(kpiValue("Net saved")).toBe("1\u00a0440 ₽");
+                expect(kpiSub("Avg income / month")).toBe("16 months");
+                expect(kpiValue("Avg income / month")).toBe("100 ₽");
+                expect(chartSeries("Plan vs fact")).toMatchObject([
+                    { Budgeted: 100, Spent: 100 },
+                    { Budgeted: 60, Spent: 60 },
+                ]);
+                const headers = document.querySelectorAll(".disc-grid thead th");
+                expect(headers[12]).toHaveTextContent(`Dec '${String(PREV).slice(2)}`);
+                expect(headers[13]).toHaveTextContent(`Jan '${String(YEAR).slice(2)}`);
+                const cells = document.querySelectorAll(
+                    ".disc-grid tbody tr:first-child .disc-cell",
+                );
+                expect(cells[17]).toHaveClass("disc-cell_ok");
+                expect(cells[18]).toHaveAttribute("aria-label", expect.stringContaining(": —"));
+                expect(
+                    screen
+                        .getByText("Expenses year over year")
+                        .closest(".chart-card")!
+                        .querySelector("[data-strokes]"),
+                ).toHaveAttribute("data-strokes", "1.5,2");
+                expect(cardChart("Expenses year over year").cols[1]?.color).toBe(PALETTE[1]);
+            } finally {
+                vi.useRealTimers();
+            }
+        });
+
+        it("aggregates the full history and keeps years distinct in charts and envelopes", async () => {
+            const { user } = render(
+                seed({
+                    transactions: [
+                        txn(1, { categoryId: 1, amount: 1000_00, date: `${PREV}-01-01` }),
+                        txn(2, { amount: -100_00, date: `${PREV}-01-03` }),
+                        txn(3, { amount: -250_00, date: `${YEAR}-01-03` }),
+                    ],
+                }),
+            );
+            const select = screen.getByRole("button", { name: String(YEAR) });
+            await user.click(select);
+            await user.click(screen.getByRole("option", { name: "All time" }));
+            expect(kpiValue("Net saved")).toBe("650 ₽");
+            expect(kpiValue("Savings rate")).toBe("65%");
+            expect(chartSeries("Plan vs fact").slice(-2)).toMatchObject([
+                { month: String(PREV), Spent: 100 },
+                { month: String(YEAR), Spent: 250 },
+            ]);
+            expect(chartSeries("Categories by year").slice(-2)).toMatchObject([
+                { "cat-2": 100 },
+                { "cat-2": 250 },
+            ]);
+            expect(
+                document.querySelectorAll(".disc-grid tbody tr:first-child .disc-cell"),
+            ).toHaveLength(24);
+            await user.click(select);
+            await user.click(screen.getByRole("option", { name: String(PREV) }));
+            expect(kpiValue("Net saved")).toBe("900 ₽");
+            expect(chartSeries("Plan vs fact")).toHaveLength(12);
+        });
+
         it("sums the selected year's income, expenses, net and savings rate", () => {
             render(seedKnownYear());
 
@@ -192,9 +383,10 @@ describe("AnalyticsPage", () => {
             const offered = [...document.querySelectorAll<HTMLElement>('[role="option"]')].map(
                 (o) => o.textContent,
             );
-            expect(offered).toEqual(
-                Array.from({ length: YEAR - FIRST_YEAR + 1 }, (_, i) => String(FIRST_YEAR + i)),
-            );
+            expect(offered).toEqual([
+                "All time",
+                ...Array.from({ length: YEAR - FIRST_YEAR + 1 }, (_, i) => String(FIRST_YEAR + i)),
+            ]);
             expect(offered).not.toContain(String(YEAR + 1));
         });
 
@@ -275,6 +467,29 @@ describe("AnalyticsPage", () => {
                 .querySelectorAll<HTMLElement>("td")[1]!
                 .querySelector<HTMLElement>(".disc-cell")!;
 
+        it("compares net purchase cost with the envelope available on the purchase date", () => {
+            render(
+                seed({
+                    budgets: [{ categoryId: 2, year: YEAR, month: 1, amount: 1000_00 }],
+                    transactions: [
+                        txn(1, { categoryId: 2, amount: -2000_00, date: `${YEAR}-01-10` }),
+                        txn(2, {
+                            categoryId: 2,
+                            amount: 1000_00,
+                            date: `${YEAR}-02-01`,
+                            refundOfId: 1,
+                        }),
+                    ],
+                }),
+            );
+            expect(januaryCell("Groceries")).toHaveAttribute(
+                "aria-label",
+                n("Groceries · Jan: 1 000 / 1 000 ₽ (100%)"),
+            );
+            expect(kpiValue("Expenses")).toBe(n("1 000 ₽"));
+            expect(kpiValue("Over budget")).toBe("0 ₽");
+        });
+
         it("paints a mild overrun amber and a heavy one red", () => {
             render(disciplineSeed());
 
@@ -286,7 +501,7 @@ describe("AnalyticsPage", () => {
             render(disciplineSeed());
 
             expect(januaryCell("Groceries")).toHaveAttribute(
-                "title",
+                "aria-label",
                 n("Groceries · Jan: 11 000 / 10 000 ₽ (110%)"),
             );
         });
@@ -368,7 +583,7 @@ describe("AnalyticsPage", () => {
             );
 
             // merchantKey upper-cases and strips digits, so the two OZON rows fold
-            expect(chartSeries("Top merchants")).toEqual([
+            expect(chartSeries("Top merchants ·")).toEqual([
                 { name: "OZON", Spent: 400 },
                 { name: "PEREKRESTOK", Spent: 250 },
             ]);
@@ -443,6 +658,12 @@ describe("AnalyticsPage", () => {
                 }),
             );
 
+            expect(
+                screen
+                    .getByText("Expenses year over year")
+                    .closest(".chart-card")!
+                    .querySelector("[data-strokes]"),
+            ).toHaveAttribute("data-strokes", "1.5,1.5,2");
             const yoy = cardChart("Expenses year over year");
             expect(yoy.cols).toEqual([
                 { name: String(YEAR - 2), color: SERIES.hint },
@@ -642,6 +863,35 @@ describe("AnalyticsPage", () => {
             expect(jan![rent!.name]).toBe(0);
         });
 
+        it("keeps income and expense colors when the leading categories disappear", async () => {
+            const { user } = render(
+                seed({
+                    categories: [
+                        { id: 1, groupId: 1, name: "Salary" },
+                        { id: 2, groupId: 2, name: "Groceries" },
+                        { id: 3, groupId: 2, name: "Rent" },
+                        { id: 4, groupId: 1, name: "Bonus" },
+                    ],
+                    transactions: [
+                        txn(1, { categoryId: 1, amount: 300_00, date: `${YEAR}-01-01` }),
+                        txn(2, { categoryId: 2, amount: -300_00, date: `${YEAR}-01-01` }),
+                        txn(3, { categoryId: 3, amount: -100_00, date: `${YEAR}-01-01` }),
+                        txn(4, { categoryId: 4, amount: 100_00, date: `${YEAR}-01-01` }),
+                        txn(5, { categoryId: 3, amount: -100_00, date: `${PREV}-01-01` }),
+                        txn(6, { categoryId: 4, amount: 100_00, date: `${PREV}-01-01` }),
+                    ],
+                }),
+            );
+            const expense = "Categories through the year";
+            const income = "Income sources through the year";
+            const rent = cardChart(expense).cols.find((c) => c.label === "Rent");
+            const bonus = cardChart(income).cols.find((c) => c.label === "Bonus");
+            await user.click(screen.getByRole("button", { name: String(YEAR) }));
+            await user.click(screen.getByRole("option", { name: String(PREV) }));
+            expect(cardChart(expense).cols).toEqual([rent]);
+            expect(cardChart(income).cols).toEqual([bonus]);
+        });
+
         it("keys named categories as cat-<id> and colors them from the palette", () => {
             render(catSeed());
 
@@ -771,7 +1021,7 @@ describe("AnalyticsPage", () => {
             );
             const cell = cellFor("Groceries", 0);
             expect(cell).toHaveClass("disc-cell_nobudget");
-            expect(cell).toHaveAttribute("title", expect.stringContaining("no budget"));
+            expect(cell).toHaveAttribute("aria-label", expect.stringContaining("no budget"));
         });
 
         it("marks 120% exactly as amber and just over as red", () => {
@@ -809,7 +1059,7 @@ describe("AnalyticsPage", () => {
             expect(feb).toHaveClass("disc-cell");
             expect(feb).not.toHaveClass("disc-cell_ok");
             expect(feb).not.toHaveClass("disc-cell_nobudget");
-            expect(feb).toHaveAttribute("title", n("Groceries · Feb: —"));
+            expect(feb).toHaveAttribute("aria-label", n("Groceries · Feb: —"));
         });
 
         it("prints the ratio percentage and only spells carry-over when it differs", () => {
@@ -830,11 +1080,11 @@ describe("AnalyticsPage", () => {
                 }),
             );
             expect(cellFor("Groceries", 0)).toHaveAttribute(
-                "title",
+                "aria-label",
                 n("Groceries · Jan: 5 000 / 10 000 ₽ (50%)"),
             );
             expect(cellFor("Groceries", 1)).toHaveAttribute(
-                "title",
+                "aria-label",
                 n("Groceries · Feb: 0 / 15 000 ₽ (0%) · budgeted 10 000 + carry-over"),
             );
         });
@@ -915,8 +1165,7 @@ describe("AnalyticsPage", () => {
 
         it("assigns the neutral hint color to the folded Other band", () => {
             // More categories than the palette holds forces an "other" fold; its
-            // series uses SERIES.hint, not a palette hue. Pins the
-            // `r.id == null ? SERIES.hint : PALETTE[...]` branch.
+            // series uses SERIES.hint, not a palette hue.
             const cats = [{ id: 1, groupId: 1, name: "Salary", sort: 1, archived: false }];
             const txs = [];
             const limit = PALETTE.length;
@@ -1102,5 +1351,109 @@ describe("perRowColor", () => {
         expect(fillState(colored)).toEqual({ present: true, value: "var(--row)" });
         expect(fillState(fallback)).toEqual({ present: true, value: "var(--bar)" });
         expect(fillState(omitted)).toEqual({ present: false, value: undefined });
+    });
+});
+
+describe("category analysis", () => {
+    beforeEach(() => {
+        resetStore();
+        localStorage.clear();
+    });
+
+    it("restores the last category independently for each chart after remount", async () => {
+        const snapshot = seedKnownYear();
+        const { user, unmount } = render(snapshot);
+        const [history, merchants] = screen.getAllByRole("button", { name: "Category" });
+        await user.click(history!);
+        await user.click(screen.getByRole("option", { name: "Groceries" }));
+        await user.click(merchants!);
+        await user.click(screen.getByRole("option", { name: "Groceries" }));
+        const card = screen
+            .getByText(`Top merchants by category · ${YEAR}`)
+            .closest<HTMLElement>(".chart-card")!;
+        await user.click(within(card).getByRole("button", { name: "Groceries" }));
+        await user.click(screen.getByRole("option", { name: "Rent" }));
+        unmount();
+        render(snapshot);
+        expect(cardChart("Category spending").cols[0]!.label).toBe("Groceries");
+        expect(chartSeries("Top merchants by category")).toEqual([{ name: "SHOP", Spent: 40000 }]);
+    });
+    afterEach(() => vi.restoreAllMocks());
+
+    it("switches category charts independently and preserves all-time history when the year changes", async () => {
+        const historySpy = vi.spyOn(analytics, "categoryMonthlySeries");
+        const merchantsSpy = vi.spyOn(analytics, "topMerchants");
+        const { user } = render(
+            seed({
+                transactions: [
+                    txn(1, { date: `${PREV}-12-01`, amount: -12345, description: "Old shop" }),
+                    txn(2, { date: `${YEAR}-02-01`, amount: -20000, description: "New shop" }),
+                    txn(3, {
+                        date: `${YEAR}-02-02`,
+                        categoryId: 3,
+                        amount: -90000,
+                        description: "Landlord",
+                    }),
+                ],
+            }),
+        );
+        const history = screen
+            .getByText("Category spending · all time")
+            .closest<HTMLElement>(".chart-card")!;
+        const merchants = screen
+            .getByText(`Top merchants by category · ${YEAR}`)
+            .closest<HTMLElement>(".chart-card")!;
+        expect(
+            within(history).getByText("Pick a category to see its spending history"),
+        ).toBeVisible();
+        expect(
+            within(merchants).getByText("Pick a category to see its top merchants"),
+        ).toBeVisible();
+        expect(historySpy).not.toHaveBeenCalled();
+        expect(merchantsSpy).toHaveBeenCalledTimes(1);
+        expect(merchantsSpy.mock.calls[0]).toHaveLength(3);
+        await user.click(within(history).getByRole("button", { name: "Category" }));
+        expect(screen.queryByRole("option", { name: "Salary" })).not.toBeInTheDocument();
+        await user.click(screen.getByRole("option", { name: "Groceries" }));
+        const closeTo = (value: number): unknown => expect.closeTo(value);
+        const expected = [
+            { month: `${PREV}-12`, Spent: 123.45, Trend: closeTo(69.54) },
+            { month: `${YEAR}-01`, Spent: 0, Trend: closeTo(107.82) },
+            { month: `${YEAR}-02`, Spent: 200, Trend: closeTo(146.09) },
+        ];
+        expect(cardChart("Category spending").data).toEqual(expected);
+        expect(within(history).getByTestId("line-chart")).toHaveAttribute("data-dots", "false");
+        expect(cardChart("Category spending").cols[0]!.label).toBe("Groceries");
+        await user.click(within(merchants).getByRole("button", { name: "Category" }));
+        await user.click(screen.getByRole("option", { name: "Groceries" }));
+        expect(chartSeries("Top merchants by category")).toEqual([
+            { name: "NEW SHOP", Spent: 200 },
+        ]);
+        expect(within(merchants).getByLabelText("New shop")).toHaveTextContent("NEW SHOP");
+        await user.click(screen.getByRole("button", { name: String(YEAR) }));
+        await user.click(screen.getByRole("option", { name: String(PREV) }));
+        expect(chartSeries("Top merchants by category")).toEqual([
+            { name: "OLD SHOP", Spent: 123.45 },
+        ]);
+        expect(cardChart("Category spending").data).toEqual(expected);
+        await user.click(within(merchants).getByRole("button", { name: "Groceries" }));
+        await user.click(screen.getByRole("option", { name: "Rent" }));
+        expect(
+            within(merchants).getByText(`No categorized expenses in this category in ${PREV}`),
+        ).toBeVisible();
+        await user.click(within(history).getByRole("button", { name: "Groceries" }));
+        await user.click(screen.getByRole("option", { name: "Rent" }));
+        expect(cardChart("Category spending").data).toEqual([{ month: `${YEAR}-02`, Spent: 900 }]);
+        expect(within(history).getByTestId("line-chart")).toHaveAttribute("data-dots", "true");
+    });
+
+    it("shows a category-specific empty state for an empty history", async () => {
+        const { user } = render(seed());
+        const card = screen
+            .getByText("Category spending · all time")
+            .closest<HTMLElement>(".chart-card")!;
+        await user.click(within(card).getByRole("button", { name: "Category" }));
+        await user.click(screen.getByRole("option", { name: "Groceries" }));
+        expect(within(card).getByText("No categorized expenses in this category")).toBeVisible();
     });
 });

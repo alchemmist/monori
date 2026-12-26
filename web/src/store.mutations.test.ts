@@ -179,7 +179,7 @@ describe("store demo mutations", () => {
             }),
         });
 
-        await useStore.getState().linkRefund(3, 1);
+        await expect(useStore.getState().linkRefund(3, 1)).rejects.toThrow(/no longer eligible/);
 
         expect(useStore.getState().snapshot!.transactions[2]).not.toHaveProperty("refundOfId");
     });
@@ -282,7 +282,7 @@ describe("store remote mutations", () => {
         window.history.replaceState({}, "", "/app");
         useStore.setState({ snapshot: snapshot(), toast: null, loading: false });
         // fresh spy per test: the counter below is only meaningful if it starts at 0
-        useStore.setState({ load: vi.fn().mockResolvedValue(undefined) });
+        useStore.setState({ load: vi.fn().mockResolvedValue(null) });
     });
 
     /** Actions that only edit the snapshot must not spend a round trip on `load`. */
@@ -342,6 +342,32 @@ describe("store remote mutations", () => {
             refundOfId: null,
             categoryId: 2,
         });
+    });
+
+    it("updates both sides from the confirmed refund target", async () => {
+        useStore.setState({
+            snapshot: buildSnapshot({
+                transactions: [
+                    { id: 10, amount: -100, refundIds: [11] },
+                    { id: 11, amount: 50, refundOfId: 10 },
+                    { id: 12, amount: -100, refundIds: [] },
+                    { id: 13, amount: -25 },
+                ],
+            }),
+        });
+        const unrelated = useStore.getState().snapshot?.transactions[3];
+        const link = vi
+            .spyOn(api, "linkRefund")
+            .mockResolvedValue({ refundOfId: 12, categoryId: 3, refundPartId: "confirmed" });
+        await useStore.getState().linkRefund(11, 10, "requested");
+        expect(link).toHaveBeenCalledWith(11, 10, "requested");
+        expect(useStore.getState().snapshot?.transactions).toMatchObject([
+            { refundIds: [] },
+            { refundOfId: 12, categoryId: 3, refundPartId: "confirmed" },
+            { refundIds: [11] },
+            { id: 13 },
+        ]);
+        expect(useStore.getState().snapshot?.transactions[3]).toBe(unrelated);
     });
 
     it("serializes link and unlink requests for the same refund", async () => {
@@ -455,8 +481,9 @@ describe("store remote mutations", () => {
                 .mockImplementationOnce(() => new Promise((_, reject) => (rejectEdit = reject)))
                 .mockResolvedValue({});
             const pending = useStore.getState().updateTransaction(10, { categoryId: 3 });
+            let newerEdit: Promise<void> | undefined;
             if (action === "new category") {
-                await useStore.getState().updateTransaction(10, { categoryId: 4 });
+                newerEdit = useStore.getState().updateTransaction(10, { categoryId: 4 });
             } else if (action === "relink") {
                 vi.spyOn(api, "linkRefund").mockResolvedValue({ refundOfId: 12, categoryId: 3 });
                 await useStore.getState().linkRefund(11, 12);
@@ -465,7 +492,7 @@ describe("store remote mutations", () => {
                 await useStore.getState().unlinkRefund(11);
             }
             rejectEdit(new Error("older save failed"));
-            await pending;
+            await Promise.all([pending, newerEdit]);
             const rows = useStore.getState().snapshot!.transactions;
             expect(rows.find((row) => row.id === 10)?.categoryId).toBe(
                 action === "new category" ? 4 : 2,
@@ -823,9 +850,150 @@ describe("store remote mutations", () => {
         await s.cancelConnectionSync(7);
         expect(cancel).toHaveBeenCalledExactlyOnceWith(7);
         expect(refreshCount()).toBe(4);
+        for (const call of [2, 3, 4])
+            expect(s.load).toHaveBeenNthCalledWith(call, { preserveView: true });
 
         await s.deleteConnection(7);
         expect(remove).toHaveBeenCalledExactlyOnceWith(7);
         expect(refreshCount()).toBe(5);
     });
+});
+
+it("limits demo refund choices to the exact parts with remaining capacity", async () => {
+    const parts = [
+        { id: 1, uid: "small", categoryId: 2, amount: -100, comment: "" },
+        { id: 2, uid: "large", categoryId: 3, amount: -900, comment: "" },
+    ];
+    useStore.setState({
+        snapshot: buildSnapshot({
+            transactions: [
+                { id: 1, date: "2026-01-01", amount: -1000, description: "Shop", splits: parts },
+                { id: 2, date: "2026-01-02", amount: 500, description: "Shop refund" },
+            ],
+        }),
+    });
+    const store = useStore.getState();
+    const choices = await store.refundSuggestions(2);
+    expect(choices[0]?.splits).toEqual([parts[1]]);
+    await store.linkRefund(2, 1, "large");
+    expect(useStore.getState().snapshot?.transactions[1]).toMatchObject({
+        refundPartId: "large",
+        categoryId: 3,
+    });
+});
+
+it("keeps demo refund capacity scoped to date, currency, transfer status and target", async () => {
+    const ledger = buildSnapshot({
+        accounts: [
+            { id: 1, currency: "RUB" },
+            { id: 2, currency: "USD" },
+        ],
+        transactions: [
+            { id: 1, date: "2026-02-01", accountId: 1, amount: -100, description: "Cafe" },
+            { id: 2, date: "2026-02-01", accountId: 1, amount: 30, description: "Cafe refund" },
+            { id: 3, date: "2026-02-02", accountId: 1, amount: -100, description: "Cafe" },
+            { id: 4, date: "2026-01-01", accountId: 2, amount: -100, description: "Cafe" },
+            {
+                id: 5,
+                date: "2026-01-01",
+                accountId: 1,
+                amount: -100,
+                description: "Cafe",
+                transferId: "pair",
+            },
+            { id: 6, date: "2026-01-01", accountId: 1, amount: -30, description: "Bar" },
+            { id: 7, date: "2026-01-20", accountId: 1, amount: -300, description: "Shop" },
+            {
+                id: 8,
+                date: "2026-02-01",
+                accountId: 1,
+                amount: 80,
+                description: "Cafe refund",
+                refundOfId: 1,
+            },
+            {
+                id: 9,
+                date: "2026-02-01",
+                accountId: 1,
+                amount: 30,
+                description: "Cafe",
+                transferId: "peer",
+            },
+            {
+                id: 10,
+                date: "2026-02-01",
+                accountId: 1,
+                amount: 30,
+                description: "Cafe",
+                splits: [{ id: 1, categoryId: 1, amount: 30, comment: "" }],
+            },
+        ],
+    });
+    useStore.setState({ snapshot: ledger });
+    const store = useStore.getState();
+    expect((await store.refundSuggestions(2)).map((t) => t.id)).toEqual([6]);
+    expect((await store.refundSuggestions(2, true)).map((t) => t.id)).toEqual([7, 6]);
+    expect((await store.refundSuggestions(8, true)).map((t) => t.id)).toEqual([7, 1]);
+    for (const id of [9, 10]) {
+        await expect(store.linkRefund(id, 7)).rejects.toThrow(/no longer eligible/);
+        expect(
+            useStore.getState().snapshot?.transactions.find((t) => t.id === id)?.refundOfId,
+        ).toBeUndefined();
+    }
+});
+
+it("retains the exact split credit reservation when suggesting a second refund", async () => {
+    const parts = [
+        { id: 1, uid: "A", categoryId: 2, amount: -100, comment: "" },
+        { id: 2, uid: "B", categoryId: 3, amount: -100, comment: "" },
+    ];
+    const ledger = buildSnapshot({
+        transactions: [
+            { id: 1, amount: -200, description: "Shop", splits: parts, date: "2026-01-01" },
+            { id: 2, amount: 70, refundOfId: 1, refundPartId: "A", date: "2026-01-02" },
+            { id: 3, amount: 50, description: "Shop refund", date: "2026-01-03" },
+            { id: 4, amount: -50, description: "Other", date: "2026-01-02", splits: [] },
+        ],
+    });
+    useStore.setState({ snapshot: ledger });
+    const suggestions = await useStore.getState().refundSuggestions(3);
+    expect(suggestions.map((t) => t.id)).toEqual([4, 1]);
+    expect(suggestions[1]?.splits).toEqual([parts[1]]);
+});
+
+it("declines stale and fully reserved split choices without changing the existing link", async () => {
+    const ledger = buildSnapshot({
+        transactions: [
+            {
+                id: 1,
+                date: "2026-03-01",
+                amount: -100,
+                splits: [{ id: 7, uid: "used", categoryId: 2, amount: -100, comment: "" }],
+            },
+            { id: 2, date: "2026-03-02", amount: 100, refundOfId: 1, refundPartId: "used" },
+            { id: 3, date: "2026-03-01", amount: -200, categoryId: 3 },
+            { id: 4, date: "2026-03-03", amount: 50, refundOfId: 3, categoryId: 3 },
+        ],
+    });
+    useStore.setState({ snapshot: ledger });
+    const store = useStore.getState();
+    await expect(store.linkRefund(4, 1, "removed")).rejects.toThrow("Split part no longer exists");
+    await expect(store.linkRefund(4, 1, "used")).rejects.toThrow(/no longer eligible/);
+    await expect(store.linkRefund(4, 3, "removed")).rejects.toThrow("Split part no longer exists");
+    await expect(store.linkRefund(4, 999)).rejects.toThrow("Purchase no longer exists");
+    await expect(store.linkRefund(999, 1)).rejects.toThrow("Refund transaction no longer exists");
+    expect(useStore.getState().snapshot).toBe(ledger);
+});
+
+it("does not suggest unrelated purchases when both merchant keys are empty", async () => {
+    useStore.setState({
+        snapshot: buildSnapshot({
+            transactions: [
+                { id: 1, date: "2026-01-01", description: "", amount: -100 },
+                { id: 2, date: "2026-01-02", description: "", amount: 50 },
+            ],
+        }),
+    });
+    expect(await useStore.getState().refundSuggestions(2)).toEqual([]);
+    expect(await useStore.getState().refundSuggestions(2, true)).toHaveLength(1);
 });

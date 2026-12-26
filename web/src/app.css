@@ -7,13 +7,36 @@
     unicode-range: U+306E, U+3082, U+308A;
 }
 
+a {
+    color: inherit;
+}
+
 .layout {
+    --sidebar-width: 208px;
+    --rail-width: 60px;
+
     display: flex;
     min-height: 100vh;
 }
 
+/* The animated nav can overflow its track without resizing the page. */
+@media (width > 760px) {
+    .layout {
+        display: grid;
+        grid-template-columns: var(--sidebar-width) minmax(0, 1fr);
+    }
+
+    .layout:has(> .sidebar_collapsed) {
+        grid-template-columns: var(--rail-width) minmax(0, 1fr);
+    }
+
+    .content {
+        transform-origin: right center;
+    }
+}
+
 .sidebar {
-    width: 208px;
+    width: var(--sidebar-width);
     flex-shrink: 0;
     padding: 20px 12px 0;
     border-right: 1px solid var(--m-sidebar-edge);
@@ -25,11 +48,10 @@
     height: 100vh;
     box-sizing: border-box;
     overflow: hidden auto;
-    transition: width 0.18s ease;
 }
 
 .sidebar_collapsed {
-    width: 60px;
+    width: var(--rail-width);
 }
 
 .sidebar__head {
@@ -117,19 +139,19 @@
     flex-shrink: 0;
 }
 
-.sidebar__item:hover {
+.sidebar__item:not(.sidebar__item_active):hover {
     background: var(--m-surface-hover);
     color: var(--m-text);
 }
 
 .sidebar__item_active {
-    background: var(--m-surface-raised);
-    color: var(--m-text);
+    background: var(--m-accent-soft);
+    color: var(--m-accent);
     font-weight: 600;
 }
 
-.sidebar__item_active > svg {
-    color: var(--m-accent);
+.sidebar__item_active .sidebar__label {
+    color: color-mix(in srgb, var(--m-accent) 70%, var(--m-text));
 }
 
 .sidebar__label {
@@ -230,26 +252,6 @@
     padding: 24px var(--pad-x) var(--pad-b);
 }
 
-.derived-loadscreen {
-    min-height: calc(100vh - 72px);
-    display: grid;
-    place-content: center;
-    justify-items: center;
-    gap: 10px;
-    color: var(--m-text-dim);
-}
-
-.derived-loadscreen__title {
-    margin-top: 4px;
-    color: var(--m-text);
-    font-weight: 600;
-}
-
-.derived-loadscreen__progress {
-    font-size: 12px;
-    color: var(--m-text-faint);
-}
-
 .page-title {
     font-size: 21px;
     font-weight: var(--m-title-weight);
@@ -312,8 +314,18 @@
     border-radius: var(--m-radius-sm);
 }
 
-.demo-banner__link {
+.demo-banner__hide {
     margin-left: auto;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--m-text-faint);
+    font: inherit;
+    text-decoration: underline;
+    cursor: pointer;
+}
+
+.demo-banner__link {
     color: var(--m-accent);
     font-weight: 600;
     text-decoration: none;
@@ -324,35 +336,44 @@
     text-decoration: underline;
 }
 
-/* dockable side tabs (ui/Tab.jsx): pinned to the right edge, collapsible to
-   a strip, stacking side by side; `right` is set inline per tab by the stack
-   registry so open tabs line up instead of overlapping. --ui-tab-w is the
-   expanded width, set inline from the `width` prop (a percentage of the
-   viewport); the card inside reads the same value, so a tab is widened in
-   exactly one place */
+/* The stack measures the visible slot. Only the card face extends underneath
+   the next card, so its rounded corners reveal the card below, not the page. */
 .ui-tab {
+    --tab-radius: 16px;
     position: fixed;
     top: 0;
     bottom: 0;
     width: min(var(--ui-tab-w, 420px), 90vw);
     z-index: 120;
+    padding-left: 1px; /* include the face's left border in the measured slot */
+    left: 100%;
+    --tab-motion: 160ms;
+    animation: ui-tab-in var(--tab-motion) ease-out;
+    transition: transform var(--tab-motion) cubic-bezier(0.2, 0.7, 0.3, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .ui-tab {
+        --tab-motion: 0ms;
+    }
+}
+
+.ui-tab__face {
+    position: absolute;
+    inset: 0 calc(-1 * var(--tab-radius)) 0 0;
     display: flex;
     overflow: hidden;
     background: var(--m-bg);
     border: 1px solid var(--m-border);
     border-right: none;
-    border-radius: 26px 0 0 26px;
+    border-radius: var(--tab-radius) 0 0 var(--tab-radius);
     box-shadow:
         -4px 0 14px rgb(0 0 0 / 4%),
         -16px 0 40px rgb(0 0 0 / 5%);
-    animation: ui-tab-in 0.3s cubic-bezier(0.22, 0.85, 0.35, 1) both;
-    transition:
-        width 0.25s ease,
-        right 0.25s ease;
 }
 
 /* tabs use the same dark canvas token as the document body */
-.theme-dark .ui-tab {
+.theme-dark .ui-tab__face {
     background: var(--m-canvas);
     box-shadow:
         -4px 0 14px rgb(0 0 0 / 12%),
@@ -361,16 +382,20 @@
 
 @keyframes ui-tab-in {
     from {
-        transform: translateX(100%);
-    }
-
-    to {
-        transform: translateX(0);
+        translate: 100% 0;
     }
 }
 
-.ui-tab_collapsed {
-    width: 34px;
+/* Park only a strip plus the overlap on the compositor. Keep the full face
+   during collapse so the editor slides behind its neighbour before clipping. */
+.ui-tab_collapsed:not(.ui-tab_animating) {
+    width: var(--tab-strip);
+}
+
+/* Hide parked editors after the slide, keeping their drafts and scroll state. */
+.ui-tab_collapsed .ui-tab__inner {
+    visibility: hidden;
+    transition: visibility 0s var(--tab-motion);
 }
 
 /* the drag handle on the left edge: a 4px hairline widened to a 10px hit area
@@ -404,7 +429,7 @@
     transition: none;
 }
 
-/* while the width animates the strip and inner are both "wrong" targets —
+/* while the stack slides the strip and inner are both "wrong" targets —
    ignore the pointer so hover styles can't flash mid-transition */
 .ui-tab_animating {
     pointer-events: none;
@@ -415,20 +440,31 @@
 .ui-tab__strip {
     position: absolute;
     inset: 0 auto 0 0;
-    width: 34px;
+    width: var(--tab-strip);
     display: flex;
     flex-direction: column;
     align-items: center;
     gap: 10px;
     padding: 14px 0;
-    background: inherit;
+    background-color: inherit;
+    background-image: linear-gradient(var(--m-accent-soft), transparent 180px);
     border: none;
     cursor: pointer;
     color: var(--m-text-dim);
     opacity: 0;
     pointer-events: none;
-    transition: opacity 0.15s ease;
+    transition: opacity var(--tab-motion) ease;
     z-index: 1;
+}
+
+/* Continue the strip gradient under the curve without widening its hit area. */
+.ui-tab__strip::after {
+    content: "";
+    position: absolute;
+    inset: 0 auto 0 100%;
+    width: var(--tab-radius);
+    background: inherit;
+    pointer-events: none;
 }
 
 .ui-tab_collapsed .ui-tab__strip {
@@ -455,6 +491,7 @@
 /* pinned to the expanded width so collapsing slides the card out of view
    instead of reflowing its content mid-animation */
 .ui-tab__inner {
+    container: tab / inline-size;
     flex: none;
     width: min(var(--ui-tab-w, 420px), 90vw);
     display: flex;
@@ -471,6 +508,9 @@
 }
 
 .ui-tab__title {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-size: 16px;
     font-weight: var(--m-title-weight);
     white-space: nowrap;
 }
@@ -483,8 +523,8 @@
 .ui-tab__icon-btn {
     display: grid;
     place-items: center;
-    width: 28px;
-    height: 28px;
+    width: 34px;
+    height: 34px;
     background: none;
     border: none;
     border-radius: var(--m-radius-sm);
@@ -498,6 +538,8 @@
 }
 
 .ui-tab__content {
+    container: tab-content / inline-size;
+    overflow-wrap: anywhere;
     flex: 1;
     overflow-y: auto;
     display: flex;
@@ -508,10 +550,44 @@
 
 .ui-tab__footer {
     display: flex;
+    flex-wrap: wrap;
     justify-content: flex-end;
     gap: 8px;
     padding: 14px 20px;
     border-top: 1px solid var(--m-border-soft);
+}
+
+.ui-tab__content > *,
+.ui-tab__footer > * {
+    min-width: 0;
+    max-width: 100%;
+}
+
+@container tab (width < 300px) {
+    .ui-tab__head,
+    .ui-tab__content,
+    .ui-tab__footer {
+        padding-inline: 10px;
+    }
+
+    .ui-tab__head {
+        flex-wrap: wrap;
+    }
+
+    .ui-tab__head-actions {
+        margin-left: auto;
+    }
+
+    .ui-tab__title {
+        white-space: normal;
+        overflow-wrap: anywhere;
+    }
+}
+
+@container tab-content (width < 210px) {
+    .ui-tab__content .mantine-SegmentedControl-root {
+        flex-direction: column;
+    }
 }
 
 /* the running echo of what the add-transaction tab has just entered */
@@ -526,6 +602,7 @@
 
 .addtx-recent__row {
     display: flex;
+    flex-wrap: wrap;
     align-items: baseline;
     justify-content: space-between;
     gap: 12px;
@@ -569,7 +646,12 @@
 /* ---------- mobile: sidebar becomes a bottom tab bar ---------- */
 @media (width <= 760px) {
     .layout {
+        --tab-bar-height: calc(49px + env(safe-area-inset-bottom, 0px));
         flex-direction: column;
+    }
+
+    .layout:has(.content > .page-loader) {
+        min-height: 100dvh;
     }
 
     .sidebar,
@@ -577,10 +659,10 @@
         position: fixed;
         inset: auto 0 0;
         width: 100%;
-        height: auto;
+        height: var(--tab-bar-height);
         flex-direction: row;
         gap: 0;
-        padding: 4px 4px calc(4px + env(safe-area-inset-bottom, 0px));
+        padding: 2px 4px calc(2px + env(safe-area-inset-bottom, 0px));
         border-right: none;
         border-top: 1px solid var(--m-border);
         background: var(--m-surface);
@@ -602,25 +684,27 @@
         flex-direction: column;
         align-items: center;
         justify-content: center;
-        gap: 3px;
-        padding: 6px 2px;
+        min-width: 0;
+        gap: 2px;
+        padding: 0;
         border-radius: var(--m-radius-sm);
     }
 
-    .sidebar__item_active {
-        background: transparent;
-        color: var(--m-accent);
+    .sidebar__item > svg {
+        width: 20px;
+        height: 20px;
     }
 
     .sidebar__label,
     .sidebar_collapsed .sidebar__label {
-        display: block;
-        font-size: 11px;
+        opacity: 1;
+        font-size: 10px;
+        line-height: 12px;
     }
 
     .content {
         --pad-x: 14px;
-        --pad-b: calc(72px + env(safe-area-inset-bottom, 0px));
+        --pad-b: var(--tab-bar-height);
         padding: 14px var(--pad-x) var(--pad-b);
     }
 

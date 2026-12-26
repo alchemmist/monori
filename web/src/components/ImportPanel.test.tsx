@@ -116,6 +116,28 @@ describe("ImportPanel", () => {
         await waitFor(() => expect(close).toHaveBeenCalled());
     });
 
+    it("assigns one account to all rows and checks duplicates in one request", async () => {
+        const rows = [
+            { date: "2026-07-03", description: "Shop", amount: -500, accountId: null },
+            { date: "2026-07-04", description: "Cafe", amount: -300, accountId: 1, card: "*0012" },
+        ];
+        vi.spyOn(api, "importPreview").mockResolvedValue({ rows, errors: [] });
+        const dups = vi
+            .spyOn(api, "importDuplicates")
+            .mockResolvedValue({ duplicates: [true, false] });
+        const commit = vi
+            .spyOn(useStore.getState(), "commitImport")
+            .mockResolvedValue({ inserted: 1 });
+        const { container, user } = renderUI(<ImportPanel onClose={vi.fn()} />);
+        upload(container);
+        await user.click(await screen.findByRole("button", { name: "Set account for all rows" }));
+        await user.click(await screen.findByRole("option", { name: "Cash" }));
+        expect(dups).toHaveBeenCalledTimes(1);
+        expect(dups).toHaveBeenCalledWith(rows.map((row) => ({ ...row, accountId: 2 })));
+        await user.click(await screen.findByRole("button", { name: "Import 1" }));
+        expect(commit).toHaveBeenCalledWith([{ ...rows[1], accountId: 2, duplicate: false }]);
+    });
+
     it("blocks import until every row has an account and re-checks duplicates on change", async () => {
         vi.spyOn(api, "importPreview").mockResolvedValue({
             rows: [
@@ -190,7 +212,7 @@ describe("ImportPanel", () => {
         expect(screen.getByRole("button", { name: "Uncategorized" })).toBeInTheDocument();
     });
 
-    it("offers income and expense categories for positive amounts", async () => {
+    it("offers only income categories for positive amounts", async () => {
         seed({
             accounts,
             transactions: [
@@ -223,7 +245,78 @@ describe("ImportPanel", () => {
 
         await user.click(screen.getByRole("button", { name: "Uncategorized" }));
         expect(await screen.findByRole("option", { name: "Salary" })).toBeInTheDocument();
-        expect(screen.getByRole("option", { name: "Groceries" })).toBeInTheDocument();
+        expect(screen.queryByRole("option", { name: "Groceries" })).not.toBeInTheDocument();
+    });
+
+    it("withholds refund hints until older credits have loaded", async () => {
+        const snapshot = seed({
+            accounts,
+            transactions: [{ id: 7, date: "2026-07-01", description: "Shop", amount: -10000 }],
+        });
+        useStore.setState({ snapshot: { ...snapshot, transactionsTotal: 2 } });
+        vi.spyOn(api, "importPreview").mockResolvedValue({
+            rows: [
+                {
+                    date: "2026-07-03",
+                    card: "",
+                    description: "Shop refund",
+                    amount: 2400,
+                    accountId: 1,
+                    categoryId: null,
+                    duplicate: false,
+                },
+            ],
+            errors: [],
+        });
+        const { container } = renderUI(<ImportPanel onClose={vi.fn()} />);
+        upload(container);
+        await screen.findByText("Shop refund");
+        expect(screen.queryByText(/looks like a refund of/i)).not.toBeInTheDocument();
+        useStore.setState({ snapshot: { ...snapshot, transactionsTotal: 1 } });
+        expect(await screen.findByText("looks like a refund of Shop")).toBeInTheDocument();
+    });
+
+    it.each([
+        ["same day", {}, {}, true],
+        ["earlier refund", {}, { date: "2026-06-30" }, false],
+        ["duplicate", {}, { duplicate: true }, false],
+        ["other currency", {}, { accountId: 2 }, false],
+        ["unassigned account", {}, { accountId: null }, true],
+        ["transfer", { transferId: "linked" }, {}, false],
+        ["hidden credit", { refundIds: Array.of(8), refundAmounts: { 8: 9000 } }, {}, false],
+    ] as const)("checks import refund eligibility: %s", async (_, purchase, credit, eligible) => {
+        seed({
+            accounts: [accounts[0]!, { ...accounts[1]!, currency: "USD" }],
+            transactions: [
+                {
+                    id: 7,
+                    accountId: 1,
+                    date: "2026-07-01",
+                    description: "Shop",
+                    amount: -10000,
+                    ...purchase,
+                },
+            ],
+        });
+        vi.spyOn(api, "importPreview").mockResolvedValue({
+            rows: [
+                {
+                    date: "2026-07-01",
+                    card: "",
+                    description: "Shop refund",
+                    amount: 2400,
+                    accountId: 1,
+                    categoryId: null,
+                    duplicate: false,
+                    ...credit,
+                },
+            ],
+            errors: [],
+        });
+        const { container } = renderUI(<ImportPanel onClose={vi.fn()} />);
+        upload(container);
+        await screen.findByText("Shop refund");
+        expect(screen.queryByText(/looks like a refund of/i) !== null).toBe(eligible);
     });
 
     it("does not overbook a purchase across import refund hints", async () => {

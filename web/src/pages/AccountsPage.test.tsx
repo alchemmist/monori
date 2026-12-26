@@ -1,8 +1,10 @@
+import { act, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import TabHost from "../components/TabHost.jsx";
 import AccountsPage from "./AccountsPage.jsx";
 import {
     atDemo,
+    buildSnapshot,
     demo,
     fireEvent,
     renderUI,
@@ -48,6 +50,31 @@ describe("AccountsPage", () => {
         vi.clearAllMocks();
         vi.mocked(api.connectionsAvailable).mockResolvedValue([]);
         vi.spyOn(api, "reconcileHistory").mockResolvedValue([]);
+        vi.mocked(api.accountTransactionCount).mockImplementation(async (id) => {
+            const { snapshot, hiddenTx } = useStore.getState();
+            return [...snapshot!.transactions, ...(hiddenTx ?? [])].filter(
+                (t) => t.accountId === id,
+            ).length;
+        });
+    });
+
+    it("keeps the account list mounted until a refresh completes", () => {
+        atDemo();
+        const snapshot = demo();
+        renderUI(<AccountsPage />);
+        const first = row(snapshot.accounts[0]!.name);
+        act(() => {
+            useStore.setState({
+                snapshot: { ...snapshot, accounts: [] },
+                txProgress: { loaded: 1, total: 2 },
+            });
+        });
+        expect(first).toBeVisible();
+        expect(first.closest("[inert]")).not.toBeNull();
+        act(() => {
+            useStore.setState({ txProgress: null });
+        });
+        expect(first).not.toBeInTheDocument();
     });
 
     it("lists the demo accounts under the page heading", () => {
@@ -80,6 +107,109 @@ describe("AccountsPage", () => {
         expect(useStore.getState().tabs).toEqual(
             expect.arrayContaining([expect.objectContaining({ kind: "account-edit", props: {} })]),
         );
+    });
+
+    it("identifies tracking balances in the list and explains them in the editor", async () => {
+        seed({
+            accounts: [account(1, { name: "Vault", type: "cash", offBudget: true }), account(2)],
+            transactions: [{ id: 1, accountId: 1, amount: 100, date: "2026-01-01" }],
+        });
+        const { user } = renderUI(
+            <>
+                <AccountsPage />
+                <TabHost />
+            </>,
+        );
+        expect(screen.getByText("Off budget")).toHaveClass("tag_info");
+        expect(screen.getByText("Cash")).toBeVisible();
+        expect(screen.getByText("On budget")).toBeVisible();
+        expect(screen.getByText("Card")).toHaveClass("tag_unknown");
+        await openMenu(user, "Vault");
+        await user.click(await screen.findByRole("menuitem", { name: "Edit" }));
+        const checkbox = await screen.findByRole("checkbox", { name: "Exclude from budget" });
+        expect(checkbox).toBeChecked();
+        expect(checkbox).toBeDisabled();
+    });
+
+    it("allows a new savings account to be excluded without changing its type", async () => {
+        seed();
+        const { user } = renderUI(
+            <>
+                <AccountsPage />
+                <TabHost />
+            </>,
+        );
+        await user.click(screen.getByRole("button", { name: /New account/ }));
+        const checkbox = await screen.findByRole("checkbox", { name: "Exclude from budget" });
+        expect(checkbox).not.toBeChecked();
+        await user.click(checkbox);
+        await user.click(screen.getByRole("button", { name: /Type.*Other/ }));
+        expect(screen.queryByRole("option", { name: /tracking/i })).not.toBeInTheDocument();
+        await user.click(screen.getByRole("option", { name: "Savings" }));
+        expect(checkbox).toBeChecked();
+    });
+
+    it("does not delete before counting unloaded hidden history", async () => {
+        seed({ accounts: [account(1), account(2)], transactions: [] });
+        useStore.setState({ hiddenTx: null });
+        const remove = vi.spyOn(useStore.getState(), "deleteAccount").mockResolvedValue();
+        let resolveCount!: (total: number) => void;
+        vi.mocked(api.accountTransactionCount).mockReturnValue(
+            new Promise((resolve) => {
+                resolveCount = resolve;
+            }),
+        );
+        const { user } = renderUI(<AccountsPage />);
+        await openMenu(user, "Account 1");
+        await user.click(await screen.findByRole("menuitem", { name: "Delete" }));
+        expect(screen.getByRole("button", { name: "Delete" })).toBeDisabled();
+        await user.click(screen.getByRole("button", { name: "Delete" }));
+        expect(remove).not.toHaveBeenCalled();
+        expect(screen.getByText("Counting transactions…")).toBeVisible();
+        expect(api.accountTransactionCount).toHaveBeenCalledExactlyOnceWith(1);
+        await act(async () => resolveCount(1001));
+        expect(screen.getByText(/1001 transactions belong/)).toBeVisible();
+        expect(screen.getByRole("button", { name: "Delete" })).toBeDisabled();
+        expect(useStore.getState().hiddenTx).toBeNull();
+        await user.click(screen.getByRole("button", { name: /Move to/ }));
+        await user.click(screen.getByRole("option", { name: "Account 2" }));
+        await user.click(screen.getByRole("button", { name: "Delete" }));
+        expect(remove).toHaveBeenCalledExactlyOnceWith(1, 2);
+    });
+
+    it.each(["Edit", "Delete"])("respects hidden history on %s", async (action) => {
+        seed({
+            accounts: [
+                account(1),
+                account(2, { name: "Vault", offBudget: true }),
+                account(3, { name: "Reserve", offBudget: true }),
+            ],
+            transactions: [],
+        });
+        useStore.setState({
+            hiddenTx: buildSnapshot({
+                transactions: [
+                    { id: 7, accountId: 2, date: "2026-01-02", amount: 300, hidden: true },
+                ],
+            }).transactions,
+        });
+        const { user } = renderUI(
+            <>
+                <AccountsPage />
+                <TabHost />
+            </>,
+        );
+        await openMenu(user, "Vault");
+        await user.click(await screen.findByRole("menuitem", { name: action }));
+        if (action === "Edit") {
+            expect(
+                await screen.findByRole("checkbox", { name: "Exclude from budget" }),
+            ).toBeDisabled();
+            return;
+        }
+        await user.click(await screen.findByRole("button", { name: /Move to/ }));
+        expect(screen.getByRole("option", { name: "Reserve" })).toBeVisible();
+        expect(screen.queryByRole("option", { name: "Account 1" })).not.toBeInTheDocument();
     });
 
     describe("balances", () => {
@@ -150,8 +280,8 @@ describe("AccountsPage", () => {
 
             const tags = (name: string) =>
                 [...row(name).querySelectorAll<HTMLElement>(".tag")].map((t) => t.textContent);
-            expect(tags("Everyday")).toEqual(["Card"]);
-            expect(tags("Rainy day")).toEqual(["Savings", "archived"]);
+            expect(tags("Everyday")).toEqual(["Card", "On budget"]);
+            expect(tags("Rainy day")).toEqual(["Savings", "On budget", "archived"]);
         });
 
         it("only calls a connection synced when it really is connected", () => {
@@ -170,7 +300,7 @@ describe("AccountsPage", () => {
             });
             renderUI(<AccountsPage />);
 
-            const connTag = (name: string) => row(name).querySelectorAll<HTMLElement>(".tag")[1];
+            const connTag = (name: string) => row(name).querySelectorAll<HTMLElement>(".tag")[2];
             expect(connTag("Working")).toHaveTextContent("synced");
             expect(connTag("Working")).toHaveClass("tag_success");
             expect(connTag("Broken")).toHaveTextContent("error");
@@ -196,17 +326,14 @@ describe("AccountsPage", () => {
             );
         });
 
-        it.each([
-            ["Connect bank", "Bank sync"],
-            ["Delete", "Delete Card"],
-        ])("opens the %s dialog", async (action, title) => {
+        it("opens the delete dialog", async () => {
             seed({ accounts: [account(1, { name: "Card" })] });
             const { user } = renderUI(<AccountsPage />);
 
             await openMenu(user, "Card");
-            await user.click(await screen.findByRole("menuitem", { name: action }));
+            await user.click(await screen.findByRole("menuitem", { name: "Delete" }));
 
-            expect(screen.getByRole("dialog")).toHaveTextContent(title);
+            expect(screen.getByRole("dialog")).toHaveTextContent("Delete Card");
         });
 
         it("names the connection action after whether one already exists", async () => {
@@ -279,6 +406,8 @@ describe("AccountsPage", () => {
             await user.click(await screen.findByRole("menuitem", { name: "Delete" }));
 
             expect(screen.getByRole("dialog")).toHaveTextContent("2");
+            await user.click(screen.getByRole("button", { name: "Cancel" }));
+            expect(screen.queryByRole("dialog")).toBeNull();
         });
     });
 
@@ -657,7 +786,7 @@ describe("AccountsPage", () => {
             });
             renderUI(<AccountsPage />);
 
-            expect(row("Orphan").querySelectorAll<HTMLElement>(".tag")).toHaveLength(1);
+            expect(row("Orphan").querySelectorAll<HTMLElement>(".tag")).toHaveLength(2);
             expect(
                 row("Orphan").querySelector<HTMLElement>(".account-row__main")!,
             ).not.toHaveTextContent("synced");
@@ -670,7 +799,7 @@ describe("AccountsPage", () => {
             });
             renderUI(<AccountsPage />);
 
-            expect(row("Manual").querySelectorAll<HTMLElement>(".tag")).toHaveLength(1);
+            expect(row("Manual").querySelectorAll<HTMLElement>(".tag")).toHaveLength(2);
         });
 
         it("falls back to the raw type when it has no friendly label", () => {
@@ -679,7 +808,7 @@ describe("AccountsPage", () => {
 
             expect(
                 [...row("Odd").querySelectorAll<HTMLElement>(".tag")].map((t) => t.textContent),
-            ).toEqual(["crypto"]);
+            ).toEqual(["crypto", "On budget"]);
         });
 
         it("labels each known account type", () => {
@@ -725,20 +854,146 @@ describe("AccountsPage", () => {
             );
         });
 
-        it("hands the existing connection to the connection dialog", async () => {
+        it("waits for the account snapshot before restoring a bank sync tab", async () => {
+            useStore.setState({ snapshot: null });
+            useStore.getState().openTab("bank-sync", { accountId: 1 }, "bank-sync:1");
+            renderUI(<TabHost />);
+            expect(useStore.getState().tabs).toHaveLength(1);
+            expect(api.connectionsAvailable).not.toHaveBeenCalled();
+            act(() => {
+                const snapshot = seed({ accounts: [account(1)] });
+                delete snapshot.connections;
+                useStore.setState({ snapshot });
+            });
+            expect(await screen.findByText("Bank sync — Account 1")).toBeVisible();
+            expect(api.syncConnection).not.toHaveBeenCalled();
+            fireEvent.click(screen.getByRole("button", { name: "Close Bank sync" }));
+            expect(useStore.getState().tabs).toHaveLength(0);
+        });
+
+        it("keeps a single sync running across collapse and navigation without taking focus", async () => {
+            seed({
+                connections: [
+                    { id: 3, status: "connected", lastSync: null },
+                    { id: 7, status: "connected", lastSync: null },
+                ],
+                accounts: [account(1, { connectionId: 7 })],
+            });
+            let answer!: () => void;
+            const sync = vi.spyOn(useStore.getState(), "syncConnection").mockImplementation(
+                () =>
+                    new Promise((resolve) => {
+                        answer = () => resolve({ status: "awaiting_sms", cancelRunId: "saved" });
+                    }),
+            );
+            const cancel = vi
+                .spyOn(useStore.getState(), "cancelConnectionSync")
+                .mockResolvedValue();
+            const { user, rerender } = renderUI(
+                <>
+                    <AccountsPage />
+                    <TabHost />
+                </>,
+            );
+            for (let i = 0; i < 2; i++) {
+                await openMenu(user, "Account 1");
+                await user.click(await screen.findByRole("menuitem", { name: "Bank sync" }));
+            }
+            expect(screen.queryByRole("dialog")).toBeNull();
+            expect(useStore.getState().tabs.map((t) => t.props)).toEqual([{ accountId: 1 }]);
+            await user.click(await screen.findByRole("button", { name: "Sync now" }));
+            expect(await screen.findByText("Syncing…")).toBeVisible();
+            await user.click(screen.getByRole("button", { name: "Collapse Bank sync" }));
+            rerender(
+                <>
+                    <main tabIndex={-1}>
+                        <input aria-label="Transaction search" />
+                    </main>
+                    <TabHost />
+                </>,
+            );
+            const search = screen.getByLabelText("Transaction search");
+            await user.type(search, "Lunch");
+            await act(async () => answer());
+            expect(search).toHaveFocus();
+            await user.click(screen.getByRole("button", { name: "Expand Bank sync" }));
+            expect(screen.getByLabelText("SMS code")).toBeVisible();
+            expect(search).toHaveValue("Lunch");
+            expect(sync).toHaveBeenCalledExactlyOnceWith(7);
+            expect(cancel).not.toHaveBeenCalled();
+            await user.click(screen.getByRole("button", { name: "Close Bank sync" }));
+            expect(cancel).toHaveBeenCalledExactlyOnceWith(7, "saved");
+            expect(screen.getByRole("main")).toHaveFocus();
+        });
+
+        it("hands the existing connection to the bank sync tab", async () => {
             seed({
                 connections: [{ id: 1, status: "connected", lastSync: null }],
                 accounts: [account(1, { name: "Card", connectionId: 1 })],
             });
-            const { user } = renderUI(<AccountsPage />);
+            const { user } = renderUI(
+                <>
+                    <AccountsPage />
+                    <TabHost />
+                </>,
+            );
 
             await openMenu(user, "Card");
             await user.click(await screen.findByRole("menuitem", { name: "Bank sync" }));
 
-            // with a real connection the dialog opens on the ready step, not credentials
-            const dialog = await screen.findByRole("dialog");
+            await screen.findByText("Last sync");
+            const dialog = screen.getByRole("complementary");
             expect(dialog).toHaveTextContent("Last sync");
             expect(dialog).not.toHaveTextContent("Connect & sync");
+            await user.click(screen.getByRole("button", { name: "Close Bank sync" }));
+            await waitFor(() =>
+                expect(row("Card").querySelector(".account-row__actions button")).toHaveFocus(),
+            );
+        });
+
+        it("returns focus to the originating menu even when opened without prior focus", async () => {
+            seed({ accounts: [account(1), account(2)] });
+            const { user } = renderUI(
+                <>
+                    <AccountsPage />
+                    <TabHost />
+                </>,
+            );
+            const trigger = row("Account 1").querySelector<HTMLButtonElement>(
+                ".account-row__actions button",
+            )!;
+            fireEvent.click(trigger);
+            await user.click(await screen.findByRole("menuitem", { name: "Connect bank" }));
+            expect(await screen.findByText("Bank sync — Account 1")).toBeVisible();
+            expect(screen.queryByRole("dialog")).toBeNull();
+            await user.click(await screen.findByRole("button", { name: "Close Bank sync" }));
+            await waitFor(() => expect(screen.queryByRole("complementary")).toBeNull());
+            await act(
+                async () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())),
+            );
+            expect(trigger).toHaveFocus();
+        });
+
+        it("closes without focusing another account when the current row disappears", async () => {
+            seed({ accounts: [account(1), account(2)] });
+            const { user } = renderUI(
+                <>
+                    <AccountsPage />
+                    <TabHost />
+                </>,
+            );
+            await openMenu(user, "Account 1");
+            await user.click(await screen.findByRole("menuitem", { name: "Connect bank" }));
+            await screen.findByRole("complementary");
+            act(() => {
+                seed({ accounts: [account(2)] });
+            });
+            await waitFor(() => expect(screen.queryByRole("complementary")).toBeNull());
+            expect(useStore.getState().tabs).toEqual([]);
+            expect(document.activeElement).toBe(document.body);
+            expect(
+                row("Account 2").querySelector(".account-row__actions button"),
+            ).not.toHaveFocus();
         });
 
         it("opens a new blank account tab with its own key", async () => {

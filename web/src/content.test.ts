@@ -81,7 +81,14 @@ describe("mermaidCharts", () => {
 describe("section navigation", () => {
     it("finds known sections and leaves unknown slugs undefined", () => {
         expect(sectionBySlug("budgeting")).toMatchObject({ title: "Budgeting" });
+        expect(sectionBySlug("mcp")?.body).toContain("## Get a personal token");
         expect(sectionBySlug("missing")).toBeUndefined();
+    });
+
+    it("includes the sync support matrix and adapter guide in the built docs", () => {
+        expect(sectionBySlug("sync-history")?.body).toContain("## Support matrix");
+        expect(sectionBySlug("connector-guide")?.body).toContain("## Live verification checklist");
+        expect(neighbors("sync-history").prev?.slug).toBe("accounts");
     });
 
     it("returns neighboring pages with edge sentinels", () => {

@@ -11,13 +11,17 @@ end, so there is no floating-point rounding anywhere.
 
 - [Getting started](getting-started.md) — run it locally or deploy with Docker.
 - [Configuration](configuration.md) — environment variables and the database file.
+- [Choosing what to sync](sync-history.md) — bank support, dates, partial results and recovery.
+- [Adding a bank connector](connector-guide.md) — offline examples, contracts and verification.
 - [Budgeting](budgeting.md) — the envelope model, how the math works, using the grid.
 - [Transactions](transactions.md) — the ledger, filters, categorization, manual edits.
 - [Accounts & transfers](accounts.md) — multiple accounts, transfers, reconcile.
 - [Currencies](currencies.md) — per-transaction currency, the reporting currency, exchange rates.
 - [Importing statements](importing.md) — the statement format, auto-categorization, dedup.
+- [Bank sync design](bank-sync.md) — proposed period contract and legacy import limitations.
 - [Migrating from a spreadsheet](migration.md) — one-shot import of a YNAB-style workbook.
 - [Dashboard & analytics](dashboard-analytics.md) — charts and the annual report.
+- [Connect an MCP agent](mcp.md) — personal tokens, setup and revocation.
 - [REST API](api.md) — every endpoint, request and response shapes, auth.
 - [Data model](data-model.md) — the SQLite schema and the money representation.
 - [Development](development.md) — the tech stack, the `make` targets, testing.

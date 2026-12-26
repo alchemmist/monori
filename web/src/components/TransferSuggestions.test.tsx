@@ -1,3 +1,4 @@
+import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import TransferSuggestions from "./TransferSuggestions.jsx";
 import { renderUI, resetStore, screen, seed, tx, waitFor } from "../test/render.jsx";
@@ -65,14 +66,74 @@ describe("TransferSuggestions", () => {
         seed({ accounts });
     });
 
-    const render = (props = {}) => renderUI(<TransferSuggestions onClose={vi.fn()} {...props} />);
+    const render = (props = {}) =>
+        renderUI(
+            <MemoryRouter>
+                <TransferSuggestions onClose={vi.fn()} {...props} />
+            </MemoryRouter>,
+        );
+
+    it.each(["From", "To"])(
+        "requires %s account correction before merging a same-account suggestion",
+        async (side) => {
+            const { linkTransfer } = stub({
+                suggestions: { rows: [pair], transactions: [outTx, { ...inTx, accountId: 1 }] },
+            });
+            const { user } = render();
+            expect(await screen.findByRole("button", { name: "Merge" })).toBeDisabled();
+            await user.click(screen.getByRole("button", { name: new RegExp(`${side} account`) }));
+            await user.click(await screen.findByRole("option", { name: "Cash", hidden: true }));
+            await user.click(screen.getByRole("button", { name: "Merge" }));
+            expect(linkTransfer).toHaveBeenCalledWith(10, 11, {
+                [side === "From" ? "fromAccountId" : "toAccountId"]: 2,
+                originalAccounts: [1, 1],
+                accountNames: side === "From" ? ["Cash", "Card"] : ["Card", "Cash"],
+            });
+        },
+    );
+
+    it("explains why a same-account pair cannot be merged", async () => {
+        stub({ suggestions: { rows: [pair], transactions: [outTx, { ...inTx, accountId: 1 }] } });
+        const { user } = render();
+        const merge = await screen.findByRole("button", { name: "Merge" });
+        await user.hover(merge.parentElement!);
+        expect(await screen.findByRole("tooltip")).toHaveTextContent(
+            "Choose two different accounts to merge",
+        );
+    });
+
+    it("keeps both edits inline and submits only the final route", async () => {
+        const { linkTransfer } = stub();
+        const { user } = render();
+        const merge = await screen.findByRole("button", { name: "Merge" });
+        await user.click(screen.getByRole("button", { name: /From account/ }));
+        await user.click(await screen.findByRole("option", { name: "Cash", hidden: true }));
+        expect(merge).toBeDisabled();
+        await user.click(screen.getByRole("button", { name: /To account/ }));
+        await user.click(await screen.findByRole("option", { name: "Card", hidden: true }));
+        expect(linkTransfer).not.toHaveBeenCalled();
+        await user.click(merge);
+        expect(linkTransfer).toHaveBeenCalledWith(10, 11, {
+            originalAccounts: [1, 2],
+            accountNames: ["Cash", "Card"],
+            fromAccountId: 2,
+            toAccountId: 1,
+        });
+    });
 
     it("scans, then lists a suggested pair with its route and dates", async () => {
-        stub();
+        stub({
+            suggestions: { rows: [{ ...pair, currency: "EUR" }], transactions: [outTx, inTx] },
+        });
         render();
         expect(screen.getByText("Looking for pairs…")).toBeInTheDocument();
         expect(await screen.findByText("Card")).toBeInTheDocument();
+        expect(screen.getByRole("link", { name: "Show pair in transactions" })).toHaveAttribute(
+            "href",
+            expect.stringContaining("/transactions?transferPair=10,11"),
+        );
         expect(screen.getByText("Cash")).toBeInTheDocument();
+        expect(screen.getByText("50 €")).toBeInTheDocument();
         expect(screen.getByText("2 days apart", { exact: false })).toBeInTheDocument();
         expect(screen.getByText("ATM out → ATM in")).toBeInTheDocument();
     });
@@ -128,10 +189,17 @@ describe("TransferSuggestions", () => {
 
     it("notifies when a mutation fails and keeps the pair", async () => {
         const s = stub();
-        s.linkTransfer.mockRejectedValue(new Error("offline"));
+        let fail!: (error: Error) => void;
+        s.linkTransfer.mockReturnValue(
+            new Promise((_, reject) => {
+                fail = reject;
+            }),
+        );
         const { user } = render();
         await screen.findByText("Card");
         await user.click(screen.getByRole("button", { name: "Merge" }));
+        expect(screen.getByRole("button", { name: "Merge" })).toBeDisabled();
+        fail(new Error("offline"));
         await waitFor(() =>
             expect(s.notify).toHaveBeenCalledWith({
                 title: "Failed to update the pair",
@@ -139,7 +207,7 @@ describe("TransferSuggestions", () => {
                 content: "Error: offline",
             }),
         );
-        expect(screen.getByRole("button", { name: "Merge" })).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Merge" })).toBeEnabled();
     });
 
     it("notifies when the suggestion fetch fails", async () => {
@@ -173,7 +241,7 @@ describe("TransferSuggestions", () => {
             date: "2026-03-01T00:00:00",
         });
         const oddIn = tx(31, {
-            accountId: 99,
+            accountId: 98,
             amount: 700,
             description: "",
             date: "2026-03-02T00:00:00",
@@ -190,12 +258,12 @@ describe("TransferSuggestions", () => {
         expect(screen.getByRole("button", { name: "Merge" })).toBeInTheDocument();
     });
 
-    it("closes via the Done action", async () => {
+    it("closes via the tab header", async () => {
         stub({ suggestions: { rows: [], transactions: [] } });
         const close = vi.fn();
         const { user } = render({ onClose: close });
         await screen.findByText(/Nothing to merge/);
-        await user.click(screen.getByRole("button", { name: "Done" }));
+        await user.click(screen.getByRole("button", { name: "Close Find transfers" }));
         expect(close).toHaveBeenCalled();
     });
 });

@@ -1,10 +1,12 @@
 import type { z } from "zod";
+import type { BudgetYearResult } from "./engine/budget.js";
 import type {
     accountSchema,
     budgetCellSchema,
     categoryGroupSchema,
     categorySchema,
     connectionSchema,
+    receiptReportSchema,
     snapshotSchema,
     transactionPageSchema,
     transactionSchema,
@@ -35,11 +37,13 @@ export type SnapshotResponse = z.infer<typeof snapshotSchema>;
 export type TransactionPageResponse = z.infer<typeof transactionPageSchema>;
 export type UserResponse = z.infer<typeof userSchema>;
 export type ThemeMode = "light" | "dark";
+export type ThemePreference = ThemeMode | "system";
 
 export interface Account {
     id: Id;
     name: string;
     type: string;
+    offBudget?: boolean;
     icon: string;
     color: string;
     iconImage: string | null;
@@ -74,6 +78,7 @@ export interface Category {
 }
 
 export interface TransactionSplit {
+    uid?: string | null | undefined;
     id: Id | string;
     categoryId: Id;
     amount: number;
@@ -82,13 +87,15 @@ export interface TransactionSplit {
 }
 
 export interface Transaction {
+    bankUrl?: string | undefined;
     id: Id;
     date: string;
     amount: number;
-    currency?: string;
     baseAmount?: number | null;
     accountAmount?: number;
     description: string;
+    currency?: string | undefined;
+    card?: string | undefined;
     bankCategory: string;
     mcc?: string;
     categoryId: Id | null;
@@ -99,6 +106,7 @@ export interface Transaction {
     hidden?: boolean;
     splits?: TransactionSplit[];
     refundOfId?: Id | null;
+    refundPartId?: string | null | undefined;
     refundIds?: Id[];
     refundAmounts?: Record<string, number>;
 }
@@ -117,6 +125,8 @@ export interface Transfer {
     origin: string;
     note: string;
     createdAt?: string | null;
+    outCategoryId?: Id | null;
+    inCategoryId?: Id | null;
 }
 
 export interface Connection {
@@ -140,7 +150,19 @@ export interface ReconcileEvent {
     adjustmentTxId: Id | null;
 }
 
+export interface BudgetView {
+    initial?: { year: number; results: Map<number, BudgetYearResult> };
+    original: Snapshot;
+    packet: Uint8Array;
+    start: number;
+    floor: number;
+    first: number;
+    last: number;
+    counts: Record<string, number>;
+}
+
 export interface Snapshot {
+    budgetView?: BudgetView;
     demoReconciles?: Record<Id, ReconcileEvent[]>;
     accounts: Account[];
     groups: CategoryGroup[];
@@ -248,6 +270,7 @@ export interface ToastMessage {
 }
 
 export interface TransactionPage {
+    rowCount?: number;
     total: number;
     rows: Transaction[];
 }
@@ -257,11 +280,12 @@ export interface TransactionCreate {
     amount: number;
     accountId: Id;
     description?: string;
+    card?: string;
+    currency?: string;
     bankCategory?: string;
     mcc?: string;
     categoryId?: Id | null;
     comment?: string;
-    currency?: string;
 }
 
 export type TransactionPatch = Partial<
@@ -288,12 +312,21 @@ export type CategoryCreate = Pick<Category, "name" | "groupId"> &
 export type CategoryPatch = Partial<Omit<Category, "id" | "sort">>;
 
 export interface TransferCreate {
+    categoryId?: Id;
     fromAccountId: Id;
     toAccountId: Id;
     amount: number;
     toAmount?: number;
     date: string;
     comment?: string;
+}
+
+export interface TransferReview {
+    categoryId?: Id;
+    originalAccounts: [Id, Id];
+    accountNames: [string, string];
+    fromAccountId?: Id;
+    toAccountId?: Id;
 }
 
 export interface TransferPair {
@@ -313,8 +346,8 @@ export interface TransferSuggestion extends TransferPair {
 export interface ImportRow {
     date: string;
     amount: number;
-    currency?: string;
     description: string;
+    currency?: string | undefined;
     bankCategory?: string;
     mcc?: string;
     categoryId?: Id | null;
@@ -346,7 +379,21 @@ interface ConnectorParameter {
     help?: string;
 }
 
+export type PeriodCalendar = Record<
+    | Extract<ManualSyncPeriod, { kind: "preset" }>["value"]
+    | "today"
+    | "timezone"
+    | "last_month_end",
+    string
+>;
+
 export interface AvailableConnector {
+    scheduleSync?: boolean;
+    backgroundSync?: boolean;
+    archiveSync?: boolean;
+    verifiedRefresh?: boolean;
+    browserPreview?: boolean;
+    manualPeriods?: PeriodCalendar;
     bank: string;
     kind: string;
     label: string;
@@ -354,9 +401,61 @@ export interface AvailableConnector {
     accountParams: ConnectorParameter[];
 }
 
+export type ManualSyncPeriod =
+    | { kind: "all_available" }
+    | { kind: "incremental" }
+    | { kind: "next_gap"; start: string; end: string }
+    | { kind: "custom"; start: string; end: string }
+    | {
+          kind: "preset";
+          value:
+              | "last_7_days"
+              | "last_30_days"
+              | "this_month"
+              | "last_month"
+              | "last_3_months"
+              | "this_year";
+      };
+
+export type SyncCommand =
+    | { period: ManualSyncPeriod; key: string | undefined; accountId?: Id }
+    | { runId: string }
+    | { challengeId: string; code: string };
+
+export interface SyncProgress {
+    runId: string;
+    stage:
+        | "running"
+        | "awaiting_user"
+        | "retry_wait"
+        | "completed"
+        | "partial"
+        | "failed"
+        | "cancelled"
+        | "interrupted";
+    sourceCount: number;
+    committedSources: number;
+    inserted: number;
+    skipped: number;
+    windows?: {
+        total: number;
+        committed: number;
+        last: NonNullable<SyncResult["periods"]>[number] | null;
+    };
+}
+
 export interface SyncResult {
+    receipts?: z.infer<typeof receiptReportSchema>;
+    cancelRunId?: string;
+    challengeId?: string;
+    periods?: Array<{
+        accountId: Id;
+        requested: { start: string; end: string };
+        outcome: "complete" | "empty" | "partial";
+    }>;
     status: string;
     message?: string | null;
+    challenge?: SyncChallenge | null;
     inserted?: number;
     skipped?: number;
     accounts?: Array<{
@@ -370,6 +469,15 @@ export interface SyncResult {
     dateFrom?: string | null;
     dateTo?: string | null;
     unmappedTails?: Array<{ tail: string; rows: number }>;
+}
+
+export interface SyncChallenge {
+    kind: "code" | "captcha" | "account" | "pin" | "year" | "phrase";
+    accounts: string[];
+    prompt: string;
+    codeLength: number | null;
+    imageUrl: string | null;
+    canResend: boolean;
 }
 
 interface WorkbookSlot {

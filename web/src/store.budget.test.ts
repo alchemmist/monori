@@ -53,7 +53,9 @@ describe("fillBudgetForward", () => {
             amount: 25_000,
         }));
         expect(count).toBe(9);
-        expect(api.bulkBudgets).toHaveBeenCalledWith(cells);
+        expect(api.bulkBudgets).toHaveBeenCalledWith(
+            cells.map((cell) => ({ ...cell, expectedAmount: cell.month === 4 ? 10000 : 0 })),
+        );
         expect(
             useStore
                 .getState()
@@ -133,7 +135,10 @@ describe("setBudgets", () => {
 
         await useStore.getState().setBudgets(cells);
 
-        expect(bulk).toHaveBeenCalledExactlyOnceWith(cells);
+        expect(bulk).toHaveBeenCalledExactlyOnceWith([
+            { ...cells[0], expectedAmount: 25000 },
+            { ...cells[1], expectedAmount: 10000 },
+        ]);
         expect(useStore.getState().snapshot!.budgets).toEqual([
             { categoryId: 8, year: 2027, month: 4, amount: 5_000 },
             { categoryId: 7, year: 2027, month: 3, amount: 40_000 },
@@ -384,17 +389,18 @@ describe("copyBudgetYear", () => {
 
         const write = useStore.getState().setBudget(7, 2027, 3, 30_000);
         await vi.waitFor(() => expect(api.putBudget).toHaveBeenCalledOnce());
-        useStore.getState().logout();
-        localStorage.setItem("monori_token", "same-token");
-        rejectWrite?.(new Error("old write failed"));
-
-        await expect(write).rejects.toThrow("old write failed");
         expect(useStore.getState().snapshot!.budgets).toContainEqual({
             categoryId: 7,
             year: 2027,
             month: 3,
             amount: 30_000,
         });
+        useStore.getState().logout();
+        localStorage.setItem("monori_token", "same-token");
+        rejectWrite?.(new Error("old write failed"));
+
+        await expect(write).rejects.toThrow("old write failed");
+        expect(useStore.getState().snapshot).toBeNull();
         expect(useStore.getState().toast).toBeNull();
     });
 
@@ -484,6 +490,7 @@ describe("copyBudgetYear", () => {
         const queued = useStore.getState().setBudget(7, 2027, 4, 20_000);
         useStore.getState().logout();
         localStorage.setItem("monori_token", "user-b");
+        useStore.setState({ snapshot: buildSnapshot() });
         finishWrite?.({ ok: true });
 
         await expect(running).rejects.toThrow("session changed");
@@ -821,4 +828,49 @@ describe("copyBudgetYear", () => {
 
         expect(useStore.getState().snapshot!.budgets).toBe(before);
     });
+});
+
+it("retains a newer optimistic edit and submits the completed bulk value as its baseline", async () => {
+    vi.spyOn(api, "bulkBudgets").mockResolvedValue({ set: 1 });
+    const put = vi.spyOn(api, "putBudget").mockResolvedValue({ ok: true });
+    const cell = { categoryId: 7, year: 2027, month: 3 };
+    const bulk = useStore.getState().setBudgets([{ ...cell, amount: 30000 }]);
+    const single = useStore.getState().setBudget(7, 2027, 3, 40000);
+    await Promise.all([bulk, single]);
+    expect(put).toHaveBeenCalledWith({ ...cell, amount: 40000, expectedAmount: 30000 });
+    expect(useStore.getState().snapshot?.budgets).toContainEqual({ ...cell, amount: 40000 });
+});
+
+it("does not resurrect a bulk assignment after a newer optimistic deletion", async () => {
+    vi.spyOn(api, "bulkBudgets").mockResolvedValue({ set: 1 });
+    const put = vi.spyOn(api, "putBudget").mockResolvedValue({ ok: true });
+    const cell = { categoryId: 7, year: 2027, month: 3 };
+    const bulk = useStore.getState().setBudgets([{ ...cell, amount: 30000 }]);
+    const single = useStore.getState().setBudget(7, 2027, 3, 0);
+    await Promise.all([bulk, single]);
+    expect(put).toHaveBeenCalledWith({ ...cell, amount: 0, expectedAmount: 30000 });
+    expect(useStore.getState().snapshot?.budgets).toHaveLength(2);
+});
+
+it("rejects bulk completion after the active session changes", async () => {
+    vi.spyOn(api, "bulkBudgets").mockImplementation(async () => {
+        localStorage.setItem("monori_token", "another-session");
+        return { set: 1 };
+    });
+    const before = useStore.getState().snapshot;
+    await expect(
+        useStore.getState().setBudgets([{ categoryId: 7, year: 2027, month: 3, amount: 30000 }]),
+    ).rejects.toThrow(/session changed/);
+    expect(useStore.getState().snapshot).toBe(before);
+});
+
+it("restores absence after a committed bulk deletion and rejected optimistic edit", async () => {
+    vi.spyOn(api, "bulkBudgets").mockResolvedValue({ set: 1 });
+    vi.spyOn(api, "putBudget").mockRejectedValue(new Error("conflict"));
+    const bulk = useStore
+        .getState()
+        .setBudgets([{ categoryId: 7, year: 2027, month: 3, amount: 0 }]);
+    const edit = useStore.getState().setBudget(7, 2027, 3, 200);
+    await Promise.allSettled([bulk, edit]);
+    expect(useStore.getState().snapshot?.budgets.map((b) => b.month)).toEqual([4, 4]);
 });

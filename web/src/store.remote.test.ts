@@ -29,12 +29,74 @@ const snap = () => useStore.getState().snapshot!;
 beforeEach(() => {
     window.history.replaceState({}, "", "/app");
     useStore.setState({ snapshot: base(), toast: null, loading: false });
-    useStore.setState({ load: vi.fn().mockResolvedValue(undefined) });
+    useStore.setState({ load: vi.fn().mockResolvedValue(null) });
 });
 
 afterEach(() => {
     window.history.replaceState({}, "", "/");
     vi.restoreAllMocks();
+});
+
+it("reloads only when background dispatch returns an immediate result", async () => {
+    const run = {
+        runId: "saved",
+        stage: "running",
+        sourceCount: 1,
+        committedSources: 0,
+        inserted: 0,
+        skipped: 0,
+    } as const;
+    const done = { status: "connected", inserted: 2, skipped: 0 } as const;
+    const send = vi
+        .spyOn(api, "backgroundSync")
+        .mockResolvedValueOnce(run)
+        .mockResolvedValueOnce(done);
+    const { backgroundSync, load } = useStore.getState();
+    const request = { runId: run.runId };
+    expect(await backgroundSync(7, request)).toEqual(run);
+    expect(load).not.toHaveBeenCalled();
+    expect(send).toHaveBeenCalledWith(7, request);
+    expect(await backgroundSync(7, request)).toEqual(done);
+    expect(load).toHaveBeenCalledExactlyOnceWith({ preserveView: true });
+    window.history.replaceState({}, "", "/demo");
+    await expect(backgroundSync(7, request)).rejects.toThrow(/not available/);
+    expect(send).toHaveBeenCalledTimes(2);
+});
+
+it("delivers bank challenges before refreshing the ledger", async () => {
+    const question = { status: "awaiting_sms" } as const;
+    vi.spyOn(api, "syncConnection").mockResolvedValue(question);
+    vi.spyOn(api, "submitConnectionSms").mockResolvedValue(question);
+    vi.spyOn(api, "backgroundSync").mockResolvedValue(question);
+    const store = useStore.getState();
+    expect(await store.syncConnection(7)).toEqual(question);
+    expect(await store.submitConnectionSms(7, "0000")).toEqual(question);
+    expect(await store.backgroundSync(7, { runId: "saved" })).toEqual(question);
+    expect(store.load).not.toHaveBeenCalled();
+});
+
+it("reports failed refreshes separately from successful bank requests", async () => {
+    const done = { status: "connected", inserted: 2, skipped: 0 } as const;
+    vi.spyOn(api, "syncConnection").mockResolvedValue(done);
+    vi.spyOn(api, "submitConnectionSms").mockResolvedValue(done);
+    vi.spyOn(api, "backgroundSync").mockResolvedValue(done);
+    vi.spyOn(api, "cancelConnectionSync").mockResolvedValue({ cancelled: 7 });
+    const store = useStore.getState();
+    const notify = vi.spyOn(store, "notify");
+    await store.syncConnection(7);
+    expect(notify).not.toHaveBeenCalled();
+    vi.mocked(store.load).mockResolvedValue("View changed.");
+    expect(await store.syncConnection(7)).toEqual(done);
+    expect(await store.submitConnectionSms(7, "0000")).toEqual(done);
+    expect(await store.backgroundSync(7, { runId: "saved" })).toEqual(done);
+    await store.cancelConnectionSync(7, "saved");
+    expect(notify).toHaveBeenCalledTimes(4);
+    expect(notify).toHaveBeenCalledWith({
+        title: "Bank request succeeded, but refresh failed",
+        theme: "warning",
+        content: "View changed. Reload the page to refresh transactions and balances.",
+    });
+    expect(useStore.getState().snapshot).toBe(store.snapshot);
 });
 
 describe("optimistic edits outside the demo", () => {
@@ -46,6 +108,7 @@ describe("optimistic edits outside the demo", () => {
             year: 2026,
             month: 1,
             amount: 35,
+            expectedAmount: 20,
         });
         expect(snap().budgets).toEqual([{ categoryId: 4, year: 2026, month: 1, amount: 35 }]);
     });
@@ -79,7 +142,7 @@ describe("optimistic edits outside the demo", () => {
         expect(patch).toHaveBeenCalledExactlyOnceWith(2, { categoryId: 9 });
 
         useStore.getState().setTxCategory(2, null);
-        expect(patch).toHaveBeenLastCalledWith(2, { categoryId: 0 });
+        await vi.waitFor(() => expect(patch).toHaveBeenLastCalledWith(2, { categoryId: 0 }));
         expect(snap().transactions[0]!.categoryId).toBeNull();
     });
 

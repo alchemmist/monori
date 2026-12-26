@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
     amountInput,
+    exactAmountInput,
+    parseExactRub,
     fmtDate,
     groupAmount,
     money,
@@ -11,6 +13,12 @@ import {
     rubExact,
 } from "./format.js";
 
+it("round trips exact kopecks up to the safe integer limit", () => {
+    for (const value of [1, -10, 7036874417766401, Number.MAX_SAFE_INTEGER])
+        expect(parseExactRub(exactAmountInput(value))).toBe(value);
+    expect(parseExactRub("90071992547409.92")).toBeNull();
+    expect(parseExactRub("1.234")).toBeNull();
+});
 const NB = "\u00a0";
 
 describe("groupAmount", () => {
@@ -134,6 +142,17 @@ describe("parseRub", () => {
         expect(parseRub("abc")).toBeNull();
     });
 
+    it("parses editor separators and large amounts without floating point rounding", () => {
+        expect(parseExactRub("-,5")).toBe(-50);
+        expect(parseExactRub("+.5")).toBe(50);
+        expect(parseRub("12,")).toBe(1200);
+        expect(parseRub("70 368 744 177 664,01")).toBe(7036874417766401);
+        expect(parseRub("90 071 992 547 409,92")).toBeNull();
+        expect(parseExactRub(".")).toBeNull();
+        expect(parseExactRub("1.2.3")).toBeNull();
+        expect(parseExactRub("1.2.")).toBeNull();
+    });
+
     it("handles negatives", () => {
         expect(parseRub("-450,50")).toBe(-45050);
     });
@@ -144,4 +163,10 @@ describe("fmtDate", () => {
         expect(fmtDate("2026-03-05")).toBe("05.03.2026");
         expect(fmtDate("2026-12-31T12:00:00")).toBe("31.12.2026");
     });
+});
+
+it("accepts unsigned leading separators and signed trailing separators", () => {
+    expect(parseExactRub(".5")).toBe(50);
+    expect(parseExactRub("-12,")).toBe(-1200);
+    expect(parseExactRub("+12.")).toBe(1200);
 });

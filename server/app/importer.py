@@ -23,6 +23,7 @@ from pydantic.dataclasses import dataclass as pydantic_dataclass
 
 from monori.server.app.connectors.base import SyncRow
 from monori.server.app.currencies import DEFAULT_CURRENCY, normalize
+from monori.server.app.value_types import bank_amount
 
 type ImportValue = str | int | bool | None
 type RuleValue = str | list[str] | int
@@ -71,6 +72,7 @@ HEADER_ALIASES = {
     "сумма платежа": "amount",
     "сумма в валюте счёта": "amount",
     "сумма в валюте счета": "amount",
+    "operation currency": "op_currency",
     "transaction currency": "op_currency",
     "валюта операции": "op_currency",
     "payment currency": "currency",
@@ -78,12 +80,16 @@ HEADER_ALIASES = {
     "валюта счёта": "currency",
     "валюта счета": "currency",
     "currency": "currency",
+    "валюта": "currency",
     "номер карты": "card",
     "card number": "card",
     "статус": "status",
     "status": "status",
     "категория по-умолчанию": "bank_category",
     "category": "bank_category",
+    "категория": "bank_category",
+    "категория по умолчанию": "bank_category",
+    "bank category": "bank_category",
     "mcc": "mcc",
     "описание": "description",
     "description": "description",
@@ -139,11 +145,11 @@ class ImportRow:
     bank_category: str
     mcc: str
     card: str
-    currency: str | None = None
     account_id: int | None = None
     category_id: int | None = None
     duplicate: bool = False
     hash: str = ""
+    currency: str = ""
 
     @overload
     def __getitem__(self, key: Literal["date"]) -> str: ...
@@ -294,13 +300,9 @@ def parse_date(raw: str) -> datetime | None:
 
 def parse_amount_kop(raw: str) -> int | None:
     """'-1 500,00' -> -150000 kopecks."""
-    s = str(raw).strip().replace("\u00a0", "").replace(" ", "").replace(",", ".")
-    if not s or s in ("-", "."):
-        return None
-    try:
-        return round(round(float(s), 2) * 100)
-    except ValueError:
-        return None
+    decimal = "".join(raw.split()).replace(",", ".")
+    decimal = re.sub(r"^([+-]?)\.(?=[0-9])", r"\g<1>0.", decimal)
+    return bank_amount(re.sub(r"^([+-]?[0-9]+)\.$", r"\1", decimal))
 
 
 def tx_hash(
@@ -321,12 +323,21 @@ def tx_hash(
     ).hexdigest()
 
 
-def parse_statement(text: str) -> tuple[list[ImportRow], list[ParseError]]:
+def masked_card(value: str) -> str:
+    """Keep only a four-digit card suffix, including leading zeroes."""
+    tail = re.search(r"[0-9]{4}$", re.sub(r"[ -]", "", value.strip()))
+    return "*" + tail[0] if tail else ""
+
+
+def parse_statement(
+    text: str, *, delimiter: str | None = None
+) -> tuple[list[ImportRow], list[ParseError]]:
     """
     Handle Returns (rows, errors). Each row: dict with date (ISO), amount (kopecks),.
 
     description, bank_category, mcc. Accepts both pasted statement rows and a.
-    full bank CSV export — a header row is skipped, not reported. Hashes are
+    full bank CSV export — a header row is skipped, not reported. Validated exports
+    can pin their delimiter; pasted lines retain per-line detection. Hashes are
     not computed here — the account is not known yet; ingestion derives the
     account-scoped hash on insert.
     """
@@ -336,21 +347,17 @@ def parse_statement(text: str) -> tuple[list[ImportRow], list[ParseError]]:
     for ln, line in enumerate(text.splitlines(), 1):
         if not line.strip():
             continue
-        delim = "\t" if "\t" in line else ";" if ";" in line else ","
-        parts = [p.strip() for p in next(csv.reader([line], delimiter=delim))]
-        normalized = [part.lower() for part in parts]
-        if parts and (
-            parts[0].lower() in HEADER_FIRST_CELLS
-            or (
-                any(part in HEADER_ALIASES for part in normalized) and "дата операции" in normalized
-            )
-        ):
-            header_map = {
+        delim = delimiter or ("\t" if "\t" in line else ";" if ";" in line else ",")
+        parts = [p.strip() for p in next(csv.reader([line.lstrip("\ufeff")], delimiter=delim))]
+        if not rows and header_map is None and parts and not DATE_RE.fullmatch(parts[0]):
+            fields = {
                 field: index
-                for index, part in enumerate(normalized)
-                if (field := HEADER_ALIASES.get(part)) is not None
+                for index, part in enumerate(parts)
+                if (field := HEADER_ALIASES.get(part.lower())) is not None
             }
-            continue
+            if parts[0].lower() in HEADER_FIRST_CELLS or {"op_date", "op_amount"} <= fields.keys():
+                header_map = fields
+                continue
         if len(parts) < MIN_STATEMENT_COLUMNS:
             errors.append(ParseError(ln, f"expected >=12 columns, got {len(parts)}", line[:200]))
             continue
@@ -425,20 +432,12 @@ def categorize(
     amount_kop: int,
     rules: Mapping[str, list[CategoryRule]],
 ) -> int | None:
-    """
-    Handle Returns category_id or None.
-
-    An inflow is income first — but a merchant's money coming back is a refund,
-    and a refund belongs in the envelope it left, or the category quietly reads
-    as more spent than it was. So a positive amount that matches no income
-    keyword still gets to match the expense keywords.
-    """
+    """Only explicit refund links can assign a purchase category to an inflow."""
     desc = description.lower()
     if not desc or amount_kop == 0:
         return None
-    for side in ("IN", "OUT") if amount_kop > 0 else ("OUT",):
-        for rule in rules[side]:
-            for kw in rule.keywords:
-                if kw in desc:
-                    return rule.category_id
+    for rule in rules["IN" if amount_kop > 0 else "OUT"]:
+        for kw in rule.keywords:
+            if kw in desc:
+                return rule.category_id
     return None

@@ -1,9 +1,13 @@
 import { Link } from "react-router-dom";
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type CSSProperties } from "react";
-import { Button } from "@mantine/core";
+import { Button, Checkbox } from "@mantine/core";
 import { TrashBin } from "@gravity-ui/icons";
 import { isDemo, useStore } from "../store.js";
-import { parseRub, money, amountInput } from "../format.js";
+import { api } from "../api.js";
+import { DateField } from "./TransactionDateFilter.jsx";
+import { useDateField } from "./useDateField.js";
+import { reconciliationDelta } from "../engine/kernel.js";
+import { exactAmountInput, parseExactRub } from "../format.js";
 import { ACCOUNT_ICONS, ACCOUNT_COLORS, DEFAULT_ACCOUNT_COLOR } from "./accountIcons.js";
 import { DEFAULT_CURRENCY, currencyOptions } from "../currencies.js";
 import AccountBadge from "./AccountBadge.jsx";
@@ -81,15 +85,20 @@ export function AccountEditTab({
 
     const [name, setName] = useState(account.name ?? "");
     const [type, setType] = useState(account.type ?? "other");
+    const [offBudget, setOffBudget] = useState(account.offBudget ?? false);
+    const hidden = useStore((s) => s.hiddenTx);
+    const hasHistory =
+        !isNew &&
+        (snapshot.transactions.some((t) => t.accountId === account.id) ||
+            hidden?.some((t) => t.accountId === account.id) === true);
     const [icon, setIcon] = useState(account.icon ?? "wallet");
     const [color, setColor] = useState(account.color ?? DEFAULT_ACCOUNT_COLOR);
     const [image, setImage] = useState(account.iconImage ?? "");
     const [currency, setCurrency] = useState(account.currency ?? DEFAULT_CURRENCY);
     const currencies = useMemo(() => currencyOptions(account.currency), [account.currency]);
-    const [opening, setOpening] = useState(amountInput(account.openingBalance ?? 0));
-    const [openingDate, setOpeningDate] = useState(
-        account.openingDate?.slice(0, 10) ?? (isNew ? today() : ""),
-    );
+    const [opening, setOpening] = useState(exactAmountInput(account.openingBalance ?? 0));
+    const dateField = useDateField(account.openingDate?.slice(0, 10) ?? (isNew ? today() : ""));
+    const openingDate = dateField.value;
     const [tails, setTails] = useState((account.cardTails ?? []).join(", "));
     const [busy, setBusy] = useState(false);
     const fileRef = useRef<HTMLInputElement>(null);
@@ -106,8 +115,8 @@ export function AccountEditTab({
     };
 
     const apply = async () => {
-        if (!name.trim()) return;
-        const openingBalance = parseRub(opening);
+        if (!name.trim() || dateField.invalid) return;
+        const openingBalance = parseExactRub(opening);
         if (openingBalance == null) {
             notify({ title: "Opening balance is not a number", theme: "danger" });
             return;
@@ -117,6 +126,7 @@ export function AccountEditTab({
             const body = {
                 name: name.trim(),
                 type,
+                offBudget,
                 icon,
                 color,
                 iconImage: image,
@@ -148,7 +158,12 @@ export function AccountEditTab({
             strip={isNew ? "New account" : (account.name ?? "Account")}
             onClose={onClose}
             footer={
-                <Button onClick={() => void apply()} loading={busy} disabled={!name.trim()}>
+                <Button
+                    data-enter-submit
+                    onClick={() => void apply()}
+                    loading={busy}
+                    disabled={!name.trim() || dateField.invalid}
+                >
                     {isNew ? "Create" : "Save"}
                 </Button>
             }
@@ -161,6 +176,17 @@ export function AccountEditTab({
                     autoFocus
                 />
                 <FSelect label="Type" value={type} onChange={setType} data={ACCOUNT_TYPES} />
+                <Checkbox
+                    label="Exclude from budget"
+                    checked={offBudget}
+                    disabled={hasHistory}
+                    onChange={(event) => setOffBudget(event.currentTarget.checked)}
+                    description={
+                        hasHistory
+                            ? "Budget participation cannot change after transactions exist."
+                            : "Keep the balance visible without adding it to Available to budget."
+                    }
+                />
                 <div>
                     <div className="appearance-head">
                         <Txt tone="secondary" caption>
@@ -255,12 +281,10 @@ export function AccountEditTab({
                     onChange={setOpening}
                     placeholder="0"
                 />
-                <FTextInput
+                <DateField
                     label="Opening date"
-                    type="date"
-                    value={openingDate}
-                    onChange={(e) => setOpeningDate(e.target.value)}
-                    title="When the account was opened — its opening balance counts as income of that month on the Budget page"
+                    field={dateField}
+                    title="When the account was opened"
                 />
                 <FTextInput
                     label="Card tails"
@@ -282,24 +306,51 @@ export function AccountEditTab({
 export function AccountDeleteDialog({
     account,
     accounts,
-    txCount,
     onClose,
 }: {
     account: Account;
     accounts: Account[];
-    txCount: number;
     onClose: () => void;
 }) {
-    const { deleteAccount, notify } = useStore();
-    const others = accounts.filter((a) => a.id !== account.id);
-    const [target, setTarget] = useState(others[0] ? String(others[0].id) : "");
+    const { deleteAccount, notify, snapshot, hiddenTx } = useStore();
+    const [txCount, setTxCount] = useState<number | "failed" | null>(null);
+    useEffect(() => {
+        setTxCount(null);
+        if (isDemo()) {
+            if (snapshot) {
+                setTxCount(
+                    [...snapshot.transactions, ...(hiddenTx ?? [])].filter(
+                        (t) => t.accountId === account.id,
+                    ).length,
+                );
+            }
+            return;
+        }
+        let current = true;
+        void api.accountTransactionCount(account.id).then(
+            (total) => {
+                if (current) setTxCount(total);
+            },
+            () => {
+                if (current) setTxCount("failed");
+            },
+        );
+        return () => {
+            current = false;
+        };
+    }, [account.id, snapshot, hiddenTx]);
+    const others = accounts.filter(
+        (a) => a.id !== account.id && (a.offBudget ?? false) === (account.offBudget ?? false),
+    );
+    const [target, setTarget] = useState("");
     const [busy, setBusy] = useState(false);
+    const canDelete = typeof txCount === "number" && (txCount === 0 || target !== "");
 
     const apply = async () => {
-        if (txCount > 0 && !target) return;
+        if (!canDelete) return;
         setBusy(true);
         try {
-            await deleteAccount(account.id, target ? +target : undefined);
+            await deleteAccount(account.id, txCount === 0 ? undefined : +target);
             onClose();
         } catch (e) {
             notify({ title: "Failed to delete account", theme: "danger", content: String(e) });
@@ -315,16 +366,20 @@ export function AccountDeleteDialog({
             applyText="Delete"
             onApply={() => void apply()}
             applyLoading={busy}
-            applyDisabled={txCount > 0 && !target}
+            applyDisabled={!canDelete}
             applyDanger
         >
             <div style={{ display: "flex", flexDirection: "column", gap: 12, paddingTop: 4 }}>
                 <Txt block>
-                    {txCount > 0
-                        ? `${txCount} transactions belong to this account. Move them where?`
-                        : "No transactions belong to this account."}
+                    {txCount === null
+                        ? "Counting transactions…"
+                        : txCount === "failed"
+                          ? "Could not count transactions. Close this dialog and try again."
+                          : txCount > 0
+                            ? `${txCount} transactions belong to this account. Move them where?`
+                            : "No transactions belong to this account."}
                 </Txt>
-                {txCount > 0 && (
+                {typeof txCount === "number" && txCount > 0 && (
                     <FSelect
                         label="Move to"
                         value={target === "" ? null : target}
@@ -368,10 +423,10 @@ function ReconcileForm({ account, balance, onClose }: ReconcileTabProps) {
         };
     }, [account.id, reconcileHistory, historyVersion, demoReceipts]);
     const [draft, setActual] = useState<string | null>(null);
-    const actual = draft ?? amountInput(balance);
+    const actual = draft ?? exactAmountInput(balance);
     const [busy, setBusy] = useState(false);
-    const actualKop = parseRub(actual);
-    const delta = actualKop == null ? null : actualKop - balance;
+    const actualKop = parseExactRub(actual);
+    const delta = actualKop == null ? null : reconciliationDelta(account.id, balance, actualKop);
 
     const apply = async () => {
         if (actualKop == null) {
@@ -385,7 +440,7 @@ function ReconcileForm({ account, balance, onClose }: ReconcileTabProps) {
                 title:
                     res.delta === 0
                         ? "Already reconciled"
-                        : `Adjustment of ${money(res.delta, account.currency)} posted`,
+                        : `Adjustment of ${amount(res.delta)} posted`,
                 theme: "success",
             });
             setActual(null);
@@ -397,16 +452,20 @@ function ReconcileForm({ account, balance, onClose }: ReconcileTabProps) {
         }
     };
 
-    const amount = (kop: number) =>
-        new Intl.NumberFormat(undefined, {
-            style: "currency",
-            currency: account.currency,
-            minimumFractionDigits: kop % 100 === 0 ? 0 : 2,
-        }).format(kop / 100);
-    const stamp = (iso: string) =>
-        new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(
-            new Date(iso),
-        );
+    const amount = useMemo(() => {
+        const options = { style: "currency", currency: account.currency } as const;
+        const whole = new Intl.NumberFormat(undefined, { ...options, minimumFractionDigits: 0 });
+        const fractional = new Intl.NumberFormat(undefined, {
+            ...options,
+            minimumFractionDigits: 2,
+        });
+        return (kop: number) => (kop % 100 === 0 ? whole : fractional).format(kop / 100);
+    }, [account.currency]);
+    const dateTime = useMemo(
+        () => new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }),
+        [],
+    );
+    const stamp = (iso: string) => dateTime.format(new Date(iso));
     return (
         <Tab
             title={`Reconcile ${account.name}`}
@@ -415,7 +474,12 @@ function ReconcileForm({ account, balance, onClose }: ReconcileTabProps) {
             width={30}
             onClose={onClose}
             footer={
-                <Button loading={busy} disabled={actualKop == null} onClick={() => void apply()}>
+                <Button
+                    data-enter-submit
+                    loading={busy}
+                    disabled={delta == null}
+                    onClick={() => void apply()}
+                >
                     Reconcile
                 </Button>
             }
@@ -431,6 +495,9 @@ function ReconcileForm({ account, balance, onClose }: ReconcileTabProps) {
                     onChange={setActual}
                     autoFocus
                 />
+                {actualKop != null && delta == null && (
+                    <p role="alert">Adjustment exceeds the supported amount range.</p>
+                )}
                 {delta != null && (
                     <p className="rc-note">
                         {delta === 0

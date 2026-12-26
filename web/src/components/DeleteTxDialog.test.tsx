@@ -19,8 +19,8 @@ describe("DeleteTxDialog", () => {
     };
 
     it("spells out the row it is about to delete", () => {
-        renderDialog();
-        expect(screen.getByText(/Coffee/)).toBeInTheDocument();
+        renderDialog({ tx: tx(1, { description: "Coffee", amount: -25000, currency: "EUR" }) });
+        expect(screen.getByText(/Coffee/)).toHaveTextContent("-250 €");
         expect(screen.getByRole("button", { name: "Delete" })).toBeInTheDocument();
         expect(screen.getByRole("button", { name: "Hide it instead" })).toBeInTheDocument();
     });

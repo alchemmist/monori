@@ -4,14 +4,15 @@ import { Plus, TrashBin } from "@gravity-ui/icons";
 import { useStore } from "../store.js";
 import { FTextInput } from "../ui/fields.jsx";
 import InlineSelect from "../ui/InlineSelect.jsx";
-import { amountInput, money, parseRub } from "../format.js";
-import { signedSplitAmount } from "../engine/splitAmounts.js";
+import { exactAmountInput, money, parseExactRub } from "../format.js";
+import { evenAmounts, reshape, splitPlan } from "../engine/splitAmounts.js";
 import { PALETTE } from "../pages/chartTheme.js";
-import Tab from "../ui/Tab.jsx";
+import Tab, { type TabCollapse } from "../ui/Tab.jsx";
 import AllocationBar from "./AllocationBar.jsx";
 import type { Id, Transaction } from "../types.js";
 
 interface DraftPart {
+    uid?: string | undefined;
     categoryId: Id | null;
     amount: string;
     comment: string;
@@ -30,47 +31,59 @@ interface ValidAllocation {
 
 const blankPart = (): DraftPart => ({ categoryId: null, amount: "", comment: "" });
 
-const evenAmounts = (total: number, count: number): number[] => {
-    const base = Math.trunc(Math.abs(total) / count);
-    return Array.from({ length: count }, (_, index) =>
-        index === count - 1 ? Math.abs(total) - base * (count - 1) : base,
-    );
-};
-
-export default function SplitTransactionTab({
-    transaction,
-    onClose,
-}: {
+interface SplitTabProps {
+    collapse?: TabCollapse;
     transaction?: Transaction | null;
     onClose: () => void;
-}) {
-    const { snapshot, replaceTransactionSplits, notify } = useStore();
+}
+
+export default function SplitTransactionTab({ transaction, onClose, collapse }: SplitTabProps) {
+    const [opened, setOpened] = useState(collapse?.collapsed !== true);
+    if (!transaction) return null;
+    if (!opened && collapse?.collapsed !== true) setOpened(true);
+    return (
+        <Tab
+            onClose={onClose}
+            collapse={collapse}
+            persistKey="Split"
+            title={`Split · ${transaction.description || "Transaction"}`}
+            strip={`Split · ${transaction.description || `#${transaction.id}`}`}
+            width={50}
+        >
+            {opened && <SplitEditor transaction={transaction} onClose={onClose} />}
+        </Tab>
+    );
+}
+
+function SplitEditor({ transaction, onClose }: { transaction: Transaction; onClose: () => void }) {
+    const snapshot = useStore((s) => s.snapshot);
+    const replaceTransactionSplits = useStore((s) => s.replaceTransactionSplits);
+    const notify = useStore((s) => s.notify);
     if (!snapshot) throw new Error("Split editor requires a loaded snapshot");
     const [parts, setParts] = useState<DraftPart[]>([blankPart(), blankPart()]);
     const [saving, setSaving] = useState(false);
     const lastValidAllocation = useRef<ValidAllocation | null>(null);
 
     useEffect(() => {
-        if (transaction == null) return;
         setParts(
             transaction.splits != null && transaction.splits.length > 0
                 ? transaction.splits.map((part) => ({
+                      uid: part.uid ?? undefined,
                       categoryId: part.categoryId,
-                      amount: amountInput(Math.abs(part.amount)),
+                      amount: exactAmountInput(Math.abs(part.amount)),
                       comment: part.comment,
                   }))
                 : evenAmounts(transaction.amount, 2).map((amount) => ({
                       ...blankPart(),
-                      amount: amountInput(amount),
+                      amount: exactAmountInput(amount),
                   })),
         );
         // A refreshed snapshot may replace the object while this dialog has an
         // unsaved draft. Only switching to another transaction resets it.
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [transaction?.id]);
+    }, [transaction.id]);
 
     const categoryData = useMemo(() => {
-        if (!transaction) return [];
         const wanted = transaction.amount < 0 ? "expense" : "income";
         return snapshot.groups
             .filter((group) => group.kind === wanted)
@@ -83,16 +96,19 @@ export default function SplitTransactionTab({
             .filter((section) => section.options.length);
     }, [snapshot.categories, snapshot.groups, transaction]);
 
-    if (!transaction) return null;
     const totalMagnitude = Math.abs(transaction.amount);
     const parsed = parts.map((part) => {
-        const amount = parseRub(part.amount);
+        const amount = parseExactRub(part.amount);
         return amount == null ? null : Math.abs(amount);
     });
-    const assigned = parsed.reduce<number>((sum, amount) => sum + (amount ?? 0), 0);
-    const remainder = totalMagnitude - assigned;
-    const allocationValid =
-        remainder === 0 && parsed.every((amount) => amount != null && amount !== 0);
+    const {
+        remainder,
+        signed,
+        valid: allocationValid,
+    } = splitPlan(
+        transaction.amount,
+        parsed.map((n) => n ?? 0),
+    );
     if (allocationValid) {
         lastValidAllocation.current = {
             transactionId: transaction.id,
@@ -113,18 +129,15 @@ export default function SplitTransactionTab({
 
     if (totalMagnitude < 2) {
         return (
-            <Tab
-                onClose={onClose}
-                title={`Split · ${transaction.description || "Transaction"}`}
-                strip="Split"
-                width={50}
-            >
+            <>
                 <div className="split-editor__summary">
                     <span>Total</span>
-                    <strong className="num">{money(transaction.amount)}</strong>
+                    <strong className="num">
+                        {money(transaction.amount, transaction.currency)}
+                    </strong>
                 </div>
                 <p className="muted">This transaction amount is too small to split.</p>
-            </Tab>
+            </>
         );
     }
 
@@ -133,7 +146,7 @@ export default function SplitTransactionTab({
             current.map((part, i) => (i === index ? { ...part, ...patch } : part)),
         );
     const changeAmount = (index: number, value: string) => {
-        const amount = parseRub(value);
+        const amount = parseExactRub(value);
         if (amount == null || amount === 0) {
             change(index, { amount: value });
             return;
@@ -145,7 +158,7 @@ export default function SplitTransactionTab({
                 ? lastValidAllocation.current.amounts
                 : parsed;
         const previous = basis[index] ?? 0;
-        const recipientAmount = (basis[recipient] ?? 0) - (magnitude - previous);
+        const recipientAmount = reshape(previous, basis[recipient] ?? 0, magnitude);
         if (recipientAmount <= 0) {
             change(index, { amount: value });
             return;
@@ -154,7 +167,7 @@ export default function SplitTransactionTab({
             current.map((part, partIndex) => {
                 if (partIndex === index) return { ...part, amount: value };
                 if (partIndex === recipient)
-                    return { ...part, amount: amountInput(recipientAmount) };
+                    return { ...part, amount: exactAmountInput(recipientAmount) };
                 return part;
             }),
         );
@@ -163,19 +176,22 @@ export default function SplitTransactionTab({
         const amounts = evenAmounts(totalMagnitude, parts.length);
         setParts((current) =>
             current.map((part, index) => {
-                return { ...part, amount: amountInput(amounts[index]!) };
+                return { ...part, amount: exactAmountInput(amounts[index]!) };
             }),
         );
     };
     const changeAllocations = (amounts: number[]) =>
         setParts((current) =>
-            current.map((part, index) => ({ ...part, amount: amountInput(amounts[index]!) })),
+            current.map((part, index) => ({ ...part, amount: exactAmountInput(amounts[index]!) })),
         );
     const addPart = () => {
         const amounts = evenAmounts(totalMagnitude, parts.length + 1);
         setParts((current) => [
-            ...current.map((part, index) => ({ ...part, amount: amountInput(amounts[index]!) })),
-            { ...blankPart(), amount: amountInput(amounts.at(-1) ?? 0) },
+            ...current.map((part, index) => ({
+                ...part,
+                amount: exactAmountInput(amounts[index]!),
+            })),
+            { ...blankPart(), amount: exactAmountInput(amounts[parts.length]!) },
         ]);
     };
     const removePart = (index: number) => {
@@ -187,7 +203,9 @@ export default function SplitTransactionTab({
                 partIndex === recipient
                     ? {
                           ...part,
-                          amount: amountInput(Math.abs(parseRub(part.amount) ?? 0) + removed),
+                          amount: exactAmountInput(
+                              reshape(removed, Math.abs(parseExactRub(part.amount) ?? 0), 0),
+                          ),
                       }
                     : part,
             );
@@ -200,8 +218,9 @@ export default function SplitTransactionTab({
             await replaceTransactionSplits(
                 transaction.id,
                 parts.map((part, index) => ({
+                    uid: part.uid ?? undefined,
                     categoryId: part.categoryId ?? 0,
-                    amount: signedSplitAmount(parsed[index] ?? 0, transaction.amount),
+                    amount: signed[index]!,
                     comment: part.comment.trim(),
                 })),
             );
@@ -231,15 +250,10 @@ export default function SplitTransactionTab({
     };
 
     return (
-        <Tab
-            onClose={onClose}
-            title={`Split · ${transaction.description || "Transaction"}`}
-            strip="Split"
-            width={50}
-        >
+        <>
             <div className="split-editor__summary">
                 <span>Total</span>
-                <strong className="num">{money(transaction.amount)}</strong>
+                <strong className="num">{money(transaction.amount, transaction.currency)}</strong>
             </div>
             <AllocationBar
                 amounts={barAmounts}
@@ -290,10 +304,17 @@ export default function SplitTransactionTab({
             <div
                 className={`split-editor__remainder${remainder === 0 ? " split-editor__remainder_done" : ""}`}
             >
-                {remainder === 0 ? "Fully assigned" : `${money(remainder)} left to assign`}
+                {remainder === 0
+                    ? "Fully assigned"
+                    : `${money(remainder, transaction.currency)} left to assign`}
             </div>
             <div className="split-editor__actions">
-                <Button variant="default" leftSection={<Plus width={14} />} onClick={addPart}>
+                <Button
+                    variant="default"
+                    leftSection={<Plus width={14} />}
+                    disabled={parts.length >= totalMagnitude}
+                    onClick={addPart}
+                >
                     Add part
                 </Button>
                 <Button variant="default" onClick={splitEvenly}>
@@ -310,10 +331,15 @@ export default function SplitTransactionTab({
                         Remove split
                     </Button>
                 )}
-                <Button loading={saving} disabled={!valid} onClick={() => void save()}>
+                <Button
+                    data-enter-submit
+                    loading={saving}
+                    disabled={!valid}
+                    onClick={() => void save()}
+                >
                     Save split
                 </Button>
             </div>
-        </Tab>
+        </>
     );
 }

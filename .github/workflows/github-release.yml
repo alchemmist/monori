@@ -1,0 +1,64 @@
+name: Publish GitHub release
+on:
+    workflow_dispatch:
+        inputs:
+            bump:
+                description: Version increment
+                type: choice
+                options: [patch, minor, major]
+                default: patch
+                required: true
+    workflow_run:
+        workflows: [Release]
+        types: [completed]
+        branches: [main]
+permissions:
+    actions: read
+    contents: write
+    pull-requests: read
+    issues: read
+concurrency:
+    group: github-releases-${{ github.event.workflow_run.head_sha || github.sha }}
+    cancel-in-progress: false
+jobs:
+    publish:
+        concurrency: github-releases
+        if: >-
+            (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+            (github.event.workflow_run.conclusion == 'success' &&
+            github.event.workflow_run.event == 'push' &&
+            github.event.workflow_run.head_repository.full_name == github.repository)
+        runs-on: ubuntu-latest
+        timeout-minutes: 90
+        steps:
+            - name: Wait for Release on the selected main commit
+              if: github.event_name == 'workflow_dispatch'
+              env:
+                  GH_TOKEN: ${{ github.token }}
+              run: |
+                  api="repos/$GITHUB_REPOSITORY/actions/workflows/release.yml/runs"
+                  run_id=$(gh api "$api?branch=main&event=push&head_sha=$GITHUB_SHA" --jq '.workflow_runs[0].id // empty')
+                  if [[ -z "$run_id" ]]; then
+                      echo "::error::No Release run found for $GITHUB_SHA"
+                      exit 1
+                  fi
+                  while true; do
+                      result=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id" --jq '.conclusion // "pending"')
+                      case "$result" in
+                          success) break ;;
+                          pending) sleep 30 ;;
+                          *) echo "::error::Release $run_id ended with $result"; exit 1 ;;
+                      esac
+                  done
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+              with:
+                  ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+                  fetch-depth: 0
+                  persist-credentials: false
+            - run: python3 scripts/release/publish.py
+              env:
+                  GH_TOKEN: ${{ github.token }}
+                  RELEASE_BUMP: ${{ inputs.bump || 'patch' }}
+                  LITELLM_API_KEY: ${{ secrets.RELEASE_LITELLM_API_KEY }}
+                  LITELLM_BASE_URL: ${{ vars.RELEASE_LITELLM_BASE_URL }}
+                  LITELLM_MODEL: ${{ vars.RELEASE_LITELLM_MODEL }}

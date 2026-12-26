@@ -1,10 +1,12 @@
 # Copyright (c) 2026
 """Validated date and money types shared by persistence boundaries."""
 
+import json
 import re
 from datetime import date, datetime
 from typing import Annotated
 
+import monori_mfk
 from pydantic import AfterValidator, Field
 
 MAX_MONEY = 2**53 - 1
@@ -32,3 +34,19 @@ def validate_transaction_date(value: str) -> str:
 
 
 TransactionDate = Annotated[str, AfterValidator(validate_transaction_date)]
+
+
+def bank_amount(raw: str) -> int | None:
+    """Normalize bank typography, then require an exact, browser-safe minor amount."""
+    decimal = "".join(raw.split()).replace("\N{MINUS SIGN}", "-").replace(",", ".")
+    result = json.loads(monori_mfk.calculate(json.dumps({"decimal": decimal})))
+    if "error" in result:
+        return None
+    amount = int(result["value"])
+    return amount if -MAX_MONEY <= amount <= MAX_MONEY else None
+
+
+def card_from_metadata(text: str) -> str:
+    """Accept only an unambiguous masked suffix, never arbitrary four-digit numbers."""
+    tails = set(re.findall(r"(?:[*•●]|[·xX]{2,})\s*([0-9]{4})(?!\d)", text))
+    return "*" + tails.pop() if len(tails) == 1 else ""

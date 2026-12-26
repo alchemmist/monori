@@ -17,7 +17,7 @@ describe("SettingsPage logout", () => {
         useStore.setState({ user: { id: 1, email: "me@example.com" } });
         const { user } = renderUI(
             <MemoryRouter initialEntries={["/settings"]}>
-                <SettingsPage theme="light" onToggleTheme={() => {}} onMigrate={() => {}} />
+                <SettingsPage theme="light" onThemeChange={() => {}} onMigrate={() => {}} />
                 <CurrentRoute />
             </MemoryRouter>,
         );

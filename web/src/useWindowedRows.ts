@@ -36,7 +36,9 @@ export function useWindowedRows({
             const first = Math.floor((window.scrollY - rowsTop) / rowHeight);
             const visible = Math.ceil(window.innerHeight / rowHeight);
             const start = Math.max(0, Math.min(count, first - overscan));
-            const end = Math.max(0, Math.min(count, first + visible + overscan));
+            // Keep the viewport capacity even for a short list. Clamp only on
+            // return so newly revealed rows fit on the very first render.
+            const end = Math.max(0, first + visible + overscan);
             setRange((r) => (r.start === start && r.end === end ? r : { start, end }));
         };
         const onScroll = () => {

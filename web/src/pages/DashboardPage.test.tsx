@@ -1,3 +1,5 @@
+import { act, Suspense } from "react";
+import * as kernel from "../engine/kernel.js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // The real charts render an SVG we cannot read numbers out of, so each one is
@@ -8,15 +10,31 @@ vi.mock("@mantine/charts", () => {
         function Chart({
             data,
             valueFormatter,
+            xAxisProps,
+            withDots,
+            connectNulls,
+            rightYAxisProps,
         }: {
-            data: unknown;
+            data: Array<{ x?: string }>;
             valueFormatter?: (value: number) => string;
+            xAxisProps?: { tickFormatter?: (key: string) => string };
+            withDots?: boolean;
+            connectNulls?: boolean;
+            rightYAxisProps?: { tickFormatter?: (v: number) => string };
         }) {
             return (
                 <div
                     data-testid={testid}
                     data-series={JSON.stringify(data)}
                     data-formatted={valueFormatter?.(1234)}
+                    data-x={
+                        testid === "area-chart" && data[1]?.x != null
+                            ? xAxisProps?.tickFormatter?.(data[1].x)
+                            : undefined
+                    }
+                    data-dots={withDots}
+                    data-connect={connectNulls}
+                    data-right={rightYAxisProps?.tickFormatter?.(25)}
                 />
             );
         };
@@ -38,12 +56,18 @@ vi.mock("../components/TimeNavigator.jsx", () => ({
         range: number[];
         onChange: (range: [number, number]) => void;
     }) => (
-        <button type="button" onClick={() => onChange([0, Math.max(0, items.length - 1)])}>
-            navigator {range.join("-")}
-        </button>
+        <>
+            <button type="button" onClick={() => onChange([0, 1])}>
+                First two months
+            </button>
+            <button type="button" onClick={() => onChange([0, Math.max(0, items.length - 1)])}>
+                navigator {range.join("-")}
+            </button>
+        </>
     ),
 }));
 
+import { PALETTE } from "./chartTheme.js";
 import DashboardPage from "./DashboardPage.jsx";
 import { renderUI, resetStore, screen, seed } from "../test/render.jsx";
 import type { Account, Transaction } from "../types.js";
@@ -152,6 +176,78 @@ describe("DashboardPage", () => {
         ]);
     });
 
+    it("keeps the dashboard visible while a new period is computed", async () => {
+        seed({ transactions: [txn(1, { date: `${year}-01-01` })] });
+        const { user } = renderUI(
+            <Suspense fallback="Loading dashboard">
+                <DashboardPage firstYear={prevYear} lastYear={year} />
+            </Suspense>,
+        );
+        const trend = screen.getByTestId("composite-chart");
+        const original = kernel.dashboard;
+        let finish!: () => void;
+        const pending = new Promise<void>((resolve) => {
+            finish = resolve;
+        });
+        const report = vi.spyOn(kernel, "dashboard").mockImplementation((...args) => {
+            // eslint-disable-next-line @typescript-eslint/only-throw-error -- Model a suspended worker read.
+            if (args[2].length === 12) throw pending;
+            return original(...args);
+        });
+        try {
+            await user.click(document.querySelector<HTMLButtonElement>(".period-controls button")!);
+            await user.click(screen.getByRole("option", { name: String(year) }));
+            expect(report).toHaveBeenCalled();
+            expect(screen.queryByText("Loading dashboard")).toBeNull();
+            expect(trend).toBeVisible();
+        } finally {
+            report.mockRestore();
+            await act(async () => finish());
+        }
+        expect(series("area-chart")).toHaveLength(12);
+        expect(screen.getByTestId("composite-chart")).toBe(trend);
+    });
+
+    it("switches between monthly history and daily net and group totals independently", async () => {
+        seed({
+            transactions: [
+                txn(1, { categoryId: 1, amount: 900_00, date: `${year}-01-01` }),
+                txn(2, { categoryId: 2, amount: -120_00, date: `${year}-02-02` }),
+                txn(3, { categoryId: 2, amount: 20_00, date: `${year}-02-03` }),
+            ],
+        });
+        const { user } = renderUI(<DashboardPage firstYear={prevYear} lastYear={year} />);
+        const [netYear, netMonth, groupYear, groupMonth] =
+            document.querySelectorAll<HTMLButtonElement>(".period-controls button");
+        const pick = async (button: HTMLButtonElement, name: string) => {
+            await user.click(button);
+            await user.click(screen.getByRole("option", { name }));
+        };
+        expect(screen.getByTestId("composite-chart")).toHaveAttribute("data-right", "25%");
+        expect(screen.getByTestId("area-chart")).toHaveAttribute(
+            "data-x",
+            `Feb '${String(year).slice(2)}`,
+        );
+        expect(netMonth).toBeDisabled();
+        await pick(netYear!, String(year));
+        expect(series("area-chart")).toHaveLength(12);
+        expect(series("area-chart")[1]).toMatchObject({ "Cumulative net": 800 });
+        expect(screen.getByTestId("area-chart")).toHaveAttribute("data-x", "Feb");
+        await pick(netMonth!, "Feb");
+        expect(screen.getByTestId("area-chart")).toHaveAttribute("data-x", "2");
+        expect(series("area-chart")).toHaveLength(new Date(year, 2, 0).getDate());
+        expect(series("area-chart")[2]).toMatchObject({ "Cumulative net": -100 });
+        expect(series("bar-chart", 1)).toHaveLength(12);
+        await pick(groupMonth!, "Feb");
+        expect(series("bar-chart", 1)[1]).toMatchObject({ month: "2", g2: 120 });
+        await pick(groupYear!, String(prevYear));
+        expect(groupMonth).toHaveTextContent("Feb");
+        await pick(groupYear!, "All years");
+        expect(groupMonth).toBeDisabled();
+        expect(groupMonth).toHaveTextContent("All months");
+        expect(series("bar-chart", 1)[1]).toMatchObject({ g2: 100 });
+    });
+
     it("nets year-to-date income against expenses in the KPI", () => {
         seed({
             accounts: [account(1, "Card", 0)],
@@ -187,6 +283,23 @@ describe("DashboardPage", () => {
         expect(trendRow(`${prevYear}-03`)!["Savings rate %"]).toBeNull();
     });
 
+    it("nets a later refund before filtering the purchase account, without moving cash", async () => {
+        seed({
+            accounts: [account(1, "Card", 0), account(2, "Cash", 0)],
+            transactions: [
+                txn(1, { amount: -2000_00, date: `${prevYear}-11-10` }),
+                txn(2, { accountId: 2, amount: 1000_00, date: `${year}-01-02`, refundOfId: 1 }),
+            ],
+        });
+        const { user } = renderUI(<DashboardPage firstYear={prevYear} lastYear={year} />);
+        expect(trendRow(`${prevYear}-11`)).toMatchObject({ Expenses: 1000, Income: 0 });
+        expect(trendRow(`${year}-01`)).toBeUndefined();
+        expect(screen.getByText("Cash").closest(".balance-card")).toHaveTextContent("1 000 ₽");
+        await user.click(screen.getByRole("button", { name: "All accounts" }));
+        await user.click(document.querySelector<HTMLElement>('[role="option"][value="1"]')!);
+        expect(trendRow(`${prevYear}-11`)!.Expenses).toBe(1000);
+    });
+
     it("restricts every chart to the picked account", async () => {
         seed({
             accounts: [account(1, "Card", 0), account(2, "Cash", 0)],
@@ -205,9 +318,50 @@ describe("DashboardPage", () => {
 
         expect(screen.getByRole("button", { name: "Card" })).toBeInTheDocument();
         expect(trendRow(`${prevYear}-04`)!.Expenses).toBe(700);
+        await user.click(screen.getAllByRole("button", { name: String(year) })[0]!);
+        await user.click(screen.getByRole("option", { name: "All time" }));
         expect(series("donut-chart")).toEqual([
             { name: "Groceries", value: 700, color: "var(--m-chart-1)" },
         ]);
+    });
+
+    it("excludes transfer legs and missing categories from net, expense groups and spending", () => {
+        const date = `${year}-01-01`;
+        seed({
+            transactions: [
+                txn(1, { date, amount: -100_00 }),
+                txn(2, { date, amount: -200_00, transferId: "pair" }),
+                txn(3, { date, amount: -300_00, categoryId: null }),
+                txn(4, { date, amount: -400_00, categoryId: 9999 }),
+            ],
+        });
+        renderUI(<DashboardPage firstYear={prevYear} lastYear={year} />);
+        expect(series("area-chart")).toEqual([{ x: `${year}-01`, "Cumulative net": -100 }]);
+        expect(series("bar-chart", 1)[0]).toMatchObject({ g2: 100 });
+        expect(series("donut-chart")[0]).toMatchObject({ value: 100 });
+    });
+
+    it("smooths the rate with both neighbors and keeps a custom range distinct from presets", async () => {
+        seed({
+            transactions: [1, 2, 3].flatMap((m) => {
+                const date = `${prevYear}-0${m}-01`;
+                return [
+                    txn(2 * m, { date, categoryId: 1, amount: 100_00 }),
+                    txn(2 * m + 1, { date, amount: -m * 2000 }),
+                ];
+            }),
+        });
+        const { user } = renderUI(<DashboardPage firstYear={prevYear} lastYear={year} />);
+        const chart = screen.getByTestId("composite-chart");
+        expect(chart).toHaveAttribute("data-dots", "false");
+        expect(chart).toHaveAttribute("data-connect", "false");
+        expect(series("composite-chart").map((row) => row["Savings rate %"])).toEqual([75, 60, 45]);
+        await user.click(screen.getByRole("button", { name: "First two months" }));
+        expect(document.querySelector(".preset-row [data-selected]")).toBeNull();
+        expect(screen.getByText(/2 months · drag/)).toBeInTheDocument();
+        await user.click(screen.getByRole("button", { name: "YTD" }));
+        expect(screen.getByText("navigator 2-2")).toBeInTheDocument();
+        expect(series("composite-chart").map((row) => row.x)).toEqual([`${prevYear}-03`]);
     });
 
     it("widens the trend window from the default 36 months to all history", async () => {
@@ -227,9 +381,17 @@ describe("DashboardPage", () => {
 
         expect(series("composite-chart")).toHaveLength(36);
         expect(trendRow(months[0]!)).toBeUndefined();
+        expect(screen.getByText(/36 months · drag/)).toBeInTheDocument();
+        expect(screen.getByText("navigator 4-39")).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "3y" })).not.toHaveAttribute("data-tone");
+        expect(screen.getByRole("button", { name: "All" })).toHaveAttribute(
+            "data-tone",
+            "secondary",
+        );
 
         await user.click(screen.getByRole("button", { name: "All" }));
 
+        expect(screen.getByText("navigator 0-39")).toBeInTheDocument();
         expect(series("composite-chart")).toHaveLength(40);
         expect(trendRow(months[0]!)!.Expenses).toBe(1);
     });
@@ -256,7 +418,7 @@ describe("DashboardPage", () => {
         seed({
             baseCurrency: "USD",
             accounts: [account(1, "Card", 0)],
-            transactions: [txn(1, { amount: -100_00, baseAmount: -100_00 })],
+            transactions: [txn(1, { amount: -100_00, baseAmount: -100_00, date: `${year}-02-10` })],
         });
         renderUI(<DashboardPage firstYear={prevYear} lastYear={year} />);
         expect(screen.getAllByTestId("donut-chart")[0]).toHaveAttribute(
@@ -276,6 +438,7 @@ describe("DashboardPage", () => {
         renderUI(<DashboardPage firstYear={year} lastYear={year} />);
 
         expect(screen.queryByText("All accounts")).not.toBeInTheDocument();
+        expect(screen.getByText("navigator 0-0")).toBeInTheDocument();
         expect(screen.getByText("Pick a category to see its monthly spending")).toBeInTheDocument();
         // runway is undefined with no spending at all
         expect(screen.getByText("Runway").closest<HTMLElement>(".kpi")!).toHaveTextContent("—");
@@ -301,6 +464,7 @@ describe("DashboardPage", () => {
 
         const donut = series("donut-chart");
         expect(donut).toHaveLength(12);
+        expect(donut.map((row) => row["color"])).toEqual(PALETTE);
         expect(donut[11]).toMatchObject({ name: "Other", value: 300 }); // 100 + 200
     });
 
@@ -464,7 +628,32 @@ describe("DashboardPage", () => {
         ).toHaveTextContent("vs 90 ₽ last month");
     });
 
-    it("keeps income and expense separated in the all-time category charts", () => {
+    it("keeps income colors when categories swap ranks across years", async () => {
+        seed({
+            accounts: [account(1, "Card", 0)],
+            categories: [
+                { id: 1, groupId: 1, name: "Salary" },
+                { id: 12, groupId: 1, name: "Bonus" },
+            ],
+            transactions: [
+                txn(1, { categoryId: 1, amount: 300_00, date: `${year}-01-01` }),
+                txn(2, { categoryId: 12, amount: 100_00, date: `${year}-01-02` }),
+                txn(3, { categoryId: 1, amount: 100_00 }),
+                txn(4, { categoryId: 12, amount: 300_00 }),
+            ],
+        });
+        const { user } = renderUI(<DashboardPage firstYear={prevYear} lastYear={year} />);
+        const [salary, bonus] = series("donut-chart");
+        expect(salary!["color"]).not.toBe(bonus!["color"]);
+        await user.click(screen.getAllByRole("button", { name: String(year) })[1]!);
+        await user.click(screen.getByRole("option", { name: String(prevYear) }));
+        expect(series("donut-chart")).toMatchObject([
+            { name: "Bonus", color: bonus!["color"] },
+            { name: "Salary", color: salary!["color"] },
+        ]);
+    });
+
+    it("keeps income and expense separated in the all-time category charts", async () => {
         seed({
             accounts: [account(1, "Card", 0)],
             transactions: [
@@ -473,7 +662,13 @@ describe("DashboardPage", () => {
             ],
         });
 
-        renderUI(<DashboardPage firstYear={prevYear} lastYear={year} />);
+        const { user } = renderUI(<DashboardPage firstYear={prevYear} lastYear={year} />);
+        expect(screen.queryAllByTestId("donut-chart")).toHaveLength(0);
+        const selectors = screen.getAllByRole("button", { name: String(year) });
+        for (const selector of selectors.slice(0, 2)) {
+            await user.click(selector);
+            await user.click(screen.getByRole("option", { name: "All time" }));
+        }
 
         const donuts = screen
             .getAllByTestId("donut-chart")
@@ -762,6 +957,24 @@ describe("DashboardPage", () => {
         expect(drill.reduce((sum, r) => sum + r.Spent!, 0)).toBe(150);
     });
 
+    it("keeps empty months between years in the all-time category drilldown", async () => {
+        seed({
+            transactions: [
+                txn(1, { categoryId: 2, amount: -125_00, date: `${prevYear}-12-01` }),
+                txn(2, { categoryId: 2, amount: -250_00, date: `${year}-02-01` }),
+            ],
+        });
+        const { user } = renderUI(<DashboardPage firstYear={prevYear} lastYear={year} />);
+        const card = screen.getByText("Category by month").closest(".chart-card")!;
+        await user.click(card.querySelectorAll("button")[1]!);
+        await user.click(screen.getByRole("option", { name: "All time" }));
+        expect(series("bar-chart", 0)).toEqual([
+            { month: `Dec '${String(prevYear).slice(2)}`, Spent: 125 },
+            { month: `Jan '${String(year).slice(2)}`, Spent: 0 },
+            { month: `Feb '${String(year).slice(2)}`, Spent: 250 },
+        ]);
+    });
+
     it("renders donut empty state when no categorized transactions", () => {
         seed({
             accounts: [account(1, "Card", 0)],
@@ -772,7 +985,7 @@ describe("DashboardPage", () => {
 
         renderUI(<DashboardPage firstYear={prevYear} lastYear={year} />);
 
-        expect(screen.getAllByText("No categorized entries yet")).toHaveLength(4);
+        expect(screen.getAllByText("No categorized entries yet")).toHaveLength(2);
     });
 
     it(`formats x-axis month ticks as "Mon 'YY"`, () => {

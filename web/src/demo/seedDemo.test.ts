@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { seedDemoData } from "./seedDemo.js";
-import { demoSnapshot } from "./demoData.js";
+import { createDemoView, demoSnapshot } from "./demoData.js";
 import { api } from "../api.js";
 import { buildSnapshot, tx as makeTx } from "../test/render.js";
 import type { Transaction } from "../types.js";
@@ -23,6 +23,21 @@ vi.mock("../api.js", () => ({
 const emptySnapshot = () => buildSnapshot({ accounts: [], groups: [], categories: [] });
 
 describe("demo snapshot", () => {
+    it("moves only local preview pairs, keeping persistent seed identities unchanged", () => {
+        const original = structuredClone(demoSnapshot);
+        const preview = createDemoView("development");
+        expect(preview.transactions.slice(-6).map((t) => t.date)).toEqual([
+            "2026-12-28",
+            "2026-12-28",
+            "2026-12-29",
+            "2026-12-29",
+            "2026-12-30",
+            "2026-12-30",
+        ]);
+        expect(demoSnapshot).toEqual(original);
+        expect(createDemoView("production")).toEqual(original);
+    });
+
     it("does not overdraw the cash account", () => {
         const cash = demoSnapshot.accounts.find((account) => account.name === "Cash");
         if (!cash) throw new Error("demo cash account is missing");
@@ -62,7 +77,7 @@ describe("seedDemoData on an empty account", () => {
         expect(api.createAccount).toHaveBeenCalledTimes(demoSnapshot.accounts.length);
         for (const a of demoSnapshot.accounts) {
             expect(api.createAccount).toHaveBeenCalledWith(
-                expect.objectContaining({ name: a.name, bankRef: `monori-demo:${a.id}` }),
+                expect.objectContaining({ name: a.name, bankRef: `monori-demo:v2:${a.id}` }),
             );
         }
 
@@ -117,13 +132,26 @@ describe("seedDemoData on an empty account", () => {
 });
 
 describe("seedDemoData resuming a partial run", () => {
+    it("stops before writing when a previous dataset was partially imported", async () => {
+        vi.mocked(api.snapshot).mockResolvedValue(
+            buildSnapshot({
+                accounts: [{ id: 501, name: "Checking", bankRef: "monori-demo:1" }],
+            }),
+        );
+        await expect(seedDemoData()).rejects.toThrow("older demo dataset");
+        expect(api.createAccount).not.toHaveBeenCalled();
+        expect(api.patchAccount).not.toHaveBeenCalled();
+        expect(api.bulkBudgets).not.toHaveBeenCalled();
+        expect(api.importCommit).not.toHaveBeenCalled();
+    });
+
     it("patches accounts already tagged with the demo bank ref instead of creating them", async () => {
         vi.mocked(api.snapshot).mockResolvedValue(
             buildSnapshot({
                 accounts: demoSnapshot.accounts.map((a) => ({
                     id: 500 + a.id,
                     name: a.name,
-                    bankRef: `monori-demo:${a.id}`,
+                    bankRef: `monori-demo:v2:${a.id}`,
                 })),
                 groups: [],
                 categories: [],
@@ -178,7 +206,7 @@ describe("seedDemoData resuming a partial run", () => {
         vi.mocked(api.snapshot).mockResolvedValue(emptySnapshot());
         // createAccount returns ids matching the demo account id for easy mapping.
         vi.mocked(api.createAccount).mockImplementation(async ({ bankRef }) => {
-            const demoId = Number(bankRef!.split(":")[1]);
+            const demoId = Number(bankRef!.split(":").at(-1));
             return { id: demoId };
         });
 

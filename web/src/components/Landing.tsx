@@ -178,10 +178,11 @@ export default function Landing() {
                 </div>
                 <pre className="model__code num">
                     <code>
-                        {`balance(cat, m)  = max(balance(cat, m-1), 0) + budgeted + outflows
-overspent(m)     = Σ min(balance(cat, m), 0)   over expenses
-available(m)     = available(m-1) + overspent(m-1)
-                 + income(m) - budgetedTotal(m)`}
+                        {`funds(cat, m)    = max(cashBalance(cat, m-1), 0) + budgeted
+balance(cat, m)  = funds(cat, m) - net spending
+cashDeficit(m)   = Σ min(cashBalance(cat, m), 0) over expenses
+available(m)     = available(m-1) + cashDeficit(m-1)
+                 + income(m) + refunds(m) - budgetedTotal(m)`}
                     </code>
                 </pre>
             </section>

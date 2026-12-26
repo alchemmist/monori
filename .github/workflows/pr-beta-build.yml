@@ -1,0 +1,16 @@
+name: Build PR beta image
+on:
+    pull_request:
+        types: [opened, reopened, ready_for_review, synchronize]
+permissions:
+    contents: read
+concurrency:
+    group: monori-beta-build-${{ github.event.number }}
+    cancel-in-progress: true
+jobs:
+    request:
+        if: github.event.pull_request.head.repo.full_name == github.repository && !github.event.pull_request.draft
+        runs-on: ubuntu-latest
+        permissions: {}
+        steps:
+            - run: echo 'The trusted Monori PR beta delivery workflow handles this revision.'

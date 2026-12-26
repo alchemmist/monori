@@ -322,10 +322,10 @@ describe("fillTransactions", () => {
     });
 
     it("lands a mid-fill flush once the chunks outlive the flush window", async () => {
-        const rows = ledger(TX_CHUNK * 2);
+        const rows = ledger(TX_CHUNK * 3);
         vi.spyOn(api, "transactions").mockImplementation(
             async ({ limit = TX_CHUNK, offset = 0 } = {}) => ({
-                total: TX_CHUNK * 2,
+                total: TX_CHUNK * 3,
                 rows: rows.slice(offset, offset + limit),
             }),
         );
@@ -334,7 +334,7 @@ describe("fillTransactions", () => {
         let clock = 0;
         vi.spyOn(performance, "now").mockImplementation(() => (clock += TX_FLUSH_MS));
         useStore.setState({
-            snapshot: buildSnapshot({ transactions: [], transactionsTotal: TX_CHUNK * 2 }),
+            snapshot: buildSnapshot({ transactions: [], transactionsTotal: TX_CHUNK * 3 }),
             loading: false,
         });
         const writes: number[] = [];
@@ -344,7 +344,7 @@ describe("fillTransactions", () => {
         unsub();
 
         // one write per chunk, not a single coalesced write at the end
-        expect(writes.filter((n) => n > 0)).toEqual([TX_CHUNK, TX_CHUNK * 2]);
+        expect(writes.filter((n) => n > 0)).toEqual([TX_CHUNK, TX_CHUNK * 2, TX_CHUNK * 3]);
     });
 
     it("stops once the loaded rows reach the total on a full page", async () => {
@@ -367,4 +367,38 @@ describe("fillTransactions", () => {
         expect(useStore.getState().snapshot!.transactions).toHaveLength(TX_CHUNK);
         expect(useStore.getState().txProgress).toBeNull();
     });
+});
+
+it("keeps the first pending version across overlapping pages and orders moved rows", async () => {
+    const first = ledger(TX_CHUNK);
+    const moved = { ...tx(0), date: "2026-01-02T00:00:00" };
+    const total = TX_CHUNK + 1;
+    useStore.setState({ snapshot: buildSnapshot({ transactions: [], transactionsTotal: total }) });
+    vi.spyOn(performance, "now").mockReturnValue(0);
+    vi.spyOn(api, "transactions")
+        .mockResolvedValueOnce({ rows: first, total })
+        .mockResolvedValueOnce({ rows: [moved, { ...tx(1), amount: 999 }], total });
+    await useStore.getState().fillTransactions();
+    const rows = useStore.getState().snapshot!.transactions;
+    expect(rows).toHaveLength(total);
+    expect(rows[0]).toBe(first.at(-1));
+    expect(rows.at(-1)).toBe(moved);
+});
+
+it("discards an in-flight page after a different tab replaces the token", async () => {
+    const state = buildSnapshot({ transactions: [tx(2)], transactionsTotal: 2 });
+    useStore.setState({ snapshot: state });
+    const before = localStorage.getItem("monori_token");
+    try {
+        vi.spyOn(api, "transactions").mockImplementationOnce(async () => {
+            localStorage.setItem("monori_token", "other-account");
+            return { total: 2, rows: [tx(1)] };
+        });
+        await useStore.getState().fillTransactions();
+        expect(useStore.getState().snapshot).toBe(state);
+        expect(useStore.getState().toast?.content).toContain("Ledger session changed");
+    } finally {
+        if (before === null) localStorage.removeItem("monori_token");
+        else localStorage.setItem("monori_token", before);
+    }
 });

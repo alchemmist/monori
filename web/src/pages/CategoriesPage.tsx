@@ -11,8 +11,8 @@ import { Button } from "@mantine/core";
 import RowMenu from "../ui/RowMenu.jsx";
 import Tag from "../ui/Tag.jsx";
 import { Plus } from "@gravity-ui/icons";
-import { useStore, useBaseCurrency } from "../store.js";
-import { effectiveTransactions } from "../engine/splits.js";
+import { useBaseCurrency, useStore } from "../store.js";
+import { categoryUsage } from "../engine/splits.js";
 import { orderedGroups, categoriesByGroup } from "../categoryOrder.js";
 import {
     CategoryEditDialog,
@@ -72,7 +72,9 @@ interface DragHandlers {
 }
 
 export default function CategoriesPage() {
-    const { snapshot, moveCategory, reorderGroups } = useStore();
+    const snapshot = useStore((s) => s.snapshot);
+    const moveCategory = useStore((s) => s.moveCategory);
+    const reorderGroups = useStore((s) => s.reorderGroups);
     if (!snapshot) throw new Error("categories page requires a loaded snapshot");
     const [dialog, setDialog] = useState<CategoryDialog | null>(null);
     const [drag, setDrag] = useState<DragVisual | null>(null);
@@ -169,13 +171,7 @@ export default function CategoriesPage() {
         [snapshot.categories, groups],
     );
 
-    const txCountByCat = useMemo(() => {
-        const m = new Map<Id, number>();
-        for (const t of effectiveTransactions(snapshot.transactions)) {
-            if (t.categoryId != null) m.set(t.categoryId, (m.get(t.categoryId) ?? 0) + 1);
-        }
-        return m;
-    }, [snapshot.transactions]);
+    const txCountByCat = useMemo(() => categoryUsage(snapshot), [snapshot]);
 
     // live previews: the dragged card/column is spliced, as a dashed ghost slot,
     // into the hovered position — it acts as its own placeholder, parting the

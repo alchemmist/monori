@@ -2,16 +2,17 @@
 """
 Shared ingestion pipeline: turn parsed statement rows into transactions.
 
-Both the manual paste import (``/api/import/commit``) and automated connector
-syncs funnel through :func:`commit_rows`, so dedup and insertion behave
-identically no matter where the rows came from. The hash is always recomputed
-here and never trusted from the caller, so a re-submit or a re-sync can never
-create duplicates.
+Legacy imports use exact hash counts. Manual bank windows compare statement
+multiplicity once, after routing. Both paths recompute hashes locally.
 """
 
 import json
+from collections import Counter
 from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
+from datetime import date, timedelta
 
+from monori.server.app.connectors.bank_links import tbank_operation_stamp
 from monori.server.app.connectors.base import SyncRow
 from monori.server.app.currencies import normalize
 from monori.server.app.currencies import validate as validate_currency
@@ -23,6 +24,7 @@ from monori.server.app.importer import (
     CategoryRule,
     build_rules,
     categorize,
+    masked_card,
     tx_hash,
 )
 from monori.server.app.money import (
@@ -31,11 +33,13 @@ from monori.server.app.money import (
     to_base,
     validate_account_valuations,
 )
+from monori.server.app.rules import Facts, load_engine
 
-INSERT_SQL = """INSERT INTO transactions
+INSERT_SQL = """
+INSERT INTO transactions
    (date, amount, currency, base_amount, description, bank_category, mcc, category_id,
-    account_id, batch_id, hash, source)
-   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    account_id, batch_id, hash, source, bank_operation, card, comment)
+   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 """
 
 
@@ -97,9 +101,11 @@ def historical_day_counts(
         TransactionSource.SYNC,
         TransactionSource.SHEETS,
     ),
+    *,
+    exclude_bank: str | None = None,
 ) -> dict[tuple[str, int, str, str], int]:
     """
-    ``(day, amount, normalized description) -> count`` over every transaction.
+    ``(day, amount, currency, normalized description) -> count`` over every transaction.
 
     the user got from a statement-shaped source, across all accounts. The.
     per-account hash cannot see the same bank operation arriving a second time
@@ -109,24 +115,34 @@ def historical_day_counts(
     copies collide. Manual entries and transfer legs are left out: they are
     the user's own words, not a bank's, and must never shadow a feed.
     ``sheets`` is the retired template importer's label — those rows are still
-    in the wild and are statement-shaped all the same.
+    in the wild and are statement-shaped all the same. Exclude only a known
+    disjoint product by the original batch, not the current account binding.
     """
     counts: dict[tuple[str, int, str, str], int] = {}
     for r in c.execute(
-        "SELECT substr(t.date, 1, 10) AS day, t.amount, t.currency, t.description, COUNT(*) n"
+        "SELECT t.date AS day, t.bank_operation, t.amount, t.currency, t.description, COUNT(*) n"
         " FROM transactions t JOIN accounts a ON a.id = t.account_id"
         " WHERE a.user_id=? AND t.source IN (SELECT value FROM json_each(?))"
-        " GROUP BY day, t.amount, t.currency, t.description",
-        (uid, json.dumps(sources)),
+        " AND NOT EXISTS (SELECT 1 FROM import_batches b"
+        " JOIN bank_connections bc ON bc.id=b.connection_id"
+        " WHERE b.id=t.batch_id AND bc.bank=?)"
+        " GROUP BY day, t.bank_operation, t.amount, t.currency, t.description",
+        (uid, json.dumps(sources), exclude_bank),
     ):
         key = (
-            db_str(r["day"], "day"),
+            tbank_operation_stamp(db_str(r["day"], "day"), db_optional_str(r["bank_operation"]))[
+                :10
+            ],
             db_int(r["amount"], "amount"),
             normalize(db_str(r["currency"], "currency")),
             dedup_text(db_str(r["description"], "description")),
         )
         counts[key] = counts.get(key, 0) + db_int(r["n"], "n")
     return counts
+
+
+def _day_key(row: SyncRow) -> tuple[str, int, str, str]:
+    return row.date[:10], row.amount, normalize(row.currency), dedup_text(row.description)
 
 
 def drop_already_present(
@@ -144,12 +160,7 @@ def drop_already_present(
     kept: list[SyncRow] = []
     dropped = 0
     for row in rows:
-        key = (
-            row.date[:10],
-            row.amount,
-            normalize(row.currency),
-            dedup_text(row.description),
-        )
+        key = _day_key(row)
         n = seen.get(key, 0)
         seen[key] = n + 1
         if n < counts.get(key, 0):
@@ -159,25 +170,311 @@ def drop_already_present(
     return kept, dropped
 
 
+@dataclass(slots=True)
+class PeriodDelta:
+    """A routed slice whose previous occurrences have already been discounted."""
+
+    rows: list[SyncRow]
+    skipped: int
+
+
+type _Occurrence = tuple[int, bool, str, int, str, str]
+type _Routed = list[tuple[int, SyncRow]]
+
+
+def _match_destination(
+    pending: _Routed, counts: Counter[_Occurrence], *, normalized: bool
+) -> _Routed:
+    """Consume matches on the same destination before considering changed card bindings."""
+    unmatched = []
+    for target, row in pending:
+        stamp = row.date[:10] if normalized else row.date
+        text = dedup_text(row.description) if normalized else row.description
+        for known in (True, False):
+            key = (target, known, stamp, row.amount, normalize(row.currency), text)
+            if counts[key]:
+                counts[key] -= 1
+                break
+        else:
+            unmatched.append((target, row))
+    return unmatched
+
+
+def _bank_id(row: SyncRow) -> str | None:
+    """
+    Pay history tokens identify navigation state, not operations.
+    """
+    ref = row.bank_operation
+    return None if ref and ref.startswith("yandex_pay:history:") else ref
+
+
+def _posting_end(days: list[str]) -> str:
+    """Include legacy T-Bank rows stored under the next day's posting heading."""
+    end = date.fromisoformat(max(days))
+    return (end + timedelta(days=1)).isoformat() if end < date.max else end.isoformat()
+
+
+def _existing_operations(
+    c: DatabaseConnection, pending: _Routed, *, uid: int, cid: int, source_id: int
+) -> tuple[set[str], Counter[_Occurrence], Counter[_Occurrence], Counter[_Occurrence]]:
+    """
+    Reserve known bank identities before comparing anonymous occurrences.
+    """
+    days = [row.date[:10] for _, row in pending]
+    incoming = {_bank_id(row) for _, row in pending}
+    destinations = {(target, _bank_id(row)) for target, row in pending}
+    shifted: Counter[_Occurrence] = Counter()
+    reserved: Counter[_Occurrence] = Counter()
+    linked: set[str] = set()
+    exact: Counter[_Occurrence] = Counter()
+    for r in c.execute(
+        """
+        SELECT t.account_id, t.date, t.amount, t.currency, t.description, s.account_id AS origin,
+               t.bank_operation, COUNT(*) AS n
+        FROM transactions t
+        JOIN accounts a ON a.id=t.account_id
+        LEFT JOIN sync_receipt_batches b ON b.batch_id=t.batch_id
+        LEFT JOIN sync_receipts s ON s.attempt_id=b.attempt_id
+        WHERE a.user_id=? AND substr(t.date,1,10) BETWEEN ? AND ?
+          AND t.source IN ('sync','import','workbook','sheets')
+          AND (s.attempt_id IS NULL OR (s.user_id=? AND s.connection_id=? AND s.account_id=?))
+        GROUP BY t.account_id, t.date, t.amount, t.currency, t.description,
+                 s.account_id, t.bank_operation
+        """,
+        (uid, min(days), _posting_end(days), uid, cid, source_id),
+    ):
+        counts = exact
+        reference = db_optional_str(r["bank_operation"])
+        if (
+            reference is not None
+            and r["origin"] is not None
+            and not reference.startswith("yandex_pay:history:")
+        ):
+            if reference in incoming:
+                linked.add(reference)
+                continue
+            counts = reserved
+        target = db_int(r["account_id"])
+        stamp, amount, text = db_str(r["date"]), db_int(r["amount"]), db_str(r["description"])
+        corrected = tbank_operation_stamp(stamp, reference)
+        if corrected != stamp and (target, reference) in destinations and reference:
+            linked.add(reference)
+            continue
+        if corrected[:10] != stamp[:10]:
+            counts = shifted
+            stamp = corrected
+        currency = normalize(db_str(r["currency"], "currency"))
+        counts[target, r["origin"] is not None, stamp, amount, currency, text] += db_int(r["n"])
+    return linked, exact, reserved, shifted
+
+
+def _compatible_card_ref(row: SyncRow, ref: str | None, linked: set[str]) -> bool:
+    """Prefer a stable bank identity over a day-level fingerprint."""
+    incoming = _bank_id(row)
+    if incoming in linked:
+        return incoming == ref
+    return not incoming or not ref or ref.startswith("yandex_pay:history:") or incoming == ref
+
+
+_DetailKey = tuple[int, str, int, str]
+
+
+@dataclass(frozen=True)
+class _StoredDetail:
+    identity: int
+    stamp: str
+    card: str
+    ref: str | None
+    currency: str
+    default: str
+
+
+def _compatible_detail(row: SyncRow, stored: _StoredDetail, linked: set[str]) -> bool:
+    if normalize(row.currency, stored.default) != stored.currency:
+        return False
+    if not _compatible_card_ref(row, stored.ref, linked):
+        return False
+    card = masked_card(row.card)
+    if card and stored.card and card != masked_card(stored.card):
+        return False
+    times = {row.date[11:19], stored.stamp[11:19]} - {"", "00:00:00"}
+    return len(times) <= 1
+
+
+def _unique_pairs(
+    rows: list[SyncRow], stored: list[_StoredDetail], linked: set[str]
+) -> list[tuple[SyncRow, _StoredDetail]]:
+    """Require a unique match in both directions, independent of feed order."""
+    counts: Counter[int] = Counter()
+    pairs: list[tuple[SyncRow, _StoredDetail]] = []
+    for row in rows:
+        options = [item for item in stored if _compatible_detail(row, item, linked)]
+        counts.update(item.identity for item in options)
+        if len(options) == 1:
+            pairs.append((row, options[0]))
+    return [(row, item) for row, item in pairs if counts[item.identity] == 1]
+
+
+def fill_missing_details(
+    c: DatabaseConnection, pending: _Routed, linked: set[str], *, source: tuple[int, int, int]
+) -> None:
+    """Use the period dedup fingerprint, but never infer details across accounts or ties."""
+    uid, cid, source_id = source
+    candidates: dict[_DetailKey, list[SyncRow]] = {}
+    for target, row in pending:
+        key = (target, row.date[:10], row.amount, dedup_text(row.description))
+        candidates.setdefault(key, []).append(row)
+    days = [row.date[:10] for _, row in pending if masked_card(row.card) or row.bank_operation]
+    if not days:
+        return
+    frequencies = Counter(row.bank_operation for _, row in pending if row.bank_operation)
+    matches: dict[_DetailKey, list[_StoredDetail]] = {}
+    for record in c.execute(
+        """
+        SELECT t.id, t.account_id, t.date, t.amount, t.description, t.card, t.bank_operation,
+               t.currency, a.currency AS account_currency
+        FROM transactions t
+        JOIN accounts a ON a.id=t.account_id
+        LEFT JOIN import_batches i ON i.id=t.batch_id
+        LEFT JOIN sync_receipt_batches b ON b.batch_id=t.batch_id
+        LEFT JOIN sync_receipts s ON s.attempt_id=b.attempt_id
+        WHERE a.user_id=? AND substr(t.date,1,10) BETWEEN ? AND ?
+          AND t.source IN ('sync','import','workbook','sheets')
+          AND (i.connection_id IS NULL OR i.connection_id=?)
+          AND (s.attempt_id IS NULL OR (s.user_id=? AND s.connection_id=? AND s.account_id=?))
+        """,
+        (uid, min(days), _posting_end(days), cid, uid, cid, source_id),
+    ):
+        ref = db_optional_str(record["bank_operation"])
+        if ref:
+            frequencies[ref] += 1
+        stamp = tbank_operation_stamp(db_str(record["date"]), ref)
+        key = (
+            db_int(record["account_id"]),
+            stamp[:10],
+            db_int(record["amount"]),
+            dedup_text(db_str(record["description"])),
+        )
+        if key not in candidates:
+            continue
+        default = db_str(record["account_currency"])
+        matches.setdefault(key, []).append(
+            _StoredDetail(
+                db_int(record["id"]),
+                stamp,
+                db_str(record["card"]),
+                ref,
+                db_optional_str(record["currency"]) or default,
+                default,
+            )
+        )
+    pairs = [
+        pair
+        for key, stored in matches.items()
+        for pair in _unique_pairs(candidates[key], stored, linked)
+    ]
+    _apply_missing_details(c, pairs, frequencies)
+
+
+def _apply_missing_details(
+    c: DatabaseConnection, pairs: list[tuple[SyncRow, _StoredDetail]], frequencies: Counter[str]
+) -> None:
+    """Only attach references unique across the incoming and stored rows."""
+    updates: dict[str, list[int]] = {}
+    links: list[tuple[str, int]] = []
+    for candidate, stored in pairs:
+        card = masked_card(candidate.card)
+        if card and not stored.card:
+            updates.setdefault(card, []).append(stored.identity)
+        link = candidate.bank_operation
+        if link and not stored.ref and frequencies[link] == 1:
+            links.append((link, stored.identity))
+    if links:
+        c.executemany(
+            "UPDATE transactions SET bank_operation=? WHERE id=? AND bank_operation IS NULL", links
+        )
+    for card, ids in updates.items():
+        c.execute(
+            "UPDATE transactions SET card=? WHERE card='' "
+            "AND id IN (SELECT value FROM json_each(?))",
+            (card, json.dumps(ids)),
+        )
+
+
+def period_deltas(
+    c: DatabaseConnection, routed: dict[int, list[SyncRow]], *, uid: int, cid: int, source_id: int
+) -> dict[int, PeriodDelta]:
+    """
+    Reserve exact matches first. Known source rows follow changes in card routing.
+    """
+    pending = [(target, row) for target, rows in routed.items() for row in rows]
+    deltas = {target: PeriodDelta([], len(rows)) for target, rows in routed.items()}
+    if not pending:
+        return deltas
+    linked, exact, reserved, shifted = _existing_operations(
+        c, pending, uid=uid, cid=cid, source_id=source_id
+    )
+    fill_missing_details(c, pending, linked, source=(uid, cid, source_id))
+    explicit = [(t, r) for t, r in pending if _bank_id(r) and _bank_id(r) not in linked]
+    anonymous = [(t, r) for t, r in pending if not _bank_id(r)]
+    anonymous = _match_destination(anonymous, shifted, normalized=False)
+    unmatched = _discount(anonymous, reserved)
+    for target, row in _discount(explicit + unmatched, exact):
+        deltas[target].rows.append(row)
+        deltas[target].skipped -= 1
+    return deltas
+
+
+def _discount(pending: _Routed, exact: Counter[_Occurrence]) -> _Routed:
+    """
+    Consume each stored occurrence at most once within its eligible pool.
+    """
+    pending = _match_destination(pending, exact, normalized=False)
+    normalized: Counter[_Occurrence] = Counter()
+    for (target, known, stamp, amount, currency, text), n in exact.items():
+        normalized[target, known, stamp[:10], amount, currency, dedup_text(text)] += n
+    pending = _match_destination(pending, normalized, normalized=True)
+    remaining: Counter[tuple[str, int, str, str]] = Counter()
+    for (_, known, day, amount, currency, text), n in normalized.items():
+        if known:
+            remaining[day, amount, currency, text] += n
+    unmatched: _Routed = []
+    for target, row in pending:
+        fingerprint = _day_key(row)
+        if remaining[fingerprint]:
+            remaining[fingerprint] -= 1
+        else:
+            unmatched.append((target, row))
+    return unmatched
+
+
 def commit_rows(
     c: DatabaseConnection,
     account_id: int,
-    rows: Iterable[SyncRow],
+    rows: Iterable[SyncRow] | PeriodDelta,
     source: TransactionSource,
     batch_id: int | None = None,
 ) -> tuple[int, int]:
-    """
-    Insert ``rows`` (dicts with date/amount/description/bank_category/mcc and.
-
-    an optional category_id) onto ``account_id``, skipping any whose hash is.
-    already present on that account or repeats within this batch. Does not commit
-    — the caller owns the transaction. Returns ``(inserted, skipped)``.
-    """
-    existing = existing_hash_counts(c, account_id)
+    """Apply one multiplicity discount. The caller owns the transaction."""
+    if isinstance(rows, PeriodDelta):
+        skipped = rows.skipped
+        rows = rows.rows
+        existing: dict[str, int] = {}
+    else:
+        skipped = 0
+        existing = existing_hash_counts(c, account_id)
     held = account_currency(c, account_id)
     reporting_currency = base_currency_of_account(c, account_id)
     seen: dict[str, int] = {}
-    inserted = skipped = 0
+    inserted = 0
+    owner = c.execute("SELECT user_id FROM accounts WHERE id=?", (account_id,)).fetchone()
+    rules = (
+        load_engine(c, db_int(owner["user_id"], "user_id"))
+        if owner
+        and owner["user_id"] is not None
+        and source in (TransactionSource.IMPORT, TransactionSource.SYNC)
+        else None
+    )
     for r in rows:
         named = normalize(r.currency, "")
         currency = validate_currency(named) if named else held
@@ -187,6 +484,16 @@ def commit_rows(
         if n_batch < existing.get(h, 0):
             skipped += 1
             continue
+        comment = ""
+        if rules:
+            facts = Facts(
+                r.description, r.amount, r.date, r.bank_category, r.mcc, account_id, source
+            )
+            hits = rules.hits(facts)
+            if source == TransactionSource.SYNC:
+                r.category_id = hits[0].category if hits else rules.fallback(facts)
+            if hits and r.category_id == hits[0].category:
+                comment = next((x.comment for x in hits if x.comment), "")
         c.execute(
             INSERT_SQL,
             (
@@ -202,6 +509,9 @@ def commit_rows(
                 batch_id,
                 h,
                 source,
+                r.bank_operation if source == TransactionSource.SYNC else None,
+                masked_card(r.card),
+                comment,
             ),
         )
         inserted += 1

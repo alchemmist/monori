@@ -1,5 +1,7 @@
-import type { Transaction, TransactionSplit } from "../types.js";
 import { roundRatio } from "../money.js";
+import { nativeSnapshots } from "./ledger.js";
+import { z } from "zod";
+import type { Snapshot, Transaction, TransactionSplit } from "../types.js";
 
 export type EffectiveTransaction = Omit<Transaction, "id"> & {
     id: number | string;
@@ -58,4 +60,20 @@ export function effectiveTransactions(transactions: Transaction[] = []): Effecti
             return row;
         });
     });
+}
+
+export function categoryUsage(snapshot: Snapshot) {
+    const ledger = nativeSnapshots.get(snapshot);
+    if (ledger)
+        return new Map(
+            z.array(z.tuple([z.number().int(), z.number().int()])).parse(ledger.category_usage()),
+        );
+    const { transactions, budgetView } = snapshot;
+    if (budgetView)
+        return new Map(Object.entries(budgetView.counts).map(([id, count]) => [Number(id), count]));
+    const m = new Map<number, number>();
+    for (const t of effectiveTransactions(transactions)) {
+        if (t.categoryId != null) m.set(t.categoryId, (m.get(t.categoryId) ?? 0) + 1);
+    }
+    return m;
 }

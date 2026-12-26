@@ -1,16 +1,17 @@
+import { historyIncomplete } from "../engine/kernel.js";
 import { useMemo, useRef, useState } from "react";
 import { Button } from "@mantine/core";
 import { api } from "../api.js";
 import { readStatementFile } from "../importFile.js";
-import { refundMerchantKey } from "../engine/refunds.js";
+import { refundMerchantKeys, reserveRefunds } from "../engine/refunds.js";
 import { useStore } from "../store.js";
-import { money, fmtDate } from "../format.js";
+import { money, rubExact, fmtDate } from "../format.js";
 import InlineSelect from "../ui/InlineSelect.jsx";
 import Tab from "../ui/Tab.jsx";
 import Tag from "../ui/Tag.jsx";
 import Txt from "../ui/Txt.jsx";
 import "./ImportPanel.css";
-import type { ImportRow } from "../types.js";
+import type { ImportRow, Transaction } from "../types.js";
 
 /* A statement is reviewed in a wide tab, rather than a dialog, because a
  * mixed-card CSV needs several decisions at once. The tab can be collapsed to
@@ -22,14 +23,13 @@ export default function ImportPanel({ onClose }: { onClose: () => void }) {
     const categories = snapshot.categories.filter((c) => !c.archived);
     const purchasesByMerchant = useMemo(() => {
         const purchases = new Map<string, typeof snapshot.transactions>();
-        for (const transaction of snapshot.transactions) {
-            if (
-                transaction.amount >= 0 ||
-                transaction.transferId != null ||
-                (transaction.splits?.length ?? 0) > 0
-            )
-                continue;
-            const merchant = refundMerchantKey(transaction.description);
+        if (historyIncomplete(snapshot)) return purchases;
+        const candidates = snapshot.transactions.filter(
+            (t) => t.transferId == null && (t.splits?.length ?? 0) === 0,
+        );
+        const keys = refundMerchantKeys(candidates.map((t) => t.description));
+        for (const [index, transaction] of candidates.entries()) {
+            const merchant = keys[index]!;
             if (merchant === "") continue;
             const rows = purchases.get(merchant) ?? [];
             rows.push(transaction);
@@ -46,33 +46,29 @@ export default function ImportPanel({ onClose }: { onClose: () => void }) {
     const duplicateEpoch = useRef(0);
     const refundHints = useMemo(() => {
         if (!rows) return [];
-        const used = new Map<number, number>();
-        for (const transaction of snapshot.transactions) {
-            if (transaction.refundOfId == null) continue;
-            used.set(
-                transaction.refundOfId,
-                (used.get(transaction.refundOfId) ?? 0) + transaction.amount,
-            );
-        }
-        const remaining = new Map<number, number>();
-        for (const purchases of purchasesByMerchant.values()) {
-            for (const purchase of purchases)
-                remaining.set(purchase.id, -purchase.amount - (used.get(purchase.id) ?? 0));
-        }
-        return rows.map((row) => {
-            if (row.amount <= 0 || row.duplicate === true) return null;
-            const merchant = refundMerchantKey(row.description);
-            const purchase = purchasesByMerchant
-                .get(merchant)
-                ?.find(
-                    (candidate) =>
-                        candidate.date <= row.date && remaining.get(candidate.id)! >= row.amount,
-                );
-            if (purchase)
-                remaining.set(purchase.id, (remaining.get(purchase.id) ?? 0) - row.amount);
-            return purchase ?? null;
+        const purchases = new Map<number | null, Transaction>(
+            [...purchasesByMerchant.values()].flat().map((t) => [t.id, t]),
+        );
+        const currencies = new Map(snapshot.accounts.map((a) => [a.id, a.currency]));
+        const keys = refundMerchantKeys(rows.map((row) => row.description));
+        const requests = rows.map((row, index): [number, number[]] => {
+            if (row.duplicate === true) return [row.amount, []];
+            const candidates = purchasesByMerchant.get(keys[index]!) ?? [];
+            return [
+                row.amount,
+                candidates
+                    .filter(
+                        (t) =>
+                            t.date <= row.date &&
+                            (row.accountId == null ||
+                                currencies.get(t.accountId) === currencies.get(row.accountId)),
+                    )
+                    .map((t) => t.id),
+            ];
         });
-    }, [purchasesByMerchant, rows, snapshot.transactions]);
+        const plan = reserveRefunds(snapshot.transactions, requests);
+        return plan.targets.map((id) => purchases.get(id));
+    }, [purchasesByMerchant, rows, snapshot.transactions, snapshot.accounts]);
 
     const accountOptions = accounts.map((a) => ({ value: String(a.id), label: a.name }));
     const categoryOptionsFor = (amount: number) => [
@@ -80,9 +76,8 @@ export default function ImportPanel({ onClose }: { onClose: () => void }) {
         ...categories
             .filter((c) => {
                 const group = snapshot.groups.find((g) => g.id === c.groupId);
-                return amount >= 0
-                    ? group?.kind === "income" || group?.kind === "expense"
-                    : group?.kind === "expense";
+                if (amount === 0) return group?.kind === "income" || group?.kind === "expense";
+                return group?.kind === (amount > 0 ? "income" : "expense");
             })
             .map((c) => ({ value: String(c.id), label: c.name })),
     ];
@@ -148,10 +143,10 @@ export default function ImportPanel({ onClose }: { onClose: () => void }) {
         }
     };
 
-    const changeAccount = (index: number, value: string | null) => {
+    const changeAccount = (index: number | "all", value: string | null) => {
         if (!rows) return;
         const nextRows = rows.map((row, i) =>
-            i === index
+            index === "all" || i === index
                 ? { ...row, accountId: value == null || value === "" ? null : Number(value) }
                 : row,
         );
@@ -238,6 +233,16 @@ export default function ImportPanel({ onClose }: { onClose: () => void }) {
                             marginBottom: 12,
                         }}
                     >
+                        {rows.length > 1 && (
+                            <InlineSelect
+                                searchable
+                                disabled={busy}
+                                value={null}
+                                placeholder="Set account for all rows"
+                                data={accountOptions}
+                                onChange={(value) => changeAccount("all", value)}
+                            />
+                        )}
                         <Tag theme="success">{fresh} new</Tag>
                         <Tag theme="warning">{rows.length - fresh} duplicates skipped</Tag>
                         {checkingDuplicates && <Tag theme="info">checking duplicates</Tag>}
@@ -319,7 +324,9 @@ export default function ImportPanel({ onClose }: { onClose: () => void }) {
                                                 <span
                                                     className={`money num ${row.amount > 0 ? "money_pos" : ""}`}
                                                 >
-                                                    {money(row.amount)}
+                                                    {(row.currency ?? "") !== ""
+                                                        ? `${rubExact(row.amount)} ${row.currency}`
+                                                        : money(row.amount)}
                                                 </span>
                                             </td>
                                             <td

@@ -27,6 +27,21 @@ describe("AddTxTab", () => {
         await user.type(screen.getByLabelText("Amount"), amount);
     };
 
+    it("validates typed dates and uses the shared calendar to choose a day", async () => {
+        const { user } = renderUI(<AddTxTab onClose={vi.fn()} />);
+        await fillAmount(user);
+        const date = screen.getByLabelText("Date");
+        await user.clear(date);
+        await user.type(date, "31022025");
+        expect(screen.getByRole("button", { name: "Add" })).toBeDisabled();
+        await user.clear(date);
+        await user.type(date, "10032025");
+        await user.click(screen.getByRole("button", { name: "Choose Date" }));
+        await user.click(await screen.findByRole("button", { name: "20 March 2025" }));
+        expect(date).toHaveValue("20.03.2025");
+        expect(screen.getByRole("button", { name: "Add" })).toBeEnabled();
+    });
+
     it("renders the fields, preselects the first account, and disables an empty form", () => {
         renderUI(<AddTxTab onClose={vi.fn()} />);
         expect(screen.getByLabelText("Amount")).toBeInTheDocument();
@@ -58,6 +73,11 @@ describe("AddTxTab", () => {
         const { user } = renderUI(<AddTxTab onClose={vi.fn()} />);
         await fillAmount(user, "12.50");
         await user.type(screen.getByLabelText("Description"), "Coffee");
+        await user.click(screen.getByRole("button", { name: /Transaction currency/ }));
+        await user.click(
+            await screen.findByRole("option", { name: "USD · US dollar", hidden: true }),
+        );
+        await user.type(screen.getByLabelText("Card (last 4 digits)"), "0012");
         await user.type(screen.getByLabelText("Comment"), "  latte  ");
         await user.click(screen.getByRole("button", { name: "Add" }));
         await waitFor(() =>
@@ -67,12 +87,15 @@ describe("AddTxTab", () => {
                 accountId: 1,
                 description: "Coffee",
                 categoryId: null,
+                currency: "USD",
+                card: "*0012",
                 comment: "latte",
             }),
         );
         expect(add.mock.calls[0]![0].date).toMatch(/^\d{4}-\d{2}-\d{2}T12:00:00$/);
         expect(await screen.findByText("Added in this session")).toBeInTheDocument();
         expect(screen.getByText("Coffee")).toBeInTheDocument();
+        expect(screen.getByText("-12,5 $ *0012")).toBeInTheDocument();
         expect(screen.getByLabelText("Amount")).toHaveValue("");
     });
 
@@ -238,8 +261,10 @@ describe("AddTxTab", () => {
         await user.click(
             await screen.findByRole("option", { name: "GBP · Pound sterling", hidden: true }),
         );
+        await user.type(screen.getByLabelText("Card (last 4 digits)"), "1234");
         await user.click(screen.getByRole("button", { name: /Account.*Euros/ }));
         await user.click(await screen.findByRole("option", { name: "Dollars", hidden: true }));
+        expect(screen.getByLabelText("Card (last 4 digits)")).toHaveValue("");
         expect(screen.getByRole("button", { name: /Transaction currency/ })).toHaveTextContent(
             "USD",
         );
@@ -263,9 +288,11 @@ describe("AddTxTab", () => {
         const { user } = renderUI(<AddTxTab onClose={vi.fn()} />);
         await user.click(screen.getByRole("button", { name: /Transaction currency/ }));
         await user.click(await screen.findByRole("option", { name: "EUR · Euro", hidden: true }));
+        await fillAmount(user);
         await act(async () => {
             seed({ accounts: [] });
         });
+        expect(screen.getByRole("button", { name: "Add" })).toBeDisabled();
         expect(screen.getByRole("button", { name: /Transaction currency/ })).toHaveTextContent(
             "EUR",
         );

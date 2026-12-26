@@ -7,8 +7,9 @@
 - React 19 + Vite 8, built on [Gravity UI](https://github.com/gravity-ui/uikit) (UIKit +
   charts).
 - [Zustand](https://github.com/pmndrs/zustand) for state, with optimistic updates.
-- The budgeting and analytics math lives in `web/src/engine/` as pure functions,
-  unit-tested in isolation.
+- Budget and analytics projections run in the Rust [finance kernel](../mfk/README.md).
+  `web/src/engine/` adapts its WASM responses for React. Vitest loads the same
+  binary as the application, not a second calculator.
 - Docked side panels use the shared `web/src/ui/Tab.jsx`. Which tabs are open,
   whether each is collapsed and how wide the user dragged it is persisted to
   `localStorage` by `web/src/ui/tabPersist.js`, so a reload restores the stack —
@@ -28,6 +29,22 @@
 - SQLite via the stdlib `sqlite3`; the schema is in `server/app/db.py`.
 - Lint/format with Ruff, type-check with mypy, security-scan with bandit +
   semgrep, test with pytest, mutation-test with mutmut.
+
+## Finance kernel toolchain
+
+For native development install Rust 1.100.0 and run `rustup target add wasm32-unknown-unknown`
+and `cargo install --locked wasm-bindgen-cli --version 0.2.130`. Run `make mfk-web`
+after modifying Rust and before invoking Vitest or Vite directly. The generated
+`web/mfk/` directory is ignored. `uv sync --group test` builds the Python extension
+from this checkout. `make up` uses container builders instead. Rebuild the dev
+images after Rust changes, as hot reload covers only application sources.
+
+SQLite and PostgreSQL migration 0037 preserves legacy whole-purchase links with
+`part_uid` unset. New split edits must send the returned part `uid` to retain the
+allocation. Link a refund using `originalId` and `partUid`; an omitted part cannot
+target a split purchase. Reload a stale editor on HTTP 409. Back up the database
+before upgrading. Never downgrade with part links present: restore a compatible
+backup or explicitly unlink them first. The SQLite downgrade rejects active links.
 
 ## Everything runs through `make`
 
@@ -55,6 +72,13 @@ one-to-one — there is no separate CI script to drift out of sync.
 | `make type`           | Strict mypy for all tracked Python plus TypeScript compiler and type-aware Oxlint checks.                                                        |
 | `make analyze`        | bandit + semgrep security scans, plus Vulture for Python and Knip for JavaScript/TypeScript dead code.                                           |
 | `make audit`          | Dependency + secret scanning (`audit-deps`, `audit-deps-py`, `audit-secrets`).                                                                   |
+
+Quality Graph runs two independent UI checks over production JS/TS in `web/src` on PRs and pushes
+to `main`. Run `node ci/quality_graph/checks/shared-controls.mjs select` or replace `select` with
+`calendar`. Use `InlineSelect` (`FSelect` for forms) with `multiple`, `searchable`, grouped options
+and trigger props. Use `TransactionCalendar` with `type="default"` or `type="range"`; `DateField`
+adds editable single-date form input. The checks inspect JSX, imports, common control roles and
+named wrappers. They cannot infer the purpose of arbitrary unlabelled buttons or runtime values.
 
 Multiline Python strings keep both triple-quote delimiters on content-free lines:
 
@@ -136,6 +160,21 @@ dependencies (a real temp SQLite database, the real FastAPI app), not mocks.
 | `make mutation` | Full local mutation sweep: Stryker on `web/src`, then mutmut on `server/app`. CI runs the two cached halves in parallel nightly at 05:00 Moscow time and on manual dispatch. |
 | `make mutation-diff` | Diff-scoped gate for changed frontend lines and backend functions. Needs full git history. Example: `BASE=origin/main`, threshold 90%. |
 
+`m-front` and `m-back` are the two halves, and each is incremental: Stryker reuses the verdicts
+of its previous run and mutmut reuses `mutants/`, so a re-run costs the changed code rather than
+the whole sweep. mutmut re-measures roughly 1200 mutants an hour on 8 workers, which puts a full
+backend sweep at 20+ hours on a laptop; `MUTATION_JOBS` scales that with cores. Two helpers cover
+the cases where that wall clock is the problem:
+
+- `bash scripts/mutmut-remote.sh` ships the checkout plus `mutants/` to another machine and runs
+  the sweep there, so the overnight work happens on a 20-core server instead of a closed laptop.
+  `MUTMUT_HOST=user@host` selects the machine; the host needs only `uv`. It refuses to start a
+  second sweep on a host that already has one, because mutmut uses a single shared sandbox.
+- `uv run python scripts/mutmut_seed_cache.py --from <older-sweep>/mutants` rebuilds
+  `mutants/` for the current tree from an older sweep's cache, carrying over only the verdicts
+  whose functions hash identically. Use it when files moved and mutmut would otherwise start
+  from nothing.
+
 Pull-request coverage uses the same portable `JobResult` protocol as every other Quality Graph
 check. Detailed metrics and uncovered source ranges are published in the Coverage job summary,
 while the single Quality Graph comment carries its compact status and links. Main-branch coverage
@@ -211,3 +250,206 @@ points straight at the failing tool.
 - Follow the [ready-to-merge skill](../.agents/skills/ready-to-merge/SKILL.md)
   when opening a PR or addressing feedback. Open as a draft; complete its CI
   and feedback gates before handing it to the code owner for review.
+
+## Offline period connector contract
+
+`server/app/connectors/periods.py` defines the typed `pull(plan, window)` path
+alongside legacy `sync(since)`. Bodyless requests use the legacy path; an
+explicit period uses the typed runner. Start with the [connector guide](connector-guide.md)
+for a runnable fixture and the complete offline test command. No live
+credentials are needed to run the reference adapters:
+
+```sh
+.venv/bin/pytest -q server/tests/unit/test_sync_periods.py
+```
+
+Pass an aware snapshot and source capabilities to `PullPlan.resolve` once.
+Custom `SyncPeriod` dates are inclusive in the bank zone. `last_3_months`
+means the current month through the snapshot date plus two preceding calendar
+months. Only `all_available` opens the start; unsupported sources raise
+`UnsupportedPeriodError` rather than silently truncating history. Incremental
+planning requires a separate verified baseline, not a calendar preset.
+
+Read `plan.windows()` in order. Range adapters can seek to each bounded window;
+newest-first feeds must read through all ties on the first requested day.
+Return a `SyncBatch` for the requested window. A private cursor signals unfinished
+work and is excluded from serialization. Missing evidence and retention limits
+are partial results. A complete open pull needs `history_end`; it does not invent
+a finite coverage start. `FixtureConnector` exercises overlapping pages with
+synthetic source IDs, not database deduplication or real bank capabilities.
+
+### Offline multi-year history contract
+
+Run `pytest -q server/tests/integration/test_history_contract.py` from a
+prepared test environment. The same 72 month ends (2019–2024) drive a
+synthetic archive, cursor API, T-Bank CSV and Yandex Pay HTML through local and
+private HTTP runners. The expected ledger counts two identical debits and
+one credit per day, by source account, date and signed amount. Comparing
+only the final balance would miss compensating errors.
+
+To add an adapter, extend the `adapter` fixture and supply its offline
+transport in `page`. Check the actual request bounds or work in `_check_read`.
+The cursor fixture returns 24 new operations per page and repeats one event
+across each boundary. It reads nine pages for the full range and one for the
+last week. The CSV deliberately contains extra dates even for short requests. The
+newest-first feed uses 108 overlapping three-item views for the full range
+and only two for the last week. Stalling on view 65 withholds the unfinished
+day. Resuming the committed partial result replays its receipt; a fresh read
+imports the remaining events. Neither pilot earns coverage from these fixtures.
+
+Only the synthetic archive can prove `history_end` on an open private pull.
+That evidence alone cannot create interval coverage. To support the opt-in
+public `all_available` mode, declare `archive_boundary=True` only for a
+`verified_end` source that fits in one bounded response. Return a `SyncBatch`
+with the unchanged open window, `evidence="history_end"` and `archive_start`
+from authoritative source metadata, even for an empty archive. Never derive
+this date from the first operation, a rolling retention limit or the last
+visible page. The API validates rows against this finite boundary and commits
+the observation with the receipt. `BoundedArchive` exercises different starts
+for two sources and a challenge on the second. Adapters requiring finite
+stream steps or bounded range windows cannot resolve an open request.
+Deploy matching private workers before enabling the API flag. The optional
+capability and boundary fields are omitted on existing non-archive adapters.
+
+### Streaming a replayable newest-first feed
+
+Only declare `stream_days` when the adapter can replay from the top and
+isolate whole bank-local days. Implement `pull(plan, window)` for the first
+window and `pull_next(plan)` on the same live instance for older windows.
+Keep unfinished boundary rows in the adapter until all ties are resolved.
+Never return a page fragment as a complete window. The worker waits for the
+API to commit the previous receipt before calling `pull_next`. A new worker
+receives `pull` for the first window without a receipt, not a saved browser
+cursor. `resume_pull` must honor the active window if authentication pauses.
+
+See `server/tests/integration/test_sync_stream.py` for the synthetic connector,
+ACK replay, replacement, cancellation, expiry and crash boundaries. The opt-in
+stream path requires `MONORI_SYNC_STREAMS=1`, not `MONORI_SYNC_WINDOWS`.
+
+### Verified sync intervals (revision 0024)
+
+A finite manual pull writes one `sync_coverage` observation against the
+**source** import batch, even when every transaction goes to another account.
+Its dates, evidence and original snapshot are committed with all routed batches.
+Confirmed empty periods count; partial results, legacy syncs and old transaction
+dates do not. Re-fetching a range creates a separate observation, not a new
+verification date for the whole union. Removing the source batch, unlinking or
+changing the source account, or replacing credentials invalidates its coverage.
+The migration does not backfill or start a sync. Disabling manual periods leaves
+stored observations and transactions intact.
+
+`sync_coverage.gaps` subtracts observations from a finite horizon. `refresh`
+starts from its continuous prefix with a positive safety overlap, not the latest
+isolated observation. With no verified prefix it returns no automatic plan.
+The opt-in refresh API uses both functions. It does not enable a scheduler
+or change the default sync action.
+
+### Manual delivery receipts (revision 0025)
+
+The private protocol delivers one window per source attempt. The attempt UUID
+is stable through challenges and identifies one `sync_receipts` entry. Its
+summary and `sync_receipt_batches` links commit with the ledger and coverage.
+Redelivery to the same active attempt returns the saved counters and batch IDs.
+The receipt does not contain raw statement rows, credentials or session data.
+A new unkeyed HTTP sync starts a new attempt and re-reads the source.
+
+Manual windows route before comparing multiplicity. On each destination match
+exact rows first, then normalized same-day rows. Only prior deliveries of the
+same source can match across a changed card route. Unattributed legacy rows
+can match on their own destination only. Each stored occurrence discounts at
+most one incoming row; the ledger hash is still computed but not discounted a
+second time. Legacy imports keep their previous behavior and hash index.
+
+Without a stable transaction ID, one copy in each of two incomplete pages is
+ambiguous. Never commit such pages independently: re-read the entire day.
+
+### Source binding generations (revision 0026)
+
+Before a manual pull the API assigns each linked source an opaque generation
+in `sync_sources` under the database write lock, then releases the lock before
+browser work. Changing a source account reference, owner, connection or
+credentials invalidates its generation even if the original values are later
+restored. No-op edits preserve it. Manual challenges and writes must still
+match the frozen generations, account list and card routing. A stale delivery
+gets HTTP 409; start a fresh sync instead of resubmitting its challenge.
+
+New receipts include the generation for internal delivery replay. Pre-0026
+receipts retain their counts but have no generation. Generations fence active
+attempts, not ledger identity: relinking the same source does not by itself
+cause previously imported purchases to be inserted again. This is not a
+cross-process lease or a restart checkpoint. Keep the single-API pilot limit.
+
+### Keyed finite sync retries (revision 0027)
+
+Before browser I/O, `sync_requests` stores the client's UUIDv4 key with the
+validated period, frozen plan, per-source attempt IDs and a digest of ordered
+source generations and card routing. Only committed receipts advance a retry.
+The final source transaction also updates connection status, so replaying a
+completed request need not overwrite a newer connection status. The request
+record does not contain login prompts, answers, cookies or operation rows.
+Records are scoped by owner and connection and cascade on deletion. No timed
+pruning or automatic background retry is enabled. Keys are not credentials.
+
+The pilot recovers whole source windows only. An explicit retry with the same
+key can reopen an unfinished source after interruption or cancellation; a
+new key always starts a new read. No active browser or OTP survives a restart.
+
+### Coverage-based planning
+
+`MONORI_VERIFIED_REFRESH=1` permits explicit refresh and gap requests under
+the manual period gate. `sync_coverage.history` joins observations to source
+receipts on the current generation. It anchors refresh at the start of the
+first committed verified window ending on its bank-local snapshot day. Neither
+an isolated historical import nor a newer disconnected interval changes the
+anchor. A verified empty statement counts. Pre-generation observations do not
+establish a baseline. No real pilot currently certifies completeness.
+
+Each request freezes one UTC snapshot and resolves a separate window per
+linked account. Keyed requests load the saved plan before looking up new
+coverage. Revision 0027 records without per-account windows keep their shared
+window. Each refresh or gap request gets at most one window per source; the earliest gap is
+bounded by the source limit. After a partial result inspect the source before
+retrying: a new request may select the same gap. Never loop automatically.
+
+### Offline cursor API example
+
+`server/tests/cursor_bank.py` implements a finite period adapter without
+browser automation or network access. Only the test fixture registers it.
+Run `server/tests/integration/test_cursor_bank.py` to exercise the real
+manual import and incremental refresh through local and HTTP workers.
+
+- `selection="cursor"` describes how the adapter reads a statement.
+  `resume="replay"` means a failed attempt restarts at page one. Neither
+  the UI nor the journal needs a provider cursor.
+- The synthetic provider ties pages to one account, period and export ID.
+  Overlapping event IDs must agree; different IDs with identical purchases
+  both count. This is page reconciliation, not permanent ledger identity.
+- Only explicit completion without a successor yields a `SyncBatch`.
+  A repeated cursor, missing proof, changed scope or more than 32 pages of
+  up to 250 events fails the whole attempt. No prefix becomes coverage.
+- The example rotates a synthetic session counter on each page. The next
+  incremental request receives the committed session. A loop on page two
+  saves neither a session nor a receipt. A keyed replay reads no pages.
+
+This is not OAuth or a production API integration. A real provider still
+needs consent and scope review, revocation handling, encrypted token storage
+and recovery when a rotated token becomes invalid before local commit.
+Browser pilots do not establish official API support. Scheduling alone does
+not satisfy the live-provider milestone of #38.
+
+### Temporary provider failures
+
+Use `TemporaryReadError(retry_after=seconds)` only for an idempotent read
+that the provider explicitly rejected without changing login, token or
+cursor state. A documented rate limit on such an endpoint is an example.
+Use an integer minimum from 0 to 86400 seconds; if the provider requires
+more time, stop instead of shortening its delay. Do not classify by error
+text or treat every HTTP 429 or 503 as safe. Never use this signal for
+sign-in, token rotation, challenge answers or ambiguous network failures.
+
+The private v2 `temporary_read` reply includes the attempt ID and a strict
+`retry_after`, with no checkpoint, session, rows, message or challenge.
+An incompatible worker or invalid payload fails closed. Manual calls still
+fail once. Scheduled retries reuse the frozen plan and skip already committed
+sources. The failure journal and retry budget commit together under the
+current lease. A partial source, stream or checkpoint prevents rearming.

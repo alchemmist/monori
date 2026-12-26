@@ -67,6 +67,16 @@ def test_header_currency_survives_preview_and_commit(api: Api, client: TestClien
     assert transaction.currency == "USD"
 
 
+def test_import_preview_rejects_excess_precision_without_rounding(client: TestClient) -> None:
+    line = "05.07.2026;05.07.2026;*1;OK;-2,675;RUB;-2,675;RUB;;Transport;4111;Metro"
+    text = line + "\n" + line.replace("2,675", "2,67")
+    preview = TypeAdapter(ImportPreviewResponse).validate_python(
+        client.post("/api/import/preview", json={"text": text}).json(),
+    )
+    assert [row.amount for row in preview.rows] == [-267]
+    assert [(error.line, error.raw) for error in preview.errors] == [(1, line)]
+
+
 def test_import_preview_drops_income_category_from_expense(api: Api) -> None:
     income = api.group("Income", "income")
     api.category("Wrong direction", income, "Lenta")
@@ -150,10 +160,11 @@ def test_duplicate_check_uses_the_account_selected_for_each_row(
     rows[0].account_id = other
 
     payload = TypeAdapter(list[ImportRowResponse]).dump_python(rows, mode="json")
+    payload.insert(0, {**payload[0], "currency": "USD"})
     checked = TypeAdapter(DuplicatesResponse).validate_python(
         client.post("/api/import/duplicates", json={"rows": payload}).json(),
     )
-    assert checked.duplicates == [True, False]
+    assert checked.duplicates == [False, True, False]
 
 
 def test_import_commit_double_submit_is_idempotent(api: Api, client: TestClient) -> None:
@@ -227,7 +238,7 @@ def test_import_commit_accepts_goal_category(api: Api, client: TestClient) -> No
     assert imported.total == 1
 
 
-def test_import_commit_allows_expense_category_for_positive_refund(
+def test_import_commit_rejects_expense_category_for_inflow(
     api: Api,
     client: TestClient,
 ) -> None:
@@ -253,7 +264,7 @@ def test_import_commit_allows_expense_category_for_positive_refund(
         "/api/import/commit",
         json={"accountId": api.default_account(), "rows": payload},
     )
-    assert refund.status_code == 200
+    assert refund.status_code == 400
 
 
 def test_commit_rejects_unknown_account(client: TestClient) -> None:
@@ -269,18 +280,26 @@ def test_preview_rejects_oversized_statement(api: Api, client: TestClient) -> No
     assert r.json()["detail"] == "statement is too large"
 
 
-def test_import_preview_preserves_expense_category_for_refund(
-    api: Api,
-) -> None:
-    """
-    The refund fallback in the categorizer would happily file "Lenta +100" into.
-
-    Groceries — but the commit rejects wrong-direction categories, so a preview.
-    proposing one would make the whole statement unimportable.
-    """
+def test_import_preview_does_not_infer_a_refund(api: Api) -> None:
     expenses = api.group("Expenses")
-    groceries = api.category("Groceries", expenses, keywords="lenta")
+    api.category("Groceries", expenses, keywords="lenta")
     refund = api.statement.splitlines()[0].replace("-100,00", "100,00") + "\n"
     rows = api.preview(refund)
     assert rows[0].amount > 0
-    assert rows[0].category_id == groceries
+    assert rows[0].category_id is None
+
+
+def test_csv_metadata_survives_browser_commit(api: Api, client: TestClient) -> None:
+    text = (
+        "Дата операции;Дата платежа;Номер карты;Статус;Сумма операции;Валюта операции;"
+        "Сумма платежа;Валюта платежа;Кэшбэк;Категория;MCC;Описание\n"
+        "05.07.2026;;123456******0021;OK;-10;USD;-800;RUB;;Transport;4111;Metro"
+    )
+    row = client.post("/api/import/preview", json={"text": text}).json()["rows"][0]
+    assert row["card"] == "*0021"
+    row["bankCategory"] = row.pop("bank_category")
+    payload = {"accountId": api.default_account(), "rows": [row]}
+    assert counts(client.post("/api/import/commit", json=payload))["inserted"] == 1
+    saved = client.get("/api/transactions").json()["rows"][0]
+    assert saved["bankCategory"] == "Transport"
+    assert (saved["amount"], saved["currency"], saved["card"]) == (-80000, "RUB", "*0021")
