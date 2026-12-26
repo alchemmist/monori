@@ -106,9 +106,7 @@ fn project(input: LinkedPurchase) -> Result<Effects, Diagnostic> {
     }
     let gross = debit.checked_neg().ok_or_else(|| p.error("overflow"))?;
     let mut remaining = gross;
-    let mut envelope = gross;
     let mut ledger = BTreeMap::from([(p.id.clone(), p.amount.clone())]);
-    let mut available_credits = BTreeMap::new();
     let mut refunds = input.refunds;
     refunds.sort_by(|a, b| (&a.date, &a.id).cmp(&(&b.date, &b.id)));
     for r in &refunds {
@@ -122,13 +120,6 @@ fn project(input: LinkedPurchase) -> Result<Effects, Diagnostic> {
             return Err(r.error("currency_mismatch"));
         }
         remaining = deduct(remaining, date, posted, credit, &r)?;
-        if (posted.year(), posted.month()) == (date.year(), date.month()) {
-            envelope = envelope
-                .checked_sub(credit)
-                .ok_or_else(|| r.error("overflow"))?;
-        } else {
-            available_credits.insert(r.id, r.amount);
-        }
     }
     let refunded = gross
         .checked_sub(remaining)
@@ -140,8 +131,8 @@ fn project(input: LinkedPurchase) -> Result<Effects, Diagnostic> {
         refunded: refunded.to_string(),
         remaining: remaining.to_string(),
         ledger,
-        envelope_outflow: envelope.to_string(),
-        available_credits,
+        envelope_outflow: remaining.to_string(),
+        available_credits: BTreeMap::new(),
         economic_date: date.to_string(),
         net_expense: remaining.to_string(),
     })

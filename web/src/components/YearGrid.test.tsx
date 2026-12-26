@@ -252,7 +252,7 @@ describe("YearGrid", () => {
     it("explains January from the previous year and later months from this year", () => {
         const { props, rerender } = renderGrid();
         props.res.available[0] = 910_00;
-        props.res.available.fill(1_570_00, 1);
+        props.res.available.fill(1_220_00, 1);
         props.res.cashDeficit[0] = -90_00;
         props.res.income[0] = 700_00;
         props.res.budgetedTotal[0] = 300_00;
@@ -279,9 +279,7 @@ describe("YearGrid", () => {
         expect(screen.getByText("Net transfers in Jan").previousSibling).toHaveTextContent(/^-50$/);
         expect(screen.getByText("Not budgeted in Jan").previousSibling).toHaveTextContent("910");
         expect(screen.queryByText("Net transfers in Feb")).not.toBeInTheDocument();
-        expect(screen.getByText("Prior purchase refunds in Feb").previousSibling).toHaveTextContent(
-            "350",
-        );
+        expect(screen.queryByText(/Prior purchase refunds/)).not.toBeInTheDocument();
         expect(screen.getByText("Income for Feb").previousSibling).toHaveTextContent("800");
         expect(screen.getByText("Budgeted in Feb").previousSibling).toHaveTextContent("-400");
     });

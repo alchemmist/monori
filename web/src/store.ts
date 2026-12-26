@@ -366,10 +366,9 @@ function chainedBudgetOperation<T>(
 }
 
 function assertSavedCategoryDirection(snapshot: Snapshot, id: Id, kind: string | undefined) {
-    if (kind == null) return;
     const groupId = snapshot.categories.find((c) => c.id === id)?.groupId;
     const source = snapshot.groups.find((g) => g.id === groupId);
-    if ((source?.kind === "income") === (kind === "income")) return;
+    if (kind != null && (source?.kind === "income") === (kind === "income")) return;
     if (snapshot.transfers.some((t) => t.outCategoryId === id || t.inCategoryId === id)) {
         throw new Error("Cannot change the direction of a category saved on a transfer");
     }
@@ -2309,7 +2308,8 @@ export const useStore = create<StoreState>((set, get) => ({
         if (!isDemo()) await api.patchCategory(id, patch);
         const snapshot = requireSnapshot(get().snapshot);
         const targetGroup = snapshot.groups.find((g) => g.id === patch.groupId);
-        if (isDemo()) assertSavedCategoryDirection(snapshot, id, targetGroup?.kind);
+        if (isDemo() && patch.groupId != null)
+            assertSavedCategoryDirection(snapshot, id, targetGroup?.kind);
         const movingToNonGoal = targetGroup != null && targetGroup.kind !== "goal";
         const categories = snapshot.categories.map((c) =>
             c.id === id
@@ -2370,7 +2370,8 @@ export const useStore = create<StoreState>((set, get) => ({
         if (isDemo()) {
             const groupId = snapshot.categories.find((c) => c.id === into)?.groupId;
             const target = snapshot.groups.find((g) => g.id === groupId);
-            assertSavedCategoryDirection(snapshot, id, target?.kind);
+            if (!target) return;
+            assertSavedCategoryDirection(snapshot, id, target.kind);
         }
         set({ snapshot: mergeCategories(snapshot, id, into) });
     },
@@ -2430,7 +2431,7 @@ export const useStore = create<StoreState>((set, get) => ({
     async patchGroup(id, patch) {
         if (!isDemo()) await api.patchGroup(id, patch);
         const snapshot = requireSnapshot(get().snapshot);
-        if (isDemo()) {
+        if (isDemo() && patch.kind != null) {
             for (const category of snapshot.categories) {
                 if (category.groupId === id)
                     assertSavedCategoryDirection(snapshot, category.id, patch.kind);

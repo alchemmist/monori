@@ -417,6 +417,8 @@ describe("categories saved on demo transfers", () => {
         const store = useStore.getState();
         const transfer = await store.linkTransfer(7, 2);
         const before = snap();
+        await expect(store.patchCategory(4, { groupId: 999 })).rejects.toThrow("direction");
+        await expect(store.moveCategory(4, 999, [4])).rejects.toThrow("direction");
         await expect(store.patchCategory(4, { groupId: 1 })).rejects.toThrow("direction");
         await expect(store.moveCategory(1, 2, [4, 1])).rejects.toThrow("direction");
         await expect(store.patchGroup(2, { kind: "income" })).rejects.toThrow("direction");
@@ -437,6 +439,8 @@ describe("categories saved on demo transfers", () => {
         const store = useStore.getState();
         const transfer = await store.linkTransfer(7, 2);
         const other = await store.createCategory({ name: "Other", groupId: 2 });
+        await store.patchGroup(1, { name: "Earnings" });
+        expect(snap().groups.find((group) => group.id === 1)?.name).toBe("Earnings");
         await store.patchCategory(1, { name: "Wages" });
         await store.patchCategory(other, { groupId: 1 });
         expect(snap().categories.find((c) => c.id === 1)).toMatchObject({

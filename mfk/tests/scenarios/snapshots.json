@@ -128,23 +128,23 @@
             "partial": false
         },
         "checks": {
-            "/rules": "snapshot-2",
+            "/rules": "snapshot-4",
             "/effects/ledger/accounts/a/accepted": "195500",
             "/effects/ledger/accounts/b/accepted": "1000",
             "/effects/ledger/bank": "196500",
             "/effects/budget/months/2026-01/income": "0",
             "/effects/budget/months/2026-01/available": "192000",
             "/effects/budget/months/2026-01/overspent": "0",
-            "/effects/budget/months/2026-01/cash_deficit": "-500",
-            "/effects/budget/months/2026-01/categories/home/cash_balance": "-500",
+            "/effects/budget/months/2026-01/cash_deficit": "0",
+            "/effects/budget/months/2026-01/categories/home/cash_balance": "500",
             "/effects/budget/months/2026-01/categories/home/balance": "500",
-            "/effects/budget/months/2026-02/categories/home/balance": "0",
+            "/effects/budget/months/2026-02/categories/home/balance": "500",
             "/effects/budget/months/2026-01/categories/food/balance": "0",
-            "/effects/budget/months/2026-01/categories/home/cash_outflow": "-2000",
+            "/effects/budget/months/2026-01/categories/home/cash_outflow": "-1000",
             "/effects/budget/months/2026-01/categories/home/outflow": "-1000",
             "/effects/budget/months/2026-01/groups/x/outflow": "-3500",
-            "/effects/budget/months/2026-02/available": "192500",
-            "/effects/budget/months/2026-02/refunds": "1000",
+            "/effects/budget/months/2026-02/available": "192000",
+            "/effects/budget/months/2026-02/refunds": "0",
             "/effects/budget/months/2026-02/categories/holiday/goal/percent": 67,
             "/effects/analytics/categories/home/total": "1000",
             "/effects/analytics/categories/food/total": "2500",
@@ -1515,7 +1515,7 @@
             "partial": false
         },
         "checks": {
-            "/effects/budget/months/2026-01/available": "-5000",
+            "/effects/budget/months/2026-01/available": "-4000",
             "/effects/budget/months/2026-02/available": "-4000",
             "/effects/analytics/monthly": {}
         }
@@ -1621,7 +1621,7 @@
         "checks": {
             "/effects/analytics/monthly/2026-01/expense": "4000",
             "/effects/budget/months/2026-01/categories/home/balance": "1000",
-            "/effects/budget/months/2026-02/available": "-4000"
+            "/effects/budget/months/2026-02/available": "-5000"
         }
     },
     {
@@ -2038,7 +2038,7 @@
             "/effects/activity/1/refunds": ["r"],
             "/effects/activity/1/refunded": "1000",
             "/effects/activity/1/net": "1000",
-            "/effects/activity/1/envelope_outflow": "2000"
+            "/effects/activity/1/envelope_outflow": "1000"
         }
     },
     {

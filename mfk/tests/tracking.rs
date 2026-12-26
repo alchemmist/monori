@@ -243,9 +243,23 @@ fn native_transfer_operations_reject_live_categories() {
     );
     state["facts"][0]["operation"]["transfer"]["category"] = Value::Null;
     assert_eq!(
-        execute(&state, action)["effects"]["budget"]["months"]["2026-01"]["available"],
+        execute(&state, action.clone())["effects"]["budget"]["months"]["2026-01"]["available"],
         "-100"
     );
+    state["facts"][0]["movement"]["account"] = json!("vault");
+    state["facts"][1]["movement"]["account"] = json!("included");
+    assert_eq!(
+        execute(&state, action.clone())["effects"]["budget"]["months"]["2026-01"]["available"],
+        "100"
+    );
+    state["facts"][0]["operation"]["transfer"]["category"] = json!("income");
+    assert_eq!(
+        execute(&state, action.clone())["error"]["code"],
+        "invalid_transfer_category"
+    );
+    state["facts"][0]["operation"]["transfer"]["category"] = Value::Null;
+    state["facts"][1]["operation"] = json!({"income":{"category":"income"}});
+    assert_eq!(execute(&state, action)["error"]["code"], "invalid_transfer");
 }
 
 #[test]

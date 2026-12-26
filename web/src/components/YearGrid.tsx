@@ -187,8 +187,7 @@ export default function YearGrid({
                                     : a -
                                       prevAvail -
                                       prevDeficit -
-                                      res.income[i]! -
-                                      res.refunds[i]! +
+                                      res.income[i]! +
                                       res.budgetedTotal[i]!;
                             return (
                                 <th
@@ -217,12 +216,6 @@ export default function YearGrid({
                                             <BreakLine
                                                 value={transfers}
                                                 label={`Net transfers in ${m}`}
-                                            />
-                                        )}
-                                        {res.refunds[i]! > 0 && (
-                                            <BreakLine
-                                                value={res.refunds[i]!}
-                                                label={`Prior purchase refunds in ${m}`}
                                             />
                                         )}
                                         <BreakLine

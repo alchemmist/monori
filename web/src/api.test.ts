@@ -723,15 +723,15 @@ describe("api", () => {
         }
     });
 
-    it("passes the native MFKB v2 packet directly to WASM and keeps API errors", async () => {
+    it("passes the native MFKB v3 packet directly to WASM and keeps API errors", async () => {
         localStorage.setItem("monori_token", "basis-user");
         const packet = Uint8Array.of(
             77,
             70,
             75,
             66,
-            2,
             3,
+            4,
             240,
             251,
             2,

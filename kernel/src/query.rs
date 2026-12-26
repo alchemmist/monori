@@ -8,8 +8,6 @@ struct Month {
     income: i128,
     opening: i128,
     transfers: i128,
-    late: i128,
-    cash_out: Map<CategoryId, i128>,
     spent: Map<CategoryId, i128>,
 }
 #[derive(Default)]
@@ -406,7 +404,6 @@ impl Book {
             }
             let p = Period::of(entry.date);
             let mut net = row.gross.get();
-            let mut envelope = row.gross.get();
             for &j in &row.refunds {
                 if !visible(j) {
                     continue;
@@ -414,11 +411,6 @@ impl Book {
                 let credit = &self.entries[j];
                 let q = Period::of(credit.date);
                 net -= credit.amount.minor();
-                if p == q {
-                    envelope -= credit.amount.minor();
-                } else {
-                    months.entry(q).or_default().late += i128::from(credit.amount.minor());
-                }
                 if c.explain {
                     trace.push(json!({
                         "rule": if p == q { "R1" } else { "R2" }, "fact": facts[j].movement.id,
@@ -430,14 +422,12 @@ impl Book {
             }
             if row.reversed {
                 net = -net;
-                envelope = -envelope;
             }
             if let Some(sheet) = sheets.as_deref_mut() {
                 sheet.record(&row.category, p, if row.income { net } else { -net });
             }
             if !row.income {
                 let month = months.entry(p).or_default();
-                *month.cash_out.entry(row.category.clone()).or_default() -= i128::from(envelope);
                 *month.spent.entry(row.category.clone()).or_default() += i128::from(net);
             }
             if c.explain {
@@ -445,7 +435,7 @@ impl Book {
                     "rule": "A1", "fact": f.movement.id, "part": row.part,
                     "category": row.category, "period": p.label(),
                     "gross": row.gross.get().to_string(), "net": net.to_string(),"signed": if row.income{net}else{-net}.to_string(),
-                    "envelope": (!row.income).then(||envelope.to_string())
+                    "envelope": (!row.income).then(||net.to_string())
                 }));
             }
             if p < start
@@ -472,7 +462,7 @@ impl Book {
                     "gross": row.gross.get().to_string(), "net": net.to_string(),"signed": if row.income{net}else{-net}.to_string(),
                     "refunded": (row.gross.get()-net.abs()).to_string(), "refunds": links,
                     "refundable": (!row.income && !row.reversed).then(||row.remaining.to_string()),
-                    "envelope_outflow": (!row.income).then(||envelope.to_string())
+                    "envelope_outflow": (!row.income).then(||net.to_string())
                 }));
             }
             if let Some(groups) = &groups {
@@ -578,7 +568,6 @@ impl Book {
             let previous = available;
             let debt = cash_deficit;
             cash_deficit = 0;
-            let mut overspent = 0i128;
             let mut assigned = 0i128;
             let mut cells = Map::new();
             let mut groups = Map::<_, [i128; 3]>::new();
@@ -597,22 +586,18 @@ impl Book {
                 );
                 assigned += allocation;
                 *funded += allocation;
-                let cash_out = m.cash_out.get(id).copied().unwrap_or_default();
                 let spent = m.spent.get(id).copied().unwrap_or_default();
                 let out = -spent;
                 let carried = (*cash_balance).max(0);
                 let funds = carried + allocation;
-                // Only cash left at month end can carry. Later credits restate the plan, not cash.
-                *cash_balance = funds + cash_out;
                 let balance = funds + out;
+                *cash_balance = balance;
                 if kind == Group::Expense {
                     cash_deficit += (*cash_balance).min(0);
-                    overspent += balance.min(0);
                 }
-                checked(*cash_balance)?;
                 checked(balance)?;
                 if let Some(v) = trace.as_deref_mut()
-                    && (carried != 0 || allocation != 0 || cash_out != 0)
+                    && (carried != 0 || allocation != 0 || out != 0)
                 {
                     v.push(json!({
                         "rule": "B2", "period": p.label(), "category": id,
@@ -637,7 +622,6 @@ impl Book {
                     }
                 }
                 if let Output::Table(table) = &mut output {
-                    checked(cash_out)?;
                     checked(funds)?;
                     checked(over)?;
                     if cat.goal.is_some() {
@@ -655,11 +639,11 @@ impl Book {
                     "assigned": money(allocation)?, "outflow": money(out)?,
                     "balance": money(balance)?, "spent": money(spent)?
                 });
-                let cash = money(cash_out)?;
+
                 let available_funds = money(funds)?;
                 let overrun = money(over)?;
                 if matches!(output, Output::Full) {
-                    cell["cash_outflow"] = cash.into();
+                    cell["cash_outflow"] = money(out)?.into();
                     cell["cash_balance"] = money(*cash_balance)?.into();
                     cell["funds"] = available_funds.into();
                     cell["overrun"] = overrun.into();
@@ -688,14 +672,14 @@ impl Book {
                 }
                 cells.insert(id, cell);
             }
-            available += debt + m.income + m.opening + m.transfers + m.late - assigned;
+            available += debt + m.income + m.opening + m.transfers - assigned;
             checked(available)?;
             checked(cash_deficit)?;
             if let Some(v) = trace.as_deref_mut() {
                 v.push(json!({
                     "rule": "B1", "period": p.label(), "previous": money(previous)?,
                     "debt": money(debt)?, "income": money(m.income)?,"inflow":money(m.income+m.opening)?,
-                    "opening": money(m.opening)?, "transfers": money(m.transfers)?, "late": money(m.late)?,
+                    "opening": money(m.opening)?, "transfers": money(m.transfers)?, "late": "0",
                     "assigned": money(assigned)?, "available": money(available)?
                 }));
             }
@@ -708,11 +692,11 @@ impl Book {
                     checked(m.opening)?;
                     table.extend([
                         checked(m.income + m.opening)?,
-                        checked(m.late)?,
+                        0,
                         checked(available)?,
                         checked(assigned)?,
                         checked(cash_deficit)?,
-                        checked(overspent)?,
+                        checked(cash_deficit)?,
                     ]);
                     continue;
                 }
@@ -728,9 +712,9 @@ impl Book {
                 history.insert(
                     p.label(),
                     json!({
-                        "available": money(available)?, "cash_deficit": money(cash_deficit)?, "overspent": money(overspent)?,
+                        "available": money(available)?, "cash_deficit": money(cash_deficit)?, "overspent": money(cash_deficit)?,
                         "assigned": money(assigned)?, "income": money(m.income)?,"inflow":money(m.income+m.opening)?,
-                        "opening": money(m.opening)?, "refunds": money(m.late)?,
+                        "opening": money(m.opening)?, "refunds": "0",
                         "categories": cells, "groups": groups
                     }),
                 );
@@ -774,7 +758,7 @@ pub(crate) fn annual(series: Map<String, [i64; 2]>) -> Result<Value> {
     Ok(report.output(&state, 0)?["annual"].take())
 }
 
-const HEADER: &[u8] = b"MFKB\x02\x03";
+const HEADER: &[u8] = b"MFKB\x03\x04";
 const MAX_BYTES: usize = 16 << 20;
 #[derive(serde::Serialize, serde::Deserialize)]
 struct Packet {
@@ -789,12 +773,11 @@ struct Packet {
 impl Packet {
     fn validate_amounts(&self) -> Result<()> {
         for m in self.months.values() {
-            for &n in m.cash_out.values().chain(m.spent.values()).chain([
-                &m.income,
-                &m.opening,
-                &m.transfers,
-                &m.late,
-            ]) {
+            for &n in m
+                .spent
+                .values()
+                .chain([&m.income, &m.opening, &m.transfers])
+            {
                 checked(n)?;
             }
         }
@@ -876,9 +859,7 @@ impl BudgetBasis {
             }
         }
         for m in months.values() {
-            if m.cash_out.keys().ne(m.spent.keys())
-                || m.spent.keys().any(|id| !book.categories.contains_key(id))
-            {
+            if m.spent.keys().any(|id| !book.categories.contains_key(id)) {
                 return Err(invalid());
             }
         }

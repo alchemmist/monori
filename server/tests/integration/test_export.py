@@ -540,7 +540,7 @@ def test_binary_budget_basis(api: Api, client: TestClient) -> None:
     assert response.status_code == 200
     assert response.headers["content-type"] == "application/vnd.monori.mfk"
     assert response.headers["cache-control"] == "private, no-store"
-    assert response.content.startswith(b"MFKB\x02\x03")
+    assert response.content.startswith(b"MFKB\x03\x04")
     assert b"Lenta" not in response.content
     assert client.get(url).content == response.content
     assert client.get("/api/budgets/basis?floor=2026-13").status_code == 422
