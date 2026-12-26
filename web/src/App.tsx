@@ -1,3 +1,5 @@
+import AuthPending from "./components/AuthPending.jsx";
+import { NewYear } from "./components/NewYear.jsx";
 import { localTables } from "./engine/localTable.js";
 import { PendingReport } from "./engine/reportWorker.js";
 import { readToken } from "./api.js";
@@ -266,14 +268,19 @@ export default function App({
         transactionsRoute && "default" in transactionsRoute ? transactionsRoute.default : null;
 
     if (!isDemo() && !authChecked) {
-        return <PageLoader />;
+        return <AuthPending />;
     }
     if (!demo && !user) {
         if (location.pathname === "/") return <Navigate to="/welcome" replace />;
         return <Navigate to="/login" state={{ from: location }} replace />;
     }
     if (location.pathname === "/" || location.pathname === "/demo") {
-        return <Navigate to={`${basePath}/budget`} replace />;
+        return (
+            <>
+                <PageLoader />
+                <Navigate to={`${basePath}/budget`} replace />
+            </>
+        );
     }
     if (page == null) return <NotFound />;
     if (page === "admin" && user?.isAdmin !== true) return <NotFound />;
@@ -311,6 +318,7 @@ export default function App({
         );
     return (
         <div className="layout">
+            <NewYear />
             <Sidebar page={page} basePath={basePath} />
             <main className="content" tabIndex={-1}>
                 {demo && !bannerHidden && (
@@ -460,52 +468,54 @@ function Sidebar({ page, basePath }: { page: Page; basePath: string }) {
     );
     const navRef = useRef<HTMLElement>(null);
     const startWidth = useRef(0);
+    const [railLayout, setRailLayout] = useState(collapsed);
     const toggleSidebar = () => {
         startWidth.current = navRef.current!.getBoundingClientRect().width;
         localStorage.setItem("sidebar_collapsed", collapsed ? "0" : "1");
         setCollapsed(!collapsed);
     };
 
-    // Grid commits the final content width once. Animate only the narrow nav's
-    // layout and visually interpolate the page from its previous bounds.
+    // Keep chart containers at their previous width until the slide finishes.
     useLayoutEffect(() => {
         const from = startWidth.current;
         startWidth.current = 0;
-        if (!from || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-
+        if (!from) return;
         const nav = navRef.current!;
         const content = nav.nextElementSibling!;
         const to = nav.getBoundingClientRect().width;
-        const width = content.getBoundingClientRect().width;
-        if (!width || from === to) return;
-        const timing = { duration: 210, easing: "cubic-bezier(.35,.15,.25,1)" };
+        const origin = content.getBoundingClientRect().left - nav.getBoundingClientRect().left;
+        if (from === to || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+            setRailLayout(collapsed);
+            return;
+        }
+        const timing = {
+            duration: 200,
+            easing: "cubic-bezier(.22,.61,.36,1)",
+            fill: "both" as const,
+        };
         const rail = nav.animate([{ width: `${from}px` }, { width: `${to}px` }], timing);
         const pageMotion = content.animate(
-            [{ transform: `scaleX(${(width + to - from) / width})` }, { transform: "scaleX(1)" }],
+            [from, to].map((width) => ({ transform: `translateX(${width - origin}px)` })),
             timing,
         );
-        // Let chart ResizeObservers finish before advancing the animation clock.
-        rail.pause();
-        pageMotion.pause();
-        let framesLeft = 2;
-        function playWhenReady() {
-            if (framesLeft-- > 0) {
-                frame = requestAnimationFrame(playWhenReady);
-                return;
-            }
-            rail.play();
-            pageMotion.play();
-        }
-        let frame = requestAnimationFrame(playWhenReady);
-        return () => {
-            cancelAnimationFrame(frame);
+        const stop = () => {
+            rail.onfinish = null;
             rail.cancel();
             pageMotion.cancel();
         };
-    }, [collapsed]);
+        rail.onfinish = () => {
+            setRailLayout(collapsed);
+            if (railLayout === collapsed) stop();
+        };
+        return stop;
+    }, [collapsed, railLayout]);
 
     return (
-        <nav ref={navRef} className={`sidebar ${collapsed ? "sidebar_collapsed" : ""}`}>
+        <nav
+            ref={navRef}
+            data-rail={railLayout}
+            className={`sidebar ${collapsed ? "sidebar_collapsed" : ""}`}
+        >
             <div className="sidebar__head">
                 <div className="sidebar__logo" title="monori">
                     <span className="sidebar__logo-mark">も</span>

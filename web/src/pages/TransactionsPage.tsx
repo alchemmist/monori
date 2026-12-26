@@ -1546,34 +1546,37 @@ function TransactionList({ createRule }: TransactionsProps) {
                                 onClick={() => setConverting(single)}
                             />
                         )}
-                        {single && (single.splits?.length ?? 0) === 0 && single.amount > 0 && (
-                            <>
-                                <Action
-                                    label={
-                                        single.refundOfId != null
-                                            ? "Change refund link"
-                                            : "Mark as refund"
-                                    }
-                                    icon={ArrowUturnCcwLeft}
-                                    onClick={() => setRefunding(single)}
-                                />
-                                {single.refundOfId != null && (
+                        {single &&
+                            (!isDemo() || (single.splits?.length ?? 0) === 0) &&
+                            single.amount > 0 && (
+                                <>
                                     <Action
-                                        label="Unlink refund"
-                                        icon={LinkSlash}
-                                        onClick={() =>
-                                            void unlinkRefund(single.id).catch((error: unknown) =>
-                                                notify({
-                                                    title: "Failed to unlink refund",
-                                                    theme: "danger",
-                                                    content: String(error),
-                                                }),
-                                            )
+                                        label={
+                                            single.refundOfId != null
+                                                ? "Change refund link"
+                                                : "Mark as refund"
                                         }
+                                        icon={ArrowUturnCcwLeft}
+                                        onClick={() => setRefunding(single)}
                                     />
-                                )}
-                            </>
-                        )}
+                                    {single.refundOfId != null && (
+                                        <Action
+                                            label="Unlink refund"
+                                            icon={LinkSlash}
+                                            onClick={() =>
+                                                void unlinkRefund(single.id).catch(
+                                                    (error: unknown) =>
+                                                        notify({
+                                                            title: "Failed to unlink refund",
+                                                            theme: "danger",
+                                                            content: String(error),
+                                                        }),
+                                                )
+                                            }
+                                        />
+                                    )}
+                                </>
+                            )}
                         {transferIds.length === selected.size && (
                             <Action
                                 label="Unmerge"

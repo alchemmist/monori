@@ -175,16 +175,17 @@ the cases where that wall clock is the problem:
   whose functions hash identically. Use it when files moved and mutmut would otherwise start
   from nothing.
 
-Pull-request coverage uses the same portable `JobResult` protocol as every other Quality Graph
-check. Detailed metrics and uncovered source ranges are published in the Coverage job summary,
-while the single Quality Graph comment carries its compact status and links. Main-branch coverage
-saves the baseline in the Actions cache; when a baseline is not available, patch coverage
-still blocks uncovered changes while the total-coverage delta remains neutral.
+Pull requests merge coverage from the unit and integration pytest runs and the two
+Vitest runs. The Python and web gates check changed lines independently. The 90%
+frontend floors apply to the merged report, including the engine thresholds.
+CI tests separately enforce 90% coverage. Main saves the baseline in the Actions
+cache; if it is unavailable, the patch and absolute coverage checks still run.
+See [Quality Graph routing and generation](quality-graph-migration.md).
 
 Link exclusions belong in `.lychee.toml` and must name one intentionally unavailable target class
 rather than hide a whole domain or status code.
 
-After the fast, medium, and slow lanes pass, the `Flaky test detection` Quality Graph check finds
+On relevant changes, the `Flaky test detection` Quality Graph check finds
 test definitions added under `server/tests`, `web/src`, and `web/e2e`. Every collected runner case,
 including each expanded parameterized case, runs ten times in a fresh process with retries disabled.
 Any failed, timed-out, or crashed attempt is a sticky blocking finding for the current head SHA.

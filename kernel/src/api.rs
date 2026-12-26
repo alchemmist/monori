@@ -90,7 +90,7 @@ fn response(r: Result<Value>, partial: bool) -> Value {
     };
     v["version"] = json!(1);
     v["kernel"] = json!(env!("CARGO_PKG_VERSION"));
-    v["rules"] = json!("snapshot-2");
+    v["rules"] = json!("snapshot-3");
     if partial {
         v["status"] = json!("incomplete");
     }

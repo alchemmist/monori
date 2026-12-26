@@ -959,3 +959,30 @@ def test_coverage_artifact_requires_exactly_one_of_each_stack() -> None:
     assert "Coverage artifact must contain backend and frontend stacks" in str(error.value)
     valid = CoverageReport(schema_version=1, coverage_ok=True, stacks=[backend, frontend])
     assert {stack.name for stack in valid.stacks} == {"backend", "frontend"}
+
+
+@pytest.mark.parametrize(("total", "expected"), [(80, 1), (82, 0), (83, 0)])
+def test_independent_coverage_gate(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, total: int, expected: int
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    frontend = Path("frontend.json")
+    backend = Path("backend.json")
+    frontend.write_text(json.dumps({"total": {"lines": {"pct": 91}}}))
+    backend.write_text(json.dumps({"totals": {"percent_covered": 82}}))
+    write_baseline(frontend, backend, Path("coverage-baseline/baseline.json"))
+    backend.write_text(json.dumps({"totals": {"percent_covered": total}}))
+    monkeypatch.setattr(
+        sys, "argv", ["coverage", "check-total", "backend", str(backend), "--base", "main"]
+    )
+    monkeypatch.setattr(
+        "monori.ci.lib.coverage_diff.changed_paths", lambda _base: {"server/app/api.py"}
+    )
+    assert coverage_main() == expected
+    monkeypatch.setattr(
+        "monori.ci.lib.coverage_diff.changed_paths", lambda _base: {"web/src/api.ts"}
+    )
+    assert coverage_main() == 0
+    backend.write_text(json.dumps({"totals": {"percent_covered": 101}}))
+    with pytest.raises(ValueError, match="Invalid backend coverage percentage"):
+        coverage_main()

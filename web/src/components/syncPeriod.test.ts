@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { previewRequest, selectedRange, standard, submission } from "./syncPeriod.js";
+import {
+    previewRequest,
+    selectedRange,
+    standard,
+    submission,
+    tbankCalendar,
+} from "./syncPeriod.js";
 
 const calendar = {
     today: "2024-03-06",
@@ -14,6 +20,9 @@ const calendar = {
 };
 
 describe("sync period selection", () => {
+    it("uses the Moscow date at midnight and includes leap day in February", () => {
+        expect(tbankCalendar(new Date("2024-03-05T21:00:00Z"))).toEqual(calendar);
+    });
     it("keeps standard sync available but rejects stale choices after capability loss", () => {
         expect(selectedRange(undefined, standard, false)).toBeUndefined();
         const archive = { ...standard, choice: "all_available" } as const;

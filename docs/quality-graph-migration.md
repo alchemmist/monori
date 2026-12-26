@@ -4,7 +4,40 @@ Issue 424 migrates CI orchestration to `qg.yaml`. The generated
 workflows and `.quality-graph/manifest.json` are committed build artifacts and
 must not be edited by hand.
 
-## Parity map
+## Selective checks (issue 745)
+
+Quality Graph 0.2.20 routes the pull request through independent Git pathspec
+conditions. A check with multiple alternative triggers uses `join: active`.
+Artifact consumers require every producer to succeed. A change to `Makefile`,
+`qg.yaml`, shared CI scripts or the workspace Python configuration selects the
+full graph. A README change does not compile Rust. Top-level Markdown files
+under `docs/` do affect the frontend: Vite embeds them via `web/src/content.ts`.
+The workflow validation job rejects tracked files without any matching route.
+
+Regenerate from the repository root:
+
+```sh
+uv lock
+uv run --locked --group quality-graph qg generate
+uv run --locked --group quality-graph qg validate
+python3 scripts/check_quality_paths.py
+```
+
+The `main-checks` DAG runs every review operation on main without PR routing.
+Keep its artifact dependencies aligned with the review nodes. `coverage-full`
+combines the four test artifacts before saving the baseline. Acceptance waits
+for all required checks, then `image` uploads the built images. The separate
+`github-release.yml` workflow publishes and promotes only after a successful
+main push. Both Quality Graph workflows remain read-only.
+
+The PR builds WebAssembly once for web consumers. The bundle check downloads
+`web-dist` and only rebuilds the base revision. Browser performance still
+builds both production stacks on one runner to avoid cross-host timing bias.
+Tests upload coverage data as part of the same job. Python and web coverage
+merge their own two shards, enforce the thresholds and compare against the
+base SHA cache when available. Run `make coverage-diff` locally for both.
+
+## Historical parity map (issue 424)
 
 | Previous check | Quality Graph node | Implementation |
 | --- | --- | --- |

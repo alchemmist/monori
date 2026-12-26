@@ -1,0 +1,132 @@
+.winter-snow {
+    position: fixed;
+    overflow: hidden;
+    pointer-events: none;
+    z-index: 20;
+    inset: 0;
+    color: color-mix(in srgb, var(--m-chart-9) 50%, var(--m-text-dim));
+    box-shadow: inset 0 0 80px color-mix(in srgb, var(--m-chart-9) 8%, transparent);
+}
+
+.theme-dark .winter-snow {
+    color: var(--m-text);
+    box-shadow: inset 0 0 90px color-mix(in srgb, var(--m-chart-9) 7%, transparent);
+}
+
+.layout:has(> .winter-snow) .sidebar__logo-mark {
+    background: repeating-linear-gradient(
+        135deg,
+        var(--m-expense) 0 3px,
+        color-mix(in srgb, var(--m-expense) 80%, var(--m-text)) 3px 4px,
+        var(--mantine-color-white) 4px 7px
+    );
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+    -webkit-text-stroke: 0.55px var(--m-expense-text);
+}
+
+.theme-dark .layout:has(> .winter-snow) .sidebar__logo-mark {
+    -webkit-text-stroke-color: color-mix(in srgb, var(--m-expense), var(--m-text));
+}
+
+.layout:has(> .winter-snow) .sidebar__logo {
+    position: relative;
+}
+
+.layout:has(> .winter-snow) .sidebar__logo::before,
+.layout:has(> .winter-snow) .sidebar__logo-tail::after {
+    content: "";
+    position: absolute;
+    pointer-events: none;
+    top: -0.17em;
+    height: 0.48em;
+    background: center / contain no-repeat;
+    filter: drop-shadow(0 0.5px 0.6px color-mix(in srgb, var(--m-text-dim) 50%, transparent));
+}
+
+.layout:has(> .winter-snow) .sidebar__logo::before {
+    left: 0;
+    width: 1.04em;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 11'%3E%3Cpath fill='%23fff' stroke='%23c1d9e9' stroke-width='.55' d='M1.5 8Q1 5 5 5Q6 1 10 2Q13 1 15 4Q21 3 19 8Q18 9 16 7Q12 6 10 7Q8 10 7 7Q4 7 3 8Z'/%3E%3C/svg%3E");
+}
+
+.layout:has(> .winter-snow) .sidebar__logo-tail::after {
+    top: -0.12em;
+    left: 1.04em;
+    width: 2.09em;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 11'%3E%3Cpath fill='%23fff' stroke='%23c1d9e9' stroke-width='.55' d='M3 9Q4 5 7 5Q9 1 13 3Q18 2 20 7Q20 9 17 8Q15 6 13 7Q12 10 10 7Q7 7 5 9Q3 10 3 9ZM26 6Q26 2 30 3Q32 3 32 6Q31 7 29 6Q26 8 26 6ZM33 6Q33 3 36 3Q38 0 41 3Q45 3 44 8Q43 10 41 7Q39 5 36 6Q34 8 33 6Z'/%3E%3C/svg%3E");
+}
+
+.winter-snow span {
+    position: absolute;
+    opacity: 0.58;
+    animation: snow-fall linear infinite;
+}
+
+.winter-snow span:empty {
+    background: currentcolor;
+    opacity: 0.4;
+    border-radius: 50%;
+}
+
+.winter-snow svg {
+    display: block;
+    animation: snow-spin 44s linear infinite;
+}
+
+.winter-snow span:nth-child(even) svg {
+    animation-direction: reverse;
+}
+
+@keyframes snow-spin {
+    to {
+        transform: rotate(1turn);
+    }
+}
+
+@keyframes snow-fall {
+    0% {
+        transform: translateY(-20px);
+    }
+
+    25% {
+        transform: translate(10px, calc(25vh - 10px));
+    }
+
+    75% {
+        transform: translate(-10px, calc(75vh + 10px));
+    }
+
+    100% {
+        transform: translateY(calc(100vh + 20px));
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .winter-snow span {
+        display: none;
+    }
+}
+
+.winter-snow::before,
+.winter-snow::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: currentcolor;
+    opacity: 0.52;
+    mask: url("../assets/frost-bottom.png") right bottom / min(42vw, 280px) auto no-repeat;
+}
+
+.winter-snow::after {
+    transform: scaleX(-1);
+    mask:
+        url("../assets/frost.png") left top / min(42vw, 300px) auto no-repeat,
+        url("../assets/frost-bottom.png") right bottom / min(45vw, 340px) auto no-repeat;
+}
+
+.theme-dark .winter-snow::before,
+.theme-dark .winter-snow::after {
+    background: color-mix(in srgb, var(--m-chart-9), var(--m-text));
+    opacity: 0.34;
+}

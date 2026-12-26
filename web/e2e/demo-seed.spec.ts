@@ -16,8 +16,8 @@ test("Add demo data seeds the whole demo dataset through the API", async ({ page
     await gotoSection(page, "Settings");
     await page.getByRole("button", { name: "Add demo data" }).click();
 
-    // Success — not the "Could not add demo data" failure toast the bug produced.
-    await expect(page.getByText("Demo data added")).toBeVisible();
+    // The full seed makes sequential API calls that can exceed 5s under parallel load.
+    await expect(page.getByText("Demo data added")).toBeVisible({ timeout: 15_000 });
     await expect(page.getByText("Could not add demo data")).toHaveCount(0);
 
     const after = await user.api.snapshot();
