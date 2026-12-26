@@ -40,6 +40,18 @@ def test_python_gates_run_inside_the_locked_uv_environment() -> None:
     assert collect["with"]["report-path"] == "reports/hardcoded-colors.json"
 
 
+def test_mfk_parity_installs_its_managed_interpreter_before_building_the_wheel() -> None:
+    for workflow in ("quality-graph", "quality-graph-push"):
+        jobs = yaml.safe_load(Path(f".github/workflows/{workflow}.yml").read_text())["jobs"]
+        steps = jobs["mfk-parity"]["steps"]
+        command = next(step["run"] for step in steps if step.get("id") == "quality-command")
+        assert (
+            command.index("uv python install 3.15")
+            < command.index("interpreter=$(uv python find --managed-python 3.15)")
+            < command.index('make MFK_PYTHON="$interpreter" mfk-parity-check')
+        ), workflow
+
+
 def test_mutation_and_performance_inputs_are_available() -> None:
     workflow = yaml.safe_load(Path(".github/workflows/quality-graph.yml").read_text())
 
