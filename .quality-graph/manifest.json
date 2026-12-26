@@ -3170,7 +3170,7 @@
       "trigger": "pull-request"
     }
   },
-  "graphDigest": "6ed61ce1c3c3078fe0b4dde186d4bf388fc63a9711eafbf83adb21839e26b796",
+  "graphDigest": "2655afad1dbcec2845b051080f870b4f856146b1ce4432509d3df56e1c8e0fb8",
   "graphVersion": 0,
   "labels": {
     "enabled": true,
@@ -5264,7 +5264,7 @@
           }
         },
         {
-          "run": "rustup toolchain install 1.100.0 --profile minimal --component rustfmt,clippy\necho RUSTUP_TOOLCHAIN=1.100.0 >> \"$GITHUB_ENV\"\n"
+          "run": "for attempt in 1 2 3; do\n    rustup toolchain install 1.100.0 --profile minimal --component rustfmt,clippy && break\n    if [ \"$attempt\" = 3 ]; then exit 1; fi\n    sleep 5\ndone\necho RUSTUP_TOOLCHAIN=1.100.0 >> \"$GITHUB_ENV\"\n"
         }
       ]
     },
@@ -5601,7 +5601,7 @@
           }
         },
         {
-          "run": "rustup toolchain install 1.100.0 --profile minimal --component rustfmt,clippy\necho RUSTUP_TOOLCHAIN=1.100.0 >> \"$GITHUB_ENV\"\n"
+          "run": "for attempt in 1 2 3; do\n    rustup toolchain install 1.100.0 --profile minimal --component rustfmt,clippy && break\n    if [ \"$attempt\" = 3 ]; then exit 1; fi\n    sleep 5\ndone\necho RUSTUP_TOOLCHAIN=1.100.0 >> \"$GITHUB_ENV\"\n"
         }
       ]
     },
@@ -5827,7 +5827,7 @@
           "run": "uv lock"
         },
         {
-          "run": "rustup toolchain install 1.100.0 --profile minimal --component rustfmt,clippy\necho RUSTUP_TOOLCHAIN=1.100.0 >> \"$GITHUB_ENV\"\n"
+          "run": "for attempt in 1 2 3; do\n    rustup toolchain install 1.100.0 --profile minimal --component rustfmt,clippy && break\n    if [ \"$attempt\" = 3 ]; then exit 1; fi\n    sleep 5\ndone\necho RUSTUP_TOOLCHAIN=1.100.0 >> \"$GITHUB_ENV\"\n"
         }
       ]
     },

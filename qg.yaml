@@ -121,7 +121,11 @@ profiles:
                       ~/.cargo/git
                   key: cargo-source-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock') }}
             - run: |
-                  rustup toolchain install 1.100.0 --profile minimal --component rustfmt,clippy
+                  for attempt in 1 2 3; do
+                      rustup toolchain install 1.100.0 --profile minimal --component rustfmt,clippy && break
+                      if [ "$attempt" = 3 ]; then exit 1; fi
+                      sleep 5
+                  done
                   echo RUSTUP_TOOLCHAIN=1.100.0 >> "$GITHUB_ENV"
     backend:
         extends: python
@@ -133,7 +137,11 @@ profiles:
                       ~/.cargo/git
                   key: cargo-source-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock') }}
             - run: |
-                  rustup toolchain install 1.100.0 --profile minimal --component rustfmt,clippy
+                  for attempt in 1 2 3; do
+                      rustup toolchain install 1.100.0 --profile minimal --component rustfmt,clippy && break
+                      if [ "$attempt" = 3 ]; then exit 1; fi
+                      sleep 5
+                  done
                   echo RUSTUP_TOOLCHAIN=1.100.0 >> "$GITHUB_ENV"
     wasm:
         extends: web
@@ -168,7 +176,11 @@ profiles:
                   cache-dependency-glob: "**/pyproject.toml"
             - run: uv lock
             - run: |
-                  rustup toolchain install 1.100.0 --profile minimal --component rustfmt,clippy
+                  for attempt in 1 2 3; do
+                      rustup toolchain install 1.100.0 --profile minimal --component rustfmt,clippy && break
+                      if [ "$attempt" = 3 ]; then exit 1; fi
+                      sleep 5
+                  done
                   echo RUSTUP_TOOLCHAIN=1.100.0 >> "$GITHUB_ENV"
     web-coverage:
         extends: web
