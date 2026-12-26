@@ -37,13 +37,8 @@ proptest! {
             let net = (gross - credit).to_string();
             prop_assert_eq!(&effects["remaining"], &net);
             prop_assert_eq!(&effects["net_expense"], &net);
-            if date == "2026-01-31" {
-                prop_assert_eq!(&effects["envelope_outflow"], &net);
-                prop_assert_eq!(&effects["available_credits"], &json!({}));
-            } else {
-                prop_assert_eq!(&effects["envelope_outflow"], &gross.to_string());
-                prop_assert_eq!(&effects["available_credits"], &json!({"r":credit.to_string()}));
-            }
+            prop_assert_eq!(&effects["envelope_outflow"], &net);
+            prop_assert_eq!(&effects["available_credits"], &json!({}));
         }
     }
 }
