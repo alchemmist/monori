@@ -14,7 +14,8 @@ def test_main_runs_review_graph_before_building_images() -> None:
     graph = yaml.safe_load(Path("qg.yaml").read_text())
     review_flow = graph["flows"]["review"]
     release_flow = graph["flows"]["release"]
-    assert review_flow["dag"] == release_flow["dag"] == "quality"
+    assert review_flow["dag"] == "quality"
+    assert release_flow["dag"] == "production"
     assert review_flow["selection"] == "selective"
     assert release_flow["selection"] == "full"
     assert release_flow["nodes"]["accept"]["after-required"] is True
@@ -28,10 +29,19 @@ def test_main_runs_review_graph_before_building_images() -> None:
         assert jobs[node]["env"]["QG_OPERATION_ID"] == check["env"]["QG_OPERATION_ID"]
         if "BASE" in check["env"]:
             assert "github.event.before" in jobs[node]["env"]["BASE"]
-    assert "wasm-build" in jobs["web-eslint"]["needs"]
-    assert set(jobs["build"]["needs"]) == {"wasm-build", "test-slow"}
-    assert jobs["frontend-performance"]["needs"] == ["test-slow"]
-    assert jobs["flaky-tests"]["needs"] == ["test-slow"]
+    producers = {
+        step["with"]["name"]: node
+        for node in checks
+        for step in jobs[node]["steps"]
+        if step.get("uses", "").startswith("actions/upload-artifact@")
+    }
+    for node in checks - {"workflow-graph"}:
+        artifacts = {
+            producers[step["with"]["name"]]
+            for step in jobs[node]["steps"]
+            if step.get("uses", "").startswith("actions/download-artifact@")
+        }
+        assert set(jobs[node]["needs"]) == (artifacts or {"workflow-graph"}), node
     assert set(jobs["python-coverage"]["needs"]) == {
         "python-pytest-unit",
         "python-pytest-integration",

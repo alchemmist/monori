@@ -101,11 +101,12 @@ uv run --locked --group quality-graph qg validate
 python3 scripts/check_quality_paths.py
 ```
 
-Declare checks and routing once in `dags.quality`. `review` uses `selection: selective`;
-`release` uses `selection: full`. The compiler removes change selectors on main,
-not the checks they guard. For example, the PR can bypass Playwright, but on main
-`build` waits for both Playwright and WebAssembly. Full selection does not rewrite
-commands: comparisons still use the PR base or `github.event.before` on push.
+Define operations once and include the same checks in both DAGs. `review` uses
+`dags.quality` with selective routing. `release` uses `dags.production` with full
+selection. After graph validation, main checks wait only for artifact producers.
+For example, `build` needs WebAssembly but does not wait for Playwright. The
+release handoff tests enforce check parity and these dependencies. Full selection
+does not rewrite commands: comparisons use the PR base or `github.event.before` on push.
 
 The release-only `coverage-full` waits for both coverage gates and saves the baseline
 from their validated JSON reports. Only the stack-specific jobs merge raw test
