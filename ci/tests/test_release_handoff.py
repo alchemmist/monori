@@ -23,7 +23,7 @@ def test_generated_release_ends_with_one_gitops_commit() -> None:
     assert set(jobs["accept"]["needs"]) == checks
     assert {"run": "npm run build --prefix web"} in jobs["frontend-build"]["steps"]
     coverage = jobs["coverage-full"]["steps"]
-    assert {"run": "make coverage"} in coverage
+    assert {"run": "make coverage-backend-merge coverage-frontend-merge"} in coverage
     assert {"run": "make coverage-baseline"} in coverage
     assert any(
         step.get("uses", "").startswith("actions/cache/save@")

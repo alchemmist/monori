@@ -283,11 +283,17 @@ audit-python-env:
 	rm -f uv.lock
 	uv sync --group audit
 
-audit-deps: audit-python-env
-	rm -f web/package-lock.json tools/frontend-perf/package-lock.json
+.PHONY: audit-web audit-perf
+audit-deps: audit-web audit-perf
+
+audit-web: audit-python-env
+	rm -f web/package-lock.json
 	cd web && npm install --no-audit --no-fund --silent
 	(cd web && npm audit --audit-level=high --json) | \
 		uv run --locked --group audit python -m monori.ci.lib.npm_audit_gate
+
+audit-perf: audit-python-env
+	rm -f tools/frontend-perf/package-lock.json
 	cd tools/frontend-perf && npm install --no-audit --no-fund --silent
 	(cd tools/frontend-perf && npm audit --audit-level=high --json) | \
 		uv run --locked --group audit python -m monori.ci.lib.npm_audit_gate
@@ -317,7 +323,7 @@ t-workflow:
 t-fast: vitest-unit pytest-unit t-ci-unit
 
 vitest-unit:
-	cd web && npx vitest run --exclude "src/**/*.test.tsx"
+	cd web && npx vitest run --exclude "src/**/*.test.tsx" $(VITEST_ARGS)
 
 pytest-unit:
 	env -u GITHUB_STEP_SUMMARY -u MUTATION_SUMMARY_PATH uv run --locked --group test pytest -q server/tests -m "not integration"
@@ -325,7 +331,7 @@ pytest-unit:
 t-medium: vitest-components pytest-integration
 
 vitest-components:
-	cd web && npx vitest run --exclude "src/**/*.test.ts"
+	cd web && npx vitest run --exclude "src/**/*.test.ts" $(VITEST_ARGS)
 
 pytest-integration:
 	env -u GITHUB_STEP_SUMMARY -u MUTATION_SUMMARY_PATH uv run --locked --group test pytest -q server/tests -m integration
@@ -611,3 +617,22 @@ mfk-web: mfk-wasm
 .PHONY: release-patch release-minor release-major
 release-patch release-minor release-major:
 	gh workflow run github-release.yml --ref main -f bump=$(@:release-%=%)
+
+.PHONY: coverage-backend-merge coverage-frontend-merge coverage-backend-diff coverage-frontend-diff
+coverage-backend-merge:
+	uv run --locked --group test coverage combine coverage-parts/unit.cov coverage-parts/integration.cov
+	uv run --locked --group test coverage json --include='server/app/*,common/*' --fail-under=0 -o server/coverage.json
+	uv run --locked --group test coverage xml --include='server/app/*,common/*' --fail-under=0 -o server/coverage.xml
+
+coverage-frontend-merge:
+	test -s web/blobs/unit.json && test -s web/blobs/components.json
+	cd web && npx vitest --run --mergeReports=blobs --coverage
+
+coverage-backend-diff: coverage-backend-merge
+	uv run --locked --group test diff-cover server/coverage.xml --compare-branch "$(BASE)" --include 'server/app/**' 'common/**' --fail-under=100 --total-percent-float
+	uv run --locked --group ci python -m monori.ci.lib.coverage_diff check-total backend server/coverage.json --base "$(BASE)"
+
+coverage-frontend-diff: coverage-frontend-merge
+	uv run --locked --group ci python -m monori.ci.lib.coverage_diff normalize-lcov --input web/coverage/lcov.info --output coverage-report/frontend.lcov
+	uv run --locked --group ci diff-cover coverage-report/frontend.lcov --compare-branch "$(BASE)" --include 'web/src/**' --fail-under=100 --total-percent-float
+	uv run --locked --group ci python -m monori.ci.lib.coverage_diff check-total frontend web/coverage/coverage-summary.json --base "$(BASE)"

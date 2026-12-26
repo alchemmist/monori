@@ -77,7 +77,23 @@ promote:
 coverage-full:
     title: Full coverage
     steps:
-        - run: make coverage
+        - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+          with:
+              name: python-pytest-unit
+              path: coverage-parts
+        - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+          with:
+              name: python-pytest-integration
+              path: coverage-parts
+        - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+          with:
+              name: web-vitest-unit
+              path: web/blobs
+        - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+          with:
+              name: web-vitest-components
+              path: web/blobs
+        - run: make coverage-backend-merge coverage-frontend-merge
         - run: make coverage-baseline
         - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
           with:

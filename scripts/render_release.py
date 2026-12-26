@@ -32,6 +32,20 @@ def render() -> str:
             "runs-on": profile["runner"],
             "steps": copy.deepcopy(profile["setup"]) + steps,
         }
+    producers = {
+        step["with"]["name"]: key
+        for key, job in jobs.items()
+        for step in job["steps"]
+        if step.get("uses", "").startswith("actions/upload-artifact@")
+    }
+    for job in jobs.values():
+        required = [
+            producers[step["with"]["name"]]
+            for step in job["steps"]
+            if step.get("uses", "").startswith("actions/download-artifact@")
+        ]
+        if required:
+            job["needs"] = required
     needs = list(jobs)
     for name in ("accept", "build", "publish", "promote"):
         jobs[name] = {"runs-on": "ubuntu-latest", "needs": needs, **release[name]}
