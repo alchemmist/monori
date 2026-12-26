@@ -48,6 +48,9 @@ LINKABLE_COLUMNS = (
     " FROM transactions t JOIN accounts a ON a.id = t.account_id"
     " WHERE a.user_id=? AND t.transfer_id IS NULL"
     " AND t.source != 'adjustment'"
+    " AND NOT EXISTS (SELECT 1 FROM categories c JOIN category_groups g ON g.id=c.group_id"
+    " JOIN category_group_types gt ON gt.id=g.type_id"
+    " WHERE c.id=t.category_id AND gt.transaction_sign<>CASE WHEN t.amount<0 THEN -1 ELSE 1 END)"
     " AND NOT EXISTS (SELECT 1 FROM splits WHERE transaction_id=t.id)"
     " AND NOT EXISTS (SELECT 1 FROM refund_links WHERE refund_tx_id=t.id OR original_tx_id=t.id)"
 )
@@ -421,6 +424,7 @@ def detect(
     Returns ``(merged, suggestions)`` where ``merged`` carries the new transfer
     ids so the caller can offer an undo.
     """
+    begin_write(c)
     auto, suggested = split_confident(candidates(c, uid, max_days), auto_days)
     merged: list[MergedTransfer] = []
     for pair in auto:
