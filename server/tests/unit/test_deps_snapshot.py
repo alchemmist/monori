@@ -15,6 +15,7 @@ from pathlib import Path
 import monori.server.app.db as dbmod
 from monori.server.app.db_records import UserRecord
 from monori.server.app.deps import serialize_user, snapshot
+from monori.server.app.transfer_service import list_transfers
 
 
 def _db(tmp_path: Path) -> sqlite3.Connection:
@@ -121,6 +122,40 @@ def test_serialize_user_exposes_login_and_default_account(tmp_path: Path) -> Non
     user = serialize_user(UserRecord.from_row(row))
     assert user.last_login == "2026-02-03T04:05:06"
     assert user.default_account_id == 1
+
+
+def test_snapshot_filters_hidden_transfers_independently_of_the_tx_window(tmp_path: Path) -> None:
+    c = _db(tmp_path)
+    debit = _add_tx(c, 1, "2026-01-01T00:00:00", -100)
+    credit = _add_tx(c, 1, "2026-01-02T00:00:00", 100)
+    c.execute(
+        "INSERT INTO transfers (id, user_id, out_tx_id, in_tx_id, origin, note, created_at)"
+        " VALUES ('tr', 1, ?, ?, 'manual', '', '2026-01-02T00:00:00')",
+        (debit, credit),
+    )
+    assert [pair.id for pair in snapshot(c, 1, tx_limit=0).transfers] == ["tr"]
+    c.execute("UPDATE transactions SET hidden=1 WHERE id IN (?, ?)", (debit, credit))
+    assert snapshot(c, 1).transfers == []
+    assert [pair.id for pair in list_transfers(c, 1)] == ["tr"]
+
+
+def test_budget_snapshot_scopes_bulk_queries_to_one_owner(tmp_path: Path) -> None:
+    c = _db(tmp_path)
+    statements: list[str] = []
+    c.set_trace_callback(statements.append)
+    snapshot(c, 2, tx_limit=0)
+
+    [count] = [sql for sql in statements if "SELECT COUNT(*) FROM transactions t" in sql]
+    assert "JOIN accounts a ON a.id = t.account_id WHERE a.user_id=2 AND t.hidden = 0" in count
+    [transfers] = [sql for sql in statements if "FROM transfers tr" in sql]
+    assert "WHERE user_id=2 AND (1=0 OR NOT EXISTS" in transfers
+    assert "FROM transactions debit JOIN transactions credit ON credit.id=tr.in_tx_id" in transfers
+    assert "WHERE debit.id=tr.out_tx_id AND debit.hidden=1 AND credit.hidden=1" in transfers
+    assert transfers.endswith("ORDER BY created_at DESC, id")
+    [budgets] = [sql for sql in statements if "FROM budgets b" in sql]
+    assert "JOIN categories c ON c.id = b.category_id" in budgets
+    assert "JOIN category_groups g ON g.id = c.group_id" in budgets
+    assert "WHERE g.user_id=2 ORDER BY b.year, b.month, b.category_id" in budgets
 
 
 def test_snapshot_transfers_are_scoped_to_the_requesting_user(tmp_path: Path) -> None:
