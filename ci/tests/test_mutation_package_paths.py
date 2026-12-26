@@ -3,6 +3,7 @@
 
 import os
 import tomllib
+from importlib import invalidate_caches
 from importlib.machinery import PathFinder
 from pathlib import Path
 
@@ -20,7 +21,10 @@ def test_mutated_packages_take_precedence_over_installed_packages(tmp_path: Path
             target.parent.mkdir(parents=True)
             if tree == installed or marker in profile["also_copy"]:
                 target.touch()
-        search = [str(tree / "monori") for tree in (sandbox, installed)]
+    search = [str(tree / "monori") for tree in (sandbox, installed)]
+    invalidate_caches()
+    for package in ("server", "ci"):
+        marker = f"monori/{package}/__init__.py"
         spec = PathFinder.find_spec(f"monori.{package}", search)
         assert spec is not None
         assert spec.origin == str(sandbox / marker)

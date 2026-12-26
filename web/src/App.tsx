@@ -45,7 +45,12 @@ import BudgetBootstrap from "./components/BudgetBootstrap.js";
 
 // the whole d3/charts stack is only used here — keep it out of the entry chunk
 const loadDashboard = () => import("./pages/DashboardLayout.jsx");
-const DashboardPage = memo(lazy(loadDashboard));
+function warmDashboard() {
+    void loadDashboard().catch(() => undefined);
+}
+const ColdDashboardPage = memo(lazy(loadDashboard));
+type DashboardRoute =
+    Awaited<ReturnType<typeof loadDashboard>> | { default: typeof ColdDashboardPage } | null;
 const AdminPage = lazy(() => import("./pages/AdminPage.jsx"));
 const loadTransactions = () => import("./pages/TransactionsPage.jsx");
 const ColdTransactionsPage = lazy(loadTransactions);
@@ -158,6 +163,9 @@ export default function App({
     const [bannerHidden, setBannerHidden] = useState(false);
     const basePath = demo ? "/demo" : "";
     // Keep cold-entry staging; warm navigation must not pay its Suspense throttle.
+    const [dashboardRoute, setDashboardRoute] = useState<DashboardRoute>(() =>
+        page === "dashboard" ? { default: ColdDashboardPage } : null,
+    );
     const [transactionsRoute, setTransactionsRoute] = useState<
         | Awaited<ReturnType<typeof loadTransactions>>
         | { default: typeof ColdTransactionsPage }
@@ -167,7 +175,11 @@ export default function App({
     useEffect(() => {
         // Warm route chunks while the ledger loads. React.lazy handles render-time errors.
         if (page === "settings") void Promise.allSettled([loadSettings()]);
-        if (page === "dashboard") void Promise.allSettled([loadDashboard()]);
+        if (page === "dashboard" && dashboardRoute === null) {
+            void loadDashboard().then(setDashboardRoute, () =>
+                setDashboardRoute({ default: ColdDashboardPage }),
+            );
+        }
         if (page === "transactions") {
             const pending = loadTransactions();
             if (transactionsRoute === null) {
@@ -177,7 +189,7 @@ export default function App({
                 );
             } else void Promise.allSettled([pending]);
         }
-    }, [page, transactionsRoute]);
+    }, [dashboardRoute, page, transactionsRoute]);
 
     const warmKernel = useEffectEvent(() => {
         if (rulesOnly) return;
@@ -372,6 +384,7 @@ export default function App({
                             !incomplete &&
                             (page === "budget" || page === "dashboard") && (
                                 <Projection
+                                    dashboardRoute={dashboardRoute}
                                     snapshot={snapshot}
                                     page={page}
                                     owner={demo ? "demo" : String(user?.id)}
@@ -428,6 +441,7 @@ export default function App({
 }
 
 function Projection({
+    dashboardRoute,
     snapshot,
     page,
     owner,
@@ -436,6 +450,7 @@ function Projection({
 }: {
     snapshot: Snapshot;
     page: "budget" | "dashboard";
+    dashboardRoute: DashboardRoute;
     owner: string;
     firstYear: number;
     lastYear: number;
@@ -456,10 +471,13 @@ function Projection({
     }, [snapshot, firstYear, lastYear]);
     if (!projection.results) return <p role="alert">{projection.message}</p>;
     const props = { results: projection.results, firstYear, lastYear };
+    const DashboardPage = dashboardRoute?.default;
     return page === "budget" ? (
         <BudgetPage {...props} />
-    ) : (
+    ) : DashboardPage ? (
         <DashboardPage key={owner} owner={owner} {...props} />
+    ) : (
+        <PageLoader />
     );
 }
 
@@ -536,6 +554,8 @@ function Sidebar({ page, basePath }: { page: Page; basePath: string }) {
                     <NavLink
                         key={id}
                         to={`${basePath}${PAGE_PATHS[id]}`}
+                        onPointerEnter={id === "dashboard" ? warmDashboard : undefined}
+                        onFocus={id === "dashboard" ? warmDashboard : undefined}
                         className={({ isActive }) =>
                             `sidebar__item ${isActive ? "sidebar__item_active" : ""}`
                         }
