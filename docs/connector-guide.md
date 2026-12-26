@@ -138,6 +138,13 @@ register the class in `adapter`, replace only its transport in `page` and
 check requests in `_check_read`. Set the expected evidence explicitly. Compare
 per-account, daily signed amounts **with multiplicity** for a leap day, six
 years, a replay, a week and an empty interval. Verify coverage separately.
+The shared replay also binds the same synthetic source reference on two
+independent connections. January–February and February–March arrive in
+opposite orders: each account must retain both identical debits and the
+credit for every month. Run `test_overlapping_account_replay` for this check.
+For failure examples see `test_interrupted_statement_restarts_from_first_page`
+(cursor expiry or a changed export) and `test_login_redirect_during_history_read`
+(Yandex Pay session loss). Both exercise local and remote workers offline.
 Then inject a stall, an expired session, a changed source, a lost response
 and a failure either side of commit. A retry must not duplicate saved rows.
 For picker changes, follow the offline browser journey in `web/e2e/README.md`.

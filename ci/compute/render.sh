@@ -14,18 +14,18 @@ if grep -Eq 'actions/checkout@|^    environment:|pull_request' "$source_file"; t
 [[ $(grep -c '^      - main$' "$source_file") == 1 ]]
 [[ $(grep -c '^  cancel-in-progress: true$' "$source_file") == 1 ]]
 sed -e '1d' -e 's/^name: Quality Graph (push)$/name: Socrat Compute probe/' \
-    -e '/^      - main$/a\
+  -e '/^      - main$/a\
     paths:\
       - ci/compute/**\
       - .github/workflows/socrat-compute.yml' \
-    -e 's/^  cancel-in-progress: true$/  cancel-in-progress: false/' \
-    -e '/^  compute-probe:$/a\
+  -e 's/^  cancel-in-progress: true$/  cancel-in-progress: false/' \
+  -e '/^  compute-probe:$/a\
     environment: socrat-compute' \
-    -e 's|actions/upload-artifact@v7$|actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9|' \
-    "$source_file" >"$work/probe.yml"
+  -e 's|actions/upload-artifact@v7$|actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9|' \
+  "$source_file" >"$work/probe.yml"
 target=.github/workflows/socrat-compute.yml
 case ${1:---check} in
-    --check) diff -u "$target" "$work/probe.yml" ;;
-    --write) cp "$work/probe.yml" "$target" ;;
-    *) exit 2 ;;
+--check) diff -u "$target" "$work/probe.yml" ;;
+--write) cp "$work/probe.yml" "$target" ;;
+*) exit 2 ;;
 esac

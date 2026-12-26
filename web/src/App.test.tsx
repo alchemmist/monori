@@ -1067,6 +1067,8 @@ it("keeps the compact budget on entry to Rules and updates it only when leaving 
                 tx: {
                     date: "2026-01-03",
                     amount: -555,
+                    account_id: 1,
+                    currency: "RUB",
                     description: "Groceries",
                     category_id: null,
                 },
@@ -1103,3 +1105,73 @@ it("keeps the compact budget on entry to Rules and updates it only when leaving 
     preview.mockRestore();
     apply.mockRestore();
 });
+
+it.each(["before", "after"])(
+    "refreshes Transactions when Apply finishes %s leaving Rules",
+    async (timing) => {
+        const rules = await import("./pages/rules/model.js");
+        const read = vi
+            .spyOn(rules, "read")
+            .mockResolvedValue({ version: 1, revision: 0, rules: [] });
+        const stats = vi.spyOn(rules, "stats").mockReturnValue(new Promise(() => {}));
+        const preview = vi.spyOn(rules, "preview").mockResolvedValue({
+            token: "fresh",
+            rows: [
+                {
+                    id: 1,
+                    category: 2,
+                    comment: "done",
+                    pending: true,
+                    hits: [],
+                    tx: {
+                        date: "2026-03-05",
+                        amount: -1000,
+                        account_id: 1,
+                        currency: "RUB",
+                        description: "Coffee",
+                        category_id: null,
+                    },
+                },
+            ],
+        });
+        let finish!: () => void;
+        const apply = vi.spyOn(rules, "apply").mockReturnValue(
+            new Promise((resolve) => {
+                finish = () => resolve({ updated: 1 });
+            }),
+        );
+        localStorage.setItem("monori_token", "session");
+        vi.mocked(api.authMe).mockResolvedValue({ id: 1, email: "test@example.com" });
+        const view = budgetFixture();
+        const purchase = tx(1, { description: "Coffee", categoryId: null });
+        const before = { ...view.budgetView!.original, transactions: [purchase] };
+        const after = {
+            ...before,
+            transactions: [{ ...purchase, categoryId: 2, comment: "done" }],
+        };
+        vi.mocked(api.snapshot)
+            .mockResolvedValueOnce(view)
+            .mockResolvedValueOnce(before)
+            .mockResolvedValue(after);
+        const { user } = renderRoute("/budget");
+        await screen.findByRole("heading", { name: "Budget" });
+        await waitFor(() => expect(api.snapshot).toHaveBeenCalledTimes(2));
+        await user.click(screen.getByRole("link", { name: "Rules" }));
+        await user.click(await screen.findByText("Run rules"));
+        await user.click(await screen.findByText("Apply 1 change"));
+        if (timing === "before") await act(async () => finish());
+        expect(api.snapshot).toHaveBeenCalledTimes(2);
+        await user.click(screen.getByRole("link", { name: "Transactions" }));
+        await screen.findByLabelText("Select transaction 1");
+        if (timing === "after") {
+            expect(useStore.getState().snapshot).toBe(before);
+            await act(async () => finish());
+        }
+        await waitFor(() => expect(useStore.getState().snapshot).toBe(after));
+        expect(screen.getByText("done")).toBeVisible();
+        read.mockRestore();
+        stats.mockRestore();
+        preview.mockRestore();
+        apply.mockRestore();
+    },
+);

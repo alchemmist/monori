@@ -15,6 +15,8 @@ from pydantic.dataclasses import dataclass as validated
 from monori.server.app.db_records import row_int, row_str
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+
     from monori.server.app.db import DatabaseConnection
 
 
@@ -66,6 +68,8 @@ class Condition:
         """
         Reject invalid combinations before they can reach an import.
         """
+        if self.op != "between":
+            self.end = ""
         if self.field in ("amount", "account"):
             self._numeric()
         elif self.field == "date":
@@ -170,6 +174,14 @@ class Group:
     mode: Literal["all", "any"]
     nodes: list[Condition | Group] = Field(min_length=1, max_length=32)
 
+    def conditions(self) -> Iterator[Condition]:
+        """Visit leaves even inside disabled or short-circuited groups."""
+        for child in self.nodes:
+            if isinstance(child, Group):
+                yield from child.conditions()
+            else:
+                yield child
+
     def matches(self, row: Facts) -> bool:
         """
         Short circuit nested tests.
@@ -200,6 +212,15 @@ class Rules:
     version: Literal[1] = 1
     revision: int = Field(ge=0)
     rules: list[Rule] = Field(max_length=200)
+
+    def account_ids(self) -> set[int]:
+        """Include paused rules so re-enabling one never targets a reused ID."""
+        return {
+            int(term.value)
+            for rule in self.rules
+            for term in rule.when.conditions()
+            if term.field == "account"
+        }
 
     @model_validator(mode="after")
     def validate_tree(self) -> Self:
@@ -235,6 +256,7 @@ class Facts:
     account: int | None
     source: str
     comment: str = ""
+    currency: str = ""
 
 
 @dataclass
@@ -246,25 +268,28 @@ class Engine:
     document: Rules
     signs: dict[int, int]
     keywords: list[tuple[int, list[str]]]
+    accounts: set[int]
 
-    def hits(self, row: Facts) -> list[Rule]:
+    def matching(self, row: Facts) -> Iterator[Rule]:
         """
         Return compatible matches in priority order.
         """
-        return [
+        return (
             r
             for r in self.document.rules
             if r.enabled and row.amount * self.signs.get(r.category, 0) > 0 and r.when.matches(row)
-        ]
+        )
 
-    def category(self, row: Facts) -> int | None:
-        """
-        Prefer custom rules over existing category keywords.
-        """
-        matches = self.hits(row)
-        if matches:
-            return matches[0].category
-        return self.fallback(row)
+    def hits(self, row: Facts) -> list[Rule]:
+        """Collect competing hits only when needed for diagnostics."""
+        return list(self.matching(row))
+
+    def action(self, row: Facts, hits: list[Rule] | None = None) -> tuple[int | None, str]:
+        """Use one winning action, reusing diagnostics if the caller already needs all hits."""
+        winner = next(self.matching(row) if hits is None else iter(hits), None)
+        if winner is None:
+            return self.fallback(row), ""
+        return winner.category, "" if row.comment else winner.comment
 
     def fallback(self, row: Facts) -> int | None:
         """
@@ -304,4 +329,7 @@ def load_engine(c: DatabaseConnection, uid: int) -> Engine:
         words = [w.strip().lower() for w in row_str(r, "keywords").split("|") if w.strip()]
         if words and row_str(r, "type") in ("income", "expense"):
             keywords.append((cid, words))
-    return Engine(document, signs, keywords)
+    accounts = {
+        row_int(r, "id") for r in c.execute("SELECT id FROM accounts WHERE user_id=?", (uid,))
+    }
+    return Engine(document, signs, keywords, accounts)

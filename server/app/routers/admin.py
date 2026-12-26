@@ -6,7 +6,6 @@ Every route requires the ``admin_user`` dependency (403 otherwise). The admin
 sees full user data — this is the instance owner's own deployment.
 """
 
-import json
 from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
@@ -27,6 +26,7 @@ from monori.server.app.db_records import (
 from monori.server.app.deps import UserResponse, conn, serialize_user
 from monori.server.app.finance import balances
 from monori.server.app.routers.auth_router import create_user
+from monori.server.app.transfer_service import delete_transactions
 
 router = APIRouter(
     prefix="/api/admin",
@@ -37,7 +37,6 @@ type AdminContext = auth.AuthenticatedUser
 
 RECENT_TX_LIMIT = 50
 TX_PAGE_MAX = 1000
-SQL_CHUNK = 500
 RECENT_LOGINS_LIMIT = 50
 ACTIVITY_WINDOW_DAYS = 30
 _CONFIG = ConfigDict(extra="forbid", populate_by_name=True)
@@ -422,19 +421,11 @@ def delete_user_transactions(
         raise HTTPException(400, "no transaction ids given")
     c = conn()
     try:
+        dbmod.begin_write(c)
         if c.execute("SELECT 1 FROM users WHERE id=?", (uid,)).fetchone() is None:
             raise HTTPException(404, "unknown user")
 
-        deleted = 0
-        for i in range(0, len(ids), SQL_CHUNK):
-            chunk = ids[i : i + SQL_CHUNK]
-
-            cur = c.execute(
-                "DELETE FROM transactions WHERE id IN (SELECT value FROM json_each(?))"
-                " AND account_id IN (SELECT id FROM accounts WHERE user_id=?)",
-                (json.dumps(chunk), uid),
-            )
-            deleted += cur.rowcount
+        deleted = delete_transactions(c, uid, ids)
         if deleted != len(ids):
             c.rollback()
             raise HTTPException(400, "some transactions do not belong to this user")
