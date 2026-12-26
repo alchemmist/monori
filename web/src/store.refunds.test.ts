@@ -1,6 +1,7 @@
-import { enqueueRefund } from "./engine/refunds.js";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { api } from "./api.js";
+import * as kernel from "./engine/kernel.js";
+import { enqueueRefund } from "./engine/refunds.js";
 import { useStore } from "./store.js";
 import { buildSnapshot, resetStore, seed, setPath, tx } from "./test/render.js";
 
@@ -26,7 +27,10 @@ it.each([
 ])("does not offer demo purchases for an ineligible credit: %j", async (patch) => {
     setPath("/demo");
     seed({ transactions: [purchase, { ...credit, ...patch }] });
+    // Reject locally before serializing the entire ledger into the WASM kernel.
+    const utility = vi.spyOn(kernel, "utility");
     await expect(useStore.getState().refundSuggestions(2, true)).resolves.toEqual([]);
+    expect(utility).not.toHaveBeenCalled();
 });
 
 it("does not match empty merchant keys but keeps an exact amount match", async () => {
