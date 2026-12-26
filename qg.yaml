@@ -535,7 +535,7 @@ operations:
                 node: true
         profile: backend
     python-coverage:
-        profile: backend
+        profile: python
         title: Python coverage
         env:
             BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
@@ -553,6 +553,13 @@ operations:
                   path: coverage-baseline
                   key: coverage-baseline-v1-${{ github.event.pull_request.base.sha || github.event.before }}
             - run: make BASE="$BASE" coverage-backend-diff
+            - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+              with:
+                  name: python-coverage-summary
+                  path: server/coverage.json
+                  if-no-files-found: error
+                  overwrite: "true"
+                  retention-days: "1"
     web-coverage:
         profile: web-coverage
         title: Web coverage
@@ -572,6 +579,13 @@ operations:
                   path: coverage-baseline
                   key: coverage-baseline-v1-${{ github.event.pull_request.base.sha || github.event.before }}
             - run: make BASE="$BASE" coverage-frontend-diff
+            - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+              with:
+                  name: web-coverage-summary
+                  path: web/coverage/coverage-summary.json
+                  if-no-files-found: error
+                  overwrite: "true"
+                  retention-days: "1"
     wasm-build:
         profile: shallow
         title: Compile MFK for WebAssembly
@@ -592,25 +606,17 @@ operations:
         title: npm audit (perf)
         run: make audit-perf
     coverage-full:
-        title: Full coverage
+        title: Save coverage baseline
+        profile: python
         steps:
             - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
               with:
-                  name: python-pytest-unit
-                  path: coverage-parts
+                  name: python-coverage-summary
+                  path: server
             - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
               with:
-                  name: python-pytest-integration
-                  path: coverage-parts
-            - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
-              with:
-                  name: web-vitest-unit
-                  path: web/blobs
-            - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
-              with:
-                  name: web-vitest-components
-                  path: web/blobs
-            - run: make coverage-backend-merge coverage-frontend-merge
+                  name: web-coverage-summary
+                  path: web/coverage
             - run: make coverage-baseline
             - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
               with:
@@ -889,11 +895,7 @@ dags:
             needs:
                 - prettier
         coverage-full:
-            needs:
-                - python-pytest-unit
-                - python-pytest-integration
-                - web-vitest-unit
-                - web-vitest-components
+            needs: [python-coverage, web-coverage]
 flows:
     review:
         trigger: pull-request
