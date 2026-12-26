@@ -1,5 +1,6 @@
 import { reportingAccounts } from "./reported.js";
 import { convertAmount } from "../money.js";
+import { remember } from "./reportCache.js";
 import { reportBasis, reports } from "./reportWorker.js";
 import { reportSources, ledgers, nativeSnapshots, partialSnapshots } from "./ledger.js";
 import { durations } from "../loadTrace.js";
@@ -135,6 +136,7 @@ const books = new WeakMap<
     {
         floor: string;
         session: Session;
+        dispose: () => void;
         results: Map<string, Effects>;
         reports: Map<string, z.infer<typeof analytics>>;
         dashboard?: { action: string; value: z.infer<typeof dashboardSchema> };
@@ -173,8 +175,10 @@ function open(snapshot: Snapshot, floor: string) {
     snapshot = reportSources.get(snapshot) ?? snapshot;
     let cached = books.get(snapshot);
     if (!cached || cached.floor !== floor) {
+        cached?.dispose();
         let session: Session | undefined;
         cached = {
+            dispose: () => session?.free(),
             get session() {
                 return (session ??= compile(snapshot, floor));
             },
@@ -254,7 +258,7 @@ export function economicReport(...args: Parameters<typeof query>) {
         const native = nativeResult(args[0], book.floor, key);
         const raw = read(native ?? book.session.execute(key));
         report = z.object({ value: analytics }).parse(raw).value;
-        book.reports.set(key, report);
+        remember(book.reports, key, report);
     }
     return report;
 }
@@ -266,7 +270,7 @@ export function project(...args: Parameters<typeof query>) {
         const native = nativeResult(args[0], book.floor, key);
         const raw = read(native ?? book.session.execute(key));
         result = z.object({ effects }).parse(raw).effects;
-        book.results.set(key, result);
+        remember(book.results, key, result);
     }
     return result;
 }
