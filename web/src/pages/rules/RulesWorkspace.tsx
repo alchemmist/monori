@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useMemo, useState } from "react";
 import { z } from "zod";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useMediaQuery } from "@mantine/hooks";
@@ -6,7 +6,6 @@ import { Tooltip } from "@mantine/core";
 import { Sparkles, Grip, Plus, Play, Magnifier, TriangleExclamation } from "@gravity-ui/icons";
 import { api } from "../../api.js";
 import { ensureKernelReady } from "../../engine/kernel.js";
-import { money } from "../../format.js";
 import type { RuleContext, RulesProps } from "./RulesPage.jsx";
 import TransactionDateFilter, { type DateRange } from "../../components/TransactionDateFilter.jsx";
 import Tab from "../../ui/Tab.jsx";
@@ -16,6 +15,7 @@ import { FTextInput } from "../../ui/fields.jsx";
 import * as engine from "./model.js";
 import type { Document, Preview, Rule } from "./model.js";
 import Coverage, { percent, Suggestions } from "./Coverage.jsx";
+import Activity from "./Activity.jsx";
 import Tree from "./Tree.jsx";
 import { dragPriority } from "./reorder.js";
 import "./style.css";
@@ -24,6 +24,10 @@ const tone = (id: number): React.CSSProperties & { "--tone": string } => ({
     "--tone": `var(--m-chart-${(id % 12) + 1})`,
 });
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
+const ruleName = (text: string, suffix = "") =>
+    Array.from(text)
+        .slice(0, 100 - suffix.length)
+        .join("") + suffix;
 function needsAmounts(group: engine.Group): boolean {
     return group.nodes.some((n) => ("nodes" in n ? needsAmounts(n) : n.field === "amount"));
 }
@@ -41,29 +45,43 @@ export default function RulesWorkspace({
     const [applied, setApplied] = useState<number>();
     const [converted, setConverted] = useState(false);
     const [preview, setPreview] = useState<Preview>();
-    const [history, setHistory] = useState<Awaited<ReturnType<typeof engine.activity>>>([]);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState("");
     const location = useLocation();
-    const [draft, edit] = useState<Rule | undefined>(() => {
+    const navigate = useNavigate();
+    const [editor, setEditor] = useState<{ draft: Rule; dirty: boolean }>();
+    const draft = editor?.draft;
+    const edit = (draft: Rule) => setEditor({ draft, dirty: true });
+    const [collapsed, setCollapsed] = useState(false);
+    const begin = (rule: Rule) => {
+        if (editor?.draft.id !== rule.id) {
+            if (editor?.dirty === true && !window.confirm("Discard unsaved rule changes?")) return;
+            setEditor({ draft: rule, dirty: false });
+        }
+        setCollapsed(false);
+    };
+    const beginSelection = useEffectEvent(begin);
+    useEffect(() => {
+        if (!pageActive) return;
         const state = z
             .object({ ruleIds: z.array(z.number()).min(1).max(32) })
             .safeParse(location.state);
-        if (!state.success) return undefined;
+        if (!state.success) return;
+        // Consume this request once, even if the docked workspace survives navigation.
+        void navigate(location, { replace: true, state: null });
         const selected = snapshot.transactions.filter((t) => state.data.ruleIds.includes(t.id));
         const texts = [...new Set(selected.map((t) => t.description.trim()))];
-        if (!texts.length) return undefined;
+        if (!texts.length) return;
         const rule = engine.newRule(
             selected[0]?.categoryId ?? snapshot.categories.find((c) => !c.archived)?.id ?? 0,
-            texts[0]?.slice(0, 100),
+            ruleName(texts[0]!),
         );
         rule.when = {
             mode: "any",
             nodes: texts.map((value) => ({ ...engine.blank(), op: "equals", value })),
         };
-        return rule;
-    });
-    const [test, setTest] = useState<Preview>();
+        beginSelection(rule);
+    }, [location, navigate, pageActive, snapshot]);
     const [range, setRange] = useState<DateRange>(null);
     const [skipped, skip] = useState<number[]>([]);
     const [confirmation, setRun] = useState<{
@@ -85,15 +103,20 @@ export default function RulesWorkspace({
     const [status, setStatus] = useState("All statuses");
     const [params, setParams] = useSearchParams();
     const tab = pageActive ? (params.get("tab") ?? "All rules") : null;
-    const navigate = useNavigate();
     const compact = useMediaQuery("(max-width: 1166px)");
     const categories = snapshot.categories.filter((c) => !c.archived);
     const names = new Map(snapshot.categories.map((c) => [c.id, c.name]));
     const category = (id: number | null) =>
         id === null ? "Uncategorized" : (names.get(id) ?? "Unavailable");
+    const accounts = new Map(snapshot.accounts.map((a) => [a.id, a]));
     const transaction = (row: Preview["rows"][number]) =>
         row.tx
-            ? { ...row.tx, id: row.id, categoryId: row.tx.category_id }
+            ? {
+                  ...row.tx,
+                  id: row.id,
+                  categoryId: row.tx.category_id,
+                  accountId: row.tx.account_id,
+              }
             : snapshot.transactions.find((t) => t.id === row.id);
     const options = snapshot.groups
         .map((g) => ({
@@ -144,54 +167,46 @@ export default function RulesWorkspace({
                 .then(() => setAmountsReady(true))
                 .catch((e: unknown) => setError(message(e)));
     }, [waitingForAmounts]);
+    const candidate = useMemo(() => {
+        if (!draft || !draft.category || waitingForAmounts) return;
+        const when = engine.amounts(draft.when, true);
+        if (!engine.complete(when)) return;
+        return engine.replace(doc, {
+            ...draft,
+            name: draft.name.trim() ? draft.name : "Preview",
+            when,
+        });
+    }, [doc, draft, waitingForAmounts]);
+    const [trial, setTrial] = useState<{ document: Document; preview?: Preview; error?: string }>();
+    const [attempt, retry] = useState(0);
+    // A blur may commit an edit on the way to Save. Only accept that exact document.
+    const test = trial?.document === candidate ? trial : undefined;
     useEffect(() => {
-        setTest(undefined);
-        if (!draft || waitingForAmounts) return;
+        setTrial(undefined);
+        if (!candidate) return;
         let active = true;
         const timer = setTimeout(() => {
-            const candidate = {
-                ...draft,
-                name: draft.name.trim() || "Preview",
-                enabled: true,
-                when: engine.amounts(draft.when, true),
-            };
-            if (!candidate.category || !engine.complete(candidate.when)) return;
             void engine
-                .preview(engine.replace(doc, candidate))
-                .then((p) => {
-                    if (active) setTest(p);
+                .preview(candidate)
+                .then((preview) => {
+                    if (active) setTrial({ preview, document: candidate });
                 })
-                .catch(() => {
-                    if (active) setTest(undefined);
+                .catch((e: unknown) => {
+                    if (active) setTrial({ error: message(e), document: candidate });
                 });
         }, 300);
         return () => {
             active = false;
             clearTimeout(timer);
         };
-    }, [doc, draft, waitingForAmounts]);
-    useEffect(() => {
-        if (tab !== "Activity") return;
-        let active = true;
-        void engine
-            .activity()
-            .then((events) => {
-                if (active) setHistory(events);
-            })
-            .catch((e: unknown) => {
-                if (active) setError(message(e));
-            });
-        return () => {
-            active = false;
-        };
-    }, [tab, doc]);
+    }, [candidate, revision, snapshot, attempt]);
     const rows = (preview?.rows ?? []).flatMap((x) => {
         const tx = transaction(x);
         return tx ? [{ ...x, tx }] : [];
     });
     const coverage = stats ? percent(stats.covered, stats.total) : "—";
     const review = (text = "", id: number | null = null) =>
-        edit(engine.newRule(id ?? categories[0]?.id ?? 0, text));
+        begin(engine.newRule(id ?? categories[0]?.id ?? 0, text));
     const changeTab = (name: string) => {
         setParams(name === "All rules" ? {} : { tab: name });
         filter(false);
@@ -208,7 +223,12 @@ export default function RulesWorkspace({
             setBusy(false);
         }
     }
-    const persist = (next: Document) =>
+    function ledgerUpdated(count: number) {
+        setApplied(count);
+        refresh((v) => v + 1);
+        onLedgerChange?.();
+    }
+    const persist = (next: Document, closeDraft?: Rule) =>
         void task(async () => {
             const reorder =
                 next.rules.length === doc.rules.length &&
@@ -220,12 +240,30 @@ export default function RulesWorkspace({
                 throw e;
             });
             setDoc(saved);
-            if (!reorder) edit(undefined);
+            setEditor((current) => {
+                if (!current || current.draft === closeDraft) return undefined;
+                // A list toggle can affect the open rule; it must not overwrite edits.
+                const stored = saved.rules.find((r) => r.id === current.draft.id);
+                return stored && stored.enabled !== current.draft.enabled
+                    ? { ...current, draft: { ...current.draft, enabled: stored.enabled } }
+                    : current;
+            });
         });
     const move = (from: number, to: number) => {
+        if (from === to) return;
         const rules = doc.rules.slice();
         rules.splice(to, 0, ...rules.splice(from, 1));
         persist({ ...doc, rules });
+    };
+    const remove = (rule: Rule) => {
+        const open = draft?.id === rule.id ? draft : undefined;
+        const discard = open ? " and discard its open draft" : "";
+        if (
+            busy ||
+            !window.confirm(`Delete ${rule.name}${discard}? Existing assignments will stay.`)
+        )
+            return;
+        persist({ ...doc, rules: doc.rules.filter((r) => r !== rule) }, open);
     };
     const show = () =>
         void task(async () => {
@@ -246,7 +284,7 @@ export default function RulesWorkspace({
             setRun({ preview: p, document: doc, ledger: snapshot });
         });
     const matches =
-        test?.rows.filter((x) => draft !== undefined && x.hits.includes(draft.id)) ?? [];
+        test?.preview?.rows.filter((x) => draft !== undefined && x.hits.includes(draft.id)) ?? [];
     const scoped =
         run?.rows.filter((x) => {
             if (!x.pending) return false;
@@ -262,7 +300,9 @@ export default function RulesWorkspace({
         <>
             {items.map((x) => {
                 const t = transaction(x);
-                return t ? (
+                if (!t) return null;
+                const account = accounts.get(t.accountId);
+                return (
                     <div className="diff" key={x.id}>
                         {selectable && (
                             <input
@@ -280,13 +320,14 @@ export default function RulesWorkspace({
                         )}
                         <b>{t.description || `#${x.id}`}</b>
                         <p>
-                            {t.date.slice(0, 10)} · {money(t.amount)}
+                            {t.date.slice(0, 10)} · {account?.name ?? `Account #${t.accountId}`} ·{" "}
+                            {engine.previewAmount(t.amount, t.currency ?? account?.currency ?? "—")}
                         </p>
                         {category(t.categoryId)} → <strong>{category(x.category)}</strong>
                         {x.comment && x.pending && <p>Comment: {x.comment}</p>}
                         {!x.pending && <small> · Protected</small>}
                     </div>
-                ) : null;
+                );
             })}
         </>
     );
@@ -408,37 +449,16 @@ export default function RulesWorkspace({
                     ))}
                 </div>
                 {tab === "Activity" ? (
-                    <>
-                        {history.map((event, i) => (
-                            <div className="item flex log-entry" key={event.id}>
-                                <b>
-                                    {event.kind === "rules.saved"
-                                        ? `Saved ${event.count} rules`
-                                        : event.kind === "rules.undone"
-                                          ? `Undid ${event.count} changes`
-                                          : `Updated ${event.count} transactions`}
-                                </b>
-                                <i />
-                                <small>{new Date(event.at).toLocaleString()}</small>
-                                {i === 0 && event.kind === "rules.applied" && (
-                                    <button
-                                        disabled={busy}
-                                        onClick={() =>
-                                            void task(async () => {
-                                                await engine.undo(event.id);
-                                                onLedgerChange?.();
-                                                refresh((v) => v + 1);
-                                                setHistory(await engine.activity());
-                                            })
-                                        }
-                                    >
-                                        Undo run
-                                    </button>
-                                )}
-                            </div>
-                        ))}
-                        {!history.length && <p>No rule activity yet.</p>}
-                    </>
+                    <Activity
+                        key={`${doc.revision}:${revision}`}
+                        busy={busy}
+                        onUndo={(id) =>
+                            void task(async () => {
+                                const result = await engine.undo(id);
+                                ledgerUpdated(result.updated);
+                            })
+                        }
+                    />
                 ) : details && !preview ? (
                     error ? null : (
                         <p role="status">Calculating coverage…</p>
@@ -494,7 +514,8 @@ export default function RulesWorkspace({
                         )}
                         {visible.map((r) => {
                             const index = doc.rules.indexOf(r);
-                            const start = () => edit({ ...r, when: engine.amounts(r.when, false) });
+                            const start = () =>
+                                begin({ ...r, when: engine.amounts(r.when, false) });
                             const count = stats ? (stats.counts[r.id] ?? 0) : "—";
                             return (
                                 <div
@@ -550,10 +571,10 @@ export default function RulesWorkspace({
                                                 {
                                                     text: "Duplicate",
                                                     action: () =>
-                                                        edit({
+                                                        begin({
                                                             ...r,
                                                             id: crypto.randomUUID(),
-                                                            name: r.name + " copy",
+                                                            name: ruleName(r.name, " copy"),
                                                             when: engine.amounts(r.when, false),
                                                         }),
                                                 },
@@ -566,20 +587,7 @@ export default function RulesWorkspace({
                                                 {
                                                     text: "Delete",
                                                     theme: "danger",
-                                                    action: () => {
-                                                        if (
-                                                            !busy &&
-                                                            window.confirm(
-                                                                `Delete ${r.name}? Existing assignments will stay.`,
-                                                            )
-                                                        )
-                                                            persist({
-                                                                ...doc,
-                                                                rules: doc.rules.filter(
-                                                                    (x) => x !== r,
-                                                                ),
-                                                            });
-                                                    },
+                                                    action: () => remove(r),
                                                 },
                                             ]}
                                         />
@@ -626,22 +634,19 @@ export default function RulesWorkspace({
                     title={doc.rules.some((x) => x.id === draft.id) ? "Edit rule" : "New rule"}
                     {...(compact ? {} : { width: 36 })}
                     persistKey="rule-editor"
-                    onClose={() => edit(undefined)}
+                    key={draft.id}
+                    collapse={{ collapsed, onChange: setCollapsed }}
+                    onClose={() => setEditor(undefined)}
                     footer={
                         <>
                             {error && <small role="alert">{error}</small>}
                             <button
                                 data-enter-submit
-                                disabled={!test || waitingForAmounts || !draft.name.trim() || busy}
+                                disabled={!test?.preview || !draft.name.trim() || busy}
                                 className="primary"
-                                onClick={() =>
-                                    persist(
-                                        engine.replace(doc, {
-                                            ...draft,
-                                            when: engine.amounts(draft.when, true),
-                                        }),
-                                    )
-                                }
+                                onClick={() => {
+                                    if (test?.preview) persist(test.document, draft);
+                                }}
                             >
                                 Save rule
                             </button>
@@ -657,6 +662,12 @@ export default function RulesWorkspace({
                                 value={draft.name}
                                 onChange={(e) => edit({ ...draft, name: e.currentTarget.value })}
                             />
+                            {!draft.enabled && (
+                                <p>
+                                    This rule will be saved paused. Enable it in the list to match
+                                    transactions.
+                                </p>
+                            )}
                             <h4>When</h4>
                             {!waitingForAmounts && (
                                 <Tree
@@ -685,11 +696,22 @@ export default function RulesWorkspace({
                         </section>
                         <section className="preview">
                             <h3>Live preview</h3>
-                            <p>
-                                {test
-                                    ? `${matches.length} matches · ${matches.filter((x) => x.hits[0] === draft.id).length} won by this rule`
-                                    : "Complete the conditions to preview."}
-                            </p>
+                            {test?.error != null ? (
+                                <>
+                                    <p role="alert">{test.error}</p>
+                                    <button onClick={() => retry((v) => v + 1)}>
+                                        Retry preview
+                                    </button>
+                                </>
+                            ) : (
+                                <p>
+                                    {test?.preview
+                                        ? `${matches.length} matches · ${matches.filter((x) => x.hits[0] === draft.id).length} won by this rule`
+                                        : candidate
+                                          ? "Calculating preview…"
+                                          : "Complete the conditions to preview."}
+                                </p>
+                            )}
                             {list(matches)}
                         </section>
                     </div>
@@ -715,19 +737,7 @@ export default function RulesWorkspace({
                                             changes.map((x) => x.id),
                                         );
                                         setRun(undefined);
-                                        setTest(undefined);
-                                        onLedgerChange?.();
-                                        if (stats && !details) {
-                                            const eligible = run.rows.filter(
-                                                (row) => row.pending,
-                                            ).length;
-                                            setStats({
-                                                ...stats,
-                                                pending: eligible - result.updated,
-                                            });
-                                        } else refresh((v) => v + 1);
-                                        if (tab === "Activity") setHistory(await engine.activity());
-                                        setApplied(result.updated);
+                                        ledgerUpdated(result.updated);
                                     })
                                 }
                             >

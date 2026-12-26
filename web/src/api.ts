@@ -760,7 +760,7 @@ export const api = {
         }).then(json(importPreviewSchema)),
     importDuplicates: (
         rows: Array<Pick<ImportRow, "date" | "amount"> & Partial<ImportRow>>,
-    ): Promise<{ duplicates: boolean[] }> =>
+    ): Promise<z.infer<typeof duplicatesResponseSchema>> =>
         apiFetch("/api/import/duplicates", {
             method: "POST",
             headers: { "Content-Type": "application/json" },

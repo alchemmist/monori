@@ -28,4 +28,7 @@ def downgrade() -> None:
     """
     Remove custom rule sets.
     """
+    if op.get_bind().exec_driver_sql("SELECT 1 FROM transaction_rules LIMIT 1").first():
+        msg = "Archive and remove transaction rules before downgrading to 0038"
+        raise RuntimeError(msg)
     op.execute("DROP TABLE transaction_rules")

@@ -33,7 +33,7 @@ from monori.server.app.deps import (
     serialize_transactions,
 )
 from monori.server.app.importer import tx_hash
-from monori.server.app.transfer_service import detach_leg
+from monori.server.app.transfer_service import delete_transactions
 from monori.server.app.value_types import Money, TransactionDate
 
 router = APIRouter(prefix="/api/transactions", tags=["transactions"])
@@ -1026,15 +1026,9 @@ def delete_transaction(
     uid = user.id
     c = conn()
     try:
-        detach_leg(c, uid, tx_id)
-        cur = c.execute(
-            "DELETE FROM transactions WHERE id=?"
-            " AND account_id IN (SELECT id FROM accounts WHERE user_id=?)",
-            (tx_id, uid),
-        )
-        c.commit()
-        if cur.rowcount == 0:
+        if not delete_transactions(c, uid, [tx_id]):
             raise HTTPException(404, "transaction not found")
+        c.commit()
         return OkResponse(ok=True)
     finally:
         c.close()
@@ -1093,13 +1087,7 @@ def bulk_transactions(
         if body.action in ("hide", "unhide"):
             affected = _bulk_visibility(c, uid, body)
         elif body.action == "delete":
-            for tx_id in dict.fromkeys(body.ids):
-                detach_leg(c, uid, tx_id)
-                affected += c.execute(
-                    "DELETE FROM transactions WHERE id=?"
-                    " AND account_id IN (SELECT id FROM accounts WHERE user_id=?)",
-                    (tx_id, uid),
-                ).rowcount
+            affected = delete_transactions(c, uid, body.ids)
         else:
             category = _resolve_category(c, body.category_id, uid)
             selected = set(body.ids)

@@ -210,25 +210,36 @@ export function DateField({
 export function TransactionDateCell({
     value,
     onChange,
+    onInvalid,
+    label = "Date",
 }: {
     value: string;
     onChange: (date: string) => void;
+    onInvalid?: (text: string) => void;
+    label?: string;
 }) {
-    const formatted = value === "" ? "" : fmtDate(value);
+    // Draft forms retain invalid edits; a ledger cell only commits valid dates.
+    const current = onInvalid ? parseDateInput(value) : value;
+    const formatted = current ? fmtDate(current) : value;
     return (
         <div className="tx-date-cell">
             <EditableCell
-                label="Date"
+                label={label}
                 draft={formatted}
                 display={formatted}
                 mask={maskDate}
                 hint={dateHint}
                 onCommit={(text) => {
                     const date = parseDateInput(text);
-                    if (date && date !== value) onChange(date);
+                    if (!date) onInvalid?.(text);
+                    else if (date !== value) onChange(date);
                 }}
             />
-            <DateButton value={value} onChange={onChange} />
+            <DateButton
+                label={`Choose ${label.toLowerCase()}`}
+                value={current}
+                onChange={onChange}
+            />
         </div>
     );
 }
