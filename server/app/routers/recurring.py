@@ -6,7 +6,6 @@ Manage recurring payments and advance due schedules under the ledger write lock.
 import calendar
 import os
 from contextlib import closing
-from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from typing import Annotated, Literal
 
@@ -77,10 +76,10 @@ class RecurringBody:
         )
 
 
-type Schedule = dict[str, str | int | bool | None]
+type RecurringRow = dict[str, str | int | bool | None]
 
 
-def _serialize(row: DatabaseRow) -> Schedule:
+def _serialize(row: DatabaseRow) -> RecurringRow:
     return {
         "id": row_int(row, "id"),
         "accountId": row_int(row, "account_id"),
@@ -135,54 +134,40 @@ def _validate_refs(c: DatabaseConnection, uid: int, body: RecurringBody) -> None
         raise HTTPException(400, "end date must not precede start date")
 
 
-@dataclass
-class _Batch:
-    created: list[int] = field(default_factory=list)
-    reminders: list[int] = field(default_factory=list)
-    truncated: bool = False
-
-
-def _record(c: DatabaseConnection, row: DatabaseRow, due: date, batch: _Batch) -> None:
+def _record(c: DatabaseConnection, row: DatabaseRow, due: date, created: list[int]) -> None:
+    rid = row_int(row, "id")
+    tx_id = None
     if row_int(row, "auto_create"):
         timestamp = f"{due}T12:00:00"
-        account = row_int(row, "account_id")
-        amount = row_int(row, "amount")
-        payee = row_str(row, "payee")
+        digest = tx_hash(
+            row_int(row, "account_id"), timestamp, row_int(row, "amount"), row_str(row, "payee")
+        )
         cur = c.execute(
             """
             INSERT INTO transactions
             (date, amount, description, bank_category, mcc, category_id, account_id,
              comment, hash, source, currency)
-            VALUES (?, ?, ?, '', '', ?, ?, ?, ?, 'recurring', ?)
+            SELECT ?, r.amount, r.payee, '', '', r.category_id, r.account_id,
+                   r.description, ?, 'recurring', a.currency
+            FROM recurring_transactions r JOIN accounts a ON a.id=r.account_id WHERE r.id=?
             """,
-            (
-                timestamp,
-                amount,
-                payee,
-                row_optional_int(row, "category_id"),
-                account,
-                row_str(row, "description"),
-                tx_hash(account, timestamp, amount, payee),
-                row_str(row, "currency"),
-            ),
+            (timestamp, digest, rid),
         )
         tx_id = db_int(cur.lastrowid)
-        batch.created.append(tx_id)
-    else:
-        tx_id = None
-        batch.reminders.append(row_int(row, "id"))
+        created.append(tx_id)
     c.execute(
-        "INSERT INTO recurring_occurrences (recurring_id, due_date, transaction_id)"
-        " VALUES (?, ?, ?)",
-        (row_int(row, "id"), due.isoformat(), tx_id),
+        "INSERT INTO recurring_occurrences (recurring_id, due_date, transaction_id,"
+        " reminder_pending) VALUES (?, ?, ?, ?)",
+        (rid, due.isoformat(), tx_id, int(tx_id is None)),
     )
 
 
-def _materialize(c: DatabaseConnection, uid: int, today: date) -> _Batch:
-    batch = _Batch()
+def _materialize(c: DatabaseConnection, uid: int, today: date) -> tuple[list[int], bool]:
+    created: list[int] = []
+    truncated = False
     rows = c.execute(
-        "SELECT r.*, a.currency FROM recurring_transactions r JOIN accounts a ON a.id=r.account_id"
-        " WHERE r.user_id=? AND r.active=1 AND r.next_date<=? ORDER BY r.next_date, r.id",
+        "SELECT * FROM recurring_transactions WHERE user_id=? AND active=1"
+        " AND next_date<=? ORDER BY next_date, id",
         (uid, today.isoformat()),
     ).fetchall()
     for row in rows:
@@ -193,35 +178,45 @@ def _materialize(c: DatabaseConnection, uid: int, today: date) -> _Batch:
         for _ in range(MAX_MATERIALIZED_OCCURRENCES):
             if due > cutoff:
                 break
-            _record(c, row, due, batch)
+            _record(c, row, due, created)
             due = advance(due, row_str(row, "frequency"), row_int(row, "interval"), anchor=start)
-        batch.truncated |= due <= cutoff
+        truncated |= due <= cutoff
         c.execute(
             "UPDATE recurring_transactions SET next_date=?, active=? WHERE id=?",
             (due.isoformat(), int(end is None or due.isoformat() <= end), row_int(row, "id")),
         )
-    return batch
+    return created, truncated
 
 
 @router.get("")
-def list_recurring(user: User) -> dict[str, list[Schedule] | list[int] | bool]:
+def list_recurring(user: User) -> dict[str, list[RecurringRow] | list[int] | bool]:
     """
     Process due payments exactly once before returning the user's schedules.
     """
     with closing(conn()) as c:
         begin_write(c)
-        batch = _materialize(c, user.id, datetime.now(UTC).date())
+        created, truncated = _materialize(c, user.id, datetime.now(UTC).date())
         rows = c.execute(
             "SELECT * FROM recurring_transactions WHERE user_id=?"
             " ORDER BY active DESC, next_date, id",
             (user.id,),
         ).fetchall()
+        pending = c.execute(
+            "SELECT recurring_id, due_date FROM recurring_occurrences o"
+            " JOIN recurring_transactions r ON r.id=o.recurring_id"
+            " WHERE r.user_id=? AND reminder_pending=1 ORDER BY due_date, recurring_id",
+            (user.id,),
+        ).fetchall()
+        reminders: list[RecurringRow] = [
+            {"recurringId": row_int(o, "recurring_id"), "dueDate": row_str(o, "due_date")}
+            for o in pending
+        ]
         c.commit()
         return {
             "rows": [_serialize(row) for row in rows],
-            "createdTransactionIds": batch.created,
-            "dueReminderIds": batch.reminders,
-            "materializationTruncated": batch.truncated,
+            "createdTransactionIds": created,
+            "dueReminders": reminders,
+            "materializationTruncated": truncated,
         }
 
 
@@ -297,5 +292,22 @@ def delete_recurring(recurring_id: int, user: User) -> dict[str, bool]:
         )
         if not cur.rowcount:
             raise HTTPException(404, "recurring transaction not found")
+        c.commit()
+        return {"ok": True}
+
+
+@router.delete("/{recurring_id}/reminders/{due_date}")
+def acknowledge_reminder(recurring_id: int, due_date: date, user: User) -> dict[str, bool]:
+    """
+    Clear one pending reminder without removing its occurrence history.
+    """
+    with closing(conn()) as c:
+        begin_write(c)
+        c.execute(
+            "UPDATE recurring_occurrences SET reminder_pending=0 WHERE recurring_id=?"
+            " AND due_date=? AND recurring_id IN"
+            " (SELECT id FROM recurring_transactions WHERE user_id=?)",
+            (recurring_id, due_date.isoformat(), user.id),
+        )
         c.commit()
         return {"ok": True}

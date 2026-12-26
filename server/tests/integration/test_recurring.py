@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from monori.server.app import db
 from monori.server.app.pg_runtime import Record, record_factory
 from monori.server.app.routers import recurring
-from monori.server.tests.conftest import Api
+from monori.server.tests.conftest import Api, login_as
 
 
 def today() -> date:
@@ -54,10 +54,11 @@ def test_disabled_recurring_preserves_due_schedules(
         assert client.post(path, json=body).status_code == 409
         assert client.put(f"{path}/{payment}", json={**body, "amount": -1}).status_code == 409
         assert client.delete(f"{path}/{reminder}").status_code == 409
+        assert client.delete(f"{path}/{reminder}/reminders/{today()}").status_code == 409
         assert api.snapshot().transactions == []
 
     result = client.get(path).json()
-    assert result["dueReminderIds"] == [reminder]
+    assert result["dueReminders"] == [{"recurringId": reminder, "dueDate": body["startDate"]}]
     (tx_id,) = result["createdTransactionIds"]
     assert api.tx_by(tx_id).amount == body["amount"]
 
@@ -93,8 +94,10 @@ def test_materialize_once(api: Api, client: TestClient) -> None:
     assert tx.date == f"{body['startDate']}T12:00:00"
 
 
-def _use_postgres_records(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Use PostgreSQL's case-sensitive column names with the offline SQLite ledger."""
+def test_recurring_round_trip_with_postgres_records(
+    api: Api, client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    body = {**rent_schedule(api), "startDate": "2024-01-30", "endDate": "2024-02-29", "interval": 1}
     connect = db.connect
 
     def record(
@@ -110,13 +113,6 @@ def _use_postgres_records(monkeypatch: pytest.MonkeyPatch) -> None:
         return c
 
     monkeypatch.setattr(db, "connect", strict_connection)
-
-
-def test_recurring_round_trip_with_postgres_records(
-    api: Api, client: TestClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    body = {**rent_schedule(api), "startDate": "2024-01-30", "endDate": "2024-02-29", "interval": 1}
-    _use_postgres_records(monkeypatch)
     schedule_id = client.post("/api/recurring", json=body).json()["id"]
     result = client.get("/api/recurring").json()
     assert result["rows"] == [
@@ -187,14 +183,28 @@ def test_interval_edit_uses_original_day_after_short_month(api: Api, client: Tes
     assert not result["rows"][0]["active"]
 
 
-def test_manual_schedule_reminds_once(api: Api, client: TestClient) -> None:
-    body = {**rent_schedule(api), "autoCreate": False, "endDate": today().isoformat()}
-    created = client.post("/api/recurring", json=body)
-    first = client.get("/api/recurring").json()
-    assert first["createdTransactionIds"] == []
-    assert first["dueReminderIds"] == [created.json()["id"]]
-    assert not first["rows"][0]["active"]
-    assert client.get("/api/recurring").json()["dueReminderIds"] == []
+def test_reminders_survive_retry_until_owner_acknowledges(api: Api, client: TestClient) -> None:
+    path = "/api/recurring"
+    dates = ["2025-01-01", "2025-02-01"]
+    body = {**rent_schedule(api), "autoCreate": False, "startDate": dates[0], "endDate": dates[1]}
+    rid = client.post(path, json=body).json()["id"]
+    client.get(path).raise_for_status()
+    retry = client.get(path).json()
+    assert retry["createdTransactionIds"] == []
+    assert api.snapshot().transactions == []
+    assert not retry["rows"][0]["active"]
+    pending = [{"recurringId": rid, "dueDate": day} for day in dates]
+    assert retry["dueReminders"] == pending
+    url = f"{path}/{rid}/reminders/{dates[0]}"
+    other = login_as(client, "other@example.com")
+    assert client.get(path, headers=other).json()["dueReminders"] == []
+    client.delete(url, headers=other).raise_for_status()
+    assert client.get(path).json()["dueReminders"] == pending
+    for _ in range(2):
+        client.delete(url).raise_for_status()
+        assert client.get(path).json()["dueReminders"] == pending[1:]
+    client.delete(f"{path}/{rid}/reminders/{dates[1]}").raise_for_status()
+    assert client.get(path).json()["dueReminders"] == []
 
 
 def test_month_end_anchor() -> None:
@@ -223,7 +233,7 @@ def test_materialization_caps_backlog_per_request(
     first = client.get("/api/recurring").json()
     second = client.get("/api/recurring").json()
     assert len(first["createdTransactionIds"]) == 2
-    assert first["dueReminderIds"] == [reminder_id]
+    assert first["dueReminders"] == [{"recurringId": reminder_id, "dueDate": body["endDate"]}]
     assert first["materializationTruncated"] is True
     assert len(second["createdTransactionIds"]) == 1
     assert second["materializationTruncated"] is False
