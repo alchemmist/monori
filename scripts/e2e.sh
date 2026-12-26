@@ -25,9 +25,14 @@ if [ -z "${CONTAINER_PLATFORM:-}" ]; then
 fi
 export CONTAINER_PLATFORM
 
+project=monori-e2e
+if [ "${1:-}" = --visual ]; then
+  project=monori-visual
+fi
+
 stack() {
   # shellcheck disable=SC2086 # COMPOSE is intentionally two words ("docker compose")
-  $COMPOSE -f deploy/docker-compose.test.yml -p monori-e2e "$@"
+  $COMPOSE -f deploy/docker-compose.test.yml -p "$project" "$@"
 }
 
 cleanup() {
@@ -51,6 +56,15 @@ if [ -z "$ready" ]; then
   echo "e2e stack did not become healthy" >&2
   stack logs
   exit 1
+fi
+
+if [ "$project" = monori-visual ]; then
+  shift
+  docker run --rm --init --network "container:$(stack ps -q front)" --shm-size=1g \
+    --user "$(id -u):$(id -g)" -e HOME=/tmp -e TZ=UTC \
+    -v "$PWD/web:/web" -w /web mcr.microsoft.com/playwright:v1.66.0-noble \
+    node node_modules/@playwright/test/cli.js test -c playwright.visual.config.ts "$@"
+  exit
 fi
 
 # subshell: the cleanup trap resolves the compose file relative to the repo

@@ -507,6 +507,14 @@
         },
         {
           "checkpoint": {},
+          "id": "visual-regression",
+          "needs": [
+            "workflow-graph"
+          ],
+          "operation": "visual-regression"
+        },
+        {
+          "checkpoint": {},
           "id": "test-slow",
           "needs": [
             "web-vitest-unit",
@@ -2785,6 +2793,8 @@
               "web/e2e/**/*.js",
               "web/e2e/**/*.json",
               "web/playwright.config.*",
+              "web/playwright.visual.config.ts",
+              "web/e2e/visual/**",
               "scripts/e2e.sh",
               "scripts/make-e2e-workbook.py",
               "deploy/Dockerfile.front",
@@ -2871,6 +2881,8 @@
               "web/e2e/**/*.js",
               "web/e2e/**/*.json",
               "web/playwright.config.*",
+              "web/playwright.visual.config.ts",
+              "web/e2e/visual/**",
               "scripts/e2e.sh",
               "scripts/make-e2e-workbook.py",
               "web/e2e/fixtures/**"
@@ -2889,6 +2901,17 @@
             "browser-harness-changed": true
           },
           "type": "decision"
+        },
+        {
+          "checkpoint": {},
+          "id": "visual-regression",
+          "needs": [
+            "browser-changed"
+          ],
+          "operation": "visual-regression",
+          "ports": {
+            "browser-changed": true
+          }
         },
         {
           "checkpoint": {},
@@ -3182,7 +3205,7 @@
       "trigger": "pull-request"
     }
   },
-  "graphDigest": "0303db63097d9e3ce6c821072bd9a98f7b91b0b55a3f428dc23deb49b6689875",
+  "graphDigest": "228da26a0868875012d1766cbdbd173ed6cf03f5036d70199d9080665c64254a",
   "graphVersion": 0,
   "labels": {
     "enabled": true,
@@ -4681,6 +4704,43 @@
       },
       "title": "Unsafe type cast gate"
     },
+    "visual-regression": {
+      "diffOnly": false,
+      "env": {},
+      "id": "visual-regression",
+      "policy": {
+        "approvals": {
+          "files": false,
+          "findings": true,
+          "node": false
+        },
+        "blocking": false,
+        "blockingSeverities": [
+          "error"
+        ]
+      },
+      "profile": "visual",
+      "result": {
+        "adapter": "exit-code"
+      },
+      "steps": [
+        {
+          "run": "make t-visual || echo \"$?\" > \"$RUNNER_TEMP/visual-failure\""
+        },
+        {
+          "uses": "actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a",
+          "with": {
+            "if-no-files-found": "warn",
+            "name": "visual-regression-${{ github.run_attempt }}",
+            "path": "web/playwright-report/\nweb/test-results/\n"
+          }
+        },
+        {
+          "run": "test ! -f \"$RUNNER_TEMP/visual-failure\""
+        }
+      ],
+      "title": "Visual regression (advisory)"
+    },
     "wasm-build": {
       "diffOnly": false,
       "env": {},
@@ -5482,6 +5542,37 @@
         {
           "run": "npx playwright install --with-deps chromium",
           "working-directory": "web"
+        }
+      ]
+    },
+    "visual": {
+      "env": {},
+      "permissions": {
+        "contents": "read"
+      },
+      "runner": "ubuntu-24.04-arm",
+      "services": {},
+      "setup": [
+        {
+          "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "with": {
+            "fetch-depth": "0",
+            "persist-credentials": "false"
+          }
+        },
+        {
+          "uses": "actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
+          "with": {
+            "cache": "npm",
+            "cache-dependency-path": "web/package.json\ntools/frontend-perf/package.json\n",
+            "node-version": "22"
+          }
+        },
+        {
+          "run": "npm install --global npm@11.6.2"
+        },
+        {
+          "run": "npm install --no-audit --no-fund --prefix web"
         }
       ]
     },
