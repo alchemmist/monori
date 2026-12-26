@@ -13,7 +13,6 @@ docs/
 # Golden reports: byte-for-byte renderer output, not hand-written docs.
 ci/tests/fixtures/
 .github/workflows/socrat-compute.yml
-.github/workflows/frontend-shadow.yml
 
 # Quality Graph generated files (managed by qg)
 .github/workflows/quality-graph.yml
