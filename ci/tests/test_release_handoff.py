@@ -166,3 +166,20 @@ def test_socrat_runner_routing() -> None:
     for job in release.values():
         assert job["runs-on"] == "${{ " + route + " }}"
         assert job["environment"] == "socrat-main"
+
+
+def test_push_check_publishes_outside_the_production_queue() -> None:
+    main = yaml.safe_load((ROOT / "quality-graph-push.yml").read_text())
+    publisher = yaml.safe_load((ROOT / "quality-graph-push-check.yml").read_text())
+    release = yaml.safe_load((ROOT / "github-release.yml").read_text())
+    assert publisher["on"]["workflow_run"] == {
+        "workflows": [main["name"]],
+        "types": ["requested", "in_progress", "completed"],
+    }
+    assert publisher["on"]["schedule"]
+    assert publisher["name"] not in release["on"]["workflow_run"]["workflows"]
+    assert "concurrency" not in publisher
+    job = publisher["jobs"]["publish"]
+    assert job["concurrency"]["group"] != main["concurrency"]["group"]
+    assert job["runs-on"] == "ubuntu-latest"
+    assert job["permissions"] == {"actions": "read", "checks": "write"}
