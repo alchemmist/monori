@@ -76,7 +76,7 @@ and flaky-test decisions. When true, those decisions wait for Playwright.
 For example, a backend test alone can reach flaky discovery without a browser
 run. A failed Playwright run cannot take the bypass.
 
-Quality Graph 0.2.22 evaluates PR pathspec conditions in a single `qg_paths` job
+Quality Graph 0.2.23 evaluates PR pathspec conditions in a single `qg_paths` job
 instead of allocating a runner for each decision. A check with multiple
 alternative triggers uses `join: active`.
 Artifact consumers require every producer to succeed. A change to `Makefile`,
