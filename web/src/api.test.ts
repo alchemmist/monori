@@ -257,6 +257,27 @@ const ENDPOINTS: Endpoint[] = [
         undefined,
     ],
     [
+        "split refund suggestions",
+        () => api.refundSuggestions(2, true, "part-1"),
+        "/api/transactions/2/refund-suggestions?include_all=true&source_uid=part-1",
+        undefined,
+        undefined,
+    ],
+    [
+        "link split refund",
+        () =>
+            api.linkRefund(2, 1, "target", {
+                id: 3,
+                uid: "source",
+                categoryId: 5,
+                amount: 400,
+                comment: "Return",
+            }),
+        "/api/transactions/2/refund",
+        "PUT",
+        { originalId: 1, partUid: "target", sourceUid: "source", sourceAmount: 400 },
+    ],
+    [
         "linkRefund",
         () => api.linkRefund(2, 1),
         "/api/transactions/2/refund",
@@ -730,15 +751,15 @@ describe("api", () => {
         }
     });
 
-    it("passes the native MFKB v1 packet directly to WASM and keeps API errors", async () => {
+    it("passes the native MFKB v2 packet directly to WASM and keeps API errors", async () => {
         localStorage.setItem("monori_token", "basis-user");
         const packet = Uint8Array.of(
             77,
             70,
             75,
             66,
-            1,
             2,
+            3,
             240,
             251,
             2,

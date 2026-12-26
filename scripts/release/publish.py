@@ -4,6 +4,8 @@ import json
 import os
 import re
 import subprocess
+import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -73,9 +75,12 @@ def features(changes):
     return groups.values()
 
 
-def describe(feature):
-    key, base, model = (os.getenv("LITELLM_" + field) for field in ("API_KEY", "BASE_URL", "MODEL"))
-    if not (key and base and model and base.startswith("https://")):
+MODELS = ("muse-glimmer-1.5-30b", "v-deepseek-uc")
+
+
+def describe(feature, deadline):
+    key, base = os.getenv("LITELLM_API_KEY"), os.getenv("LITELLM_BASE_URL")
+    if not (key and base and base.startswith("https://")):
         return None
     prompt = (
         "Write English release notes for one Monori change. Return JSON only: "
@@ -90,7 +95,6 @@ def describe(feature):
             "For a small fix, write a single short bullet without overstating its impact."
         )
     payload = {
-        "model": model,
         "max_tokens": 512,
         "chat_template_kwargs": {"enable_thinking": False},
         "messages": [
@@ -104,39 +108,59 @@ def describe(feature):
             },
         ],
     }
+    for model in MODELS:
+        payload["model"] = model
+        for attempt in range(3):
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return None
+            try:
+                result = request_notes(base, key, payload, min(30, remaining))
+                if result:
+                    return result
+            except urllib.error.HTTPError as error:
+                if error.code not in (408, 429) and error.code < 500:
+                    break
+            except (OSError, ValueError, KeyError, IndexError, TypeError):
+                pass
+            if attempt < 2:
+                time.sleep(2**attempt)
+        print(f"::warning::No usable release notes from {model}")
+    print("::warning::Using fallback notes for one change")
+    return None
+
+
+def request_notes(base, key, payload, timeout):
     request = urllib.request.Request(
         base.rstrip("/") + "/chat/completions",
         data=json.dumps(payload).encode(),
         headers={"Content-Type": "application/json"},
     )
     request.add_unredirected_header("Authorization", f"Bearer {key}")
-    try:
-        with urllib.request.urlopen(request, timeout=90) as response:
-            text = json.load(response)["choices"][0]["message"]["content"]
-        text = re.sub(r"<think>.*?</think>", "", text, flags=re.DOTALL).strip()
-        data = json.loads(text)
-        title, bullets = data["title"], data["bullets"]
-        if (
-            isinstance(bullets, list)
-            and 1 <= len(bullets) <= 3
-            and all(
-                isinstance(line, str) and line.strip() and len(line.splitlines()) == 1
-                for line in [title, *bullets]
-            )
-        ):
-            return title, bullets
-    except (OSError, ValueError, KeyError, IndexError, TypeError):
-        pass
-    print("::warning::Using fallback notes for one change")
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        text = json.load(response)["choices"][0]["message"]["content"]
+    text = re.sub(r"<think>.*?</think>", "", text, flags=re.DOTALL).strip()
+    data = json.loads(text)
+    title, bullets = data["title"], data["bullets"]
+    if (
+        isinstance(bullets, list)
+        and 1 <= len(bullets) <= 3
+        and all(
+            isinstance(line, str) and line.strip() and len(line.splitlines()) == 1
+            for line in [title, *bullets]
+        )
+    ):
+        return title, bullets
     return None
 
 
 def summary(changes):
+    deadline = time.monotonic() + 600
     sections = []
     remaining = 56000
     for feature in features(changes):
         pr = feature["pr"]
-        result = describe(feature)
+        result = describe(feature, deadline)
         if result:
             title, bullets = result
             heading = plain_title(title.strip())

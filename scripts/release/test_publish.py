@@ -3,6 +3,7 @@ import io
 import json
 import os
 import unittest
+import urllib.error
 from unittest.mock import patch
 
 import publish
@@ -20,7 +21,6 @@ class ReleaseTest(unittest.TestCase):
     @patch.dict(
         os.environ,
         LITELLM_API_KEY="test",
-        LITELLM_MODEL="qwen",
         LITELLM_BASE_URL="https://example.org/v1",
     )
     @patch("urllib.request.urlopen")
@@ -44,10 +44,11 @@ class ReleaseTest(unittest.TestCase):
         request.assert_called_once()
         request.side_effect = TimeoutError
         changes.append({"message": "Refresh ledger", "prs": []})
-        self.assertIn("#### Direct change\n\n- Refresh ledger", publish.summary(changes))
+        with patch("time.sleep"):
+            self.assertIn("#### Direct change\n\n- Refresh ledger", publish.summary(changes))
         first, second = [
             json.loads(call.args[0].data)["messages"][1]["content"]
-            for call in request.call_args_list[-2:]
+            for call in request.call_args_list[1::6]
         ]
         self.assertIn("Adjust rounding", first)
         self.assertNotIn("Refresh ledger", first)
@@ -57,7 +58,6 @@ class ReleaseTest(unittest.TestCase):
     @patch.dict(
         os.environ,
         LITELLM_API_KEY="test",
-        LITELLM_MODEL="qwen",
         LITELLM_BASE_URL="https://example.org/v1",
     )
     @patch("urllib.request.urlopen")
@@ -65,17 +65,52 @@ class ReleaseTest(unittest.TestCase):
         subjects = ["Fix divider contrast\n\nKeep frozen columns opaque.", "Restore calendar focus"]
         content = json.dumps({"title": "Calendar", "bullets": ["Restored focus."]})
         request.side_effect = [
-            TimeoutError,
+            *([TimeoutError] * 6),
             io.BytesIO(json.dumps({"choices": [{"message": {"content": content}}]}).encode()),
         ]
-        notes = publish.summary([{"message": subject, "prs": []} for subject in subjects])
+        with patch("time.sleep"):
+            notes = publish.summary([{"message": subject, "prs": []} for subject in subjects])
         self.assertIn("- Fix divider contrast", notes)
         self.assertIn("#### Calendar\n\n- Restored focus.", notes)
-        self.assertEqual(request.call_count, 2)
-        for call, subject in zip(request.call_args_list, subjects, strict=True):
+        self.assertEqual(request.call_count, 7)
+        for call, subject in zip(request.call_args_list[::6], subjects, strict=True):
             system, user = json.loads(call.args[0].data)["messages"]
             self.assertEqual(system["role"], "system")
             self.assertEqual(json.loads(user["content"]), {"pr": None, "commits": subject})
+
+    @patch.dict(os.environ, LITELLM_API_KEY="test", LITELLM_BASE_URL="https://example.org/v1")
+    @patch("time.sleep")
+    @patch("urllib.request.urlopen")
+    def test_retry_and_model_fallback(self, request, sleep):
+        content = json.dumps({"title": "Calendar", "bullets": ["Restored focus."]})
+        request.side_effect = [
+            TimeoutError,
+            io.BytesIO(b"{}"),
+            TimeoutError,
+            io.BytesIO(json.dumps({"choices": [{"message": {"content": content}}]}).encode()),
+        ]
+        notes = publish.summary([{"message": "Fix focus", "prs": []}])
+        self.assertIn("#### Calendar", notes)
+        self.assertEqual(
+            [json.loads(call.args[0].data)["model"] for call in request.call_args_list],
+            ["muse-glimmer-1.5-30b"] * 3 + ["v-deepseek-uc"],
+        )
+        self.assertEqual([call.args[0] for call in sleep.call_args_list], [1, 2])
+
+    @patch.dict(os.environ, LITELLM_API_KEY="test", LITELLM_BASE_URL="https://example.org/v1")
+    @patch("time.sleep")
+    @patch("urllib.request.urlopen")
+    def test_missing_model_switches_immediately(self, request, sleep):
+        request.side_effect = urllib.error.HTTPError(
+            "https://example.org", 404, "Missing", {}, None
+        )
+        notes = publish.summary([{"message": "Fix focus", "prs": []}])
+        self.assertIn("- Fix focus", notes)
+        self.assertEqual(
+            [json.loads(call.args[0].data)["model"] for call in request.call_args_list],
+            ["muse-glimmer-1.5-30b", "v-deepseek-uc"],
+        )
+        sleep.assert_not_called()
 
     @patch("publish.run", return_value="abc </details>\ndef Fix totals")
     def test_collapsed(self, _run):
