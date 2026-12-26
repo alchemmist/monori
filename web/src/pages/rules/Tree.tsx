@@ -61,7 +61,7 @@ export default function Tree({
                 const remove = group.nodes.length > 1 && (
                     <button
                         className="icon"
-                        aria-label="Remove condition"
+                        aria-label={"nodes" in n ? "Remove group" : "Remove condition"}
                         onClick={() =>
                             set({ ...group, nodes: group.nodes.filter((_, j) => i !== j) })
                         }
@@ -88,31 +88,34 @@ export default function Tree({
                         : n,
                 );
                 const change = (value: string) => update(i, { ...n, value });
+                const changeEnd = (end: string) => update(i, { ...n, end });
                 return (
                     <div className="line" key={i}>
                         <InlineSelect
                             data={fields}
                             value={n.field}
-                            onChange={(field) =>
+                            onChange={(field) => {
+                                if (field === n.field) return;
                                 update(i, {
                                     field,
                                     end: "",
                                     op: operators(field)[0]!,
                                     value: field === "direction" ? "expense" : "",
-                                })
-                            }
+                                });
+                            }}
                         />
                         <InlineSelect
                             data={operators(n.field)}
                             value={n.op}
-                            onChange={(op) =>
+                            onChange={(op) => {
+                                if (op === n.op) return;
                                 update(i, {
                                     ...n,
                                     op,
                                     end: "",
                                     value: n.field === "date" ? "" : n.value,
-                                })
-                            }
+                                });
+                            }}
                         />
                         {n.field === "account" || n.field === "direction" ? (
                             <InlineSelect
@@ -141,7 +144,12 @@ export default function Tree({
                                 onChange={change}
                             />
                         ) : n.field === "date" && n.op !== "year" ? (
-                            <TransactionDateCell value={n.value} onChange={change} />
+                            <TransactionDateCell
+                                label={n.op === "between" ? "Start date" : "Date"}
+                                value={n.value}
+                                onChange={change}
+                                onInvalid={change}
+                            />
                         ) : (
                             <FTextInput
                                 placeholder={n.op === "year" ? "YYYY" : "Value"}
@@ -155,12 +163,14 @@ export default function Tree({
                                 <FAmountInput
                                     placeholder="Upper bound"
                                     value={n.end ?? ""}
-                                    onChange={(end) => update(i, { ...n, end })}
+                                    onChange={changeEnd}
                                 />
                             ) : (
                                 <TransactionDateCell
+                                    label="End date"
                                     value={n.end ?? ""}
-                                    onChange={(end) => update(i, { ...n, end })}
+                                    onChange={changeEnd}
+                                    onInvalid={changeEnd}
                                 />
                             ))}
                         {problem !== "" && <small role="alert">{problem}</small>}

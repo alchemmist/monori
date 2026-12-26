@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { rulesRequest } from "../../api.js";
 import { groupAmount, parseExactRub } from "../../format.js";
+import { parseDateInput } from "../../components/useDateField.js";
 const condition = z.object({
     field: z.string(),
     op: z.string(),
@@ -148,6 +149,13 @@ export const convert = (revision: number, entries: [number, string[]][]) =>
     rulesRequest("/convert", documentSchema, { revision, entries });
 export function issue(n: Condition): string {
     const upper = n.op === "between" ? n.end : undefined;
+    if (
+        n.field === "date" &&
+        n.op !== "year" &&
+        n.op !== "month" &&
+        [n.value, upper].some((v) => v != null && (!v || parseDateInput(v) !== v))
+    )
+        return "Enter a valid date (dd.mm.yyyy).";
     if (
         n.field === "amount" &&
         [n.value, upper].some((v) => v != null && v.trim() !== "" && !/^\d+$/.test(v))
