@@ -43,6 +43,7 @@ export default function ImportPanel({ onClose }: { onClose: () => void }) {
     const [errors, setErrors] = useState<Array<{ line: number; error: string }>>([]);
     const [busy, setBusy] = useState(false);
     const [checkingDuplicates, setCheckingDuplicates] = useState(false);
+    const [duplicateError, setDuplicateError] = useState(false);
     const duplicateEpoch = useRef(0);
     const refundHints = useMemo(() => {
         if (!rows) return [];
@@ -89,6 +90,9 @@ export default function ImportPanel({ onClose }: { onClose: () => void }) {
         setBusy(true);
         try {
             const p = await api.importPreview(source);
+            duplicateEpoch.current++;
+            setCheckingDuplicates(false);
+            setDuplicateError(false);
             setRows(p.rows);
             setErrors(p.errors);
         } catch (e) {
@@ -119,6 +123,7 @@ export default function ImportPanel({ onClose }: { onClose: () => void }) {
 
     const refreshDuplicates = async (nextRows: ImportRow[]) => {
         const epoch = ++duplicateEpoch.current;
+        setDuplicateError(false);
         setCheckingDuplicates(true);
         try {
             const { duplicates } = await api.importDuplicates(nextRows);
@@ -132,6 +137,7 @@ export default function ImportPanel({ onClose }: { onClose: () => void }) {
             );
         } catch (e) {
             if (epoch === duplicateEpoch.current) {
+                setDuplicateError(true);
                 notify({
                     title: "Could not check duplicates",
                     theme: "danger",
@@ -155,10 +161,10 @@ export default function ImportPanel({ onClose }: { onClose: () => void }) {
     };
 
     const commit = async () => {
-        if (!allAssigned || checkingDuplicates || !rows) return;
+        if (!allAssigned || duplicateError || checkingDuplicates || !rows) return;
         setBusy(true);
         try {
-            const { inserted } = await commitImport(rows.filter((row) => row.duplicate !== true));
+            const { inserted } = await commitImport(rows);
             notify({ title: `Imported ${inserted} transactions`, theme: "success" });
             onClose();
         } catch (e) {
@@ -177,7 +183,7 @@ export default function ImportPanel({ onClose }: { onClose: () => void }) {
                 size="l"
                 variant="filled"
                 loading={busy && !!rows}
-                disabled={!allAssigned || checkingDuplicates}
+                disabled={!allAssigned || duplicateError || checkingDuplicates}
                 onClick={() => void commit()}
             >
                 Import {fresh}

@@ -12,7 +12,7 @@ from monori.server.app.db_records import db_int, db_str
 from monori.server.app.db_types import DatabaseConnection
 from monori.server.app.domain_types import TransactionSource
 from monori.server.app.importer import ImportRow
-from monori.server.app.ingest import commit_rows, dedup_text, historical_day_counts
+from monori.server.app.ingest import PeriodDelta, commit_rows, dedup_text, historical_day_counts
 from monori.server.app.workbook.models import (
     ParsedWorkbook,
     WorkbookApplyResult,
@@ -184,6 +184,7 @@ def _import_transactions(
             description=tx.description,
             bank_category=tx.bank_category,
             mcc=tx.mcc,
+            currency=tx.currency,
             card=tx.marker,
             category_id=category_id,
         )
@@ -199,7 +200,7 @@ def _import_transactions(
         ins, skip = commit_rows(
             c,
             account_id,
-            [row.to_sync_dict() for row in rows],
+            PeriodDelta([row.to_sync_dict() for row in rows], 0),
             source=TransactionSource.WORKBOOK,
             batch_id=batch_id,
         )

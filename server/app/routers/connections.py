@@ -62,6 +62,7 @@ from monori.server.app.deps import conn
 from monori.server.app.domain_types import ConnectionStatus, TransactionSource
 from monori.server.app.fns import FNS_CONFIRMATION_REQUIRED
 from monori.server.app.ingest import (
+    PeriodDelta,
     commit_rows,
     drop_already_present,
     fill_missing_details,
@@ -468,7 +469,7 @@ def _finish_account(
         inserted, skipped = commit_rows(
             c,
             target_id,
-            deltas[target_id] if manual else rows,
+            deltas[target_id] if manual else PeriodDelta(rows, 0),
             source=TransactionSource.SYNC,
             batch_id=batch_id,
         )

@@ -1,5 +1,7 @@
 # Copyright (c) 2026
 from collections.abc import Sequence
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 
 import pytest
 from fastapi.testclient import TestClient
@@ -282,7 +284,7 @@ def test_csv_metadata_survives_browser_commit(api: Api, client: TestClient) -> N
     assert counts(client.post("/api/import/commit", json=payload))["inserted"] == 1
     saved = client.get("/api/transactions").json()["rows"][0]
     assert saved["bankCategory"] == "Transport"
-    assert (saved["amount"], saved["currency"], saved["card"]) == (-1000, "USD", "*0021")
+    assert (saved["amount"], saved["currency"], saved["card"]) == (-80000, "RUB", "*0021")
 
 
 @pytest.mark.parametrize("link", [False, True])
@@ -309,3 +311,28 @@ def test_reimport_after_account_correction(api: Api, client: TestClient, *, link
     repeated = api.preview(text + text.splitlines()[1])
     assert [row.duplicate for row in repeated] == [True, True, False]
     assert commit(client, api, repeated) == {"inserted": 1, "skipped": 2}
+
+
+def test_statement_rejects_mismatched_account_currency(api: Api, client: TestClient) -> None:
+    row = {"date": "2026-01-01", "amount": -500, "currency": "USD"}
+    response = client.post(
+        "/api/import/commit", json={"accountId": api.default_account(), "rows": [row]}
+    )
+    assert response.status_code == 400
+    assert not api.snapshot().transactions
+
+
+def test_concurrent_commit_consumes_one_occurrence(api: Api, client: TestClient) -> None:
+    account = api.default_account()
+    row = {"date": "2026-01-01", "amount": -500, "description": "Coffee"}
+    start = Barrier(2, timeout=10)
+
+    def submit() -> int:
+        start.wait()
+        response = client.post("/api/import/commit", json={"accountId": account, "rows": [row]})
+        return counts(response)["inserted"]
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        requests = [pool.submit(submit) for _ in range(2)]
+        assert sorted(request.result() for request in requests) == [0, 1]
+    assert len(api.snapshot().transactions) == 1

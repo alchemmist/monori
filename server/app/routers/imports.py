@@ -12,6 +12,7 @@ from pydantic.dataclasses import dataclass as pydantic_dataclass
 
 from monori.server.app.auth import AuthenticatedUser, current_user
 from monori.server.app.connectors.base import SyncRow
+from monori.server.app.db import begin_write
 from monori.server.app.db_records import db_optional_str, row_int
 from monori.server.app.db_types import DatabaseConnection
 from monori.server.app.deps import conn
@@ -321,18 +322,21 @@ def _detect_row_accounts(
 
 def _mark_duplicates(c: DatabaseConnection, rows: list[ImportRow]) -> None:
     """Mark duplicate rows using each row's currently selected account."""
-    existing_by_account: dict[int, dict[str, int]] = {}
+    candidates: dict[int, set[str]] = {}
+    for row in rows:
+        if row.account_id is not None:
+            row.hash = tx_hash(row.account_id, row.date, row.amount, row.description)
+            candidates.setdefault(row.account_id, set()).add(row.hash)
+    existing_by_account = {
+        aid: existing_hash_counts(c, aid, keys) for aid, keys in candidates.items()
+    }
     seen_in_batch: dict[tuple[int, str], int] = {}
     for row in rows:
         account_id = row.account_id
         if account_id is None:
             row.duplicate = False
             continue
-        existing = existing_by_account.get(account_id)
-        if existing is None:
-            existing = existing_hash_counts(c, account_id)
-            existing_by_account[account_id] = existing
-        row.hash = tx_hash(account_id, row.date, row.amount, row.description)
+        existing = existing_by_account[account_id]
         key = (account_id, row.hash)
         n_batch = seen_in_batch.get(key, 0)
         row.duplicate = existing.get(row.hash, 0) > n_batch
@@ -415,14 +419,11 @@ def import_commit(
     body: CommitBody,
     user: Annotated[AuthenticatedUser, Depends(current_user)],
 ) -> ImportCommitResponse:
-    """
-    Server-side dedup: rows whose hash already exists — or repeats within the.
-
-    batch — are skipped, so a double-submit can't create duplicates.
-    """
+    """Discount stored occurrences once per complete statement under a write lock."""
     uid = user.id
     c = _connection()
     try:
+        begin_write(c)
         if body.account_id is not None and not _owned_account(c, body.account_id, uid):
             raise HTTPException(400, "unknown account")
         _validate_import_categories(c, uid, body.rows)
@@ -443,9 +444,17 @@ def import_commit(
                     category_id=r.category_id,
                 ),
             )
-        for account_id in grouped:
-            if not _owned_account(c, account_id, uid):
+        for account_id, rows in grouped.items():
+            account = c.execute(
+                "SELECT currency FROM accounts WHERE id=? AND user_id=?", (account_id, uid)
+            ).fetchone()
+            if account is None:
                 raise HTTPException(400, "unknown account")
+            currency = (
+                db_optional_str(account["currency"], "currency") or DEFAULT_CURRENCY
+            ).upper()
+            if any(row.currency and row.currency != currency for row in rows):
+                raise HTTPException(400, f"Statement currency does not match {currency} account")
         inserted = skipped = 0
         for account_id, rows in grouped.items():
             added, ignored = commit_rows(c, account_id, rows, source=TransactionSource.IMPORT)
@@ -523,7 +532,7 @@ def _workbook_preview_summary(
 def _parse_or_400(data: bytes) -> ParsedWorkbook:
     try:
         return parse_workbook(data)
-    except WorkbookError as exc:
+    except (WorkbookError, ValidationError) as exc:
         raise HTTPException(400, str(exc)) from exc
 
 
@@ -618,6 +627,7 @@ def _commit_workbook(
         raise HTTPException(400, f"unmapped account slots: {missing}")
     c = _connection()
     try:
+        begin_write(c)
         for account_id in set(marker_map.values()):
             if not _owned_account(c, account_id, uid):
                 raise HTTPException(400, f"unknown account: {account_id}")

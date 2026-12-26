@@ -56,11 +56,27 @@ def load_rules(c: DatabaseConnection) -> dict[str, list[CategoryRule]]:
     return build_rules(cats, groups)
 
 
-def existing_hash_counts(c: DatabaseConnection, account_id: int) -> dict[str, int]:
+def existing_hash_counts(
+    c: DatabaseConnection, account_id: int, candidates: set[str] | None = None
+) -> dict[str, int]:
     """Count both current and original keys, once per transaction per key."""
-    return {
-        db_str(r["hash"], "hash"): db_int(r["n"], "n")
-        for r in c.execute(
+    if candidates is not None:
+        keys = json.dumps(sorted(candidates))
+        rows = c.execute(
+            """
+            SELECT hash, COUNT(*) n FROM (
+                SELECT hash FROM transactions WHERE account_id=?
+                AND hash IN (SELECT value FROM json_each(?))
+                UNION ALL
+                SELECT import_hash AS hash FROM transactions
+                WHERE import_account_id=? AND import_hash<>hash
+                AND import_hash IN (SELECT value FROM json_each(?))
+            ) AS identities GROUP BY hash
+            """,
+            (account_id, keys, account_id, keys),
+        )
+    else:
+        rows = c.execute(
             """
             SELECT hash, COUNT(*) n FROM (
                 SELECT hash FROM transactions WHERE account_id=?
@@ -71,7 +87,7 @@ def existing_hash_counts(c: DatabaseConnection, account_id: int) -> dict[str, in
             """,
             (account_id, account_id),
         )
-    }
+    return {db_str(r["hash"], "hash"): db_int(r["n"], "n") for r in rows}
 
 
 def dedup_text(description: str) -> str:
@@ -449,7 +465,10 @@ def commit_rows(
         existing: dict[str, int] = {}
     else:
         skipped = 0
-        existing = existing_hash_counts(c, account_id)
+        rows = list(rows)
+        existing = existing_hash_counts(
+            c, account_id, {tx_hash(account_id, r.date, r.amount, r.description) for r in rows}
+        )
     seen: dict[str, int] = {}
     inserted = 0
     owner = c.execute("SELECT user_id FROM accounts WHERE id=?", (account_id,)).fetchone()

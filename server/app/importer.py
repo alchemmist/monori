@@ -65,8 +65,16 @@ HEADER_ALIASES = {
     "дата операции": "op_date",
     "operation date": "op_date",
     "op_date": "op_date",
-    "сумма операции": "amount",
-    "operation amount": "amount",
+    "сумма платежа": "amount",
+    "сумма в валюте счёта": "amount",
+    "сумма в валюте счета": "amount",
+    "payment amount": "amount",
+    "валюта платежа": "currency",
+    "валюта счёта": "currency",
+    "валюта счета": "currency",
+    "payment currency": "currency",
+    "сумма операции": "op_amount",
+    "operation amount": "op_amount",
     "номер карты": "card",
     "card number": "card",
     "статус": "status",
@@ -340,7 +348,9 @@ def parse_statement(
                 for index, part in enumerate(parts)
                 if (field := HEADER_ALIASES.get(part.lower())) is not None
             }
-            if parts[0].lower() in HEADER_FIRST_CELLS or {"op_date", "amount"} <= fields.keys():
+            if parts[0].lower() in HEADER_FIRST_CELLS or (
+                "op_date" in fields and ("amount" in fields or "op_amount" in fields)
+            ):
                 header_map = fields
                 continue
         if len(parts) < MIN_STATEMENT_COLUMNS:
@@ -352,15 +362,17 @@ def parse_statement(
             rec = {field: parts[index] for field, index in header_map.items() if index < len(parts)}
             rec = {column: rec.get(column, "") for column in COLUMNS}
         date = parse_date(rec["op_date"])
-        amount = parse_amount_kop(rec["amount"])
+        settlement = bool(rec["amount"])
+        amount = parse_amount_kop(rec["amount"] if settlement else rec["op_amount"])
         if date is None or amount is None:
             errors.append(ParseError(ln, "unparseable date or amount", line[:200]))
             continue
         if rec["status"] and rec["status"].upper() == "FAILED":
             continue
-        currency = (
-            rec["op_currency"] if header_map and "op_currency" in header_map else rec["currency"]
-        )
+        currency = rec["currency"] if settlement else rec["op_currency"] or rec["currency"]
+        if settlement and not currency and rec["op_currency"]:
+            errors.append(ParseError(ln, "missing payment currency", line[:200]))
+            continue
         date_iso = date.strftime("%Y-%m-%dT%H:%M:%S")
         rows.append(
             ImportRow(

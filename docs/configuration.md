@@ -308,3 +308,16 @@ one hostname. No OS trust changes or HTTPS exceptions are needed. Firefox uses a
 separate session profile and may require fresh sign-in. Unset the variable to
 return to Chromium. The sync image includes Firefox but does not enable it or
 install any additional trusted roots by default.
+
+## Existing installations and unowned data
+
+Registration creates a new Cash account. It does not assign legacy accounts,
+category groups or bank connections with no owner to the first registrant.
+Before an upgrade, stop writes, back up the database and verify the backup on
+an isolated instance. Inventory unowned rows and budget years outside 1000–9999.
+Verify the intended owner and periods against original records. Have the database
+operator review and apply explicit mappings in a transaction on the copy first.
+Compare account balances, transaction counts, assignments and connection ownership
+before repeating on the installation. Roll back discrepancies. Do not assign all
+unowned records to a user based on registration order, truncate years or bulk
+delete apparently identical purchases.

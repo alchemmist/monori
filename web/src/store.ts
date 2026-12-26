@@ -377,7 +377,7 @@ function chainedBudgetOperation<T>(
 }
 
 function budgetKey(categoryId: Id, year: number, month: number) {
-    return `${categoryId}-${year}-${month}`;
+    return `${year}:${categoryId}:${month}`;
 }
 
 // Each optimistic transaction edit owns revisions for the fields it changes.
@@ -1007,6 +1007,7 @@ export const useStore = create<StoreState>((set, get) => ({
         await chainedBudgetOperation(stamp, async () => {
             await api.bulkBudgets(edits);
             assertCurrentSession(stamp);
+            for (const cell of cells) failedBudgetWrites.delete(key(cell));
             apply();
         });
     },
@@ -1031,6 +1032,14 @@ export const useStore = create<StoreState>((set, get) => ({
                 targetBudgets = response.budgets;
             }
 
+            const copiedCells = new Map(
+                targetBudgets.map((b) => [budgetKey(b.categoryId, b.year, b.month), b]),
+            );
+            for (const [key, version] of budgetRevisions) {
+                if (version > revision && key.startsWith(`${toYear}:`)) {
+                    budgetBaselines.set(key, copiedCells.get(key));
+                }
+            }
             const changedAfterRequest = (b: BudgetCell) =>
                 (budgetRevisions.get(budgetKey(b.categoryId, b.year, b.month)) ?? 0) > revision;
             const snapshot = requireSnapshot(get().snapshot);
