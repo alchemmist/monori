@@ -183,7 +183,7 @@ async function retryGaps(attempt: () => number) {
         await vi.advanceTimersToNextTimerAsync();
         const seen = attempt();
         while (stamps.length < seen - base) stamps.push(Date.now());
-        const gaps = stamps.slice(1).map((t, i) => t - stamps[i]);
+        const gaps = stamps.slice(1).map((t, i) => t - stamps[i]!);
         if (gaps.at(-1) === cap && gaps.at(-2) === cap) return gaps;
     }
     throw new Error("retry sequence never reached two consecutive caps");
@@ -193,7 +193,7 @@ function expectDoublingBackoff(gaps: number[]) {
     expect(gaps.length).toBeGreaterThan(2);
     expect(gaps[0]).toBeGreaterThan(0);
     for (let i = 1; i < gaps.length; i++) {
-        expect(gaps[i]).toBe(Math.min(gaps[i - 1] * 2, 30000));
+        expect(gaps[i]).toBe(Math.min(gaps[i - 1]! * 2, 30000));
     }
     // The last two retries sit at the cap instead of doubling again.
     expect(gaps.at(-1)).toBe(30000);
@@ -233,4 +233,85 @@ it("doubles a rejected poll then caps its retry at thirty seconds", async () => 
     const gaps = await retryGaps(() => poll.mock.calls.length);
     stop();
     expectDoublingBackoff(gaps);
+});
+
+it.each([null, ""])("does not start a poll without a usable token (%s)", (token) => {
+    if (token === null) localStorage.removeItem("monori_token");
+    else localStorage.setItem("monori_token", token);
+    const poll = vi.fn<typeof fetch>();
+    vi.stubGlobal("fetch", poll);
+    const stop = watchChanges("a", refreshLive);
+    stop();
+    expect(poll).not.toHaveBeenCalled();
+});
+
+it("does not consume a change cursor from an unsuccessful response", async () => {
+    vi.useFakeTimers();
+    localStorage.setItem("monori_token", "session");
+    const poll = vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(Response.json({ cursor: "wrong", refresh: true }, { status: 503 }))
+        .mockImplementation(() => new Promise(() => {}));
+    vi.stubGlobal("fetch", poll);
+    const refresh = vi.fn().mockResolvedValue(true);
+    const stop = watchChanges("a", refresh);
+    await vi.advanceTimersByTimeAsync(1000);
+    stop();
+    expect(refresh).not.toHaveBeenCalled();
+    expect(poll.mock.calls.map(([url]) => url)).toEqual([
+        "/api/changes?since=a",
+        "/api/changes?since=a",
+    ]);
+});
+
+it("defers a dirty refresh through pending writes and invalidates it on another edit", async () => {
+    vi.useFakeTimers();
+    localStorage.setItem("monori_token", "session");
+    let finish!: (response: Response) => void;
+    const pending = new Promise<Response>((resolve) => {
+        finish = resolve;
+    });
+    const poll = vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(Response.json({ cursor: "b", refresh: true }))
+        .mockReturnValueOnce(pending)
+        .mockResolvedValueOnce(new Response())
+        .mockImplementation(() => new Promise(() => {}));
+    vi.stubGlobal("fetch", poll);
+    const refresh = vi.fn(async (current: () => boolean) => {
+        expect(current()).toBe(true);
+        await sendWrite("/edit", {}, {});
+        return current();
+    });
+    const stop = watchChanges("a", refresh);
+    const write = sendWrite("/edit", {}, {});
+    await vi.advanceTimersByTimeAsync(200);
+    expect(refresh).not.toHaveBeenCalled();
+    finish(new Response());
+    await write;
+    await vi.advanceTimersByTimeAsync(500);
+    stop();
+    expect(refresh).toHaveBeenCalledOnce();
+    await expect(refresh.mock.results[0]!.value).resolves.toBe(false);
+    expect(poll).toHaveBeenCalledTimes(3);
+});
+
+it.each(["logout", "hide", "stop"])("does not apply a queued refresh after %s", async (action) => {
+    vi.useFakeTimers();
+    localStorage.setItem("monori_token", "session");
+    const poll = vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(Response.json({ cursor: "b", refresh: true }))
+        .mockImplementation(() => new Promise(() => {}));
+    vi.stubGlobal("fetch", poll);
+    const refresh = vi.fn().mockResolvedValue(true);
+    const stop = watchChanges("a", refresh);
+    await vi.advanceTimersByTimeAsync(100);
+    if (action === "hide") vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+    else if (action === "logout") localStorage.removeItem("monori_token");
+    else stop();
+    await vi.advanceTimersByTimeAsync(200);
+    stop();
+    expect(refresh).not.toHaveBeenCalled();
+    expect(poll).toHaveBeenCalledOnce();
 });
