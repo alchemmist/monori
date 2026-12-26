@@ -3,6 +3,11 @@ provider:
     name: github
     configuration:
         default-branch: main
+        release-train:
+            repository: alchemmist/monori
+            schedule: "7,22,37,52 * * * *"
+            workflow-dispatch: true
+            artifact: images
         runtime:
             action: alchemmist/quality-graph@ddfe3d078c5bbc37d824e2a55f96f48e13168480
             publisher-action: alchemmist/quality-graph@ddfe3d078c5bbc37d824e2a55f96f48e13168480
@@ -75,7 +80,7 @@ profiles:
                   persist-credentials: "false"
     portable:
         extends: minimal
-        runner: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
+        runner: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
         setup:
             - run: if [ "$RUNNER_ENVIRONMENT" = self-hosted ]; then scripts/setup-socrat.sh checks; fi
     python:
@@ -201,27 +206,27 @@ profiles:
             - run: npx playwright install --with-deps chromium
               working-directory: web
     accept:
-        runner: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
+        runner: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
     release:
         runner: ubuntu-latest
 operations:
     workflow-graph:
         title: Workflow graph validation
         run: |
-            uv run --locked --group quality-graph qg validate
+            uv run --locked --group quality-graph python scripts/release/render.py
             python scripts/check_quality_paths.py
         profile: python
     triple-quotes:
         title: Triple-quoted string style
-        run: uv run --locked --group quality-graph qg-python-triple-quotes --base "$BASE"
+        run: uv run --locked --group quality-graph qg-python-triple-quotes --base "${QG_BASE_SHA:-$BASE}"
         env:
-            BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+            BASE: ${{ github.event.pull_request.base.sha }}
         profile: python
     suppressions:
         title: Lint suppression gate
-        run: uv run --locked --group quality-graph qg-python-suppressions --base "$BASE"
+        run: uv run --locked --group quality-graph qg-python-suppressions --base "${QG_BASE_SHA:-$BASE}"
         env:
-            BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+            BASE: ${{ github.event.pull_request.base.sha }}
         policy:
             approvals:
                 files: true
@@ -231,9 +236,9 @@ operations:
         title: Rounded left accent gate
         run: |
             node --test ci/tests/rounded-left-accent.test.mjs
-            node ci/quality_graph/checks/rounded-left-accent.mjs "$BASE"
+            node ci/quality_graph/checks/rounded-left-accent.mjs "${QG_BASE_SHA:-$BASE}"
         env:
-            BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+            BASE: ${{ github.event.pull_request.base.sha }}
         profile: web
     shared-select:
         title: Shared select gate
@@ -249,9 +254,9 @@ operations:
         profile: web
     hardcoded-colors:
         title: Hardcoded color gate
-        run: uv run --locked --group quality-graph --group ci python -m monori.ci.quality_graph.checks.hardcoded_colors --base "$BASE"
+        run: uv run --locked --group quality-graph --group ci python -m monori.ci.quality_graph.checks.hardcoded_colors --base "${QG_BASE_SHA:-$BASE}"
         env:
-            BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+            BASE: ${{ github.event.pull_request.base.sha }}
             QG_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
             QG_PULL_REQUEST: ${{ github.event.pull_request.number || '0' }}
         results:
@@ -268,9 +273,9 @@ operations:
         run: make docs-links
     object-annotations:
         title: Python object annotation gate
-        run: uv run --locked --group quality-graph qg-python-object-annotations --base "$BASE"
+        run: uv run --locked --group quality-graph qg-python-object-annotations --base "${QG_BASE_SHA:-$BASE}"
         env:
-            BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+            BASE: ${{ github.event.pull_request.base.sha }}
         policy:
             approvals:
                 files: true
@@ -286,9 +291,9 @@ operations:
         profile: python
     time-bombs:
         title: Time bomb guardrail
-        run: uv run --locked --group quality-graph qg-python-time-bombs --base "$BASE"
+        run: uv run --locked --group quality-graph qg-python-time-bombs --base "${QG_BASE_SHA:-$BASE}"
         env:
-            BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+            BASE: ${{ github.event.pull_request.base.sha }}
         profile: python
     visual-regression:
         title: Visual regression (advisory)
@@ -316,9 +321,9 @@ operations:
         run: make t-slow
     flaky-tests:
         title: Flaky test detection
-        run: scripts/flaky-quality-graph.sh
+        run: BASE="${QG_BASE_SHA:-$BASE}" scripts/flaky-quality-graph.sh
         env:
-            BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+            BASE: ${{ github.event.pull_request.base.sha }}
         timeout-minutes: 180
     build:
         title: Build frontend
@@ -334,7 +339,7 @@ operations:
     bundle-size:
         title: Frontend bundle size
         env:
-            BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+            BASE: ${{ github.event.pull_request.base.sha }}
             PR_NUMBER: ${{ github.event.pull_request.number || '0' }}
             HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         policy:
@@ -348,7 +353,7 @@ operations:
             - run: |
                   rustup target add wasm32-unknown-unknown
                   scripts/install-wasm-bindgen.sh
-                  scripts/bundle-size-quality-graph.sh
+                  BASE="${QG_BASE_SHA:-$BASE}" scripts/bundle-size-quality-graph.sh
         profile: web-bundle
     frontend-budgets:
         title: Frontend absolute budgets (advisory)
@@ -377,9 +382,9 @@ operations:
     frontend-performance:
         title: Frontend performance regression
         profile: performance
-        run: make BASE="$BASE" perf-front-diff
+        run: make BASE="${QG_BASE_SHA:-$BASE}" perf-front-diff
         env:
-            BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+            BASE: ${{ github.event.pull_request.base.sha }}
         timeout-minutes: 90
         policy:
             approvals:
@@ -605,9 +610,9 @@ operations:
             bash scripts/pgtests/run.sh -k 'test_refund_upgrade or test_financial_writes or test_refund_part or test_mcp_split or test_load_trace'
     web-mutation:
         title: Web mutation
-        run: make BASE="$BASE" m-front-diff
+        run: make BASE="${QG_BASE_SHA:-$BASE}" m-front-diff
         env:
-            BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+            BASE: ${{ github.event.pull_request.base.sha }}
         timeout-minutes: 360
         policy:
             approvals:
@@ -615,9 +620,9 @@ operations:
         profile: wasm
     python-mutation:
         title: Python mutation
-        run: make BASE="$BASE" m-back-diff
+        run: make BASE="${QG_BASE_SHA:-$BASE}" m-back-diff
         env:
-            BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+            BASE: ${{ github.event.pull_request.base.sha }}
         timeout-minutes: 360
         policy:
             approvals:
@@ -627,7 +632,7 @@ operations:
         profile: python
         title: Python coverage
         env:
-            BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+            BASE: ${{ github.event.pull_request.base.sha }}
         steps:
             - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
               with:
@@ -640,8 +645,8 @@ operations:
             - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
               with:
                   path: coverage-baseline
-                  key: coverage-baseline-v1-${{ github.event.pull_request.base.sha || github.event.before }}
-            - run: make BASE="$BASE" coverage-backend-diff
+                  key: coverage-baseline-v1-${{ github.event.pull_request.base.sha || env.QG_BASE_SHA }}
+            - run: make BASE="${QG_BASE_SHA:-$BASE}" coverage-backend-diff
             - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
               with:
                   name: python-coverage-summary
@@ -653,7 +658,7 @@ operations:
         profile: web-coverage
         title: Web coverage
         env:
-            BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+            BASE: ${{ github.event.pull_request.base.sha }}
         steps:
             - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
               with:
@@ -666,8 +671,8 @@ operations:
             - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
               with:
                   path: coverage-baseline
-                  key: coverage-baseline-v1-${{ github.event.pull_request.base.sha || github.event.before }}
-            - run: make BASE="$BASE" coverage-frontend-diff
+                  key: coverage-baseline-v1-${{ github.event.pull_request.base.sha || env.QG_BASE_SHA }}
+            - run: make BASE="${QG_BASE_SHA:-$BASE}" coverage-frontend-diff
             - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
               with:
                   name: web-coverage-summary
@@ -748,7 +753,7 @@ operations:
             - run: scripts/release/build-images.sh "$RUNNER_TEMP/images"
             - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
               with:
-                  name: images-${{ github.sha }}
+                  name: ${{ env.QG_ARTIFACT }}
                   path: ${{ runner.temp }}/images
                   if-no-files-found: error
                   overwrite: "true"
@@ -2490,10 +2495,7 @@ flows:
         dag: quality
         selection: selective
     release:
-        trigger:
-            push:
-                branches: [main]
-        concurrency: monori-production
+        trigger: release-train
         dag: production
         selection: full
         nodes:
