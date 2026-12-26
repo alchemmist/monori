@@ -193,28 +193,13 @@ def test_socrat_runner_routing() -> None:
     review = yaml.safe_load((ROOT / "quality-graph.yml").read_text())["jobs"]
     release = yaml.safe_load((ROOT / "github-release.yml").read_text())["jobs"]
     route = "vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest'"
-    guard = (
-        "(github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') "
-        "&& github.ref == 'refs/heads/main' && github.ref_protected"
-    )
-    portable = "${{ " + guard + " && " + route + " }}"
-    hosted = {
-        "qg-admit": "ubuntu-latest",
-        "qg-admission-result": "ubuntu-latest",
-        "qg-verified": "ubuntu-latest",
-        "image": "ubuntu-latest",
-        "docs-links": "ubuntu-latest",
-        "frontend-budgets": "ubuntu-24.04",
-        "test-slow": "ubuntu-latest",
-        "frontend-performance": "ubuntu-latest",
-        "visual-regression": "ubuntu-24.04-arm",
-    }
-    assert hosted.keys() <= push.keys()
-    for key, job in push.items():
-        assert job["runs-on"] == hosted.get(key, portable), key
-    for job in review.values():
-        if "monori-main" in job["runs-on"]:
-            assert job["runs-on"] == portable
+    for jobs in (push, review):
+        for key, job in jobs.items():
+            expected = {
+                "visual-regression": "ubuntu-24.04-arm",
+                "frontend-budgets": "ubuntu-24.04",
+            }.get(key, "ubuntu-latest")
+            assert job["runs-on"] == expected, key
     assert release.pop("candidate")["runs-on"] == "ubuntu-latest"
     maintenance = release.pop("production-maintenance")
     assert maintenance["environment"] == {"name": "production", "deployment": False}

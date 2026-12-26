@@ -80,7 +80,7 @@ profiles:
                   persist-credentials: "false"
     portable:
         extends: minimal
-        runner: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
+        runner: ubuntu-latest
         setup:
             - run: if [ "$RUNNER_ENVIRONMENT" = self-hosted ]; then scripts/setup-socrat.sh checks; fi
     python:
@@ -203,7 +203,7 @@ profiles:
             - run: npx playwright install --with-deps chromium
               working-directory: web
     accept:
-        runner: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
+        runner: ubuntu-latest
     release:
         runner: ubuntu-latest
 operations:

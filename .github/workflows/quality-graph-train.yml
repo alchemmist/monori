@@ -10,9 +10,7 @@ permissions:
 jobs:
   workflow-graph:
     name: Workflow graph validation
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
-      && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED
-      != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
@@ -49,7 +47,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+          graph-digest: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -75,7 +73,7 @@ jobs:
       QG_OPERATION_ID: workflow-graph
       QG_NODE_ID: workflow-graph
       QG_NODE_TITLE: Workflow graph validation
-      QG_GRAPH_DIGEST: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+      QG_GRAPH_DIGEST: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
@@ -84,9 +82,7 @@ jobs:
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   audit-secrets:
     name: Gitleaks
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
-      && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED
-      != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
@@ -117,7 +113,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+          graph-digest: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -146,16 +142,14 @@ jobs:
       QG_OPERATION_ID: audit-secrets
       QG_NODE_ID: audit-secrets
       QG_NODE_TITLE: Gitleaks
-      QG_GRAPH_DIGEST: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+      QG_GRAPH_DIGEST: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   prettier:
     name: Prettier
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
-      && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED
-      != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
@@ -187,7 +181,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+          graph-digest: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -216,16 +210,14 @@ jobs:
       QG_OPERATION_ID: prettier
       QG_NODE_ID: prettier
       QG_NODE_TITLE: Prettier
-      QG_GRAPH_DIGEST: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+      QG_GRAPH_DIGEST: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   lint-md:
     name: Markdownlint
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
-      && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED
-      != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
@@ -257,7 +249,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+          graph-digest: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -286,7 +278,7 @@ jobs:
       QG_OPERATION_ID: lint-md
       QG_NODE_ID: lint-md
       QG_NODE_TITLE: Markdownlint
-      QG_GRAPH_DIGEST: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+      QG_GRAPH_DIGEST: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
@@ -319,7 +311,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+          graph-digest: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -348,16 +340,14 @@ jobs:
       QG_OPERATION_ID: docs-links
       QG_NODE_ID: docs-links
       QG_NODE_TITLE: Documentation links
-      QG_GRAPH_DIGEST: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+      QG_GRAPH_DIGEST: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   ci-unit:
     name: CI tests and coverage
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
-      && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED
-      != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
@@ -405,7 +395,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+          graph-digest: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -434,16 +424,14 @@ jobs:
       QG_OPERATION_ID: ci-unit
       QG_NODE_ID: ci-unit
       QG_NODE_TITLE: CI tests and coverage
-      QG_GRAPH_DIGEST: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+      QG_GRAPH_DIGEST: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   lint-yaml:
     name: Yamllint
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
-      && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED
-      != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
@@ -474,7 +462,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+          graph-digest: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -503,16 +491,14 @@ jobs:
       QG_OPERATION_ID: lint-yaml
       QG_NODE_ID: lint-yaml
       QG_NODE_TITLE: Yamllint
-      QG_GRAPH_DIGEST: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+      QG_GRAPH_DIGEST: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   lint-actions:
     name: Actionlint
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
-      && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED
-      != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
@@ -542,7 +528,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+          graph-digest: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -571,16 +557,14 @@ jobs:
       QG_OPERATION_ID: lint-actions
       QG_NODE_ID: lint-actions
       QG_NODE_TITLE: Actionlint
-      QG_GRAPH_DIGEST: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+      QG_GRAPH_DIGEST: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   shellcheck:
     name: Shellcheck
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
-      && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED
-      != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
@@ -610,7 +594,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+          graph-digest: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -639,16 +623,14 @@ jobs:
       QG_OPERATION_ID: shellcheck
       QG_NODE_ID: shellcheck
       QG_NODE_TITLE: Shellcheck
-      QG_GRAPH_DIGEST: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+      QG_GRAPH_DIGEST: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   shfmt:
     name: Shfmt
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
-      && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED
-      != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
@@ -678,7 +660,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+          graph-digest: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -707,16 +689,14 @@ jobs:
       QG_OPERATION_ID: shfmt
       QG_NODE_ID: shfmt
       QG_NODE_TITLE: Shfmt
-      QG_GRAPH_DIGEST: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+      QG_GRAPH_DIGEST: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   lint-docker:
     name: Hadolint
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
-      && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED
-      != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
@@ -746,7 +726,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+          graph-digest: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -775,16 +755,14 @@ jobs:
       QG_OPERATION_ID: lint-docker
       QG_NODE_ID: lint-docker
       QG_NODE_TITLE: Hadolint
-      QG_GRAPH_DIGEST: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+      QG_GRAPH_DIGEST: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   suppressions:
     name: Lint suppression gate
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
-      && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED
-      != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
@@ -817,7 +795,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+          graph-digest: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -847,16 +825,14 @@ jobs:
       QG_OPERATION_ID: suppressions
       QG_NODE_ID: suppressions
       QG_NODE_TITLE: Lint suppression gate
-      QG_GRAPH_DIGEST: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+      QG_GRAPH_DIGEST: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   python-ruff-format:
     name: Python Ruff format
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
-      && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED
-      != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
@@ -887,7 +863,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+          graph-digest: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -916,16 +892,14 @@ jobs:
       QG_OPERATION_ID: python-ruff-format
       QG_NODE_ID: python-ruff-format
       QG_NODE_TITLE: Python Ruff format
-      QG_GRAPH_DIGEST: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+      QG_GRAPH_DIGEST: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   triple-quotes:
     name: Triple-quoted string style
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
-      && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED
-      != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
@@ -959,7 +933,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+          graph-digest: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -989,16 +963,14 @@ jobs:
       QG_OPERATION_ID: triple-quotes
       QG_NODE_ID: triple-quotes
       QG_NODE_TITLE: Triple-quoted string style
-      QG_GRAPH_DIGEST: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+      QG_GRAPH_DIGEST: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   object-annotations:
     name: Python object annotation gate
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
-      && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED
-      != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
@@ -1032,7 +1004,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+          graph-digest: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -1062,16 +1034,14 @@ jobs:
       QG_OPERATION_ID: object-annotations
       QG_NODE_ID: object-annotations
       QG_NODE_TITLE: Python object annotation gate
-      QG_GRAPH_DIGEST: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+      QG_GRAPH_DIGEST: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   python-ruff:
     name: Python Ruff
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
-      && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED
-      != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
@@ -1102,7 +1072,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+          graph-digest: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -1131,16 +1101,14 @@ jobs:
       QG_OPERATION_ID: python-ruff
       QG_NODE_ID: python-ruff
       QG_NODE_TITLE: Python Ruff
-      QG_GRAPH_DIGEST: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+      QG_GRAPH_DIGEST: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   python-lint-no-comments:
     name: Python lint no comments
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
-      && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED
-      != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
@@ -1171,7 +1139,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+          graph-digest: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -1200,16 +1168,14 @@ jobs:
       QG_OPERATION_ID: python-lint-no-comments
       QG_NODE_ID: python-lint-no-comments
       QG_NODE_TITLE: Python lint no comments
-      QG_GRAPH_DIGEST: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+      QG_GRAPH_DIGEST: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   python-bandit:
     name: Python Bandit
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
-      && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED
-      != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
@@ -1240,7 +1206,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+          graph-digest: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -1269,16 +1235,14 @@ jobs:
       QG_OPERATION_ID: python-bandit
       QG_NODE_ID: python-bandit
       QG_NODE_TITLE: Python Bandit
-      QG_GRAPH_DIGEST: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+      QG_GRAPH_DIGEST: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   python-vulture:
     name: Vulture
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
-      && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED
-      != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
@@ -1309,7 +1273,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+          graph-digest: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -1338,16 +1302,14 @@ jobs:
       QG_OPERATION_ID: python-vulture
       QG_NODE_ID: python-vulture
       QG_NODE_TITLE: Vulture
-      QG_GRAPH_DIGEST: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+      QG_GRAPH_DIGEST: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   type-casts:
     name: Unsafe type cast gate
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
-      && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED
-      != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
@@ -1379,7 +1341,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+          graph-digest: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -1408,16 +1370,14 @@ jobs:
       QG_OPERATION_ID: type-casts
       QG_NODE_ID: type-casts
       QG_NODE_TITLE: Unsafe type cast gate
-      QG_GRAPH_DIGEST: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+      QG_GRAPH_DIGEST: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   time-bombs:
     name: Time bomb guardrail
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
-      && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED
-      != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
@@ -1450,7 +1410,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+          graph-digest: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -1480,16 +1440,14 @@ jobs:
       QG_OPERATION_ID: time-bombs
       QG_NODE_ID: time-bombs
       QG_NODE_TITLE: Time bomb guardrail
-      QG_GRAPH_DIGEST: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+      QG_GRAPH_DIGEST: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   rust-fmt:
     name: Rustfmt
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
-      && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED
-      != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
@@ -1528,7 +1486,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+          graph-digest: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -1557,16 +1515,14 @@ jobs:
       QG_OPERATION_ID: rust-fmt
       QG_NODE_ID: rust-fmt
       QG_NODE_TITLE: Rustfmt
-      QG_GRAPH_DIGEST: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+      QG_GRAPH_DIGEST: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   rust-clippy:
     name: Rust Clippy
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
-      && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED
-      != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
@@ -1605,7 +1561,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+          graph-digest: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -1634,16 +1590,14 @@ jobs:
       QG_OPERATION_ID: rust-clippy
       QG_NODE_ID: rust-clippy
       QG_NODE_TITLE: Rust Clippy
-      QG_GRAPH_DIGEST: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+      QG_GRAPH_DIGEST: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   rust-cargo-test:
     name: Rust cargo test
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
-      && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED
-      != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
@@ -1682,7 +1636,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+          graph-digest: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -1711,16 +1665,14 @@ jobs:
       QG_OPERATION_ID: rust-cargo-test
       QG_NODE_ID: rust-cargo-test
       QG_NODE_TITLE: Rust cargo test
-      QG_GRAPH_DIGEST: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+      QG_GRAPH_DIGEST: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   mfk-proofs:
     name: Mfk proofs
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
-      && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED
-      != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
@@ -1752,7 +1704,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+          graph-digest: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -1781,16 +1733,14 @@ jobs:
       QG_OPERATION_ID: mfk-proofs
       QG_NODE_ID: mfk-proofs
       QG_NODE_TITLE: Mfk proofs
-      QG_GRAPH_DIGEST: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+      QG_GRAPH_DIGEST: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   rust-cargo-replay:
     name: Rust cargo replay
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
-      && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED
-      != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
@@ -1829,7 +1779,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+          graph-digest: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -1858,16 +1808,14 @@ jobs:
       QG_OPERATION_ID: rust-cargo-replay
       QG_NODE_ID: rust-cargo-replay
       QG_NODE_TITLE: Rust cargo replay
-      QG_GRAPH_DIGEST: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+      QG_GRAPH_DIGEST: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   mfk-parity:
     name: Mfk parity
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
-      && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED
-      != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
@@ -1923,7 +1871,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+          graph-digest: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -1952,16 +1900,14 @@ jobs:
       QG_OPERATION_ID: mfk-parity
       QG_NODE_ID: mfk-parity
       QG_NODE_TITLE: Mfk parity
-      QG_GRAPH_DIGEST: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+      QG_GRAPH_DIGEST: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   lint-sql-general:
     name: SQLFluff
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
-      && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED
-      != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
@@ -1992,7 +1938,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+          graph-digest: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -2021,16 +1967,14 @@ jobs:
       QG_OPERATION_ID: lint-sql-general
       QG_NODE_ID: lint-sql-general
       QG_NODE_TITLE: SQLFluff
-      QG_GRAPH_DIGEST: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+      QG_GRAPH_DIGEST: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   lint-docs:
     name: Schema diagram
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
-      && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED
-      != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
@@ -2056,7 +2000,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+          graph-digest: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -2085,16 +2029,14 @@ jobs:
       QG_OPERATION_ID: lint-docs
       QG_NODE_ID: lint-docs
       QG_NODE_TITLE: Schema diagram
-      QG_GRAPH_DIGEST: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+      QG_GRAPH_DIGEST: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   lint-sql-postgres:
     name: SQLFluff (PostgreSQL)
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
-      && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED
-      != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
@@ -2125,7 +2067,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+          graph-digest: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -2154,16 +2096,14 @@ jobs:
       QG_OPERATION_ID: lint-sql-postgres
       QG_NODE_ID: lint-sql-postgres
       QG_NODE_TITLE: SQLFluff (PostgreSQL)
-      QG_GRAPH_DIGEST: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+      QG_GRAPH_DIGEST: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   postgres-finance:
     name: Postgres finance
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
-      && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED
-      != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
@@ -2214,7 +2154,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+          graph-digest: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -2243,16 +2183,14 @@ jobs:
       QG_OPERATION_ID: postgres-finance
       QG_NODE_ID: postgres-finance
       QG_NODE_TITLE: Postgres finance
-      QG_GRAPH_DIGEST: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+      QG_GRAPH_DIGEST: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   python-mypy:
     name: Mypy
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
-      && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED
-      != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
@@ -2296,7 +2234,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+          graph-digest: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -2325,16 +2263,14 @@ jobs:
       QG_OPERATION_ID: python-mypy
       QG_NODE_ID: python-mypy
       QG_NODE_TITLE: Mypy
-      QG_GRAPH_DIGEST: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+      QG_GRAPH_DIGEST: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   audit-deps-py:
     name: pip-audit
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
-      && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED
-      != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
@@ -2378,7 +2314,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+          graph-digest: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -2407,16 +2343,14 @@ jobs:
       QG_OPERATION_ID: audit-deps-py
       QG_NODE_ID: audit-deps-py
       QG_NODE_TITLE: pip-audit
-      QG_GRAPH_DIGEST: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+      QG_GRAPH_DIGEST: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   web-htmlhint:
     name: HTMLHint
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
-      && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED
-      != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
@@ -2453,7 +2387,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+          graph-digest: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -2482,16 +2416,14 @@ jobs:
       QG_OPERATION_ID: web-htmlhint
       QG_NODE_ID: web-htmlhint
       QG_NODE_TITLE: HTMLHint
-      QG_GRAPH_DIGEST: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+      QG_GRAPH_DIGEST: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   shared-select:
     name: Shared select gate
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
-      && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED
-      != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
@@ -2532,7 +2464,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+          graph-digest: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -2561,16 +2493,14 @@ jobs:
       QG_OPERATION_ID: shared-select
       QG_NODE_ID: shared-select
       QG_NODE_TITLE: Shared select gate
-      QG_GRAPH_DIGEST: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+      QG_GRAPH_DIGEST: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   shared-calendar:
     name: Shared calendar gate
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
-      && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED
-      != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
@@ -2611,7 +2541,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+          graph-digest: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -2640,16 +2570,14 @@ jobs:
       QG_OPERATION_ID: shared-calendar
       QG_NODE_ID: shared-calendar
       QG_NODE_TITLE: Shared calendar gate
-      QG_GRAPH_DIGEST: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+      QG_GRAPH_DIGEST: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   web-oxlint:
     name: Oxlint
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
-      && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED
-      != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
@@ -2686,7 +2614,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+          graph-digest: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -2715,16 +2643,14 @@ jobs:
       QG_OPERATION_ID: web-oxlint
       QG_NODE_ID: web-oxlint
       QG_NODE_TITLE: Oxlint
-      QG_GRAPH_DIGEST: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+      QG_GRAPH_DIGEST: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   web-stylelint:
     name: Stylelint
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
-      && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED
-      != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
@@ -2761,7 +2687,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+          graph-digest: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -2790,16 +2716,14 @@ jobs:
       QG_OPERATION_ID: web-stylelint
       QG_NODE_ID: web-stylelint
       QG_NODE_TITLE: Stylelint
-      QG_GRAPH_DIGEST: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+      QG_GRAPH_DIGEST: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   rounded-left-accent:
     name: Rounded left accent gate
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
-      && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED
-      != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
@@ -2842,7 +2766,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+          graph-digest: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -2872,16 +2796,14 @@ jobs:
       QG_OPERATION_ID: rounded-left-accent
       QG_NODE_ID: rounded-left-accent
       QG_NODE_TITLE: Rounded left accent gate
-      QG_GRAPH_DIGEST: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+      QG_GRAPH_DIGEST: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   hardcoded-colors:
     name: Hardcoded color gate
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
-      && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED
-      != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
@@ -2917,7 +2839,7 @@ jobs:
           adapter: native
           report-path: reports/hardcoded-colors.json
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+          graph-digest: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -2949,15 +2871,13 @@ jobs:
       QG_OPERATION_ID: hardcoded-colors
       QG_NODE_ID: hardcoded-colors
       QG_NODE_TITLE: Hardcoded color gate
-      QG_GRAPH_DIGEST: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+      QG_GRAPH_DIGEST: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   wasm-build:
     name: Compile MFK for WebAssembly
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
-      && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED
-      != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
@@ -2986,7 +2906,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ job.status }}
-          graph-digest: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+          graph-digest: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -3015,16 +2935,14 @@ jobs:
       QG_OPERATION_ID: wasm-build
       QG_NODE_ID: wasm-build
       QG_NODE_TITLE: Compile MFK for WebAssembly
-      QG_GRAPH_DIGEST: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+      QG_GRAPH_DIGEST: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   web-eslint:
     name: ESLint
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
-      && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED
-      != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
@@ -3065,7 +2983,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+          graph-digest: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -3094,16 +3012,14 @@ jobs:
       QG_OPERATION_ID: web-eslint
       QG_NODE_ID: web-eslint
       QG_NODE_TITLE: ESLint
-      QG_GRAPH_DIGEST: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+      QG_GRAPH_DIGEST: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   mfk-compare:
     name: Mfk compare
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
-      && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED
-      != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
@@ -3140,7 +3056,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ job.status }}
-          graph-digest: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+          graph-digest: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -3169,16 +3085,14 @@ jobs:
       QG_OPERATION_ID: mfk-compare
       QG_NODE_ID: mfk-compare
       QG_NODE_TITLE: Mfk compare
-      QG_GRAPH_DIGEST: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+      QG_GRAPH_DIGEST: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   web-typescript:
     name: TypeScript
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
-      && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED
-      != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
@@ -3219,7 +3133,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+          graph-digest: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -3248,16 +3162,14 @@ jobs:
       QG_OPERATION_ID: web-typescript
       QG_NODE_ID: web-typescript
       QG_NODE_TITLE: TypeScript
-      QG_GRAPH_DIGEST: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+      QG_GRAPH_DIGEST: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   web-oxlint-types:
     name: Oxlint (type-aware)
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
-      && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED
-      != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
@@ -3298,7 +3210,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+          graph-digest: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -3327,16 +3239,14 @@ jobs:
       QG_OPERATION_ID: web-oxlint-types
       QG_NODE_ID: web-oxlint-types
       QG_NODE_TITLE: Oxlint (type-aware)
-      QG_GRAPH_DIGEST: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+      QG_GRAPH_DIGEST: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   semgrep:
     name: Semgrep
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
-      && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED
-      != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
@@ -3368,7 +3278,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+          graph-digest: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -3397,16 +3307,14 @@ jobs:
       QG_OPERATION_ID: semgrep
       QG_NODE_ID: semgrep
       QG_NODE_TITLE: Semgrep
-      QG_GRAPH_DIGEST: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+      QG_GRAPH_DIGEST: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   web-knip:
     name: Knip
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
-      && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED
-      != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
@@ -3443,7 +3351,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+          graph-digest: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -3472,16 +3380,14 @@ jobs:
       QG_OPERATION_ID: web-knip
       QG_NODE_ID: web-knip
       QG_NODE_TITLE: Knip
-      QG_GRAPH_DIGEST: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+      QG_GRAPH_DIGEST: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   spell:
     name: Codespell
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
-      && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED
-      != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
@@ -3512,7 +3418,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+          graph-digest: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -3541,16 +3447,14 @@ jobs:
       QG_OPERATION_ID: spell
       QG_NODE_ID: spell
       QG_NODE_TITLE: Codespell
-      QG_GRAPH_DIGEST: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+      QG_GRAPH_DIGEST: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   python-pytest-unit:
     name: Python pytest unit
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
-      && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED
-      != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
@@ -3607,7 +3511,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ job.status }}
-          graph-digest: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+          graph-digest: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -3636,16 +3540,14 @@ jobs:
       QG_OPERATION_ID: python-pytest-unit
       QG_NODE_ID: python-pytest-unit
       QG_NODE_TITLE: Python pytest unit
-      QG_GRAPH_DIGEST: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+      QG_GRAPH_DIGEST: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   python-pytest-integration:
     name: Python pytest integration
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
-      && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED
-      != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
@@ -3698,7 +3600,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ job.status }}
-          graph-digest: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+          graph-digest: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -3727,16 +3629,14 @@ jobs:
       QG_OPERATION_ID: python-pytest-integration
       QG_NODE_ID: python-pytest-integration
       QG_NODE_TITLE: Python pytest integration
-      QG_GRAPH_DIGEST: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+      QG_GRAPH_DIGEST: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   python-coverage:
     name: Python coverage
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
-      && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED
-      != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
@@ -3784,7 +3684,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ job.status }}
-          graph-digest: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+          graph-digest: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -3815,16 +3715,14 @@ jobs:
       QG_OPERATION_ID: python-coverage
       QG_NODE_ID: python-coverage
       QG_NODE_TITLE: Python coverage
-      QG_GRAPH_DIGEST: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+      QG_GRAPH_DIGEST: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   web-vitest-unit:
     name: Web Vitest unit
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
-      && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED
-      != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
@@ -3870,7 +3768,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ job.status }}
-          graph-digest: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+          graph-digest: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -3899,16 +3797,14 @@ jobs:
       QG_OPERATION_ID: web-vitest-unit
       QG_NODE_ID: web-vitest-unit
       QG_NODE_TITLE: Web Vitest unit
-      QG_GRAPH_DIGEST: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+      QG_GRAPH_DIGEST: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   web-vitest-components:
     name: Web Vitest components
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
-      && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED
-      != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
@@ -3954,7 +3850,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ job.status }}
-          graph-digest: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+          graph-digest: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -3983,16 +3879,14 @@ jobs:
       QG_OPERATION_ID: web-vitest-components
       QG_NODE_ID: web-vitest-components
       QG_NODE_TITLE: Web Vitest components
-      QG_GRAPH_DIGEST: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+      QG_GRAPH_DIGEST: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   web-coverage:
     name: Web coverage
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
-      && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED
-      != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
@@ -4051,7 +3945,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ job.status }}
-          graph-digest: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+          graph-digest: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -4082,7 +3976,7 @@ jobs:
       QG_OPERATION_ID: web-coverage
       QG_NODE_ID: web-coverage
       QG_NODE_TITLE: Web coverage
-      QG_GRAPH_DIGEST: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+      QG_GRAPH_DIGEST: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
@@ -4134,7 +4028,7 @@ jobs:
           adapter: junit
           report-path: web/test-results/visual.xml
           command-outcome: ${{ job.status }}
-          graph-digest: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+          graph-digest: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -4163,7 +4057,7 @@ jobs:
       QG_OPERATION_ID: visual-regression
       QG_NODE_ID: visual-regression
       QG_NODE_TITLE: Visual regression (advisory)
-      QG_GRAPH_DIGEST: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+      QG_GRAPH_DIGEST: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
@@ -4209,7 +4103,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+          graph-digest: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -4238,16 +4132,14 @@ jobs:
       QG_OPERATION_ID: test-slow
       QG_NODE_ID: test-slow
       QG_NODE_TITLE: Playwright end-to-end tests
-      QG_GRAPH_DIGEST: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+      QG_GRAPH_DIGEST: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   build:
     name: Build frontend
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
-      && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED
-      != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
@@ -4291,7 +4183,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ job.status }}
-          graph-digest: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+          graph-digest: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -4320,16 +4212,14 @@ jobs:
       QG_OPERATION_ID: build
       QG_NODE_ID: build
       QG_NODE_TITLE: Build frontend
-      QG_GRAPH_DIGEST: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+      QG_GRAPH_DIGEST: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   bundle-size:
     name: Frontend bundle size
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
-      && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED
-      != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
@@ -4381,7 +4271,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ job.status }}
-          graph-digest: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+          graph-digest: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -4413,7 +4303,7 @@ jobs:
       QG_OPERATION_ID: bundle-size
       QG_NODE_ID: bundle-size
       QG_NODE_TITLE: Frontend bundle size
-      QG_GRAPH_DIGEST: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+      QG_GRAPH_DIGEST: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
@@ -4467,7 +4357,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+          graph-digest: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -4497,7 +4387,7 @@ jobs:
       QG_OPERATION_ID: frontend-performance
       QG_NODE_ID: frontend-performance
       QG_NODE_TITLE: Frontend performance regression
-      QG_GRAPH_DIGEST: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+      QG_GRAPH_DIGEST: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
@@ -4505,9 +4395,7 @@ jobs:
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   flaky-tests:
     name: Flaky test detection
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
-      && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED
-      != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
@@ -4551,7 +4439,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+          graph-digest: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -4581,7 +4469,7 @@ jobs:
       QG_OPERATION_ID: flaky-tests
       QG_NODE_ID: flaky-tests
       QG_NODE_TITLE: Flaky test detection
-      QG_GRAPH_DIGEST: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+      QG_GRAPH_DIGEST: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
@@ -4589,9 +4477,7 @@ jobs:
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   audit-web:
     name: npm audit (web)
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
-      && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED
-      != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
@@ -4632,7 +4518,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+          graph-digest: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -4661,16 +4547,14 @@ jobs:
       QG_OPERATION_ID: audit-web
       QG_NODE_ID: audit-web
       QG_NODE_TITLE: npm audit (web)
-      QG_GRAPH_DIGEST: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+      QG_GRAPH_DIGEST: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   audit-perf:
     name: npm audit (perf)
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
-      && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED
-      != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
@@ -4711,7 +4595,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+          graph-digest: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -4740,7 +4624,7 @@ jobs:
       QG_OPERATION_ID: audit-perf
       QG_NODE_ID: audit-perf
       QG_NODE_TITLE: npm audit (perf)
-      QG_GRAPH_DIGEST: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+      QG_GRAPH_DIGEST: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
@@ -4785,7 +4669,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ job.status }}
-          graph-digest: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+          graph-digest: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -4814,7 +4698,7 @@ jobs:
       QG_OPERATION_ID: frontend-budgets
       QG_NODE_ID: frontend-budgets
       QG_NODE_TITLE: Frontend absolute budgets (advisory)
-      QG_GRAPH_DIGEST: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+      QG_GRAPH_DIGEST: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
@@ -4822,9 +4706,7 @@ jobs:
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   coverage-full:
     name: Save coverage baseline
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
-      && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED
-      != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
@@ -4864,7 +4746,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ job.status }}
-          graph-digest: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+          graph-digest: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -4894,16 +4776,14 @@ jobs:
       QG_OPERATION_ID: coverage-full
       QG_NODE_ID: coverage-full
       QG_NODE_TITLE: Save coverage baseline
-      QG_GRAPH_DIGEST: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+      QG_GRAPH_DIGEST: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
     if: github.run_attempt == '1' && needs.qg-admit.outputs.reason == 'admitted'
   accept:
     name: Release Accept (accept)
-    runs-on: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
-      && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED
-      != 'true' && 'monori-main' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
@@ -4950,7 +4830,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ job.status }}
-          graph-digest: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+          graph-digest: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -5040,7 +4920,7 @@ jobs:
       QG_OPERATION_ID: release-accept
       QG_NODE_ID: accept
       QG_NODE_TITLE: Release Accept (accept)
-      QG_GRAPH_DIGEST: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+      QG_GRAPH_DIGEST: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
@@ -5075,7 +4955,7 @@ jobs:
           adapter: exit-code
           report-path: ''
           command-outcome: ${{ job.status }}
-          graph-digest: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+          graph-digest: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
           approval-findings: 'false'
           approval-files: 'false'
           approval-node: 'false'
@@ -5104,7 +4984,7 @@ jobs:
       QG_OPERATION_ID: release-build
       QG_NODE_ID: image
       QG_NODE_TITLE: Release Build (image)
-      QG_GRAPH_DIGEST: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+      QG_GRAPH_DIGEST: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
       QG_HEAD_SHA: ${{ github.sha }}
       QG_BASE_SHA: ${{ needs.qg-admit.outputs.base }}
       QG_ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}
@@ -5142,7 +5022,7 @@ jobs:
           \n"
         env:
           FLOW: release
-          GRAPH: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+          GRAPH: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
           GH_TOKEN: ${{ github.token }}
       - uses: actions/upload-artifact@v7
         with:
@@ -5275,7 +5155,7 @@ jobs:
           \ > candidate.json\n"
         env:
           FLOW: release
-          GRAPH: 67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b
+          GRAPH: 270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92
           GH_TOKEN: ${{ github.token }}
           BASE: ${{ needs.qg-admit.outputs.base }}
           ARTIFACT: images-${{ github.run_id }}-${{ github.run_attempt }}

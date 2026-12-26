@@ -3150,7 +3150,7 @@
       "trigger": "pull-request"
     }
   },
-  "graphDigest": "67234167a2523c4344f4596b2a9c4d697e98d944d13f467d3d429d4b7dff741b",
+  "graphDigest": "270bb961516ab3c56e8f7fc442aa1eb953bbb2cf9ed677ef475b05b371e32d92",
   "graphVersion": 0,
   "labels": {
     "enabled": true,
@@ -5137,7 +5137,7 @@
       "permissions": {
         "contents": "read"
       },
-      "runner": "${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
+      "runner": "ubuntu-latest",
       "services": {},
       "setup": []
     },
@@ -5146,7 +5146,7 @@
       "permissions": {
         "contents": "read"
       },
-      "runner": "${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
+      "runner": "ubuntu-latest",
       "services": {},
       "setup": [
         {
@@ -5177,7 +5177,7 @@
       "permissions": {
         "contents": "read"
       },
-      "runner": "${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
+      "runner": "ubuntu-latest",
       "services": {},
       "setup": [
         {
@@ -5216,7 +5216,7 @@
       "permissions": {
         "contents": "read"
       },
-      "runner": "${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
+      "runner": "ubuntu-latest",
       "services": {},
       "setup": [
         {
@@ -5254,7 +5254,7 @@
       "permissions": {
         "contents": "read"
       },
-      "runner": "${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
+      "runner": "ubuntu-latest",
       "services": {},
       "setup": [
         {
@@ -5370,7 +5370,7 @@
       "permissions": {
         "contents": "read"
       },
-      "runner": "${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
+      "runner": "ubuntu-latest",
       "services": {},
       "setup": [
         {
@@ -5418,7 +5418,7 @@
       "permissions": {
         "contents": "read"
       },
-      "runner": "${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
+      "runner": "ubuntu-latest",
       "services": {},
       "setup": [
         {
@@ -5498,7 +5498,7 @@
       "permissions": {
         "contents": "read"
       },
-      "runner": "${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
+      "runner": "ubuntu-latest",
       "services": {},
       "setup": [
         {
@@ -5518,7 +5518,7 @@
       "permissions": {
         "contents": "read"
       },
-      "runner": "${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
+      "runner": "ubuntu-latest",
       "services": {},
       "setup": [
         {
@@ -5555,7 +5555,7 @@
       "permissions": {
         "contents": "read"
       },
-      "runner": "${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
+      "runner": "ubuntu-latest",
       "services": {},
       "setup": [
         {
@@ -5585,7 +5585,7 @@
       "permissions": {
         "contents": "read"
       },
-      "runner": "${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
+      "runner": "ubuntu-latest",
       "services": {},
       "setup": [
         {
@@ -5613,7 +5613,7 @@
       "permissions": {
         "contents": "read"
       },
-      "runner": "${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
+      "runner": "ubuntu-latest",
       "services": {},
       "setup": [
         {
@@ -5691,7 +5691,7 @@
       "permissions": {
         "contents": "read"
       },
-      "runner": "${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
+      "runner": "ubuntu-latest",
       "services": {},
       "setup": [
         {
@@ -5732,7 +5732,7 @@
       "permissions": {
         "contents": "read"
       },
-      "runner": "${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
+      "runner": "ubuntu-latest",
       "services": {},
       "setup": [
         {
@@ -5766,7 +5766,7 @@
       "permissions": {
         "contents": "read"
       },
-      "runner": "${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
+      "runner": "ubuntu-latest",
       "services": {},
       "setup": [
         {
@@ -5808,7 +5808,7 @@
       "permissions": {
         "contents": "read"
       },
-      "runner": "${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
+      "runner": "ubuntu-latest",
       "services": {},
       "setup": [
         {
