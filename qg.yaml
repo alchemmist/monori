@@ -356,7 +356,7 @@ operations:
         run: make analyze-python-dead-code
     web-eslint:
         title: ESLint
-        profile: web
+        profile: wasm
         run: make lint-eslint
     web-oxlint:
         title: Oxlint
@@ -1626,9 +1626,6 @@ dags:
         shared-calendar:
             needs:
                 - ui-changed.true
-        web-eslint:
-            needs:
-                - web-code-changed.true
         web-oxlint:
             needs:
                 - web-code-changed.true
@@ -1695,6 +1692,10 @@ dags:
                 - comparison-changed.true
                 - bundle-tools-changed.true
             join: active
+        web-eslint:
+            needs:
+                - wasm-build
+                - web-code-changed.true
         mfk-compare:
             needs:
                 - wasm-build
