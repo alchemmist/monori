@@ -1,0 +1,67 @@
+{
+    "profile": "hosted-shadow",
+    "margin": 0.2,
+    "routes": {
+        "login": {
+            "largest-contentful-paint": 2500,
+            "total-blocking-time": 200,
+            "cumulative-layout-shift": 0.1,
+            "speed-index": 3400,
+            "server-response-time": 800
+        },
+        "welcome": {
+            "largest-contentful-paint": 2500,
+            "total-blocking-time": 200,
+            "cumulative-layout-shift": 0.1,
+            "speed-index": 3400,
+            "server-response-time": 800
+        },
+        "budget-year": {
+            "largest-contentful-paint": 2500,
+            "total-blocking-time": 200,
+            "cumulative-layout-shift": 0.1,
+            "speed-index": 3400,
+            "server-response-time": 800
+        },
+        "dashboard": {
+            "largest-contentful-paint": 2500,
+            "total-blocking-time": 2000,
+            "cumulative-layout-shift": 0.1,
+            "speed-index": 3400,
+            "server-response-time": 800
+        },
+        "transactions": {
+            "largest-contentful-paint": 2500,
+            "total-blocking-time": 800,
+            "cumulative-layout-shift": 0.1,
+            "speed-index": 3400,
+            "server-response-time": 800
+        },
+        "accounts": {
+            "largest-contentful-paint": 2500,
+            "total-blocking-time": 200,
+            "cumulative-layout-shift": 0.1,
+            "speed-index": 3400,
+            "server-response-time": 800
+        },
+        "categories": {
+            "largest-contentful-paint": 2500,
+            "total-blocking-time": 200,
+            "cumulative-layout-shift": 0.1,
+            "speed-index": 3400,
+            "server-response-time": 800
+        },
+        "settings": {
+            "largest-contentful-paint": 2500,
+            "total-blocking-time": 200,
+            "cumulative-layout-shift": 0.1,
+            "speed-index": 3400,
+            "server-response-time": 800
+        }
+    },
+    "navigation": {
+        "budget-year-to-month": 1000,
+        "budget-to-transactions": 1000,
+        "budget-to-dashboard": 1000
+    }
+}

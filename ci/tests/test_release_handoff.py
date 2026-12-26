@@ -11,31 +11,31 @@ def test_main_runs_review_graph_before_building_images() -> None:
     main = yaml.safe_load((ROOT / "quality-graph-push.yml").read_text())
     assert main["on"] == {"push": {"branches": ["main"]}}
     jobs = main["jobs"]
-    assert "workflow-graph" in jobs
-    assert not jobs["workflow-graph"].get("needs")
-    assert "build" in review
+    graph = yaml.safe_load(Path("qg.yaml").read_text())
+    review_flow = graph["flows"]["review"]
+    release_flow = graph["flows"]["release"]
+    assert review_flow["dag"] == release_flow["dag"] == "quality"
+    assert review_flow["selection"] == "selective"
+    assert release_flow["selection"] == "full"
+    assert release_flow["nodes"]["accept"]["after-required"] is True
     checks = {name for name, job in review.items() if "QG_OPERATION_ID" in job.get("env", {})}
-    assert checks == set(yaml.safe_load(Path("qg.yaml").read_text())["dags"]["main-checks"]) - {
-        "coverage-full"
-    }
+    assert "browser-changed" in review.keys() - checks
     assert set(jobs) == checks | {"coverage-full", "accept", "image"}
     assert {node for node, job in jobs.items() if not job.get("needs")} == {"workflow-graph"}
-    declaration = yaml.safe_load(Path("qg.yaml").read_text())["flows"]["review"]["nodes"]
-    parents: dict[str, set[str]] = {}
-    for key, spec in declaration.items():
-        parents[key] = set()
-        for edge in spec.get("needs", []):
-            parent, _, port = edge.partition(".")
-            if port != "false":
-                parents[key].update({parent} if parent in checks else parents[parent])
     for node in checks:
         check = review[node]
-        expected = parents[node]
-        assert set(jobs[node].get("needs", [])) == expected
         assert jobs[node]["env"]["QG_OPERATION_ID"] == check["env"]["QG_OPERATION_ID"]
         if "BASE" in check["env"]:
             assert "github.event.before" in jobs[node]["env"]["BASE"]
-    assert set(jobs["accept"]["needs"]) == checks | {"coverage-full"}
+    assert set(jobs["build"]["needs"]) == {"wasm-build", "test-slow"}
+    assert jobs["frontend-performance"]["needs"] == ["test-slow"]
+    assert jobs["flaky-tests"]["needs"] == ["test-slow"]
+    assert set(jobs["python-coverage"]["needs"]) == {
+        "python-pytest-unit",
+        "python-pytest-integration",
+    }
+    assert set(jobs["web-coverage"]["needs"]) == {"web-vitest-unit", "web-vitest-components"}
+    assert set(jobs["accept"]["needs"]) == (checks - {"visual-regression"}) | {"coverage-full"}
     assert jobs["image"]["needs"] == ["accept"]
     coverage = jobs["coverage-full"]["steps"]
     assert set(jobs["coverage-full"]["needs"]) == {"python-coverage", "web-coverage"}
@@ -129,3 +129,33 @@ def test_mutation_sandbox_delivers_quality_graph() -> None:
     the staged copy and the also_copy entry without pinning script text.
     """
     assert Path("qg.yaml").is_file()
+
+
+def test_socrat_runner_routing() -> None:
+    push = yaml.safe_load((ROOT / "quality-graph-push.yml").read_text())["jobs"]
+    review = yaml.safe_load((ROOT / "quality-graph.yml").read_text())["jobs"]
+    release = yaml.safe_load((ROOT / "github-release.yml").read_text())["jobs"]
+    route = "vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest'"
+    guard = "github.event_name == 'push' && github.ref == 'refs/heads/main'"
+    portable = "${{ " + guard + " && " + route + " }}"
+    for key in (
+        "workflow-graph",
+        "lint-docs",
+        "docs-links",
+        "shellcheck",
+        "shfmt",
+        "lint-actions",
+        "lint-docker",
+        "web-typescript",
+        "web-oxlint-types",
+        "build",
+    ):
+        assert push[key]["runs-on"] == portable
+    for job in [*push.values(), *review.values()]:
+        if "monori-main" in job["runs-on"]:
+            assert job["runs-on"] == portable
+    for key in ("image", "test-slow", "frontend-performance"):
+        assert push[key]["runs-on"] == "ubuntu-latest"
+    for job in release.values():
+        assert job["runs-on"] == "${{ " + route + " }}"
+        assert job["environment"] == "socrat-main"

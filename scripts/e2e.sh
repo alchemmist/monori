@@ -9,9 +9,14 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 COMPOSE=${COMPOSE:-"docker compose"}
-# exported so the compose file's "${E2E_PORT:-8078}:8000" publishes the same
-# port the probe and Playwright talk to
-export E2E_PORT=${E2E_PORT:-8078}
+project=monori-e2e
+default_port=8078
+if [ "${1:-}" = --visual ]; then
+  project=monori-visual
+  default_port=8079
+fi
+
+export E2E_PORT=${E2E_PORT:-$default_port}
 BASE_URL=${E2E_BASE_URL:-"http://localhost:${E2E_PORT}"}
 if [ -z "${CONTAINER_PLATFORM:-}" ]; then
   case "$(uname -m)" in
@@ -27,7 +32,7 @@ export CONTAINER_PLATFORM
 
 stack() {
   # shellcheck disable=SC2086 # COMPOSE is intentionally two words ("docker compose")
-  $COMPOSE -f deploy/docker-compose.test.yml -p monori-e2e "$@"
+  $COMPOSE -f deploy/docker-compose.test.yml -p "$project" "$@"
 }
 
 cleanup() {
@@ -51,6 +56,15 @@ if [ -z "$ready" ]; then
   echo "e2e stack did not become healthy" >&2
   stack logs
   exit 1
+fi
+
+if [ "$project" = monori-visual ]; then
+  shift
+  docker run --rm --init --network "container:$(stack ps -q front)" --shm-size=1g \
+    --user "$(id -u):$(id -g)" -e HOME=/tmp -e TZ=UTC \
+    -v "$PWD/web:/web" -w /web mcr.microsoft.com/playwright:v1.66.0-noble \
+    node node_modules/@playwright/test/cli.js test -c playwright.visual.config.ts "$@"
+  exit
 fi
 
 # subshell: the cleanup trap resolves the compose file relative to the repo

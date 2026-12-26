@@ -95,36 +95,18 @@
     }
 }
 
-/* At a narrow tab the card marker and optional category are the first two
-   details to go. The description header says why there is more detail in the
-   full-width view, rather than leaving the table mysteriously sparse. */
+.import-comment {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+/* Keep category and comment decisions reviewable at narrow widths. */
 @container (width <= 620px) {
-    .import-card,
-    .import-category,
-    .import-col-card,
-    .import-col-category {
-        display: none;
+    .import-preview__table {
+        overflow-x: auto;
     }
 
-    .import-description-head::after {
-        content: " +2";
-        color: var(--m-text-faint);
-        font-weight: 500;
-    }
-
-    .import-col-date {
-        width: 15%;
-    }
-
-    .import-col-description {
-        width: 45%;
-    }
-
-    .import-col-amount {
-        width: 16%;
-    }
-
-    .import-col-account {
-        width: 24%;
+    .import-grid {
+        min-width: 620px;
     }
 }
