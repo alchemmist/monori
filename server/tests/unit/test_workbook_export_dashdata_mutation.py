@@ -291,15 +291,11 @@ def _monthly_rub() -> list[tuple[str, float, float, float | str, float]]:
 
 def _category_year_rub(category_id: int) -> tuple[float, float]:
     """
-    Add one category up per year, out of every row and every part which names it.
-
-    This is the second filter, and it is deliberately wider than the month table's: it asks nothing
-    about transfers and nothing about the kind of group a category hangs under, and a container is
-    already taken apart by then, so the container itself never answers for its parts.
+    Add up non-transfer rows and parts for each year, regardless of category group kind.
     """
     totals = {FIRST_YEAR: 0, SECOND_YEAR: 0}
     for row in _effective_rows():
-        if row.category_id == category_id:
+        if row.transfer_id is None and row.category_id == category_id:
             totals[row.year] += row.amount
     return spec.kop_to_rub(totals[FIRST_YEAR]), spec.kop_to_rub(totals[SECOND_YEAR])
 

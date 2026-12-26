@@ -245,7 +245,7 @@ def _move_category(
     if patch.group_id is None:
         return category.is_goal
     target_group = c.execute(
-        "SELECT g.id, t.is_goal FROM category_groups g"
+        "SELECT g.id, t.is_goal, t.transaction_sign FROM category_groups g"
         " JOIN category_group_types t ON t.id=g.type_id"
         " WHERE g.id=? AND g.user_id=?",
         (patch.group_id, uid),
@@ -260,6 +260,15 @@ def _move_category(
     target = GoalGroupRecord.from_row(target_group)
     if target.is_goal and not patch.goal_target_provided and category.goal_target is None:
         raise HTTPException(400, "goalTarget is required for goal categories")
+    if (
+        row_int(target_group, "transaction_sign") != (1 if category.type == "income" else -1)
+        and c.execute(
+            "SELECT 1 FROM transfers WHERE user_id=? AND ? IN (out_category_id, in_category_id)"
+            " LIMIT 1",
+            (uid, cat_id),
+        ).fetchone()
+    ):
+        raise HTTPException(409, "cannot change the direction of a used category")
     try:
         c.execute("UPDATE categories SET group_id=? WHERE id=?", (patch.group_id, cat_id))
     except sqlite3.IntegrityError:
@@ -332,6 +341,20 @@ def archive_goal(
         c.close()
 
 
+def _remove_category(c: DatabaseConnection, uid: int, cat_id: int, replacement: int | None) -> None:
+    if any(r.category == cat_id for r in load_engine(c, uid).document.rules):
+        raise HTTPException(409, "Reassign this category in Rules first.")
+    c.execute(
+        "UPDATE transfers SET out_category_id=? WHERE user_id=? AND out_category_id=?",
+        (replacement, uid, cat_id),
+    )
+    c.execute(
+        "UPDATE transfers SET in_category_id=? WHERE user_id=? AND in_category_id=?",
+        (replacement, uid, cat_id),
+    )
+    c.execute("DELETE FROM categories WHERE id=?", (cat_id,))
+
+
 @router.delete("/{cat_id}")
 def delete_category(
     cat_id: int,
@@ -356,14 +379,7 @@ def delete_category(
             raise HTTPException(404, "category not found")
         if c.execute("SELECT 1 FROM splits WHERE category_id=? LIMIT 1", (cat_id,)).fetchone():
             raise HTTPException(409, "category is used by transaction splits; merge it first")
-        if c.execute(
-            "SELECT 1 FROM transactions WHERE category_id=? AND transfer_id IS NOT NULL LIMIT 1",
-            (cat_id,),
-        ).fetchone():
-            raise HTTPException(409, "category is used by budget transfers; merge it first")
-        if any(r.category == cat_id for r in load_engine(c, uid).document.rules):
-            raise HTTPException(409, "Reassign this category in Rules first.")
-        c.execute("DELETE FROM categories WHERE id=?", (cat_id,))
+        _remove_category(c, uid, cat_id, None)
         c.commit()
         return OkResponse(ok=True)
     finally:
@@ -455,9 +471,7 @@ def merge_category(
             (_merge_keywords(dst.keywords, src.keywords), body.into),
         )
         _combine_budgets(c, cat_id, body.into)
-        if any(r.category == cat_id for r in load_engine(c, uid).document.rules):
-            raise HTTPException(409, "Reassign this category in Rules first.")
-        c.execute("DELETE FROM categories WHERE id=?", (cat_id,))
+        _remove_category(c, uid, cat_id, body.into)
         c.commit()
         return OkResponse(ok=True)
     finally:

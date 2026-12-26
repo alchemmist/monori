@@ -450,18 +450,14 @@ function TransactionList({ createRule }: TransactionsProps) {
                 ? [{ value: String(cur.id), label: cur.name }]
                 : [{ value: "", label: "Uncategorized" }];
         const kind = t.amount < 0 ? "expense" : t.amount > 0 ? "income" : null;
-        const optional = t.transferId == null ? [uncategorized] : [];
-        const matches = (groupKind: string | undefined) =>
-            groupKind === kind ||
-            (t.transferId != null && kind === "expense" && groupKind === "goal");
         const matchingSections = kind
-            ? catSections.filter((section) => matches(section.kind))
+            ? catSections.filter((section) => section.kind === kind)
             : catSections;
-        if (!cur || !cur.archived) return [...optional, ...matchingSections];
+        if (!cur || !cur.archived) return [uncategorized, ...matchingSections];
         const g = groupById.get(cur.groupId);
         const opt = { value: String(cur.id), label: cur.name };
         const clone = matchingSections.map((s) => ({ ...s, options: [...s.options] }));
-        if (kind && !matches(g?.kind)) return [...optional, ...clone];
+        if (kind && g?.kind !== kind) return [uncategorized, ...clone];
         const sec = clone.find((s) => s.id === cur.groupId);
         if (sec) sec.options.push(opt);
         else
@@ -471,7 +467,7 @@ function TransactionList({ createRule }: TransactionsProps) {
                 ...(g?.kind === undefined ? {} : { kind: g.kind }),
                 options: [opt],
             });
-        return [...optional, ...clone];
+        return [uncategorized, ...clone];
     };
 
     const [addedFilters, setAddedFilters] = useState<string[]>([]);
@@ -1398,17 +1394,13 @@ function TransactionList({ createRule }: TransactionsProps) {
                                 }}
                                 data={catSectionsFor(t)}
                             />
-                        ) : (t.transferId != null && t.categoryId == null) ||
-                          t.hidden === true ||
-                          (t.splits != null && t.splits.length > 0) ? (
+                        ) : t.transferId != null || t.hidden === true || splits.length > 0 ? (
                             <span style={{ color: "var(--m-text-faint)", paddingLeft: 4 }}>
-                                {t.hidden === true
-                                    ? t.categoryId == null
-                                        ? "—"
-                                        : (catById.get(t.categoryId)?.name ?? "—")
-                                    : splits.length > 0
-                                      ? "Split"
-                                      : "—"}
+                                {t.transferId != null
+                                    ? "—"
+                                    : t.hidden === true
+                                      ? (categoryLabel ?? "—")
+                                      : "Split"}
                             </span>
                         ) : (
                             <InlineSelect

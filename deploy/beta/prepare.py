@@ -23,6 +23,12 @@ def prepare() -> None:
             != (root / "revision").read_text().strip()
         ):
             raise RuntimeError("Preview schema revision mismatch")
+        # Unlike SQLite imports, fresh previews have no group types. Repair older previews too.
+        db.execute(
+            "INSERT INTO category_group_types (type, transaction_sign, is_goal) VALUES "
+            "('income', 1, 0), ('expense', -1, 0), ('goal', -1, 1) "
+            "ON CONFLICT (type) DO NOTHING"
+        )
         if db.execute("SELECT to_regclass('public.preview_seed_v1')").fetchone()[0] is None:
             db.execute("CREATE TABLE preview_seed_v1 (id integer PRIMARY KEY)")
             user = db.execute(
