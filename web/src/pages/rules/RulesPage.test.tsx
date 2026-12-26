@@ -681,7 +681,9 @@ it("runs from the server preview with no local history and keeps the list mounte
     expect(changed).toHaveBeenCalledOnce();
     expect(engine.preview).toHaveBeenCalledOnce();
     expect(engine.preview).toHaveBeenCalledWith(document, "pending");
-    expect(screen.getByText("Ready to apply").querySelector("strong")).toHaveTextContent("0");
+    await waitFor(() =>
+        expect(screen.getByText("Ready to apply").querySelector("strong")).toHaveTextContent("0"),
+    );
 });
 
 const purchase = {

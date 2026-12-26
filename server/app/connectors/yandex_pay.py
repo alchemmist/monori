@@ -20,6 +20,7 @@ from zoneinfo import ZoneInfo
 
 from monori.server.app.connectors.bank_links import detail_url, operation_ref
 from monori.server.app.connectors.base import (
+    CAPTCHA_REFRESH,
     ConnectorChallenge,
     ConnectorError,
     ConnectorParam,
@@ -135,7 +136,6 @@ SOURCE_MENUS = ("All cards and accounts", "\u0412\u0441\u0435 карты и сч
 HISTORY_CONTROLS = PAY_LABELS + SPLIT_LABELS + SOURCE_MENUS
 FILTER_MISSING = "Yandex Pay account history filter is unavailable"
 HISTORY_FORMAT_CHANGED = "Yandex Pay history format changed"
-CAPTCHA_REFRESH = "__refresh_captcha__"
 PAY_CODE_LENGTH = 4
 PAY_IDLE_POLLS = 3
 CODE_RESEND = "__resend_yandex_code__"
