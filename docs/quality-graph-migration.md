@@ -213,7 +213,6 @@ the legacy workflow remains authoritative. After branch protection changes, rest
 the legacy required checks first, then disable the generated publisher and runner.
 Never remove both required-check paths in the same branch-protection operation.
 
-
 ### Production deployments and rollback
 
 Technical jobs use `environment.deployment: false` to retain environment protection
