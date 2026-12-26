@@ -708,3 +708,52 @@ def test_download_csv_reports_cancel_when_the_feed_hits_its_limit(
         with pytest.raises(PublicConnectorError):
             connector.download_and_parse(page, None)
         browser.close()
+
+
+@pytest.mark.skipif(os.getenv("MONORI_TEST_CHROMIUM") != "1", reason="Requires Playwright Chromium")
+@pytest.mark.parametrize("confirmed", [True, False])
+def test_large_bank_response_requires_route_confirmation_for_alternate_id(
+    monkeypatch: pytest.MonkeyPatch, *, confirmed: bool
+) -> None:
+    monkeypatch.setattr(tbank_archive, "_IDLE_POLLS", 1)
+    url = "https://www.tbank.ru/mybank/operations/?account=fixture"
+    stamp = 1709240399000
+    items = [
+        {
+            "operationId": "opaque",
+            "id": str(i),
+            "account": "fixture",
+            "status": "OK",
+            "operationTime": {"milliseconds": stamp + i},
+            "description": "Refund",
+            "type": "Credit",
+            "accountAmount": {"value": 5, "currency": "RUB"},
+        }
+        for i in range(313)
+    ]
+    links = "".join(
+        '<a data-qa-type="atom-operations-feed-operation-root" '
+        f'href="?operationId={i if confirmed else i + 500}&operationTime={stamp + i}">'
+        '<span data-qa-type="atom-operations-feed-operation-title">Refund</span>'
+        '<span data-qa-type="atom-operations-feed-operation-amount">+5 ₽</span></a>'
+        for i in range(4)
+    )
+
+    def serve(route: "Route") -> None:
+        if route.request.url.endswith("/batch"):
+            route.fulfill(json={"payload": items, "padding": "x" * (8 * 1024 * 1024)})
+        else:
+            route.fulfill(
+                content_type="text/html",
+                body=f'<meta charset="utf-8"><main>{links}</main><script>fetch("/batch")</script>',
+            )
+
+    with pytest.importorskip("playwright.sync_api").sync_playwright() as runtime:
+        browser = runtime.chromium.launch()
+        page = browser.new_page()
+        page.route("**/*", serve)
+        with tbank_archive.archive_links(page, url, "fixture", lambda: False) as collect:
+            page.goto(url)
+            rows = collect()
+        browser.close()
+    assert len(rows) == (len(items) if confirmed else 0)
