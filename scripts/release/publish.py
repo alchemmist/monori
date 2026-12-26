@@ -157,6 +157,7 @@ def request_notes(base, key, payload, timeout):
 def summary(changes):
     deadline = time.monotonic() + 600
     sections = []
+    direct = []
     remaining = 56000
     for feature in features(changes):
         pr = feature["pr"]
@@ -166,16 +167,28 @@ def summary(changes):
             heading = plain_title(title.strip())
             if pr:
                 heading += f" (#{pr['number']})"
+        elif pr:
+            heading = f"Pull request #{pr['number']}"
+            bullets = [pr["title"]]
         else:
             subject = feature["messages"][0].partition("\n")[0]
-            heading = f"Pull request #{pr['number']}" if pr else "Direct change"
-            bullets = [pr["title"] if pr else subject]
+            line = "- " + plain_title(subject.strip())
+            if not direct:
+                remaining -= len("#### Direct changes\n\n") + 1
+            remaining -= len(line.encode()) + 1
+            if remaining < 0:
+                break
+            direct.append(line)
+            continue
         lines = ["- " + plain_title(item.strip()) for item in bullets]
         section = f"#### {heading}\n\n" + "\n".join(lines)
         remaining -= len(section.encode()) + 2
         if remaining < 0:
             break
         sections.append(section)
+    if direct:
+        heading = "Direct change" if len(direct) == 1 else "Direct changes"
+        sections.append(f"#### {heading}\n\n" + "\n".join(direct))
     return "\n\n".join(sections)
 
 
