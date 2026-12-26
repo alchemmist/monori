@@ -36,13 +36,8 @@ def _unlocked_conn(
 @pytest.fixture
 def conn(monkeypatch: pytest.MonkeyPatch) -> Iterator[pg_runtime.Connection]:
     """Hand out a pooled connection backed by a scripted cursor."""
-    fake = Mock(conninfo="test")
-    inner = fake.getconn.return_value.cursor.return_value
-    inner.rowcount = 1
-    inner.fetchone = Mock(return_value=(7,))
-    monkeypatch.setattr(pg_runtime.psycopg, "connect", Mock())
-    with pg_runtime.request_pool(fake):
-        yield pg_runtime.Connection("test")
+    with _unlocked_conn(monkeypatch) as connection:
+        yield connection
 
 
 def executed(conn: pg_runtime.Connection) -> tuple[str, object]:
