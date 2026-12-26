@@ -1,3 +1,4 @@
+import { NewYear } from "./components/NewYear.jsx";
 import { localTables } from "./engine/localTable.js";
 import { PendingReport } from "./engine/reportWorker.js";
 import { readToken } from "./api.js";
@@ -311,6 +312,7 @@ export default function App({
         );
     return (
         <div className="layout">
+            <NewYear />
             <Sidebar page={page} basePath={basePath} />
             <main className="content" tabIndex={-1}>
                 {demo && !bannerHidden && (
