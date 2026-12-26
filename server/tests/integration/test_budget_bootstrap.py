@@ -33,7 +33,8 @@ def test_budget_view_uses_the_same_reporting_values_as_the_full_snapshot(
     start = 16 + meta_size
     assert json.loads(response.content[16:start])["baseCurrency"] == "RUB"
     table = response.content[start : start + table_size]
-    assert struct.unpack_from("<q", table, 6 * 8) == (-8250,)
+    january_food_outflow = 6 * struct.calcsize("<q")
+    assert struct.unpack_from("<q", table, january_food_outflow) == (-8250,)
     assert (
         response.content[start + table_size :]
         == client.get("/api/budgets/basis?floor=2026-01").content

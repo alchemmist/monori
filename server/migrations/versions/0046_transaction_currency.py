@@ -96,8 +96,8 @@ def _preflight_foreign_history(conn: Connection) -> None:
     """
     count = conn.exec_driver_sql(
         "SELECT COUNT(*) FROM transactions t LEFT JOIN accounts a ON a.id = t.account_id"
-        " WHERE UPPER(TRIM(a.currency)) NOT IN ('', 'RUB')"
-        " OR UPPER(TRIM(t.currency)) NOT IN ('', 'RUB')"
+        " WHERE UPPER(TRIM(a.currency, CHAR(9, 10, 11, 12, 13, 32))) NOT IN ('', 'RUB')"
+        " OR UPPER(TRIM(t.currency, CHAR(9, 10, 11, 12, 13, 32))) NOT IN ('', 'RUB')"
     ).scalar_one()
     if count:
         msg = (
@@ -115,7 +115,10 @@ def upgrade() -> None:
     """
     conn = op.get_bind()
     _preflight_foreign_history(conn)
-    op.execute("UPDATE accounts SET currency = COALESCE(NULLIF(UPPER(TRIM(currency)), ''), 'RUB')")
+    op.execute(
+        "UPDATE accounts SET currency = COALESCE(NULLIF(UPPER("
+        "TRIM(currency, CHAR(9, 10, 11, 12, 13, 32))), ''), 'RUB')"
+    )
     op.execute("ALTER TABLE users ADD COLUMN base_currency TEXT NOT NULL DEFAULT 'RUB'")
     op.execute("ALTER TABLE transactions ADD COLUMN base_amount INTEGER NOT NULL DEFAULT 0")
     _backfill(conn)

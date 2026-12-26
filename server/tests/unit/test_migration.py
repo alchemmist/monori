@@ -672,7 +672,8 @@ def test_connection_conversion_to_user_level(tmp_path: pathlib.Path) -> None:
 
 
 @pytest.mark.parametrize(
-    ("legacy_currency", "metadata"), [("RUB", ""), ("   ", "  "), (" rub ", " rub ")]
+    ("legacy_currency", "metadata"),
+    [("RUB", ""), ("   ", "  "), (" rub ", " rub "), ("\trub\n", "\r\t")],
 )
 def test_currency_migration_backfills_history_and_dedup_hash(
     tmp_path: pathlib.Path, legacy_currency: str, metadata: str

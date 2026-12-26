@@ -39,7 +39,10 @@ export default function TransferDialog({
     const [quote, setQuote] = useState<{ day: string; rates: ExchangeRate[] } | null>(null);
     const conversionRates = quote?.day === date ? quote.rates : [];
     useEffect(() => {
-        if (!date || !crossCurrency) return;
+        if (!date || !crossCurrency) {
+            setQuote(null);
+            return;
+        }
         let current = true;
         void api.rates(date).then(
             ({ rates }) => {

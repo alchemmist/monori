@@ -74,8 +74,12 @@ def test_refund_upgrade(pg_target, pg_source):
             db.execute((MIGRATIONS / "0044_fns_receipts.sql").read_text())
         if version < "0045":
             db.execute((MIGRATIONS / "0045_import_identity.sql").read_text())
+        if version == "0045":
+            db.execute("UPDATE accounts SET currency=%s WHERE id=10", ("\trub\n",))
+            db.execute("UPDATE transactions SET currency=%s WHERE id=3", ("\r\t",))
         if version < "0046":
             db.execute((MIGRATIONS / "0046_transaction_currency.sql").read_text())
+            assert db.execute("SELECT currency FROM accounts WHERE id=10").fetchone() == ("RUB",)
         else:
             assert db.execute("SELECT code,rub_per_unit FROM exchange_rates").fetchall() == [
                 ("USD", 78.125)

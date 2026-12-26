@@ -926,7 +926,7 @@ export const api = {
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(patch),
         }).then(json(userSchema)),
-    rates: (day?: string): Promise<{ rates: import("./types.js").ExchangeRate[] }> =>
+    rates: (day?: string) =>
         apiFetch(
             `/api/rates${day == null || day === "" ? "" : `?day=${encodeURIComponent(day)}`}`,
         ).then(

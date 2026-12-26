@@ -4,8 +4,8 @@ BEGIN
   LOCK TABLE accounts, transactions IN ACCESS EXCLUSIVE MODE;
   SELECT COUNT(*) INTO foreign_rows
   FROM transactions t LEFT JOIN accounts a ON a.id = t.account_id
-  WHERE UPPER(TRIM(a.currency)) NOT IN ('', 'RUB')
-     OR UPPER(TRIM(t.currency)) NOT IN ('', 'RUB');
+  WHERE UPPER(BTRIM(a.currency, E' \t\n\013\f\r')) NOT IN ('', 'RUB')
+     OR UPPER(BTRIM(t.currency, E' \t\n\013\f\r')) NOT IN ('', 'RUB');
   IF foreign_rows > 0 THEN
     RAISE EXCEPTION USING ERRCODE = 'check_violation',
       MESSAGE = 'postgres 0046 found ' || foreign_rows
@@ -17,7 +17,7 @@ BEGIN
   SET CONSTRAINTS transactions_import_account_id_fkey IMMEDIATE;
   ALTER TABLE users ADD COLUMN base_currency TEXT NOT NULL DEFAULT 'RUB';
   ALTER TABLE transactions ADD COLUMN base_amount BIGINT NOT NULL DEFAULT 0;
-  UPDATE accounts SET currency = COALESCE(NULLIF(UPPER(TRIM(currency)), ''), 'RUB');
+  UPDATE accounts SET currency = COALESCE(NULLIF(UPPER(BTRIM(currency, E' \t\n\013\f\r')), ''), 'RUB');
   UPDATE transactions SET currency = 'RUB', base_amount = amount,
     import_hash = ENCODE(SHA256(CONVERT_TO(import_hash || '|RUB', 'UTF8')), 'hex'),
     hash = ENCODE(SHA256(CONVERT_TO(ENCODE(SHA256(CONVERT_TO(
