@@ -50,6 +50,7 @@ profiles:
             - run: npx playwright install --with-deps chromium
               working-directory: web
     performance:
+        runner: ubuntu-latest
         extends: audit-node
         setup:
             - run: uv sync --group ci
@@ -63,8 +64,13 @@ profiles:
               with:
                   fetch-depth: "0"
                   persist-credentials: "false"
-    python:
+    portable:
         extends: minimal
+        runner: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}
+        setup:
+            - run: if [ "$RUNNER_ENVIRONMENT" = self-hosted ]; then scripts/setup-socrat.sh checks; fi
+    python:
+        extends: portable
         setup:
             - uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9
               with:
@@ -72,7 +78,7 @@ profiles:
                   cache-dependency-glob: "**/pyproject.toml"
             - run: uv lock
     node:
-        extends: minimal
+        extends: portable
         setup:
             - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
               with:
@@ -99,6 +105,7 @@ profiles:
                   rustup toolchain install 1.100.0 --profile minimal --component rustfmt,clippy
                   echo RUSTUP_TOOLCHAIN=1.100.0 >> "$GITHUB_ENV"
     backend:
+        runner: ubuntu-latest
         extends: python
         setup:
             - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
@@ -111,6 +118,7 @@ profiles:
                   rustup toolchain install 1.100.0 --profile minimal --component rustfmt,clippy
                   echo RUSTUP_TOOLCHAIN=1.100.0 >> "$GITHUB_ENV"
     wasm:
+        runner: ubuntu-latest
         extends: web
         setup:
             - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
@@ -118,7 +126,7 @@ profiles:
                   name: mfk-wasm
                   path: web/mfk
     security:
-        extends: minimal
+        extends: portable
         setup:
             - uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9
               with:
@@ -132,6 +140,7 @@ profiles:
                   enable-cache: "true"
                   cache-dependency-glob: "**/pyproject.toml"
     web-bundle:
+        runner: ubuntu-latest
         extends: node
         setup:
             - uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9
@@ -154,6 +163,7 @@ profiles:
         extends: web
         runner: ubuntu-24.04-arm
     e2e:
+        runner: ubuntu-latest
         extends: web
         setup:
             - run: npx playwright install --with-deps chromium

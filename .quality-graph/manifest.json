@@ -3205,7 +3205,7 @@
       "trigger": "pull-request"
     }
   },
-  "graphDigest": "bff8f03dd616b2802613c1f9647e32dbd52562031fcacaec9b3f2eb8a0a6561e",
+  "graphDigest": "ca2aa352a8500e7075ce96dddb6dbaeb98bbf4a0245e2a1dfebe024fa93cbffe",
   "graphVersion": 0,
   "labels": {
     "enabled": true,
@@ -5153,7 +5153,7 @@
       "permissions": {
         "contents": "read"
       },
-      "runner": "ubuntu-latest",
+      "runner": "${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
       "services": {},
       "setup": [
         {
@@ -5162,6 +5162,9 @@
             "fetch-depth": "0",
             "persist-credentials": "false"
           }
+        },
+        {
+          "run": "if [ \"$RUNNER_ENVIRONMENT\" = self-hosted ]; then scripts/setup-socrat.sh checks; fi"
         },
         {
           "uses": "actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
@@ -5197,6 +5200,9 @@
             "fetch-depth": "0",
             "persist-credentials": "false"
           }
+        },
+        {
+          "run": "if [ \"$RUNNER_ENVIRONMENT\" = self-hosted ]; then scripts/setup-socrat.sh checks; fi"
         },
         {
           "uses": "astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9",
@@ -5292,6 +5298,9 @@
           }
         },
         {
+          "run": "if [ \"$RUNNER_ENVIRONMENT\" = self-hosted ]; then scripts/setup-socrat.sh checks; fi"
+        },
+        {
           "uses": "actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
           "with": {
             "cache": "npm",
@@ -5333,7 +5342,7 @@
       "permissions": {
         "contents": "read"
       },
-      "runner": "ubuntu-latest",
+      "runner": "${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
       "services": {},
       "setup": [
         {
@@ -5342,6 +5351,9 @@
             "fetch-depth": "0",
             "persist-credentials": "false"
           }
+        },
+        {
+          "run": "if [ \"$RUNNER_ENVIRONMENT\" = self-hosted ]; then scripts/setup-socrat.sh checks; fi"
         },
         {
           "uses": "actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
@@ -5370,6 +5382,9 @@
             "fetch-depth": "0",
             "persist-credentials": "false"
           }
+        },
+        {
+          "run": "if [ \"$RUNNER_ENVIRONMENT\" = self-hosted ]; then scripts/setup-socrat.sh checks; fi"
         },
         {
           "uses": "actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
@@ -5401,12 +5416,12 @@
         }
       ]
     },
-    "python": {
+    "portable": {
       "env": {},
       "permissions": {
         "contents": "read"
       },
-      "runner": "ubuntu-latest",
+      "runner": "${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
       "services": {},
       "setup": [
         {
@@ -5415,6 +5430,29 @@
             "fetch-depth": "0",
             "persist-credentials": "false"
           }
+        },
+        {
+          "run": "if [ \"$RUNNER_ENVIRONMENT\" = self-hosted ]; then scripts/setup-socrat.sh checks; fi"
+        }
+      ]
+    },
+    "python": {
+      "env": {},
+      "permissions": {
+        "contents": "read"
+      },
+      "runner": "${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
+      "services": {},
+      "setup": [
+        {
+          "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "with": {
+            "fetch-depth": "0",
+            "persist-credentials": "false"
+          }
+        },
+        {
+          "run": "if [ \"$RUNNER_ENVIRONMENT\" = self-hosted ]; then scripts/setup-socrat.sh checks; fi"
         },
         {
           "uses": "astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9",
@@ -5468,7 +5506,7 @@
       "permissions": {
         "contents": "read"
       },
-      "runner": "ubuntu-latest",
+      "runner": "${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
       "services": {},
       "setup": [
         {
@@ -5477,6 +5515,9 @@
             "fetch-depth": "0",
             "persist-credentials": "false"
           }
+        },
+        {
+          "run": "if [ \"$RUNNER_ENVIRONMENT\" = self-hosted ]; then scripts/setup-socrat.sh checks; fi"
         },
         {
           "uses": "astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9",
@@ -5559,6 +5600,9 @@
           }
         },
         {
+          "run": "if [ \"$RUNNER_ENVIRONMENT\" = self-hosted ]; then scripts/setup-socrat.sh checks; fi"
+        },
+        {
           "uses": "actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
           "with": {
             "cache": "npm",
@@ -5590,6 +5634,9 @@
           }
         },
         {
+          "run": "if [ \"$RUNNER_ENVIRONMENT\" = self-hosted ]; then scripts/setup-socrat.sh checks; fi"
+        },
+        {
           "uses": "actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
           "with": {
             "cache": "npm",
@@ -5617,7 +5664,7 @@
       "permissions": {
         "contents": "read"
       },
-      "runner": "ubuntu-latest",
+      "runner": "${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
       "services": {},
       "setup": [
         {
@@ -5626,6 +5673,9 @@
             "fetch-depth": "0",
             "persist-credentials": "false"
           }
+        },
+        {
+          "run": "if [ \"$RUNNER_ENVIRONMENT\" = self-hosted ]; then scripts/setup-socrat.sh checks; fi"
         },
         {
           "uses": "actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
@@ -5659,6 +5709,9 @@
           }
         },
         {
+          "run": "if [ \"$RUNNER_ENVIRONMENT\" = self-hosted ]; then scripts/setup-socrat.sh checks; fi"
+        },
+        {
           "uses": "actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
           "with": {
             "cache": "npm",
@@ -5689,7 +5742,7 @@
       "permissions": {
         "contents": "read"
       },
-      "runner": "ubuntu-latest",
+      "runner": "${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest' }}",
       "services": {},
       "setup": [
         {
@@ -5698,6 +5751,9 @@
             "fetch-depth": "0",
             "persist-credentials": "false"
           }
+        },
+        {
+          "run": "if [ \"$RUNNER_ENVIRONMENT\" = self-hosted ]; then scripts/setup-socrat.sh checks; fi"
         },
         {
           "uses": "actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
