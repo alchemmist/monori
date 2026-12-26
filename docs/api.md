@@ -497,6 +497,12 @@ random UUIDv4. Repeat the same `/sync` body and key after a lost response.
 The key is scoped to the signed-in user and connection. A new key or no key
 requests a fresh read. Bodyless sync does not use this header.
 
+For FNS, the key preserves the selected dates, not the result or a pending
+sign-in question. A retry can read receipts again or restart sign-in. Keep one
+login at a time per connection: `/sms` answers the current FNS challenge.
+
+For account-based manual syncs:
+
 - A completed request returns its original summary, including partial outcomes,
   without reading the bank again. Use a fresh key to recheck a partial period.
 - While waiting for input, a retry returns the current live question. During an
@@ -506,7 +512,7 @@ requests a fresh read. Bodyless sync does not use this header.
 - Invalid keys return `422`. A different selection, changed source or card
   mapping, or removed import batch prevents replay (`409`).
 
-A completed request adds `periods` to the normal summary, for example:
+A completed account-based request adds `periods` to the normal summary, for example:
 
 ```json
 {
