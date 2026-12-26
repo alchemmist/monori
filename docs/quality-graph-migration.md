@@ -14,6 +14,13 @@ full graph. A README change does not compile Rust. Top-level Markdown files
 under `docs/` do affect the frontend: Vite embeds them via `web/src/content.ts`.
 The workflow validation job rejects tracked files without any matching route.
 
+The `browser-changed` decision covers production and browser harness inputs.
+Backend unit tests and unrelated JSON changes do not start Playwright or the
+performance comparison. Rust changes still trigger both. `test-files-changed`
+selects flaky discovery for pytest, Vitest and Playwright test paths. Shared CI
+changes still select all checks. Routing tests use Git pathspecs in a temporary
+repository and include mixed changes.
+
 Regenerate from the repository root:
 
 ```sh

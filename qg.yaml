@@ -862,6 +862,8 @@ flows:
                         - "**/*.cjs"
                         - "**/*.ts"
                         - "**/*.tsx"
+                        - "**/*.mts"
+                        - "**/*.cts"
                         - "**/*.html"
                         - "**/*.css"
             python-changed:
@@ -891,6 +893,53 @@ flows:
                         - uv.lock
                         - .editorconfig
                         - .gitattributes
+            browser-changed:
+                type: decision
+                condition:
+                    changed:
+                        - qg.yaml
+                        - Makefile
+                        - .github/**
+                        - .quality-graph/**
+                        - scripts/**
+                        - ci/**
+                        - pyproject.toml
+                        - uv.lock
+                        - server/app/**
+                        - server/migrations/**
+                        - server/postgres/**
+                        - server/*
+                        - common/**
+                        - web/src/**
+                        - web/public/**
+                        - web/e2e/**
+                        - web/index.html
+                        - web/package.json
+                        - web/tsconfig*.json
+                        - web/vite.config.*
+                        - web/playwright.config.*
+                        - web/.env*
+                        - docs/*.md
+                        - deploy/**
+                        - .dockerignore
+                        - tools/frontend-perf/**
+            test-files-changed:
+                type: decision
+                condition:
+                    changed:
+                        - qg.yaml
+                        - Makefile
+                        - .github/**
+                        - .quality-graph/**
+                        - scripts/**
+                        - ci/**
+                        - pyproject.toml
+                        - uv.lock
+                        - server/tests/**/*.py
+                        - web/src/**/*.test.ts
+                        - web/src/**/*.test.tsx
+                        - web/e2e/**/*.spec.ts
+                        - web/e2e/**/*.spec.tsx
             wasm-build:
                 needs:
                     - frontend-changed.true
@@ -928,6 +977,7 @@ flows:
                     - backend-changed.true
                     - rust-changed.true
                     - python-changed.true
+                    - style-changed.true
                 join: active
             rounded-left-accent:
                 needs:
@@ -958,25 +1008,12 @@ flows:
                     - infra-changed.true
                 join: active
             test-slow:
-                needs:
-                    - backend-changed.true
-                    - frontend-changed.true
-                    - rust-changed.true
-                    - infra-changed.true
+                needs: [browser-changed.true, rust-changed.true]
                 join: active
             flaky-tests:
-                needs:
-                    - backend-changed.true
-                    - frontend-changed.true
-                    - rust-changed.true
-                    - infra-changed.true
-                join: active
+                needs: [test-files-changed.true]
             frontend-performance:
-                needs:
-                    - backend-changed.true
-                    - frontend-changed.true
-                    - rust-changed.true
-                    - infra-changed.true
+                needs: [browser-changed.true, rust-changed.true]
                 join: active
             build:
                 needs:

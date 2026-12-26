@@ -676,6 +676,8 @@
               "**/*.cjs",
               "**/*.ts",
               "**/*.tsx",
+              "**/*.mts",
+              "**/*.cts",
               "**/*.html",
               "**/*.css"
             ]
@@ -720,6 +722,65 @@
             ]
           },
           "id": "ci-changed",
+          "needs": [],
+          "type": "decision"
+        },
+        {
+          "checkpoint": {},
+          "condition": {
+            "changed": [
+              "qg.yaml",
+              "Makefile",
+              ".github/**",
+              ".quality-graph/**",
+              "scripts/**",
+              "ci/**",
+              "pyproject.toml",
+              "uv.lock",
+              "server/app/**",
+              "server/migrations/**",
+              "server/postgres/**",
+              "server/*",
+              "common/**",
+              "web/src/**",
+              "web/public/**",
+              "web/e2e/**",
+              "web/index.html",
+              "web/package.json",
+              "web/tsconfig*.json",
+              "web/vite.config.*",
+              "web/playwright.config.*",
+              "web/.env*",
+              "docs/*.md",
+              "deploy/**",
+              ".dockerignore",
+              "tools/frontend-perf/**"
+            ]
+          },
+          "id": "browser-changed",
+          "needs": [],
+          "type": "decision"
+        },
+        {
+          "checkpoint": {},
+          "condition": {
+            "changed": [
+              "qg.yaml",
+              "Makefile",
+              ".github/**",
+              ".quality-graph/**",
+              "scripts/**",
+              "ci/**",
+              "pyproject.toml",
+              "uv.lock",
+              "server/tests/**/*.py",
+              "web/src/**/*.test.ts",
+              "web/src/**/*.test.tsx",
+              "web/e2e/**/*.spec.ts",
+              "web/e2e/**/*.spec.tsx"
+            ]
+          },
+          "id": "test-files-changed",
           "needs": [],
           "type": "decision"
         },
@@ -818,13 +879,15 @@
           "needs": [
             "backend-changed",
             "rust-changed",
-            "python-changed"
+            "python-changed",
+            "style-changed"
           ],
           "operation": "type-casts",
           "ports": {
             "backend-changed": true,
             "python-changed": true,
-            "rust-changed": true
+            "rust-changed": true,
+            "style-changed": true
           }
         },
         {
@@ -908,35 +971,24 @@
           "id": "test-slow",
           "joinActive": true,
           "needs": [
-            "backend-changed",
-            "frontend-changed",
-            "rust-changed",
-            "infra-changed"
+            "browser-changed",
+            "rust-changed"
           ],
           "operation": "test-slow",
           "ports": {
-            "backend-changed": true,
-            "frontend-changed": true,
-            "infra-changed": true,
+            "browser-changed": true,
             "rust-changed": true
           }
         },
         {
           "checkpoint": {},
           "id": "flaky-tests",
-          "joinActive": true,
           "needs": [
-            "backend-changed",
-            "frontend-changed",
-            "rust-changed",
-            "infra-changed"
+            "test-files-changed"
           ],
           "operation": "flaky-tests",
           "ports": {
-            "backend-changed": true,
-            "frontend-changed": true,
-            "infra-changed": true,
-            "rust-changed": true
+            "test-files-changed": true
           }
         },
         {
@@ -944,16 +996,12 @@
           "id": "frontend-performance",
           "joinActive": true,
           "needs": [
-            "backend-changed",
-            "frontend-changed",
-            "rust-changed",
-            "infra-changed"
+            "browser-changed",
+            "rust-changed"
           ],
           "operation": "frontend-performance",
           "ports": {
-            "backend-changed": true,
-            "frontend-changed": true,
-            "infra-changed": true,
+            "browser-changed": true,
             "rust-changed": true
           }
         },
@@ -1566,7 +1614,7 @@
       "trigger": "pull-request"
     }
   },
-  "graphDigest": "c8ef6b77e67d6dfdd62dc96d591c3727d55c30b21ba339863450211b9bfc0a43",
+  "graphDigest": "1e49060c1e99f5819686a2743e406e2c0f11289ef464a4f98ef934997c349d0f",
   "graphVersion": 0,
   "labels": {
     "enabled": true,
