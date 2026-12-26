@@ -108,9 +108,12 @@ CREATE TABLE IF NOT EXISTS transactions (
   hidden INTEGER NOT NULL DEFAULT 0, -- excluded everywhere but kept for sync dedup
   currency TEXT NOT NULL DEFAULT '',
   card TEXT NOT NULL DEFAULT '',
-  bank_operation TEXT
+  bank_operation TEXT,
+  import_account_id INTEGER REFERENCES accounts (id) ON DELETE SET NULL,
+  import_hash TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_tx_date ON transactions (date);
+CREATE INDEX IF NOT EXISTS idx_tx_import_account ON transactions (import_account_id);
 CREATE INDEX IF NOT EXISTS idx_tx_hash ON transactions (hash);
 CREATE INDEX IF NOT EXISTS idx_tx_category ON transactions (category_id);
 CREATE INDEX IF NOT EXISTS idx_tx_account ON transactions (account_id);
