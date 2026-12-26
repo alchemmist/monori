@@ -11,7 +11,14 @@ source_file="$work/.github/workflows/quality-graph-push.yml"
 [[ $(grep -c 'SOCRAT_COMPUTE_TOKEN' "$source_file") == 1 ]]
 [[ $(grep -c 'actions/upload-artifact@v7$' "$source_file") == 1 ]]
 if grep -Eq 'actions/checkout@|^    environment:|pull_request' "$source_file"; then exit 1; fi
+[[ $(grep -c '^      - main$' "$source_file") == 1 ]]
+[[ $(grep -c '^  cancel-in-progress: true$' "$source_file") == 1 ]]
 sed -e '1d' -e 's/^name: Quality Graph (push)$/name: Socrat Compute probe/' \
+  -e '/^      - main$/a\
+    paths:\
+      - ci/compute/**\
+      - .github/workflows/socrat-compute.yml' \
+  -e 's/^  cancel-in-progress: true$/  cancel-in-progress: false/' \
   -e '/^  compute-probe:$/a\
     environment: socrat-compute' \
   -e 's|actions/upload-artifact@v7$|actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9|' \

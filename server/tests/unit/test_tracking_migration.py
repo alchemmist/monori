@@ -54,7 +54,7 @@ def test_upgrade_clears_only_live_transfer_categories(tmp_path: Path) -> None:
     path = tmp_path / "transfers.db"
     seed_refund_history(path)
     config = _alembic_config(path)
-    command.upgrade(config, "0044")
+    command.upgrade(config, "0045")
     with closing(sqlite3.connect(path)) as connection, connection:
         connection.executescript("""
             INSERT INTO accounts (id,user_id,name,off_budget) VALUES (11,1,'Vault',1);
@@ -74,4 +74,4 @@ def test_upgrade_clears_only_live_transfer_categories(tmp_path: Path) -> None:
             "SELECT out_category_id,in_category_id FROM transfers WHERE id='legacy'"
         ).fetchone() == (2, None)
     with pytest.raises(RuntimeError, match="Split transfers across the budget boundary"):
-        command.downgrade(config, "0044")
+        command.downgrade(config, "0045")

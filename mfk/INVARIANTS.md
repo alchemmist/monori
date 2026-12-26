@@ -1,6 +1,6 @@
 # MFK 0.2 — snapshot contract 1, rules snapshot-4
 
-Rules `snapshot-4` keep the purchase-period refund treatment from `snapshot-3` and adjust available funds for transfers across the budget boundary. Migration 0045 clears live transfer categories. The [snapshot cases](tests/scenarios/snapshots.json) are executable examples, including exact expected JSON pointer values. Use `jq '.[0].facts' mfk/tests/scenarios/snapshots.json | target/release/mfk-cli calculate` for an explained split purchase.
+Rules `snapshot-4` keep the purchase-period refund treatment from `snapshot-3` and adjust available funds for transfers across the budget boundary. Migration 0046 clears live transfer categories. The [snapshot cases](tests/scenarios/snapshots.json) are executable examples, including exact expected JSON pointer values. Use `jq '.[0].facts' mfk/tests/scenarios/snapshots.json | target/release/mfk-cli calculate` for an explained split purchase.
 
 ## Budget fields
 

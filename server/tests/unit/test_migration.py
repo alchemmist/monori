@@ -20,7 +20,7 @@ from monori.server.tests.refund_history import add_part_link, seed_refund_histor
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-HEAD = "0045"
+HEAD = "0046"
 assert LEGACY_REVISIONS[-1] == "0006"
 
 OLD_SCHEMA = """
@@ -995,3 +995,20 @@ def test_ledger_revision_downgrade_removes_only_the_marker(tmp_path: pathlib.Pat
         assert "ledger_revision" not in {row[1] for row in db.execute("PRAGMA table_info(users)")}
         assert not db.execute("SELECT 1 FROM sqlite_schema WHERE name GLOB 'ledger_*'").fetchall()
     command.upgrade(cfg, "0042")
+
+
+def test_import_identity_backfill(tmp_path: pathlib.Path) -> None:
+    path = tmp_path / "imports.db"
+    _make_old_db(path)
+    with closing(connect(path)) as db:
+        assert (
+            db.execute(
+                "SELECT COUNT(*) FROM transactions "
+                "WHERE import_account_id=account_id AND import_hash=hash"
+            ).fetchone()[0]
+            == 2
+        )
+        db.execute("UPDATE transactions SET hash='edited' WHERE id=1")
+        db.commit()
+    with pytest.raises(RuntimeError, match="Archive changed CSV identities"):
+        command.downgrade(_alembic_config(path), "0044")

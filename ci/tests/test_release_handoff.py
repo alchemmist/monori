@@ -20,11 +20,16 @@ def test_main_runs_review_graph_before_building_images() -> None:
     graph = yaml.safe_load((repository / "qg.yaml").read_text())
     assert checks == set(graph["dags"]["main-checks"]) - {"coverage-full"}
     assert set(jobs) == checks | {"coverage-full", "accept", "image"}
+    assert {node for node, job in jobs.items() if not job.get("needs")} == {"workflow-graph"}
     for node in checks:
         check = review[node]
-        assert jobs[node].get("needs", []) == [
-            dep for dep in check.get("needs", []) if dep in checks
-        ]
+        expected = {
+            parent
+            for dep in check.get("needs", [])
+            for parent in ([dep] if dep in checks else review[dep]["needs"])
+            if parent in checks
+        }
+        assert set(jobs[node].get("needs", [])) == expected
         assert jobs[node]["env"]["QG_OPERATION_ID"] == check["env"]["QG_OPERATION_ID"]
         if "BASE" in check["env"]:
             assert "github.event.before" in jobs[node]["env"]["BASE"]
