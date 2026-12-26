@@ -99,7 +99,6 @@ def _captcha_image(widget: sync_api.Locator, previous: bytes | None) -> bytes:
     image = widget.content_frame.locator(_CAPTCHA_IMAGE)
     deadline = monotonic() + 8
     while monotonic() < deadline:
-        # Refresh can replace the image node between the load check and the capture.
         with contextlib.suppress(PlaywrightError):
             if image.evaluate("img => img.complete && img.naturalWidth > 0", timeout=2000):
                 png = image.screenshot(
