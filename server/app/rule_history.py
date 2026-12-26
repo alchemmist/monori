@@ -55,7 +55,6 @@ def history_seed(c: DatabaseConnection, uid: int, engine: Engine) -> bytes:
             (uid,),
         )
     ]
-    # Rules are not part of ledger_revision. Include the draft itself, not just its base revision.
     state = (
         "history:v1",
         uid,

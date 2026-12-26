@@ -13,7 +13,7 @@ vi.mock("./pages/DashboardLayout.jsx", () => {
 vi.mock("./components/TabHost.jsx", () => ({ default: () => null }));
 afterEach(() => setPath("/"));
 
-it("warms the dashboard chunk only on entry, before history allows the page to mount", async () => {
+it("warms on dashboard hover but not other links, before history allows mounting", async () => {
     resetStore();
     localStorage.clear();
     setPath("/budget");
@@ -32,7 +32,12 @@ it("warms the dashboard chunk only on entry, before history allows the page to m
     await act(async () => {
         await vi.dynamicImportSettled();
     });
+    await user.hover(screen.getByRole("link", { name: "Transactions" }));
+    await vi.dynamicImportSettled();
     expect(loaded).not.toHaveBeenCalled();
+    await user.hover(screen.getByRole("link", { name: "Dashboard" }));
+    await vi.dynamicImportSettled();
+    expect(loaded).toHaveBeenCalledTimes(1);
     act(() =>
         useStore.setState({
             snapshot: { ...snapshot, transactionsTotal: 1 },

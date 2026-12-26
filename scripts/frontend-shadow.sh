@@ -15,7 +15,7 @@ mkdir -p reports
 npm install --no-audit --no-fund --ignore-scripts --prefix tools/frontend-perf
 (
   cd tools/frontend-perf
-  node --test absolute.test.mjs
+  node --test absolute.test.mjs desktop.test.mjs
   ./node_modules/.bin/playwright install --with-deps chromium
 )
 trap '"${compose[@]}" down --volumes --timeout 5' EXIT
