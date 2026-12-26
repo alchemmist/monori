@@ -232,6 +232,11 @@ export default function ImportDialog({ onClose }: { onClose: () => void }) {
                                             ) : (
                                                 <Txt tone="warning">uncategorized</Txt>
                                             )}
+                                            {(r.comment ?? "") !== "" && r.duplicate !== true && (
+                                                <Txt tone="secondary" caption block>
+                                                    Comment: {r.comment}
+                                                </Txt>
+                                            )}
                                         </td>
                                     </tr>
                                 ))}

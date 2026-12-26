@@ -141,6 +141,7 @@ class ImportRow:
     duplicate: bool = False
     hash: str = ""
     currency: str = ""
+    comment: str = ""
 
     @overload
     def __getitem__(self, key: Literal["date"]) -> str: ...

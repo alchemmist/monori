@@ -1,12 +1,18 @@
 # Copyright (c) 2026
+import sqlite3
 from collections.abc import Sequence
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 
 import pytest
 from fastapi.testclient import TestClient
 from httpx2 import Response
 from pydantic import TypeAdapter
 
-from monori.server.app.deps import IdResponse
+from monori.server.app import ingest
+from monori.server.app.db_types import DatabaseConnection
+from monori.server.app.deps import IdResponse, conn
+from monori.server.app.routers import imports
 from monori.server.app.routers.imports import (
     MAX_STATEMENT_TEXT,
     DuplicatesResponse,
@@ -278,8 +284,130 @@ def test_csv_metadata_survives_browser_commit(api: Api, client: TestClient) -> N
     row = client.post("/api/import/preview", json={"text": text}).json()["rows"][0]
     assert row["card"] == "*0021"
     row["bankCategory"] = row.pop("bank_category")
-    payload = {"accountId": api.default_account(), "rows": [row]}
+    payload = {"accountId": api.account("USD", AccountOptions(currency="USD")), "rows": [row]}
     assert counts(client.post("/api/import/commit", json=payload))["inserted"] == 1
     saved = client.get("/api/transactions").json()["rows"][0]
     assert saved["bankCategory"] == "Transport"
     assert (saved["amount"], saved["currency"], saved["card"]) == (-1000, "USD", "*0021")
+
+
+def test_ambiguous_suffix_and_incompatible_card_need_an_account(
+    api: Api, client: TestClient
+) -> None:
+    api.account("A", AccountOptions(card_tails=["11222947"]))
+    api.account("B", AccountOptions(card_tails=["33442947"]))
+    usd = api.account("USD", AccountOptions(card_tails=["1111"], currency="USD"))
+    text = api.statement.replace("*1", "*2947", 1).replace("*1\t", "*1111\t")
+    rows = client.post("/api/import/preview", json={"text": text}).json()["rows"]
+    assert [r["accountId"] for r in rows] == [None, None]
+    result = client.post("/api/import/commit", json={"rows": rows, "accountId": usd})
+    assert result.status_code == 400
+    assert "currency" in result.json()["detail"]
+    assert not api.snapshot().transactions
+
+
+def test_account_change_requires_review_and_preserves_overrides(
+    api: Api, client: TestClient
+) -> None:
+    a = api.account("A", AccountOptions(card_tails=["2947"]))
+    b = api.account("B")
+    group = api.group("Expenses")
+    food = api.category("Food", group)
+    travel = api.category("Travel", group)
+    rules = [
+        {
+            "id": name,
+            "name": name,
+            "enabled": True,
+            "category": category,
+            "comment": comment,
+            "when": {
+                "mode": "all",
+                "nodes": [{"field": "account", "op": "equals", "value": str(account)}],
+            },
+        }
+        for name, account, category, comment in [
+            ("a", a, food, ""),
+            ("loser", a, travel, "losing comment"),
+            ("b", b, travel, "on B"),
+        ]
+    ]
+    assert client.put("/api/rules", json={"revision": 0, "rules": rules}).status_code == 200
+    text = api.statement.replace("*1", "*2947", 1).replace("*1\t", "*0000\t")
+    rows = client.post("/api/import/preview", json={"text": text}).json()["rows"]
+    assert [(r["accountId"], r["categoryId"], r["comment"]) for r in rows] == [
+        (a, food, ""),
+        (None, None, ""),
+    ]
+    for row in rows:
+        row["accountId"] = b
+    assert client.post("/api/import/commit", json={"rows": rows}).status_code == 409
+    assert not api.snapshot().transactions
+    checked = client.post("/api/import/duplicates", json={"rows": rows}).json()
+    assert checked["predictions"] == [{"categoryId": travel, "comment": "on B"}] * 2
+    for row, prediction in zip(rows, checked["predictions"], strict=True):
+        row.update(prediction, predictedCategoryId=prediction["categoryId"])
+    overrides = [
+        dict(rows[0], categoryManual=True, categoryId=choice) for choice in (food, None, travel)
+    ]
+    result = client.post("/api/import/commit", json={"rows": rows + overrides})
+    assert counts(result) == {"inserted": 5, "skipped": 0}
+    saved = api.snapshot().transactions
+    assert all(t.account_id == b for t in saved)
+    assert sorted((t.category_id or 0, t.comment) for t in saved) == sorted(
+        [(travel, "on B")] * 2 + [(food, ""), (0, ""), (travel, "")]
+    )
+
+
+def test_comment_change_requires_new_preview(api: Api, client: TestClient) -> None:
+    food = api.category("Food", api.group("Expenses"))
+    rule = {
+        "id": "a",
+        "name": "A",
+        "enabled": True,
+        "category": food,
+        "comment": "reviewed",
+        "when": {
+            "mode": "all",
+            "nodes": [{"field": "description", "op": "contains", "value": "lenta"}],
+        },
+    }
+    assert client.put("/api/rules", json={"revision": 0, "rules": [rule]}).status_code == 200
+    body = {"text": api.statement, "accountId": api.default_account()}
+    rows = client.post("/api/import/preview", json=body).json()["rows"]
+    assert rows[0]["comment"] == "reviewed"
+    rule["comment"] = "changed"
+    assert client.put("/api/rules", json={"revision": 1, "rules": [rule]}).status_code == 200
+    assert client.post("/api/import/commit", json={"rows": rows}).status_code == 409
+    assert not api.snapshot().transactions
+    rows = client.post("/api/import/preview", json=body).json()["rows"]
+    assert client.post("/api/import/commit", json={"rows": rows}).status_code == 200
+    assert {t.comment for t in api.snapshot().transactions} == {"changed", ""}
+
+
+def test_concurrent_commits_discount_the_same_occurrences_once(
+    api: Api, client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    category = api.category("Shop", api.group("Expenses"), "lenta")
+    row = api.preview(api.statement)[0]
+    gate = Barrier(2, timeout=5)
+    original_counts = ingest.existing_hash_counts
+
+    def connect_together() -> DatabaseConnection:
+        connection = conn()
+        gate.wait()
+        return connection
+
+    def locked_counts(c: DatabaseConnection, account_id: int) -> dict[str, int]:
+        assert isinstance(c, sqlite3.Connection)
+        assert c.in_transaction
+        return original_counts(c, account_id)
+
+    monkeypatch.setattr(imports, "_connection", connect_together)
+    monkeypatch.setattr(ingest, "existing_hash_counts", locked_counts)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        submissions = [pool.submit(commit, client, api, [row, row]) for _ in range(2)]
+        results = [submission.result() for submission in submissions]
+    assert sorted(result["inserted"] for result in results) == [0, 2]
+    assert sorted(result["skipped"] for result in results) == [0, 2]
+    assert [tx.category_id for tx in api.snapshot().transactions] == [category, category]

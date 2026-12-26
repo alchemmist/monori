@@ -20,7 +20,7 @@ import logging
 import os
 import secrets
 import threading
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator
 from contextlib import ExitStack, closing, contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -36,6 +36,7 @@ from monori.common import JsonObject
 from monori.server.app import crypto, live, preview_storage, sync_lease, sync_schedule
 from monori.server.app import db as dbmod
 from monori.server.app.auth import AuthenticatedUser, current_user
+from monori.server.app.card_routing import card_digits, card_routes
 from monori.server.app.connectors import base as connectors
 from monori.server.app.connectors.base import (
     ConnectorChallenge,
@@ -263,7 +264,7 @@ def _linked_accounts(c: dbmod.DatabaseConnection, cid: int, uid: int) -> list[Li
         LinkedAccount(row_int(r, "id"), row_str(r, "name"), row_optional_str(r, "bank_ref"))
         for r in c.execute(
             "SELECT id, name, bank_ref FROM accounts"
-            " WHERE connection_id=? AND user_id=? ORDER BY sort, id",
+            " WHERE connection_id=? AND user_id=? AND archived=0 ORDER BY sort, id",
             (cid, uid),
         )
     ]
@@ -364,65 +365,40 @@ def _fail(c: dbmod.DatabaseConnection, row: ConnectionRow, error: Exception) -> 
     raise HTTPException(502, message) from error
 
 
-def _card_digits(card: str) -> str:
-    return "".join(ch for ch in card if ch.isdigit())
-
-
-def _match_tail(bound: Mapping[str, set[int]], digits: str) -> str | None:
-    """
-    Handle The bound tail that identifies this card, by mutual suffix (a 4-digit.
-
-    statement tail must still match a longer stored tail and vice versa).
-    The longest — most specific — matching tail wins.
-    """
-    matches = [t for t in bound if digits.endswith(t) or t.endswith(digits)]
-    return max(matches, key=len) if matches else None
-
-
-def _card_bindings(c: dbmod.DatabaseConnection, uid: int) -> dict[str, set[int]]:
-    bound: dict[str, set[int]] = {}
-    for r in c.execute("SELECT id, card_tails FROM accounts WHERE user_id=? ORDER BY id", (uid,)):
-        for t in (row_optional_str(r, "card_tails") or "").split(","):
-            if t:
-                bound.setdefault(t, set()).add(row_int(r, "id"))
-    return bound
-
-
 def _route_rows(
     c: dbmod.DatabaseConnection,
     uid: int,
     default_account_id: int,
     rows: list[SyncRow],
+    *,
+    scoped: bool = False,
 ) -> tuple[dict[int, list[SyncRow]], dict[str, int]]:
-    """
-    Split synced rows between the user's accounts by their bound card tails.
-
-    (``accounts.card_tails``). Rows whose tail is not bound anywhere — or is.
-    bound to several accounts, which makes routing ambiguous — stay on the
-    synced account; when the feed mixes several cards, those tails are
-    reported back so the user can fix the bindings instead of silently merging.
-    """
-    bound = _card_bindings(c, uid)
+    """Route only to a unique active owner; report ambiguity even for a single card."""
+    routes = card_routes(c, uid)
+    if default_account_id not in routes.currencies:
+        msg = "The synced account is no longer active. Check the connection and retry."
+        raise PublicConnectorError(msg)
     routed: dict[int, list[SyncRow]] = {}
     unmapped: dict[str, int] = {}
     seen_tails = set()
+    ambiguous = False
     for row in rows:
-        digits = _card_digits(row.card)
+        digits = "" if scoped else card_digits(row.card)
         tail = digits[-4:]
+        owners = routes.owners(digits)
+        target = next(iter(owners)) if len(owners) == 1 else default_account_id
+        if not routes.compatible(target, row.currency):
+            msg = (
+                "Transaction currency does not match the account. Check account and card bindings."
+            )
+            raise PublicConnectorError(msg)
         if tail:
             seen_tails.add(tail)
-        matched = _match_tail(bound, digits) if digits else None
-        owners = bound.get(matched, set()) if matched else set()
-        if len(owners) == 1:
-            target = next(iter(owners))
-        else:
-            target = default_account_id
-            if tail:
+            if len(owners) != 1:
+                ambiguous |= len(owners) > 1
                 unmapped[tail] = unmapped.get(tail, 0) + 1
         routed.setdefault(target, []).append(row)
-    if len(seen_tails) <= 1:
-        unmapped = {}
-    return routed, unmapped
+    return routed, unmapped if ambiguous or len(seen_tails) > 1 else {}
 
 
 def _finish_account(
@@ -435,21 +411,18 @@ def _finish_account(
 
     if result.receipts is not None:
         raise HTTPException(502, "Unexpected receipt data for a bank account")
+    dbmod.begin_write(c)
     rows, redelivered = result.rows, 0
     manual = isinstance(result, PeriodResult)
     if not manual:
         if any(item.bank_operation for item in rows):
-            original = {account_id: rows} if scoped else _route_rows(c, uid, account_id, rows)[0]
+            original, _ = _route_rows(c, uid, account_id, rows, scoped=scoped)
             pending = [(target, item) for target, items in original.items() for item in items]
             fill_missing_details(c, pending, set(), source=(uid, row.id, account_id))
         other_product = {"split": "yandex_pay", "yandex_pay": "split"}.get(row.bank)
         counts = historical_day_counts(c, uid, exclude_bank=other_product)
         rows, redelivered = drop_already_present(rows, counts)
-    unmapped: dict[str, int]
-    if scoped:
-        routed, unmapped = {account_id: rows}, {}
-    else:
-        routed, unmapped = _route_rows(c, uid, account_id, rows)
+    routed, unmapped = _route_rows(c, uid, account_id, rows, scoped=scoped)
     routed.setdefault(account_id, [])
     deltas = period_deltas(c, routed, uid=uid, cid=row.id, source_id=account_id) if manual else {}
     summaries: list[AccountSyncSummary] = []
@@ -908,7 +881,7 @@ def _freeze_sources(
                 " VALUES (?,?,?,?)",
                 (account.id, uid, cid, generations[account.id]),
             )
-    cards = _card_bindings(c, uid)
+    cards = card_routes(c, uid).bindings
     ids = [account.id for account in selected]
     fingerprint = _fingerprint(ids, generations, cards)
     sources = manual_sync.Sources(uid, cid, ids, fingerprint)
@@ -1006,7 +979,7 @@ def _claim_manual(
         if (
             current.bindings != _bindings(accounts)
             or current.generations != _generations(context)
-            or current.cards != _card_bindings(context.connection, context.user_id)
+            or current.cards != card_routes(context.connection, context.user_id).bindings
             or context.row.pending_account_id != current.deliveries[len(current.periods)].account_id
             or context.row.status != ConnectionStatus.AWAITING_SMS
         ):
@@ -1446,7 +1419,7 @@ def _check_current(context: SyncContext, run: _ManualRun) -> None:
         or sync_lease.owner(context.connection, cid) != run.token
         or run.generations != _generations(context)
         or _bindings(_linked_accounts(context.connection, cid, uid)) != run.bindings
-        or run.cards != _card_bindings(context.connection, uid)
+        or run.cards != card_routes(context.connection, uid).bindings
     ):
         raise HTTPException(409, "sync cancelled or account mapping changed")
 
@@ -1714,6 +1687,8 @@ def submit_sms(
             raise HTTPException(400, "no accounts are linked to this connection")
         try:
             result = get_runner().resume(cid, body.code)
+            context = SyncContext(c, row, {}, None, uid)
+            results, unmapped = _finish_account(context, pending_id, result)
         except NoPendingLoginError as e:
             raise HTTPException(409, "no login awaiting a code") from e
         except SmsRequiredError as error:
@@ -1725,9 +1700,8 @@ def submit_sms(
                 challenge=error.challenge,
             )
         except ConnectorError as e:
+            c.rollback()
             _fail(c, row, e)
-        context = SyncContext(c, row, {}, None, uid)
-        results, unmapped = _finish_account(context, pending_id, result)
         c.commit()
         session = result.session or crypto.decrypt(row.session_encrypted)
         ids = [a.id for a in accounts]
@@ -1952,7 +1926,7 @@ def set_schedule(
             raise HTTPException(409, "confirmation required")
         ids = [a.id for a in accounts]
         manual_sync.resolve(c, manual_sync.Sources(uid, cid, ids, ""), intent, caps)
-        bindings = _fingerprint(ids, _generations(context), _card_bindings(c, uid))
+        bindings = _fingerprint(ids, _generations(context), card_routes(c, uid).bindings)
         sync_schedule.save(
             c, manual_sync.Sources(uid, cid, ids, bindings), caps.timezone.key, interval.hours
         )

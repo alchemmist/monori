@@ -431,6 +431,12 @@ def test_finish_account_asks_the_transfer_detector_about_the_owner(
         seen.append(uid)
         return [], []
 
+    c.execute(
+        "INSERT INTO users (id, email, email_canonical, password_hash, created_at)"
+        " VALUES (7, 'owner@e.co', 'owner@e.co', 'h', 't')"
+    )
+    c.execute("UPDATE bank_connections SET user_id=7 WHERE id=1")
+    c.execute("UPDATE accounts SET user_id=7 WHERE id=2")
     monkeypatch.setattr(conns, "detect", spy)
     _finish_account(SyncContext(c, _connection_row(), {}, None, 7), 2, SyncResult(rows=[]))
     assert seen == [7]
