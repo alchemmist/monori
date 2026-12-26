@@ -237,6 +237,42 @@ describe("deletes reach the server before the snapshot is trimmed", () => {
     });
 });
 
+describe("remote category edits with stale saved transfer categories", () => {
+    beforeEach(() => {
+        useStore.setState({ snapshot: buildSnapshot({ transfers: [{ outCategoryId: 2 }] }) });
+    });
+
+    it("applies a group change accepted by the server", async () => {
+        const patch = vi.spyOn(api, "patchCategory").mockResolvedValue({});
+        await useStore.getState().patchCategory(2, { groupId: 1 });
+        expect(patch).toHaveBeenCalledExactlyOnceWith(2, { groupId: 1 });
+        expect(snap().categories.find((c) => c.id === 2)?.groupId).toBe(1);
+    });
+
+    it("submits a cross-direction drop for server validation", async () => {
+        const patch = vi.spyOn(api, "patchCategory").mockResolvedValue({});
+        const reorder = vi.spyOn(api, "reorderCategories").mockResolvedValue({});
+        await useStore.getState().moveCategory(2, 1, [2, 1, 3]);
+        expect(patch).toHaveBeenCalledExactlyOnceWith(2, { groupId: 1 });
+        expect(reorder).toHaveBeenCalledExactlyOnceWith([2, 1, 3]);
+        expect(snap().categories.find((c) => c.id === 2)).toMatchObject({ groupId: 1, sort: 1 });
+    });
+
+    it("applies a merge accepted by the server", async () => {
+        const merge = vi.spyOn(api, "mergeCategory").mockResolvedValue({});
+        await useStore.getState().mergeCategory(2, 1);
+        expect(merge).toHaveBeenCalledExactlyOnceWith(2, 1);
+        expect(snap().categories.map((c) => c.id)).toEqual([1, 3]);
+    });
+
+    it("applies a group kind accepted by the server", async () => {
+        const patch = vi.spyOn(api, "patchGroup").mockResolvedValue({});
+        await useStore.getState().patchGroup(2, { kind: "income" });
+        expect(patch).toHaveBeenCalledExactlyOnceWith(2, { kind: "income" });
+        expect(snap().groups.find((g) => g.id === 2)?.kind).toBe("income");
+    });
+});
+
 describe("moveCategory outside the demo", () => {
     it("moves a category into goals with its target in one patch", async () => {
         const patch = vi.spyOn(api, "patchCategory").mockResolvedValue({});

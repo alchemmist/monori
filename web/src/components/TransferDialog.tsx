@@ -26,28 +26,9 @@ export default function TransferDialog({
     const date = dateField.value;
     const [comment, setComment] = useState("");
     const [busy, setBusy] = useState(false);
-    const [category, setCategory] = useState("");
-    const fromTracking = active.find((a) => String(a.id) === from)?.offBudget === true;
-    const toTracking = active.find((a) => String(a.id) === to)?.offBudget === true;
-    const crossesBudget = fromTracking !== toTracking;
     if (!snapshot) throw new Error("Transfer requires a loaded snapshot");
-    const groups = new Map(snapshot.groups.map((g) => [g.id, g.kind]));
-    const categories = snapshot.categories.filter(
-        (c) =>
-            !c.archived &&
-            (fromTracking
-                ? groups.get(c.groupId) === "income"
-                : ["expense", "goal"].includes(groups.get(c.groupId) ?? "")),
-    );
-    const categoryValid = categories.some((c) => String(c.id) === category);
-
     const amountKop = parseRub(amount) ?? 0;
-    const valid =
-        date !== "" &&
-        active.length >= 2 &&
-        from !== to &&
-        amountKop > 0 &&
-        (!crossesBudget || categoryValid);
+    const valid = date !== "" && active.length >= 2 && from !== to && amountKop > 0;
 
     const apply = async () => {
         if (!valid) return;
@@ -59,7 +40,6 @@ export default function TransferDialog({
                 amount: amountKop,
                 date: `${date}T12:00:00`,
                 comment: comment.trim(),
-                ...(crossesBudget ? { categoryId: +category } : {}),
             });
             notify({ title: "Transfer created", theme: "success" });
             onClose();
@@ -89,21 +69,6 @@ export default function TransferDialog({
                     data={options}
                 />
                 <FSelect label="To" value={to === "" ? null : to} onChange={setTo} data={options} />
-                {crossesBudget && (
-                    <>
-                        <FSelect
-                            label={fromTracking ? "Income category" : "Budget category"}
-                            value={categoryValid ? category : null}
-                            onChange={setCategory}
-                            data={categories.map((c) => ({ value: String(c.id), label: c.name }))}
-                        />
-                        <Txt tone="secondary" caption>
-                            {fromTracking
-                                ? "This transfer adds income to your available budget."
-                                : "This transfer spends from the selected budget category."}
-                        </Txt>
-                    </>
-                )}
                 <FAmountInput label="Amount" value={amount} onChange={setAmount} autoFocus />
                 <DateField label="Date" field={dateField} />
                 <FTextInput

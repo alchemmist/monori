@@ -6,6 +6,7 @@ import time
 from contextlib import closing
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
+from unittest.mock import patch
 from uuid import UUID
 
 import pytest
@@ -20,7 +21,7 @@ from monori.server.tests.refund_history import add_part_link, seed_refund_histor
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-HEAD = "0045"
+HEAD = "0046"
 assert LEGACY_REVISIONS[-1] == "0006"
 
 OLD_SCHEMA = """
@@ -187,6 +188,70 @@ def test_bootstrap_recovers_after_schema_creation_before_stamp(
     conn = connect(db_path)
     try:
         assert _revision(conn) == HEAD
+    finally:
+        conn.close()
+
+
+def test_explicit_sqlite_upgrade_is_isolated_from_postgres(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    url = "postgresql://localhost/monori"
+    monkeypatch.setenv("MONORI_DATABASE_URL", url)
+    path = tmp_path / "restore.db"
+    _make_old_db(path)
+    with patch.object(dbmod, "Connection") as postgres:
+        with closing(connect(path)) as restored:
+            assert _revision(restored) == HEAD
+        postgres.assert_not_called()
+        assert connect() is postgres.return_value
+        postgres.assert_called_once_with(url)
+
+
+def test_adopting_current_schema_clears_only_live_transfer_categories(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    path = tmp_path / "unstamped.db"
+    raw = sqlite3.connect(path)
+    try:
+        raw.executescript(SCHEMA_PATH.read_text())
+        raw.executescript("""
+            INSERT INTO accounts (id,name) VALUES (10,'Cash'),(11,'Vault');
+            INSERT INTO transactions (id,date,amount,account_id,category_id,transfer_id,hash)
+            VALUES (1,'2026-01-03',-100,10,1,'legacy','out'),
+                   (2,'2026-01-03',100,11,NULL,'legacy','in'),
+                   (3,'2026-01-04',-50,10,1,NULL,'purchase');
+            INSERT INTO transfers (id,user_id,out_tx_id,in_tx_id,out_category_id,created_at)
+            VALUES ('legacy',1,1,2,2,'2026-01-03');
+        """)
+    finally:
+        raw.close()
+
+    def fail_stamp(_cfg: Config, _revision: str) -> None:
+        message = "injected stamp failure"
+        raise RuntimeError(message)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(command, "stamp", fail_stamp)
+        with pytest.raises(RuntimeError, match="injected stamp failure"):
+            connect(path)
+    raw = sqlite3.connect(path)
+    try:
+        assert raw.execute("SELECT category_id FROM transactions WHERE id=1").fetchone() == (1,)
+        assert raw.execute("SELECT out_category_id FROM transfers").fetchone() == (2,)
+    finally:
+        raw.close()
+    conn = connect(path)
+    try:
+        assert _revision(conn) == HEAD
+        assert [
+            row[0] for row in conn.execute("SELECT category_id FROM transactions ORDER BY id")
+        ] == [
+            None,
+            None,
+            1,
+        ]
+        assert conn.execute("SELECT out_category_id FROM transfers").fetchone()[0] == 2
     finally:
         conn.close()
 

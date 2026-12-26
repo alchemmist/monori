@@ -554,15 +554,8 @@ def _validate_transfer_patch(transaction: TransactionRecord, patch: TxPatch) -> 
         raise HTTPException(400, "split the transfer before changing its account")
     if patch.hidden is not None and patch.hidden != transaction.hidden:
         raise HTTPException(400, "split the transfer before changing its visibility")
-    if patch.category_id is not None and (
-        (transaction.category_id is None) != (patch.category_id == 0)
-    ):
-        raise HTTPException(
-            400,
-            "budget transfers require a category"
-            if transaction.category_id is not None
-            else "transfers must stay uncategorized",
-        )
+    if patch.category_id not in (None, 0):
+        raise HTTPException(400, "transfers must stay uncategorized")
 
 
 @router.patch("/{tx_id}")
@@ -1037,14 +1030,15 @@ def delete_transaction(
 def _check_selection(c: dbmod.DatabaseConnection, uid: int, body: BulkBody) -> None:
     if (
         body.action in ("categorize", "move")
+        and body.category_id not in (None, 0)
         and c.execute(
             "SELECT 1 FROM transactions t JOIN accounts a ON a.id=t.account_id"
             " WHERE a.user_id=? AND t.id IN (SELECT value FROM json_each(?))"
-            " AND t.transfer_id IS NOT NULL AND (t.category_id IS NULL) != (?=0) LIMIT 1",
-            (uid, json.dumps(body.ids), body.category_id or 0),
+            " AND t.transfer_id IS NOT NULL LIMIT 1",
+            (uid, json.dumps(body.ids)),
         ).fetchone()
     ):
-        raise HTTPException(400, "only the budget leg of a boundary transfer requires a category")
+        raise HTTPException(400, "transfers must stay uncategorized")
     if body.expected is None:
         return
     if len(body.expected) != len(body.ids):
