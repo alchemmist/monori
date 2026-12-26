@@ -1,4 +1,5 @@
 import fs from "node:fs/promises";
+import { waitForNavigationTarget } from "./navigation-ready.mjs";
 import { chromium } from "@playwright/test";
 import config from "./config.json" with { type: "json" };
 
@@ -34,6 +35,10 @@ try {
             }, token);
             await page.goto(new URL(scenario.startPath, baseURL).toString());
             await page.locator(".year-grid").waitFor({ timeout: 90000 });
+            // BudgetBootstrap paints a read-only grid before the real toolbar and
+            // the loader can still intercept input. Measure SPA navigation, not boot.
+            await page.getByText("Month", { exact: true }).last().waitFor({ timeout: 90000 });
+            await page.locator(".loader-overlay").waitFor({ state: "hidden", timeout: 90000 });
 
             await page.evaluate(() => performance.mark("monori-perf-navigation-start"));
             if (scenario.action === "month") {
@@ -41,7 +46,7 @@ try {
             } else {
                 await page.locator(".sidebar__item", { hasText: scenario.action }).first().click();
             }
-            await page.locator(scenario.readySelector).waitFor({ timeout: 90000 });
+            await waitForNavigationTarget(page, scenario.readySelector);
             await page.evaluate(
                 () =>
                     new Promise((resolve) => {
