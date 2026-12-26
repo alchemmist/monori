@@ -39,7 +39,7 @@ const previewSchema = z.object({
                     description: z.string(),
                     date: z.string(),
                     amount: z.number().int(),
-                    currency: z.string().min(1),
+                    currency: z.string(),
                     account_id: z.number().int(),
                     category_id: z.number().nullable(),
                 })
@@ -96,7 +96,7 @@ function decimal(magnitude: string) {
 }
 export function previewAmount(amount: number, currency: string) {
     const value = decimal(String(Math.abs(amount))).replace(".", ",");
-    return `${amount < 0 ? "-" : ""}${groupAmount(value)} ${currency}`;
+    return `${amount < 0 ? "-" : ""}${groupAmount(value)} ${currency.trim() || "(unknown currency)"}`;
 }
 export function amounts(g: Group, encode: boolean): Group {
     return {

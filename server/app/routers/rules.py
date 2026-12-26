@@ -157,7 +157,14 @@ def check(engine: Engine, body: Rules) -> None:
     """
     if body.revision != engine.document.revision:
         raise HTTPException(409, "Rules changed. Reload and try again.")
-    if not body.account_ids() <= engine.accounts:
+    if not body.account_ids() <= engine.accounts and any(
+        rule not in engine.document.rules
+        and any(
+            term.field == "account" and int(term.value) not in engine.accounts
+            for term in rule.when.conditions()
+        )
+        for rule in body.rules
+    ):
         raise HTTPException(422, "Choose an existing account for every account condition.")
     if any(
         term.op == "year" and term.value == "0000"

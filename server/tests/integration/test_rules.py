@@ -3,9 +3,12 @@
 Rules API and history safety.
 """
 
+from contextlib import closing
+
 import pytest
 from fastapi.testclient import TestClient
 
+from monori.server.app import db
 from monori.server.tests.conftest import Api, TransactionOptions, login_as
 
 pytestmark = pytest.mark.integration
@@ -331,3 +334,33 @@ def test_winner_owns_comment(api: Api, client: TestClient) -> None:
     }
     tx = api.snapshot().transactions[0]
     assert (tx.category_id, tx.comment) == (first, "")
+
+
+def test_repair_legacy_references_one_rule_at_a_time(api: Api, client: TestClient) -> None:
+    account = api.account("Old")
+    replacement = api.default_account()
+    category = api.category("Coffee", api.group("Costs"))
+    condition = {"field": "account", "op": "equals", "value": str(account)}
+    rules = [
+        {
+            "id": key,
+            "name": key,
+            "category": category,
+            "enabled": True,
+            "when": {"mode": "all", "nodes": [condition]},
+        }
+        for key in ("one", "two")
+    ]
+    saved = client.put("/api/rules", json={"revision": 0, "rules": rules}).json()
+    with closing(db.connect()) as c:
+        c.execute("DELETE FROM accounts WHERE id=?", (account,))
+        c.commit()
+    saved["rules"][0]["when"]["nodes"][0]["value"] = str(replacement)
+    assert client.post("/api/rules/preview", json=saved).status_code == 200
+    repaired = client.put("/api/rules", json=saved).json()
+    assert repaired["revision"] == 2
+    duplicate = {**repaired["rules"][1], "id": "three"}
+    repaired["rules"].append(duplicate)
+    assert client.put("/api/rules", json=repaired).status_code == 422
+    repaired["rules"] = repaired["rules"][:1]
+    assert client.put("/api/rules", json=repaired).status_code == 200
