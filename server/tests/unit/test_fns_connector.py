@@ -114,6 +114,16 @@ def test_invalid_credentials_do_not_touch_fns(
     assert not requests
 
 
+def test_open_history_is_rejected_before_contacting_fns(monkeypatch: pytest.MonkeyPatch) -> None:
+    requests = _responses(monkeypatch)
+    caps = replace(FnsConnector.capabilities, history="verified_end")
+    monkeypatch.setattr(FnsConnector, "capabilities", caps)
+    plan = PullPlan.resolve("all_available", datetime.now(UTC), caps)
+    with pytest.raises(ConnectorError, match="FNS receipt sync failed"):
+        FnsConnector({}, _SESSION).sync_receipts(plan)
+    assert not requests
+
+
 def test_manual_period_covers_both_days_across_overlapping_pages(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
