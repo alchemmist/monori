@@ -36,7 +36,7 @@ import {
     PersonGear,
 } from "@gravity-ui/icons";
 import { watchChanges } from "./live.js";
-import { useStore, isDemo, refreshLive } from "./store.js";
+import { useStore, isDemo, refreshLive, invalidateWarmedLedger } from "./store.js";
 import { showToast } from "./ui/notify.js";
 import { computeRange, budgetYears } from "./engine/budget.js";
 import RulesPage from "./pages/rules/RulesPage.jsx";
@@ -210,6 +210,11 @@ export default function App({
         ),
     );
     const deferredLoad = useRef(false);
+    // A rules write may finish after navigation, even after the workspace unmounts.
+    const deferRulesRefresh = useRef(rulesOnly);
+    useLayoutEffect(() => {
+        deferRulesRefresh.current = rulesOnly;
+    }, [rulesOnly]);
     const enter = useEffectEvent(() => {
         deferredLoad.current = rulesOnly;
         if (!rulesOnly && (demo || user)) void initialLoad(true);
@@ -408,7 +413,9 @@ export default function App({
                             active={page === "rules"}
                             onTabsChange={setRuleTabsOpen}
                             onLedgerChange={() => {
-                                if (rulesOnly) deferredLoad.current = true;
+                                if (useStore.getState().user?.id !== user?.id) return;
+                                invalidateWarmedLedger();
+                                if (deferRulesRefresh.current) deferredLoad.current = true;
                                 else void load({ preserveView: true });
                             }}
                         />
