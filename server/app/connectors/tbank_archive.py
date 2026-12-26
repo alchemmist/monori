@@ -6,6 +6,7 @@ import re
 from collections import Counter
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from dataclasses import dataclass, field
 from time import monotonic
 from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
@@ -17,6 +18,7 @@ from monori.server.app.connectors.playwright import Page, PlaywrightError
 from monori.server.app.connectors.tbank_feed import (
     SCROLL_BOTTOM,
     check_location,
+    sample_detail_refs,
     scope_issue,
 )
 from monori.server.app.sync_protocol import MAX_BATCH_BYTES, MAX_BATCH_ROWS
@@ -28,9 +30,13 @@ if TYPE_CHECKING:
 _START_POLLS = 40
 _IDLE_POLLS = 20
 _ARCHIVE_SECONDS = 360
+_MAX_RESPONSE_BYTES = 64 * 1024 * 1024
+_MIN_CONFIRMATIONS = 3
 
 
-def _detail(item: dict[str, object], account: str, stats: Counter[str]) -> SyncRow | None:
+def _detail(
+    item: dict[str, object], account: str, stats: Counter[str], alternate: set[str] | None = None
+) -> SyncRow | None:
     stats["candidates"] += 1
     if str(item.get("account", item.get("accountId", ""))) != account:
         stats["account"] += 1
@@ -43,9 +49,16 @@ def _detail(item: dict[str, object], account: str, stats: Counter[str]) -> SyncR
         stamp = stamp.get("milliseconds")
     identity = item.get("operationId", item.get("id"))
     ref = operation_ref("tbank", f"?operationId={identity}&operationTime={stamp}")
+    if not ref and alternate is not None and "operationId" in item:
+        ref = operation_ref("tbank", f"?operationId={item.get('id')}&operationTime={stamp}")
+        if ref:
+            alternate.add(ref)
+            stats["alternate_id"] += 1
     money = item.get("accountAmount") or item.get("amount")
     if not ref or not isinstance(money, dict):
-        stats["identity_or_amount"] += 1
+        stats["invalid_reference" if not ref else "invalid_amount"] += 1
+        if not re.fullmatch(r"[0-9]{13}", str(stamp)):
+            stats["invalid_time"] += 1
         return None
     row = _posting(item, money, ref)
     if row is None:
@@ -171,24 +184,39 @@ def _bank_json(request: "Request", stats: Counter[str]) -> object:
         return None
     body = response.body()
     if len(body) > MAX_BATCH_BYTES:
-        stats["oversize"] += 1
+        stats["large_response"] += 1
+    if len(body) > _MAX_RESPONSE_BYTES:
+        stats["response_limit"] += 1
         return None
     stats["json"] += 1
     data = json.loads(body, parse_float=str)
     _profile(data, stats)
+    if len(body) > MAX_BATCH_BYTES:
+        stats["large_candidates"] += sum(1 for _ in _operations(data))
     return data
 
 
 def _merge(
-    rows: dict[str, SyncRow | None], data: object, account: str, stats: Counter[str]
+    rows: dict[str, SyncRow | None],
+    data: object,
+    account: str,
+    stats: Counter[str],
+    alternate: set[str] | None = None,
 ) -> None:
     for item in _operations(data):
         if len(rows) >= MAX_BATCH_ROWS:
             break
-        row = _detail(item, account, stats)
+        row = _detail(item, account, stats, alternate)
         if row and row.bank_operation and rows.setdefault(row.bank_operation, row) != row:
             rows[row.bank_operation] = None
             stats["conflicts"] += 1
+
+
+@dataclass
+class _Scan:
+    rows: dict[str, SyncRow | None] = field(default_factory=dict)
+    stats: Counter[str] = field(default_factory=Counter)
+    alternate: set[str] = field(default_factory=set)
 
 
 @contextmanager
@@ -201,8 +229,8 @@ def archive_links(
     if not account or not (listen and remove):
         yield lambda: ()
         return
-    rows: dict[str, SyncRow | None] = {}
-    stats: Counter[str] = Counter()
+    scan = _Scan()
+    rows, stats = scan.rows, scan.stats
 
     def finished(request: "Request") -> None:
         if issue := scope_issue(page.url, expected):
@@ -215,7 +243,7 @@ def archive_links(
             if scope_issue(page.url, expected):
                 stats["scope_changed"] += 1
             else:
-                _merge(rows, data, account, stats)
+                _merge(rows, data, account, stats, scan.alternate)
         except (PlaywrightError, ValueError, RecursionError):
             stats["unreadable"] += 1
 
@@ -223,7 +251,7 @@ def archive_links(
     try:
 
         def collect() -> tuple[SyncRow, ...]:
-            result = _collect(page, expected, rows, cancelled)
+            result = _collect(page, expected, scan, cancelled)
             log.info(
                 "bank_sync bank=tbank stage=archive_initial unique=%d counts=%s",
                 len(rows),
@@ -240,13 +268,25 @@ def archive_links(
 
 
 def _collect(
-    page: Page, expected: str, rows: dict[str, SyncRow | None], cancelled: Callable[[], bool]
+    page: Page,
+    expected: str,
+    scan: _Scan,
+    cancelled: Callable[[], bool],
 ) -> tuple[SyncRow, ...]:
+    rows, alternate, stats = scan.rows, scan.alternate, scan.stats
     deadline = monotonic() + _ARCHIVE_SECONDS
     for _ in range(_START_POLLS):
         if rows or cancelled():
             break
         page.wait_for_timeout(250)
+    confirmed = False
+    if alternate and not cancelled():
+        samples = sample_detail_refs(page, expected)
+        matches = {ref for ref in samples & alternate if rows.get(ref)}
+        stats["route_confirmations"] = len(matches)
+        confirmed = len(matches) >= _MIN_CONFIRMATIONS and not (samples - rows.keys())
+        if not confirmed and alternate.issuperset(rows):
+            return ()
     idle = 0
     while rows and idle < _IDLE_POLLS and monotonic() < deadline and not cancelled():
         check_location(page, expected)
@@ -255,4 +295,6 @@ def _collect(
         page.wait_for_timeout(250)
         idle = idle + 1 if not moved and len(rows) == before else 0
     check_location(page, expected)
-    return tuple(row for row in rows.values() if row is not None)
+    return tuple(
+        row for ref, row in rows.items() if row is not None and (confirmed or ref not in alternate)
+    )

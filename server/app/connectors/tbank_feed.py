@@ -374,6 +374,22 @@ class FeedUnavailableError(PublicConnectorError):
     """No operations appeared; the statement export may still be available."""
 
 
+def sample_detail_refs(page: Page, expected: str) -> set[str]:
+    """Use actual detail routes to distinguish multiple identity fields in a response."""
+    today = datetime.now(_MOSCOW).date()
+    check_location(page, expected)
+    view = _read_view(page, today, today)
+    samples: set[str] = set()
+    for key, row in list(view.items())[:5]:
+        check_location(page, expected)
+        if key.startswith("anonymous:detail:"):
+            samples.add(_detail_ref(page, key))
+        elif row.bank_operation and row.bank_operation.startswith("tbank:detail:"):
+            samples.add(row.bank_operation)
+    check_location(page, expected)
+    return samples
+
+
 def read_feed(page: Page, plan: PullPlan | None, expected: str) -> list[SyncRow]:
     """
     Keep distinct operations, including identical payments, across recycled views.
