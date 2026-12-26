@@ -620,12 +620,8 @@ describe("ConnectionDialog", () => {
             try {
                 await user.click(screen.getByRole("button", { name: "Confirm" }));
                 await waitFor(() => expect(sms).toHaveBeenCalledWith(7, "1234"));
-                if (remember === "saved") {
-                    await waitFor(() => expect(sms).toHaveBeenLastCalledWith(7, "0987"));
-                    await waitFor(() => expect(localStorage.getItem(key)).toBeNull());
-                    expect(sms).toHaveBeenCalledTimes(2);
-                    return;
-                }
+                expect(sms).toHaveBeenCalledTimes(1);
+                expect(localStorage.getItem(key)).toBeNull();
                 expect(await screen.findByText("Enter your Yandex Pay PIN.")).toBeVisible();
                 const pin = screen.getByLabelText("Yandex Pay PIN");
                 expect(pin).toHaveValue("");
@@ -635,13 +631,19 @@ describe("ConnectionDialog", () => {
                     timer.mock.calls.filter((call) => String(call[0]).includes("setResendSeconds")),
                 ).toHaveLength(0);
                 const choice = screen.getByRole("checkbox", {
-                    name: "Remember PIN for future syncs (unencrypted in this browser)",
+                    name: "Remember PIN for future syncs (encrypted on the server)",
                 });
                 expect(choice).toBeChecked();
                 if (remember === false) await user.click(choice);
                 await user.type(pin, "0123");
                 await user.click(screen.getByRole("button", { name: "Confirm" }));
-                await waitFor(() => expect(sms).toHaveBeenLastCalledWith(7, "0123"));
+                await waitFor(() =>
+                    expect(sms).toHaveBeenLastCalledWith(
+                        7,
+                        remember === false ? "0123" : "remember:0123",
+                    ),
+                );
+                expect(localStorage.getItem(key)).toBeNull();
                 await waitFor(() => expect(screen.getByRole("checkbox")).toBeChecked());
             } finally {
                 timer.mockRestore();
@@ -1146,6 +1148,28 @@ describe("Manual sync", () => {
         );
         expect(await screen.findByText(new RegExp(`${name} · 2024-03-06`))).toBeVisible();
     });
+    it("allows editing the T-Bank period before connector capabilities arrive", async () => {
+        const bank = "tbank";
+        let resolve!: (value: Awaited<ReturnType<typeof api.connectionsAvailable>>) => void;
+        vi.spyOn(api, "connectionsAvailable").mockReturnValue(
+            new Promise((done) => {
+                resolve = done;
+            }),
+        );
+        const { user } = renderUI(
+            <ConnectionDialog
+                account={account}
+                connection={{ id: 7, bank, kind: "web", status: "connected", lastSync: null }}
+                onClose={vi.fn()}
+            />,
+        );
+        const submit = screen.getByRole("button", { name: "Sync now" });
+        expect(submit).toBeDisabled();
+        await user.click(screen.getByRole("button", { name: "Last week" }));
+        await act(async () => resolve([{ ...connector, bank, manualPeriods }]));
+        expect(screen.getByLabelText("Sync period")).toHaveValue("29.02.2024 — 06.03.2024");
+        expect(submit).toBeEnabled();
+    });
     it("never falls back to a connection-wide T-Bank request without a calendar", async () => {
         const bank = "tbank";
         vi.spyOn(api, "connectionsAvailable").mockResolvedValue([{ ...connector, bank }]);
@@ -1157,7 +1181,7 @@ describe("Manual sync", () => {
                 onClose={vi.fn()}
             />,
         );
-        expect(await screen.findByText(/Sync requires a date range/)).toBeVisible();
+        expect(await screen.findByText(/does not support account-specific sync/)).toBeVisible();
         const submit = screen.getByRole("button", { name: "Sync now" });
         expect(submit).toBeDisabled();
         await user.click(submit);

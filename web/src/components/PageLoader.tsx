@@ -1,29 +1,45 @@
-import "./PageLoader.css";
+import { useLayoutEffect, useRef } from "react";
+
+let frame = 0;
+
+function reveal() {
+    const cover = document.querySelector(".loader-overlay");
+    if (!cover || !cover.classList.contains("covering")) return;
+    cancelAnimationFrame(frame);
+    // Let redirects, nested Suspense and layout measurements settle before uncovering.
+    frame = requestAnimationFrame(() => {
+        frame = requestAnimationFrame(() => {
+            if (!document.querySelector(".page-loader")) cover.classList.remove("covering");
+        });
+    });
+}
+
+export function LoaderOverlay() {
+    useLayoutEffect(reveal, []);
+    return null;
+}
 
 export default function PageLoader() {
+    const status = useRef<HTMLDivElement>(null);
+    useLayoutEffect(() => {
+        const cover = document.querySelector(".loader-overlay");
+        if (cover && (!status.current?.closest(".layout") || cover.getAnimations().length)) {
+            cover.classList.add("covering");
+        }
+        return reveal;
+    }, []);
     return (
-        <div className="page-loader" role="status" aria-label="Loading">
-            <Mint />
-        </div>
-    );
-}
-
-function Mint() {
-    return (
-        <div className="mint">
-            <span className="mint__coin" aria-hidden="true" />
-            <span className="mint__star" />
-            <span className="mint__star" />
-            <span className="mint__star" />
-        </div>
-    );
-}
-
-// Keep the visual layer mounted after the loading status leaves the tree.
-export function LoaderOverlay() {
-    return (
-        <div className="loader-overlay" aria-hidden="true">
-            <Mint />
+        <div ref={status} className="page-loader" role="status" aria-label="Loading">
+            <div className="mint" aria-hidden="true">
+                <span className="mint__coin">
+                    <i />
+                    <i />
+                    <i />
+                </span>
+                <span className="mint__star" />
+                <span className="mint__star" />
+                <span className="mint__star" />
+            </div>
         </div>
     );
 }

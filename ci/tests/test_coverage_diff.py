@@ -959,3 +959,48 @@ def test_coverage_artifact_requires_exactly_one_of_each_stack() -> None:
     assert "Coverage artifact must contain backend and frontend stacks" in str(error.value)
     valid = CoverageReport(schema_version=1, coverage_ok=True, stacks=[backend, frontend])
     assert {stack.name for stack in valid.stacks} == {"backend", "frontend"}
+
+
+@pytest.mark.parametrize(("total", "expected"), [(80, 1), (82, 0), (83, 0)])
+def test_independent_coverage_gate(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, total: int, expected: int
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    frontend = Path("frontend.json")
+    backend = Path("backend.json")
+    frontend.write_text(json.dumps({"total": {"lines": {"pct": 91}}}))
+    backend.write_text(json.dumps({"totals": {"percent_covered": 82}}))
+    write_baseline(frontend, backend, Path("coverage-baseline/baseline.json"))
+    backend.write_text(json.dumps({"totals": {"percent_covered": total}}))
+    monkeypatch.setattr(
+        sys, "argv", ["coverage", "check-total", "backend", str(backend), "--base", "main"]
+    )
+    monkeypatch.setattr(
+        "monori.ci.lib.coverage_diff.changed_paths", lambda _base: {"server/app/api.py"}
+    )
+    assert coverage_main() == expected
+    monkeypatch.setattr(
+        "monori.ci.lib.coverage_diff.changed_paths", lambda _base: {"web/src/api.ts"}
+    )
+    assert coverage_main() == 0
+    backend.write_text(json.dumps({"totals": {"percent_covered": 101}}))
+    with pytest.raises(ValueError, match="Invalid backend coverage percentage"):
+        coverage_main()
+
+
+@pytest.mark.parametrize(("front", "back"), [(0, 100), (100, 0)])
+def test_coverage_totals_accept_percentage_endpoints(tmp_path: Path, front: int, back: int) -> None:
+    frontend = tmp_path / "frontend.json"
+    backend = tmp_path / "backend.json"
+    frontend.write_text(json.dumps({"total": {"lines": {"pct": front}}}))
+    backend.write_text(json.dumps({"totals": {"percent_covered": back}}))
+
+    assert coverage_totals(frontend, backend) == {"frontend": front, "backend": back}
+
+
+def test_coverage_totals_reject_negative_frontend_percentage(tmp_path: Path) -> None:
+    frontend = tmp_path / "frontend.json"
+    frontend.write_text(json.dumps({"total": {"lines": {"pct": -0.01}}}))
+
+    with pytest.raises(ValueError, match="Invalid frontend coverage percentage"):
+        coverage_totals(frontend, tmp_path / "backend.json")

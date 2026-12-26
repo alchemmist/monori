@@ -1,3 +1,4 @@
+import AuthPending from "./components/AuthPending.jsx";
 import { SsoCallback } from "./components/SsoButton.jsx";
 import { Suspense, lazy, useEffect, useLayoutEffect, useState } from "react";
 import { MantineProvider } from "@mantine/core";
@@ -30,7 +31,7 @@ function LoginRoute() {
     }, [authChecked, checkAuth]);
 
     if (!authChecked) {
-        return <PageLoader />;
+        return <AuthPending />;
     }
     if (user) return <Navigate to="/budget" replace />;
     return <LoginPage />;
