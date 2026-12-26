@@ -1146,6 +1146,28 @@ describe("Manual sync", () => {
         );
         expect(await screen.findByText(new RegExp(`${name} · 2024-03-06`))).toBeVisible();
     });
+    it("allows editing the T-Bank period before connector capabilities arrive", async () => {
+        const bank = "tbank";
+        let resolve!: (value: Awaited<ReturnType<typeof api.connectionsAvailable>>) => void;
+        vi.spyOn(api, "connectionsAvailable").mockReturnValue(
+            new Promise((done) => {
+                resolve = done;
+            }),
+        );
+        const { user } = renderUI(
+            <ConnectionDialog
+                account={account}
+                connection={{ id: 7, bank, kind: "web", status: "connected", lastSync: null }}
+                onClose={vi.fn()}
+            />,
+        );
+        const submit = screen.getByRole("button", { name: "Sync now" });
+        expect(submit).toBeDisabled();
+        await user.click(screen.getByRole("button", { name: "Last week" }));
+        await act(async () => resolve([{ ...connector, bank, manualPeriods }]));
+        expect(screen.getByLabelText("Sync period")).toHaveValue("29.02.2024 — 06.03.2024");
+        expect(submit).toBeEnabled();
+    });
     it("never falls back to a connection-wide T-Bank request without a calendar", async () => {
         const bank = "tbank";
         vi.spyOn(api, "connectionsAvailable").mockResolvedValue([{ ...connector, bank }]);
@@ -1157,7 +1179,7 @@ describe("Manual sync", () => {
                 onClose={vi.fn()}
             />,
         );
-        expect(await screen.findByText(/Sync requires a date range/)).toBeVisible();
+        expect(await screen.findByText(/does not support account-specific sync/)).toBeVisible();
         const submit = screen.getByRole("button", { name: "Sync now" });
         expect(submit).toBeDisabled();
         await user.click(submit);
