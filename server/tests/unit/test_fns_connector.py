@@ -344,6 +344,40 @@ def test_sms_service_failure_does_not_read_tokens(
     assert "123456" not in caplog.text
 
 
+def test_rejected_sms_codes_stop_after_three_attempts(
+    login_page: MagicMock, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    login_page.locator(_SUBMIT).is_enabled.return_value = True
+    verify = login_page.expect_response.return_value.__enter__.return_value.value
+    verify.status = 400
+    verify.ok = False
+    connector = FnsConnector(_CREDENTIALS)
+    monkeypatch.setattr(connector, "ask_sms", Mock(return_value="123456"))
+    with pytest.raises(PublicConnectorError, match="FNS sign-in failed") as caught:
+        connector.sync()
+    assert login_page.expect_response.call_count == 3
+    login_page.evaluate.assert_not_called()
+    assert "bank=fns stage=fns_sms" in caplog.text
+    assert "123456" not in caplog.text + str(caught.value)
+
+
+def test_rejected_refresh_requires_nonempty_browser_token(
+    login_page: MagicMock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    requests = _responses(monkeypatch, 401, 400)
+    login_page.locator(_SUBMIT).is_enabled.return_value = True
+    verification = login_page.expect_response.return_value.__enter__.return_value
+    verification.value = Mock(status=200, ok=True)
+    login_page.evaluate.return_value = {**_SESSION, "token": ""}
+    connector = FnsConnector(_CREDENTIALS, _SESSION)
+    monkeypatch.setattr(connector, "ask_sms", Mock(return_value="123456"))
+    with pytest.raises(PublicConnectorError, match="Sign in to FNS manually") as caught:
+        connector.sync()
+    login_page.evaluate.assert_called_once()
+    assert caught.value.checkpoint is None
+    assert [request.url.path for request in requests] == ["/api/v1/receipt", "/api/v1/auth/token"]
+
+
 @pytest.mark.parametrize("status", [408, 504])
 def test_fns_timeout_status(status: int, monkeypatch: pytest.MonkeyPatch) -> None:
     _responses(monkeypatch, status)
