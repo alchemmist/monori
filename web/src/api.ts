@@ -111,6 +111,8 @@ const apiFetch = (url: string, opts: RequestInit = {}, session = readToken()) =>
     return fetch(url, { ...opts, headers });
 };
 
+export class ApiConflict extends Error {}
+
 const json =
     <Schema extends z.ZodType>(schema: Schema, session = readToken()) =>
     async (response: Response): Promise<z.output<Schema>> => {
@@ -150,6 +152,7 @@ const json =
             } catch {
                 detail = `${response.status} ${response.statusText}`;
             }
+            if (response.status === 409) throw new ApiConflict(detail);
             throw new Error(detail);
         }
         return schema.parse(await response.json());
@@ -538,14 +541,24 @@ export const api = {
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ parts }),
         }).then(json(splitsResponseSchema)),
-    refundSuggestions: (id: Id, includeAll = false): Promise<{ rows: Transaction[] }> =>
-        apiFetch(
-            `/api/transactions/${id}/refund-suggestions${includeAll ? "?include_all=true" : ""}`,
-        ).then(json(refundSuggestionsResponseSchema)),
+    refundSuggestions: (
+        id: Id,
+        includeAll = false,
+        sourceUid?: string,
+    ): Promise<{ rows: Transaction[] }> => {
+        const params = new URLSearchParams();
+        if (includeAll) params.set("include_all", "true");
+        if (sourceUid !== undefined) params.set("source_uid", sourceUid);
+        const query = params.size ? `?${params.toString()}` : "";
+        return apiFetch(`/api/transactions/${id}/refund-suggestions${query}`).then(
+            json(refundSuggestionsResponseSchema),
+        );
+    },
     linkRefund: (
         id: Id,
         originalId: Id,
         partUid?: string,
+        source?: TransactionSplit,
     ): Promise<{
         refundOfId: Id;
         refundPartId?: string | null | undefined;
@@ -554,7 +567,12 @@ export const api = {
         apiFetch(`/api/transactions/${id}/refund`, {
             method: "PUT",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ originalId, partUid }),
+            body: JSON.stringify({
+                originalId,
+                partUid,
+                sourceUid: source?.uid,
+                sourceAmount: source?.amount,
+            }),
         }).then(json(refundLinkResponseSchema)),
     unlinkRefund: (id: Id): Promise<{ categoryId: Id | null }> =>
         apiFetch(`/api/transactions/${id}/refund`, { method: "DELETE" }).then(
