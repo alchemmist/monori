@@ -298,12 +298,13 @@ audit-perf: audit-python-env
 	(cd tools/frontend-perf && npm audit --audit-level=high --json) | \
 		uv run --locked --group audit python -m monori.ci.lib.npm_audit_gate
 
+# uv resolves the full runtime tree. Audit its pins directly without a second pip/venv.
 audit-deps-py: audit-python-env
 	@tmp=$$(mktemp -d) || exit 1; \
 	trap 'rm -rf "$$tmp"' EXIT; \
 	req="$$tmp/requirements.txt"; \
-	uv export --group runtime --no-dev --no-hashes --format requirements-txt -o "$$req" \
-		&& uv run --locked --group audit pip-audit --cache-dir "$$tmp/cache" -r "$$req"
+	uv export --locked --group runtime --no-dev --no-emit-workspace --quiet -o "$$req" \
+		&& uv run --locked --group audit pip-audit --require-hashes --disable-pip --cache-dir "$$tmp/cache" -r "$$req"
 
 audit-secrets: tools
 	@gitleaks_bin="$$(command -v gitleaks || printf '%s/gitleaks' "$(MONORI_TOOLS_BIN)")"; \

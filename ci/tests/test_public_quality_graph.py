@@ -41,7 +41,7 @@ def test_python_gates_run_inside_the_locked_uv_environment() -> None:
 
 
 def test_mfk_parity_installs_its_managed_interpreter_before_building_the_wheel() -> None:
-    for workflow in ("quality-graph", "quality-graph-push"):
+    for workflow in ("quality-graph", "quality-graph-train"):
         jobs = yaml.safe_load(Path(f".github/workflows/{workflow}.yml").read_text())["jobs"]
         steps = jobs["mfk-parity"]["steps"]
         command = next(step["run"] for step in steps if step.get("id") == "quality-command")
@@ -387,6 +387,16 @@ def test_domain_routes(
         assert active | selected(other) == selected(path, other)
 
 
+def test_pr_publisher_coalesces_completion_events_with_scheduled_recovery() -> None:
+    workflow = yaml.safe_load(Path(".github/workflows/quality-graph-publish.yml").read_text())
+    triggers = workflow["on"]
+    assert triggers["workflow_run"] == {"workflows": ["Quality Graph"], "types": ["completed"]}
+    assert triggers["schedule"]
+    assert "workflow_dispatch" in triggers
+    concurrency = workflow["jobs"]["publish"]["concurrency"]
+    assert concurrency == {"group": "quality-graph-reconcile", "cancel-in-progress": False}
+
+
 def test_review_batches_changed_paths_without_dropping_checks() -> None:
     nodes = yaml.safe_load(Path("qg.yaml").read_text())["dags"]["quality"]
     jobs = yaml.safe_load(Path(".github/workflows/quality-graph.yml").read_text())["jobs"]
@@ -443,7 +453,7 @@ def test_review_graph_has_one_entry_and_staged_branches() -> None:
 
 
 def test_artifact_consumers_wait_for_their_producers() -> None:
-    for workflow in ("quality-graph", "quality-graph-push"):
+    for workflow in ("quality-graph", "quality-graph-train"):
         jobs = yaml.safe_load(Path(f".github/workflows/{workflow}.yml").read_text())["jobs"]
         producers = {
             step["with"]["name"]: name
@@ -481,7 +491,7 @@ def test_compute_probe_is_a_separate_protected_push() -> None:
     assert workflow["concurrency"]["cancel-in-progress"] is False
     assert set(workflow["jobs"]) == {"compute-probe"}
     job = workflow["jobs"]["compute-probe"]
-    assert job["environment"] == "socrat-compute"
+    assert job["environment"] == {"name": "socrat-compute", "deployment": False}
     assert job["permissions"] == {"contents": "read"}
     assert job["runs-on"] == "ubuntu-latest"
     command, collect, upload, enforce = job["steps"]

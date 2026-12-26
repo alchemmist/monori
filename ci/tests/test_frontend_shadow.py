@@ -11,9 +11,9 @@ import yaml
 def test_frontend_budgets_are_main_only_and_advisory() -> None:
     graph = yaml.safe_load(Path("qg.yaml").read_text())
     assert graph["operations"]["frontend-budgets"]["policy"]["blocking"] is False
-    jobs = yaml.safe_load(Path(".github/workflows/quality-graph-push.yml").read_text())["jobs"]
+    jobs = yaml.safe_load(Path(".github/workflows/quality-graph-train.yml").read_text())["jobs"]
     hosted = jobs["frontend-budgets"]
-    assert hosted["needs"] == ["workflow-graph"]
+    assert set(hosted["needs"]) == {"workflow-graph", "qg-admit"}
     assert "frontend-budgets" not in jobs["accept"]["needs"]
     assert "frontend-performance" in jobs["accept"]["needs"]
     assert "secrets." not in str(hosted)
@@ -29,7 +29,7 @@ def test_frontend_shadow_protected_routing() -> None:
         "github.ref == 'refs/heads/main' && github.ref_protected "
         "&& vars.SOCRAT_FRONTEND_SHA == github.sha"
     )
-    assert remote["environment"] == "socrat-frontend"
+    assert remote["environment"] == {"name": "socrat-frontend", "deployment": False}
     assert "actions/checkout" not in str(remote)
     assert str(workflow).count("secrets.") == 1
     assert remote["steps"][0]["with"] == {

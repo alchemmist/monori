@@ -76,7 +76,7 @@ and flaky-test decisions. When true, those decisions wait for Playwright.
 For example, a backend test alone can reach flaky discovery without a browser
 run. A failed Playwright run cannot take the bypass.
 
-Quality Graph 0.2.23 evaluates PR pathspec conditions in a single `qg_paths` job
+Quality Graph 0.2.24 evaluates PR pathspec conditions in a single `qg_paths` job
 instead of allocating a runner for each decision. A check with multiple
 alternative triggers uses `join: active`.
 Artifact consumers require every producer to succeed. A change to `Makefile`,
@@ -84,6 +84,12 @@ Artifact consumers require every producer to succeed. A change to `Makefile`,
 full graph. A README change does not compile Rust. Top-level Markdown files
 under `docs/` do affect the frontend: Vite embeds them via `web/src/content.ts`.
 The workflow validation job rejects tracked files without any matching route.
+
+The hybrid publisher refreshes the same PR comment on workflow completion,
+every five minutes, or on manual dispatch. The dashboard follows the current
+revision's plan, not the last commit in isolation. Until routing is known it
+may show “Determining checks…”. Selected checks remain visible when blocked;
+inactive branches and internal decisions do not appear in the table.
 
 The `browser-changed` decision covers production and browser harness inputs.
 Backend unit tests and unrelated JSON changes do not start Playwright or the
@@ -96,25 +102,59 @@ Regenerate from the repository root:
 
 ```sh
 uv lock
-uv run --locked --group quality-graph qg generate
-uv run --locked --group quality-graph qg validate
+uv run --locked --group quality-graph python scripts/release/render.py --write
+uv run --locked --group quality-graph python scripts/release/render.py
 python3 scripts/check_quality_paths.py
 ```
 
-Define operations once and include the same checks in both DAGs. `review` uses
+Define shared operations once. `review` uses
 `dags.quality` with selective routing. `release` uses `dags.production` with full
-selection. After graph validation, main checks wait only for artifact producers.
+selection. Python and web mutation checks run on PR diffs, not on the release train.
+`mutation-full.yaml` runs both full suites nightly at 23:00 UTC and on manual dispatch.
+After graph validation, main checks wait only for artifact producers.
 For example, `build` needs WebAssembly but does not wait for Playwright. The
-release handoff tests enforce check parity and these dependencies. Full selection
-does not rewrite commands: comparisons use the PR base or `github.event.before` on push.
+release handoff tests enforce this exception and the remaining dependencies. Full selection
+does not rewrite commands: comparisons use the PR base or `QG_BASE_SHA` on the train.
 
 The release-only `coverage-full` waits for both coverage gates and saves the baseline
 from their validated JSON reports. Only the stack-specific jobs merge raw test
 artifacts. `accept` requires the shared blocking checks via `after-required` and
 explicitly needs `coverage-full` because it is a local extension. Visual regression
 is advisory. After acceptance, `image` uploads the built images. The separate
-`github-release.yml` workflow publishes and promotes only after a successful
-main push. Both Quality Graph workflows remain read-only.
+`github-release.yml` workflow requires an admitted, verified candidate, not just a green run.
+Both Quality Graph workflows remain read-only.
+
+### Production release train
+
+A push no longer starts production verification. Every hour at :07, :22, :37 and :52 UTC
+(or `gh workflow run quality-graph-train.yml --ref main`), the hosted `qg-admit` job checks
+protected main and pins the event SHA. GitHub may delay ticks. New pushes do not cancel
+admitted checks. Restrict the `qg-admission` environment to the `main` branch only.
+
+The repository renderer runs upstream QG generation and validation in isolation, then
+binds the external resolver call to `scripts/release/train.py` in the protected admission
+job. Use the wrapper above, not bare `qg generate`. Admission uses a GitHub job concurrency
+group and an immutable `monori-train-lease-v1` artifact from admitted runs. Do not delete
+active train runs or artifacts. This assumes GitHub artifact visibility and retention;
+it is not a permanent external lock. Until enrollment the base is the common GitOps image SHA.
+After enrollment the base requires a successful `production` deployment with matching
+GitOps SHA and all three image digests. Missing statuses, drift and failed rollouts block
+admission. The Argo CD observer verifies convergence at promotion time, not continuously.
+
+Busy or unchanged ticks skip verification. A failed SHA waits for a new commit or fresh
+dispatch; explicit infrastructure conclusions (`timed_out`, `startup_failure`, `stale`)
+get at most two automatic retries. Unknown failures are treated as quality failures.
+Never rerun the verification run: only attempt one is eligible. A successful candidate
+holds the lane until its GitOps revision is confirmed. If publication fails before GitOps
+promotion, rerun the **Release** workflow for the same source run, not the train. If only
+notes fail, rerun the failed notes job. For expired artifacts or unexpected GitOps drift,
+stop scheduling and reconcile before recovering the lane. Do not move the base to the
+latest tag or bypass a failed verification.
+
+The serialized publisher checks the latest lease, run, graph, base, candidate receipt and
+archive digest before registry login. It uses the pinned Socrat image updater, not its
+moving-branch guard: the GitOps commit is made only over the admitted baseline and pushed
+without force. A newer `main` tip never replaces the candidate SHA.
 
 The PR builds WebAssembly once for web consumers. The bundle check downloads
 `web-dist` and only rebuilds the base revision. Browser performance still
@@ -127,7 +167,7 @@ base SHA cache when available. Run `make coverage-diff` locally for both.
 
 | Previous check | Quality Graph node | Implementation |
 | --- | --- | --- |
-| workflow graph freshness | `workflow-graph` | `qg validate` |
+| workflow graph freshness | `workflow-graph` | `scripts/release/render.py` |
 | formatting | `fmt-check` | existing `make fmt-check` |
 | triple quotes | `triple-quotes` | `quality-graph-python` |
 | lint suppressions | `suppressions` | `quality-graph-python` |
@@ -172,3 +212,31 @@ Before branch protection changes, disable or remove the two generated workflows;
 the legacy workflow remains authoritative. After branch protection changes, restore
 the legacy required checks first, then disable the generated publisher and runner.
 Never remove both required-check paths in the same branch-protection operation.
+
+### Production deployments and rollback
+
+Technical jobs use `environment.deployment: false` to retain environment protection
+without creating deployment records. The production record is created explicitly for
+the candidate SHA, not the current default branch tip of `workflow_run`. Beta remains
+independent. Promotion and maintenance share the serialized `monori-release` lane.
+
+1. Configure an Argo CD token with **only** `applications, get, default/monori` as the
+   environment secret `ARGOCD_MONORI_TOKEN` in **both** `production-auto` and `production`.
+   Do not grant sync, Kubernetes credentials, or access to other applications.
+2. In Actions → Release → Run workflow on `main`, choose `reconcile`, set `expected_sha`
+   to the full current GitOps SHA and approve the `production` environment. This checks
+   the live app and records the existing revision without modifying GitOps. Wait for a
+   quiet release lane before enrollment. This is also the recovery procedure after
+   investigating an interrupted rollout. It explicitly acknowledges any previous
+   completed verified candidate, so do not reconcile while a publication is pending.
+3. Once enrolled, the publisher records `in_progress`, updates GitOps and waits up to
+   15 minutes for `Synced`, `Healthy`, the three expected component deployments, exact
+   digest set, the public Monori page and a final GitOps readback. Only then does it
+   record `success` and continue to GitHub Release. A failed or interrupted deployment
+   blocks the next train. Restore observer access rather than bypassing the gate.
+4. For rollback, verify schema and sync-data compatibility, backup availability and that
+   Harbor retains the three target digests. Choose `rollback`, enter the **current**
+   full GitOps SHA and the **previous successful** Monori deployment ID, acknowledge
+   the migration review, and approve production. No database restore, migration reversal,
+   rebuild or new release tag is performed. The train remains on hold after rollback.
+   Review the fix on main before using `reconcile` on the restored SHA to resume.

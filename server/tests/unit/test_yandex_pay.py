@@ -11,6 +11,7 @@ import pytest
 import monori.server.app.connectors.yandex_pay as yandex_pay_module
 from monori.common import JsonValue
 from monori.server.app.connectors.base import (
+    CAPTCHA_REFRESH,
     ConnectorChallenge,
     ConnectorError,
     PublicConnectorError,
@@ -25,7 +26,6 @@ from monori.server.app.connectors.tbank_playwright import (
 from monori.server.app.connectors.yandex_pay import (
     _CARD_POLL_ATTEMPTS,
     AUTH_REJECTED,
-    CAPTCHA_REFRESH,
     CODE_RESEND,
     YandexPayConnector,
     _detail_card,

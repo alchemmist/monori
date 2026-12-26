@@ -457,7 +457,7 @@ export interface SyncResult {
 }
 
 export interface SyncChallenge {
-    kind: "code" | "captcha" | "account" | "pin" | "year" | "phrase";
+    kind: "code" | "captcha" | "captcha_checkbox" | "account" | "pin" | "year" | "phrase";
     accounts: string[];
     prompt: string;
     codeLength: number | null;
