@@ -30,12 +30,17 @@ def test_main_runs_review_graph_before_building_images() -> None:
                 parents[key].update({parent} if parent in checks else parents[parent])
     for node in checks:
         check = review[node]
-        expected = parents[node]
+        expected = {"workflow-graph"} if node == "visual-regression" else parents[node]
         assert set(jobs[node].get("needs", [])) == expected
         assert jobs[node]["env"]["QG_OPERATION_ID"] == check["env"]["QG_OPERATION_ID"]
         if "BASE" in check["env"]:
             assert "github.event.before" in jobs[node]["env"]["BASE"]
-    assert set(jobs["accept"]["needs"]) == checks | {"coverage-full"}
+    graph = yaml.safe_load(Path("qg.yaml").read_text())
+    advisory = {
+        key for key in checks if graph["operations"][key].get("policy", {}).get("blocking") is False
+    }
+    assert advisory == {"visual-regression"}
+    assert set(jobs["accept"]["needs"]) == (checks - advisory) | {"coverage-full"}
     assert jobs["image"]["needs"] == ["accept"]
     coverage = jobs["coverage-full"]["steps"]
     assert set(jobs["coverage-full"]["needs"]) == {"python-coverage", "web-coverage"}
@@ -129,3 +134,21 @@ def test_mutation_sandbox_delivers_quality_graph() -> None:
     the staged copy and the also_copy entry without pinning script text.
     """
     assert Path("qg.yaml").is_file()
+
+
+def test_socrat_runner_routing() -> None:
+    push = yaml.safe_load((ROOT / "quality-graph-push.yml").read_text())["jobs"]
+    review = yaml.safe_load((ROOT / "quality-graph.yml").read_text())["jobs"]
+    release = yaml.safe_load((ROOT / "github-release.yml").read_text())["jobs"]
+    route = "vars.SOCRAT_PAUSED != 'true' && 'monori-main' || 'ubuntu-latest'"
+    guard = "github.event_name == 'push' && github.ref == 'refs/heads/main'"
+    portable = "${{ " + guard + " && " + route + " }}"
+    assert push["workflow-graph"]["runs-on"] == portable
+    for job in [*push.values(), *review.values()]:
+        if "monori-main" in job["runs-on"]:
+            assert job["runs-on"] == portable
+    for key in ("image", "test-slow", "frontend-performance"):
+        assert push[key]["runs-on"] == "ubuntu-latest"
+    for job in release.values():
+        assert job["runs-on"] == "${{ " + route + " }}"
+        assert job["environment"] == "socrat-main"
