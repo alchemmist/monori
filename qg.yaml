@@ -4,8 +4,8 @@ provider:
     configuration:
         default-branch: main
         runtime:
-            action: alchemmist/quality-graph@d604116778ac4ba3e5cd54faabc314e56c94c2bc
-            publisher-action: alchemmist/quality-graph@d604116778ac4ba3e5cd54faabc314e56c94c2bc
+            action: alchemmist/quality-graph@9ec3ef3219e0218f9a88c0631bafb9afa8d68f64
+            publisher-action: alchemmist/quality-graph@9ec3ef3219e0218f9a88c0631bafb9afa8d68f64
             publication: scheduled
 administration:
     roles:
@@ -682,50 +682,389 @@ operations:
                   if-no-files-found: error
                   overwrite: "true"
 dags:
-    main-checks:
+    quality:
         workflow-graph: {}
         audit-secrets:
             needs:
                 - workflow-graph
+        format-changed:
+            type: decision
+            needs:
+                - workflow-graph
+            condition:
+                changed:
+                    - qg.yaml
+                    - Makefile
+                    - .quality-graph/**
+                    - .github/workflows/quality-graph*.yml
+                    - pyproject.toml
+                    - uv.lock
+                    - scripts/setup-*.sh
+                    - scripts/check_quality_paths.py
+                    - ci/quality_graph/**
+                    - "**/*.cjs"
+                    - "**/*.css"
+                    - "**/*.html"
+                    - "**/*.json"
+                    - "**/*.jsonc"
+                    - "**/*.md"
+                    - "**/*.mjs"
+                    - "**/*.ts"
+                    - "**/*.tsx"
+                    - "**/*.mts"
+                    - "**/*.cts"
+                    - "**/*.yaml"
+                    - "**/*.yml"
+                    - .prettier*
+                    - .editorconfig
+                    - .markdownlint*
+                    - .lychee.toml
+                    - scripts/install-lychee.sh
+                    - web/**
+                    - docs/**
+                    - .npmrc
+                    - tools/frontend-perf/.npmrc
+                    - ci/lib/npm_audit_gate.py
+                    - scripts/mutation-*.mjs
+                    - scripts/stryker-summary.mjs
+                    - scripts/coverage-tree.*
+                    - scripts/install-wasm-bindgen.sh
         prettier:
             needs:
+                - format-changed.true
+        source-changed:
+            type: decision
+            needs:
                 - workflow-graph
+            condition:
+                changed:
+                    - qg.yaml
+                    - Makefile
+                    - .quality-graph/**
+                    - .github/workflows/quality-graph*.yml
+                    - pyproject.toml
+                    - uv.lock
+                    - scripts/setup-*.sh
+                    - scripts/check_quality_paths.py
+                    - ci/quality_graph/**
+                    - server/**
+                    - common/**
+                    - mfk/**
+                    - kernel/**
+                    - Cargo.*
+                    - scripts/**
+                    - ci/**
+                    - tools/**
+                    - performance/**
+                    - "**/*.py"
+                    - "**/*.pyi"
+                    - "**/*.sh"
+                    - "**/*.toml"
+                    - .sqlfluff*
+                    - "**/*.js"
+                    - "**/*.mjs"
+                    - "**/*.cjs"
+                    - "**/*.jsx"
+                    - scripts/mutation-*.mjs
+                    - scripts/stryker-summary.mjs
+                    - scripts/coverage-tree.*
+        infra-changed:
+            type: decision
+            needs:
+                - workflow-graph
+            condition:
+                changed:
+                    - qg.yaml
+                    - Makefile
+                    - .quality-graph/**
+                    - .github/workflows/quality-graph*.yml
+                    - pyproject.toml
+                    - uv.lock
+                    - scripts/setup-*.sh
+                    - scripts/check_quality_paths.py
+                    - ci/quality_graph/**
+                    - .github/**
+                    - .agents/**
+                    - .claude/**
+                    - .git*
+                    - .gitleaks*
+                    - "**/*.yml"
+                    - "**/*.yaml"
+                    - "**/*.sh"
+                    - "**/*.json"
+                    - "**/*.toml"
+                    - deploy/**
+                    - tools/**
+                    - performance/**
+                    - scripts/**
+                    - ci/**
+                    - .dockerignore
+                    - .yamllint.yaml
+                    - .editorconfig
+                    - .codespellrc
+                    - common/**
+        native-changed:
+            type: decision
+            needs:
+                - source-changed.true
+            condition:
+                changed:
+                    - qg.yaml
+                    - Makefile
+                    - .quality-graph/**
+                    - .github/workflows/quality-graph*.yml
+                    - pyproject.toml
+                    - uv.lock
+                    - scripts/setup-*.sh
+                    - scripts/check_quality_paths.py
+                    - ci/quality_graph/**
+                    - kernel/**
+                    - mfk/**
+                    - Cargo.*
+                    - scripts/install-wasm-bindgen.sh
+                    - scripts/release/package-mfk.sh
+        service-changed:
+            type: decision
+            needs:
+                - source-changed.true
+            condition:
+                changed:
+                    - qg.yaml
+                    - Makefile
+                    - .quality-graph/**
+                    - .github/workflows/quality-graph*.yml
+                    - pyproject.toml
+                    - uv.lock
+                    - scripts/setup-*.sh
+                    - scripts/check_quality_paths.py
+                    - ci/quality_graph/**
+                    - server/**
+                    - common/**
+                    - scripts/pgtests/**
+                    - scripts/import_postgres_0021.py
+                    - scripts/pg_ledger_receipt.py
+                    - .sqlfluff*
+                    - scripts/mutmut*
+                    - scripts/coverage-tree.*
+                    - scripts/verify_migration.py
+        web-changed:
+            type: decision
+            needs:
+                - prettier
+            condition:
+                changed:
+                    - qg.yaml
+                    - Makefile
+                    - .quality-graph/**
+                    - .github/workflows/quality-graph*.yml
+                    - pyproject.toml
+                    - uv.lock
+                    - scripts/setup-*.sh
+                    - scripts/check_quality_paths.py
+                    - ci/quality_graph/**
+                    - web/**
+                    - docs/*.md
+                    - .npmrc
+                    - scripts/mutation-*.mjs
+                    - scripts/stryker-summary.mjs
+                    - scripts/coverage-tree.*
+                    - scripts/install-wasm-bindgen.sh
+        docs-changed:
+            type: decision
+            needs:
+                - prettier
+            condition:
+                changed:
+                    - qg.yaml
+                    - Makefile
+                    - .quality-graph/**
+                    - .github/workflows/quality-graph*.yml
+                    - pyproject.toml
+                    - uv.lock
+                    - scripts/setup-*.sh
+                    - scripts/check_quality_paths.py
+                    - ci/quality_graph/**
+                    - "**/*.md"
+                    - docs/**
+                    - .lychee.toml
+                    - .markdownlint*
+                    - scripts/install-lychee.sh
         lint-md:
             needs:
-                - prettier
+                - docs-changed.true
         docs-links:
             needs:
-                - prettier
+                - docs-changed.true
+        ci-changed:
+            type: decision
+            needs:
+                - infra-changed.true
+            condition:
+                changed:
+                    - qg.yaml
+                    - Makefile
+                    - .quality-graph/**
+                    - .github/workflows/quality-graph*.yml
+                    - pyproject.toml
+                    - uv.lock
+                    - scripts/setup-*.sh
+                    - scripts/check_quality_paths.py
+                    - ci/quality_graph/**
+                    - ci/**
+                    - scripts/release/**
+                    - scripts/coverage-*
+                    - scripts/mutation-*
+                    - scripts/flaky-*
+                    - scripts/gen_schema_diagram.py
+                    - common/**
+                    - .github/workflows/**
+                    - scripts/install-ci-linters.sh
+                    - scripts/install-tools.sh
+                    - scripts/install-lychee.sh
+                    - scripts/mutmut*
+                    - scripts/stryker-summary.mjs
+                    - scripts/pgtests/**
         ci-unit:
             needs:
-                - workflow-graph
+                - ci-changed.true
+        yaml-changed:
+            type: decision
+            needs:
+                - infra-changed.true
+            condition:
+                changed:
+                    - qg.yaml
+                    - Makefile
+                    - .quality-graph/**
+                    - .github/workflows/quality-graph*.yml
+                    - pyproject.toml
+                    - uv.lock
+                    - scripts/setup-*.sh
+                    - scripts/check_quality_paths.py
+                    - ci/quality_graph/**
+                    - "**/*.yaml"
+                    - "**/*.yml"
+                    - .yamllint.yaml
+                    - scripts/install-ci-linters.sh
         lint-yaml:
             needs:
-                - workflow-graph
-        lint-actions:
+                - yaml-changed.true
+        actions-changed:
+            type: decision
             needs:
                 - lint-yaml
+            condition:
+                changed:
+                    - qg.yaml
+                    - Makefile
+                    - .quality-graph/**
+                    - .github/workflows/quality-graph*.yml
+                    - pyproject.toml
+                    - uv.lock
+                    - scripts/setup-*.sh
+                    - scripts/check_quality_paths.py
+                    - ci/quality_graph/**
+                    - .github/workflows/**
+                    - .github/actionlint.yaml
+                    - scripts/install-ci-linters.sh
+        lint-actions:
+            needs:
+                - actions-changed.true
+        shell-changed:
+            type: decision
+            needs:
+                - infra-changed.true
+            condition:
+                changed:
+                    - qg.yaml
+                    - Makefile
+                    - .quality-graph/**
+                    - .github/workflows/quality-graph*.yml
+                    - pyproject.toml
+                    - uv.lock
+                    - scripts/setup-*.sh
+                    - scripts/check_quality_paths.py
+                    - ci/quality_graph/**
+                    - "**/*.sh"
+                    - scripts/pre-commit
+                    - scripts/install-ci-linters.sh
         shellcheck:
             needs:
-                - workflow-graph
+                - shell-changed.true
         shfmt:
             needs:
                 - shellcheck
+        docker-changed:
+            type: decision
+            needs:
+                - infra-changed.true
+            condition:
+                changed:
+                    - qg.yaml
+                    - Makefile
+                    - .quality-graph/**
+                    - .github/workflows/quality-graph*.yml
+                    - pyproject.toml
+                    - uv.lock
+                    - scripts/setup-*.sh
+                    - scripts/check_quality_paths.py
+                    - ci/quality_graph/**
+                    - deploy/Dockerfile.*
+                    - scripts/install-ci-linters.sh
         lint-docker:
             needs:
-                - workflow-graph
+                - docker-changed.true
+        source-policy-changed:
+            type: decision
+            needs:
+                - source-changed.true
+                - infra-changed.true
+            join: active
+            condition:
+                changed:
+                    - qg.yaml
+                    - Makefile
+                    - .quality-graph/**
+                    - .github/workflows/quality-graph*.yml
+                    - pyproject.toml
+                    - uv.lock
+                    - scripts/setup-*.sh
+                    - scripts/check_quality_paths.py
+                    - ci/quality_graph/**
+                    - "**/*.py"
+                    - "**/*.toml"
+                    - "**/*.json"
+                    - "**/*.yaml"
+                    - "**/*.yml"
         suppressions:
             needs:
-                - workflow-graph
+                - source-policy-changed.true
+        python-changed:
+            type: decision
+            needs:
+                - source-changed.true
+            condition:
+                changed:
+                    - qg.yaml
+                    - Makefile
+                    - .quality-graph/**
+                    - .github/workflows/quality-graph*.yml
+                    - pyproject.toml
+                    - uv.lock
+                    - scripts/setup-*.sh
+                    - scripts/check_quality_paths.py
+                    - ci/quality_graph/**
+                    - "**/*.py"
+                    - "**/*.pyi"
         python-ruff-format:
             needs:
-                - workflow-graph
+                - python-changed.true
         triple-quotes:
             needs:
-                - workflow-graph
+                - python-changed.true
         object-annotations:
             needs:
-                - workflow-graph
+                - python-changed.true
         python-ruff:
             needs:
                 - python-ruff-format
@@ -740,1804 +1079,1228 @@ dags:
             needs:
                 - python-ruff
                 - python-lint-no-comments
+        typed-source-changed:
+            type: decision
+            needs:
+                - prettier
+            condition:
+                changed:
+                    - qg.yaml
+                    - Makefile
+                    - .quality-graph/**
+                    - .github/workflows/quality-graph*.yml
+                    - pyproject.toml
+                    - uv.lock
+                    - scripts/setup-*.sh
+                    - scripts/check_quality_paths.py
+                    - ci/quality_graph/**
+                    - "**/*.ts"
+                    - "**/*.tsx"
+                    - "**/*.mts"
+                    - "**/*.cts"
         type-casts:
             needs:
-                - workflow-graph
-                - prettier
+                - python-changed.true
+                - typed-source-changed.true
+            join: active
         time-bombs:
             needs:
                 - python-ruff
                 - shellcheck
+            join: active
+        rust-changed:
+            type: decision
+            needs:
+                - native-changed.true
+            condition:
+                changed:
+                    - qg.yaml
+                    - Makefile
+                    - .quality-graph/**
+                    - .github/workflows/quality-graph*.yml
+                    - pyproject.toml
+                    - uv.lock
+                    - scripts/setup-*.sh
+                    - scripts/check_quality_paths.py
+                    - ci/quality_graph/**
+                    - kernel/**
+                    - Cargo.*
+                    - mfk/src/**
+                    - mfk/**/*.rs
+                    - mfk/**/Cargo.toml
+                    - mfk/tests/scenarios/snapshots.json
         rust-fmt:
             needs:
-                - workflow-graph
+                - rust-changed.true
         rust-clippy:
             needs:
                 - rust-fmt
         rust-cargo-test:
             needs:
                 - rust-clippy
-        mfk-proofs:
-            needs:
-                - workflow-graph
-        rust-cargo-replay:
+        kernel-changed:
+            type: decision
             needs:
                 - rust-cargo-test
-                - workflow-graph
+            condition:
+                changed:
+                    - qg.yaml
+                    - Makefile
+                    - .quality-graph/**
+                    - .github/workflows/quality-graph*.yml
+                    - pyproject.toml
+                    - uv.lock
+                    - scripts/setup-*.sh
+                    - scripts/check_quality_paths.py
+                    - ci/quality_graph/**
+                    - kernel/**
+                    - Cargo.*
+                    - mfk/src/**
+        proofs-changed:
+            type: decision
+            needs:
+                - native-changed.true
+            condition:
+                changed:
+                    - qg.yaml
+                    - Makefile
+                    - .quality-graph/**
+                    - .github/workflows/quality-graph*.yml
+                    - pyproject.toml
+                    - uv.lock
+                    - scripts/setup-*.sh
+                    - scripts/check_quality_paths.py
+                    - ci/quality_graph/**
+                    - mfk/tests/laws.smt2
+        mfk-proofs:
+            needs:
+                - proofs-changed.true
+        cli-replay-changed:
+            type: decision
+            needs:
+                - rust-cargo-test
+                - native-changed.true
+            join: active
+            condition:
+                changed:
+                    - qg.yaml
+                    - Makefile
+                    - .quality-graph/**
+                    - .github/workflows/quality-graph*.yml
+                    - pyproject.toml
+                    - uv.lock
+                    - scripts/setup-*.sh
+                    - scripts/check_quality_paths.py
+                    - ci/quality_graph/**
+                    - mfk/cli/**
+                    - mfk/tests/scenarios/refunds.json
+                    - mfk/tests/scenarios/snapshots.json
+        rust-cargo-replay:
+            needs:
+                - kernel-changed.true
+                - cli-replay-changed.true
+            join: active
+        python-binding-changed:
+            type: decision
+            needs:
+                - native-changed.true
+            condition:
+                changed:
+                    - qg.yaml
+                    - Makefile
+                    - .quality-graph/**
+                    - .github/workflows/quality-graph*.yml
+                    - pyproject.toml
+                    - uv.lock
+                    - scripts/setup-*.sh
+                    - scripts/check_quality_paths.py
+                    - ci/quality_graph/**
+                    - mfk/bindings/python/**
+        wasm-binding-changed:
+            type: decision
+            needs:
+                - native-changed.true
+            condition:
+                changed:
+                    - qg.yaml
+                    - Makefile
+                    - .quality-graph/**
+                    - .github/workflows/quality-graph*.yml
+                    - pyproject.toml
+                    - uv.lock
+                    - scripts/setup-*.sh
+                    - scripts/check_quality_paths.py
+                    - ci/quality_graph/**
+                    - mfk/bindings/wasm/**
+                    - scripts/install-wasm-bindgen.sh
+        parity-changed:
+            type: decision
+            needs:
+                - native-changed.true
+                - web-changed.true
+            join: active
+            condition:
+                changed:
+                    - qg.yaml
+                    - Makefile
+                    - .quality-graph/**
+                    - .github/workflows/quality-graph*.yml
+                    - pyproject.toml
+                    - uv.lock
+                    - scripts/setup-*.sh
+                    - scripts/check_quality_paths.py
+                    - ci/quality_graph/**
+                    - mfk/tests/basis.mjs
+                    - mfk/tests/browser.mjs
+                    - mfk/tests/grid.mjs
+                    - mfk/tests/ledger.mjs
+                    - mfk/tests/parity.mjs
+                    - scripts/release/package-mfk.sh
+                    - web/package.json
         mfk-parity:
             needs:
                 - rust-cargo-replay
-                - workflow-graph
-                - prettier
+                - python-binding-changed.true
+                - wasm-binding-changed.true
+                - parity-changed.true
+            join: active
+        database-changed:
+            type: decision
+            needs:
+                - service-changed.true
+            condition:
+                changed:
+                    - qg.yaml
+                    - Makefile
+                    - .quality-graph/**
+                    - .github/workflows/quality-graph*.yml
+                    - pyproject.toml
+                    - uv.lock
+                    - scripts/setup-*.sh
+                    - scripts/check_quality_paths.py
+                    - ci/quality_graph/**
+                    - server/schema.sql
+                    - server/postgres/**
+                    - server/migrations/**
+                    - .sqlfluff*
+                    - scripts/pgtests/**
+                    - scripts/import_postgres_0021.py
+                    - scripts/pg_ledger_receipt.py
+                    - scripts/verify_migration.py
+        sqlite-changed:
+            type: decision
+            needs:
+                - database-changed.true
+            condition:
+                changed:
+                    - qg.yaml
+                    - Makefile
+                    - .quality-graph/**
+                    - .github/workflows/quality-graph*.yml
+                    - pyproject.toml
+                    - uv.lock
+                    - scripts/setup-*.sh
+                    - scripts/check_quality_paths.py
+                    - ci/quality_graph/**
+                    - server/schema.sql
+        sql-config-changed:
+            type: decision
+            needs:
+                - database-changed.true
+            condition:
+                changed:
+                    - qg.yaml
+                    - Makefile
+                    - .quality-graph/**
+                    - .github/workflows/quality-graph*.yml
+                    - pyproject.toml
+                    - uv.lock
+                    - scripts/setup-*.sh
+                    - scripts/check_quality_paths.py
+                    - ci/quality_graph/**
+                    - .sqlfluff*
         lint-sql-general:
             needs:
-                - workflow-graph
+                - sqlite-changed.true
+                - sql-config-changed.true
+            join: active
+        diagram-changed:
+            type: decision
+            needs:
+                - lint-md
+                - source-changed.true
+            join: active
+            condition:
+                changed:
+                    - qg.yaml
+                    - Makefile
+                    - .quality-graph/**
+                    - .github/workflows/quality-graph*.yml
+                    - pyproject.toml
+                    - uv.lock
+                    - scripts/setup-*.sh
+                    - scripts/check_quality_paths.py
+                    - ci/quality_graph/**
+                    - docs/data-model.md
+                    - scripts/gen_schema_diagram.py
         lint-docs:
             needs:
-                - workflow-graph
-                - lint-md
+                - sqlite-changed.true
+                - diagram-changed.true
+            join: active
+        migrations-changed:
+            type: decision
+            needs:
+                - database-changed.true
+            condition:
+                changed:
+                    - qg.yaml
+                    - Makefile
+                    - .quality-graph/**
+                    - .github/workflows/quality-graph*.yml
+                    - pyproject.toml
+                    - uv.lock
+                    - scripts/setup-*.sh
+                    - scripts/check_quality_paths.py
+                    - ci/quality_graph/**
+                    - server/migrations/**
+                    - scripts/verify_migration.py
+        postgres-changed:
+            type: decision
+            needs:
+                - database-changed.true
+            condition:
+                changed:
+                    - qg.yaml
+                    - Makefile
+                    - .quality-graph/**
+                    - .github/workflows/quality-graph*.yml
+                    - pyproject.toml
+                    - uv.lock
+                    - scripts/setup-*.sh
+                    - scripts/check_quality_paths.py
+                    - ci/quality_graph/**
+                    - server/postgres/**
         lint-sql-postgres:
             needs:
-                - workflow-graph
+                - postgres-changed.true
+                - sql-config-changed.true
+            join: active
+        backend-changed:
+            type: decision
+            needs:
+                - service-changed.true
+            condition:
+                changed:
+                    - qg.yaml
+                    - Makefile
+                    - .quality-graph/**
+                    - .github/workflows/quality-graph*.yml
+                    - pyproject.toml
+                    - uv.lock
+                    - scripts/setup-*.sh
+                    - scripts/check_quality_paths.py
+                    - ci/quality_graph/**
+                    - server/app/**
+                    - server/__init__.py
+                    - server/py.typed
+                    - server/pyproject.toml
+                    - common/**
+        server-tests-changed:
+            type: decision
+            needs:
+                - service-changed.true
+            condition:
+                changed:
+                    - qg.yaml
+                    - Makefile
+                    - .quality-graph/**
+                    - .github/workflows/quality-graph*.yml
+                    - pyproject.toml
+                    - uv.lock
+                    - scripts/setup-*.sh
+                    - scripts/check_quality_paths.py
+                    - ci/quality_graph/**
+                    - server/tests/**
+                    - scripts/mutmut*
+                    - scripts/coverage-tree.*
+        postgres-tests-changed:
+            type: decision
+            needs:
+                - database-changed.true
+                - server-tests-changed.true
+            join: active
+            condition:
+                changed:
+                    - qg.yaml
+                    - Makefile
+                    - .quality-graph/**
+                    - .github/workflows/quality-graph*.yml
+                    - pyproject.toml
+                    - uv.lock
+                    - scripts/setup-*.sh
+                    - scripts/check_quality_paths.py
+                    - ci/quality_graph/**
+                    - scripts/pgtests/**
+                    - scripts/import_postgres_0021.py
+                    - scripts/pg_ledger_receipt.py
+                    - server/tests/integration/**
+                    - server/tests/conftest.py
         postgres-finance:
             needs:
-                - workflow-graph
-                - rust-cargo-test
+                - postgres-changed.true
+                - postgres-tests-changed.true
+                - sqlite-changed.true
+                - migrations-changed.true
+                - backend-changed.true
+                - kernel-changed.true
+                - python-binding-changed.true
+            join: active
         python-mypy:
             needs:
                 - object-annotations
-                - workflow-graph
-                - rust-cargo-test
-        audit-deps-py:
+                - backend-changed.true
+                - kernel-changed.true
+                - python-binding-changed.true
+            join: active
+        python-deps-changed:
+            type: decision
             needs:
                 - suppressions
+            condition:
+                changed:
+                    - qg.yaml
+                    - Makefile
+                    - .quality-graph/**
+                    - .github/workflows/quality-graph*.yml
+                    - pyproject.toml
+                    - uv.lock
+                    - scripts/setup-*.sh
+                    - scripts/check_quality_paths.py
+                    - ci/quality_graph/**
+                    - common/pyproject.toml
+                    - server/pyproject.toml
+                    - mfk/bindings/python/pyproject.toml
+        audit-deps-py:
+            needs:
+                - python-deps-changed.true
+        web-code-changed:
+            type: decision
+            needs:
+                - web-changed.true
+            condition:
+                changed:
+                    - qg.yaml
+                    - Makefile
+                    - .quality-graph/**
+                    - .github/workflows/quality-graph*.yml
+                    - pyproject.toml
+                    - uv.lock
+                    - scripts/setup-*.sh
+                    - scripts/check_quality_paths.py
+                    - ci/quality_graph/**
+                    - web/src/**/*.ts
+                    - web/src/**/*.tsx
+                    - web/src/**/*.js
+                    - web/src/**/*.jsx
+                    - web/src/**/*.mts
+                    - web/src/**/*.cts
+                    - web/src/**/*.mjs
+                    - web/src/**/*.cjs
+                    - web/src/**/*.json
+                    - web/package.json
+                    - web/package-lock.json
+                    - web/npm-shrinkwrap.json
+                    - web/.npmrc
+                    - .npmrc
+                    - web/tsconfig*.json
+                    - web/vite.config.*
+                    - web/e2e/**/*.ts
+                    - web/e2e/**/*.tsx
+                    - web/e2e/**/*.js
+                    - web/e2e/**/*.json
+                    - web/*.ts
+                    - web/*.mjs
+                    - web/*.js
+                    - web/.oxlintrc.json
+                    - scripts/mutation-*.mjs
+                    - scripts/stryker-summary.mjs
+                    - scripts/coverage-tree.*
+        stylesheet-changed:
+            type: decision
+            needs:
+                - web-changed.true
+            condition:
+                changed:
+                    - qg.yaml
+                    - Makefile
+                    - .quality-graph/**
+                    - .github/workflows/quality-graph*.yml
+                    - pyproject.toml
+                    - uv.lock
+                    - scripts/setup-*.sh
+                    - scripts/check_quality_paths.py
+                    - ci/quality_graph/**
+                    - web/src/**/*.css
+                    - web/.stylelintrc.json
+                    - web/package.json
+        web-assets-changed:
+            type: decision
+            needs:
+                - web-changed.true
+            condition:
+                changed:
+                    - qg.yaml
+                    - Makefile
+                    - .quality-graph/**
+                    - .github/workflows/quality-graph*.yml
+                    - pyproject.toml
+                    - uv.lock
+                    - scripts/setup-*.sh
+                    - scripts/check_quality_paths.py
+                    - ci/quality_graph/**
+                    - web/public/**
+                    - web/index.html
+                    - web/src/**/*.svg
+                    - web/src/**/*.png
+                    - web/src/**/*.woff2
+                    - web/.env*
+                    - docs/*.md
+                    - web/.htmlhintrc
+        html-changed:
+            type: decision
+            needs:
+                - web-assets-changed.true
+                - web-code-changed.true
+            join: active
+            condition:
+                changed:
+                    - qg.yaml
+                    - Makefile
+                    - .quality-graph/**
+                    - .github/workflows/quality-graph*.yml
+                    - pyproject.toml
+                    - uv.lock
+                    - scripts/setup-*.sh
+                    - scripts/check_quality_paths.py
+                    - ci/quality_graph/**
+                    - web/index.html
+                    - web/.htmlhintrc
+                    - web/package.json
         web-htmlhint:
             needs:
-                - prettier
+                - html-changed.true
+        ui-changed:
+            type: decision
+            needs:
+                - web-code-changed.true
+            condition:
+                changed:
+                    - qg.yaml
+                    - Makefile
+                    - .quality-graph/**
+                    - .github/workflows/quality-graph*.yml
+                    - pyproject.toml
+                    - uv.lock
+                    - scripts/setup-*.sh
+                    - scripts/check_quality_paths.py
+                    - ci/quality_graph/**
+                    - web/src/**/*.tsx
+                    - web/src/**/*.jsx
+                    - web/package.json
         shared-select:
             needs:
-                - prettier
+                - ui-changed.true
         shared-calendar:
             needs:
-                - prettier
+                - ui-changed.true
         web-eslint:
             needs:
-                - prettier
+                - web-code-changed.true
         web-oxlint:
             needs:
-                - prettier
+                - web-code-changed.true
         web-stylelint:
             needs:
-                - prettier
+                - stylesheet-changed.true
         rounded-left-accent:
             needs:
                 - web-stylelint
                 - web-oxlint
                 - web-htmlhint
+            join: active
         hardcoded-colors:
             needs:
                 - web-stylelint
                 - web-oxlint
                 - web-htmlhint
+            join: active
+        comparison-changed:
+            type: decision
+            needs:
+                - native-changed.true
+            condition:
+                changed:
+                    - qg.yaml
+                    - Makefile
+                    - .quality-graph/**
+                    - .github/workflows/quality-graph*.yml
+                    - pyproject.toml
+                    - uv.lock
+                    - scripts/setup-*.sh
+                    - scripts/check_quality_paths.py
+                    - ci/quality_graph/**
+                    - mfk/tests/compare.mjs
+                    - mfk/tests/scenarios/legacy.json
+                    - kernel/**
+                    - Cargo.*
+                    - mfk/src/**
+                    - mfk/bindings/wasm/**
+                    - scripts/install-wasm-bindgen.sh
+        bundle-tools-changed:
+            type: decision
+            needs:
+                - infra-changed.true
+            condition:
+                changed:
+                    - qg.yaml
+                    - Makefile
+                    - .quality-graph/**
+                    - .github/workflows/quality-graph*.yml
+                    - pyproject.toml
+                    - uv.lock
+                    - scripts/setup-*.sh
+                    - scripts/check_quality_paths.py
+                    - ci/quality_graph/**
+                    - scripts/bundle-size-quality-graph.sh
         wasm-build:
             needs:
-                - prettier
-                - workflow-graph
-                - rust-cargo-test
+                - web-code-changed.true
+                - stylesheet-changed.true
+                - web-assets-changed.true
+                - wasm-binding-changed.true
+                - kernel-changed.true
+                - comparison-changed.true
+                - bundle-tools-changed.true
+            join: active
         mfk-compare:
             needs:
                 - wasm-build
-                - workflow-graph
+                - comparison-changed.true
+        kernel-api-changed:
+            type: decision
+            needs:
+                - wasm-build
+            condition:
+                changed:
+                    - qg.yaml
+                    - Makefile
+                    - .quality-graph/**
+                    - .github/workflows/quality-graph*.yml
+                    - pyproject.toml
+                    - uv.lock
+                    - scripts/setup-*.sh
+                    - scripts/check_quality_paths.py
+                    - ci/quality_graph/**
+                    - kernel/**
+                    - Cargo.*
+                    - mfk/src/**
+                    - mfk/bindings/wasm/**
+                    - scripts/install-wasm-bindgen.sh
+                    - web/src/**/*.ts
+                    - web/src/**/*.tsx
+                    - web/src/**/*.js
+                    - web/src/**/*.jsx
+                    - web/src/**/*.mts
+                    - web/src/**/*.cts
+                    - web/src/**/*.mjs
+                    - web/src/**/*.cjs
+                    - web/src/**/*.json
+                    - web/package.json
+                    - web/package-lock.json
+                    - web/npm-shrinkwrap.json
+                    - web/.npmrc
+                    - .npmrc
+                    - web/tsconfig*.json
+                    - web/vite.config.*
+                    - web/e2e/**/*.ts
+                    - web/e2e/**/*.tsx
+                    - web/e2e/**/*.js
+                    - web/e2e/**/*.json
+                    - web/*.ts
+                    - web/*.mjs
+                    - web/*.js
+                    - web/.oxlintrc.json
         web-typescript:
             needs:
                 - wasm-build
+                - kernel-api-changed.true
         web-oxlint-types:
             needs:
                 - wasm-build
+                - kernel-api-changed.true
+        javascript-changed:
+            type: decision
+            needs:
+                - source-changed.true
+            condition:
+                changed:
+                    - qg.yaml
+                    - Makefile
+                    - .quality-graph/**
+                    - .github/workflows/quality-graph*.yml
+                    - pyproject.toml
+                    - uv.lock
+                    - scripts/setup-*.sh
+                    - scripts/check_quality_paths.py
+                    - ci/quality_graph/**
+                    - "**/*.js"
+                    - "**/*.mjs"
+                    - "**/*.cjs"
+                    - "**/*.jsx"
         semgrep:
             needs:
                 - python-ruff
                 - web-eslint
-                - workflow-graph
+                - javascript-changed.true
+            join: active
         web-knip:
             needs:
                 - web-eslint
                 - web-oxlint
                 - semgrep
-        spell:
+        spelling-changed:
+            type: decision
             needs:
                 - prettier
-                - workflow-graph
+                - source-changed.true
+                - infra-changed.true
+            join: active
+            condition:
+                changed:
+                    - qg.yaml
+                    - Makefile
+                    - .quality-graph/**
+                    - .github/workflows/quality-graph*.yml
+                    - pyproject.toml
+                    - uv.lock
+                    - scripts/setup-*.sh
+                    - scripts/check_quality_paths.py
+                    - ci/quality_graph/**
+                    - server/**
+                    - web/src/**
+                    - common/**
+                    - mfk/bindings/python/**
+                    - ci/**
+                    - docs/**
+                    - README.md
+                    - web/README.md
+                    - .github/**
+                    - .codespellrc
+                    - scripts/pre-commit
+        spell:
+            needs:
+                - spelling-changed.true
+        backend-suite-changed:
+            type: decision
+            needs:
+                - backend-changed.true
+                - server-tests-changed.true
+                - sqlite-changed.true
+                - migrations-changed.true
+                - kernel-changed.true
+                - python-binding-changed.true
+                - python-bandit
+                - python-vulture
+                - semgrep
+            join: active
+            condition:
+                changed:
+                    - qg.yaml
+                    - Makefile
+                    - .quality-graph/**
+                    - .github/workflows/quality-graph*.yml
+                    - pyproject.toml
+                    - uv.lock
+                    - scripts/setup-*.sh
+                    - scripts/check_quality_paths.py
+                    - ci/quality_graph/**
+                    - server/app/**
+                    - server/__init__.py
+                    - server/py.typed
+                    - server/pyproject.toml
+                    - common/**
+                    - server/tests/**
+                    - server/schema.sql
+                    - server/migrations/**
+                    - kernel/**
+                    - Cargo.*
+                    - mfk/src/**
+                    - mfk/bindings/python/**
+                    - scripts/mutmut*
+                    - scripts/coverage-tree.*
+                    - scripts/verify_migration.py
         python-pytest-unit:
             needs:
-                - workflow-graph
-                - rust-cargo-test
-                - python-bandit
-                - python-vulture
-                - semgrep
+                - backend-suite-changed.true
         python-pytest-integration:
             needs:
-                - workflow-graph
-                - rust-cargo-test
-                - python-bandit
-                - python-vulture
-                - semgrep
+                - backend-suite-changed.true
+        python-runtime-changed:
+            type: decision
+            needs:
+                - python-pytest-unit
+                - python-pytest-integration
+            join: active
+            condition:
+                changed:
+                    - qg.yaml
+                    - Makefile
+                    - .quality-graph/**
+                    - .github/workflows/quality-graph*.yml
+                    - pyproject.toml
+                    - uv.lock
+                    - scripts/setup-*.sh
+                    - scripts/check_quality_paths.py
+                    - ci/quality_graph/**
+                    - server/app/**/*.py
+                    - common/**/*.py
+                    - scripts/mutmut*
+                    - scripts/coverage-tree.*
         python-coverage:
             needs:
                 - python-pytest-unit
                 - python-pytest-integration
+                - python-runtime-changed.true
         python-mutation:
             needs:
                 - python-coverage
+        web-suite-changed:
+            type: decision
+            needs:
+                - wasm-build
+                - web-stylelint
+                - web-knip
+                - web-typescript
+                - web-oxlint-types
+            join: active
+            condition:
+                changed:
+                    - qg.yaml
+                    - Makefile
+                    - .quality-graph/**
+                    - .github/workflows/quality-graph*.yml
+                    - pyproject.toml
+                    - uv.lock
+                    - scripts/setup-*.sh
+                    - scripts/check_quality_paths.py
+                    - ci/quality_graph/**
+                    - web/src/**/*.ts
+                    - web/src/**/*.tsx
+                    - web/src/**/*.js
+                    - web/src/**/*.jsx
+                    - web/src/**/*.mts
+                    - web/src/**/*.cts
+                    - web/src/**/*.mjs
+                    - web/src/**/*.cjs
+                    - web/src/**/*.json
+                    - web/package.json
+                    - web/package-lock.json
+                    - web/npm-shrinkwrap.json
+                    - web/.npmrc
+                    - .npmrc
+                    - web/tsconfig*.json
+                    - web/vite.config.*
+                    - web/src/**/*.css
+                    - web/public/**
+                    - web/index.html
+                    - web/src/**/*.svg
+                    - web/src/**/*.png
+                    - web/src/**/*.woff2
+                    - web/.env*
+                    - docs/*.md
+                    - kernel/**
+                    - Cargo.*
+                    - mfk/src/**
+                    - mfk/bindings/wasm/**
+                    - scripts/install-wasm-bindgen.sh
+                    - web/stryker.conf.ts
+                    - scripts/mutation-*.mjs
+                    - scripts/stryker-summary.mjs
+                    - scripts/coverage-tree.*
         web-vitest-unit:
             needs:
                 - wasm-build
-                - web-stylelint
-                - web-knip
-                - web-typescript
-                - web-oxlint-types
+                - web-suite-changed.true
         web-vitest-components:
             needs:
                 - wasm-build
-                - web-stylelint
-                - web-knip
-                - web-typescript
-                - web-oxlint-types
+                - web-suite-changed.true
+        web-runtime-changed:
+            type: decision
+            needs:
+                - web-vitest-unit
+                - web-vitest-components
+            join: active
+            condition:
+                changed:
+                    - qg.yaml
+                    - Makefile
+                    - .quality-graph/**
+                    - .github/workflows/quality-graph*.yml
+                    - pyproject.toml
+                    - uv.lock
+                    - scripts/setup-*.sh
+                    - scripts/check_quality_paths.py
+                    - ci/quality_graph/**
+                    - web/src/**/*.ts
+                    - web/src/**/*.tsx
+                    - web/src/**/*.js
+                    - web/src/**/*.jsx
+                    - web/src/**/*.mts
+                    - web/src/**/*.cts
+                    - web/src/**/*.mjs
+                    - web/src/**/*.cjs
+                    - web/src/**/*.json
+                    - scripts/mutation-*.mjs
+                    - scripts/stryker-summary.mjs
+                    - scripts/coverage-tree.*
+                    - web/stryker.conf.ts
         web-coverage:
             needs:
                 - web-vitest-unit
                 - web-vitest-components
+                - web-runtime-changed.true
         web-mutation:
             needs:
                 - wasm-build
                 - web-coverage
-        visual-regression:
+        browser-harness-changed:
+            type: decision
             needs:
-                - workflow-graph
-        test-slow:
+                - web-changed.true
+                - infra-changed.true
+            join: active
+            condition:
+                changed:
+                    - qg.yaml
+                    - Makefile
+                    - .quality-graph/**
+                    - .github/workflows/quality-graph*.yml
+                    - pyproject.toml
+                    - uv.lock
+                    - scripts/setup-*.sh
+                    - scripts/check_quality_paths.py
+                    - ci/quality_graph/**
+                    - web/e2e/**/*.ts
+                    - web/e2e/**/*.tsx
+                    - web/e2e/**/*.js
+                    - web/e2e/**/*.json
+                    - web/playwright.config.*
+                    - web/playwright.visual.config.ts
+                    - web/e2e/visual/**
+                    - scripts/e2e.sh
+                    - scripts/make-e2e-workbook.py
+                    - deploy/Dockerfile.front
+                    - deploy/Dockerfile.back
+                    - deploy/nginx.conf
+                    - deploy/docker-compose.test.yml
+                    - .dockerignore
+                    - tools/frontend-perf/**
+                    - scripts/frontend-perf.sh
+                    - scripts/flaky-quality-graph.sh
+                    - scripts/bundle-size-quality-graph.sh
+                    - web/e2e/fixtures/**
+        browser-changed:
+            type: decision
             needs:
                 - web-vitest-unit
                 - web-vitest-components
                 - python-pytest-unit
                 - python-pytest-integration
-                - prettier
-                - workflow-graph
+                - browser-harness-changed.true
+            join: active
+            condition:
+                changed:
+                    - qg.yaml
+                    - Makefile
+                    - .quality-graph/**
+                    - .github/workflows/quality-graph*.yml
+                    - pyproject.toml
+                    - uv.lock
+                    - scripts/setup-*.sh
+                    - scripts/check_quality_paths.py
+                    - ci/quality_graph/**
+                    - server/app/**
+                    - server/__init__.py
+                    - server/py.typed
+                    - server/pyproject.toml
+                    - common/**
+                    - server/migrations/**
+                    - server/schema.sql
+                    - kernel/**
+                    - Cargo.*
+                    - mfk/src/**
+                    - mfk/bindings/python/**
+                    - web/src/**/*.ts
+                    - web/src/**/*.tsx
+                    - web/src/**/*.js
+                    - web/src/**/*.jsx
+                    - web/src/**/*.mts
+                    - web/src/**/*.cts
+                    - web/src/**/*.mjs
+                    - web/src/**/*.cjs
+                    - web/src/**/*.json
+                    - web/package.json
+                    - web/package-lock.json
+                    - web/npm-shrinkwrap.json
+                    - web/.npmrc
+                    - .npmrc
+                    - web/tsconfig*.json
+                    - web/vite.config.*
+                    - web/src/**/*.css
+                    - web/public/**
+                    - web/index.html
+                    - web/src/**/*.svg
+                    - web/src/**/*.png
+                    - web/src/**/*.woff2
+                    - web/.env*
+                    - docs/*.md
+                    - mfk/bindings/wasm/**
+                    - scripts/install-wasm-bindgen.sh
+                    - deploy/Dockerfile.front
+                    - deploy/Dockerfile.back
+                    - deploy/nginx.conf
+                    - deploy/docker-compose.test.yml
+                    - .dockerignore
+                    - web/e2e/**/*.ts
+                    - web/e2e/**/*.tsx
+                    - web/e2e/**/*.js
+                    - web/e2e/**/*.json
+                    - web/playwright.config.*
+                    - web/playwright.visual.config.ts
+                    - web/e2e/visual/**
+                    - scripts/e2e.sh
+                    - scripts/make-e2e-workbook.py
+                    - web/e2e/fixtures/**
+        visual-regression:
+            needs:
+                - browser-changed.true
+        test-slow:
+            needs:
+                - browser-changed.true
+        delivery-changed:
+            type: decision
+            needs:
+                - test-slow
+                - browser-changed.false
+            join: active
+            condition:
+                changed:
+                    - qg.yaml
+                    - Makefile
+                    - .quality-graph/**
+                    - .github/workflows/quality-graph*.yml
+                    - pyproject.toml
+                    - uv.lock
+                    - scripts/setup-*.sh
+                    - scripts/check_quality_paths.py
+                    - ci/quality_graph/**
+                    - web/src/**/*.ts
+                    - web/src/**/*.tsx
+                    - web/src/**/*.js
+                    - web/src/**/*.jsx
+                    - web/src/**/*.mts
+                    - web/src/**/*.cts
+                    - web/src/**/*.mjs
+                    - web/src/**/*.cjs
+                    - web/src/**/*.json
+                    - web/package.json
+                    - web/package-lock.json
+                    - web/npm-shrinkwrap.json
+                    - web/.npmrc
+                    - .npmrc
+                    - web/tsconfig*.json
+                    - web/vite.config.*
+                    - web/src/**/*.css
+                    - web/public/**
+                    - web/index.html
+                    - web/src/**/*.svg
+                    - web/src/**/*.png
+                    - web/src/**/*.woff2
+                    - web/.env*
+                    - docs/*.md
+                    - kernel/**
+                    - Cargo.*
+                    - mfk/src/**
+                    - mfk/bindings/wasm/**
+                    - scripts/install-wasm-bindgen.sh
+                    - scripts/bundle-size-quality-graph.sh
         build:
             needs:
                 - wasm-build
-                - test-slow
+                - delivery-changed.true
         bundle-size:
             needs:
                 - build
+        performance-changed:
+            type: decision
+            needs:
+                - test-slow
+                - browser-changed.false
+            join: active
+            condition:
+                changed:
+                    - qg.yaml
+                    - Makefile
+                    - .quality-graph/**
+                    - .github/workflows/quality-graph*.yml
+                    - pyproject.toml
+                    - uv.lock
+                    - scripts/setup-*.sh
+                    - scripts/check_quality_paths.py
+                    - ci/quality_graph/**
+                    - server/app/**
+                    - server/__init__.py
+                    - server/py.typed
+                    - server/pyproject.toml
+                    - common/**
+                    - server/migrations/**
+                    - server/schema.sql
+                    - kernel/**
+                    - Cargo.*
+                    - mfk/src/**
+                    - mfk/bindings/python/**
+                    - web/src/**/*.ts
+                    - web/src/**/*.tsx
+                    - web/src/**/*.js
+                    - web/src/**/*.jsx
+                    - web/src/**/*.mts
+                    - web/src/**/*.cts
+                    - web/src/**/*.mjs
+                    - web/src/**/*.cjs
+                    - web/src/**/*.json
+                    - web/package.json
+                    - web/package-lock.json
+                    - web/npm-shrinkwrap.json
+                    - web/.npmrc
+                    - .npmrc
+                    - web/tsconfig*.json
+                    - web/vite.config.*
+                    - web/src/**/*.css
+                    - web/public/**
+                    - web/index.html
+                    - web/src/**/*.svg
+                    - web/src/**/*.png
+                    - web/src/**/*.woff2
+                    - web/.env*
+                    - docs/*.md
+                    - mfk/bindings/wasm/**
+                    - scripts/install-wasm-bindgen.sh
+                    - deploy/Dockerfile.front
+                    - deploy/Dockerfile.back
+                    - deploy/nginx.conf
+                    - deploy/docker-compose.test.yml
+                    - .dockerignore
+                    - tools/frontend-perf/**
+                    - scripts/frontend-perf.sh
         frontend-performance:
             needs:
+                - performance-changed.true
+        test-files-changed:
+            type: decision
+            needs:
                 - test-slow
+                - browser-changed.false
+            join: active
+            condition:
+                changed:
+                    - qg.yaml
+                    - Makefile
+                    - .quality-graph/**
+                    - .github/workflows/quality-graph*.yml
+                    - pyproject.toml
+                    - uv.lock
+                    - scripts/setup-*.sh
+                    - scripts/check_quality_paths.py
+                    - ci/quality_graph/**
+                    - scripts/flaky-quality-graph.sh
+                    - server/tests/**/*.py
+                    - web/src/**/*.test.ts
+                    - web/src/**/*.test.tsx
+                    - web/e2e/**/*.spec.ts
+                    - web/e2e/**/*.spec.tsx
         flaky-tests:
             needs:
-                - test-slow
+                - test-files-changed.true
+        audit-web-changed:
+            type: decision
+            needs:
+                - prettier
+            condition:
+                changed:
+                    - qg.yaml
+                    - Makefile
+                    - .quality-graph/**
+                    - .github/workflows/quality-graph*.yml
+                    - pyproject.toml
+                    - uv.lock
+                    - scripts/setup-*.sh
+                    - scripts/check_quality_paths.py
+                    - ci/quality_graph/**
+                    - web/package.json
+                    - web/package-lock.json
+                    - web/npm-shrinkwrap.json
+                    - web/.npmrc
+                    - .npmrc
+                    - ci/lib/npm_audit_gate.py
         audit-web:
             needs:
-                - prettier
-        audit-perf:
+                - audit-web-changed.true
+        audit-perf-changed:
+            type: decision
             needs:
                 - prettier
-        coverage-full:
-            needs: [python-coverage, web-coverage]
+            condition:
+                changed:
+                    - qg.yaml
+                    - Makefile
+                    - .quality-graph/**
+                    - .github/workflows/quality-graph*.yml
+                    - pyproject.toml
+                    - uv.lock
+                    - scripts/setup-*.sh
+                    - scripts/check_quality_paths.py
+                    - ci/quality_graph/**
+                    - tools/frontend-perf/package.json
+                    - tools/frontend-perf/package-lock.json
+                    - tools/frontend-perf/npm-shrinkwrap.json
+                    - tools/frontend-perf/.npmrc
+                    - .npmrc
+                    - ci/lib/npm_audit_gate.py
+        audit-perf:
+            needs:
+                - audit-perf-changed.true
 flows:
     review:
         trigger: pull-request
-        dependencies: graph
         presentation: github-pr
-        nodes:
-            workflow-graph: {}
-            audit-secrets:
-                needs:
-                    - workflow-graph
-            format-changed:
-                type: decision
-                needs:
-                    - workflow-graph
-                condition:
-                    changed:
-                        - qg.yaml
-                        - Makefile
-                        - .quality-graph/**
-                        - .github/workflows/quality-graph*.yml
-                        - pyproject.toml
-                        - uv.lock
-                        - scripts/setup-*.sh
-                        - scripts/check_quality_paths.py
-                        - ci/quality_graph/**
-                        - "**/*.cjs"
-                        - "**/*.css"
-                        - "**/*.html"
-                        - "**/*.json"
-                        - "**/*.jsonc"
-                        - "**/*.md"
-                        - "**/*.mjs"
-                        - "**/*.ts"
-                        - "**/*.tsx"
-                        - "**/*.mts"
-                        - "**/*.cts"
-                        - "**/*.yaml"
-                        - "**/*.yml"
-                        - .prettier*
-                        - .editorconfig
-                        - .markdownlint*
-                        - .lychee.toml
-                        - scripts/install-lychee.sh
-                        - web/**
-                        - docs/**
-                        - .npmrc
-                        - tools/frontend-perf/.npmrc
-                        - ci/lib/npm_audit_gate.py
-                        - scripts/mutation-*.mjs
-                        - scripts/stryker-summary.mjs
-                        - scripts/coverage-tree.*
-                        - scripts/install-wasm-bindgen.sh
-            prettier:
-                needs:
-                    - format-changed.true
-            source-changed:
-                type: decision
-                needs:
-                    - workflow-graph
-                condition:
-                    changed:
-                        - qg.yaml
-                        - Makefile
-                        - .quality-graph/**
-                        - .github/workflows/quality-graph*.yml
-                        - pyproject.toml
-                        - uv.lock
-                        - scripts/setup-*.sh
-                        - scripts/check_quality_paths.py
-                        - ci/quality_graph/**
-                        - server/**
-                        - common/**
-                        - mfk/**
-                        - kernel/**
-                        - Cargo.*
-                        - scripts/**
-                        - ci/**
-                        - tools/**
-                        - performance/**
-                        - "**/*.py"
-                        - "**/*.pyi"
-                        - "**/*.sh"
-                        - "**/*.toml"
-                        - .sqlfluff*
-                        - "**/*.js"
-                        - "**/*.mjs"
-                        - "**/*.cjs"
-                        - "**/*.jsx"
-                        - scripts/mutation-*.mjs
-                        - scripts/stryker-summary.mjs
-                        - scripts/coverage-tree.*
-            infra-changed:
-                type: decision
-                needs:
-                    - workflow-graph
-                condition:
-                    changed:
-                        - qg.yaml
-                        - Makefile
-                        - .quality-graph/**
-                        - .github/workflows/quality-graph*.yml
-                        - pyproject.toml
-                        - uv.lock
-                        - scripts/setup-*.sh
-                        - scripts/check_quality_paths.py
-                        - ci/quality_graph/**
-                        - .github/**
-                        - .agents/**
-                        - .claude/**
-                        - .git*
-                        - .gitleaks*
-                        - "**/*.yml"
-                        - "**/*.yaml"
-                        - "**/*.sh"
-                        - "**/*.json"
-                        - "**/*.toml"
-                        - deploy/**
-                        - tools/**
-                        - performance/**
-                        - scripts/**
-                        - ci/**
-                        - .dockerignore
-                        - .yamllint.yaml
-                        - .editorconfig
-                        - .codespellrc
-                        - common/**
-            native-changed:
-                type: decision
-                needs:
-                    - source-changed.true
-                condition:
-                    changed:
-                        - qg.yaml
-                        - Makefile
-                        - .quality-graph/**
-                        - .github/workflows/quality-graph*.yml
-                        - pyproject.toml
-                        - uv.lock
-                        - scripts/setup-*.sh
-                        - scripts/check_quality_paths.py
-                        - ci/quality_graph/**
-                        - kernel/**
-                        - mfk/**
-                        - Cargo.*
-                        - scripts/install-wasm-bindgen.sh
-                        - scripts/release/package-mfk.sh
-            service-changed:
-                type: decision
-                needs:
-                    - source-changed.true
-                condition:
-                    changed:
-                        - qg.yaml
-                        - Makefile
-                        - .quality-graph/**
-                        - .github/workflows/quality-graph*.yml
-                        - pyproject.toml
-                        - uv.lock
-                        - scripts/setup-*.sh
-                        - scripts/check_quality_paths.py
-                        - ci/quality_graph/**
-                        - server/**
-                        - common/**
-                        - scripts/pgtests/**
-                        - scripts/import_postgres_0021.py
-                        - scripts/pg_ledger_receipt.py
-                        - .sqlfluff*
-                        - scripts/mutmut*
-                        - scripts/coverage-tree.*
-                        - scripts/verify_migration.py
-            web-changed:
-                type: decision
-                needs:
-                    - prettier
-                condition:
-                    changed:
-                        - qg.yaml
-                        - Makefile
-                        - .quality-graph/**
-                        - .github/workflows/quality-graph*.yml
-                        - pyproject.toml
-                        - uv.lock
-                        - scripts/setup-*.sh
-                        - scripts/check_quality_paths.py
-                        - ci/quality_graph/**
-                        - web/**
-                        - docs/*.md
-                        - .npmrc
-                        - scripts/mutation-*.mjs
-                        - scripts/stryker-summary.mjs
-                        - scripts/coverage-tree.*
-                        - scripts/install-wasm-bindgen.sh
-            docs-changed:
-                type: decision
-                needs:
-                    - prettier
-                condition:
-                    changed:
-                        - qg.yaml
-                        - Makefile
-                        - .quality-graph/**
-                        - .github/workflows/quality-graph*.yml
-                        - pyproject.toml
-                        - uv.lock
-                        - scripts/setup-*.sh
-                        - scripts/check_quality_paths.py
-                        - ci/quality_graph/**
-                        - "**/*.md"
-                        - docs/**
-                        - .lychee.toml
-                        - .markdownlint*
-                        - scripts/install-lychee.sh
-            lint-md:
-                needs:
-                    - docs-changed.true
-            docs-links:
-                needs:
-                    - docs-changed.true
-            ci-changed:
-                type: decision
-                needs:
-                    - infra-changed.true
-                condition:
-                    changed:
-                        - qg.yaml
-                        - Makefile
-                        - .quality-graph/**
-                        - .github/workflows/quality-graph*.yml
-                        - pyproject.toml
-                        - uv.lock
-                        - scripts/setup-*.sh
-                        - scripts/check_quality_paths.py
-                        - ci/quality_graph/**
-                        - ci/**
-                        - scripts/release/**
-                        - scripts/coverage-*
-                        - scripts/mutation-*
-                        - scripts/flaky-*
-                        - scripts/gen_schema_diagram.py
-                        - common/**
-                        - .github/workflows/**
-                        - scripts/install-ci-linters.sh
-                        - scripts/install-tools.sh
-                        - scripts/install-lychee.sh
-                        - scripts/mutmut*
-                        - scripts/stryker-summary.mjs
-                        - scripts/pgtests/**
-            ci-unit:
-                needs:
-                    - ci-changed.true
-            yaml-changed:
-                type: decision
-                needs:
-                    - infra-changed.true
-                condition:
-                    changed:
-                        - qg.yaml
-                        - Makefile
-                        - .quality-graph/**
-                        - .github/workflows/quality-graph*.yml
-                        - pyproject.toml
-                        - uv.lock
-                        - scripts/setup-*.sh
-                        - scripts/check_quality_paths.py
-                        - ci/quality_graph/**
-                        - "**/*.yaml"
-                        - "**/*.yml"
-                        - .yamllint.yaml
-                        - scripts/install-ci-linters.sh
-            lint-yaml:
-                needs:
-                    - yaml-changed.true
-            actions-changed:
-                type: decision
-                needs:
-                    - lint-yaml
-                condition:
-                    changed:
-                        - qg.yaml
-                        - Makefile
-                        - .quality-graph/**
-                        - .github/workflows/quality-graph*.yml
-                        - pyproject.toml
-                        - uv.lock
-                        - scripts/setup-*.sh
-                        - scripts/check_quality_paths.py
-                        - ci/quality_graph/**
-                        - .github/workflows/**
-                        - .github/actionlint.yaml
-                        - scripts/install-ci-linters.sh
-            lint-actions:
-                needs:
-                    - actions-changed.true
-            shell-changed:
-                type: decision
-                needs:
-                    - infra-changed.true
-                condition:
-                    changed:
-                        - qg.yaml
-                        - Makefile
-                        - .quality-graph/**
-                        - .github/workflows/quality-graph*.yml
-                        - pyproject.toml
-                        - uv.lock
-                        - scripts/setup-*.sh
-                        - scripts/check_quality_paths.py
-                        - ci/quality_graph/**
-                        - "**/*.sh"
-                        - scripts/pre-commit
-                        - scripts/install-ci-linters.sh
-            shellcheck:
-                needs:
-                    - shell-changed.true
-            shfmt:
-                needs:
-                    - shellcheck
-            docker-changed:
-                type: decision
-                needs:
-                    - infra-changed.true
-                condition:
-                    changed:
-                        - qg.yaml
-                        - Makefile
-                        - .quality-graph/**
-                        - .github/workflows/quality-graph*.yml
-                        - pyproject.toml
-                        - uv.lock
-                        - scripts/setup-*.sh
-                        - scripts/check_quality_paths.py
-                        - ci/quality_graph/**
-                        - deploy/Dockerfile.*
-                        - scripts/install-ci-linters.sh
-            lint-docker:
-                needs:
-                    - docker-changed.true
-            source-policy-changed:
-                type: decision
-                needs:
-                    - source-changed.true
-                    - infra-changed.true
-                join: active
-                condition:
-                    changed:
-                        - qg.yaml
-                        - Makefile
-                        - .quality-graph/**
-                        - .github/workflows/quality-graph*.yml
-                        - pyproject.toml
-                        - uv.lock
-                        - scripts/setup-*.sh
-                        - scripts/check_quality_paths.py
-                        - ci/quality_graph/**
-                        - "**/*.py"
-                        - "**/*.toml"
-                        - "**/*.json"
-                        - "**/*.yaml"
-                        - "**/*.yml"
-            suppressions:
-                needs:
-                    - source-policy-changed.true
-            python-changed:
-                type: decision
-                needs:
-                    - source-changed.true
-                condition:
-                    changed:
-                        - qg.yaml
-                        - Makefile
-                        - .quality-graph/**
-                        - .github/workflows/quality-graph*.yml
-                        - pyproject.toml
-                        - uv.lock
-                        - scripts/setup-*.sh
-                        - scripts/check_quality_paths.py
-                        - ci/quality_graph/**
-                        - "**/*.py"
-                        - "**/*.pyi"
-            python-ruff-format:
-                needs:
-                    - python-changed.true
-            triple-quotes:
-                needs:
-                    - python-changed.true
-            object-annotations:
-                needs:
-                    - python-changed.true
-            python-ruff:
-                needs:
-                    - python-ruff-format
-            python-lint-no-comments:
-                needs:
-                    - python-ruff-format
-            python-bandit:
-                needs:
-                    - python-ruff
-                    - python-lint-no-comments
-            python-vulture:
-                needs:
-                    - python-ruff
-                    - python-lint-no-comments
-            typed-source-changed:
-                type: decision
-                needs:
-                    - prettier
-                condition:
-                    changed:
-                        - qg.yaml
-                        - Makefile
-                        - .quality-graph/**
-                        - .github/workflows/quality-graph*.yml
-                        - pyproject.toml
-                        - uv.lock
-                        - scripts/setup-*.sh
-                        - scripts/check_quality_paths.py
-                        - ci/quality_graph/**
-                        - "**/*.ts"
-                        - "**/*.tsx"
-                        - "**/*.mts"
-                        - "**/*.cts"
-            type-casts:
-                needs:
-                    - python-changed.true
-                    - typed-source-changed.true
-                join: active
-            time-bombs:
-                needs:
-                    - python-ruff
-                    - shellcheck
-                join: active
-            rust-changed:
-                type: decision
-                needs:
-                    - native-changed.true
-                condition:
-                    changed:
-                        - qg.yaml
-                        - Makefile
-                        - .quality-graph/**
-                        - .github/workflows/quality-graph*.yml
-                        - pyproject.toml
-                        - uv.lock
-                        - scripts/setup-*.sh
-                        - scripts/check_quality_paths.py
-                        - ci/quality_graph/**
-                        - kernel/**
-                        - Cargo.*
-                        - mfk/src/**
-                        - mfk/**/*.rs
-                        - mfk/**/Cargo.toml
-                        - mfk/tests/scenarios/snapshots.json
-            rust-fmt:
-                needs:
-                    - rust-changed.true
-            rust-clippy:
-                needs:
-                    - rust-fmt
-            rust-cargo-test:
-                needs:
-                    - rust-clippy
-            kernel-changed:
-                type: decision
-                needs:
-                    - rust-cargo-test
-                condition:
-                    changed:
-                        - qg.yaml
-                        - Makefile
-                        - .quality-graph/**
-                        - .github/workflows/quality-graph*.yml
-                        - pyproject.toml
-                        - uv.lock
-                        - scripts/setup-*.sh
-                        - scripts/check_quality_paths.py
-                        - ci/quality_graph/**
-                        - kernel/**
-                        - Cargo.*
-                        - mfk/src/**
-            proofs-changed:
-                type: decision
-                needs:
-                    - native-changed.true
-                condition:
-                    changed:
-                        - qg.yaml
-                        - Makefile
-                        - .quality-graph/**
-                        - .github/workflows/quality-graph*.yml
-                        - pyproject.toml
-                        - uv.lock
-                        - scripts/setup-*.sh
-                        - scripts/check_quality_paths.py
-                        - ci/quality_graph/**
-                        - mfk/tests/laws.smt2
-            mfk-proofs:
-                needs:
-                    - proofs-changed.true
-            cli-replay-changed:
-                type: decision
-                needs:
-                    - rust-cargo-test
-                    - native-changed.true
-                join: active
-                condition:
-                    changed:
-                        - qg.yaml
-                        - Makefile
-                        - .quality-graph/**
-                        - .github/workflows/quality-graph*.yml
-                        - pyproject.toml
-                        - uv.lock
-                        - scripts/setup-*.sh
-                        - scripts/check_quality_paths.py
-                        - ci/quality_graph/**
-                        - mfk/cli/**
-                        - mfk/tests/scenarios/refunds.json
-                        - mfk/tests/scenarios/snapshots.json
-            rust-cargo-replay:
-                needs:
-                    - kernel-changed.true
-                    - cli-replay-changed.true
-                join: active
-            python-binding-changed:
-                type: decision
-                needs:
-                    - native-changed.true
-                condition:
-                    changed:
-                        - qg.yaml
-                        - Makefile
-                        - .quality-graph/**
-                        - .github/workflows/quality-graph*.yml
-                        - pyproject.toml
-                        - uv.lock
-                        - scripts/setup-*.sh
-                        - scripts/check_quality_paths.py
-                        - ci/quality_graph/**
-                        - mfk/bindings/python/**
-            wasm-binding-changed:
-                type: decision
-                needs:
-                    - native-changed.true
-                condition:
-                    changed:
-                        - qg.yaml
-                        - Makefile
-                        - .quality-graph/**
-                        - .github/workflows/quality-graph*.yml
-                        - pyproject.toml
-                        - uv.lock
-                        - scripts/setup-*.sh
-                        - scripts/check_quality_paths.py
-                        - ci/quality_graph/**
-                        - mfk/bindings/wasm/**
-                        - scripts/install-wasm-bindgen.sh
-            parity-changed:
-                type: decision
-                needs:
-                    - native-changed.true
-                    - web-changed.true
-                join: active
-                condition:
-                    changed:
-                        - qg.yaml
-                        - Makefile
-                        - .quality-graph/**
-                        - .github/workflows/quality-graph*.yml
-                        - pyproject.toml
-                        - uv.lock
-                        - scripts/setup-*.sh
-                        - scripts/check_quality_paths.py
-                        - ci/quality_graph/**
-                        - mfk/tests/basis.mjs
-                        - mfk/tests/browser.mjs
-                        - mfk/tests/grid.mjs
-                        - mfk/tests/ledger.mjs
-                        - mfk/tests/parity.mjs
-                        - scripts/release/package-mfk.sh
-                        - web/package.json
-            mfk-parity:
-                needs:
-                    - rust-cargo-replay
-                    - python-binding-changed.true
-                    - wasm-binding-changed.true
-                    - parity-changed.true
-                join: active
-            database-changed:
-                type: decision
-                needs:
-                    - service-changed.true
-                condition:
-                    changed:
-                        - qg.yaml
-                        - Makefile
-                        - .quality-graph/**
-                        - .github/workflows/quality-graph*.yml
-                        - pyproject.toml
-                        - uv.lock
-                        - scripts/setup-*.sh
-                        - scripts/check_quality_paths.py
-                        - ci/quality_graph/**
-                        - server/schema.sql
-                        - server/postgres/**
-                        - server/migrations/**
-                        - .sqlfluff*
-                        - scripts/pgtests/**
-                        - scripts/import_postgres_0021.py
-                        - scripts/pg_ledger_receipt.py
-                        - scripts/verify_migration.py
-            sqlite-changed:
-                type: decision
-                needs:
-                    - database-changed.true
-                condition:
-                    changed:
-                        - qg.yaml
-                        - Makefile
-                        - .quality-graph/**
-                        - .github/workflows/quality-graph*.yml
-                        - pyproject.toml
-                        - uv.lock
-                        - scripts/setup-*.sh
-                        - scripts/check_quality_paths.py
-                        - ci/quality_graph/**
-                        - server/schema.sql
-            sql-config-changed:
-                type: decision
-                needs:
-                    - database-changed.true
-                condition:
-                    changed:
-                        - qg.yaml
-                        - Makefile
-                        - .quality-graph/**
-                        - .github/workflows/quality-graph*.yml
-                        - pyproject.toml
-                        - uv.lock
-                        - scripts/setup-*.sh
-                        - scripts/check_quality_paths.py
-                        - ci/quality_graph/**
-                        - .sqlfluff*
-            lint-sql-general:
-                needs:
-                    - sqlite-changed.true
-                    - sql-config-changed.true
-                join: active
-            diagram-changed:
-                type: decision
-                needs:
-                    - lint-md
-                    - source-changed.true
-                join: active
-                condition:
-                    changed:
-                        - qg.yaml
-                        - Makefile
-                        - .quality-graph/**
-                        - .github/workflows/quality-graph*.yml
-                        - pyproject.toml
-                        - uv.lock
-                        - scripts/setup-*.sh
-                        - scripts/check_quality_paths.py
-                        - ci/quality_graph/**
-                        - docs/data-model.md
-                        - scripts/gen_schema_diagram.py
-            lint-docs:
-                needs:
-                    - sqlite-changed.true
-                    - diagram-changed.true
-                join: active
-            migrations-changed:
-                type: decision
-                needs:
-                    - database-changed.true
-                condition:
-                    changed:
-                        - qg.yaml
-                        - Makefile
-                        - .quality-graph/**
-                        - .github/workflows/quality-graph*.yml
-                        - pyproject.toml
-                        - uv.lock
-                        - scripts/setup-*.sh
-                        - scripts/check_quality_paths.py
-                        - ci/quality_graph/**
-                        - server/migrations/**
-                        - scripts/verify_migration.py
-            postgres-changed:
-                type: decision
-                needs:
-                    - database-changed.true
-                condition:
-                    changed:
-                        - qg.yaml
-                        - Makefile
-                        - .quality-graph/**
-                        - .github/workflows/quality-graph*.yml
-                        - pyproject.toml
-                        - uv.lock
-                        - scripts/setup-*.sh
-                        - scripts/check_quality_paths.py
-                        - ci/quality_graph/**
-                        - server/postgres/**
-            lint-sql-postgres:
-                needs:
-                    - postgres-changed.true
-                    - sql-config-changed.true
-                join: active
-            backend-changed:
-                type: decision
-                needs:
-                    - service-changed.true
-                condition:
-                    changed:
-                        - qg.yaml
-                        - Makefile
-                        - .quality-graph/**
-                        - .github/workflows/quality-graph*.yml
-                        - pyproject.toml
-                        - uv.lock
-                        - scripts/setup-*.sh
-                        - scripts/check_quality_paths.py
-                        - ci/quality_graph/**
-                        - server/app/**
-                        - server/__init__.py
-                        - server/py.typed
-                        - server/pyproject.toml
-                        - common/**
-            server-tests-changed:
-                type: decision
-                needs:
-                    - service-changed.true
-                condition:
-                    changed:
-                        - qg.yaml
-                        - Makefile
-                        - .quality-graph/**
-                        - .github/workflows/quality-graph*.yml
-                        - pyproject.toml
-                        - uv.lock
-                        - scripts/setup-*.sh
-                        - scripts/check_quality_paths.py
-                        - ci/quality_graph/**
-                        - server/tests/**
-                        - scripts/mutmut*
-                        - scripts/coverage-tree.*
-            postgres-tests-changed:
-                type: decision
-                needs:
-                    - database-changed.true
-                    - server-tests-changed.true
-                join: active
-                condition:
-                    changed:
-                        - qg.yaml
-                        - Makefile
-                        - .quality-graph/**
-                        - .github/workflows/quality-graph*.yml
-                        - pyproject.toml
-                        - uv.lock
-                        - scripts/setup-*.sh
-                        - scripts/check_quality_paths.py
-                        - ci/quality_graph/**
-                        - scripts/pgtests/**
-                        - scripts/import_postgres_0021.py
-                        - scripts/pg_ledger_receipt.py
-                        - server/tests/integration/**
-                        - server/tests/conftest.py
-            postgres-finance:
-                needs:
-                    - postgres-changed.true
-                    - postgres-tests-changed.true
-                    - sqlite-changed.true
-                    - migrations-changed.true
-                    - backend-changed.true
-                    - kernel-changed.true
-                    - python-binding-changed.true
-                join: active
-            python-mypy:
-                needs:
-                    - object-annotations
-                    - backend-changed.true
-                    - kernel-changed.true
-                    - python-binding-changed.true
-                join: active
-            python-deps-changed:
-                type: decision
-                needs:
-                    - suppressions
-                condition:
-                    changed:
-                        - qg.yaml
-                        - Makefile
-                        - .quality-graph/**
-                        - .github/workflows/quality-graph*.yml
-                        - pyproject.toml
-                        - uv.lock
-                        - scripts/setup-*.sh
-                        - scripts/check_quality_paths.py
-                        - ci/quality_graph/**
-                        - common/pyproject.toml
-                        - server/pyproject.toml
-                        - mfk/bindings/python/pyproject.toml
-            audit-deps-py:
-                needs:
-                    - python-deps-changed.true
-            web-code-changed:
-                type: decision
-                needs:
-                    - web-changed.true
-                condition:
-                    changed:
-                        - qg.yaml
-                        - Makefile
-                        - .quality-graph/**
-                        - .github/workflows/quality-graph*.yml
-                        - pyproject.toml
-                        - uv.lock
-                        - scripts/setup-*.sh
-                        - scripts/check_quality_paths.py
-                        - ci/quality_graph/**
-                        - web/src/**/*.ts
-                        - web/src/**/*.tsx
-                        - web/src/**/*.js
-                        - web/src/**/*.jsx
-                        - web/src/**/*.mts
-                        - web/src/**/*.cts
-                        - web/src/**/*.mjs
-                        - web/src/**/*.cjs
-                        - web/src/**/*.json
-                        - web/package.json
-                        - web/package-lock.json
-                        - web/npm-shrinkwrap.json
-                        - web/.npmrc
-                        - .npmrc
-                        - web/tsconfig*.json
-                        - web/vite.config.*
-                        - web/e2e/**/*.ts
-                        - web/e2e/**/*.tsx
-                        - web/e2e/**/*.js
-                        - web/e2e/**/*.json
-                        - web/*.ts
-                        - web/*.mjs
-                        - web/*.js
-                        - web/.oxlintrc.json
-                        - scripts/mutation-*.mjs
-                        - scripts/stryker-summary.mjs
-                        - scripts/coverage-tree.*
-            stylesheet-changed:
-                type: decision
-                needs:
-                    - web-changed.true
-                condition:
-                    changed:
-                        - qg.yaml
-                        - Makefile
-                        - .quality-graph/**
-                        - .github/workflows/quality-graph*.yml
-                        - pyproject.toml
-                        - uv.lock
-                        - scripts/setup-*.sh
-                        - scripts/check_quality_paths.py
-                        - ci/quality_graph/**
-                        - web/src/**/*.css
-                        - web/.stylelintrc.json
-                        - web/package.json
-            web-assets-changed:
-                type: decision
-                needs:
-                    - web-changed.true
-                condition:
-                    changed:
-                        - qg.yaml
-                        - Makefile
-                        - .quality-graph/**
-                        - .github/workflows/quality-graph*.yml
-                        - pyproject.toml
-                        - uv.lock
-                        - scripts/setup-*.sh
-                        - scripts/check_quality_paths.py
-                        - ci/quality_graph/**
-                        - web/public/**
-                        - web/index.html
-                        - web/src/**/*.svg
-                        - web/src/**/*.png
-                        - web/src/**/*.woff2
-                        - web/.env*
-                        - docs/*.md
-                        - web/.htmlhintrc
-            html-changed:
-                type: decision
-                needs:
-                    - web-assets-changed.true
-                    - web-code-changed.true
-                join: active
-                condition:
-                    changed:
-                        - qg.yaml
-                        - Makefile
-                        - .quality-graph/**
-                        - .github/workflows/quality-graph*.yml
-                        - pyproject.toml
-                        - uv.lock
-                        - scripts/setup-*.sh
-                        - scripts/check_quality_paths.py
-                        - ci/quality_graph/**
-                        - web/index.html
-                        - web/.htmlhintrc
-                        - web/package.json
-            web-htmlhint:
-                needs:
-                    - html-changed.true
-            ui-changed:
-                type: decision
-                needs:
-                    - web-code-changed.true
-                condition:
-                    changed:
-                        - qg.yaml
-                        - Makefile
-                        - .quality-graph/**
-                        - .github/workflows/quality-graph*.yml
-                        - pyproject.toml
-                        - uv.lock
-                        - scripts/setup-*.sh
-                        - scripts/check_quality_paths.py
-                        - ci/quality_graph/**
-                        - web/src/**/*.tsx
-                        - web/src/**/*.jsx
-                        - web/package.json
-            shared-select:
-                needs:
-                    - ui-changed.true
-            shared-calendar:
-                needs:
-                    - ui-changed.true
-            web-eslint:
-                needs:
-                    - web-code-changed.true
-            web-oxlint:
-                needs:
-                    - web-code-changed.true
-            web-stylelint:
-                needs:
-                    - stylesheet-changed.true
-            rounded-left-accent:
-                needs:
-                    - web-stylelint
-                    - web-oxlint
-                    - web-htmlhint
-                join: active
-            hardcoded-colors:
-                needs:
-                    - web-stylelint
-                    - web-oxlint
-                    - web-htmlhint
-                join: active
-            comparison-changed:
-                type: decision
-                needs:
-                    - native-changed.true
-                condition:
-                    changed:
-                        - qg.yaml
-                        - Makefile
-                        - .quality-graph/**
-                        - .github/workflows/quality-graph*.yml
-                        - pyproject.toml
-                        - uv.lock
-                        - scripts/setup-*.sh
-                        - scripts/check_quality_paths.py
-                        - ci/quality_graph/**
-                        - mfk/tests/compare.mjs
-                        - mfk/tests/scenarios/legacy.json
-                        - kernel/**
-                        - Cargo.*
-                        - mfk/src/**
-                        - mfk/bindings/wasm/**
-                        - scripts/install-wasm-bindgen.sh
-            bundle-tools-changed:
-                type: decision
-                needs:
-                    - infra-changed.true
-                condition:
-                    changed:
-                        - qg.yaml
-                        - Makefile
-                        - .quality-graph/**
-                        - .github/workflows/quality-graph*.yml
-                        - pyproject.toml
-                        - uv.lock
-                        - scripts/setup-*.sh
-                        - scripts/check_quality_paths.py
-                        - ci/quality_graph/**
-                        - scripts/bundle-size-quality-graph.sh
-            wasm-build:
-                needs:
-                    - web-code-changed.true
-                    - stylesheet-changed.true
-                    - web-assets-changed.true
-                    - wasm-binding-changed.true
-                    - kernel-changed.true
-                    - comparison-changed.true
-                    - bundle-tools-changed.true
-                join: active
-            mfk-compare:
-                needs:
-                    - wasm-build
-                    - comparison-changed.true
-            kernel-api-changed:
-                type: decision
-                needs:
-                    - wasm-build
-                condition:
-                    changed:
-                        - qg.yaml
-                        - Makefile
-                        - .quality-graph/**
-                        - .github/workflows/quality-graph*.yml
-                        - pyproject.toml
-                        - uv.lock
-                        - scripts/setup-*.sh
-                        - scripts/check_quality_paths.py
-                        - ci/quality_graph/**
-                        - kernel/**
-                        - Cargo.*
-                        - mfk/src/**
-                        - mfk/bindings/wasm/**
-                        - scripts/install-wasm-bindgen.sh
-                        - web/src/**/*.ts
-                        - web/src/**/*.tsx
-                        - web/src/**/*.js
-                        - web/src/**/*.jsx
-                        - web/src/**/*.mts
-                        - web/src/**/*.cts
-                        - web/src/**/*.mjs
-                        - web/src/**/*.cjs
-                        - web/src/**/*.json
-                        - web/package.json
-                        - web/package-lock.json
-                        - web/npm-shrinkwrap.json
-                        - web/.npmrc
-                        - .npmrc
-                        - web/tsconfig*.json
-                        - web/vite.config.*
-                        - web/e2e/**/*.ts
-                        - web/e2e/**/*.tsx
-                        - web/e2e/**/*.js
-                        - web/e2e/**/*.json
-                        - web/*.ts
-                        - web/*.mjs
-                        - web/*.js
-                        - web/.oxlintrc.json
-            web-typescript:
-                needs:
-                    - wasm-build
-                    - kernel-api-changed.true
-            web-oxlint-types:
-                needs:
-                    - wasm-build
-                    - kernel-api-changed.true
-            javascript-changed:
-                type: decision
-                needs:
-                    - source-changed.true
-                condition:
-                    changed:
-                        - qg.yaml
-                        - Makefile
-                        - .quality-graph/**
-                        - .github/workflows/quality-graph*.yml
-                        - pyproject.toml
-                        - uv.lock
-                        - scripts/setup-*.sh
-                        - scripts/check_quality_paths.py
-                        - ci/quality_graph/**
-                        - "**/*.js"
-                        - "**/*.mjs"
-                        - "**/*.cjs"
-                        - "**/*.jsx"
-            semgrep:
-                needs:
-                    - python-ruff
-                    - web-eslint
-                    - javascript-changed.true
-                join: active
-            web-knip:
-                needs:
-                    - web-eslint
-                    - web-oxlint
-                    - semgrep
-            spelling-changed:
-                type: decision
-                needs:
-                    - prettier
-                    - source-changed.true
-                    - infra-changed.true
-                join: active
-                condition:
-                    changed:
-                        - qg.yaml
-                        - Makefile
-                        - .quality-graph/**
-                        - .github/workflows/quality-graph*.yml
-                        - pyproject.toml
-                        - uv.lock
-                        - scripts/setup-*.sh
-                        - scripts/check_quality_paths.py
-                        - ci/quality_graph/**
-                        - server/**
-                        - web/src/**
-                        - common/**
-                        - mfk/bindings/python/**
-                        - ci/**
-                        - docs/**
-                        - README.md
-                        - web/README.md
-                        - .github/**
-                        - .codespellrc
-                        - scripts/pre-commit
-            spell:
-                needs:
-                    - spelling-changed.true
-            backend-suite-changed:
-                type: decision
-                needs:
-                    - backend-changed.true
-                    - server-tests-changed.true
-                    - sqlite-changed.true
-                    - migrations-changed.true
-                    - kernel-changed.true
-                    - python-binding-changed.true
-                    - python-bandit
-                    - python-vulture
-                    - semgrep
-                join: active
-                condition:
-                    changed:
-                        - qg.yaml
-                        - Makefile
-                        - .quality-graph/**
-                        - .github/workflows/quality-graph*.yml
-                        - pyproject.toml
-                        - uv.lock
-                        - scripts/setup-*.sh
-                        - scripts/check_quality_paths.py
-                        - ci/quality_graph/**
-                        - server/app/**
-                        - server/__init__.py
-                        - server/py.typed
-                        - server/pyproject.toml
-                        - common/**
-                        - server/tests/**
-                        - server/schema.sql
-                        - server/migrations/**
-                        - kernel/**
-                        - Cargo.*
-                        - mfk/src/**
-                        - mfk/bindings/python/**
-                        - scripts/mutmut*
-                        - scripts/coverage-tree.*
-                        - scripts/verify_migration.py
-            python-pytest-unit:
-                needs:
-                    - backend-suite-changed.true
-            python-pytest-integration:
-                needs:
-                    - backend-suite-changed.true
-            python-runtime-changed:
-                type: decision
-                needs:
-                    - python-pytest-unit
-                    - python-pytest-integration
-                join: active
-                condition:
-                    changed:
-                        - qg.yaml
-                        - Makefile
-                        - .quality-graph/**
-                        - .github/workflows/quality-graph*.yml
-                        - pyproject.toml
-                        - uv.lock
-                        - scripts/setup-*.sh
-                        - scripts/check_quality_paths.py
-                        - ci/quality_graph/**
-                        - server/app/**/*.py
-                        - common/**/*.py
-                        - scripts/mutmut*
-                        - scripts/coverage-tree.*
-            python-coverage:
-                needs:
-                    - python-pytest-unit
-                    - python-pytest-integration
-                    - python-runtime-changed.true
-            python-mutation:
-                needs:
-                    - python-coverage
-            web-suite-changed:
-                type: decision
-                needs:
-                    - wasm-build
-                    - web-stylelint
-                    - web-knip
-                    - web-typescript
-                    - web-oxlint-types
-                join: active
-                condition:
-                    changed:
-                        - qg.yaml
-                        - Makefile
-                        - .quality-graph/**
-                        - .github/workflows/quality-graph*.yml
-                        - pyproject.toml
-                        - uv.lock
-                        - scripts/setup-*.sh
-                        - scripts/check_quality_paths.py
-                        - ci/quality_graph/**
-                        - web/src/**/*.ts
-                        - web/src/**/*.tsx
-                        - web/src/**/*.js
-                        - web/src/**/*.jsx
-                        - web/src/**/*.mts
-                        - web/src/**/*.cts
-                        - web/src/**/*.mjs
-                        - web/src/**/*.cjs
-                        - web/src/**/*.json
-                        - web/package.json
-                        - web/package-lock.json
-                        - web/npm-shrinkwrap.json
-                        - web/.npmrc
-                        - .npmrc
-                        - web/tsconfig*.json
-                        - web/vite.config.*
-                        - web/src/**/*.css
-                        - web/public/**
-                        - web/index.html
-                        - web/src/**/*.svg
-                        - web/src/**/*.png
-                        - web/src/**/*.woff2
-                        - web/.env*
-                        - docs/*.md
-                        - kernel/**
-                        - Cargo.*
-                        - mfk/src/**
-                        - mfk/bindings/wasm/**
-                        - scripts/install-wasm-bindgen.sh
-                        - web/stryker.conf.ts
-                        - scripts/mutation-*.mjs
-                        - scripts/stryker-summary.mjs
-                        - scripts/coverage-tree.*
-            web-vitest-unit:
-                needs:
-                    - wasm-build
-                    - web-suite-changed.true
-            web-vitest-components:
-                needs:
-                    - wasm-build
-                    - web-suite-changed.true
-            web-runtime-changed:
-                type: decision
-                needs:
-                    - web-vitest-unit
-                    - web-vitest-components
-                join: active
-                condition:
-                    changed:
-                        - qg.yaml
-                        - Makefile
-                        - .quality-graph/**
-                        - .github/workflows/quality-graph*.yml
-                        - pyproject.toml
-                        - uv.lock
-                        - scripts/setup-*.sh
-                        - scripts/check_quality_paths.py
-                        - ci/quality_graph/**
-                        - web/src/**/*.ts
-                        - web/src/**/*.tsx
-                        - web/src/**/*.js
-                        - web/src/**/*.jsx
-                        - web/src/**/*.mts
-                        - web/src/**/*.cts
-                        - web/src/**/*.mjs
-                        - web/src/**/*.cjs
-                        - web/src/**/*.json
-                        - scripts/mutation-*.mjs
-                        - scripts/stryker-summary.mjs
-                        - scripts/coverage-tree.*
-                        - web/stryker.conf.ts
-            web-coverage:
-                needs:
-                    - web-vitest-unit
-                    - web-vitest-components
-                    - web-runtime-changed.true
-            web-mutation:
-                needs:
-                    - wasm-build
-                    - web-coverage
-            browser-harness-changed:
-                type: decision
-                needs:
-                    - web-changed.true
-                    - infra-changed.true
-                join: active
-                condition:
-                    changed:
-                        - qg.yaml
-                        - Makefile
-                        - .quality-graph/**
-                        - .github/workflows/quality-graph*.yml
-                        - pyproject.toml
-                        - uv.lock
-                        - scripts/setup-*.sh
-                        - scripts/check_quality_paths.py
-                        - ci/quality_graph/**
-                        - web/e2e/**/*.ts
-                        - web/e2e/**/*.tsx
-                        - web/e2e/**/*.js
-                        - web/e2e/**/*.json
-                        - web/playwright.config.*
-                        - web/playwright.visual.config.ts
-                        - web/e2e/visual/**
-                        - scripts/e2e.sh
-                        - scripts/make-e2e-workbook.py
-                        - deploy/Dockerfile.front
-                        - deploy/Dockerfile.back
-                        - deploy/nginx.conf
-                        - deploy/docker-compose.test.yml
-                        - .dockerignore
-                        - tools/frontend-perf/**
-                        - scripts/frontend-perf.sh
-                        - scripts/flaky-quality-graph.sh
-                        - scripts/bundle-size-quality-graph.sh
-                        - web/e2e/fixtures/**
-            browser-changed:
-                type: decision
-                needs:
-                    - web-vitest-unit
-                    - web-vitest-components
-                    - python-pytest-unit
-                    - python-pytest-integration
-                    - browser-harness-changed.true
-                join: active
-                condition:
-                    changed:
-                        - qg.yaml
-                        - Makefile
-                        - .quality-graph/**
-                        - .github/workflows/quality-graph*.yml
-                        - pyproject.toml
-                        - uv.lock
-                        - scripts/setup-*.sh
-                        - scripts/check_quality_paths.py
-                        - ci/quality_graph/**
-                        - server/app/**
-                        - server/__init__.py
-                        - server/py.typed
-                        - server/pyproject.toml
-                        - common/**
-                        - server/migrations/**
-                        - server/schema.sql
-                        - kernel/**
-                        - Cargo.*
-                        - mfk/src/**
-                        - mfk/bindings/python/**
-                        - web/src/**/*.ts
-                        - web/src/**/*.tsx
-                        - web/src/**/*.js
-                        - web/src/**/*.jsx
-                        - web/src/**/*.mts
-                        - web/src/**/*.cts
-                        - web/src/**/*.mjs
-                        - web/src/**/*.cjs
-                        - web/src/**/*.json
-                        - web/package.json
-                        - web/package-lock.json
-                        - web/npm-shrinkwrap.json
-                        - web/.npmrc
-                        - .npmrc
-                        - web/tsconfig*.json
-                        - web/vite.config.*
-                        - web/src/**/*.css
-                        - web/public/**
-                        - web/index.html
-                        - web/src/**/*.svg
-                        - web/src/**/*.png
-                        - web/src/**/*.woff2
-                        - web/.env*
-                        - docs/*.md
-                        - mfk/bindings/wasm/**
-                        - scripts/install-wasm-bindgen.sh
-                        - deploy/Dockerfile.front
-                        - deploy/Dockerfile.back
-                        - deploy/nginx.conf
-                        - deploy/docker-compose.test.yml
-                        - .dockerignore
-                        - web/e2e/**/*.ts
-                        - web/e2e/**/*.tsx
-                        - web/e2e/**/*.js
-                        - web/e2e/**/*.json
-                        - web/playwright.config.*
-                        - web/playwright.visual.config.ts
-                        - web/e2e/visual/**
-                        - scripts/e2e.sh
-                        - scripts/make-e2e-workbook.py
-                        - web/e2e/fixtures/**
-            visual-regression:
-                needs:
-                    - browser-changed.true
-            test-slow:
-                needs:
-                    - browser-changed.true
-            delivery-changed:
-                type: decision
-                needs:
-                    - test-slow
-                    - browser-changed.false
-                join: active
-                condition:
-                    changed:
-                        - qg.yaml
-                        - Makefile
-                        - .quality-graph/**
-                        - .github/workflows/quality-graph*.yml
-                        - pyproject.toml
-                        - uv.lock
-                        - scripts/setup-*.sh
-                        - scripts/check_quality_paths.py
-                        - ci/quality_graph/**
-                        - web/src/**/*.ts
-                        - web/src/**/*.tsx
-                        - web/src/**/*.js
-                        - web/src/**/*.jsx
-                        - web/src/**/*.mts
-                        - web/src/**/*.cts
-                        - web/src/**/*.mjs
-                        - web/src/**/*.cjs
-                        - web/src/**/*.json
-                        - web/package.json
-                        - web/package-lock.json
-                        - web/npm-shrinkwrap.json
-                        - web/.npmrc
-                        - .npmrc
-                        - web/tsconfig*.json
-                        - web/vite.config.*
-                        - web/src/**/*.css
-                        - web/public/**
-                        - web/index.html
-                        - web/src/**/*.svg
-                        - web/src/**/*.png
-                        - web/src/**/*.woff2
-                        - web/.env*
-                        - docs/*.md
-                        - kernel/**
-                        - Cargo.*
-                        - mfk/src/**
-                        - mfk/bindings/wasm/**
-                        - scripts/install-wasm-bindgen.sh
-                        - scripts/bundle-size-quality-graph.sh
-            build:
-                needs:
-                    - wasm-build
-                    - delivery-changed.true
-            bundle-size:
-                needs:
-                    - build
-            performance-changed:
-                type: decision
-                needs:
-                    - test-slow
-                    - browser-changed.false
-                join: active
-                condition:
-                    changed:
-                        - qg.yaml
-                        - Makefile
-                        - .quality-graph/**
-                        - .github/workflows/quality-graph*.yml
-                        - pyproject.toml
-                        - uv.lock
-                        - scripts/setup-*.sh
-                        - scripts/check_quality_paths.py
-                        - ci/quality_graph/**
-                        - server/app/**
-                        - server/__init__.py
-                        - server/py.typed
-                        - server/pyproject.toml
-                        - common/**
-                        - server/migrations/**
-                        - server/schema.sql
-                        - kernel/**
-                        - Cargo.*
-                        - mfk/src/**
-                        - mfk/bindings/python/**
-                        - web/src/**/*.ts
-                        - web/src/**/*.tsx
-                        - web/src/**/*.js
-                        - web/src/**/*.jsx
-                        - web/src/**/*.mts
-                        - web/src/**/*.cts
-                        - web/src/**/*.mjs
-                        - web/src/**/*.cjs
-                        - web/src/**/*.json
-                        - web/package.json
-                        - web/package-lock.json
-                        - web/npm-shrinkwrap.json
-                        - web/.npmrc
-                        - .npmrc
-                        - web/tsconfig*.json
-                        - web/vite.config.*
-                        - web/src/**/*.css
-                        - web/public/**
-                        - web/index.html
-                        - web/src/**/*.svg
-                        - web/src/**/*.png
-                        - web/src/**/*.woff2
-                        - web/.env*
-                        - docs/*.md
-                        - mfk/bindings/wasm/**
-                        - scripts/install-wasm-bindgen.sh
-                        - deploy/Dockerfile.front
-                        - deploy/Dockerfile.back
-                        - deploy/nginx.conf
-                        - deploy/docker-compose.test.yml
-                        - .dockerignore
-                        - tools/frontend-perf/**
-                        - scripts/frontend-perf.sh
-            frontend-performance:
-                needs:
-                    - performance-changed.true
-            test-files-changed:
-                type: decision
-                needs:
-                    - test-slow
-                    - browser-changed.false
-                join: active
-                condition:
-                    changed:
-                        - qg.yaml
-                        - Makefile
-                        - .quality-graph/**
-                        - .github/workflows/quality-graph*.yml
-                        - pyproject.toml
-                        - uv.lock
-                        - scripts/setup-*.sh
-                        - scripts/check_quality_paths.py
-                        - ci/quality_graph/**
-                        - scripts/flaky-quality-graph.sh
-                        - server/tests/**/*.py
-                        - web/src/**/*.test.ts
-                        - web/src/**/*.test.tsx
-                        - web/e2e/**/*.spec.ts
-                        - web/e2e/**/*.spec.tsx
-            flaky-tests:
-                needs:
-                    - test-files-changed.true
-            audit-web-changed:
-                type: decision
-                needs:
-                    - prettier
-                condition:
-                    changed:
-                        - qg.yaml
-                        - Makefile
-                        - .quality-graph/**
-                        - .github/workflows/quality-graph*.yml
-                        - pyproject.toml
-                        - uv.lock
-                        - scripts/setup-*.sh
-                        - scripts/check_quality_paths.py
-                        - ci/quality_graph/**
-                        - web/package.json
-                        - web/package-lock.json
-                        - web/npm-shrinkwrap.json
-                        - web/.npmrc
-                        - .npmrc
-                        - ci/lib/npm_audit_gate.py
-            audit-web:
-                needs:
-                    - audit-web-changed.true
-            audit-perf-changed:
-                type: decision
-                needs:
-                    - prettier
-                condition:
-                    changed:
-                        - qg.yaml
-                        - Makefile
-                        - .quality-graph/**
-                        - .github/workflows/quality-graph*.yml
-                        - pyproject.toml
-                        - uv.lock
-                        - scripts/setup-*.sh
-                        - scripts/check_quality_paths.py
-                        - ci/quality_graph/**
-                        - tools/frontend-perf/package.json
-                        - tools/frontend-perf/package-lock.json
-                        - tools/frontend-perf/npm-shrinkwrap.json
-                        - tools/frontend-perf/.npmrc
-                        - .npmrc
-                        - ci/lib/npm_audit_gate.py
-            audit-perf:
-                needs:
-                    - audit-perf-changed.true
+        dag: quality
+        selection: selective
     release:
         trigger:
             push:
                 branches: [main]
-        dependencies: graph
         concurrency: monori-production
-        dag: main-checks
+        dag: quality
+        selection: full
         nodes:
+            coverage-full:
+                needs: [python-coverage, web-coverage]
             accept:
                 operation: release-accept
                 after-required: true
+                needs: [coverage-full]
             image:
                 operation: release-build
                 needs: [accept]
