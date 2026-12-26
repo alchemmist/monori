@@ -24,7 +24,7 @@ BEGIN
         account_id::TEXT || '|' || date || '|' || amount::TEXT || '|'
         || COALESCE(description, ''), 'UTF8'
     )), 'hex') || '|RUB', 'UTF8')), 'hex');
-  ALTER TABLE transactions ADD CONSTRAINT tx_currency_not_blank CHECK (TRIM(currency) <> '');
+  ALTER TABLE transactions ADD CONSTRAINT tx_currency_not_blank CHECK (currency ~ '[^[:space:]]');
   SET CONSTRAINTS transactions_import_account_id_fkey DEFERRED;
   CREATE TABLE exchange_rates (
       day TEXT NOT NULL,

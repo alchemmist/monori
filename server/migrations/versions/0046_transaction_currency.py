@@ -43,7 +43,7 @@ CREATE TABLE IF NOT EXISTS exchange_rates (
 
 NOT_BLANK_INSERT = """
 CREATE TRIGGER IF NOT EXISTS tx_currency_not_blank
-BEFORE INSERT ON transactions WHEN TRIM(new.currency) = ''
+BEFORE INSERT ON transactions WHEN TRIM(new.currency, CHAR(9, 10, 11, 12, 13, 32)) = ''
 BEGIN
 SELECT RAISE(ABORT, 'transaction currency must not be blank');
 END
@@ -51,7 +51,7 @@ END
 
 NOT_BLANK_UPDATE = """
 CREATE TRIGGER IF NOT EXISTS tx_currency_not_blank_upd
-BEFORE UPDATE ON transactions WHEN TRIM(new.currency) = ''
+BEFORE UPDATE ON transactions WHEN TRIM(new.currency, CHAR(9, 10, 11, 12, 13, 32)) = ''
 BEGIN
 SELECT RAISE(ABORT, 'transaction currency must not be blank');
 END

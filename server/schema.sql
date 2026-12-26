@@ -120,13 +120,13 @@ CREATE INDEX IF NOT EXISTS idx_tx_category ON transactions (category_id);
 CREATE INDEX IF NOT EXISTS idx_tx_account ON transactions (account_id);
 
 CREATE TRIGGER IF NOT EXISTS tx_currency_not_blank
-BEFORE INSERT ON transactions WHEN TRIM(new.currency) = ''
+BEFORE INSERT ON transactions WHEN TRIM(new.currency, CHAR(9, 10, 11, 12, 13, 32)) = ''
 BEGIN
 SELECT RAISE(ABORT, 'transaction currency must not be blank');
 END;
 
 CREATE TRIGGER IF NOT EXISTS tx_currency_not_blank_upd
-BEFORE UPDATE ON transactions WHEN TRIM(new.currency) = ''
+BEFORE UPDATE ON transactions WHEN TRIM(new.currency, CHAR(9, 10, 11, 12, 13, 32)) = ''
 BEGIN
 SELECT RAISE(ABORT, 'transaction currency must not be blank');
 END;

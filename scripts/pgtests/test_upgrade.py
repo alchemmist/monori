@@ -110,8 +110,9 @@ def test_refund_upgrade(pg_target, pg_source):
             -800,
             tx_hash(10, "2026-01-03", -800, "", "RUB"),
         )
-        with pytest.raises(psycopg.errors.CheckViolation), db.transaction():
-            db.execute("UPDATE transactions SET currency=' ' WHERE id=3")
+        for invalid in ("", "   ", "\t", " \r\n\v\f"):
+            with pytest.raises(psycopg.errors.CheckViolation), db.transaction():
+                db.execute("UPDATE transactions SET currency=%s WHERE id=3", (invalid,))
         assert db.execute(
             "SELECT refund_tx_id,original_tx_id,part_uid::text,t.category_id,t.amount"
             " FROM refund_links JOIN transactions t ON t.id=refund_tx_id ORDER BY refund_tx_id"

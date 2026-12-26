@@ -704,7 +704,7 @@ def test_currency_migration_backfills_history_and_dedup_hash(
         assert transaction["hash"] == tx_hash(991, "2026-01-05T12:00:00", -250, "Purchase", "RUB")
         assert _row(connection, "SELECT base_currency FROM users")["base_currency"] == "RUB"
         assert _revision(connection) == HEAD
-        for invalid in ("", "   "):
+        for invalid in ("", "   ", "\t", " \r\n\v\f"):
             with pytest.raises(sqlite3.IntegrityError, match="currency must not be blank"):
                 connection.execute("UPDATE transactions SET currency=? WHERE id=991", (invalid,))
             with pytest.raises(sqlite3.IntegrityError, match="currency must not be blank"):
