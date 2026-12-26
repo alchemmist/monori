@@ -85,12 +85,8 @@ export function AccountEditTab({
 
     const [name, setName] = useState(account.name ?? "");
     const [type, setType] = useState(account.type ?? "other");
-    const [offBudget, setOffBudget] = useState(account.offBudget ?? false);
-    const hidden = useStore((s) => s.hiddenTx);
-    const hasHistory =
-        !isNew &&
-        (snapshot.transactions.some((t) => t.accountId === account.id) ||
-            hidden?.some((t) => t.accountId === account.id) === true);
+    const [initialOffBudget] = useState(account.offBudget ?? false);
+    const [offBudget, setOffBudget] = useState(initialOffBudget);
     const [icon, setIcon] = useState(account.icon ?? "wallet");
     const [color, setColor] = useState(account.color ?? DEFAULT_ACCOUNT_COLOR);
     const [image, setImage] = useState(account.iconImage ?? "");
@@ -126,7 +122,7 @@ export function AccountEditTab({
             const body = {
                 name: name.trim(),
                 type,
-                offBudget,
+                ...(isNew || offBudget !== initialOffBudget ? { offBudget } : {}),
                 icon,
                 color,
                 iconImage: image,
@@ -179,13 +175,8 @@ export function AccountEditTab({
                 <Checkbox
                     label="Exclude from budget"
                     checked={offBudget}
-                    disabled={hasHistory}
                     onChange={(event) => setOffBudget(event.currentTarget.checked)}
-                    description={
-                        hasHistory
-                            ? "Budget participation cannot change after transactions exist."
-                            : "Keep the balance visible without adding it to Available to budget."
-                    }
+                    description="Keep the balance visible without adding it to Available to budget. This setting applies to past and future transactions."
                 />
                 <div>
                     <div className="appearance-head">

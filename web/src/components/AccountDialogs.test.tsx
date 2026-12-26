@@ -44,6 +44,7 @@ describe("account dialogs", () => {
             expect(create).toHaveBeenCalledWith(
                 expect.objectContaining({
                     name: "Cash",
+                    offBudget: false,
                     openingBalance: 1250,
                     cardTails: ["1234", "56"],
                 }),
@@ -64,6 +65,19 @@ describe("account dialogs", () => {
             1,
             expect.objectContaining({ openingBalance: -1, name: "Card updated" }),
         );
+        expect(save.mock.calls[0]?.[1]).not.toHaveProperty("offBudget");
+    });
+
+    it("does not undo a budget change from another tab when renaming", async () => {
+        seed({ accounts: [account] });
+        const save = vi.spyOn(useStore.getState(), "patchAccount").mockResolvedValue();
+        const close = vi.fn();
+        const { user, rerender } = renderUI(<AccountEditTab account={account} onClose={close} />);
+        await user.type(screen.getByLabelText("Name"), " updated");
+        rerender(<AccountEditTab account={{ ...account, offBudget: true }} onClose={close} />);
+        await user.click(screen.getByRole("button", { name: "Save" }));
+        expect(save).toHaveBeenCalledWith(1, expect.objectContaining({ name: "Card updated" }));
+        expect(save.mock.calls[0]?.[1]).not.toHaveProperty("offBudget");
     });
 
     it("rejects an invalid opening balance before saving", async () => {
