@@ -249,6 +249,18 @@ describe("ChartBoundary cover staging", () => {
         second.unmount();
     });
 
+    it("stages new charts on in-app navigation after the initial cover has cleared", () => {
+        cover.classList.remove("covering");
+        renderUI(
+            <ChartBoundary>
+                <div>New Chart</div>
+            </ChartBoundary>,
+        );
+        expect(screen.queryByText("New Chart")).not.toBeInTheDocument();
+        advanceFrames(1);
+        expect(screen.getByText("New Chart")).toBeInTheDocument();
+    });
+
     it("mounts immediately when no cover was painted", () => {
         cover.remove();
         renderUI(
