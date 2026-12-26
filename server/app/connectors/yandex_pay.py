@@ -1140,15 +1140,15 @@ class YandexPayConnector(PlaywrightConnector):
         """Apply the same one-use saved PIN checks to the desktop panel."""
         recognized = self._pin_prompt(page)
         self.journey.mark("pin")
-        if recognized == PIN_ENTER and (self.session or {}).get("pay_pin") is not None:
+        if recognized in (PIN_ENTER, PIN_CREATE):
             value = self._pin_answer(page, recognized)
             if self._pin_prompt(page) != recognized or not self._empty_pin_field(page):
                 self._pending_pin = None
                 raise PublicConnectorError(PIN_INPUT_FAILED)
             self._submitted_pin = True
+            if recognized == PIN_CREATE:
+                self._created_pin = value
             return value
-        if self._submitted_pin and recognized == PIN_ENTER:
-            raise PublicConnectorError(PIN_UNCHANGED)
         return self.ask_sms(
             ConnectorChallenge(kind="pin", prompt=recognized or heading, code_length=4)
         )

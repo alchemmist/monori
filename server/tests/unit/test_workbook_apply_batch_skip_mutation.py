@@ -126,6 +126,24 @@ def test_second_copy_on_each_account_accumulates_skips(tmp_path: pathlib.Path) -
     result = apply_workbook(c, uid, parsed, {"RUB:": card, "RUB:9999": other})
     c.commit()
 
-    assert result.inserted == 0
-    assert result.skipped == 4
+    assert result.inserted == 2
+    assert result.skipped == 2
+    assert [batch.inserted for batch in result.batches] == [1, 1]
     assert len(result.batches) == 2
+
+
+def test_fuzzy_match_reserves_only_the_routed_account(tmp_path: pathlib.Path) -> None:
+    c, uid, card, other = _two_accounts(tmp_path)
+    _seed_duplicate(c, card, _DATE_A, -100, "Cafe!")
+    parsed = ParsedWorkbook(
+        groups=[WorkbookGroup("Daily", 1, "expense")],
+        categories=[WorkbookCategory("Daily", "Groceries", "expense")],
+        transactions=[_tx(_DATE_A, -100, "CAFE", "9999"), _tx(_DATE_A, -100, "cafe", "")],
+        budgets=[],
+        warnings=[],
+        errors=[],
+    )
+    result = apply_workbook(c, uid, parsed, {"RUB:": card, "RUB:9999": other})
+    assert (result.inserted, result.skipped) == (1, 1)
+    assert [(batch.account_id, batch.inserted) for batch in result.batches] == [(other, 1)]
+    c.close()

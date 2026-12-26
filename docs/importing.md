@@ -1,7 +1,7 @@
 # Importing statements
 
 Instead of typing transactions in by hand, you paste a bank statement export and
-monori parses it, auto-categorizes each row from your keywords, drops duplicates,
+monori parses it, auto-categorizes each row from your rules and keywords, drops duplicates,
 and lets you review everything before it touches the database.
 
 ## The statement format
@@ -23,20 +23,34 @@ The importer reads the bank's own statement export — one transaction per line:
   | 5 | operation amount | — |
   | 6 | operation currency | — |
   | 7 | amount | the signed amount used |
-  | 8 | currency | — |
+  | 8 | currency | settlement currency |
   | 9 | cashback | — |
   | 10 | bank category | stored, shown, and searchable |
   | 11 | MCC | stored |
   | 12 | description | categorization + display |
   | 13+ | bonuses, rounding, total | optional, ignored |
 
-Lines with fewer than 12 columns, or an unparseable date or amount, are collected
-as errors and reported back rather than silently dropped.
+For named columns the importer uses the payment amount and currency, not the
+original foreign purchase amount. When only operation columns are available,
+check the currency before importing. A blank currency or one differing from the selected
+account blocks the entire commit. No exchange rate is guessed. For older
+imports, compare the ledger and reconciliation adjustments with the original
+bank statement before making corrections.
+
+Lines with fewer than 12 columns, an unparseable date or amount, or an unsupported
+settlement currency (for example `840` instead of `USD`) are reported as parse
+errors and excluded from preview. Review those errors before importing the rest.
 
 ## Auto-categorization
 
-Each category can carry a set of **keywords** (edit them from the budget grid).
-The rules are a faithful port of the original spreadsheet's `FIND_CATEGORIES`:
+After routing, the first compatible [custom rule](rules.md) wins. Its optional
+comment is shown before commit. Manual changes take priority. If the account
+changes, review the refreshed prediction before importing. An ambiguous card
+suffix or currency mismatch needs an explicit compatible destination.
+
+If no custom rule matches, monori checks the **keywords** you can edit for each
+category in the budget grid.
+The fallback follows the original spreadsheet’s `FIND_CATEGORIES`:
 
 1. Categories are split into **IN** and **OUT** rule sets by their group `kind`
    (income vs. expense).
@@ -57,7 +71,7 @@ expenses for expense categories or inflows for income categories are included.
 Transfers, splits, hidden transactions and linked refund pairs are excluded.
 
 Expand **Keyword conflicts** to see transactions matching another active category
-of the same transaction sign. The totals include these rows, but **Apply** skips
+of the same transaction sign, including a different custom-rule winner. The totals include these rows, but **Apply** skips
 them unless you select **Include conflicting transactions**. An existing assignment
 on a conflicting row requires both checkboxes. Already correct rows never change.
 
@@ -67,14 +81,15 @@ changing past transactions.
 
 ## Deduplication
 
-Every transaction has a content hash — `sha1(date | amount | description)`. A row
-counts as a duplicate of another only when all three match. Dedup happens at two
-levels:
+Statement identity uses the account, timestamp, signed minor-unit amount and
+exact description. The original import identity is retained after edits. Dedup
+happens at two levels:
 
 - **Preview** flags each row that is already covered by the database, so you can
   see what would be skipped before committing.
-- **Commit** re-checks on the server and never trusts the hash sent by the
-  client.
+- **Commit** submits the complete reviewed statement, including flagged rows.
+  The server recalculates the hashes and checks stored counts under a write lock.
+  Do not remove flagged rows from the request: they are needed for counting.
 
 The rule is count-based, not "collapse everything identical". For each hash, the
 server knows how many copies the database already holds; on commit it skips that
@@ -169,6 +184,4 @@ resume a run or enable a schedule. Scheduling is off by default. See
 [Configuration → Bank sync connectors](configuration.md#bank-sync-connectors)
 for setup and security precautions.
 
-Per-batch import logging with rollback and rule re-runs is planned in issue #22;
-a richer multi-field rules engine (priorities, multiple actions, dry-run) in
-issue #21.
+Per-batch import logging with rollback and rule re-runs is planned in issue #22.

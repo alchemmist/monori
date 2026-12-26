@@ -8,10 +8,12 @@ Kept out of the router so the import and sync pipelines can merge freshly
 ingested rows through exactly the same code path the UI uses.
 """
 
+import json
 import sqlite3
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from itertools import batched
 
 from pydantic import ConfigDict
 from pydantic.dataclasses import dataclass as pydantic_dataclass
@@ -39,6 +41,7 @@ from monori.server.app.transfer_match import (
 )
 
 PAIR_SIZE = 2
+SQL_CHUNK = 500
 
 LINKABLE_COLUMNS = (
     "SELECT t.id, t.date, t.amount, t.description, t.account_id, t.transfer_id"
@@ -298,21 +301,37 @@ def split(c: DatabaseConnection, uid: int, transfer_id: str, *, reject_pair: boo
     return True
 
 
-def detach_leg(c: DatabaseConnection, uid: int, tx_id: int) -> bool:
-    """
-    Split whatever transfer this transaction belongs to, so it can be deleted on.
+def _detach_transfers(c: DatabaseConnection, uid: int, selection: str) -> bool:
+    """Split each touched pair once, restoring the surviving leg before FK cascades."""
+    begin_write(c)
+    transfers = c.execute(
+        "SELECT id FROM transfers WHERE user_id=? AND ("
+        "out_tx_id IN (SELECT value FROM json_each(?)) OR "
+        "in_tx_id IN (SELECT value FROM json_each(?)))",
+        (uid, selection, selection),
+    ).fetchall()
+    for row in transfers:
+        split(c, uid, db_str(row["id"], "id"), reject_pair=False)
+    return bool(transfers)
 
-    its own. Without this the entity row cascades away while the surviving leg.
-    keeps a dangling ``transfer_id`` — and a dangling pointer reads as a transfer
-    everywhere downstream, hiding a real transaction from every total.
-    """
-    row = c.execute(
-        "SELECT id FROM transfers WHERE user_id=? AND (out_tx_id=? OR in_tx_id=?)",
-        (uid, tx_id, tx_id),
-    ).fetchone()
-    if row is None:
-        return False
-    return split(c, uid, db_str(row["id"], "id"), reject_pair=False)
+
+def detach_leg(c: DatabaseConnection, uid: int, tx_id: int) -> bool:
+    """Split the transfer containing this transaction, keeping both legs."""
+    return _detach_transfers(c, uid, json.dumps([tx_id]))
+
+
+def delete_transactions(c: DatabaseConnection, uid: int, ids: list[int]) -> int:
+    """Detach and delete owned transactions under one lock, leaving commit to the caller."""
+    deleted = 0
+    for chunk in batched(ids, SQL_CHUNK):
+        selection = json.dumps(chunk)
+        _detach_transfers(c, uid, selection)
+        deleted += c.execute(
+            "DELETE FROM transactions WHERE id IN (SELECT value FROM json_each(?))"
+            " AND account_id IN (SELECT id FROM accounts WHERE user_id=?)",
+            (selection, uid),
+        ).rowcount
+    return deleted
 
 
 def reject(c: DatabaseConnection, uid: int, out_tx_id: int, in_tx_id: int) -> None:

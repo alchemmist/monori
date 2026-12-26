@@ -1,0 +1,117 @@
+# Copyright (c) 2026
+"""Gate the bank's own archive responses in ``_bank_json`` before any rows are parsed."""
+
+from collections import Counter
+
+from monori.server.app.connectors.tbank_archive import _bank_json
+from monori.server.app.sync_protocol import MAX_BATCH_BYTES
+
+
+class _Response:
+    def __init__(
+        self,
+        *,
+        ok: bool = True,
+        content_type: str = "application/json",
+        body: bytes = b"{}",
+    ) -> None:
+        self.ok = ok
+        self.headers = {"content-type": content_type}
+        self._body = body
+
+    def body(self) -> bytes:
+        return self._body
+
+
+class _Request:
+    def __init__(
+        self,
+        url: str,
+        resource_type: str = "xhr",
+        response: _Response | None = None,
+    ) -> None:
+        self.url = url
+        self.resource_type = resource_type
+        self._response = response
+
+    def response(self) -> _Response | None:
+        return self._response
+
+
+def test_accepts_json_from_the_bare_bank_host() -> None:
+    request = _Request(
+        "https://tbank.ru/api/history",
+        response=_Response(body=b'{"resultCode": "OK"}'),
+    )
+    data = _bank_json(request, Counter())
+    assert data == {"resultCode": "OK"}, "the bare tbank.ru host is one of the bank's own domains"
+
+
+def test_accepts_json_from_www_and_api_hosts() -> None:
+    stats: Counter[str] = Counter()
+    assert (
+        _bank_json(_Request("https://www.tbank.ru/api/v1/history", response=_Response()), stats)
+        == {}
+    )
+    assert (
+        _bank_json(
+            _Request("https://api.tbank.ru/operation", resource_type="fetch", response=_Response()),
+            stats,
+        )
+        == {}
+    )
+    assert stats["requests"] == stats["json"] == 2
+
+
+def test_rejects_every_other_domain_and_scheme() -> None:
+    stats: Counter[str] = Counter()
+    for url in (
+        "https://www.tbank.ru.evil.test/history",
+        "https://api.tbank.ru.evil.test/operation",
+        "https://www.t-bank.ru/history",
+        "http://www.tbank.ru/api/history",
+    ):
+        assert _bank_json(_Request(url, response=_Response()), stats) is None, url
+    assert stats["json"] == 0, "a rejected host must not even be counted as json"
+
+
+def test_rejects_non_xhr_resources() -> None:
+    request = _Request(
+        "https://www.tbank.ru/api/history",
+        resource_type="document",
+        response=_Response(),
+    )
+    assert _bank_json(request, Counter()) is None
+
+
+def test_rejects_failed_or_non_json_responses() -> None:
+    stats: Counter[str] = Counter()
+    broken = _Request("https://www.tbank.ru/api/history", response=_Response(ok=False))
+    plain = _Request(
+        "https://www.tbank.ru/api/history",
+        response=_Response(content_type="text/html", body=b"<html></html>"),
+    )
+    absent = _Request("https://www.tbank.ru/api/history")
+    for request in (broken, plain, absent):
+        assert _bank_json(request, stats) is None
+    assert stats["requests"] == 3
+    assert stats["json"] == 0
+
+
+def test_rejects_an_oversized_body() -> None:
+    request = _Request(
+        "https://www.tbank.ru/api/history",
+        response=_Response(body=b" " * (MAX_BATCH_BYTES + 1)),
+    )
+    stats: Counter[str] = Counter()
+    assert _bank_json(request, stats) is None
+    assert stats["requests"] == 1
+    assert stats["json"] == 0
+
+
+def test_float_amounts_stay_strings_for_the_posting_regex() -> None:
+    request = _Request(
+        "https://www.tbank.ru/api/history",
+        response=_Response(body=b'{"amount": 12.50}'),
+    )
+    assert _bank_json(request, Counter()) == {"amount": "12.50"}

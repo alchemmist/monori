@@ -986,3 +986,21 @@ def test_independent_coverage_gate(
     backend.write_text(json.dumps({"totals": {"percent_covered": 101}}))
     with pytest.raises(ValueError, match="Invalid backend coverage percentage"):
         coverage_main()
+
+
+@pytest.mark.parametrize(("front", "back"), [(0, 100), (100, 0)])
+def test_coverage_totals_accept_percentage_endpoints(tmp_path: Path, front: int, back: int) -> None:
+    frontend = tmp_path / "frontend.json"
+    backend = tmp_path / "backend.json"
+    frontend.write_text(json.dumps({"total": {"lines": {"pct": front}}}))
+    backend.write_text(json.dumps({"totals": {"percent_covered": back}}))
+
+    assert coverage_totals(frontend, backend) == {"frontend": front, "backend": back}
+
+
+def test_coverage_totals_reject_negative_frontend_percentage(tmp_path: Path) -> None:
+    frontend = tmp_path / "frontend.json"
+    frontend.write_text(json.dumps({"total": {"lines": {"pct": -0.01}}}))
+
+    with pytest.raises(ValueError, match="Invalid frontend coverage percentage"):
+        coverage_totals(frontend, tmp_path / "backend.json")

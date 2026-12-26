@@ -175,7 +175,7 @@ def _check_columns(header: list[str], journey: Journey) -> int:
         _invalid_csv(journey, "csv_header")
     required: dict[str, Stage] = {
         "op_date": "csv_date",
-        "amount": "csv_amount",
+        "op_amount": "csv_amount",
         "description": "csv_description",
         "status": "csv_status",
     }
@@ -201,7 +201,12 @@ def _validate_export(text: str, journey: Journey, *, legacy: bool) -> tuple[str,
         _column_name(part)
         for part in next(csv.reader([first.strip()], delimiter=delimiter, strict=True))
     ]
-    if legacy and not {"op_date", "amount"} <= {HEADER_ALIASES.get(name) for name in header}:
+    fields = {HEADER_ALIASES.get(name) for name in header}
+    if legacy and not {"op_date", "op_amount"} <= fields:
+        if {"op_date", "amount"} <= fields:
+            columns = " | ".join(statement_header(text))
+            message = f"{STATEMENT_INVALID} Columns: {columns}."
+            raise PublicConnectorError(message)
         return text, None
     index = _check_columns(header, journey)
     header.insert(0, header.pop(index))

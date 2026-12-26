@@ -1,3 +1,4 @@
+import { act } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import RefundDialog from "./RefundDialog.jsx";
 import { renderUI, resetStore, screen, seed, tx, waitFor } from "../test/render.jsx";
@@ -89,6 +90,75 @@ describe("RefundDialog", () => {
             await user.click(screen.getByRole("button", { name: "Link refund" }));
         }
         await waitFor(() => expect(load).toHaveBeenCalledWith({ preserveView: true }));
+        expect(close).toHaveBeenCalledOnce();
+    });
+
+    it.each(["success", "failure"])(
+        "ignores a late %s for the previous refund part",
+        async (result) => {
+            const splits = [
+                { id: 8, uid: "salary", categoryId: 1, amount: 2000, comment: "First" },
+                { id: 9, uid: "return", categoryId: 2, amount: 400, comment: "Second" },
+            ];
+            let resolve!: (rows: (typeof purchase)[]) => void;
+            let reject!: (error: Error) => void;
+            const pending = new Promise<(typeof purchase)[]>((ok, fail) => {
+                resolve = ok;
+                reject = fail;
+            });
+            vi.spyOn(useStore.getState(), "refundSuggestions")
+                .mockReturnValueOnce(pending)
+                .mockResolvedValueOnce([purchase]);
+            const notify = vi.spyOn(useStore.getState(), "notify");
+            const { user } = renderUI(
+                <RefundDialog transaction={{ ...refund, splits }} onClose={vi.fn()} />,
+            );
+            expect(
+                screen.getByRole("button", { name: /Show all eligible purchases/ }),
+            ).toBeDisabled();
+            await user.click(screen.getByRole("button", { name: /refund part/i }));
+            await user.click(
+                await screen.findByRole("option", { name: /#2 · Groceries · Second/ }),
+            );
+            expect(screen.getByText(/leaves 20 ₽/)).toBeInTheDocument();
+            await waitFor(() =>
+                expect(
+                    screen.getByRole("button", { name: /Show all eligible purchases/ }),
+                ).toBeEnabled(),
+            );
+            await act(async () => {
+                if (result === "success") resolve([]);
+                else reject(new Error("stale"));
+            });
+            expect(notify).not.toHaveBeenCalled();
+            await user.click(screen.getByRole("button", { name: /original purchase/i }));
+            expect(await screen.findByRole("option", { name: /Shop/ })).toBeVisible();
+        },
+    );
+
+    it("prevents resubmission while saving and allows a retry after failure", async () => {
+        vi.spyOn(useStore.getState(), "refundSuggestions").mockResolvedValue([purchase]);
+        let reject!: (error: Error) => void;
+        const pending = new Promise<void>((_, fail) => {
+            reject = fail;
+        });
+        const link = vi
+            .spyOn(useStore.getState(), "linkRefund")
+            .mockReturnValueOnce(pending)
+            .mockResolvedValueOnce();
+        const close = vi.fn();
+        const { user } = renderUI(<RefundDialog transaction={refund} onClose={close} />);
+        const apply = screen.getByRole("button", { name: "Link refund" });
+        expect(apply).toBeDisabled();
+        await user.click(screen.getByRole("button", { name: /original purchase/i }));
+        await user.click(await screen.findByRole("option", { name: /Shop/ }));
+        await user.click(apply);
+        expect(apply).toBeDisabled();
+        await act(async () => reject(new Error("offline")));
+        expect(apply).toBeEnabled();
+        expect(close).not.toHaveBeenCalled();
+        await user.click(apply);
+        expect(link).toHaveBeenCalledTimes(2);
         expect(close).toHaveBeenCalledOnce();
     });
 

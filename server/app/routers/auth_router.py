@@ -42,11 +42,6 @@ MIN_LENGTH_DETAIL = "password must be at least {minimum} characters"
 INSERT_USER_SQL = (
     "INSERT INTO users (email, email_canonical, password_hash, created_at) VALUES (?, ?, ?, ?)"
 )
-USER_COUNT_SQL = "SELECT COUNT(*) FROM users"
-ASSIGN_ACCOUNTS_SQL = "UPDATE accounts SET user_id=? WHERE user_id IS NULL"
-ASSIGN_GROUPS_SQL = "UPDATE category_groups SET user_id=? WHERE user_id IS NULL"
-ASSIGN_CONNECTIONS_SQL = "UPDATE bank_connections SET user_id=? WHERE user_id IS NULL"
-USER_ACCOUNT_SQL = "SELECT id FROM accounts WHERE user_id=?"
 INSERT_CASH_ACCOUNT_SQL = (
     "INSERT INTO accounts (user_id, name, type, currency, sort)"
     " VALUES (?, 'Cash', 'cash', 'RUB', 1)"
@@ -122,13 +117,7 @@ def create_user(
         c.rollback()
         raise HTTPException(409, DUPLICATE_EMAIL_DETAIL) from None
     uid = db_int(cur.lastrowid, "lastrowid")
-    count_row = c.execute(USER_COUNT_SQL).fetchone()
-    if count_row is not None and db_int(count_row[0], "count") == 1:
-        c.execute(ASSIGN_ACCOUNTS_SQL, (uid,))
-        c.execute(ASSIGN_GROUPS_SQL, (uid,))
-        c.execute(ASSIGN_CONNECTIONS_SQL, (uid,))
-    if not c.execute(USER_ACCOUNT_SQL, (uid,)).fetchone():
-        c.execute(INSERT_CASH_ACCOUNT_SQL, (uid,))
+    c.execute(INSERT_CASH_ACCOUNT_SQL, (uid,))
     row = c.execute(SELECT_USER_SQL, (uid,)).fetchone()
     if row is None:
         msg = "created user was not found"
