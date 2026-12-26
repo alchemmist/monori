@@ -68,6 +68,7 @@ interface StoreState {
     toast: ToastMessage | null;
     user: User | null;
     authChecked: boolean;
+    authError: string | null;
     tabs: TabDescriptor[];
     hiddenTx: Transaction[] | null;
     adminTick: number;
@@ -421,6 +422,7 @@ export const useStore = create<StoreState>((set, get) => ({
     toast: null,
     user: null,
     authChecked: false,
+    authError: null,
 
     // globally mounted side tabs (see TabHost): they belong to the app shell,
     // not a page, so navigating inside monori never closes them — and they are
@@ -482,11 +484,18 @@ export const useStore = create<StoreState>((set, get) => ({
     },
 
     async checkAuth() {
+        set({ authError: null });
         if (isDemo()) {
             set({ authChecked: true });
             return;
         }
-        const token = localStorage.getItem("monori_token");
+        let token;
+        try {
+            token = localStorage.getItem("monori_token");
+        } catch {
+            set({ authError: "Allow browser storage to sign in." });
+            return;
+        }
         if (token == null || token === "") {
             // no session — drop any restored tabs so they cannot resurface for
             // whoever signs in on this browser next
@@ -499,9 +508,18 @@ export const useStore = create<StoreState>((set, get) => ({
             const user = await api.authMe(token);
             resetBudgetSession();
             set({ user, authChecked: true });
-        } catch {
+        } catch (reason) {
+            if (!(reason instanceof Error && reason.cause === 401)) {
+                set({ authError: "Cannot verify your session. Check your connection." });
+                return;
+            }
             resetBudgetSession();
-            localStorage.removeItem("monori_token");
+            try {
+                localStorage.removeItem("monori_token");
+            } catch {
+                set({ authError: "Allow browser storage to sign in." });
+                return;
+            }
             get().setTabs([]);
             set({ user: null, authChecked: true });
         }

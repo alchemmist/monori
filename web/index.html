@@ -33,6 +33,8 @@
         />
         <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=2" />
         <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <link rel="stylesheet" href="/src/theme.css" />
+        <link rel="stylesheet" href="/src/components/PageLoader.css" />
         <title>monori</title>
     </head>
     <body>
@@ -54,6 +56,59 @@
             } catch (e) {
                 /* storage unavailable — Root syncs the class on mount */
             }
+        </script>
+        <template id="startup-cover">
+            <div class="loader-overlay covering">
+                <div class="mint" aria-hidden="true">
+                    <span class="mint__coin"><i></i><i></i><i></i></span>
+                    <span class="mint__star"></span>
+                    <span class="mint__star"></span>
+                    <span class="mint__star"></span>
+                </div>
+                <p class="loader-overlay__error" hidden>
+                    Still loading? Check your connection, then reload the page.
+                </p>
+            </div>
+        </template>
+        <script>
+            // the themed cover only masks the heavy app shell; public pages render
+            // fast on their own and must not pay the uncover animation
+            try {
+                const publicRoute =
+                    /^\/(?:login|logout|welcome|docs(?:\/.*)?|oidc\/callback)\/?$/.test(
+                        window.location.pathname,
+                    );
+                if (!publicRoute)
+                    document.body.append(document.getElementById("startup-cover").content);
+            } catch (e) {
+                /* the app renders its own loading state on mount */
+            }
+        </script>
+        <script>
+            // if the entry bundle itself never arrives (offline, parse or evaluation
+            // error) there is no React to render a fallback — swap the endless
+            // spinner for a readable note
+            window.addEventListener(
+                "error",
+                (event) => {
+                    const entry = document.querySelector("script[type='module']");
+                    const notice = document.querySelector(".loader-overlay__error");
+                    if (!notice) return;
+                    const bundleFailed =
+                        event.target instanceof HTMLScriptElement &&
+                        entry &&
+                        event.target.src === entry.src;
+                    // an evaluation error inside the module never mounts React, so
+                    // #root stays empty — anything that mounted owns its own errors
+                    const startupCrashed =
+                        event instanceof ErrorEvent &&
+                        event.filename === entry?.src &&
+                        !document.querySelector("#root > *") &&
+                        !document.querySelector(".page-loader");
+                    if (bundleFailed || startupCrashed) notice.removeAttribute("hidden");
+                },
+                true,
+            );
         </script>
         <script type="module" src="/src/main.jsx"></script>
     </body>
