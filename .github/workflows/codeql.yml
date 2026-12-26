@@ -1,0 +1,105 @@
+name: CodeQL
+on:
+    pull_request:
+        branches: [main]
+    push:
+        branches: [main]
+    schedule:
+        - cron: "27 3 * * 2"
+    workflow_dispatch:
+
+permissions:
+    contents: read
+
+jobs:
+    select:
+        runs-on: ubuntu-latest
+        outputs:
+            languages: ${{ steps.paths.outputs.languages }}
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+              if: github.event_name == 'pull_request'
+              with:
+                  fetch-depth: 2
+                  persist-credentials: false
+            - id: paths
+              shell: python3 -I {0}
+              run: |
+                  import json, os, subprocess
+                  from fnmatch import fnmatchcase
+
+                  rules = {
+                      'actions': ['.github/workflows/*', 'action.yml', 'action.yaml',
+                                  '*/action.yml', '*/action.yaml'],
+                      'javascript-typescript': ['*.[cm]js', '*.[cm]ts', '*.js', '*.ts', '*.jsx',
+                          '*.tsx', '*.html', '*.vue', '*.svelte', '*package.json', '*package-lock.json',
+                          '*npm-shrinkwrap.json', '*.npmrc', '*tsconfig*.json', '*jsconfig*.json',
+                          'mfk/bindings/wasm/*'],
+                      'python': ['*.py', '*.pyi', '*.pyw', '*pyproject.toml', '*uv.lock',
+                                 '*requirements*.txt', '*setup.cfg', 'mfk/bindings/python/*'],
+                      'rust': ['*.rs', '*cargo.toml', '*cargo.lock', '*.cargo/*', '*rust-toolchain*'],
+                  }
+                  shared = ['.github/codeql/*', '.github/workflows/codeql.yml', 'qg.yaml',
+                            '*makefile', '*.sh', 'common/*', '*.proto', '*.graphql', '*.sql',
+                            '*dockerfile*', '.gitmodules']
+                  selected = set(rules)
+                  if os.environ['GITHUB_EVENT_NAME'] == 'pull_request':
+                      # Compare the tested merge tree to its base, including both sides of renames.
+                      diff = subprocess.check_output([
+                          'git', 'diff', '--name-only', '--no-renames', '-z', 'HEAD^1', 'HEAD'
+                      ])
+                      selected.clear()
+                      for raw in diff.split(b'\0'):
+                          path = os.fsdecode(raw).lower()
+                          if path.endswith(('.md', '.rst', '.txt')) and 'requirements' not in path:
+                              continue
+                          if any(fnmatchcase(path, pattern) for pattern in shared):
+                              selected.update(rules)
+                              break
+                          for language, patterns in rules.items():
+                              if any(fnmatchcase(path, pattern) for pattern in patterns):
+                                  selected.add(language)
+                  with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
+                      print('languages=' + json.dumps(sorted(selected)), file=output)
+
+    analyze:
+        needs: select
+        if: needs.select.outputs.languages != '[]'
+        runs-on: ubuntu-latest
+        permissions:
+            contents: read
+            security-events: write
+            actions: read
+        strategy:
+            fail-fast: false
+            matrix:
+                language: ${{ fromJSON(needs.select.outputs.languages) }}
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+              with:
+                  persist-credentials: false
+            - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c
+              with:
+                  languages: ${{ matrix.language }}
+                  build-mode: none
+            - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c
+              with:
+                  category: /language:${{ matrix.language }}
+
+    result:
+        name: CodeQL summary
+        needs: [select, analyze]
+        if: always()
+        runs-on: ubuntu-latest
+        steps:
+            - env:
+                  SELECT: ${{ needs.select.result }}
+                  LANGUAGES: ${{ needs.select.outputs.languages }}
+                  ANALYSIS: ${{ needs.analyze.result }}
+              run: |
+                  test "$SELECT" = success
+                  if [ "$LANGUAGES" = '[]' ]; then
+                      test "$ANALYSIS" = skipped
+                  else
+                      test "$ANALYSIS" = success
+                  fi
