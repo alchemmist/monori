@@ -133,10 +133,21 @@ export default function TransferDialog({
                 <FSelect
                     label="From"
                     value={from === "" ? null : from}
-                    onChange={setFrom}
+                    onChange={(value) => {
+                        if (value !== from) setToAmount("");
+                        setFrom(value);
+                    }}
                     data={options}
                 />
-                <FSelect label="To" value={to === "" ? null : to} onChange={setTo} data={options} />
+                <FSelect
+                    label="To"
+                    value={to === "" ? null : to}
+                    onChange={(value) => {
+                        if (value !== to) setToAmount("");
+                        setTo(value);
+                    }}
+                    data={options}
+                />
                 {crossesBudget && (
                     <>
                         <FSelect

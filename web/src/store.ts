@@ -71,6 +71,7 @@ interface StoreState {
     toast: ToastMessage | null;
     user: User | null;
     authChecked: boolean;
+    authError: string | null;
     tabs: TabDescriptor[];
     hiddenTx: Transaction[] | null;
     adminTick: number;
@@ -110,8 +111,17 @@ interface StoreState {
         txId: Id,
         parts: Array<Omit<TransactionSplit, "id">>,
     ) => Promise<TransactionSplit[] | undefined>;
-    refundSuggestions: (txId: Id, includeAll?: boolean) => Promise<Transaction[]>;
-    linkRefund: (txId: Id, originalId: Id, partUid?: string) => Promise<void>;
+    refundSuggestions: (
+        txId: Id,
+        includeAll?: boolean,
+        sourceUid?: string,
+    ) => Promise<Transaction[]>;
+    linkRefund: (
+        txId: Id,
+        originalId: Id,
+        partUid?: string,
+        source?: TransactionSplit,
+    ) => Promise<void>;
     unlinkRefund: (txId: Id) => Promise<void>;
     bulkTransactions: (
         action: "hide" | "unhide" | "delete",
@@ -429,6 +439,7 @@ export const useStore = create<StoreState>((set, get) => ({
     toast: null,
     user: null,
     authChecked: false,
+    authError: null,
 
     // globally mounted side tabs (see TabHost): they belong to the app shell,
     // not a page, so navigating inside monori never closes them — and they are
@@ -490,11 +501,18 @@ export const useStore = create<StoreState>((set, get) => ({
     },
 
     async checkAuth() {
+        set({ authError: null });
         if (isDemo()) {
             set({ authChecked: true });
             return;
         }
-        const token = localStorage.getItem("monori_token");
+        let token;
+        try {
+            token = localStorage.getItem("monori_token");
+        } catch {
+            set({ authError: "Allow browser storage to sign in." });
+            return;
+        }
         if (token == null || token === "") {
             // no session — drop any restored tabs so they cannot resurface for
             // whoever signs in on this browser next
@@ -507,9 +525,18 @@ export const useStore = create<StoreState>((set, get) => ({
             const user = await api.authMe(token);
             resetBudgetSession();
             set({ user, authChecked: true });
-        } catch {
+        } catch (reason) {
+            if (!(reason instanceof Error && reason.cause === 401)) {
+                set({ authError: "Cannot verify your session. Check your connection." });
+                return;
+            }
             resetBudgetSession();
-            localStorage.removeItem("monori_token");
+            try {
+                localStorage.removeItem("monori_token");
+            } catch {
+                set({ authError: "Allow browser storage to sign in." });
+                return;
+            }
             get().setTabs([]);
             set({ user: null, authChecked: true });
         }
@@ -1342,9 +1369,15 @@ export const useStore = create<StoreState>((set, get) => ({
         }
     },
 
-    async refundSuggestions(txId, includeAll = false) {
+    async refundSuggestions(txId, includeAll = false, sourceUid) {
         const snapshot = requireSnapshot(get().snapshot);
-        if (!isDemo()) return (await api.refundSuggestions(txId, includeAll)).rows;
+        if (!isDemo()) {
+            const result =
+                sourceUid !== undefined
+                    ? await api.refundSuggestions(txId, includeAll, sourceUid)
+                    : await api.refundSuggestions(txId, includeAll);
+            return result.rows;
+        }
         const refund = snapshot.transactions.find((transaction) => transaction.id === txId);
         if (
             !refund ||
@@ -1380,7 +1413,7 @@ export const useStore = create<StoreState>((set, get) => ({
             .reverse();
     },
 
-    async linkRefund(txId, originalId, partUid) {
+    async linkRefund(txId, originalId, partUid, source) {
         const stamp = sessionStamp();
         const replacementEpoch = snapshotReplacementEpoch;
         return chainedRefundMutation(txId, async () => {
@@ -1389,6 +1422,19 @@ export const useStore = create<StoreState>((set, get) => ({
             const before = requireSnapshot(get().snapshot);
             const refund = before.transactions.find((transaction) => transaction.id === txId);
             if (!refund) throw new Error("Refund transaction no longer exists");
+            if (source) {
+                if (source.uid == null || isDemo()) throw new Error("Select a saved split part");
+                await api.linkRefund(txId, originalId, partUid, source);
+                if (stamp.epoch !== sessionEpoch) return;
+                const error = await get().load({ preserveView: true });
+                if (error !== null)
+                    get().notify({
+                        title: "Refund saved. Reload to refresh transactions.",
+                        content: error,
+                        theme: "danger",
+                    });
+                return;
+            }
             let refundOfId = originalId;
             let refundPartId = partUid ?? null;
             let categoryId: Id | null;

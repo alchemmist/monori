@@ -223,11 +223,11 @@ newest-first (`date DESC, id DESC`).
 | Method | Path | Body | Notes |
 | -------- | ------ | ------ | ------- |
 | POST | `/api/transactions` | `{date, amount, accountId, currency?, description?, bankCategory?, mcc?, categoryId?, comment?}` | Creates with `source: "manual"`; hash and `baseAmount` computed server-side. `accountId` is required and must exist. `currency` defaults to the account's; an unknown code gives `400`. `categoryId` of `0`/`null` means uncategorized; a non-existent id gives `400`. |
-| PATCH | `/api/transactions/{id}` | any subset of the create fields (`accountId` moves the row to another account) | Recomputes the dedup hash and `baseAmount`. Moving a row to another account does **not** re-denominate it — pass `currency` to change that deliberately. |
+| PATCH | `/api/transactions/{id}` | any subset of the create fields (`accountId` moves the row to another account) | Recomputes the dedup hash. Only changes to the amount, date or transaction currency reprice `baseAmount`. Moving a row to another account does **not** re-denominate it — pass `currency` to change that deliberately. |
 | DELETE | `/api/transactions/{id}` | — | `404` if missing. |
 | POST | `/api/transactions/bulk` | `{action, ids, categoryId?}` | `action` is `categorize`, `move`, or `delete`. Returns `{affected}`. |
-| GET | `/api/transactions/{id}/refund-suggestions` | — | Suggests eligible purchases for a positive transaction. `?include_all=true` returns all eligible purchases for manual selection, without requiring a merchant or exact-amount match. |
-| PUT | `/api/transactions/{id}/refund` | `{originalId, partUid?}` | Links a refund to a purchase in the same transaction currency and copies the purchase or split category. Unlink before changing either currency. Several partial refunds may share a purchase, but their sum cannot exceed it. |
+| GET | `/api/transactions/{id}/refund-suggestions` | — | Suggests eligible purchases for a positive transaction. Pass `source_uid` for an incoming split part. `?include_all=true` returns all eligible purchases for manual selection, without requiring a merchant or exact-amount match. |
+| PUT | `/api/transactions/{id}/refund` | `{originalId, partUid?, sourceUid?, sourceAmount?}` | Supply `sourceUid` and `sourceAmount` together to extract a saved incoming part into a new credit. `partUid` identifies a purchase part. Links a refund to a purchase in the same transaction currency and copies the purchase or split category. Unlink before changing either currency. Several partial refunds may share a purchase, but their sum cannot exceed it. |
 | DELETE | `/api/transactions/{id}/refund` | — | Removes the link and clears the inherited category. |
 
 `categorize` and `move` are equivalent — both set `categoryId` on every id.

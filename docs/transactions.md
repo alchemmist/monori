@@ -157,6 +157,11 @@ changing either transaction's currency. The dialog shows the refund's date, desc
 while you choose the purchase. **Change refund link** opens the same dialog for
 an existing refund.
 
+For a saved incoming split, choose **Refund part** before selecting the purchase.
+Linking moves that part into a separate refund on the same account and date.
+The other parts stay on the original transaction. If only one remains, it becomes
+a regular categorized inflow. Unlinking does not merge the transactions again.
+
 Purchases with linked refunds show **refunded · amount** below their original
 amount. This is the sum of all linked refunds, including partial refunds and
 refunds hidden or outside the current filters. Click it to navigate to a linked

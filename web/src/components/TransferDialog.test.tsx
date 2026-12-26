@@ -405,6 +405,38 @@ describe("TransferDialog", () => {
         },
     );
 
+    it.each([
+        { field: /From.*Rubles/, current: "Rubles", toAmount: 100_000 },
+        { field: /To.*Dollars/, current: "Dollars", toAmount: 800 },
+    ])("resets the override when changing $current", async ({ field, current, toAmount }) => {
+        const mixed = buildSnapshot({
+            accounts: [
+                { id: 1, name: "Rubles", currency: "RUB" },
+                { id: 2, name: "Dollars", currency: "USD" },
+                { id: 3, name: "Euros", currency: "EUR" },
+            ],
+        }).accounts;
+        vi.spyOn(api, "rates").mockResolvedValue({
+            rates: [
+                { code: "USD", rate: 80 },
+                { code: "EUR", rate: 100 },
+            ],
+        });
+        const create = vi.spyOn(useStore.getState(), "createTransfer").mockResolvedValue("t1");
+        const { user } = renderDialog({ accounts: mixed });
+        await user.type(screen.getByLabelText("Sent (RUB)"), "800");
+        await user.type(screen.getByLabelText("Received (USD)"), "11");
+        const selector = screen.getByRole("button", { name: field });
+        await user.click(selector);
+        await user.click(await screen.findByRole("option", { name: current, hidden: true }));
+        expect(screen.getByLabelText("Received (USD)")).toHaveValue("11");
+        await user.click(selector);
+        await user.click(await screen.findByRole("option", { name: "Euros", hidden: true }));
+        expect(screen.getByLabelText(/Received/)).toHaveValue("");
+        await user.click(screen.getByRole("button", { name: "Transfer" }));
+        expect(create).toHaveBeenCalledWith(expect.objectContaining({ amount: 80_000, toAmount }));
+    });
+
     it("ignores the received override after switching back to the same currency", async () => {
         vi.spyOn(api, "rates").mockResolvedValue({ rates: [{ code: "USD", rate: 80 }] });
         const mixed = buildSnapshot({

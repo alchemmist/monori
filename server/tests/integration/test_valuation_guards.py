@@ -1,6 +1,7 @@
 # Copyright (c) 2026
 
 from collections.abc import Iterable
+from unittest.mock import Mock
 
 import pytest
 from fastapi.testclient import TestClient
@@ -223,9 +224,15 @@ def test_a_comment_only_edit_skips_the_whole_account_valuation(
 
     monkeypatch.setattr(transactions_router, "validate_account_valuations", spy)
 
+    convert = Mock(wraps=transactions_router.to_base)
+    monkeypatch.setattr(transactions_router, "to_base", convert)
     commented = client.patch(f"/api/transactions/{tx_id}", json={"comment": "note to self"})
     retagged = client.patch(f"/api/transactions/{tx_id}", json={"hidden": True})
+    unchanged = client.patch(f"/api/transactions/{tx_id}", json={"amount": -100, "currency": "rub"})
+    assert unchanged.status_code == 200, unchanged.text
+    convert.assert_not_called()
     repriced = client.patch(f"/api/transactions/{tx_id}", json={"amount": -200})
+    convert.assert_called_once()
 
     assert commented.status_code == 200, commented.text
     assert retagged.status_code == 200, retagged.text
