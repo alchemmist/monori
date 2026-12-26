@@ -119,6 +119,7 @@ def test_limits_before_first_query(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_cell_masks_blobs_infinities_and_overlong_text() -> None:
     assert _cell(b"12345") == "[5 bytes]"
     assert _cell(float("inf")) == "inf"
+    assert _cell("a" * 256) == "a" * 256
     long_text = "a" * 300
     truncated = _cell(long_text)
     assert truncated == "a" * 255 + "…"
