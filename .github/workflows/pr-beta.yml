@@ -70,6 +70,7 @@ jobs:
                   docker exec beta .venv/bin/python -c 'import json, os; from urllib.request import urlopen; assert json.load(urlopen(os.environ["MONORI_SYNC_URL"] + "/v2/capabilities"))["protocol"] == 2'
                   docker exec beta .venv/bin/python prepare.py
                   test "$(docker exec db psql -U kosm_test -Atc "SELECT count(*) FROM accounts WHERE name='Synthetic cash'")" = 1
+                  test "$(docker exec db psql -U kosm_test -Atc "SELECT type, transaction_sign, is_goal FROM category_group_types ORDER BY type")" = $'expense|-1|0\ngoal|-1|1\nincome|1|0'
                   docker save "beta:$HEAD_SHA" -o "$RUNNER_TEMP/beta.tar"
             - uses: actions/upload-artifact@v4
               with:
