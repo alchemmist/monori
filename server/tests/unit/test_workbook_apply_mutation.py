@@ -274,3 +274,13 @@ def test_skip_policy_preserves_multiple_conflicts_but_imports_new_months(
         ("Groceries", 2026, 1, 10000),
         ("Groceries", 2026, 2, 40000),
     ]
+
+
+def test_expanded_workbook_discounts_each_purchase_once(tmp_path: pathlib.Path) -> None:
+    c, uid, acct = _db(tmp_path)
+    statement = _parsed([])
+    assert apply_workbook(c, uid, statement, {"RUB:": acct}).inserted == 1
+    statement.transactions.append(statement.transactions[0])
+    assert apply_workbook(c, uid, statement, {"RUB:": acct}).inserted == 1
+    assert apply_workbook(c, uid, statement, {"RUB:": acct}).inserted == 0
+    c.close()

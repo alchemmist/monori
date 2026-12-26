@@ -18,7 +18,7 @@ members = ["common", "ci", "server", "mfk/bindings/python"]
 
 [dependency-groups]
 format = ["monori-ci", "ruff==0.17.6"]
-ci = ["monori-ci", "pytest>=8", "diff-cover>=10.4.1"]
+ci = ["monori-ci", "pytest>=8", "diff-cover>=10.4.1", "coverage>=7"]
 quality-graph = [
   "quality-graph-core==0.2.20",
   "quality-graph-cli==0.2.20",
@@ -142,15 +142,23 @@ source_paths = [
 ]
 do_not_mutate = ["*ci/quality_graph/checks/type_casts.py"]
 also_copy = [
+  "monori/server/__init__.py",
+  "monori/ci/__init__.py",
+  "monori/server/tests",
+  "monori/ci/tests",
   ".github",
   "scripts",
   "Makefile",
+  "qg.yaml",
   "server/tests",
+  "ci/compute",
   "ci/tests",
+  "ci/compute",
   "performance",
   "tools/frontend-perf",
   "monori/server/schema.sql",
   "monori/server/migrations",
+  "qg.yaml",
 ]
 pytest_add_cli_args_test_selection = [
   "--import-mode=importlib",

@@ -54,6 +54,23 @@ it("reuses the same report only for the same floor and projection", () => {
     expect(project(ledger, { from: "2026-02" }).budget.months).toHaveProperty("2026-02");
 });
 
+it("reserves an unlinked purchase once its full amount is requested", () => {
+    const { transactions } = buildSnapshot({ transactions: [{ id: 1, amount: -100 }] });
+    expect(
+        reserveRefunds(transactions, [
+            [100, [1]],
+            [1, [1]],
+        ]).targets,
+    ).toEqual([1, null]);
+});
+
+it("does not double-book a purchase with an unknown refund amount", () => {
+    const { transactions } = buildSnapshot({
+        transactions: [{ id: 1, amount: -100, refundIds: [2] }],
+    });
+    expect(reserveRefunds(transactions, [[100, [1]]]).targets).toEqual([null]);
+});
+
 it("reserves hidden credits once and keeps two independent loaded credits", () => {
     const { transactions } = buildSnapshot({
         transactions: [

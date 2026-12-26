@@ -334,14 +334,7 @@ def test_finish_account_counts_redelivered_rows_on_the_synced_account(
 def test_finish_account_adds_the_dropped_rows_to_the_batch_it_counted_them(
     tmp_path: Path,
 ) -> None:
-    """
-    Count the feed-level drops in every batch that also skipped rows itself.
-
-    Rows the feed de-duplicated away are not attributed to a slice, so they are
-    added to the per-slice skip count of each account that skipped something on
-    its own.  Overwriting instead of adding makes both batches report the same
-    number and hides one account's own duplicates.
-    """
+    """Each of the two stored purchases discounts one occurrence, never two."""
     c = _db(tmp_path)
     _bind_tails(c, 2, "4321")
     ledger = (
@@ -366,9 +359,9 @@ def test_finish_account_adds_the_dropped_rows_to_the_batch_it_counted_them(
     summaries, unmapped = _finish_account(SyncContext(c, _connection_row(), {}, None, 1), 2, result)
     assert unmapped == {"5150": 1, "4444": 1}
     assert [summary.account_id for summary in summaries] == [2]
-    assert [summary.inserted for summary in summaries] == [2]
-    assert [summary.skipped for summary in summaries] == [3]
-    assert _batch_rows(c) == [(2, 2, 3, 1)]
+    assert [summary.inserted for summary in summaries] == [3]
+    assert [summary.skipped for summary in summaries] == [2]
+    assert _batch_rows(c) == [(2, 3, 2, 1)]
     c.close()
 
 

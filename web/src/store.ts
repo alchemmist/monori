@@ -382,7 +382,7 @@ function chainedBudgetOperation<T>(
 }
 
 function budgetKey(categoryId: Id, year: number, month: number) {
-    return `${categoryId}-${year}-${month}`;
+    return `${year}:${categoryId}:${month}`;
 }
 
 // Each optimistic transaction edit owns revisions for the fields it changes.
@@ -1012,6 +1012,7 @@ export const useStore = create<StoreState>((set, get) => ({
         await chainedBudgetOperation(stamp, async () => {
             await api.bulkBudgets(edits);
             assertCurrentSession(stamp);
+            for (const cell of cells) failedBudgetWrites.delete(key(cell));
             apply();
         });
     },
@@ -1036,6 +1037,14 @@ export const useStore = create<StoreState>((set, get) => ({
                 targetBudgets = response.budgets;
             }
 
+            const copiedCells = new Map(
+                targetBudgets.map((b) => [budgetKey(b.categoryId, b.year, b.month), b]),
+            );
+            for (const [key, version] of budgetRevisions) {
+                if (version > revision && key.startsWith(`${toYear}:`)) {
+                    budgetBaselines.set(key, copiedCells.get(key));
+                }
+            }
             const changedAfterRequest = (b: BudgetCell) =>
                 (budgetRevisions.get(budgetKey(b.categoryId, b.year, b.month)) ?? 0) > revision;
             const snapshot = requireSnapshot(get().snapshot);
@@ -1525,12 +1534,16 @@ export const useStore = create<StoreState>((set, get) => ({
         const snapshot = requireSnapshot(get().snapshot);
         const gone = snapshot.transactions.find((t) => t.id === txId);
         if (!gone) return false;
-        set(removeTransactions(snapshot, get().hiddenTx, new Set([txId])));
+        const epoch = sessionEpoch;
+        const replacement = snapshotReplacementEpoch;
+        const hiddenBefore = get().hiddenTx;
+        set(removeTransactions(snapshot, hiddenBefore, new Set([txId])));
         if (isDemo()) return true;
         try {
             await api.deleteTx(txId);
             return true;
         } catch (e) {
+            if (epoch !== sessionEpoch || replacement !== snapshotReplacementEpoch) return false;
             set((state) => {
                 const current = requireSnapshot(state.snapshot);
                 const hidden = state.hiddenTx ?? [];
@@ -1540,9 +1553,14 @@ export const useStore = create<StoreState>((set, get) => ({
                         transaction,
                     ]),
                 );
-                const restoredRefundIds = (gone.refundIds ?? []).filter(
-                    (refundId) => currentById.get(refundId)?.refundOfId == null,
+                const previousCredits = new Map(
+                    [...snapshot.transactions, ...(hiddenBefore ?? [])]
+                        .filter((row) => row.refundOfId === gone.id)
+                        .map((row) => [row.id, row]),
                 );
+                const restoredRefundIds = [
+                    ...new Set([...(gone.refundIds ?? []), ...previousCredits.keys()]),
+                ].filter((refundId) => currentById.get(refundId)?.refundOfId == null);
                 const restoredGone = { ...gone, refundIds: restoredRefundIds };
                 const repairRows = (rows: Transaction[]) =>
                     rows.map((transaction) => {
@@ -1556,8 +1574,16 @@ export const useStore = create<StoreState>((set, get) => ({
                         if (
                             restoredRefundIds.includes(transaction.id) &&
                             transaction.refundOfId == null
-                        )
-                            return { ...transaction, refundOfId: gone.id };
+                        ) {
+                            const previous = previousCredits.get(transaction.id);
+                            if (!previous) return { ...transaction, refundOfId: gone.id };
+                            return {
+                                ...transaction,
+                                refundOfId: gone.id,
+                                refundPartId: previous.refundPartId ?? null,
+                                categoryId: transaction.categoryId ?? previous.categoryId,
+                            };
+                        }
                         return transaction;
                     });
                 return {

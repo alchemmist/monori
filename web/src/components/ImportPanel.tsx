@@ -44,6 +44,7 @@ export default function ImportPanel({ onClose }: { onClose: () => void }) {
     const [busy, setBusy] = useState(false);
     const [review, setReview] = useState<"ready" | "checking" | "stale">("ready");
     const reviewEpoch = useRef(0);
+    const previewEpoch = useRef(0);
     const refundHints = useMemo(() => {
         if (!rows) return [];
         const purchases = new Map<number | null, Transaction>(
@@ -80,7 +81,7 @@ export default function ImportPanel({ onClose }: { onClose: () => void }) {
         ...categories
             .filter((c) => {
                 const group = snapshot.groups.find((g) => g.id === c.groupId);
-                if (group?.kind === "goal") return amount <= 0;
+                if (group?.kind === "goal") return amount < 0;
                 if (amount === 0) return group?.kind === "income" || group?.kind === "expense";
                 return group?.kind === (amount > 0 ? "income" : "expense");
             })
@@ -88,34 +89,41 @@ export default function ImportPanel({ onClose }: { onClose: () => void }) {
     ];
     const unassigned = rows?.filter((r) => r.accountId == null).length ?? 0;
     const fresh = rows?.filter((r) => r.duplicate !== true).length ?? 0;
-    const allAssigned = Boolean(rows?.length) && unassigned === 0;
-
-    const preview = async (source: string) => {
-        ++reviewEpoch.current;
-        setRows(null);
-        setReview("ready");
-        setBusy(true);
-        try {
-            const p = await api.importPreview(source);
-            setRows(p.rows);
-            setErrors(p.errors);
-        } catch (e) {
-            notify({ title: "Preview failed", theme: "danger", content: String(e) });
-        } finally {
-            setBusy(false);
-        }
-    };
+    const currencyByAccount = new Map(accounts.map((account) => [account.id, account.currency]));
+    const currencyConflict =
+        rows?.some(
+            (row) =>
+                row.currency === "" ||
+                (row.accountId != null &&
+                    row.currency !== undefined &&
+                    currencyByAccount.get(row.accountId) !== row.currency),
+        ) === true;
+    const allAssigned = Boolean(rows?.length) && unassigned === 0 && !currencyConflict;
 
     const pickFile = async (file?: File) => {
         if (file == null) return;
+        const epoch = ++previewEpoch.current;
+        setBusy(true);
+        let title = "Could not read the file";
         try {
             const decoded = await readStatementFile(file);
+            if (epoch !== previewEpoch.current) return;
+            title = "Preview failed";
+            const preview = await api.importPreview(decoded);
+            if (epoch !== previewEpoch.current) return;
+            reviewEpoch.current++;
+            setReview("ready");
             setFileName(file.name);
-            await preview(decoded);
+            setRows(preview.rows);
+            setErrors(preview.errors);
         } catch (e) {
-            notify({ title: "Could not read the file", theme: "danger", content: String(e) });
+            if (epoch === previewEpoch.current)
+                notify({ title, theme: "danger", content: String(e) });
         } finally {
-            if (fileRef.current) fileRef.current.value = "";
+            if (epoch === previewEpoch.current) {
+                setBusy(false);
+                if (fileRef.current) fileRef.current.value = "";
+            }
         }
     };
 
@@ -161,15 +169,15 @@ export default function ImportPanel({ onClose }: { onClose: () => void }) {
                 ? { ...row, accountId: value == null || value === "" ? null : Number(value) }
                 : row,
         );
-        setRows(nextRows);
+        setRows(nextRows.map((row) => ({ ...row, duplicate: false })));
         void refreshPreview(nextRows);
     };
 
     const commit = async () => {
-        if (!allAssigned || review !== "ready" || !rows) return;
+        if (busy || !allAssigned || review !== "ready" || !rows) return;
         setBusy(true);
         try {
-            const { inserted } = await commitImport(rows.filter((row) => row.duplicate !== true));
+            const { inserted } = await commitImport(rows);
             notify({ title: `Imported ${inserted} transactions`, theme: "success" });
             onClose();
         } catch (e) {
@@ -256,13 +264,22 @@ export default function ImportPanel({ onClose }: { onClose: () => void }) {
                                 onChange={(value) => changeAccount("all", value)}
                             />
                         )}
-                        <Tag theme="success">{fresh} new</Tag>
-                        <Tag theme="warning">{rows.length - fresh} duplicates skipped</Tag>
+                        {review === "ready" && (
+                            <>
+                                <Tag theme="success">{fresh} new</Tag>
+                                <Tag theme="warning">{rows.length - fresh} duplicates skipped</Tag>
+                            </>
+                        )}
                         {review === "checking" && <Tag theme="info">Refreshing preview</Tag>}
                         {review === "stale" && (
                             <Button variant="default" onClick={() => void refreshPreview(rows)}>
                                 Refresh preview
                             </Button>
+                        )}
+                        {currencyConflict && (
+                            <Tag theme="danger">
+                                Check missing or mismatched statement currencies
+                            </Tag>
                         )}
                         {unassigned > 0 && <Tag theme="danger">{unassigned} need an account</Tag>}
                         {errors.length > 0 && (

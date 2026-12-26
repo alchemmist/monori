@@ -21,10 +21,9 @@ from monori.server.app.db import DatabaseConnection, begin_write
 from monori.server.app.db_records import row_int, row_optional_str, row_str
 from monori.server.app.deps import SnapshotResponse, conn, snapshot
 from monori.server.app.pg_runtime import Connection
-from monori.server.app.value_types import Money
+from monori.server.app.value_types import BudgetMonth, BudgetYear, Money
 
 router = APIRouter(prefix="/api/budgets", tags=["budgets"])
-MONTHS_IN_YEAR = 12
 
 
 _CONFIG = ConfigDict(extra="forbid", populate_by_name=True)
@@ -34,8 +33,8 @@ _CONFIG = ConfigDict(extra="forbid", populate_by_name=True)
 class BudgetCell:
     """Represent BudgetCell."""
 
-    year: int
-    month: int
+    year: BudgetYear
+    month: BudgetMonth
     amount: Money
     category_id: int = Field(alias="categoryId")
 
@@ -58,10 +57,10 @@ class BulkBody:
 class CopyBody:
     """Represent CopyBody."""
 
-    from_year: int = Field(alias="fromYear")
-    to_year: int = Field(alias="toYear")
-    from_month: int | None = Field(default=None, alias="fromMonth")
-    to_month: int | None = Field(default=None, alias="toMonth")
+    from_year: BudgetYear = Field(alias="fromYear")
+    to_year: BudgetYear = Field(alias="toYear")
+    from_month: BudgetMonth | None = Field(default=None, alias="fromMonth")
+    to_month: BudgetMonth | None = Field(default=None, alias="toMonth")
 
 
 @pydantic_dataclass(config=_CONFIG)
@@ -87,8 +86,6 @@ class CopyResponse:
 
 
 def _set_cell(c: DatabaseConnection, cell: BudgetEdit, uid: int) -> None:
-    if not 1 <= cell.month <= MONTHS_IN_YEAR:
-        raise HTTPException(422, "month must be between 1 and 12")
     if not c.execute(
         "SELECT c.id FROM categories c JOIN category_groups g ON g.id = c.group_id"
         " WHERE c.id=? AND g.user_id=?",
