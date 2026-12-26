@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, renderUI, resetStore, screen, seed, waitFor } from "../test/render.jsx";
+import { act, fireEvent, renderUI, resetStore, screen, seed, waitFor } from "../test/render.jsx";
 import { api } from "../api.js";
 import { useStore } from "../store.js";
 import ImportPanel from "./ImportPanel.jsx";
@@ -175,6 +175,40 @@ describe("ImportPanel", () => {
         expect(screen.getByRole("option", { name: "Food" })).toBeVisible();
         expect(screen.queryByRole("option", { name: /Trip|Retired/ })).toBeNull();
     });
+
+    it.each(["success", "error"])(
+        "ignores a late duplicate check %s after replacing the CSV",
+        async (result) => {
+            const row = { date: "2026-07-01", amount: -300, accountId: 1 };
+            vi.spyOn(api, "importPreview")
+                .mockResolvedValueOnce({ rows: [{ ...row, description: "First" }], errors: [] })
+                .mockResolvedValueOnce({ rows: [{ ...row, description: "Second" }], errors: [] });
+            let resolve!: (value: { duplicates: boolean[] }) => void;
+            let reject!: (error: Error) => void;
+            vi.spyOn(api, "importDuplicates").mockReturnValue(
+                new Promise((ok, fail) => {
+                    resolve = ok;
+                    reject = fail;
+                }),
+            );
+            const notify = vi.spyOn(useStore.getState(), "notify");
+            const { container, user } = renderUI(<ImportPanel onClose={vi.fn()} />);
+            upload(container, csv("first.csv"));
+            await user.click(await screen.findByRole("button", { name: "Card" }));
+            await user.click(await screen.findByRole("option", { name: "Cash" }));
+            expect(screen.getByText("checking duplicates")).toBeInTheDocument();
+            expect(screen.getByRole("button", { name: "Import 1" })).toBeDisabled();
+            upload(container, csv("second.csv"));
+            await screen.findByText("Second");
+            expect(screen.queryByText("checking duplicates")).toBeNull();
+            await act(async () => {
+                if (result === "success") resolve({ duplicates: [true] });
+                else reject(new Error("stale"));
+            });
+            expect(screen.getByRole("button", { name: "Import 1" })).toBeEnabled();
+            expect(notify).not.toHaveBeenCalled();
+        },
+    );
 
     it("assigns one account to all rows and checks duplicates in one request", async () => {
         const rows = [
@@ -575,6 +609,7 @@ describe("ImportPanel", () => {
             ),
         );
         expect(close).not.toHaveBeenCalled();
+        expect(screen.getByRole("button", { name: "Import 1" })).toBeEnabled();
     });
 
     it("closes without importing when Cancel is clicked", async () => {
