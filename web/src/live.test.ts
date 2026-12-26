@@ -171,20 +171,22 @@ it("waits a poll window on capacity errors and cancels backoff immediately", asy
 // clock timestamp of each new attempt after jumping straight to the next
 // scheduled timer, so the assertions observe the backoff schedule without
 // pinning the initial delay, cumulative timer offsets, or ticking 1 ms at a
-// time across hundreds of thousands of iterations. Each iteration jumps to the
-// next scheduled timer and the bounded step count fails fast if retries stop
-// short of the cap.
-async function retryGaps(attempt: () => number, attempts: number) {
+// time across hundreds of thousands of iterations. The loop observes until
+// two consecutive gaps hit the thirty second cap, where the schedule stops
+// doubling, and the bounded step count fails fast if retries stall first.
+const cap = 30000;
+
+async function retryGaps(attempt: () => number) {
     const stamps: number[] = [];
     const base = attempt();
-    let steps = 0;
-    while (attempt() < attempts) {
-        if (++steps > attempts * 4) throw new Error("retry stopped before reaching the cap");
+    for (let steps = 0; steps < 40; steps++) {
         await vi.advanceTimersToNextTimerAsync();
         const seen = attempt();
         while (stamps.length < seen - base) stamps.push(Date.now());
+        const gaps = stamps.slice(1).map((t, i) => t - stamps[i]);
+        if (gaps.at(-1) === cap && gaps.at(-2) === cap) return gaps;
     }
-    return stamps.slice(1).map((t, i) => t - stamps[i]);
+    throw new Error("retry sequence never reached two consecutive caps");
 }
 
 function expectDoublingBackoff(gaps: number[]) {
@@ -207,7 +209,7 @@ it("doubles a rejected replacement's retry then caps it at thirty seconds", asyn
     vi.stubGlobal("fetch", poll);
     const refresh = vi.fn().mockResolvedValue(false);
     const stop = watchChanges("a", refresh);
-    const gaps = await retryGaps(() => refresh.mock.calls.length, 8);
+    const gaps = await retryGaps(() => refresh.mock.calls.length);
     stop();
     expectDoublingBackoff(gaps);
 });
@@ -228,7 +230,7 @@ it("doubles a rejected poll then caps its retry at thirty seconds", async () => 
     vi.stubGlobal("fetch", poll);
     const stop = watchChanges("a", refreshLive);
     expect(poll).toHaveBeenCalledTimes(1);
-    const gaps = await retryGaps(() => poll.mock.calls.length, 9);
+    const gaps = await retryGaps(() => poll.mock.calls.length);
     stop();
     expectDoublingBackoff(gaps);
 });
